@@ -46,7 +46,7 @@ from verstehen.store.jobs import (
 from verstehen.store.settings import SettingsStore
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.files.access import SourceAccess
-from verstehen.teaching.files.read import save_new_attachment
+from verstehen.teaching.files.read import save_attachment
 from verstehen.teaching.images import PreparedImage, prepare_learner_image
 
 logger = logging.getLogger(__name__)
@@ -133,7 +133,6 @@ class JobRunner:
         self.live: dict[str, asyncio.Task[None]] = {}
         self.aborted: set[str] = set()
         self.figures: dict[str, PreparedImage] = {}
-        self.created_files: dict[str, Path] = {}
         self.images_lock = asyncio.Lock()
         self.closing = False
 
@@ -170,9 +169,11 @@ class JobRunner:
             activity="aborted",
             delivery=JobDelivery(kind="abort", status="pending"),
         )
-        if not await self.jobs_store.update(
-            job_id, patch, only_if="status = 'running' AND result IS NULL"
-        ):
+        async with self.images_lock:
+            landed = await self.jobs_store.update(
+                job_id, patch, only_if="status = 'running' AND result IS NULL"
+            )
+        if not landed:
             return "not_running"
         task = self.live.get(job_id)
         if task is not None:
@@ -184,7 +185,7 @@ class JobRunner:
         return "aborted"
 
     async def run(self, job_id: str) -> None:
-        """Run the job; a figure file it created is removed unless a stored result references it."""
+        """Run the job to a stored result, or stop quietly when it was aborted."""
         job: JobRecord | None = None
         try:
             job = await self.jobs_store.get(job_id)
@@ -204,13 +205,6 @@ class JobRunner:
                 )
         finally:
             self.figures.pop(job_id, None)
-            if created := self.created_files.pop(job_id, None):
-                await self.remove_unreferenced(created)
-
-    async def remove_unreferenced(self, file: Path) -> None:
-        async with self.images_lock:
-            if not await self.jobs_store.references_image(file.stem):
-                file.unlink(missing_ok=True)
 
     async def work(self, job: JobRecord) -> JobResult | None:
         role = KIND_ROLE[job.kind]
@@ -359,11 +353,9 @@ class JobRunner:
     async def publish(
         self, job: JobRecord, patch: JobPatch, figure: PreparedImage | None
     ) -> bool:
-        """Save the figure if the job is still running, then store the patch, as one step under the lock."""
+        """Save the figure if the job is still running, then store the patch; abort waits for this."""
         if figure and await self.is_running(job.id):
-            created = await asyncio.to_thread(
-                save_new_attachment, figure.data, figure.extension, self.data_dir
+            await asyncio.to_thread(
+                save_attachment, figure.data, figure.extension, self.data_dir
             )
-            if created:
-                self.created_files[job.id] = created
         return await self.jobs_store.update(job.id, patch, only_if="status = 'running'")

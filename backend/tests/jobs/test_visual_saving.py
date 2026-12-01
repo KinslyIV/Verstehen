@@ -12,7 +12,6 @@ from backend.tests.jobs.test_pdf_figures import annotation, make_slide_pdf
 from verstehen.jobs import runner
 from verstehen.jobs.contracts import VisualResult
 from verstehen.store.jobs import JobRecord
-from verstehen.teaching.files.read import save_new_attachment
 from verstehen.teaching.pdf_figure import PdfCrop
 
 
@@ -219,105 +218,129 @@ def test_a_job_that_is_no_longer_running_saves_nothing_even_if_the_maker_finishe
     asyncio.run(scenario())
 
 
+def visual_input(tmp_path: Path, kind: str) -> dict[str, JsonValue]:
+    if kind == "photo":
+        return {"brief": "b", "image": str(make_photo(tmp_path / "photo.png"))}
+    pdf = make_slide_pdf(tmp_path / "slides.pdf")
+    return {"brief": "b", "pdf": {"path": str(pdf), "page": 1}}
+
+
+def replies_for(kind: str) -> list[dict]:
+    return photo_replies() if kind == "photo" else pdf_replies()
+
+
 @pytest.mark.parametrize("kind", ["photo", "pdf"])
-def test_aborting_during_the_image_write_waits_for_it_and_removes_the_file(
+def test_an_abort_during_the_image_write_waits_and_then_finds_the_job_done(
     tmp_path: Path, monkeypatch, kind: str
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
-    source = (
-        make_photo(tmp_path / "photo.png")
-        if kind == "photo"
-        else make_slide_pdf(tmp_path / "slides.pdf")
-    )
-    input: dict[str, JsonValue] = (
-        {"brief": "b", "image": str(source)}
-        if kind == "photo"
-        else {"brief": "b", "pdf": {"path": str(source), "page": 1}}
-    )
+    input = visual_input(tmp_path, kind)
     writing, release = threading.Event(), threading.Event()
-    real_save = runner.save_new_attachment
+    real_save = runner.save_attachment
 
-    def paused_save(*arguments: Any) -> Path | None:
+    def paused_save(*arguments: Any) -> Any:
         writing.set()
         release.wait(timeout=10)
         return real_save(*arguments)
 
-    monkeypatch.setattr(runner, "save_new_attachment", paused_save)
+    monkeypatch.setattr(runner, "save_attachment", paused_save)
 
     async def scenario():
-        replies = photo_replies() if kind == "photo" else pdf_replies()
-        async with stack(tmp_path, replies) as s:
+        async with stack(tmp_path, replies_for(kind)) as s:
             job = await s.jobs.create(s.session_id, "visual", "v", input)
             s.runner.start(job.id)
             while not writing.is_set():
                 await asyncio.sleep(0.01)
-            assert await s.runner.abort(job.id) == "aborted"
+            aborting = asyncio.ensure_future(s.runner.abort(job.id))
             await asyncio.sleep(0.1)
-            assert s.runner.is_live(job.id)
+            assert not aborting.done()
             release.set()
+            assert await aborting == "not_running"
+            while s.runner.is_live(job.id):
+                await asyncio.sleep(0.01)
+            await s.idle()
+            saved = await s.jobs.get(job.id)
+            assert saved is not None and saved.status == "done"
+            result = VisualResult.model_validate(saved.result)
+            assert result.image is not None
+            [stored] = images_in(tmp_path)
+            assert stored.stem == result.image.snapshot_id
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["photo", "pdf"])
+def test_an_abort_before_the_result_is_published_writes_no_image(
+    tmp_path: Path, monkeypatch, kind: str
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    input = visual_input(tmp_path, kind)
+    saves: list[int] = []
+    real_save = runner.save_attachment
+
+    def counting_save(*arguments: Any) -> Any:
+        saves.append(1)
+        return real_save(*arguments)
+
+    monkeypatch.setattr(runner, "save_attachment", counting_save)
+
+    async def scenario():
+        async with stack(tmp_path, replies_for(kind)) as s:
+            finishing, go = asyncio.Event(), asyncio.Event()
+            real_finish = s.runner.finish
+
+            async def held_finish(*arguments: Any) -> None:
+                finishing.set()
+                await go.wait()
+                await real_finish(*arguments)
+
+            monkeypatch.setattr(s.runner, "finish", held_finish)
+            job = await s.jobs.create(s.session_id, "visual", "v", input)
+            s.runner.start(job.id)
+            await finishing.wait()
+            assert await s.runner.abort(job.id) == "aborted"
+            go.set()
             while s.runner.is_live(job.id):
                 await asyncio.sleep(0.01)
             await s.idle()
             aborted = await s.jobs.get(job.id)
             assert aborted is not None and aborted.status == "error"
             assert aborted.result is None
-            assert images_in(tmp_path) == []
+            assert saves == [] and images_in(tmp_path) == []
 
     asyncio.run(scenario())
 
 
-def test_saving_a_picture_reports_its_path_only_when_it_created_the_file(
-    tmp_path: Path,
-):
-    first = save_new_attachment(b"picture", "png", tmp_path)
-    assert first is not None and first.read_bytes() == b"picture"
-    assert save_new_attachment(b"picture", "png", tmp_path) is None
-    assert first.exists()
-
-
-def test_aborting_one_job_keeps_the_picture_a_completed_job_shares_with_it(
+def test_an_aborted_job_never_deletes_a_picture_with_the_same_bytes_already_saved(
     tmp_path: Path, monkeypatch
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
-    photo = make_photo(tmp_path / "photo.png")
-    input: dict[str, JsonValue] = {"brief": "b", "image": str(photo)}
-    first_write = threading.Event()
-    release = threading.Event()
-    real_save = runner.save_new_attachment
-    saves: list[int] = []
-
-    def paused_save(*arguments: Any) -> Path | None:
-        saves.append(1)
-        created = real_save(*arguments)
-        if len(saves) == 1:
-            first_write.set()
-            release.wait(timeout=10)
-        return created
-
-    monkeypatch.setattr(runner, "save_new_attachment", paused_save)
+    input = visual_input(tmp_path, "photo")
 
     async def scenario():
         replies = photo_replies()[:3] * 2 + [teacher(text="Done.")] * 3
         async with stack(tmp_path, replies) as s:
-            first = await s.jobs.create(s.session_id, "visual", "a", input)
-            s.runner.start(first.id)
-            while not first_write.is_set():
-                await asyncio.sleep(0.01)
+            saved, result = await run_visual(s, "a", input)
+            assert saved.status == "done" and result.image is not None
+            [stored] = images_in(tmp_path)
+            finishing, go = asyncio.Event(), asyncio.Event()
+            real_finish = s.runner.finish
+
+            async def held_finish(*arguments: Any) -> None:
+                finishing.set()
+                await go.wait()
+                await real_finish(*arguments)
+
+            monkeypatch.setattr(s.runner, "finish", held_finish)
             second = await s.jobs.create(s.session_id, "visual", "b", input)
             s.runner.start(second.id)
-            await asyncio.sleep(0.2)
-            assert await s.runner.abort(first.id) == "aborted"
-            release.set()
-            while s.runner.is_live(first.id) or s.runner.is_live(second.id):
+            await finishing.wait()
+            assert await s.runner.abort(second.id) == "aborted"
+            go.set()
+            while s.runner.is_live(second.id):
                 await asyncio.sleep(0.01)
             await s.idle()
-            saved = await s.jobs.get(second.id)
-            assert saved is not None and saved.status == "done"
-            result = VisualResult.model_validate(saved.result)
-            assert result.image is not None
-            assert len(saves) == 2
-            [stored] = images_in(tmp_path)
-            assert stored.stem == result.image.snapshot_id and stored.exists()
+            assert images_in(tmp_path) == [stored]
 
     asyncio.run(scenario())
 

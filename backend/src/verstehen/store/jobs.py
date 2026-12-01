@@ -247,14 +247,6 @@ class JobsStore:
             ) as cursor:
                 return [record_from_row(tuple(row)) for row in await cursor.fetchall()]
 
-    async def references_image(self, sha256: str) -> bool:
-        async with self.database.read() as connection:
-            async with connection.execute(
-                "SELECT 1 FROM jobs WHERE json_extract(result, '$.image.snapshot_id') = ?",
-                (sha256,),
-            ) as cursor:
-                return await cursor.fetchone() is not None
-
     async def list(self, session_id: str) -> list[JobRecord]:
         return await self.select_all("WHERE session_id = ?", (session_id,))
 

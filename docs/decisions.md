@@ -27,6 +27,15 @@ alternative, and the consequence, until the user reviews them at the end of the 
   bullets map to •/▪/●. Alternative: MuPDF's own lines. Consequence: lists, titles, tables, and
   RTL text match PDFium's output; round-4 fixes (mixed-direction lines) were not re-reviewed.
 
+**PDF figures (implementation):**
+
+- **The annotated picture is published atomically against abort, and a file is never deleted.**
+  `finish` writes the picture and commits the done update under the runner's image lock, and `abort`
+  takes the same lock before it changes the job. Alternative: delete the file when the job ends
+  without a result. Consequence: an abort either lands first (nothing written) or finds the job done.
+  If the done commit itself fails with a database error after the write, the content-hash file stays,
+  because other results or `show_image` may share it.
+
 **Mermaid speed-up (implementation):**
 
 - **Cached SVGs only get a fresh render id:** a cache hit rewrites the `verstehen-mermaid-…` id but
