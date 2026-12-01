@@ -876,15 +876,49 @@ def test_pdf_symbol_font_bullets_stay_list_items_inline_and_apart():
     assert "a \u00b7 b" in markdown
 
 
-@pytest.mark.parametrize("offset", [0, 5])
-def test_pdf_dash_does_not_absorb_text_from_another_column(offset):
+def test_pdf_dash_does_not_absorb_text_on_another_baseline():
     def draw(page):
         page.insert_text((50, 200), "-", fontsize=11)
-        page.insert_text((350, 200 + offset), "other column text", fontsize=11)
+        page.insert_text((350, 205), "other column text", fontsize=11)
 
     markdown = pdf_page_markdown(draw)
     assert "- other column text" not in markdown
     assert "\n\nother column text" in markdown
+
+
+def test_pdf_padded_table_cells_stay_on_their_row():
+    def draw(page):
+        for y, cells in (
+            (200, ("CPU", "Apple M2", "Eight cores")),
+            (216, ("RAM", "16 GB", "Unified")),
+        ):
+            for x, cell in zip((50, 200, 350), cells, strict=True):
+                page.insert_text((x, y), cell, fontsize=11)
+
+    markdown = pdf_page_markdown(draw)
+    assert "CPU Apple M2 Eight cores" in markdown
+    assert "RAM 16 GB Unified" in markdown
+
+
+def test_pdf_right_to_left_words_keep_their_reading_order(monkeypatch):
+    from verstehen.graph import pdf_markdown
+    from verstehen.graph.pdf_markdown import Fragment, Glyph
+
+    def word(text, right):
+        glyphs = [
+            Glyph(char, right - 6 * (i + 1), right - 6 * i, 11)
+            for i, char in enumerate(text)
+        ]
+        return Fragment(glyphs, 600, False)
+
+    shalom, olam = "\u05e9\u05dc\u05d5\u05dd", "\u05e2\u05d5\u05dc\u05dd"
+    monkeypatch.setattr(
+        pdf_markdown,
+        "page_fragments",
+        lambda page: [word(shalom, 300), word(olam, 270)],
+    )
+    [line] = pdf_markdown.scan_page(None)
+    assert line.text == f"{shalom} {olam}"
 
 
 def test_pdf_rotated_dash_does_not_absorb_horizontal_text():

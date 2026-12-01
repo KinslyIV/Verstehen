@@ -12,7 +12,6 @@ from verstehen.teaching.pdf_lock import PDF_LOCK
 BULLET = re.compile(r"^\s*[\u2022\u25CF\u25AA\u2013\u2014\uF0B7-]\s+")
 SYMBOL_FONT = re.compile(r"symbol|wingdings", re.IGNORECASE)
 SYMBOL_BULLETS = {"\uf0b7": "\u2022", "\uf0a7": "\u25aa", "\uf06c": "\u25cf"}
-MAX_FRAGMENT_GAP = 3
 COMPAT = re.compile(r"[\uFB00-\uFB06\uFB50-\uFDFF\uFE70-\uFEFF]+")
 
 
@@ -48,11 +47,18 @@ class Fragment:
 
     @property
     def left(self) -> float:
-        return self.glyphs[0].left
+        return min(glyph.left for glyph in self.glyphs)
 
     @property
     def right(self) -> float:
-        return self.glyphs[-1].right
+        return max(glyph.right for glyph in self.glyphs)
+
+    @property
+    def rtl(self) -> bool:
+        return any(
+            unicodedata.bidirectional(glyph.char) in ("R", "AL")
+            for glyph in self.glyphs
+        )
 
     @property
     def size(self) -> float:
@@ -65,7 +71,7 @@ class Fragment:
             if (
                 previous
                 and not self.rotated
-                and glyph.left - previous.right > glyph.size * 0.25
+                and gap(previous, glyph, self.rtl) > glyph.size * 0.25
                 and previous.char.strip()
                 and glyph.char.strip()
             ):
@@ -74,17 +80,22 @@ class Fragment:
         return "".join(chars)
 
 
+def gap(before: Glyph | Fragment, after: Glyph | Fragment, rtl: bool) -> float:
+    """The space between two pieces in reading order; right-to-left text reads leftwards."""
+    return before.left - after.right if rtl else after.left - before.right
+
+
 def clean(text: str) -> str:
     text = COMPAT.sub(lambda m: unicodedata.normalize("NFKC", m[0]), text)
     return re.sub(r"[\uE000-\uF8FF\x00-\x08\x0B\x0C\x0E-\x1F\x7F]", "", text)
 
 
 def scan_page(page) -> list[Line]:
-    """Rebuild a page's lines from MuPDF's characters: same-baseline fragments join left to right."""
+    """Rebuild a page's lines from MuPDF's characters: adjacent same-baseline fragments join."""
     merged: list[Fragment] = []
     for fragment in page_fragments(page):
         if merged and same_line(merged[-1], fragment):
-            first, second = sorted((merged[-1], fragment), key=lambda f: f.left)
+            first, second = reading_order(merged[-1], fragment)
             merged[-1] = Fragment(
                 [*first.glyphs, *second.glyphs], first.baseline, False
             )
@@ -142,14 +153,22 @@ def bullet_glyph(char: str, font: str) -> str:
     return SYMBOL_BULLETS.get(char, char)
 
 
+def reading_order(a: Fragment, b: Fragment) -> tuple[Fragment, Fragment]:
+    """Left-to-right text reads by position (a marker drawn late still leads); RTL keeps drawing order."""
+    if a.rtl or b.rtl:
+        return a, b
+    first, second = sorted((a, b), key=lambda f: f.left)
+    return first, second
+
+
 def same_line(a: Fragment, b: Fragment) -> bool:
     size = max(a.size, b.size)
-    first, second = sorted((a, b), key=lambda f: f.left)
+    first, second = reading_order(a, b)
     return (
         not a.rotated
         and not b.rotated
         and abs(a.baseline - b.baseline) <= size * 0.25
-        and -size * 0.25 <= second.left - first.right <= size * MAX_FRAGMENT_GAP
+        and gap(first, second, a.rtl or b.rtl) >= -size * 0.25
     )
 
 
