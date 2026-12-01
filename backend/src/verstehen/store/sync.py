@@ -42,6 +42,8 @@ LWW_ENTITIES = frozenset(
     }
 )
 
+NOT_A_CODE_SESSION = "NOT IN (SELECT id FROM sessions WHERE kind = 'code')"
+
 SYNCABLE_ENTITIES = frozenset(
     {
         "session",
@@ -111,7 +113,7 @@ class ApplySummary(BaseModel):
 class _SessionUpsertPayload(BaseModel):
     id: str = Field(min_length=1)
     title: str = Field(min_length=1)
-    kind: Literal["teach", "practice", "chat"] = "teach"
+    kind: Literal["teach", "practice", "chat", "code"] = "teach"
     created_at: str = Field(min_length=1)
     updated_at: str = Field(min_length=1)
     model_account: str | None = None
@@ -255,6 +257,8 @@ def validate_inbound_change(change: SyncChange) -> str | None:
                     raise InvalidSyncPayloadError("Session delete requires id.")
                 return sid
             parsed = _SessionUpsertPayload.model_validate(payload)
+            if parsed.kind == "code":
+                raise InvalidSyncPayloadError("Code sessions are not synced.")
             return parsed.id
         if entity == "entry":
             if op != "upsert":
@@ -440,7 +444,9 @@ async def _apply_one(
             await connection.execute("DELETE FROM sessions WHERE id = ?", (sid,))
             summary.chats_changed.add(sid)
             return True
-        if await is_tombstoned(connection, "session", sid):
+        if payload.get("kind") == "code" or await is_tombstoned(
+            connection, "session", sid
+        ):
             return False
         if not await _should_apply_lww(connection, "session", sid, server_seq):
             return False
@@ -1706,6 +1712,8 @@ class SyncStore:
                         origin_seq=bound.origin_seq,
                         created_at=bound.created_at,
                     )
+                    if server_seq is None:
+                        raise InvalidSyncPayloadError("Code sessions are not synced.")
                     applied = await _apply_one(
                         connection,
                         bound,
@@ -1813,7 +1821,7 @@ class SyncStore:
 
             async with connection.execute(
                 "SELECT id, title, kind, created_at, updated_at, model_account, model_id, thinking_level "
-                "FROM sessions ORDER BY created_at, id"
+                "FROM sessions WHERE kind != 'code' ORDER BY created_at, id"
             ) as cursor:
                 for row in await cursor.fetchall():
                     sid = str(row[0])
@@ -1835,7 +1843,7 @@ class SyncStore:
 
             async with connection.execute(
                 "SELECT session_id, entry_id, kind, payload, created_at "
-                "FROM entries ORDER BY session_id, seq"
+                f"FROM entries WHERE session_id {NOT_A_CODE_SESSION} ORDER BY session_id, seq"
             ) as cursor:
                 for sid, eid, kind, raw_payload, created_at in await cursor.fetchall():
                     await log_row(
@@ -1852,7 +1860,7 @@ class SyncStore:
                     )
 
             async with connection.execute(
-                "SELECT id, session_id, anchor, created_at FROM side_threads ORDER BY created_at, rowid"
+                f"SELECT id, session_id, anchor, created_at FROM side_threads WHERE session_id {NOT_A_CODE_SESSION} ORDER BY created_at, rowid"
             ) as cursor:
                 thread_sessions: dict[str, str] = {}
                 for tid, sid, anchor, created_at in await cursor.fetchall():
@@ -1871,7 +1879,9 @@ class SyncStore:
 
             async with connection.execute(
                 "SELECT id, thread_id, role, text, quotes, model, request_id, stopped, error, created_at "
-                "FROM side_exchanges ORDER BY thread_id, seq"
+                "FROM side_exchanges WHERE thread_id IN "
+                f"(SELECT id FROM side_threads WHERE session_id {NOT_A_CODE_SESSION}) "
+                "ORDER BY thread_id, seq"
             ) as cursor:
                 for (
                     ex_id,
@@ -1908,7 +1918,8 @@ class SyncStore:
             async with connection.execute(
                 "SELECT id, session_id, kind, tool_call_id, input, status, activity, result, error, "
                 "delivery_kind, delivery_status, usage, created_at, updated_at, owner_device_id "
-                "FROM jobs WHERE status IN ('done', 'error') ORDER BY created_at, id"
+                "FROM jobs WHERE status IN ('done', 'error') "
+                f"AND session_id {NOT_A_CODE_SESSION} ORDER BY created_at, id"
             ) as cursor:
                 for row in await cursor.fetchall():
                     await log_row(
@@ -1935,7 +1946,7 @@ class SyncStore:
                     )
 
             async with connection.execute(
-                "SELECT entry_id, session_id, inverted, updated_at FROM artifact_views"
+                f"SELECT entry_id, session_id, inverted, updated_at FROM artifact_views WHERE session_id {NOT_A_CODE_SESSION}"
             ) as cursor:
                 for eid, sid, inverted, updated_at in await cursor.fetchall():
                     await log_row(
@@ -1953,7 +1964,7 @@ class SyncStore:
             async with connection.execute(
                 "SELECT request_id, session_id, role, account, model, input_tokens, output_tokens, "
                 "cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at "
-                "FROM usage ORDER BY created_at"
+                f"FROM usage WHERE session_id {NOT_A_CODE_SESSION} ORDER BY created_at"
             ) as cursor:
                 for row in await cursor.fetchall():
                     await log_row(
@@ -2013,7 +2024,7 @@ class SyncStore:
                     )
 
             async with connection.execute(
-                "SELECT id, payload, updated_at FROM graph_source_placements"
+                f"SELECT id, payload, updated_at FROM graph_source_placements WHERE id {NOT_A_CODE_SESSION}"
             ) as cursor:
                 for pid, raw_payload, updated_at in await cursor.fetchall():
                     await log_row(

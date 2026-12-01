@@ -65,6 +65,7 @@ from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
+from verstehen.store.code_sessions import CodeSessionsStore
 from verstehen.store.database import open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.entries import EntriesStore
@@ -129,6 +130,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
             runtimes = RuntimeRegistry()
             app.state.runtimes = runtimes
             sessions_store = SessionsStore(database)
+            app.state.code_sessions_store = CodeSessionsStore(database)
             entries_store = EntriesStore(database)
             settings_store = SettingsStore(database)
             notifications = Notifications()

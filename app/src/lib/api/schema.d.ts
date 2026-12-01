@@ -2172,7 +2172,7 @@ export interface components {
 			 */
 			session_id: string;
 			/** Kind */
-			kind?: ('teach' | 'practice' | 'chat') | null;
+			kind?: ('teach' | 'practice' | 'chat' | 'code') | null;
 			/** Revision */
 			revision?: number | null;
 			/** Running */
@@ -2753,7 +2753,7 @@ export interface components {
 			 * @default teach
 			 * @enum {string}
 			 */
-			kind: 'teach' | 'practice' | 'chat';
+			kind: 'teach' | 'practice' | 'chat' | 'code';
 			/**
 			 * Created At
 			 * Format: date-time
@@ -2816,7 +2816,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'teach' | 'practice' | 'chat';
+			kind: 'teach' | 'practice' | 'chat' | 'code';
 			/**
 			 * Updated At
 			 * Format: date-time

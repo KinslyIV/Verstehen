@@ -352,6 +352,8 @@ class TurnService:
             session = await self.sessions_store.get(state.session_id)
             if session is None:
                 return Refused(404, {"error": "Unknown session"})
+            if session.kind == "code":
+                return Refused(400, {"error": "Code sessions do not run turns"})
             if state.runtime.handoff_starting and not state.for_handoff:
                 return Refused(
                     409, {"error": "A turn is already running for this session"}
