@@ -223,3 +223,22 @@ test('a_failed_startup_restore_is_sent_again_by_retry', async () => {
 	expect(restoreCodeSession).toHaveBeenCalledTimes(2);
 	expect(reconcileCodeSession).not.toHaveBeenCalled();
 });
+
+test('the_add_tab_button_is_disabled_at_the_tab_limit', async () => {
+	const full = {
+		tabs: Array.from({ length: 16 }, (_, n) => ({
+			id: `tab-${n}`,
+			direction: null,
+			ratio: 0.5,
+			panes: [{ id: `pane-${n}`, kind: 'shell' }]
+		})),
+		activeTabId: 'tab-0'
+	};
+	vi.mocked(getCodeSession).mockResolvedValue({ id: 's1', folder: '/p', layout: full } as never);
+	vi.mocked(restoreCodeSession).mockImplementation(async () => answerAll(full));
+	const screen = await render(CodePageHost);
+	await expect.element(screen.getByTestId('code-add-tab')).toBeDisabled();
+	await expect
+		.element(screen.getByTestId('code-add-tab'))
+		.toHaveAttribute('title', 'At most 16 tabs');
+});

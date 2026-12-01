@@ -191,7 +191,7 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
 - Tests (vitest): layout reducer (split once only, close collapses, restore); shortcut suppression
   while a terminal is focused.
 - Verify flows: `code-session` (create with the fake picker, open a shell, type `echo hi`, see
-  `hi`, split, add a tab, reload, layout restored with fresh shells), `code-shortcuts` (Ctrl+J in a
+  `hi`, split, add a tab, reload, layout restored: running shells reattached with the same PID, an exited pane replaced), `code-shortcuts` (Ctrl+J in a
   focused terminal does not open side chat). Feature-map entries.
 - Scoped check: `make check AREA='terminal session'`, `make verify FLOW='code-session code-shortcuts'`.
 

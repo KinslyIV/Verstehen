@@ -72,7 +72,7 @@ class LayoutTab(BaseModel):
     id: str = Field(min_length=1)
     title: str | None = None
     direction: Literal["right", "down"] | None
-    ratio: float
+    ratio: float = Field(strict=True, allow_inf_nan=False)
     panes: list[LayoutPane] = Field(min_length=1, max_length=2)
 
 
@@ -93,13 +93,44 @@ class CodeLayout(BaseModel):
 
 class ReconcileLayoutInput(BaseModel):
     layout: CodeLayout
-    cols: int = Field(80, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION)
-    rows: int = Field(24, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION)
+    cols: int = Field(
+        80, strict=True, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION
+    )
+    rows: int = Field(
+        24, strict=True, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION
+    )
+
+
+def _inline_definitions(
+    node: JsonValue, definitions: dict[str, JsonValue]
+) -> JsonValue:
+    if isinstance(node, list):
+        return [_inline_definitions(item, definitions) for item in node]
+    if not isinstance(node, dict):
+        return node
+    reference = node.get("$ref")
+    if isinstance(reference, str):
+        return _inline_definitions(
+            definitions[reference.removeprefix("#/$defs/")], definitions
+        )
+    return {key: _inline_definitions(value, definitions) for key, value in node.items()}
+
+
+def _reconcile_body_schema() -> JsonValue:
+    """The request schema with its `$defs` inlined, for the route that reads the body itself."""
+    schema: dict[str, JsonValue] = ReconcileLayoutInput.model_json_schema()
+    definitions = schema.pop("$defs", {})
+    assert isinstance(definitions, dict)
+    return _inline_definitions(schema, definitions)
 
 
 class RestoreInput(BaseModel):
-    cols: int = Field(80, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION)
-    rows: int = Field(24, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION)
+    cols: int = Field(
+        80, strict=True, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION
+    )
+    rows: int = Field(
+        24, strict=True, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION
+    )
 
 
 class PaneTerminalState(BaseModel):
@@ -241,7 +272,16 @@ def _layout_panes(layout: CodeLayout) -> list[tuple[str, str]]:
     return [(pane.id, pane.kind) for tab in layout.tabs for pane in tab.panes]
 
 
-@router.put("/api/code/sessions/{session_id}/layout", response_model=ReconciledLayout)
+@router.put(
+    "/api/code/sessions/{session_id}/layout",
+    response_model=ReconciledLayout,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": _reconcile_body_schema()}},
+        }
+    },
+)
 async def reconcile_code_session(
     session_id: str,
     request: Request,

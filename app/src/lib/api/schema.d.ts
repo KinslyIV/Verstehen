@@ -6923,7 +6923,48 @@ export interface operations {
 			};
 			cookie?: never;
 		};
-		requestBody?: never;
+		requestBody: {
+			content: {
+				'application/json': {
+					/** CodeLayout */
+					layout: {
+						/** Tabs */
+						tabs: {
+							/** Id */
+							id: string;
+							/** Title */
+							title?: string | null;
+							/** Direction */
+							direction: ('right' | 'down') | null;
+							/** Ratio */
+							ratio: number;
+							/** Panes */
+							panes: {
+								/** Id */
+								id: string;
+								/**
+								 * Kind
+								 * @enum {string}
+								 */
+								kind: 'shell' | 'claude' | 'codex';
+							}[];
+						}[];
+						/** Activetabid */
+						activeTabId: string | null;
+					};
+					/**
+					 * Cols
+					 * @default 80
+					 */
+					cols?: number;
+					/**
+					 * Rows
+					 * @default 24
+					 */
+					rows?: number;
+				};
+			};
+		};
 		responses: {
 			/** @description Successful Response */
 			200: {

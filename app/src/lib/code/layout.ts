@@ -1,5 +1,8 @@
 import type { PaneKind } from '#lib/api/client.js';
 
+/** Matches the backend's `MAX_LAYOUT_TABS`. */
+export const MAX_LAYOUT_TABS = 16;
+
 export type SplitDirection = 'right' | 'down';
 
 export interface PersistedCodePane {
@@ -79,6 +82,7 @@ export function createTab(
 	kind: PaneKind = 'shell',
 	terminalId: string | null = null
 ): CodeLayoutState {
+	if (state.tabs.length >= MAX_LAYOUT_TABS) return state;
 	const tabId = crypto.randomUUID();
 	const tab: CodeTabState = {
 		id: tabId,

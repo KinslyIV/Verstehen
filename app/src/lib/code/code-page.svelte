@@ -17,6 +17,7 @@
 		closeTab,
 		createTab,
 		emptyLayout,
+		MAX_LAYOUT_TABS,
 		markPaneExited,
 		selectTab,
 		setSplitRatio,
@@ -51,6 +52,7 @@
 	const restoreFailed = $derived(restoreError !== null);
 	const folderName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
 	const activeTab = $derived(layout.tabs.find((tab) => tab.id === layout.activeTabId));
+	const tabLimitReached = $derived(layout.tabs.length >= MAX_LAYOUT_TABS);
 	const canSplit = $derived(activeTab !== undefined && activeTab.panes.length < 2);
 
 	function change(update: (layout: CodeLayoutState) => CodeLayoutState, save = true) {
@@ -222,9 +224,9 @@
 			<Popover.Trigger
 				type="button"
 				data-testid="code-add-tab"
-				disabled={loading || restoreFailed}
+				disabled={loading || restoreFailed || tabLimitReached}
 				aria-label="New terminal tab"
-				title="New terminal tab"
+				title={tabLimitReached ? `At most ${MAX_LAYOUT_TABS} tabs` : 'New terminal tab'}
 				class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 			>
 				<Plus class="size-4" aria-hidden="true" />

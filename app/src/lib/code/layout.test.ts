@@ -6,6 +6,7 @@ import {
 	emptyLayout,
 	fromPersistedLayout,
 	hasSavedLayout,
+	MAX_LAYOUT_TABS,
 	selectTab,
 	setSplitRatio,
 	splitPane,
@@ -123,4 +124,11 @@ test('an_explicitly_saved_empty_layout_is_distinct_from_a_never_saved_one', () =
 	expect(hasSavedLayout(undefined)).toBe(false);
 	expect(hasSavedLayout({ tabs: [], activeTabId: null })).toBe(true);
 	expect(fromPersistedLayout({ tabs: [], activeTabId: null }).tabs).toEqual([]);
+});
+
+test('creating_a_tab_at_the_tab_limit_is_a_no_op', () => {
+	let layout = emptyLayout();
+	for (let n = 0; n < MAX_LAYOUT_TABS; n += 1) layout = createTab(layout);
+	expect(layout.tabs).toHaveLength(MAX_LAYOUT_TABS);
+	expect(createTab(layout, 'claude')).toBe(layout);
 });

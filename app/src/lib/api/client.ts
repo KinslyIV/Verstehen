@@ -20,6 +20,8 @@ export type ToolResult = components['schemas']['ToolResultEntry'];
 export type FileAccess = components['schemas']['FileAccessSettings'];
 export type ToolCallPart = components['schemas']['ToolCallPart'];
 export type QuestionAnswer = components['schemas']['QuestionAnswer'];
+export type ReconcileLayoutBody =
+	operations['reconcile_code_session_api_code_sessions__session_id__layout_put']['requestBody']['content']['application/json'];
 export type DismissInput = components['schemas']['DismissInput'];
 export type TurnInput = components['schemas']['TurnInput'];
 export type TurnEvent = components['schemas']['TurnEvent'];
@@ -735,7 +737,10 @@ export async function getCodeSession(id: string, signal?: AbortSignal): Promise<
 	return (await request(codeSessionPath(id), { signal })).json();
 }
 /** Saves the layout, then the backend closes terminals of removed panes and opens missing ones. */
-export async function reconcileCodeSession(id: string, layout: unknown): Promise<ReconciledLayout> {
+export async function reconcileCodeSession(
+	id: string,
+	layout: ReconcileLayoutBody['layout']
+): Promise<ReconciledLayout> {
 	return (
 		await request(`${codeSessionPath(id)}/layout`, {
 			method: 'PUT',

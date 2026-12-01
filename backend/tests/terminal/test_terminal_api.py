@@ -1257,6 +1257,42 @@ def test_dimensions_outside_the_bounds_are_refused_before_saving(
         assert ok.status_code == 200
 
 
+def test_dimensions_and_ratio_must_be_strict_numbers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = _session_with_project(client, tmp_path / "strict-project")
+        for extra in ({"cols": "80"}, {"rows": True}, {"cols": 80.5}):
+            refused = _reconcile(
+                client, session_id, _layout("a"), COOKIE_HEADERS, **extra
+            )
+            assert refused.status_code == 400
+            assert _restore(client, session_id, **extra).status_code == 400
+        for ratio in ('"0.5"', "true", "Infinity", "NaN"):
+            body = (
+                '{"layout": {"tabs": [{"id": "t", "direction": null, "ratio": '
+                + ratio
+                + ', "panes": [{"id": "a", "kind": "shell"}]}], "activeTabId": "t"}}'
+            )
+            refused = client.put(
+                f"/api/code/sessions/{session_id}/layout",
+                content=body,
+                headers=COOKIE_HEADERS,
+            )
+            assert refused.status_code == 400
+        assert _detail(client, session_id)["layout"] is None
+
+
+def test_the_openapi_schema_declares_the_layout_request_body(tmp_path: Path):
+    app = create_app(Settings(_data_dir(tmp_path / "data")))
+    put = app.openapi()["paths"]["/api/code/sessions/{session_id}/layout"]["put"]
+    schema = put["requestBody"]["content"]["application/json"]["schema"]
+    assert "layout" in schema["properties"]
+    assert "$ref" not in str(schema)
+
+
 def test_a_websocket_resize_outside_the_bounds_is_ignored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
