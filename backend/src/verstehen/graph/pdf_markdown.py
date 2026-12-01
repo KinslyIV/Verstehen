@@ -3,13 +3,16 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from pydantic import BaseModel
 
 from verstehen.teaching.pdf_lock import PDF_LOCK
 
 BULLET = re.compile(r"^\s*[\u2022\u25CF\u25AA\u2013\u2014\uF0B7-]\s+")
-MARKER = re.compile(r"^[\u2022\u25CF\u25AA\u2013\u2014\uF0B7-]$")
+SYMBOL_FONT = re.compile(r"symbol|wingdings", re.IGNORECASE)
+SYMBOL_BULLETS = {"\uf0b7": "\u2022", "\uf0a7": "\u25aa", "\uf06c": "\u25cf"}
+MAX_FRAGMENT_GAP = 3
 COMPAT = re.compile(r"[\uFB00-\uFB06\uFB50-\uFDFF\uFE70-\uFEFF]+")
 
 
@@ -28,63 +31,126 @@ class Line:
     rotated: bool
 
 
+class Glyph(NamedTuple):
+    char: str
+    left: float
+    right: float
+    size: float
+
+
+@dataclass
+class Fragment:
+    """Characters MuPDF grouped into one line; `baseline` is measured from the page bottom."""
+
+    glyphs: list[Glyph]
+    baseline: float
+    rotated: bool
+
+    @property
+    def left(self) -> float:
+        return self.glyphs[0].left
+
+    @property
+    def right(self) -> float:
+        return self.glyphs[-1].right
+
+    @property
+    def size(self) -> float:
+        return max(glyph.size for glyph in self.glyphs if glyph.char.strip())
+
+    def text(self) -> str:
+        """Insert a space where the gap between glyphs exceeds a quarter of the font size."""
+        chars = []
+        for previous, glyph in zip([None, *self.glyphs], self.glyphs):
+            if (
+                previous
+                and not self.rotated
+                and glyph.left - previous.right > glyph.size * 0.25
+                and previous.char.strip()
+                and glyph.char.strip()
+            ):
+                chars.append(" ")
+            chars.append(glyph.char)
+        return "".join(chars)
+
+
 def clean(text: str) -> str:
     text = COMPAT.sub(lambda m: unicodedata.normalize("NFKC", m[0]), text)
     return re.sub(r"[\uE000-\uF8FF\x00-\x08\x0B\x0C\x0E-\x1F\x7F]", "", text)
 
 
 def scan_page(page) -> list[Line]:
+    """Rebuild a page's lines from MuPDF's characters: same-baseline fragments join left to right."""
+    merged: list[Fragment] = []
+    for fragment in page_fragments(page):
+        if merged and same_line(merged[-1], fragment):
+            first, second = sorted((merged[-1], fragment), key=lambda f: f.left)
+            merged[-1] = Fragment(
+                [*first.glyphs, *second.glyphs], first.baseline, False
+            )
+        else:
+            merged.append(fragment)
+    lines = []
+    for fragment in merged:
+        value = " ".join(clean(fragment.text()).split())
+        if value:
+            lines.append(
+                Line(
+                    value,
+                    fragment.size,
+                    fragment.left,
+                    fragment.baseline,
+                    fragment.rotated,
+                )
+            )
+    return lines
+
+
+def page_fragments(page) -> list[Fragment]:
     import pymupdf
 
     flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
-    height = page.rect.height
-    lines = []
+    fragments = []
     for block in page.get_text("rawdict", flags=flags)["blocks"]:
-        for source in block.get("lines", []):
-            chars = [char for span in source["spans"] for char in span["chars"]]
-            value = " ".join(clean("".join(char["c"] for char in chars)).split())
-            sizes = [
-                span["size"]
-                for span in source["spans"]
-                if any(char["c"].strip() for char in span["chars"])
-            ]
-            if value and sizes:
-                first = next(char for char in chars if char["c"].strip())["bbox"]
-                dx, dy = source["dir"]
-                lines.append(
-                    Line(
-                        value,
-                        max(sizes),
-                        first[0],
-                        height - first[3],
-                        abs(math.atan2(dy, dx)) > 0.01,
+        for line in block.get("lines", []):
+            chars = [(char, span) for span in line["spans"] for char in span["chars"]]
+            while chars and not chars[-1][0]["c"].strip():
+                chars.pop()
+            while chars and not chars[0][0]["c"].strip():
+                chars.pop(0)
+            if chars:
+                dx, dy = line["dir"]
+                glyphs = [
+                    Glyph(
+                        bullet_glyph(char["c"], span["font"]),
+                        char["bbox"][0],
+                        char["bbox"][2],
+                        span["size"],
                     )
+                    for char, span in chars
+                ]
+                baseline = page.rect.height - chars[0][0]["origin"][1]
+                fragments.append(
+                    Fragment(glyphs, baseline, abs(math.atan2(dy, dx)) > 0.01)
                 )
-    return join_markers(lines)
+    return fragments
 
 
-def join_markers(lines: list[Line]) -> list[Line]:
-    """Rejoin a list marker that MuPDF split from the text after it on the same baseline."""
-    joined: list[Line] = []
-    for line in lines:
-        marker = joined[-1] if joined else None
-        if (
-            marker
-            and MARKER.match(marker.text)
-            and not line.rotated
-            and line.x > marker.x
-            and abs(line.y - marker.y) <= max(line.size, marker.size) * 0.5
-        ):
-            joined[-1] = Line(
-                f"{marker.text} {line.text}",
-                max(marker.size, line.size),
-                marker.x,
-                marker.y,
-                marker.rotated,
-            )
-        else:
-            joined.append(line)
-    return joined
+def bullet_glyph(char: str, font: str) -> str:
+    if char == "\u00b7" and SYMBOL_FONT.search(font):
+        return "\u2022"
+    return SYMBOL_BULLETS.get(char, char)
+
+
+def same_line(a: Fragment, b: Fragment) -> bool:
+    size = max(a.size, b.size)
+    first, second = sorted((a, b), key=lambda f: f.left)
+    return (
+        not a.rotated
+        and not b.rotated
+        and abs(a.baseline - b.baseline) <= size * 0.25
+        and -size * 0.25 <= second.left - first.right <= size * MAX_FRAGMENT_GAP
+    )
 
 
 def lines_to_markdown(lines: list[Line]) -> str:

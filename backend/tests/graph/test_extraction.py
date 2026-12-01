@@ -836,6 +836,79 @@ def test_pdf_list_markers_drawn_apart_from_their_text_stay_list_items():
     assert "- first\n  - nested" in result.markdown
 
 
+def pdf_page_markdown(draw) -> str:
+    import pymupdf
+
+    from verstehen.graph.pdf_markdown import convert_pdf
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=600, height=800)
+        for row in range(3):
+            page.insert_text(
+                (50, 110 + row * 16),
+                "Body prose carries most of the characters on this page.",
+                fontsize=11,
+            )
+        draw(page)
+        [result] = convert_pdf(document.tobytes())
+    return result.markdown
+
+
+def test_pdf_list_text_drawn_before_its_marker_stays_a_list_item():
+    def draw(page):
+        for x, y, text in ((50, 200, "first"), (80, 216, "nested")):
+            page.insert_text((x + 22, y), text, fontsize=11)
+            page.insert_text((x, y), "-", fontsize=11)
+
+    assert "- first\n  - nested" in pdf_page_markdown(draw)
+
+
+def test_pdf_symbol_font_bullets_stay_list_items_inline_and_apart():
+    def draw(page):
+        page.insert_text((50, 200), "\u00b7", fontsize=11, fontname="symb")
+        page.insert_text((62, 200), "inline", fontsize=11)
+        page.insert_text((80, 216), "\u00b7", fontsize=11, fontname="symb")
+        page.insert_text((102, 216), "apart", fontsize=11)
+        page.insert_text((50, 260), "a \u00b7 b", fontsize=11)
+
+    markdown = pdf_page_markdown(draw)
+    assert "- inline\n  - apart" in markdown
+    assert "a \u00b7 b" in markdown
+
+
+@pytest.mark.parametrize("offset", [0, 5])
+def test_pdf_dash_does_not_absorb_text_from_another_column(offset):
+    def draw(page):
+        page.insert_text((50, 200), "-", fontsize=11)
+        page.insert_text((350, 200 + offset), "other column text", fontsize=11)
+
+    markdown = pdf_page_markdown(draw)
+    assert "- other column text" not in markdown
+    assert "\n\nother column text" in markdown
+
+
+def test_pdf_rotated_dash_does_not_absorb_horizontal_text():
+    def draw(page):
+        page.insert_text((50, 200), "-", fontsize=11, rotate=90)
+        page.insert_text((70, 200), "horizontal text", fontsize=11)
+
+    markdown = pdf_page_markdown(draw)
+    assert "- horizontal text" not in markdown
+    assert "\n\nhorizontal text" in markdown
+
+
+def test_pdf_widely_spaced_mixed_font_title_stays_one_heading_before_the_body():
+    import pymupdf
+
+    def draw(page):
+        x = 50
+        for word, font in (("Wide", "hebo"), ("spaced", "helv"), ("title", "tibo")):
+            page.insert_text((x, 60), word, fontsize=28, fontname=font)
+            x += pymupdf.get_text_length(word, fontname=font, fontsize=28) + 56
+
+    assert pdf_page_markdown(draw).startswith("# Wide spaced title\n\nBody prose")
+
+
 def test_non_pdf_bytes_are_refused():
     import pymupdf
 
