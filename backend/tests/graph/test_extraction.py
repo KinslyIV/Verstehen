@@ -815,6 +815,39 @@ def test_pdf_scan_keeps_size_position_rotation_and_nested_bullets():
     assert "# side label" not in result.markdown
 
 
+def test_pdf_list_markers_drawn_apart_from_their_text_stay_list_items():
+    import pymupdf
+
+    from verstehen.graph.pdf_markdown import convert_pdf
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=600, height=800)
+        for row in range(3):
+            page.insert_text(
+                (50, 110 + row * 16),
+                "Body prose carries most of the characters on this page.",
+                fontsize=11,
+            )
+        for x, y, text in ((50, 200, "first"), (80, 216, "nested")):
+            page.insert_text((x, y), "-", fontsize=11)
+            page.insert_text((x + 22, y), text, fontsize=11)
+        data = document.tobytes()
+    [result] = convert_pdf(data)
+    assert "- first\n  - nested" in result.markdown
+
+
+def test_non_pdf_bytes_are_refused():
+    import pymupdf
+
+    from verstehen.graph.pdf_markdown import convert_pdf
+
+    with pymupdf.open() as document:
+        document.new_page(width=10, height=10)
+        png = document[0].get_pixmap().tobytes("png")
+    with pytest.raises(ValueError, match="not a PDF"):
+        convert_pdf(png)
+
+
 def test_abort_before_first_task_step_clears_source_registry(tmp_path):
     async def scenario():
         async def respond(messages, info):

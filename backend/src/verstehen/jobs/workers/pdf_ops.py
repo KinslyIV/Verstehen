@@ -13,6 +13,8 @@ def open_pdf(path: Path):
 
     with PDF_LOCK, regular_file(path) as stream:
         with pymupdf.open(stream=stream.read(), filetype="pdf") as document:
+            if not document.is_pdf:
+                raise ValueError("File is not a PDF")
             if document.needs_pass:
                 raise ValueError("PDF is password protected")
             yield document
@@ -111,6 +113,7 @@ def pdf_render(path: Path, spec: str, dpi: int = 150) -> list[tuple[int, bytes]]
     images = []
     with open_pdf(path) as document:
         for number in page_numbers(spec, len(document))[:6]:
-            pixmap = document[number - 1].get_pixmap(dpi=dpi)
-            images.append((number, pixmap.tobytes("png")))
+            images.append(
+                (number, document[number - 1].get_pixmap(dpi=dpi).tobytes("png"))
+            )
     return images

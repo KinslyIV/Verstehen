@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from verstehen.teaching.pdf_lock import PDF_LOCK
 
 BULLET = re.compile(r"^\s*[\u2022\u25CF\u25AA\u2013\u2014\uF0B7-]\s+")
+MARKER = re.compile(r"^[\u2022\u25CF\u25AA\u2013\u2014\uF0B7-]$")
 COMPAT = re.compile(r"[\uFB00-\uFB06\uFB50-\uFDFF\uFE70-\uFEFF]+")
 
 
@@ -59,7 +60,31 @@ def scan_page(page) -> list[Line]:
                         abs(math.atan2(dy, dx)) > 0.01,
                     )
                 )
-    return lines
+    return join_markers(lines)
+
+
+def join_markers(lines: list[Line]) -> list[Line]:
+    """Rejoin a list marker that MuPDF split from the text after it on the same baseline."""
+    joined: list[Line] = []
+    for line in lines:
+        marker = joined[-1] if joined else None
+        if (
+            marker
+            and MARKER.match(marker.text)
+            and not line.rotated
+            and line.x > marker.x
+            and abs(line.y - marker.y) <= max(line.size, marker.size) * 0.5
+        ):
+            joined[-1] = Line(
+                f"{marker.text} {line.text}",
+                max(marker.size, line.size),
+                marker.x,
+                marker.y,
+                marker.rotated,
+            )
+        else:
+            joined.append(line)
+    return joined
 
 
 def lines_to_markdown(lines: list[Line]) -> str:
@@ -141,6 +166,8 @@ def convert_pdf(data: bytes, max_pages: int = 1000) -> list[PdfPage]:
     import pymupdf
 
     with PDF_LOCK, pymupdf.open(stream=data, filetype="pdf") as document:
+        if not document.is_pdf:
+            raise ValueError("This file is not a PDF.")
         if document.needs_pass:
             raise ValueError("This PDF is password protected.")
         if len(document) > max_pages:
