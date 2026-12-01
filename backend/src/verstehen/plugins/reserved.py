@@ -30,5 +30,7 @@ RESERVED_TOOL_NAMES = frozenset(
         "read_session",
         "read_app_guide",
         "prepare_session",
+        "read_mcp_servers",
+        "propose_settings_change",
     }
 )

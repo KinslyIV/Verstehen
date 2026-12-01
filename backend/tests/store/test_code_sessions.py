@@ -27,7 +27,7 @@ async def create_code_session(
     return session
 
 
-def test_migration_0012_widens_kind_to_code_and_keeps_every_existing_row(
+def test_migration_0013_widens_kind_to_code_and_keeps_every_existing_row(
     tmp_path: Path,
 ):
     through_0011 = tmp_path / "migrations_0011"

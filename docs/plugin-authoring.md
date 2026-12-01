@@ -52,7 +52,7 @@ def activate(ctx):  # sync or async; may return a cleanup function
   loop and must not block (use `await`, `asyncio.to_thread` or a sync `activate`). If `activate` is
   still finishing after the plugin is disabled, a late `ctx.cleanup(fn)` or returned cleanup runs
   immediately instead of throwing, and re-enabling waits for it.
-- Agent names: `prober`, `teacher`, `practice` (the practitioner). Hooks only add; a tool whose name
+- Agent names: `prober`, `teacher`, `practice` (the practitioner), `chat` (the chat agent). Hooks only add; a tool whose name
   clashes with any built-in tool or another plugin's tool is refused, and your plugin adds no tools
   and no instructions to that turn (Settings → Plugins shows the warning). A plugin that is disabled
   mid-turn stops at once: its async tool calls in flight are cancelled. A synchronous tool or sync

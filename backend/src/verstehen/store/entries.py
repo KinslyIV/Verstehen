@@ -103,6 +103,7 @@ class MarkerEntry(EntryBase):
         "compaction",
         "side-question",
         "side-question-told",
+        "settings-proposal-outcome",
     ]
     content: str
     details: JsonValue = None

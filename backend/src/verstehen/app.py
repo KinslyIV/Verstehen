@@ -33,6 +33,7 @@ from verstehen.api.prompts import router as prompts_router
 from verstehen.api.providers import router as providers_router
 from verstehen.api.server_setup import router as server_setup_router
 from verstehen.api.sessions import router as sessions_router
+from verstehen.api.settings_proposals import router as settings_proposals_router
 from verstehen.api.side_chats import router as side_chats_router
 from verstehen.api.sync import router as sync_router
 from verstehen.api.sync_status import router as sync_status_router
@@ -67,13 +68,14 @@ from verstehen.session.events import Notification, Notifications
 from verstehen.session.jobs import JobService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService
+from verstehen.session.settings_proposals import SettingsProposalService
 from verstehen.session.stats import StatsService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeSessionsStore
-from verstehen.store.database import open_database
+from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.entries import EntriesStore
 from verstehen.store.graph import GraphStore
@@ -92,7 +94,12 @@ from verstehen.sync.provision import (
     ServerProxy,
 )
 from verstehen.sync.service import SyncService
-from verstehen.teaching.chat import ChatAccountStatus, ChatSearchKeysStatus
+from verstehen.teaching.chat import (
+    ChatAccountCatalog,
+    ChatAccountStatus,
+    ChatCatalogModel,
+    ChatSearchKeysStatus,
+)
 from verstehen.terminal.folder_picker import FolderPicker, StaticFolderPicker
 from verstehen.terminal.service import TerminalService
 
@@ -135,7 +142,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         """Keep a migrated database available to routes for the application lifetime."""
-        async with open_database(settings.data_dir / "verstehen.db") as database:
+        async with open_database(settings.data_dir / DATABASE_FILE) as database:
             await migrate(database)
             app.state.database = database
             app.state.data_dir = settings.data_dir
@@ -373,6 +380,20 @@ def create_app(
                     effective_engine=status.effective_engine,
                 )
 
+            async def read_saved_catalog() -> list[ChatAccountCatalog]:
+                return [
+                    ChatAccountCatalog(
+                        account_id=entry.account.id,
+                        label=entry.account.label,
+                        usable=entry.account.usable,
+                        models=[
+                            ChatCatalogModel.model_validate(model, from_attributes=True)
+                            for model in entry.models
+                        ],
+                    )
+                    for entry in await asyncio.to_thread(catalog_store.read)
+                ]
+
             app.state.turn_service = turn_service = TurnService(
                 sessions_store,
                 entries_store,
@@ -394,6 +415,7 @@ def create_app(
                 plugin_service,
                 accounts_status=read_accounts_status,
                 search_keys_status=read_search_keys_status,
+                saved_catalog=read_saved_catalog,
             )
 
             app.state.job_service = JobService(
@@ -409,6 +431,19 @@ def create_app(
                 settings.data_dir,
                 prompt_lock,
                 sync_store,
+                prompt_edit_lock,
+            )
+            app.state.settings_proposal_service = SettingsProposalService(
+                sessions_store,
+                entries_store,
+                settings_store,
+                runtimes,
+                notifications,
+                app.state.provider_service,
+                app.state.prompt_overrides_service,
+                plugin_service,
+                turn_service.delivery_service,
+                settings.data_dir,
                 prompt_edit_lock,
             )
             sync_service = SyncService(
@@ -569,6 +604,7 @@ def create_app(
     app.include_router(sessions_router)
     app.include_router(code_router)
     app.include_router(terminal_ws_router)
+    app.include_router(settings_proposals_router)
     app.include_router(images_router)
     app.include_router(jobs_router)
     app.include_router(side_chats_router)

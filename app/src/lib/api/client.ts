@@ -75,6 +75,7 @@ export type TerminalAgent = components['schemas']['TerminalAgent'];
 export type PaneKind = TerminalAgent['kind'];
 export type OpenedTerminal = components['schemas']['OpenedTerminal'];
 export type RunningTerminal = components['schemas']['RunningTerminal'];
+export type ProposalOutcome = components['schemas']['ProposalOutcome'];
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
 	constructor(
@@ -258,6 +259,27 @@ export async function dismissQuestion(
 }
 export async function abortSession(id: string): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/abort`, { method: 'POST' });
+}
+
+const proposalPath = (id: string, toolCallId: string) =>
+	`${sessionPath(id)}/settings-proposals/${encodeURIComponent(toolCallId)}`;
+export async function applySettingsProposal(
+	id: string,
+	toolCallId: string,
+	itemIds: string[]
+): Promise<ProposalOutcome> {
+	return (
+		await request(`${proposalPath(id, toolCallId)}/apply`, {
+			method: 'POST',
+			body: JSON.stringify({ item_ids: itemIds })
+		})
+	).json();
+}
+export async function dismissSettingsProposal(
+	id: string,
+	toolCallId: string
+): Promise<ProposalOutcome> {
+	return (await request(`${proposalPath(id, toolCallId)}/dismiss`, { method: 'POST' })).json();
 }
 
 /** Decode complete SSE frames across arbitrary UTF-8 and network boundaries. */

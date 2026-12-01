@@ -14,6 +14,8 @@ const TOOL_LABELS: Record<string, string> = {
 	list_propositions: 'Reading knowledge graph…',
 	read_app_guide: 'Checking guide…',
 	prepare_session: 'Preparing session…',
+	read_mcp_servers: 'Checking settings…',
+	propose_settings_change: 'Preparing proposal…',
 	read: 'Reading file…',
 	ls: 'Searching files…',
 	find: 'Searching files…',

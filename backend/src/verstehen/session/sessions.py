@@ -313,6 +313,14 @@ class SessionService:
             session = await self.sessions_store.get(session_id)
             if session is None:
                 return Refused(404, {"error": "Not found"})
+            if runtime.applying_proposal:
+                return Refused(
+                    409,
+                    {
+                        "error": "Settings changes are being applied in this session — try again when they finish",
+                        "code": "turn_in_flight",
+                    },
+                )
             if runtime.turn_in_flight:
                 return Refused(
                     409,

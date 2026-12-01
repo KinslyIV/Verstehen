@@ -198,11 +198,17 @@ after its plugin is removed.
   them while excluding `mcp.cli` (whose `cli.py` calls `sys.exit(1)` without optional `typer`).
 - **`practice` means the practitioner;** a session's `kind` is `teach|practice|chat` in the API,
   `teaching|practice|chat` in plugin placements (`chat` supports agent hooks and `top-bar` actions,
-  while `turn-settled` observers remain teaching/practice-only). All 9 built-in Chat tools are listed in
+  while `turn-settled` observers remain teaching/practice-only). All 11 built-in Chat tools are listed in
   `plugins/reserved.py` and `built-in-tools.ts`.
 - **`{@html}`** is used once, in `plugin-icon.svelte`, for trusted SVG from the plugin.
 
 ## MCP Servers plugin
+
+It is the one plugin core knows: the Chat agent's `read_mcp_servers` and MCP settings proposals
+read and write it only through `plugins/mcp_servers.py`, which calls the running plugin's exposed
+functions and validates with its settings models. `read_mcp_servers` is offered only when the plugin
+is running at turn setup and refuses if it stops mid-turn; MCP proposal items are refused without
+the running plugin.
 
 The [MCP Servers plugin](../../backend/src/verstehen/core_plugins/mcp-servers/README.md) is built
 into the desktop app. An earlier manual installation keeps its enable choice and server settings.

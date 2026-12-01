@@ -28,7 +28,7 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
 
 ## Storage
 
-- Migration [`0012_code_sessions.sql`](../../backend/src/verstehen/store/migrations/0012_code_sessions.sql)
+- Migration [`0013_code_sessions.sql`](../../backend/src/verstehen/store/migrations/0013_code_sessions.sql)
   widens `sessions.kind` to include `code` (the FK-safe rebuild from `0011`) and adds
   `code_sessions(session_id PK → sessions ON DELETE CASCADE, folder, layout JSON)`. Recent project
   folders are a query over `code_sessions` (newest session first, distinct).

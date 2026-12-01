@@ -1,0 +1,2 @@
+-- No table changes. Synced entries gained the `settings-proposal-outcome` marker type,
+-- so peers without it must be refused at the sync handshake.

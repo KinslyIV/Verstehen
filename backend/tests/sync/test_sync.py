@@ -573,6 +573,36 @@ def test_job_recovery_and_delivery_ignore_other_device_jobs_and_from_sync_notifi
     asyncio.run(run())
 
 
+def test_a_peer_on_schema_11_is_refused_at_the_handshake(tmp_path: Path):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            assert await server_app.state.sync_store.schema_version() > 11
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=server_app),
+                base_url="http://127.0.0.1",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client:
+                pushed = await client.post(
+                    "/api/sync/push",
+                    json={"device_id": "old", "schema_version": 11, "changes": []},
+                )
+                pulled = await client.get(
+                    "/api/sync/pull", params={"since": 0, "schema_version": 11}
+                )
+            for refusal in (pushed, pulled):
+                assert refusal.status_code == 409
+                assert refusal.json()["code"] == "schema_mismatch"
+                assert refusal.json()["client_schema_version"] == 11
+            # The same refusal pauses a laptop that has not applied 0012.
+            async with laptop_app.state.database.transaction() as conn:
+                await conn.execute("DELETE FROM schema_migrations WHERE number > 11")
+            state = await laptop_app.state.sync_service.sync_now()
+            assert state.status == "update_required"
+
+    asyncio.run(run())
+
+
 def test_sync_routes_auth_mode_gating_and_security(tmp_path: Path):
     async def run() -> None:
         async with two_backends(tmp_path) as (server_app, laptop_app, token):

@@ -13,7 +13,7 @@ class ToolInputShape(InlineDefsJsonSchemaTransformer):
         shape = {
             key: value
             for key, value in schema.items()
-            if key not in {"title", "default", "additionalProperties"}
+            if key not in {"title", "default", "additionalProperties", "discriminator"}
         }
         options = shape.get("anyOf")
         if isinstance(options, list) and len(options) == 2 and NULL_SCHEMA in options:

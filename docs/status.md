@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-01 (Code sessions step 1 built).
+> PRs. Last update: 2026-12-01 (Code sessions step 1 built; Chat settings proposals merged).
 
 ## Where we are
 
@@ -93,10 +93,15 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   `phone-heading` title, contextual `workingStatus` indicator with immediate `is_call_tools_node`
   `message_update` flush and elapsed timer, and assistant/learner message footers with Copy,
   `end_response` finish timestamps, and folded `SideEntryButton`.
+- **Chat settings proposals** (branch `t3/chat-settings-proposals`, not yet merged;
+  [plan](plans/chat-settings-proposals.md)): the Chat agent proposes settings, model, prompt, and
+  MCP Servers changes on a card; only the learner's Apply writes them. Secret MCP arguments are
+  hidden from it, learner file tools can't open the app database, and the empty migration `0012`
+  makes sync refuse older peers.
 
 - **Code sessions, step 1** (branch `t3/merge-dev-implement-plan`; [plan](plans/code-sessions.md),
   [terminal](architecture/terminal.md)): fourth session kind (`kind = "code"`, **Code**), migration
-  `0012_code_sessions.sql`, `verstehen.terminal` (PTY processes, `TerminalService`), the terminal
+  `0013_code_sessions.sql`, `verstehen.terminal` (PTY processes, `TerminalService`), the terminal
   WebSocket, native folder dialog, tabs with one split, reattach after reload, Settings → Terminal
   with ligatures, never synced. Tasks 1–8 and four review rounds are done; the docs sync is Task 9.
   The plan is deleted when the milestone merges.

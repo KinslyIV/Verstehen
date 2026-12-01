@@ -13,7 +13,7 @@ import uvicorn
 from verstehen.arguments import parse_arguments
 from verstehen.config import Settings, load_settings, resolve_data_dir
 from verstehen.jobs.workers.headless import DemoRunner
-from verstehen.store.database import open_database
+from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.migrate import migrate
 from verstehen.terminal.folder_picker import FolderPicker
@@ -111,7 +111,7 @@ async def mint_device_token(device_name: str, data_dir: Path) -> dict[str, str]:
     if not cleaned:
         raise ValueError("Device name must not be empty.")
     data_dir.mkdir(parents=True, exist_ok=True)
-    async with open_database(data_dir / "verstehen.db") as database:
+    async with open_database(data_dir / DATABASE_FILE) as database:
         await migrate(database)
         device, token = await DevicesStore(database).create(cleaned)
     return {"device_id": device.id, "token": token}

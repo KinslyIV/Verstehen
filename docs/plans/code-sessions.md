@@ -35,7 +35,7 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
   - The sidebar filter gains **Code**; a Code session's header shows the folder path and a terminal
     icon, with no model picker, stats bar, compaction, Plan/Jobs tabs, or side chat.
 - **What changes:**
-  - **Storage:** migration `0012_code_sessions.sql` widens `sessions.kind` to
+  - **Storage:** migration `0013_code_sessions.sql` widens `sessions.kind` to
     `('teach', 'practice', 'chat', 'code')` (the FK-safe rebuild from `0011`) and adds
     `code_sessions(session_id PK → sessions ON DELETE CASCADE, folder TEXT, layout TEXT JSON)`.
     Recent folders are a query over `code_sessions`.
@@ -108,7 +108,7 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
   before Task 8.**
 
 ### 2. Storage and sync: `kind = "code"` and `code_sessions`
-- `store/migrations/0012_code_sessions.sql`: widen `sessions.kind` (copy `0011`'s rebuild, keep the
+- `store/migrations/0013_code_sessions.sql`: widen `sessions.kind` (copy `0011`'s rebuild, keep the
   `delete_session_usage` trigger and `session_create_requests`), create `code_sessions`.
 - `store/`: a `CodeSessionsStore` (`create`, `get`, `save_layout`, `recent_folders(limit)`);
   `SessionKind` gains `"code"`; `store/sync.py` payload literal gains `"code"` and every outgoing
