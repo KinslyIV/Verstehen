@@ -55,7 +55,11 @@ export class SessionController {
 	private seenPlanResults = new SvelteSet<string>();
 	private displayedPlanId?: string;
 	plan = $state.raw<Plan>();
-	questionArrival = $state({ key: undefined as string | undefined, wasQuestion: false });
+	questionArrival = $state({
+		key: undefined as string | undefined,
+		messageId: undefined as string | undefined,
+		wasQuestion: false
+	});
 	questionCalls = $derived(questionCallsOf(this.record?.entries ?? []));
 	pendingQuestion = $derived.by(() => {
 		const pending = pendingQuestionOf(this.record?.entries ?? []);
@@ -129,9 +133,16 @@ export class SessionController {
 		);
 		this.entries = [...this.saved, ...this.live];
 		this.updatePlan(watched);
-		const key = pendingQuestionOf(record.entries)?.key;
-		if (key !== this.questionArrival.key) {
-			this.questionArrival = { key, wasQuestion: this.questionArrival.key !== undefined };
+		const pending = pendingQuestionOf(record.entries);
+		if (pending?.key !== this.questionArrival.key) {
+			this.questionArrival = {
+				key: pending?.key,
+				messageId: pending?.messageId,
+				wasQuestion:
+					pending !== undefined &&
+					this.questionArrival.messageId !== undefined &&
+					this.questionArrival.messageId === pending.messageId
+			};
 		}
 		if (this.questionDrafts.size) {
 			const pendingKeys = questionCallsOf(record.entries).map(({ key }) => key);
