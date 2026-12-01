@@ -2,13 +2,14 @@
 	import { Check, X } from '@lucide/svelte';
 	import type { QuestionAnswer } from '#lib/api/client.js';
 	import { cn } from '#lib/utils.js';
-	import { answerForPresentation } from './answer-presentation.js';
+	import { answeredOptionLetters, answerForPresentation } from './answer-presentation.js';
 	import ConfidenceRail from './confidence-rail.svelte';
 	import { questionLabel, type Question } from './question-core.js';
 	import ToolContent from './tool-content.svelte';
 
 	let { answer: saved, source }: { answer: QuestionAnswer; source?: Question } = $props();
 	const answer = $derived(answerForPresentation(saved, source));
+	const letters = $derived(answeredOptionLetters(saved, source));
 	const quiz = $derived(answer.kind === 'quiz');
 	const selected = $derived(new Set(answer.answers.map(({ index }) => index)));
 	const correct = $derived(new Set(answer.correct_indices ?? []));
@@ -67,6 +68,7 @@
 				{#each answer.options ?? [] as option (option.index)}
 					{@const picked = selected.has(option.index)}
 					{@const key = quiz && correct.has(option.index)}
+					{@const letter = letters.get(option.index)}
 					{@const description =
 						answer.kind === 'ask' && source?.options[option.index - 1]?.description}
 					<div
@@ -80,6 +82,12 @@
 							!picked && 'text-muted-foreground'
 						)}
 					>
+						{#if letter}<span
+								data-option-letter={letter}
+								class="w-3 shrink-0 text-center text-xs font-medium text-muted-foreground/70"
+							>
+								{letter}
+							</span>{/if}
 						{#if key}<Check
 								aria-label="Correct option"
 								class="size-3.5 shrink-0 text-green-700 dark:text-green-400"

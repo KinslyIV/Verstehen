@@ -3,7 +3,7 @@ import { selectOption, startLesson } from '../questions';
 
 test.use({ script: 'verify/scripts/question-probe-answer.json' });
 
-test('question-probe-answer', async ({ page }) => {
+test('question-probe-answer', async ({ page, request }) => {
 	await startLesson(page);
 	const dock = page.getByTestId('question-dock');
 	const row = page.getByRole('link', { name: /Derivatives and slope/ });
@@ -15,7 +15,16 @@ test('question-probe-answer', async ({ page }) => {
 	await expect(page.getByText('Let’s start with the slope of a straight line.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Retry question' })).toHaveCount(0);
 	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveCount(0);
+	const letters = dock.locator('[data-option-letter]');
+	await expect(letters).toHaveText(['A', 'B', 'C']);
+	await expect(
+		dock.getByRole('button', { name: "I don't know" }).locator('[data-option-letter]')
+	).toHaveCount(0);
 	await selectOption(page, 'Zero');
+	const zeroLetter = (await dock
+		.getByRole('radio', { name: 'Zero', exact: true })
+		.locator('[data-option-letter]')
+		.textContent())!;
 	await expect(dock.getByRole('button', { name: 'Submit answer' })).toBeEnabled();
 	await page.screenshot({ path: test.info().outputPath('dock.png'), animations: 'disabled' });
 	await expect(dock.getByTestId('confidence-value')).toHaveText('90%');
@@ -26,6 +35,25 @@ test('question-probe-answer', async ({ page }) => {
 	const card = page.getByTestId('answered-card');
 	await expect(card.getByText('correct', { exact: true })).toBeVisible();
 	await expect(card.getByTestId('answered-confidence')).toHaveText('70%');
+	await expect(card.locator('[data-option-letter]')).toHaveText(['A', 'B', 'C']);
+	await expect(
+		card
+			.locator('div.rounded-lg', { has: page.getByText('Zero', { exact: true }) })
+			.locator('[data-option-letter]')
+	).toHaveText(zeroLetter);
+	const id = new URL(page.url()).pathname.split('/').at(-1)!;
+	const saved = await (await request.get(`/api/sessions/${id}`)).json();
+	const result = saved.entries.find(
+		(entry: { kind: string; is_error?: boolean }) => entry.kind === 'tool_result' && !entry.is_error
+	);
+	const compact = JSON.parse(result.text);
+	expect(compact.answers).toEqual([
+		{ index: expect.any(Number), label: 'Zero', letter: zeroLetter }
+	]);
+	expect(Object.keys(compact.optionOrder).sort()).toEqual(['A', 'B', 'C']);
+	expect(Object.values(compact.optionOrder).sort()).toEqual([1, 2, 3]);
+	expect(compact.optionOrder[zeroLetter]).toBe(1);
+	expect(result.details.option_order).toEqual(compact.optionOrder);
 	await card.getByText('Your thinking').click();
 	await expect(card.getByText('The height does not change.')).toBeVisible();
 	await card.getByRole('button', { name: 'Why', exact: true }).click();

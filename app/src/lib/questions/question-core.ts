@@ -17,12 +17,16 @@ export interface Option {
 	description?: string;
 }
 
+/** Displayed letter to one-based position in the authored options array. */
+export type OptionOrder = Record<string, number>;
+
 export interface Question {
 	tool: QuestionTool;
 	kind: QuestionKind;
 	question: string;
 	details?: string;
 	options: Option[];
+	optionOrder?: OptionOrder;
 	mode: SelectMode | 'text';
 	questionType?: 'predict' | 'check';
 	correctIndices?: number[];
@@ -134,6 +138,30 @@ export function shuffleOptions(options: Option[], random = Math.random): Option[
 	return shuffled;
 }
 
+const OPTION_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+export function optionLetterAt(displayIndex: number): string | undefined {
+	return OPTION_LETTERS[displayIndex - 1];
+}
+
+/** The letter for a displayed row, only when the saved order maps it. */
+export function displayedOptionLetter(
+	order: OptionOrder | undefined,
+	displayIndex: number
+): string | undefined {
+	const letter = optionLetterAt(displayIndex);
+	return letter && order && Object.hasOwn(order, letter) ? letter : undefined;
+}
+
+/** Letters for the displayed rows, each mapped to its authored position; undefined when 0 or over 26. */
+export function optionOrderOf(authored: Option[], displayed: Option[]): OptionOrder | undefined {
+	if (!displayed.length || displayed.length > OPTION_LETTERS.length) return;
+	const positions = new Map(authored.map((option, i) => [option, i + 1]));
+	return Object.fromEntries(
+		displayed.map((option, i) => [OPTION_LETTERS[i]!, positions.get(option)!])
+	);
+}
+
 export function stripModelValueDebris(value: string): string {
 	return value.replace(/^[\s:."'\x60]+|[\s:."'\x60]+$/g, '');
 }
@@ -188,6 +216,7 @@ export function buildAnswer(question: Question, request: AnswerRequest): Questio
 		question_type: question.questionType,
 		question_text: question.question,
 		options,
+		...(question.optionOrder ? { option_order: question.optionOrder } : {}),
 		dont_know,
 		answers,
 		other: request.other?.trim() || undefined,

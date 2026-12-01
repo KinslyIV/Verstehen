@@ -12,6 +12,7 @@
 	import {
 		buildAnswer,
 		CONFIDENCE_STOPS,
+		displayedOptionLetter,
 		emptyDraft,
 		questionLabel,
 		toggleDontKnow,
@@ -81,7 +82,7 @@
 		return () => onworking?.('');
 	});
 	const rowClass =
-		'flex w-full items-start gap-3 rounded-lg border px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring';
+		'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring';
 
 	function submit() {
 		if (!canSubmit || busy || compacting) return;
@@ -236,16 +237,26 @@
 
 <svelte:window onkeydown={keyboard} />
 
-{#snippet indicator(selected: boolean, square: boolean)}
+{#snippet indicator(selected: boolean, square: boolean, letter?: string)}
 	<span
 		aria-hidden="true"
 		class={cn(
-			'mt-0.5 flex size-4 shrink-0 items-center justify-center border',
+			'flex size-4 shrink-0 items-center justify-center border',
 			square ? 'rounded-sm' : 'rounded-full',
 			selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'
 		)}
 	>
-		{#if selected}
+		{#if letter}
+			<span
+				data-option-letter={letter}
+				class={cn(
+					'text-[0.625rem] leading-none font-medium',
+					!selected && 'text-muted-foreground/70'
+				)}
+			>
+				{letter}
+			</span>
+		{:else if selected}
 			{#if square}<Check class="size-3" />{:else}<span class="size-1.5 rounded-full bg-current"
 				></span>{/if}
 		{/if}
@@ -332,6 +343,7 @@
 				>
 					{#each question.options as option, i (option.value)}
 						{@const selected = draft.selection.selected.has(i)}
+						{@const letter = displayedOptionLetter(question.optionOrder, i + 1)}
 						<div
 							role={mode === 'multi-select' ? 'checkbox' : 'radio'}
 							aria-checked={selected}
@@ -356,7 +368,7 @@
 								}
 							}}
 						>
-							{@render indicator(selected, mode === 'multi-select')}
+							{@render indicator(selected, mode === 'multi-select', letter)}
 							{@render optionContent(option)}
 						</div>
 					{/each}
