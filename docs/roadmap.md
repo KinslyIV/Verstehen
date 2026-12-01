@@ -105,14 +105,14 @@ milestone ports them or a decision records the difference.
 | Compact session sidebar setting (`530cc9f0`) | not ported ([decision](decisions.md#frontend)) |
 | Probing: evidence-led bracketing, plan-changing probes, independence from quizzing (`c4f5a09f`, `ca196470`, `6842bd02`) | port later (prompt text) |
 | Questions: blocking-tool wait instructions removed, reasoning read across answer modes, confidence calibration (`d2214b4c`, `0a8c0445`) | port later (prompt text) |
-| Single-select option letters, historical letters, centered marks (`c3ff55ff`, `7fa9e1fc`) | port later |
+| Single-select option letters, historical letters, centered marks (`c3ff55ff`, `7fa9e1fc`) | ported |
 | Side chat: dock selection mode, answers matched to the preceding question call (`55482a9b`, `60b831d5`) | port later (check first) |
 | Transcript width setting and adaptive question layout, reading position kept (`a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`) | port later |
 | Long transcript rendering, latest learner turn exempt (`f715f6f2`, `7ff1505b`) | port later (matches the known gap below) |
 | Session stats refresh without the transcript (`3077538c`) | M11a (separate stats route) |
 | Plan diagram labels: real-font layout, caps, scaling, font changes, layout reuse (`120c964f`, `25922a5a`, `4c500181`, `a2a1b1a5`, `eca98d22`, `3a8d4d9f`, `c3d36827`) | port later (check first) |
 | Graph labels split between whole characters (`8ff4e990`) | port later (check first) |
-| Copy TeX from display equations; TeX omission healing in code blocks (`44bae34a`, `399d6a74`) | port later (check first) |
+| Copy TeX from display equations; TeX omission healing in code blocks (`44bae34a`, `399d6a74`) | Copy TeX already equivalent (`nodes.svelte`); TeX healing is LH's rich-code-blocks plugin, deferred with the plugin API |
 | Background agents: implicit turn caps removed (`c7dd027b`) | port later (workers use request limits) |
 | Claude Code: parked processes handed off between worker requests, late errors can't restore retired continuations, Fable in the model list (`62a2da58`, `4070d53d`, `39babf15`) | port later (check first) |
 | PDF figure annotation from learner PDFs (`00316ab1`, `6123decd`, `f20aff1c`, `3e6aafcc`) | ported ([jobs](architecture/jobs.md)) |

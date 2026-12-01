@@ -104,7 +104,7 @@ test('the_question_draft_is_restored_after_a_failed_submit', async () => {
 	});
 	vi.mocked(api.postInput).mockRejectedValue(new Error('Network unavailable'));
 	const screen = await render(SessionThread, { id: 'one' });
-	const two = screen.getByRole('radio', { name: 'Two' });
+	const two = screen.getByRole('radio', { name: /^[A-Z]\. Two$/ });
 	await two.click();
 	await userEvent.keyboard('{ArrowLeft}');
 	const thinking = screen.getByRole('textbox', { name: 'Your thinking' });
@@ -143,7 +143,7 @@ test('compacting_session_shows_the_indicator_and_disables_send_and_submit', asyn
 	const screen = await render(SessionThread, { id: 'one' });
 	await expect.element(screen.getByTestId('compacting-indicator')).toBeVisible();
 	await expect.element(screen.getByText('compacting session…')).toBeVisible();
-	await screen.getByRole('radio', { name: 'Two' }).click();
+	await screen.getByRole('radio', { name: /^[A-Z]\. Two$/ }).click();
 	await expect.element(screen.getByRole('button', { name: 'Submit answer' })).toBeDisabled();
 });
 
@@ -161,7 +161,7 @@ test('failed_compaction_clears_indicator_without_markers_and_re_enables_answerin
 	vi.mocked(api.postInput).mockResolvedValue();
 	const screen = await render(SessionThread, { id: 'one' });
 	await expect.element(screen.getByTestId('compacting-indicator')).toBeVisible();
-	await screen.getByRole('radio', { name: 'Two' }).click();
+	await screen.getByRole('radio', { name: /^[A-Z]\. Two$/ }).click();
 	const submit = screen.getByRole('button', { name: 'Submit answer' });
 	await expect.element(submit).toBeDisabled();
 
@@ -331,7 +331,7 @@ test('android_back_opens_the_dismiss_confirmation_for_a_pending_question_like_es
 		entries: [questionBatch('one')]
 	});
 	const screen = await render(SessionThread, { id: 'one' });
-	await expect.element(screen.getByRole('radio', { name: 'Two' })).toBeVisible();
+	await expect.element(screen.getByRole('radio', { name: /^[A-Z]\. Two$/ })).toBeVisible();
 	pressBack();
 	await expect.element(screen.getByText('Dismiss this question?')).toBeVisible();
 	expect(history.back).not.toHaveBeenCalled();
@@ -348,7 +348,7 @@ test('android_back_closes_the_open_drawer_instead_of_asking_to_dismiss', async (
 		entries: [questionBatch('one')]
 	});
 	const screen = await render(SessionThread, { id: 'one' });
-	await expect.element(screen.getByRole('radio', { name: 'Two' })).toBeVisible();
+	await expect.element(screen.getByRole('radio', { name: /^[A-Z]\. Two$/ })).toBeVisible();
 	const drawer = document.createElement('div');
 	drawer.dataset.slot = 'sidebar';
 	drawer.dataset.mobile = 'true';

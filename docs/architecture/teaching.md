@@ -123,6 +123,14 @@ Frontend, `app/src/lib/`:
 - **The model reads LH's camelCase `compactAnswerForModel` JSON**; the stored answer and the API
   use snake_case.
 - **Quiz grading is in the UI**, as in LH: the answer key is in the saved tool call.
+- **Single-select options are lettered** `A`–`Z` in display order (after the quiz shuffle; ask
+  questions are not shuffled) for `probe`, `quiz`, and `ask_user_question` with 1–26 options.
+  `option_order` maps each letter to its one-based position in the authored `options` and is
+  saved on the answer only when lettered. The model's compact result adds `optionOrder` and each
+  selected answer's `letter`; the tool descriptions say so (`OPTION_LETTER_DESCRIPTION`). An older
+  answer without `option_order` is lettered on its card only when it is not dismissed, its option
+  indices are exactly `1..n` (`n ≤ 26`), and its call is single-select with the same option count
+  (`answeredOptionLetters`). Nothing is re-shuffled and no `optionOrder` is invented for the model.
 
 ## Data and events
 

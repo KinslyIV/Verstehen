@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import { startLesson } from '../questions';
+import { optionName, startLesson } from '../questions';
 
 test.use({
 	script: 'verify/scripts/question-probe-answer.json',
@@ -18,8 +18,8 @@ test('mobile-question-dock', async ({ page }) => {
 	expect(box.y + box.height).toBeLessThanOrEqual(780);
 	await page.screenshot({ path: test.info().outputPath('dock.png'), animations: 'disabled' });
 
-	await page.getByRole('radio', { name: 'Zero', exact: true }).tap();
-	await expect(page.getByRole('radio', { name: 'Zero', exact: true })).toHaveAttribute(
+	await page.getByRole('radio', { name: optionName('Zero') }).tap();
+	await expect(page.getByRole('radio', { name: optionName('Zero') })).toHaveAttribute(
 		'aria-checked',
 		'true'
 	);

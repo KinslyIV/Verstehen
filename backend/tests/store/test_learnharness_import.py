@@ -226,6 +226,20 @@ def test_question_answer_details_validate_as_question_answer():
     assert "questionText" not in details
 
 
+def test_option_order_is_kept_as_option_order(tmp_path: Path):
+    lettered = edit_message(
+        tmp_path,
+        "lettered",
+        "r_probe",
+        lambda message, _chat: message["details"].update(optionOrder={"A": 2, "B": 1}),
+    )
+    entries = teach_entries(converted(lettered)).entries
+    details = details_of(entry_named(entries, "r_probe"))
+    assert details["option_order"] == {"A": 2, "B": 1}
+    assert "optionOrder" not in details
+    assert QuestionAnswer.model_validate(details).option_order == {"A": 2, "B": 1}
+
+
 def test_unknown_answer_field_refuses_naming_the_message(tmp_path: Path):
     def edit(folder: Path):
         def change(chat: dict):

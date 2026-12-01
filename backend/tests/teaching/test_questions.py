@@ -29,9 +29,11 @@ from verstehen.teaching.prompts import PROMPTS_DIR, compose_instructions
 from verstehen.teaching.questions.inputs import (
     DismissInput,
     OptionAnswer,
+    OptionSnapshot,
     QuestionAnswer,
     compact_answer_for_model,
     dismissed_answer,
+    new_answer_result,
 )
 from verstehen.teaching.questions.pending import (
     dangling_question_of,
@@ -41,7 +43,12 @@ from verstehen.teaching.questions.pending import (
     question_calls_of,
     question_needs_reveal,
 )
-from verstehen.teaching.questions.tools import QUESTION_POSED_TEXT, invalid_input_text
+from verstehen.teaching.questions.tools import (
+    DESCRIPTIONS,
+    OPTION_LETTER_DESCRIPTION,
+    QUESTION_POSED_TEXT,
+    invalid_input_text,
+)
 from verstehen.teaching.questions.validation import validate_question
 from verstehen.teaching.teacher import build_teacher
 
@@ -497,6 +504,67 @@ def test_compact_answer_preserves_lh_field_order_and_legacy_note():
         '"text":"My answer","other":"Another","confidence":70,"thinking":"Old note",'
         '"thinkingWhileReading":"Observation"}'
     )
+
+
+def test_compact_answer_adds_the_option_order_and_each_selected_letter():
+    lettered = ANSWER.model_copy(
+        update={
+            "options": [
+                OptionSnapshot(index=1, label="Venus"),
+                OptionSnapshot(index=2, label="Mercury"),
+            ],
+            "option_order": {"A": 2, "B": 1},
+            "answers": [OptionAnswer(index=2, label="Mercury", value="a")],
+        }
+    )
+    assert json.loads(compact_answer_for_model(lettered)) == {
+        "kind": "quiz",
+        "optionOrder": {"A": 2, "B": 1},
+        "answers": [{"index": 2, "label": "Mercury", "letter": "B"}],
+        "correct": True,
+        "confidence": 70,
+        "thinking": "Smallest orbit",
+    }
+    other = QuestionAnswer(
+        kind="ask",
+        question_text="Which?",
+        dont_know=False,
+        answers=[],
+        other="Mars",
+        option_order={"A": 1, "B": 2},
+        answered_at="now",
+    )
+    assert compact_answer_for_model(other) == (
+        '{"kind":"ask","optionOrder":{"A":1,"B":2},"other":"Mars"}'
+    )
+
+
+def test_answers_saved_before_letters_stay_unlettered_and_validate():
+    old = QuestionAnswer.model_validate(
+        ANSWER.model_dump(mode="json", exclude_none=True)
+    )
+    assert old.option_order is None
+    assert compact_answer_for_model(old) == compact_answer_for_model(ANSWER)
+    assert "letter" not in compact_answer_for_model(old)
+    assert "optionOrder" not in compact_answer_for_model(
+        dismissed_answer("quiz", "Skipped?")
+    )
+    detailed = new_answer_result(
+        question_calls_of([AssistantEntry(entry_id="a", parts=[probe_call("c")])])[0],
+        ANSWER.model_copy(update={"option_order": {"A": 1}}),
+    )
+    assert isinstance(detailed.details, dict)
+    assert detailed.details["option_order"] == {"A": 1}
+
+
+@pytest.mark.parametrize("name", ["probe", "quiz", "ask_user_question"])
+def test_option_letter_sentence_is_appended_once_to_option_question_tools(name):
+    assert DESCRIPTIONS[name].count(OPTION_LETTER_DESCRIPTION) == 1
+    assert OPTION_LETTER_DESCRIPTION.startswith(
+        "When single-select options are lettered, the result’s `optionOrder` maps"
+    )
+    assert OPTION_LETTER_DESCRIPTION not in DESCRIPTIONS["recall"]
+    assert OPTION_LETTER_DESCRIPTION not in DESCRIPTIONS["explain"]
 
 
 def test_answer_to_non_pending_call_is_400_and_saves_nothing(tmp_path: Path):
