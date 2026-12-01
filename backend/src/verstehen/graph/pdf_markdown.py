@@ -3,6 +3,7 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
+from functools import cached_property
 from typing import NamedTuple
 
 from pydantic import BaseModel
@@ -53,7 +54,7 @@ class Fragment:
     def right(self) -> float:
         return max(glyph.right for glyph in self.glyphs)
 
-    @property
+    @cached_property
     def rtl(self) -> bool:
         return any(
             unicodedata.bidirectional(glyph.char) in ("R", "AL")
@@ -71,7 +72,7 @@ class Fragment:
             if (
                 previous
                 and not self.rotated
-                and gap(previous, glyph, self.rtl) > glyph.size * 0.25
+                and distance(previous, glyph) > glyph.size * 0.25
                 and previous.char.strip()
                 and glyph.char.strip()
             ):
@@ -80,9 +81,9 @@ class Fragment:
         return "".join(chars)
 
 
-def gap(before: Glyph | Fragment, after: Glyph | Fragment, rtl: bool) -> float:
-    """The space between two pieces in reading order; right-to-left text reads leftwards."""
-    return before.left - after.right if rtl else after.left - before.right
+def distance(a: Glyph | Fragment, b: Glyph | Fragment) -> float:
+    """Horizontal space between two boxes in either direction; negative when they overlap."""
+    return max(a.left, b.left) - min(a.right, b.right)
 
 
 def clean(text: str) -> str:
@@ -163,12 +164,11 @@ def reading_order(a: Fragment, b: Fragment) -> tuple[Fragment, Fragment]:
 
 def same_line(a: Fragment, b: Fragment) -> bool:
     size = max(a.size, b.size)
-    first, second = reading_order(a, b)
     return (
         not a.rotated
         and not b.rotated
         and abs(a.baseline - b.baseline) <= size * 0.25
-        and gap(first, second, a.rtl or b.rtl) >= -size * 0.25
+        and distance(a, b) >= -size * 0.25
     )
 
 
