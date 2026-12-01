@@ -266,6 +266,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 settings.data_dir,
                 extraction_service,
                 graph_store,
+                job_runner.images_lock,
                 side_chat_service,
             )
 

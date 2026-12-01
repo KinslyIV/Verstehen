@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import JsonValue
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.messages import ThinkingPart as AiThinkingPart
 
@@ -1774,3 +1775,20 @@ def test_show_image_engine_errors_preserve_text_and_status(tmp_path: Path):
 
     with pytest.raises(ImportRefused, match=r"chat_fx_teach\.json message r_show_bad"):
         converted(fixture_copy(tmp_path / "bad-ok", bad_ok))
+
+
+def test_a_pdf_figure_result_keeps_its_page_and_crop():
+    from verstehen.lh_import.entries import convert_result
+
+    crop: dict[str, JsonValue] = {"x": 0.1, "y": 0.2, "width": 0.5, "height": 0.4}
+    figure: dict[str, JsonValue] = {
+        "path": "/a.pdf",
+        "snapshotId": "a" * 64,
+        "page": 3,
+        "crop": crop,
+    }
+    image = convert_result("visual", {"svg": "<svg/>", "image": figure}, "job")["image"]
+    assert isinstance(image, dict)
+    assert (image["page"], image["crop"]) == (3, crop)
+    whole: dict[str, JsonValue] = {"svg": "<svg/>", "image": {**figure, "crop": None}}
+    assert convert_result("visual", whole, "job")["image"] != image

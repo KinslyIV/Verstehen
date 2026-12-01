@@ -69,6 +69,7 @@ class SessionService:
         data_dir: Path,
         extraction_service: ExtractionService,
         graph_store: GraphStore,
+        images_lock: asyncio.Lock,
         side_chat_service: SideChatService | None = None,
     ):
         self.sessions_store = sessions_store
@@ -82,6 +83,7 @@ class SessionService:
         self.side_chat_service = side_chat_service
         self.extraction_service = extraction_service
         self.graph_store = graph_store
+        self.images_lock = images_lock
         self._create_locks: dict[str, asyncio.Lock] = {}
 
     async def list(self) -> List[ListedSession]:
@@ -340,15 +342,16 @@ class SessionService:
                     delete_sources_traces(ledger, {session_id}, mode)
                     ledger.organization.placements.pop(session_id, None)
 
-                orphaned = await self.sessions_store.delete_with_graph(
-                    session_id, self.graph_store, mutate_graph
-                )
+                async with self.images_lock:
+                    orphaned = await self.sessions_store.delete_with_graph(
+                        session_id, self.graph_store, mutate_graph
+                    )
+                    await asyncio.to_thread(remove_images, self.data_dir, orphaned)
                 if self.side_chat_service is not None:
                     self.side_chat_service.stop_all(session_id)
                 self.extraction_service.forget_failure(session_id)
                 runtime.mark_deleted()
                 runtime.delivery.clear()
-                await asyncio.to_thread(remove_images, self.data_dir, orphaned)
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session_id)
         )
