@@ -1,12 +1,12 @@
+import math
 import re
 import unicodedata
 from collections import Counter
-from contextlib import closing
 from dataclasses import dataclass
 
 from pydantic import BaseModel
 
-from verstehen.teaching.pdfium import PDFIUM_LOCK
+from verstehen.teaching.pdf_lock import PDF_LOCK
 
 BULLET = re.compile(r"^\s*[\u2022\u25CF\u25AA\u2013\u2014\uF0B7-]\s+")
 COMPAT = re.compile(r"[\uFB00-\uFB06\uFB50-\uFDFF\uFE70-\uFEFF]+")
@@ -33,48 +33,32 @@ def clean(text: str) -> str:
 
 
 def scan_page(page) -> list[Line]:
-    import pypdfium2.raw as raw
+    import pymupdf
 
+    flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
+    height = page.rect.height
     lines = []
-    with closing(page.get_textpage()) as text:
-        chars: list[str] = []
-        size = x = y = 0
-        rotated = False
-        previous_end = None
-
-        def flush():
-            nonlocal chars, size, rotated, previous_end
-            value = " ".join(clean("".join(chars)).split())
-            if value:
-                lines.append(Line(value, size, x, y, rotated))
-            chars, size, rotated, previous_end = [], 0, False, None
-
-        for i in range(text.count_chars()):
-            char = chr(raw.FPDFText_GetUnicode(text.raw, i))
-            if char in "\r\n":
-                flush()
-                continue
-            left, bottom, right, top = text.get_charbox(i)
-            font_size = raw.FPDFText_GetFontSize(text.raw, i)
-            angle = raw.FPDFText_GetCharAngle(text.raw, i)
-            if chars and abs(bottom - y) > max(font_size, size, 1) * 0.8:
-                flush()
-            if not chars:
-                x, y = left, bottom
-            if (
-                previous_end is not None
-                and left - previous_end > font_size * 0.25
-                and chars
-                and not chars[-1].isspace()
-                and not char.isspace()
-            ):
-                chars.append(" ")
-            chars.append(char)
-            if char.strip():
-                size = max(size, font_size)
-                rotated |= abs(angle) > 0.01
-            previous_end = right
-        flush()
+    for block in page.get_text("rawdict", flags=flags)["blocks"]:
+        for source in block.get("lines", []):
+            chars = [char for span in source["spans"] for char in span["chars"]]
+            value = " ".join(clean("".join(char["c"] for char in chars)).split())
+            sizes = [
+                span["size"]
+                for span in source["spans"]
+                if any(char["c"].strip() for char in span["chars"])
+            ]
+            if value and sizes:
+                first = next(char for char in chars if char["c"].strip())["bbox"]
+                dx, dy = source["dir"]
+                lines.append(
+                    Line(
+                        value,
+                        max(sizes),
+                        first[0],
+                        height - first[3],
+                        abs(math.atan2(dy, dx)) > 0.01,
+                    )
+                )
     return lines
 
 
@@ -154,29 +138,25 @@ def lines_to_markdown(lines: list[Line]) -> str:
 
 
 def convert_pdf(data: bytes, max_pages: int = 1000) -> list[PdfPage]:
-    import pypdfium2 as pdfium
-    import pypdfium2.raw as raw
+    import pymupdf
 
-    with PDFIUM_LOCK, pdfium.PdfDocument(data) as document:
+    with PDF_LOCK, pymupdf.open(stream=data, filetype="pdf") as document:
+        if document.needs_pass:
+            raise ValueError("This PDF is password protected.")
         if len(document) > max_pages:
             raise ValueError("Too long. Max 1,000 pages.")
         pages = []
-        for i in range(len(document)):
-            with closing(document[i]) as page:
-                lines = scan_page(page)
-                if lines:
-                    pages.append(
-                        PdfPage(
-                            number=i + 1, kind="text", markdown=lines_to_markdown(lines)
-                        )
+        for i, page in enumerate(document):
+            lines = scan_page(page)
+            if lines:
+                pages.append(
+                    PdfPage(
+                        number=i + 1, kind="text", markdown=lines_to_markdown(lines)
                     )
-                else:
-                    image = any(
-                        True for _ in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE])
-                    )
-                    pages.append(
-                        PdfPage(number=i + 1, kind="image-only" if image else "empty")
-                    )
+                )
+            else:
+                kind = "image-only" if page.get_image_info() else "empty"
+                pages.append(PdfPage(number=i + 1, kind=kind))
         return pages
 
 

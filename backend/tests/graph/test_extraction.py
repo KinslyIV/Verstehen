@@ -790,6 +790,31 @@ def test_pdf_bytes_become_headed_markdown_and_enforce_page_limit():
         convert_pdf(make_notes_pdf(), 0)
 
 
+def test_pdf_scan_keeps_size_position_rotation_and_nested_bullets():
+    import pymupdf
+
+    from verstehen.graph.pdf_markdown import convert_pdf
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=600, height=800)
+        page.insert_text((50, 60), "Big title", fontsize=28)
+        for row in range(3):
+            page.insert_text(
+                (50, 110 + row * 16),
+                "Body prose carries most of the characters on this page.",
+                fontsize=11,
+            )
+        page.insert_text((50, 200), "- first", fontsize=11)
+        page.insert_text((80, 216), "- nested", fontsize=11)
+        page.insert_text((300, 400), "side label", fontsize=11, rotate=90)
+        data = document.tobytes()
+    [result] = convert_pdf(data)
+    assert result.markdown.startswith("# Big title\n\nBody prose")
+    assert "- first\n  - nested" in result.markdown
+    assert "side label" in result.markdown
+    assert "# side label" not in result.markdown
+
+
 def test_abort_before_first_task_step_clears_source_registry(tmp_path):
     async def scenario():
         async def respond(messages, info):
