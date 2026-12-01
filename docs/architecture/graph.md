@@ -19,7 +19,7 @@ Backend, `backend/src/verstehen/graph/`:
 | `service.py` | `GraphService`: snapshot, node deletion, positions, render settings, source organization and deletion, costs |
 | `model.py`, `snapshot.py` | read-time merging (identity, aliases, chains), derived edges and implications, birth-session clusters, session index and birth-session formatters (`format_graph_sessions`, `format_graph_propositions`) |
 | `organization.py`, `deletion.py`, `positions.py` | folders and moves, deletion modes, position sanitization |
-| `notes.py`, `pdf_markdown.py` | notes files and PDF-to-Markdown on PDFium |
+| `notes.py`, `pdf_markdown.py` | notes files and PDF-to-Markdown on PyMuPDF |
 | `context.py` | the `graph-context` marker for a session started from picks |
 | `render_settings.py`, `costs.py`, `errors.py` | render settings sanitizer, cost summary, `GraphRefused` |
 
@@ -104,7 +104,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 
 - **Coverage counts only teacher prose and delivered `send_to_user` text** (`teaching/prose.py`),
   the same selection side chat uses.
-- **PDFium is not thread-safe.** PDF workers and notes imports share `teaching/pdfium.py`'s lock.
+- **PyMuPDF documents are not thread-safe.** PDF workers and notes imports share `teaching/pdf_lock.py`'s lock.
   PDF Markdown can differ slightly from LH's pdfjs output, including column order.
 - **The `usage` table has no session foreign key** (notes sources use `src_…` ids); a trigger
   removes a deleted session's rows.

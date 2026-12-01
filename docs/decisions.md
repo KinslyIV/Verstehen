@@ -401,8 +401,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 **Option letters, PyMuPDF, PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
 
-- **PyMuPDF replaces pypdfium2 everywhere** (PDF worker, notes imports, self-check) before PDF
-  figure annotation is built on it. One PDF library; about 20–30 MB more package size.
 - **Visual jobs save the annotated picture only on success**, photos included, as LH does; a failed
   or aborted job leaves no file in `<data dir>/images/`.
 
@@ -480,7 +478,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **The no-browser demo failure text** points to Settings → Tools instead of Chrome and
   `CHROME_PATH`. A wrong configured browser path falls back to PATH, then the downloaded browser.
 - **Web pages are read with a Python parser** plus LH's Jina fallback, and PDF text comes from
-  PDFium, not Readability, Turndown, and pdfjs. Planned: PyMuPDF for PDF text.
+  PyMuPDF, not Readability, Turndown, and pdfjs.
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat

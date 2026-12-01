@@ -39,7 +39,7 @@ Merged into `dev` and queued for `0.2.0` on `main`:
 - **Python 3.15 + PEP 810 lazy imports** (PR #20, since reverted to 3.14 for PySide6): backend
   upgraded to Python 3.15
   (`uv >= 0.13.9`), nine heavy SDK/worker imports (`anthropic`, `claude_agent_sdk`, `openai`,
-  `asyncssh`, `playwright`, `pypdfium2`, `PIL`, `regex`, `resvg_py`) deferred with module-scope
+  `asyncssh`, `playwright`, `pymupdf`, `PIL`, `regex`, `resvg_py`) deferred with module-scope
   `lazy` imports (guarded by `backend/tests/shell/test_startup_imports.py`), plus verify fixture
   and probe-handoff race fixes.
 - **UX polish** (branch `ux-polish-folders-width-zoom-minimap`, not yet merged;
