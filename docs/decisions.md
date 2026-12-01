@@ -14,6 +14,13 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Mermaid speed-up (implementation):**
+
+- **Cached SVGs only get a fresh render id:** a cache hit rewrites the `verstehen-mermaid-…` id but
+  keeps Mermaid's unprefixed ids (sequence `actor0`, `root-0`), so a sequence diagram shown twice
+  repeats them. Mermaid only looks them up inside the diagram while it renders, and strict mode strips
+  the popup `onclick`, so nothing breaks. Alternative: rewrite every id and its references.
+
 **General Chat agent (implementation):**
 
 - **Idempotent session creation (`client_request_id` + `session_create_requests` in `0011_chat_sessions.sql`):**

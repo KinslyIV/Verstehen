@@ -125,10 +125,14 @@ test('mermaid_renders_a_valid_graph', async () => {
 });
 
 test('mermaid_cache_returns_the_same_diagram_with_a_fresh_id', async () => {
+	const { default: mermaid } = await import('mermaid');
 	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
+	const render = vi.spyOn(mermaid, 'render');
 	const idPattern = /verstehen-mermaid-[0-9a-f-]+/;
 	const first = await renderMermaid('graph LR\n Cache --> Hit', false);
 	const second = await renderMermaid('graph LR\n Cache --> Hit', false);
+	expect(render).toHaveBeenCalledTimes(1);
+	render.mockRestore();
 	const firstId = idPattern.exec(first)![0];
 	const secondId = idPattern.exec(second)![0];
 	expect(secondId).not.toBe(firstId);

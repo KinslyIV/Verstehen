@@ -21,7 +21,10 @@ export function renderMermaid(chart: string, dark: boolean, signal?: AbortSignal
 		signal?.throwIfAborted();
 		const cached = fromCache(key);
 		if (cached !== undefined) return cached;
-		mermaidModule ??= import('mermaid');
+		mermaidModule ??= import('mermaid').catch((reason: unknown) => {
+			mermaidModule = undefined;
+			throw reason;
+		});
 		const { default: mermaid } = await mermaidModule;
 		mermaid.initialize({
 			startOnLoad: false,
