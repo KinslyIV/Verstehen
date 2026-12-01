@@ -370,8 +370,13 @@ class TurnService:
                 appends = self.input_appends(state)
             except ValueError as error:
                 return Refused(400, {"error": str(error)})
-            if state.runtime.run is not None or (
-                state.input.type == "steers" and state.runtime.compaction is not None
+            if (
+                state.runtime.run is not None
+                or state.runtime.applying_proposal
+                or (
+                    state.input.type == "steers"
+                    and state.runtime.compaction is not None
+                )
             ):
                 return Refused(
                     409, {"error": "A turn is already running for this session"}
@@ -500,6 +505,7 @@ class TurnService:
             if (
                 state.runtime.run is not None
                 or state.runtime.compaction is not None
+                or state.runtime.applying_proposal
                 or (state.runtime.handoff_starting and not state.for_handoff)
             ):
                 return Refused(

@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 from collections.abc import Mapping, Sequence
@@ -193,18 +194,23 @@ class PromptSnapshot(BaseModel):
 
 
 class McpServerSnapshot(BaseModel):
+    """`env_sha256` detects changed values; `executable` is what an edit would run."""
+
     kind: Literal["mcp_server"] = "mcp_server"
     name: str
     command: str
     args: list[str]
     env_names: list[str]
+    env_sha256: str
     selections: dict[McpAgent, list[str]]
+    executable: str | None = None
 
 
 class McpNewServerSnapshot(BaseModel):
     """No server had the proposed name."""
 
     kind: Literal["mcp_new_server"] = "mcp_new_server"
+    executable: str
 
 
 Snapshot = Annotated[
@@ -611,8 +617,13 @@ def server_snapshot(server: McpServer) -> McpServerSnapshot:
         command=server.command,
         args=server.args,
         env_names=sorted(server.env),
+        env_sha256=env_digest(server.env),
         selections=server.selections,
     )
+
+
+def env_digest(env: dict[str, str]) -> str:
+    return sha256(json.dumps(env, sort_keys=True).encode()).hexdigest()
 
 
 def resolve_executable(command: str, env: dict[str, str]) -> str:
@@ -644,13 +655,14 @@ def check_mcp_add(change: McpAddServerChange, mcp: McpAccess) -> Checked:
         raise ProposalRefused(
             f"A server named {change.name!r} already exists. Edit it or pick another name."
         )
+    executable = resolve_executable(change.command, change.env)
     return (
         change,
-        McpNewServerSnapshot(),
+        McpNewServerSnapshot(executable=executable),
         McpCommandPreview(
             server_name=change.name,
             current=None,
-            executable=resolve_executable(change.command, change.env),
+            executable=executable,
             args=change.args,
             env_set=change.env,
             env_kept=[],
@@ -674,15 +686,16 @@ def check_mcp_edit(change: McpEditServerChange, mcp: McpAccess) -> Checked:
         )
     set_values = {name: value for name, value in requested.items() if value is not None}
     removed = sorted(set(server.env) - set(requested))
-    env = {name: server.env[name] for name in kept} | set_values
+    env = edited_env(change, server)
     mcp.check_draft(McpDraft(name=server.name, command=command, args=args, env=env))
     if (command, args) == (server.command, server.args) and not (set_values or removed):
         raise ProposalRefused("This edit changes nothing.")
+    executable = resolve_executable(command, env)
     return (
         change.model_copy(
             update={"command": None if change.command is None else command}
         ),
-        server_snapshot(server),
+        server_snapshot(server).model_copy(update={"executable": executable}),
         McpCommandPreview(
             server_name=server.name,
             current=McpCommandLine(
@@ -690,13 +703,23 @@ def check_mcp_edit(change: McpEditServerChange, mcp: McpAccess) -> Checked:
                 args=server.args,
                 env_names=sorted(server.env),
             ),
-            executable=resolve_executable(command, env),
+            executable=executable,
             args=args,
             env_set=set_values,
             env_kept=kept,
             env_removed=removed,
         ),
     )
+
+
+def edited_env(change: McpEditServerChange, server: McpServer) -> dict[str, str]:
+    """The complete environment once edited; kept variables take their saved values."""
+    if change.env is None:
+        return dict(server.env)
+    return {
+        name: server.env[name] if value is None else value
+        for name, value in change.env.items()
+    }
 
 
 def check_mcp_selection(change: McpToolSelectionChange, mcp: McpAccess) -> Checked:

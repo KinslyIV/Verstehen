@@ -101,7 +101,12 @@ class CompactionService:
         omitted: Collection[str] = (),
     ) -> asyncio.Task[None] | None:
         """Check admission and reserve the summary while holding the session lock."""
-        if self.runtimes.closing or runtime.deleted or runtime.run is not None:
+        if (
+            self.runtimes.closing
+            or runtime.deleted
+            or runtime.run is not None
+            or runtime.applying_proposal
+        ):
             return None
         try:
             entries = await self.entries_store.list(session_id)

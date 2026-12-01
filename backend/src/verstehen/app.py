@@ -27,6 +27,7 @@ from verstehen.api.prompts import router as prompts_router
 from verstehen.api.providers import router as providers_router
 from verstehen.api.server_setup import router as server_setup_router
 from verstehen.api.sessions import router as sessions_router
+from verstehen.api.settings_proposals import router as settings_proposals_router
 from verstehen.api.side_chats import router as side_chats_router
 from verstehen.api.sync import router as sync_router
 from verstehen.api.sync_status import router as sync_status_router
@@ -60,6 +61,7 @@ from verstehen.session.events import Notification, Notifications
 from verstehen.session.jobs import JobService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService
+from verstehen.session.settings_proposals import SettingsProposalService
 from verstehen.session.stats import StatsService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
@@ -412,6 +414,19 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 sync_store,
                 prompt_edit_lock,
             )
+            app.state.settings_proposal_service = SettingsProposalService(
+                sessions_store,
+                entries_store,
+                settings_store,
+                runtimes,
+                notifications,
+                app.state.provider_service,
+                app.state.prompt_overrides_service,
+                plugin_service,
+                turn_service.delivery_service,
+                settings.data_dir,
+                prompt_edit_lock,
+            )
             sync_service = SyncService(
                 sync_store,
                 credentials_store,
@@ -547,6 +562,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
         app.include_router(demo_browser_router)
     app.include_router(router)
     app.include_router(sessions_router)
+    app.include_router(settings_proposals_router)
     app.include_router(images_router)
     app.include_router(jobs_router)
     app.include_router(side_chats_router)

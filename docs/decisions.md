@@ -568,6 +568,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   (a session snapshot), and the parts listed as deferred in the [roadmap](roadmap.md).
 - **MCP servers in the packaged app** should be external commands: `sys.executable` is the
   `verstehen` binary there, so a Python-script server does not start.
+- **Learner file tools cannot open any plugin's data folder** (`<data dir>/plugins/*/data/`), for
+  every agent, because plugins may keep secrets there (MCP Servers saves environment values in
+  `servers.json`). LH's protected locations don't cover plugin data.
 
 ### Frontend
 

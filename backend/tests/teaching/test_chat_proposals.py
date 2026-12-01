@@ -438,7 +438,7 @@ def test_mcp_add_shows_the_resolved_program_and_its_environment(tmp_path: Path):
         proposal({"type": "mcp_add_server", "name": "No", "command": " "}),
     )
     (item,) = items_of(good)
-    assert item["snapshot"] == {"kind": "mcp_new_server"}
+    assert item["snapshot"] == {"kind": "mcp_new_server", "executable": str(program)}
     assert item["change"]["name"] == "Mine"
     assert item["preview"]["executable"] == str(program)
     assert item["preview"]["args"] == ["--stdio"]
@@ -474,7 +474,11 @@ def test_mcp_edit_keeps_saved_values_out_of_the_proposal(tmp_path: Path):
         "command": sys.executable,
         "args": ["-m", "zotero"],
         "env_names": ["MODE", "TOKEN"],
+        "env_sha256": digest(
+            json.dumps({"MODE": "SAVED-MODE-VALUE", "TOKEN": SECRET}, sort_keys=True)
+        ),
         "selections": {"chat": ["search"]},
+        "executable": sys.executable,
     }
 
 

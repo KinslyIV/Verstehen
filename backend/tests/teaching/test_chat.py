@@ -10,6 +10,8 @@ from backend.tests.session.test_turns import completed, turn_service_context
 from verstehen.app import create_app
 from verstehen.config import Settings as LaunchSettings
 from verstehen.providers.accounts import Account
+from verstehen.providers.catalog import CatalogModel
+from verstehen.providers.catalog_store import AccountCatalog, ModelCatalogStore
 from verstehen.providers.credentials import CredentialFile, StoredAccount
 from verstehen.providers.resolve import ResolvedModel
 from verstehen.session.turns import Continue, TurnInput, TurnService
@@ -266,6 +268,21 @@ def test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials(
             )
 
         client.portal.call(setup_data)
+        ModelCatalogStore(tmp_path).write(
+            [
+                AccountCatalog(
+                    account=Account(
+                        id="acc_secret",
+                        kind="chatgpt",
+                        label="Plus",
+                        reason="SECRET-REASON",
+                    ),
+                    models=[
+                        CatalogModel(id="gpt-test", name="GPT", thinking_levels=["low"])
+                    ],
+                )
+            ]
+        )
         model, _ = scripted_stream(
             calls(("read_settings", {}, "s1")),
             "Settings read.",
@@ -311,6 +328,20 @@ def test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials(
         assert isinstance(parsed["accounts"], list)
         for acc in parsed["accounts"]:
             assert set(acc.keys()) == {"id", "label", "kind", "usable"}
+        (account,) = parsed["model_catalog"]
+        assert set(account) == {"account_id", "label", "usable", "models"}
+        assert [model["id"] for model in account["models"]] == ["gpt-test"]
+        for model in account["models"]:
+            assert set(model) == {
+                "id",
+                "name",
+                "thinking_levels",
+                "default_thinking_level",
+                "accepts_images",
+            }
+        assert "user@example.com" not in json.dumps(parsed["model_catalog"])
+        assert "sub-123" not in raw and "client-123" not in raw
+        assert "sync-SECRET-TOKEN" not in raw
 
 
 def test_list_sessions_and_folders_and_graph_tools_and_read_session_and_guide(

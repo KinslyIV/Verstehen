@@ -3,14 +3,25 @@ It goes through the live plugin, so its cached `servers.json` never diverges fro
 """
 
 import importlib
+from typing import Any
 
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from verstehen.plugins.loader import module_name
 from verstehen.plugins.service import PluginRefused, PluginService
-from verstehen.teaching.chat import McpAccess, McpDraft, McpServer
+from verstehen.teaching.chat import (
+    MCP_UNAVAILABLE,
+    McpAccess,
+    McpDraft,
+    McpServer,
+    McpTool,
+)
 
 MCP_SERVERS_PLUGIN_ID = "mcp-servers"
+
+
+class McpWriteFailed(ValueError):
+    """The plugin is not running, or it refused the call."""
 
 
 async def read_mcp_access(plugin_service: PluginService) -> McpAccess | None:
@@ -35,3 +46,39 @@ async def read_mcp_access(plugin_service: PluginService) -> McpAccess | None:
         },
         check_draft=check_draft,
     )
+
+
+async def discover_mcp_tools(
+    plugin_service: PluginService, draft: McpDraft
+) -> list[McpTool]:
+    """Run the plugin's Test connection, which starts the draft's program."""
+    reply = await call_plugin(
+        plugin_service,
+        "test_connection",
+        draft.model_dump(mode="json", include={"command", "args", "env"}),
+    )
+    return [McpTool.model_validate(tool) for tool in reply["tools"]]
+
+
+async def save_mcp_server(
+    plugin_service: PluginService, draft: McpDraft, server_id: str | None
+) -> None:
+    await call_plugin(
+        plugin_service,
+        "save_server",
+        {"id": server_id, "server": draft.model_dump(mode="json")},
+    )
+
+
+async def call_plugin(
+    plugin_service: PluginService, name: str, value: JsonValue
+) -> dict[str, Any]:
+    reply = await plugin_service.call(MCP_SERVERS_PLUGIN_ID, name, value)
+    if isinstance(reply, PluginRefused):
+        raise McpWriteFailed(
+            MCP_UNAVAILABLE if reply.status in (404, 409) else reply.error
+        )
+    assert isinstance(reply, dict)
+    if "error" in reply:
+        raise McpWriteFailed(str(reply["error"]))
+    return reply

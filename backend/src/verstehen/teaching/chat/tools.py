@@ -58,8 +58,9 @@ READ_PROMPT_DESCRIPTION = (
 READ_SETTINGS_DESCRIPTION = (
     "Read Verstehen's current non-secret settings (models, quizzing, compaction_limit, tools, "
     "search_engine, graph, agent, background, file_access, worker_request_concurrency, "
-    "demo_browser, file_access_error), plus safe account status (id, label, kind, usable) and "
-    "search-key configured booleans (tavily, brave). Never exposes secrets or tokens."
+    "demo_browser, file_access_error), plus safe account status (id, label, kind, usable), "
+    "search-key configured booleans (tavily, brave), and model_catalog: each account's saved "
+    "models with their thinking levels, for proposing model slots. Never exposes secrets or tokens."
 )
 LIST_SESSIONS_AND_FOLDERS_DESCRIPTION = (
     "List the folder hierarchy and sessions, optionally filtered by session kind "
@@ -243,6 +244,9 @@ def chat_tools(
         dumped["file_access_error"] = file_access_error
         dumped["accounts"] = [acc.model_dump(mode="json") for acc in accounts]
         dumped["search_keys"] = search_keys.model_dump(mode="json")
+        dumped["model_catalog"] = [
+            entry.model_dump(mode="json") for entry in await read_catalog()
+        ]
         return json.dumps(dumped, ensure_ascii=False, indent=2)
 
     async def list_sessions_and_folders(

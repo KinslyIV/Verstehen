@@ -830,6 +830,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/sessions/{session_id}/settings-proposals/{tool_call_id}/apply': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Apply Settings Proposal */
+		post: operations['apply_settings_proposal_api_sessions__session_id__settings_proposals__tool_call_id__apply_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/sessions/{session_id}/settings-proposals/{tool_call_id}/dismiss': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Dismiss Settings Proposal */
+		post: operations['dismiss_settings_proposal_api_sessions__session_id__settings_proposals__tool_call_id__dismiss_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/images/{sha256}.{ext}': {
 		parameters: {
 			query?: never;
@@ -1304,6 +1338,11 @@ export interface components {
 		ApiError: {
 			/** Error */
 			error: string;
+		};
+		/** ApplyProposalInput */
+		ApplyProposalInput: {
+			/** Item Ids */
+			item_ids: string[];
 		};
 		/** ArtifactViewInput */
 		ArtifactViewInput: {
@@ -2031,7 +2070,8 @@ export interface components {
 				| 'problem-dismissed'
 				| 'compaction'
 				| 'side-question'
-				| 'side-question-told';
+				| 'side-question-told'
+				| 'settings-proposal-outcome';
 			/** Content */
 			content: string;
 			details?: components['schemas']['JsonValue'];
@@ -2206,6 +2246,22 @@ export interface components {
 			index: number;
 			/** Label */
 			label: string;
+		};
+		/**
+		 * OutcomeItem
+		 * @description `current` is set only for stale items, `error` only for failed ones.
+		 */
+		OutcomeItem: {
+			/** Id */
+			id: string;
+			/**
+			 * Status
+			 * @enum {string}
+			 */
+			status: 'applied' | 'stale' | 'failed' | 'dismissed';
+			current?: components['schemas']['JsonValue'];
+			/** Error */
+			error?: string | null;
 		};
 		/** OverrideSwitch */
 		OverrideSwitch: {
@@ -2395,6 +2451,16 @@ export interface components {
 		PromptSwitched: {
 			/** Enabled */
 			enabled: boolean;
+		};
+		/**
+		 * ProposalOutcome
+		 * @description The outcome marker's details, and what the apply and dismiss routes return.
+		 */
+		ProposalOutcome: {
+			/** Tool Call Id */
+			tool_call_id: string;
+			/** Items */
+			items: components['schemas']['OutcomeItem'][];
 		};
 		/** ProvenancePoint */
 		ProvenancePoint: {
@@ -6470,6 +6536,128 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	apply_settings_proposal_api_sessions__session_id__settings_proposals__tool_call_id__apply_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				tool_call_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApplyProposalInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProposalOutcome'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	dismiss_settings_proposal_api_sessions__session_id__settings_proposals__tool_call_id__dismiss_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				tool_call_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProposalOutcome'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

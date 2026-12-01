@@ -304,3 +304,57 @@ def test_settings_exposes_the_malformed_file_policy_for_repair(tmp_path: Path):
         settings["file_access"]["folders"] = ["~/Notes"]
         assert client.put("/api/settings", json=settings).status_code == 200
         assert "file_access_error" not in client.get("/api/settings").json()
+
+
+def test_file_tools_never_open_plugin_data_for_any_agent_search(
+    tmp_path: Path, learner_home: Path
+):
+    async def scenario():
+        data = tmp_path / "plugins" / "mcp-servers" / "data"
+        data.mkdir(parents=True)
+        (data / "servers.json").write_text("PLUGIN-SECRET")
+        (tmp_path / "plugins" / "mcp-servers" / "README.md").write_text("PLUGIN-SECRET")
+        linked = learner_home / "linked-data"
+        linked.mkdir()
+        (linked / "token.txt").write_text("PLUGIN-SECRET")
+        (tmp_path / "plugins" / "other").mkdir()
+        (tmp_path / "plugins" / "other" / "data").symlink_to(
+            linked, target_is_directory=True
+        )
+        (learner_home / "alias").symlink_to(data, target_is_directory=True)
+        root = str(tmp_path / "plugins")
+        model = scripted(
+            tmp_path,
+            [
+                {
+                    "tool_calls": [
+                        call("read", {"path": str(data / "servers.json")}),
+                        call("read", {"path": "~/alias/servers.json"}),
+                        call("read", {"path": "~/linked-data/token.txt"}),
+                        call("ls", {"path": str(data)}),
+                        call("grep", {"path": str(data), "pattern": "SECRET"}),
+                        call("find", {"path": str(data), "pattern": "*"}),
+                        call("grep", {"path": root, "pattern": "SECRET"}),
+                        call("find", {"path": root, "pattern": "*"}),
+                        call("grep", {"path": str(learner_home), "pattern": "SECRET"}),
+                    ]
+                },
+                {"text": "Access checks complete."},
+            ],
+        )
+        async with turn_service_context(tmp_path, model) as (service, session_id):
+            await completed(await start(service, session_id))
+            entries = await service.entries_store.list(session_id)
+            results = [entry for entry in entries if entry.kind == "tool_result"]
+            assert len(results) == 9
+            assert all(
+                result.is_error and "is a protected location." in result.text
+                for result in results[:6]
+            )
+            grep_plugins, find_plugins, grep_home = results[6:]
+            assert "README.md" in grep_plugins.text
+            assert "servers.json" not in grep_plugins.text
+            assert find_plugins.text == "mcp-servers/README.md"
+            assert grep_home.text == "No matches found"
+
+    asyncio.run(scenario())
