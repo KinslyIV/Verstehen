@@ -4,20 +4,15 @@ from pathlib import Path
 from typing import Any
 
 from verstehen.teaching.files.access import regular_file
-from verstehen.teaching.pdf_lock import PDF_LOCK
+from verstehen.teaching.pdf_open import open_pdf_bytes
 
 
 @contextmanager
 def open_pdf(path: Path):
-    import pymupdf
-
-    with PDF_LOCK, regular_file(path) as stream:
-        with pymupdf.open(stream=stream.read(), filetype="pdf") as document:
-            if not document.is_pdf:
-                raise ValueError("File is not a PDF")
-            if document.needs_pass:
-                raise ValueError("PDF is password protected")
-            yield document
+    with regular_file(path) as stream:
+        data = stream.read()
+    with open_pdf_bytes(data) as document:
+        yield document
 
 
 def page_numbers(spec: str, total: int) -> list[int]:

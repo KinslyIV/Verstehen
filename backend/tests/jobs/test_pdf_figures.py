@@ -504,6 +504,8 @@ def test_dispatch_refusals_fail_the_call_and_create_no_job(tmp_path: Path, monke
     with big.open("wb") as stream:
         stream.truncate(MAX_PDF_FIGURE_BYTES + 1)
     (tmp_path / "folder.pdf").mkdir()
+    picture = tmp_path / "picture.pdf"
+    Image.new("RGB", (10, 10), "red").save(picture, format="PNG")
 
     async def scenario():
         async with stack(stack_dir(tmp_path), [], seed=False) as s:
@@ -517,6 +519,15 @@ def test_dispatch_refusals_fail_the_call_and_create_no_job(tmp_path: Path, monke
                 "Pass either image or pdf, not both.",
                 image=str(tmp_path / "x.png"),
                 pdf=pdf_argument(pdf),
+            )
+            await refused(
+                "Pass either image or pdf, not both.",
+                image="",
+                pdf=pdf_argument(pdf),
+            )
+            await refused(
+                "Cannot open PDF .*picture.pdf: File is not a PDF",
+                pdf=pdf_argument(picture),
             )
             await refused("protected location", pdf=pdf_argument(tmp_path / ".env"))
             await refused(

@@ -17,7 +17,7 @@ Backend, `backend/src/verstehen/`:
 | `jobs/contracts.py`, `jobs/markers.py` | inputs and results per kind, LH's delivery texts, and the job markers (`steer_<job id>`) |
 | `jobs/workers/admission.py` | `WorkerAdmission`: the app-wide FIFO gate on worker model requests (default 8), also used by graph extraction |
 | `jobs/workers/research.py`, `search.py`, `web.py` | the researcher; native search, Tavily, or Brave; bounded public-only fetches |
-| `jobs/workers/pdf.py`, `pdf_ops.py` | the PDF reader on PyMuPDF (pinned `<2`: 2.x pulls in onnxruntime and numpy) |
+| `jobs/workers/pdf.py`, `pdf_ops.py`, `teaching/pdf_open.py` | the PDF reader on PyMuPDF (pinned `<2`: 2.x pulls in onnxruntime and numpy); `open_pdf_bytes` is the one opener, shared with PDF figures: it refuses a non-PDF and a password-protected PDF |
 | `jobs/workers/visual.py` | SVG figures, photo annotation, and PDF page figures (`crop_page`), rendered with resvg and looked at by the model |
 | `jobs/workers/pdf_figure.py`, `teaching/pdf_figure.py` | `PdfFigureSource`: one snapshot of the PDF's bytes, the page image, and every crop made from it; the sync read, check, and render code (in `teaching/` because `teaching` may not import `jobs`) |
 | `jobs/workers/demo.py`, `headless.py`, `browser.py` | the demo builder, its mandatory check (`DemoRunner`, `DemoRunResult`, `PlaywrightDemoRunner`, `scheme_allowed`), and, for server mode, demo-browser discovery and download |
@@ -42,8 +42,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   fractions rounded to 4 decimals, clamped, at least 16 px) and discards any SVG; only the last
   crop of a reply stays in the model's history. The result records the page and final crop.
 - **The annotated picture is saved only on success.** The runner writes it to
-  `<data dir>/images/` only when the result has an SVG and the job is still running, so a failed
-  or aborted job leaves no file (a status change between that check and the write is not fenced).
+  `<data dir>/images/` only when the result has an SVG and the job is still running. An abort
+  during the write waits for the write, and `run` then removes the file unless `finish` completed
+  the job, so a failed or aborted job leaves no file. A file that already existed is never removed.
 - **Workers are background requests.** Each run asks `ProviderPolicy.admit("background")`; a refusal
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
 - **Three delivery paths**, all with the deterministic marker id, so delivery happens once:

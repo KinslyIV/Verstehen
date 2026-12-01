@@ -137,6 +137,17 @@ def save_attachment(data: bytes, extension: str, data_dir: Path) -> ImageAttachm
     return attachment
 
 
+def save_new_attachment(data: bytes, extension: str, data_dir: Path) -> Path | None:
+    """Save the picture; return its path only if this call created the file."""
+    path = ImageAttachment(sha256=sha256(data).hexdigest(), extension=extension).path(
+        data_dir
+    )
+    if path.exists():
+        return None
+    save_attachment(data, extension, data_dir)
+    return path
+
+
 def image_result(
     image: Image.Image,
     stream: BinaryIO,

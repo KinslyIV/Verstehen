@@ -146,23 +146,23 @@ def job_tools(
     async def visual(
         ctx: RunContext[None],
         brief: Annotated[str, Field(description=VISUAL_BRIEF)],
-        image: Annotated[str, Field(description=IMAGE)] = "",
+        image: Annotated[str | None, Field(description=IMAGE)] = None,
         pdf: Annotated[FigurePdf | None, Field(description=FIGURE_PDF)] = None,
     ) -> str:
         call_id = ctx.tool_call_id or ""
         if await dispatcher.is_new(call_id):
-            if image and pdf:
+            if image is not None and pdf:
                 raise ToolFailed("Pass either image or pdf, not both.")
             try:
                 access = await dispatcher.access()
-                if image:
+                if image is not None:
                     check_learner_image(image, access)
                 if pdf:
                     await asyncio.to_thread(check_pdf_page, pdf.path, pdf.page, access)
             except (OSError, ValueError) as error:
                 raise ToolFailed(str(error)) from error
         input: dict[str, JsonValue] = {"brief": brief}
-        if image:
+        if image is not None:
             input["image"] = image
         if pdf:
             input["pdf"] = pdf.model_dump()

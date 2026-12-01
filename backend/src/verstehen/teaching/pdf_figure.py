@@ -2,7 +2,7 @@ import math
 import os
 import stat
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from verstehen.teaching.files.access import SourceAccess, regular_file
 from verstehen.teaching.images import PreparedImage, normalize_image
-from verstehen.teaching.pdf_lock import PDF_LOCK
+from verstehen.teaching.pdf_open import open_pdf_bytes
 
 FIGURE_LONG_SIDE = 1600
 MAX_FIGURE_DPI = 300
@@ -80,22 +80,17 @@ def read_figure_pdf(path: str, access: SourceAccess) -> tuple[Path, bytes]:
 @contextmanager
 def figure_page(data: bytes, path: Path, page: int) -> Iterator[Any]:
     """Open the snapshot under `PDF_LOCK` and yield the 1-based page, or raise if it cannot be used."""
-    import pymupdf
-
-    with PDF_LOCK:
+    with ExitStack() as stack:
         try:
-            document = pymupdf.open(stream=data, filetype="pdf")
+            document = stack.enter_context(open_pdf_bytes(data))
         except Exception as error:
             raise ValueError(f"Cannot open PDF {path}: {error}") from error
-        with document:
-            if document.needs_pass:
-                raise ValueError(f"Cannot open PDF {path}: PDF is password protected")
-            pages = document.page_count
-            if page < 1 or page > pages:
-                raise ValueError(
-                    f"PDF {path} has {pages} page{'' if pages == 1 else 's'}; page {page} does not exist"
-                )
-            yield document[page - 1]
+        pages = document.page_count
+        if page < 1 or page > pages:
+            raise ValueError(
+                f"PDF {path} has {pages} page{'' if pages == 1 else 's'}; page {page} does not exist"
+            )
+        yield document[page - 1]
 
 
 def check_pdf_page(path: str, page: int, access: SourceAccess) -> Path:

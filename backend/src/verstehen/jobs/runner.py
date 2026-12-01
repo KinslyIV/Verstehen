@@ -45,7 +45,7 @@ from verstehen.store.jobs import (
 from verstehen.store.settings import SettingsStore
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.files.access import SourceAccess
-from verstehen.teaching.files.read import save_attachment
+from verstehen.teaching.files.read import save_new_attachment
 from verstehen.teaching.images import PreparedImage, prepare_learner_image
 
 logger = logging.getLogger(__name__)
@@ -131,6 +131,7 @@ class JobRunner:
         self.provider_events = provider_events
         self.live: dict[str, asyncio.Task[None]] = {}
         self.aborted: set[str] = set()
+        self.written: dict[str, Path] = {}
         self.closing = False
 
     def is_live(self, job_id: str) -> bool:
@@ -180,6 +181,7 @@ class JobRunner:
         return "aborted"
 
     async def run(self, job_id: str) -> None:
+        """Run the job; a figure file it wrote that `finish` did not keep is removed."""
         job: JobRecord | None = None
         try:
             job = await self.jobs_store.get(job_id)
@@ -197,6 +199,10 @@ class JobRunner:
                 await self.finish(
                     job, failure_result(job.kind, job.input, str(error)), str(error)
                 )
+        finally:
+            unkept = self.written.pop(job_id, None)
+            if unkept:
+                unkept.unlink(missing_ok=True)
 
     async def work(self, job: JobRecord) -> JobResult | None:
         role = KIND_ROLE[job.kind]
@@ -300,10 +306,22 @@ class JobRunner:
         if pdf and result.image:
             annotated = pdf.image_for(result.image.snapshot_id)
         if annotated and result.svg and await self.is_running(job.id):
-            await asyncio.to_thread(
-                save_attachment, annotated.data, annotated.extension, self.data_dir
-            )
+            await self.save_figure(job.id, annotated)
         return result
+
+    async def save_figure(self, job_id: str, picture: PreparedImage) -> None:
+        """Write the picture off-thread; a cancel waits for the write so `run` can remove it."""
+        write = asyncio.ensure_future(
+            asyncio.to_thread(
+                save_new_attachment, picture.data, picture.extension, self.data_dir
+            )
+        )
+        try:
+            await asyncio.shield(write)
+        finally:
+            created = await write
+            if created:
+                self.written[job_id] = created
 
     async def is_running(self, job_id: str) -> bool:
         job = await self.jobs_store.get(job_id)
@@ -337,5 +355,7 @@ class JobRunner:
             job.id, patch, only_if="status = 'running'"
         ):
             return
+        if not failed:
+            self.written.pop(job.id, None)
         self.notify_changed(job.session_id)
         await self.wake_session(job.session_id)

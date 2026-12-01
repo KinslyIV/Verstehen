@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -8,8 +9,10 @@ from pydantic import JsonValue
 
 from backend.tests.jobs.test_jobs import markers, stack, teacher
 from backend.tests.jobs.test_pdf_figures import annotation, make_slide_pdf
+from verstehen.jobs import runner
 from verstehen.jobs.contracts import VisualResult
 from verstehen.store.jobs import JobRecord
+from verstehen.teaching.files.read import save_new_attachment
 from verstehen.teaching.pdf_figure import PdfCrop
 
 
@@ -214,3 +217,59 @@ def test_a_job_that_is_no_longer_running_saves_nothing_even_if_the_maker_finishe
             assert images_in(tmp_path) == []
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["photo", "pdf"])
+def test_aborting_during_the_image_write_waits_for_it_and_removes_the_file(
+    tmp_path: Path, monkeypatch, kind: str
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    source = (
+        make_photo(tmp_path / "photo.png")
+        if kind == "photo"
+        else make_slide_pdf(tmp_path / "slides.pdf")
+    )
+    input: dict[str, JsonValue] = (
+        {"brief": "b", "image": str(source)}
+        if kind == "photo"
+        else {"brief": "b", "pdf": {"path": str(source), "page": 1}}
+    )
+    writing, release = threading.Event(), threading.Event()
+    real_save = runner.save_new_attachment
+
+    def paused_save(*arguments: Any) -> Path | None:
+        writing.set()
+        release.wait(timeout=10)
+        return real_save(*arguments)
+
+    monkeypatch.setattr(runner, "save_new_attachment", paused_save)
+
+    async def scenario():
+        replies = photo_replies() if kind == "photo" else pdf_replies()
+        async with stack(tmp_path, replies) as s:
+            job = await s.jobs.create(s.session_id, "visual", "v", input)
+            s.runner.start(job.id)
+            while not writing.is_set():
+                await asyncio.sleep(0.01)
+            assert await s.runner.abort(job.id) == "aborted"
+            await asyncio.sleep(0.1)
+            assert s.runner.is_live(job.id)
+            release.set()
+            while s.runner.is_live(job.id):
+                await asyncio.sleep(0.01)
+            await s.idle()
+            aborted = await s.jobs.get(job.id)
+            assert aborted is not None and aborted.status == "error"
+            assert aborted.result is None
+            assert images_in(tmp_path) == []
+
+    asyncio.run(scenario())
+
+
+def test_saving_a_picture_reports_its_path_only_when_it_created_the_file(
+    tmp_path: Path,
+):
+    first = save_new_attachment(b"picture", "png", tmp_path)
+    assert first is not None and first.read_bytes() == b"picture"
+    assert save_new_attachment(b"picture", "png", tmp_path) is None
+    assert first.exists()
