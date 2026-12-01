@@ -206,7 +206,9 @@ after its plugin is removed.
 
 It is the one plugin core knows: the Chat agent's `read_mcp_servers` and MCP settings proposals
 read and write it only through `plugins/mcp_servers.py`, which calls the running plugin's exposed
-functions and validates with its settings models. Without the running plugin, both are refused.
+functions and validates with its settings models. `read_mcp_servers` is offered only when the plugin
+is running at turn setup and refuses if it stops mid-turn; MCP proposal items are refused without
+the running plugin.
 
 The [MCP Servers plugin](../../backend/src/verstehen/core_plugins/mcp-servers/README.md) is built
 into the desktop app. An earlier manual installation keeps its enable choice and server settings.

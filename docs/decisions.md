@@ -26,8 +26,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
   settings page does. Alternative: keep selections that still exist after discovery.
 - **MCP stale checks** use a sha256 of the saved environment and the resolved program path, stored
   in the proposal snapshot, never sent to the model. Alternative: names only, missing changed values.
-- **`read_mcp_servers` is always registered and refuses when MCP Servers isn't running**, instead of
-  existing only while it runs (plan decision 11). Same result for the learner; simpler tool list.
 - **Apply reserves the session, writes outside the session lock, then appends the marker**, because
   sync takes the prompt lock before the session lock. Turns, compaction, wakes, and deletion wait
   meanwhile; one apply runs at a time app-wide. Alternative: write under the session lock (deadlock).

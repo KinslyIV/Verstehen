@@ -157,6 +157,7 @@ def chat_tools(
     read_search_keys_status: Callable[[], Awaitable[ChatSearchKeysStatus]],
     read_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]],
     read_mcp_access: Callable[[], Awaitable[McpAccess | None]],
+    mcp_running: bool,
     max_proposition_picks: int,
 ) -> tuple[Tool[None], ...]:
     """Build the Chat agent's inspection, session-preparation, and proposal tools; none writes."""
@@ -767,6 +768,13 @@ def chat_tools(
         )
         return ToolReturn(ack, metadata=proposal.model_dump(mode="json"))
 
+    mcp_tools = (
+        Tool(
+            read_mcp_servers,
+            description=READ_MCP_SERVERS_DESCRIPTION,
+            schema_generator=TeachingToolSchema,
+        ),
+    )
     return (
         Tool(
             list_prompts,
@@ -814,11 +822,7 @@ def chat_tools(
             description=PREPARE_SESSION_DESCRIPTION,
             schema_generator=TeachingToolSchema,
         ),
-        Tool(
-            read_mcp_servers,
-            description=READ_MCP_SERVERS_DESCRIPTION,
-            schema_generator=TeachingToolSchema,
-        ),
+        *(mcp_tools if mcp_running else ()),
         Tool(
             propose_settings_change,
             name=PROPOSE_SETTINGS_TOOL,

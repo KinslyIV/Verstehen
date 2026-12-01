@@ -78,7 +78,8 @@ Frontend, `app/src/lib/`:
   accuracy, learner files, side conversations, formatting; no `system-prompt.md`), the 11 built-in
   chat tools (`list_prompts`, `read_prompt`, `read_settings`, `list_sessions_and_folders`,
   `list_graph_nodes`, `read_graph_node`, `read_session`, `read_app_guide`, `read_mcp_servers`,
-  `prepare_session`, `propose_settings_change`), the
+  `prepare_session`, `propose_settings_change`; `read_mcp_servers` is offered only when the MCP
+  Servers plugin is running at turn setup, and refuses if it is disabled mid-turn), the
   learner-file tools, and `research` / `pdf` background jobs (under Settings → Tools and background
   consent). `read_settings` exposes only non-secret settings, safe account metadata, and boolean
   search-key status. `read_session` formats readable history using `teacher_prose()`, `result_tree()`,

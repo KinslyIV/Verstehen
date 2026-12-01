@@ -5,8 +5,9 @@ from contextlib import asynccontextmanager
 from hashlib import sha256
 from pathlib import Path
 
+import pytest
 from pydantic_ai.messages import ModelMessage, ModelRequest
-from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from backend.tests.session.test_turns import turn_service_context
 from backend.tests.teaching.test_chat import (
@@ -391,9 +392,8 @@ def test_read_mcp_servers_lists_env_names_without_values(tmp_path: Path):
 
 
 def test_mcp_proposals_are_refused_when_the_plugin_is_disabled(tmp_path: Path):
-    read, add, edit, select, setting_result = run_calls(
+    add, edit, select, setting_result = run_calls(
         tmp_path,
-        ("read_mcp_servers", {}),
         proposal({"type": "mcp_add_server", "name": "N", "command": sys.executable}),
         proposal({"type": "mcp_edit_server", "server_id": "zotero", "args": []}),
         proposal(
@@ -407,10 +407,65 @@ def test_mcp_proposals_are_refused_when_the_plugin_is_disabled(tmp_path: Path):
         proposal(setting("lesson", "quizzing", "free")),
         mcp=False,
     )
-    for result in (read, add, edit, select):
+    for result in (add, edit, select):
         refused(result, "MCP Servers isn't enabled here (desktop app only).")
         assert SECRET not in result.text
     assert items_of(setting_result)
+
+
+@pytest.mark.parametrize("mcp", [True, False])
+def test_read_mcp_servers_is_offered_only_while_mcp_servers_runs(
+    tmp_path: Path, mcp: bool
+):
+    async def scenario():
+        offered: list[set[str]] = []
+
+        async def stream(messages, info: AgentInfo):
+            offered.append({tool.name for tool in info.function_tools})
+            yield "Done."
+
+        async with proposal_context(
+            tmp_path, FunctionModel(stream_function=stream), mcp=mcp
+        ) as service:
+            session_id = await chat_session(service)
+            await run_turn(service, session_id, TurnInput(type="text", text="MCP"))
+        assert ("read_mcp_servers" in offered[0]) is mcp
+        assert "propose_settings_change" in offered[0]
+
+    asyncio.run(scenario())
+
+
+def test_read_mcp_servers_is_refused_when_the_plugin_is_disabled_mid_turn(
+    tmp_path: Path,
+):
+    async def scenario():
+        step = 0
+
+        async def stream(messages, info: AgentInfo):
+            nonlocal step
+            step += 1
+            if step == 1:
+                assert service.plugin_service is not None
+                await service.plugin_service.set_enabled(PLUGIN_ID, False)
+                await service.plugin_service.settled()
+                yield calls(("read_mcp_servers", {}, "r"))
+            else:
+                yield "Done."
+
+        async with proposal_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as service:
+            session_id = await chat_session(service)
+            await run_turn(service, session_id, TurnInput(type="text", text="MCP"))
+            (result,) = [
+                entry
+                for entry in await service.entries_store.list(session_id)
+                if isinstance(entry, ToolResultEntry)
+            ]
+        refused(result, "MCP Servers isn't enabled here (desktop app only).")
+        assert SECRET not in result.text
+
+    asyncio.run(scenario())
 
 
 def test_mcp_add_shows_the_resolved_program_and_its_environment(tmp_path: Path):

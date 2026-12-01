@@ -309,6 +309,7 @@ def test_every_built_in_tool_name_is_reserved():
         read_accounts_status=Mock(),
         read_catalog=Mock(),
         read_mcp_access=Mock(),
+        mcp_running=True,
         read_search_keys_status=Mock(),
         max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
     )

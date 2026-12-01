@@ -553,14 +553,21 @@ class TurnService:
             if self.plugin_service
             else None
         )
+        mcp_running = role == "chat" and await self.mcp_access() is not None
         state.agent = self.build_role_agent(
             state,
             model,
             instructions,
             settings,
             plugins,
+            mcp_running=mcp_running,
         )
         return Continue(state)
+
+    async def mcp_access(self) -> McpAccess | None:
+        if self.plugin_service is None:
+            return None
+        return await read_mcp_access(self.plugin_service)
 
     def build_role_agent(
         self,
@@ -569,6 +576,8 @@ class TurnService:
         instructions: str,
         settings: Settings,
         plugins: PluginToolsets | None,
+        *,
+        mcp_running: bool,
     ) -> QuestionAgent:
         assert state.resolved is not None
         role = state.role
@@ -598,11 +607,6 @@ class TurnService:
             async def default_catalog() -> Sequence[ChatAccountCatalog]:
                 return ()
 
-            async def mcp_access() -> McpAccess | None:
-                if self.plugin_service is None:
-                    return None
-                return await read_mcp_access(self.plugin_service)
-
             def derive_graph(
                 ledger: GraphLedger,
             ) -> tuple[list[GraphNode], list[GraphChain]]:
@@ -627,7 +631,8 @@ class TurnService:
                         read_search_keys_status=self.search_keys_status
                         or default_search_keys,
                         read_catalog=self.saved_catalog or default_catalog,
-                        read_mcp_access=mcp_access,
+                        read_mcp_access=self.mcp_access,
+                        mcp_running=mcp_running,
                         max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
                     ),
                     *files,
