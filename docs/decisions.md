@@ -14,6 +14,31 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Chat settings proposals (implementation):**
+
+- **Plugin data is protected from file tools for every agent:** `<data dir>/plugins/*/data/` joins
+  the protected locations, since MCP `servers.json` holds environment values. Alternative: protect
+  only MCP Servers' file. Consequence: no agent can read any plugin's saved data.
+- **`read_settings` includes the saved model catalog** (accounts, models, thinking levels; no
+  secrets) so model-slot proposals name real models. Alternative: the agent asks or guesses.
+- **MCP writes go through the running plugin's `save_server` / `test_connection`**, because the
+  plugin caches `servers.json`. Command/args/env edits save with empty selections, as the plugin's
+  settings page does. Alternative: keep selections that still exist after discovery.
+- **MCP stale checks** use a sha256 of the saved environment and the resolved program path, stored
+  in the proposal snapshot, never sent to the model. Alternative: names only, missing changed values.
+- **`read_mcp_servers` is always registered and refuses when MCP Servers isn't running**, instead of
+  existing only while it runs (plan decision 11). Same result for the learner; simpler tool list.
+- **Apply reserves the session, writes outside the session lock, then appends the marker**, because
+  sync takes the prompt lock before the session lock. Turns, compaction, wakes, and deletion wait
+  meanwhile; one apply runs at a time app-wide. Alternative: write under the session lock (deadlock).
+- **Applying never starts a turn and doesn't count as a continuation trigger.** Alternative: let
+  the agent react immediately. Consequence: the agent sees the outcome on your next message.
+- **Card:** Apply/Dismiss stay enabled during a turn (the server refuses with an inline error);
+  after a decision the checkboxes, buttons, and MCP warning go away; the outcome marker has no row
+  of its own, only the card. Alternative: disable the buttons while a turn runs.
+- **Known limits:** an older sync server or app can't read the new marker type (update both
+  together); two offline devices can each apply the same card before syncing.
+
 **Mermaid speed-up (implementation):**
 
 - **Cached SVGs only get a fresh render id:** a cache hit rewrites the `verstehen-mermaid-…` id but
