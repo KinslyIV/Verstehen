@@ -184,7 +184,10 @@ merges.
   cutting the browser-facing verify forwarder's live sockets via `setOffline` alongside
   `context.setOffline`. On `fix/plugin-timing-flakes`, the four wall-clock plugin timing
   assertions (`blocking-activate`, `slow`, `lifecycle`, `bridge`) are replaced by explicit file
-  gates. The other timing bugs remain open. Under heavy host load (other worktrees running verify,
+  gates. On `fix/check-reveal-fast-turn`, the `teach-predict-check` fast-turn `questionArrival`
+  race (jumping directly from one assistant message's question to the next message's check set
+  `wasQuestion = true` and skipped the reveal gate) is fixed by requiring a matching `messageId`
+  on `questionArrival`. The other timing bugs remain open. Under heavy host load (other worktrees running verify,
   load average ~13 on 4 cores) the `test_sidecar.py` handshake tests miss their 15 s timeout and
   Vitest's browser mode fails to connect to Chromium. Both passed once the load dropped
   (2026-11-21). Playwright's sidecar handshake also missed its 15 s deadline when the M10 flows

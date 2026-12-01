@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-11-28 (Replace wall-clock plugin test assertions with file gates).
+> PRs. Last update: 2026-12-01 (Fix fast-turn teach-check reveal race).
 
 ## Where we are
 
@@ -107,7 +107,8 @@ PR #43 (`fix/ci-shield-python-314`) set `UV_PYTHON_PREFERENCE: only-managed` in 
 failures from the shielded ChatGPT model fetch task instead of raising out of it. PR #44
 (`fix/desktop-early-sigterm`) fixed `quit_on_signals` and `DesktopServer` so early `SIGTERM`
 exits cleanly. The `fix/plugin-timing-flakes` branch replaces the four wall-clock plugin test
-assertions with explicit file gates.
+assertions with explicit file gates. The `fix/check-reveal-fast-turn` branch fixes `questionArrival`
+so `wasQuestion` only applies to sibling questions in the same assistant message.
 
 ## Next
 
