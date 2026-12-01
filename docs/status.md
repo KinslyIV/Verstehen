@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-01 (Chat settings proposals).
+> PRs. Last update: 2026-12-01 (Chat settings proposals; PDF figure annotation).
 
 ## Where we are
 
@@ -119,6 +119,11 @@ and skips queued renders that were aborted (streaming no longer renders every st
 The `option-letters` branch letters single-select options A–Z in the question dock, answered cards,
 side chat, and the model's answer result (LH `c3ff55ff`, `7fa9e1fc`); see the
 [plan](plans/letters-pdf-figures.md), which also covers the PyMuPDF switch and PDF figure annotation.
+The `pymupdf` branch replaces pypdfium2 with PyMuPDF for every PDF read, render, and notes import
+(one PDF library, pinned below 2.0); see the [plan](plans/letters-pdf-figures.md).
+The `pdf-figures` branch (on `pymupdf`; [plan](plans/letters-pdf-figures.md), task C) lets the
+`visual` tool annotate a figure cropped from a learner's PDF page (`crop_page`, last crop wins) and
+saves annotated pictures only when a job succeeds.
 
 ## Next
 

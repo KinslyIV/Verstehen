@@ -1,0 +1,72 @@
+[
+	{
+		"role": "teacher",
+		"text": "Let me look at the wrong page first.",
+		"tool_calls": [
+			{
+				"name": "visual",
+				"id": "visual-1",
+				"arguments": {
+					"brief": "Slide figure: circle the two marked points and label the secant.",
+					"pdf": { "path": "PLACEHOLDER", "page": 9 }
+				}
+			}
+		]
+	},
+	{
+		"role": "teacher",
+		"text": "That page does not exist, so I will use page 1.",
+		"tool_calls": [
+			{
+				"name": "visual",
+				"id": "visual-2",
+				"arguments": {
+					"brief": "The slide's plot of f(x) with two blue points: circle both points and label the line through them 'secant'.",
+					"pdf": { "path": "PLACEHOLDER", "page": 1 }
+				}
+			}
+		]
+	},
+	{
+		"role": "teacher",
+		"text": "Marking up your slide."
+	},
+	{
+		"role": "teacher",
+		"text": "The slide's secant is marked."
+	},
+	{
+		"role": "visualMaker",
+		"delay_ms": 800,
+		"tool_calls": [
+			{
+				"name": "crop_page",
+				"arguments": { "x": 400, "y": 225, "width": 800, "height": 450 }
+			}
+		]
+	},
+	{
+		"role": "visualMaker",
+		"tool_calls": [
+			{
+				"name": "write_svg",
+				"arguments": {
+					"svg": "ANNOTATION"
+				}
+			}
+		]
+	},
+	{
+		"role": "visualMaker",
+		"tool_calls": [
+			{
+				"name": "render_svg",
+				"arguments": {}
+			}
+		]
+	},
+	{
+		"role": "visualMaker",
+		"text": "Both points on the slide's plot are circled and the secant is labelled."
+	}
+]

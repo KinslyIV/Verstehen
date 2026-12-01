@@ -125,6 +125,7 @@ def session_service_for(turn_service: TurnService) -> SessionService:
         Path("."),
         turn_service.extraction_service,
         turn_service.extraction_service.graph_store,
+        asyncio.Lock(),
     )
 
 

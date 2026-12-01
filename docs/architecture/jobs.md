@@ -17,8 +17,9 @@ Backend, `backend/src/verstehen/`:
 | `jobs/contracts.py`, `jobs/markers.py` | inputs and results per kind, LH's delivery texts, and the job markers (`steer_<job id>`) |
 | `jobs/workers/admission.py` | `WorkerAdmission`: the app-wide FIFO gate on worker model requests (default 8), also used by graph extraction |
 | `jobs/workers/research.py`, `search.py`, `web.py` | the researcher; native search, Tavily, or Brave; bounded public-only fetches |
-| `jobs/workers/pdf.py`, `pdf_ops.py` | the PDF reader on pypdfium2 |
-| `jobs/workers/visual.py` | SVG figures and photo annotation, rendered with resvg and looked at by the model |
+| `jobs/workers/pdf.py`, `pdf_ops.py`, `teaching/pdf_open.py` | the PDF reader on PyMuPDF (pinned `<2`: 2.x pulls in onnxruntime and numpy); `open_pdf_bytes` is the one opener, shared with PDF figures: it refuses a non-PDF and a password-protected PDF |
+| `jobs/workers/visual.py` | SVG figures, photo annotation, and PDF page figures (`crop_page`), rendered with resvg and looked at by the model |
+| `jobs/workers/pdf_figure.py`, `teaching/pdf_figure.py` | `PdfFigureSource`: one snapshot of the PDF's bytes, the page image, and every crop made from it; the sync read, check, and render code (in `teaching/` because `teaching` may not import `jobs`) |
 | `jobs/workers/demo.py`, `headless.py`, `browser.py` | the demo builder, its mandatory check (`DemoRunner`, `DemoRunResult`, `PlaywrightDemoRunner`, `scheme_allowed`), and, for server mode, demo-browser discovery and download |
 | `desktop/demo_runner.py` | `DesktopDemoRunner`, the desktop's `DemoRunner`: a QtWebEngine page per check (see Demo checks below) |
 | `jobs/workers/common.py` | `WorkerModel`, typed `worker_tool` schema wrapper, CPU work in threads, usage |
@@ -33,6 +34,20 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 
 - **Dispatch is fire-and-forget.** A tool call saves a `jobs` row once per tool call id and returns
   LH's acknowledgement; the turn goes on.
+- **`visual` takes a photo (`image`) or a PDF page (`pdf: {path, page}`), never both.** Dispatch
+  checks file access, a regular non-empty file of at most 64 MiB, that the PDF opens, and that the
+  page exists; a failure is a `ToolFailed` and creates no job. The job reads the file once (a file
+  that grows or changes during the read fails), rechecks the page, and renders it with its long
+  side about 1600 px at no more than 300 dpi. The maker's `crop_page` re-renders a region (page
+  fractions rounded to 4 decimals, clamped, at least 16 px) and discards any SVG; only the last
+  crop of a reply stays in the model's history. The result records the page and final crop.
+- **The annotated picture is saved only on success, atomically against abort.** `finish` writes it
+  to `<data dir>/images/` when the result has an SVG and the job is still running, then commits the
+  done update, both under the runner's one image lock; a cancel waits for the write and the commit.
+  `abort` takes the same lock before it changes the job, so it lands either before the write
+  (nothing is saved) or after the commit (the job is done and abort refuses). A job never deletes
+  a file, since it is named by its content hash and other results or `show_image` may share it.
+  Deleting a session removes its unreferenced images under the same lock, after any publish commits.
 - **Workers are background requests.** Each run asks `ProviderPolicy.admit("background")`; a refusal
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
 - **Three delivery paths**, all with the deterministic marker id, so delivery happens once:
@@ -108,7 +123,5 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 - **`jobs/` may not import Pydantic AI outside `jobs/workers/`**, which is why the job tools live
   in `teaching/job_tools.py` and take an injected `start_job`.
 - **Account sign-in does not wake a session by itself**; the next trigger event does.
-- **A failed photo annotation can leave its image file behind.** Open; see the
-  [roadmap](../roadmap.md).
 - **Reload aborts the `/api/jobs` poll.** Verify fixtures must ignore that aborted request, or
   `job-recovery-reload` fails intermittently.

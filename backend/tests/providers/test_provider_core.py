@@ -99,6 +99,7 @@ async def core(tmp_path: Path):
             tmp_path,
             extraction_service,
             graph_store,
+            job_runner.images_lock,
         )
         turn_service = TurnService(
             sessions_store,

@@ -1,20 +1,18 @@
-import io
 import re
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from verstehen.teaching.files.access import regular_file
-from verstehen.teaching.pdfium import PDFIUM_LOCK
+from verstehen.teaching.pdf_open import open_pdf_bytes
 
 
 @contextmanager
 def open_pdf(path: Path):
-    import pypdfium2 as pdfium
-
-    with PDFIUM_LOCK, regular_file(path) as stream:
-        with pdfium.PdfDocument(stream.read()) as document:
-            yield document
+    with regular_file(path) as stream:
+        data = stream.read()
+    with open_pdf_bytes(data) as document:
+        yield document
 
 
 def page_numbers(spec: str, total: int) -> list[int]:
@@ -31,36 +29,28 @@ def page_numbers(spec: str, total: int) -> list[int]:
 
 
 def page_text(page: Any) -> str:
-    with closing(page.get_textpage()) as textpage:
-        return textpage.get_text_range().replace("\r\n", "\n")
+    return page.get_text().rstrip("\n")
 
 
 def pdf_info(path: Path) -> dict[str, Any]:
-    import pypdfium2 as pdfium
-
     pages = []
     with open_pdf(path) as document:
-        for index in range(len(document)):
-            with closing(document[index]) as page:
-                text = page_text(page)
-                math = len(
-                    re.findall(
-                        r"[\u2200-\u22ff\u2100-\u214f\u2190-\u21ff\u27c0-\u27ef\u2980-\u29ff\u2a00-\u2aff\u0370-\u03ff\U0001d400-\U0001d7ff∫∑∏√∂∇∞≈≠≤≥±×÷∈∉⊂⊃∪∩∧∨¬∀∃∅]",
-                        text,
-                    )
+        for index, page in enumerate(document):
+            text = page_text(page)
+            math = len(
+                re.findall(
+                    r"[\u2200-\u22ff\u2100-\u214f\u2190-\u21ff\u27c0-\u27ef\u2980-\u29ff\u2a00-\u2aff\u0370-\u03ff\U0001d400-\U0001d7ff∫∑∏√∂∇∞≈≠≤≥±×÷∈∉⊂⊃∪∩∧∨¬∀∃∅]",
+                    text,
                 )
-                pages.append(
-                    {
-                        "page": index + 1,
-                        "text_length": len(text),
-                        "image_count": sum(
-                            1
-                            for obj in page.get_objects()
-                            if isinstance(obj, pdfium.PdfImage)
-                        ),
-                        "math_density": round(math / max(1, len(text)), 4),
-                    }
-                )
+            )
+            pages.append(
+                {
+                    "page": index + 1,
+                    "text_length": len(text),
+                    "image_count": len(page.get_image_info()),
+                    "math_density": round(math / max(1, len(text)), 4),
+                }
+            )
     return {
         "path": str(path),
         "page_count": len(pages),
@@ -76,8 +66,7 @@ def pdf_extract(path: Path, spec: str) -> tuple[str, list[int]]:
     with open_pdf(path) as document:
         numbers = page_numbers(spec, len(document))
         for number in numbers:
-            with closing(document[number - 1]) as page:
-                chunks.append(f"--- Page {number} ---\n{page_text(page)}")
+            chunks.append(f"--- Page {number} ---\n{page_text(document[number - 1])}")
     return "\n".join(
         chunks
     ) or "No pages selected — page spec matched nothing.", numbers
@@ -94,9 +83,8 @@ def pdf_search(
         raise ValueError(f"Invalid regex: {error}") from error
     hits = []
     with open_pdf(path) as document:
-        for index in range(len(document)):
-            with closing(document[index]) as page:
-                lines = page_text(page).split("\n")
+        for index, page in enumerate(document):
+            lines = page_text(page).split("\n")
             for line, value in enumerate(lines):
                 if pattern.search(value, timeout=1):
                     start, end = (
@@ -120,13 +108,7 @@ def pdf_render(path: Path, spec: str, dpi: int = 150) -> list[tuple[int, bytes]]
     images = []
     with open_pdf(path) as document:
         for number in page_numbers(spec, len(document))[:6]:
-            with closing(document[number - 1]) as page:
-                bitmap = page.render(scale=dpi / 72)
-                try:
-                    with bitmap.to_pil() as image:
-                        buffer = io.BytesIO()
-                        image.save(buffer, format="PNG")
-                        images.append((number, buffer.getvalue()))
-                finally:
-                    bitmap.close()
+            images.append(
+                (number, document[number - 1].get_pixmap(dpi=dpi).tobytes("png"))
+            )
     return images

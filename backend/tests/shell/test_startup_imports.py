@@ -15,7 +15,7 @@ HEAVY_MODULES = (
     "openai",
     "asyncssh",
     "playwright",
-    "pypdfium2",
+    "pymupdf",
     "PIL",
     "regex",
     "resvg_py",

@@ -29,7 +29,7 @@ def test_self_check_proves_all_packaged_dependencies_without_launch_settings(
     checks = json.loads(result.stdout)
     assert {check["name"] for check in checks} == {
         "resvg",
-        "pypdfium2",
+        "pymupdf",
         "pillow",
         "regex",
         "prompts",
@@ -50,7 +50,7 @@ def test_self_check_reports_failure_and_still_runs_other_checks(monkeypatch, cap
     monkeypatch.setattr(self_check, "is_desktop_bundle", lambda: True)
     monkeypatch.setattr(self_check, "check_resvg", fail)
     for name in (
-        "check_pdfium",
+        "check_pymupdf",
         "check_pillow",
         "check_regex",
         "check_prompts",
@@ -73,7 +73,7 @@ def test_self_check_runs_playwright_in_the_server_bundle(monkeypatch, capsys):
     monkeypatch.setattr(self_check, "is_desktop_bundle", lambda: False)
     for name in (
         "check_resvg",
-        "check_pdfium",
+        "check_pymupdf",
         "check_pillow",
         "check_regex",
         "check_prompts",
