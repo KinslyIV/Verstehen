@@ -399,6 +399,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
+**Option letters, PyMuPDF, PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
+
+- **PyMuPDF replaces pypdfium2 everywhere** (PDF worker, notes imports, self-check) before PDF
+  figure annotation is built on it. One PDF library; about 20–30 MB more package size.
+- **Visual jobs save the annotated picture only on success**, photos included, as LH does; a failed
+  or aborted job leaves no file in `<data dir>/images/`.
+
 **Mobile app and two-way sync ([plan](plans/mobile-and-sync.md)):**
 
 - **Two-backend + thin mobile topology.** Laptop stays local-first (local SQLite, local files/PDFs,
