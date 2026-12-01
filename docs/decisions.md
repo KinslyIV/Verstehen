@@ -399,7 +399,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
-**Option letters, PyMuPDF, PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
+**PyMuPDF, PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
 
 - **PyMuPDF replaces pypdfium2 everywhere** (PDF worker, notes imports, self-check) before PDF
   figure annotation is built on it. One PDF library; about 20–30 MB more package size.
