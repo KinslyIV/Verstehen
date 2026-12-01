@@ -9,15 +9,13 @@
 	import { terminalWebSocketUrl } from '#lib/api/client.js';
 	import { cn } from '#lib/utils.js';
 	import { paneLabel, type CodePaneState } from './layout.js';
+	import { decideReconnect } from './reconnect.js';
 	import { observeTerminalTheme, readTerminalTheme } from './theme.js';
 	import {
 		terminalFontStack,
 		terminalSettings,
 		watchTerminalSettings
 	} from './terminal-settings.svelte.js';
-
-	/** The backend closes with this code when output outran the page; reattaching replays scrollback. */
-	const LAGGED_CLOSE_CODE = 4001;
 
 	let {
 		pane,
@@ -37,6 +35,8 @@
 	let fitAddon = $state.raw<FitAddon>();
 	let ready = $state(false);
 	let socket = $state.raw<WebSocket>();
+	let disconnected = $state(false);
+	let reconnectRequests = $state(0);
 
 	function sendResize(term: Terminal, ws: WebSocket | undefined) {
 		if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -121,7 +121,9 @@
 	$effect(() => {
 		const term = terminal;
 		const terminalId = pane.terminalId;
+		void reconnectRequests;
 		ready = false;
+		disconnected = false;
 		if (!term || !terminalId) {
 			socket = undefined;
 			return;
@@ -130,6 +132,10 @@
 		const encoder = new TextEncoder();
 		let disposed = false;
 		let ws: WebSocket | undefined;
+		let retryTimer: ReturnType<typeof setTimeout> | undefined;
+		let attempt = 0;
+		let everOpened = false;
+		let exited = false;
 
 		const connect = () => {
 			term.reset();
@@ -138,11 +144,15 @@
 			ws = next;
 			socket = next;
 
+			let openedAt: number | null = null;
+
 			next.addEventListener('open', () => {
 				if (disposed || ws !== next) {
 					next.close();
 					return;
 				}
+				openedAt = Date.now();
+				everOpened = true;
 				fitAndResize();
 				sendResize(term, next);
 				ready = true;
@@ -158,6 +168,7 @@
 					try {
 						const payload = JSON.parse(event.data) as { type?: string; code?: unknown };
 						if (payload.type === 'exit') {
+							exited = true;
 							onexited?.(typeof payload.code === 'number' ? payload.code : null);
 						}
 					} catch {
@@ -166,10 +177,21 @@
 				}
 			});
 
-			next.addEventListener('close', (event) => {
-				if (disposed || ws !== next || event.code !== LAGGED_CLOSE_CODE) return;
+			next.addEventListener('close', () => {
+				if (disposed || ws !== next) return;
 				ready = false;
-				connect();
+				const decision = decideReconnect({
+					exited,
+					everOpened,
+					attempt,
+					openForMs: openedAt === null ? null : Date.now() - openedAt
+				});
+				if (decision.kind === 'retry') {
+					attempt = decision.attempt;
+					retryTimer = setTimeout(connect, decision.delayMs);
+				} else if (decision.kind === 'disconnected') {
+					disconnected = true;
+				}
 			});
 		};
 
@@ -187,6 +209,7 @@
 		return () => {
 			disposed = true;
 			ready = false;
+			clearTimeout(retryTimer);
 			if (socket === ws) socket = undefined;
 			onData.dispose();
 			onBinary.dispose();
@@ -209,6 +232,22 @@
 	>
 		<div bind:this={host} class="h-full w-full"></div>
 	</div>
+	{#if disconnected && !pane.exited}
+		<div
+			data-testid="code-pane-disconnected"
+			class="absolute right-3 bottom-1.5 flex items-center gap-1.5 rounded bg-muted/90 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+		>
+			<span>Disconnected</span>
+			<button
+				type="button"
+				data-testid="code-pane-reconnect"
+				class="underline hover:text-foreground"
+				onclick={() => reconnectRequests++}
+			>
+				Reconnect
+			</button>
+		</div>
+	{/if}
 	{#if pane.exited}
 		<span
 			data-testid="code-pane-exited"

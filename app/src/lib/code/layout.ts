@@ -61,6 +61,15 @@ export function clampSplitRatio(ratio: number): number {
 	return Math.min(MAX_SPLIT_RATIO, Math.max(MIN_SPLIT_RATIO, ratio));
 }
 
+export function hasPane(state: CodeLayoutState, paneId: string): boolean {
+	return state.tabs.some((tab) => tab.panes.some((pane) => pane.id === paneId));
+}
+
+/** True once a layout was saved, even an empty one; null means never initialised. */
+export function hasSavedLayout(raw: unknown): boolean {
+	return typeof raw === 'object' && raw !== null && Array.isArray((raw as { tabs?: unknown }).tabs);
+}
+
 export function emptyLayout(): CodeLayoutState {
 	return { tabs: [], activeTabId: null };
 }

@@ -172,6 +172,7 @@ class PtyProcess:
         terminal_id: str,
         session_id: str,
         pane_kind: PaneKind,
+        pane_id: str | None,
         cwd: Path,
         rows: int,
         cols: int,
@@ -186,6 +187,7 @@ class PtyProcess:
         self.id = terminal_id
         self.session_id = session_id
         self.pane_kind = pane_kind
+        self.pane_id = pane_id
         self.cwd = cwd
         self.rows = rows
         self.cols = cols
@@ -224,6 +226,7 @@ class PtyProcess:
         terminal_id: str,
         session_id: str,
         pane_kind: PaneKind,
+        pane_id: str | None = None,
         argv: Sequence[str],
         cwd: Path,
         env: Mapping[str, str],
@@ -259,6 +262,7 @@ class PtyProcess:
             terminal_id=terminal_id,
             session_id=session_id,
             pane_kind=pane_kind,
+            pane_id=pane_id,
             cwd=cwd,
             rows=rows,
             cols=cols,
@@ -395,9 +399,11 @@ class PtyProcess:
         groups = {self.pid}
         if not self._master_closed:
             try:
-                groups.add(os.tcgetpgrp(self._master_fd))
+                foreground = os.tcgetpgrp(self._master_fd)
             except OSError:
-                pass
+                foreground = 0
+            if foreground > 0:
+                groups.add(foreground)
         groups.discard(os.getpgrp())
         return groups
 

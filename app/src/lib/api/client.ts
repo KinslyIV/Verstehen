@@ -74,6 +74,7 @@ export type CodeSessionDetail = components['schemas']['CodeSessionDetail'];
 export type TerminalAgent = components['schemas']['TerminalAgent'];
 export type PaneKind = TerminalAgent['kind'];
 export type OpenedTerminal = components['schemas']['OpenedTerminal'];
+export type RunningTerminal = components['schemas']['RunningTerminal'];
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
 	constructor(
@@ -724,8 +725,16 @@ export async function listTerminalAgents(signal?: AbortSignal): Promise<Terminal
 export async function listTerminalFonts(signal?: AbortSignal): Promise<string[]> {
 	return (await (await request('/api/terminal/fonts', { signal })).json()).families;
 }
+export async function listSessionTerminals(
+	sessionId: string,
+	signal?: AbortSignal
+): Promise<RunningTerminal[]> {
+	return (await (await request(`${codeSessionPath(sessionId)}/terminals`, { signal })).json())
+		.terminals;
+}
 export async function openTerminal(
 	sessionId: string,
+	paneId: string,
 	kind: PaneKind = 'shell',
 	cols = 80,
 	rows = 24
@@ -733,7 +742,7 @@ export async function openTerminal(
 	return (
 		await request(`${codeSessionPath(sessionId)}/terminals`, {
 			method: 'POST',
-			body: JSON.stringify({ kind, cols, rows })
+			body: JSON.stringify({ kind, cols, rows, pane_id: paneId })
 		})
 	).json();
 }

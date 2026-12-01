@@ -22,6 +22,7 @@ TOKEN = "test-token-" * 8
 VERIFY_TOKEN = "verify-token-" * 8
 ORIGIN = "http://127.0.0.1:8765"
 HOST = "127.0.0.1:8765"
+COOKIE_HEADERS = {"Cookie": f"{TOKEN_COOKIE}={TOKEN}"}
 
 
 def _data_dir(path: Path) -> Path:
@@ -36,7 +37,7 @@ def _configure_clean_shell(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
 
 
 def _create_desktop_code_session(client: TestClient, folder: Path) -> tuple[str, str]:
-    headers = {"x-verstehen-token": TOKEN}
+    headers = COOKIE_HEADERS
     session = client.post(
         "/api/code/sessions",
         json={"folder": str(folder)},
@@ -325,7 +326,7 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
     project.mkdir()
 
     app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
-    headers = {"x-verstehen-token": TOKEN}
+    headers = COOKIE_HEADERS
     ws_headers = {"host": HOST, "origin": ORIGIN}
 
     with TestClient(app, base_url=ORIGIN) as client:
@@ -546,9 +547,7 @@ def test_pick_folder_route_uses_injected_or_env_fake_and_refuses_when_missing(
         folder_picker=StaticFolderPicker(chosen),
     )
     with TestClient(injected_app, base_url=ORIGIN) as client:
-        resp = client.post(
-            "/api/code/pick-folder", headers={"x-verstehen-token": TOKEN}
-        )
+        resp = client.post("/api/code/pick-folder", headers=COOKIE_HEADERS)
         assert resp.status_code == 200
         assert resp.json() == {"folder": chosen}
 
@@ -557,9 +556,7 @@ def test_pick_folder_route_uses_injected_or_env_fake_and_refuses_when_missing(
         folder_picker=StaticFolderPicker(None),
     )
     with TestClient(cancelled_app, base_url=ORIGIN) as client:
-        resp = client.post(
-            "/api/code/pick-folder", headers={"x-verstehen-token": TOKEN}
-        )
+        resp = client.post("/api/code/pick-folder", headers=COOKIE_HEADERS)
         assert resp.status_code == 200
         assert resp.json() == {"folder": None}
 
@@ -592,9 +589,7 @@ def test_pick_folder_route_uses_injected_or_env_fake_and_refuses_when_missing(
     desktop_settings = load_settings(desktop_token=TOKEN)
     assert desktop_settings.fake_folder_picker is None
     with TestClient(create_app(desktop_settings), base_url=ORIGIN) as client:
-        resp = client.post(
-            "/api/code/pick-folder", headers={"x-verstehen-token": TOKEN}
-        )
+        resp = client.post("/api/code/pick-folder", headers=COOKIE_HEADERS)
         assert resp.status_code == 503
         assert resp.json() == {
             "error": "Native folder picker is only available in the desktop app."
@@ -607,9 +602,7 @@ def test_pick_folder_route_uses_injected_or_env_fake_and_refuses_when_missing(
         fake_folder_picker=chosen,
     )
     with TestClient(create_app(forced_desktop), base_url=ORIGIN) as client:
-        resp = client.post(
-            "/api/code/pick-folder", headers={"x-verstehen-token": TOKEN}
-        )
+        resp = client.post("/api/code/pick-folder", headers=COOKIE_HEADERS)
         assert resp.status_code == 503
 
     server_settings = load_settings(server=True)
@@ -656,6 +649,20 @@ def test_code_routes_need_desktop_or_verification_mode_and_the_cookie(
                 pass
         assert denied.value.status_code == 404
         assert client.get("/api/health").status_code == 200
+
+    desktop = create_app(
+        Settings(_data_dir(tmp_path / "desktop"), desktop=True, token=TOKEN)
+    )
+    with TestClient(desktop, base_url=ORIGIN) as client:
+        header_only = {"x-verstehen-token": TOKEN}
+        for method, path, body in code_requests:
+            response = client.request(method, path, json=body, headers=header_only)
+            assert response.status_code == 403
+        assert client.get("/api/terminal/agents").status_code == 403
+        assert (
+            client.get("/api/terminal/agents", headers=COOKIE_HEADERS).status_code
+            == 200
+        )
 
     verification = create_app(
         Settings(_data_dir(tmp_path / "verify"), verify_token=VERIFY_TOKEN)
@@ -721,3 +728,45 @@ def test_websocket_round_trip_over_a_real_uvicorn_server(
             await serving
 
     assert b"__REAL_30 90__" in asyncio.run(scenario())
+
+
+def test_session_terminals_route_lists_running_terminals_with_their_pane_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "list-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = client.post(
+            "/api/code/sessions", json={"folder": str(project)}, headers=COOKIE_HEADERS
+        ).json()["id"]
+        opened = client.post(
+            f"/api/code/sessions/{session_id}/terminals",
+            json={"kind": "shell", "pane_id": "pane-1"},
+            headers=COOKIE_HEADERS,
+        ).json()
+        listed = client.get(
+            f"/api/code/sessions/{session_id}/terminals", headers=COOKIE_HEADERS
+        )
+        assert listed.json() == {
+            "terminals": [
+                {
+                    "terminal_id": opened["id"],
+                    "pane_id": "pane-1",
+                    "kind": "shell",
+                    "exited": False,
+                }
+            ]
+        }
+        again = client.post(
+            f"/api/code/sessions/{session_id}/terminals",
+            json={"kind": "shell", "pane_id": "pane-1"},
+            headers=COOKIE_HEADERS,
+        ).json()
+        assert again["id"] == opened["id"]
+        client.delete(f"/api/terminals/{opened['id']}", headers=COOKIE_HEADERS)
+        empty = client.get(
+            f"/api/code/sessions/{session_id}/terminals", headers=COOKIE_HEADERS
+        )
+        assert empty.json() == {"terminals": []}

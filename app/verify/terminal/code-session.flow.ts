@@ -71,12 +71,49 @@ test('code-session', async ({ page, projectFolder }) => {
 	await expect(panes).toHaveCount(2);
 	await expect(panes.first()).toContainText('hi');
 
+	const sessionId = page.url().match(/\/session\/([^/?#]+)/)![1]!;
+	const running = async () =>
+		(
+			(await (await page.request.get(`/api/code/sessions/${sessionId}/terminals`)).json()) as {
+				terminals: { terminal_id: string; pane_id: string }[];
+			}
+		).terminals;
+	const shellPid = async (label: string) => {
+		await panes.first().click();
+		await page.keyboard.type(`echo "${label}=$$"`);
+		await page.keyboard.press('Enter');
+		await expect(panes.first()).toContainText(new RegExp(`${label}=\\d+`));
+		return (await panes.first().innerText()).match(new RegExp(`${label}=(\\d+)`))![1];
+	};
+	const pidBefore = await shellPid('PIDBEFORE');
+	const terminalsBefore = await running();
+	expect(terminalsBefore).toHaveLength(3);
+
 	await page.reload();
 	await expect(page.getByTestId('code-tab')).toHaveCount(2);
 	await expect(page.getByTestId('code-folder-badge')).toHaveText(basename(projectFolder));
 	await expect(panes).toHaveCount(2);
 	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
 	await expect(panes.nth(1)).toHaveAttribute('data-terminal-ready', 'true');
+	expect(await shellPid('PIDAFTER')).toBe(pidBefore);
+	expect(await running()).toEqual(terminalsBefore);
+
+	const secondPaneId = (await panes.nth(1).getAttribute('data-pane-id'))!;
+	const closedTerminal = terminalsBefore.find((terminal) => terminal.pane_id === secondPaneId)!;
+	await page.goto('about:blank');
+	const closeResponse = await page.request.delete(`/api/terminals/${closedTerminal.terminal_id}`);
+	expect(closeResponse.ok()).toBe(true);
+	await page.goto(`/session/${sessionId}`);
+	await expect(panes).toHaveCount(2);
+	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	await expect(panes.nth(1)).toHaveAttribute('data-terminal-ready', 'true');
+	const terminalsAfter = await running();
+	expect(terminalsAfter).toHaveLength(3);
+	const byPane = (list: typeof terminalsAfter, paneId: string) =>
+		list.find((terminal) => terminal.pane_id === paneId)!.terminal_id;
+	const firstPaneId = (await panes.first().getAttribute('data-pane-id'))!;
+	expect(byPane(terminalsAfter, firstPaneId)).toBe(byPane(terminalsBefore, firstPaneId));
+	expect(byPane(terminalsAfter, secondPaneId)).not.toBe(closedTerminal.terminal_id);
 	await panes.first().click();
 	await page.keyboard.type('touch .verify-reload');
 	await page.keyboard.press('Enter');

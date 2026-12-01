@@ -5,6 +5,7 @@ import {
 	createTab,
 	emptyLayout,
 	fromPersistedLayout,
+	hasSavedLayout,
 	selectTab,
 	setSplitRatio,
 	splitPane,
@@ -115,4 +116,11 @@ test('a_tab_is_labelled_by_its_pane_kinds_without_repeating_a_kind', () => {
 	expect(tabLabel(shell.tabs[0]!)).toBe('Shell');
 	expect(tabLabel(twoShells.tabs[0]!)).toBe('Shell');
 	expect(tabLabel(splitPane(shell, tabId, 'right', 'codex').tabs[0]!)).toBe('Shell + Codex');
+});
+
+test('an_explicitly_saved_empty_layout_is_distinct_from_a_never_saved_one', () => {
+	expect(hasSavedLayout(null)).toBe(false);
+	expect(hasSavedLayout(undefined)).toBe(false);
+	expect(hasSavedLayout({ tabs: [], activeTabId: null })).toBe(true);
+	expect(fromPersistedLayout({ tabs: [], activeTabId: null }).tabs).toEqual([]);
 });

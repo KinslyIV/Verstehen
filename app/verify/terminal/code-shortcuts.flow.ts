@@ -10,6 +10,20 @@ test('code-shortcuts', async ({ page }) => {
 	await pane.click();
 	const search = page.getByLabel('Search sessions');
 
+	for (const [key, byte] of [
+		['Control+j', '0a'],
+		['Escape', '1b']
+	] as const) {
+		await page.keyboard.type(
+			`sh -c 'stty raw -echo; printf "ARMED-%s" ${byte}; dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d " \\n" | sed "s/^/GOT=/"; stty sane; echo'`
+		);
+		await page.keyboard.press('Enter');
+		await expect(pane).toContainText(`ARMED-${byte}`);
+		await page.keyboard.press(key);
+		await expect(pane).toContainText(`GOT=${byte}`);
+	}
+	await expect(page.getByRole('complementary', { name: 'Plan and activity' })).toHaveCount(0);
+
 	await page.keyboard.press('Control+j');
 	await page.keyboard.press('Control+Shift+F');
 	await expect(search).not.toBeFocused();

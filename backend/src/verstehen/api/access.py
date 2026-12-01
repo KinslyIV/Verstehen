@@ -106,9 +106,7 @@ def code_request_refusal(
     token = code_token(settings)
     if token is None:
         return 404, CODE_UNAVAILABLE
-    if not settings.desktop and not cookie_token_matches(
-        request.cookies.get(TOKEN_COOKIE, ""), token
-    ):
+    if not cookie_token_matches(request.cookies.get(TOKEN_COOKIE, ""), token):
         return 403, "Code sessions require the trusted Verstehen window."
     return None
 

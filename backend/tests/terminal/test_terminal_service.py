@@ -486,3 +486,43 @@ def test_lagging_subscriber_is_dropped_and_can_reattach_from_scrollback(
             await service.close_all()
 
     asyncio.run(scenario())
+
+
+def test_foreground_groups_ignore_a_missing_foreground_group_and_never_include_our_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> tuple[set[int], set[int], set[int], int]:
+        service = TerminalService()
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            real_tcgetpgrp = os.tcgetpgrp
+            monkeypatch.setattr(os, "tcgetpgrp", lambda fd: 0)
+            none_yet = terminal._foreground_groups()
+            monkeypatch.setattr(os, "tcgetpgrp", lambda fd: -1)
+            negative = terminal._foreground_groups()
+            monkeypatch.setattr(os, "tcgetpgrp", lambda fd: os.getpgrp())
+            own = terminal._foreground_groups()
+            monkeypatch.setattr(os, "tcgetpgrp", real_tcgetpgrp)
+            return none_yet, negative, own, terminal.pid
+        finally:
+            await service.close_all()
+
+    none_yet, negative, own, shell_pid = asyncio.run(scenario())
+    assert none_yet == negative == own == {shell_pid}
+
+
+def test_terminal_remembers_its_pane_id_and_lists_per_session(tmp_path: Path):
+    async def scenario() -> list[tuple[str | None, str]]:
+        service = TerminalService()
+        try:
+            service.open("session-1", "shell", tmp_path, pane_id="pane-a")
+            service.open("session-2", "shell", tmp_path, pane_id="pane-b")
+            return [
+                (t.pane_id, t.session_id) for t in service.list_session("session-1")
+            ]
+        finally:
+            await service.close_all()
+
+    assert asyncio.run(scenario()) == [("pane-a", "session-1")]

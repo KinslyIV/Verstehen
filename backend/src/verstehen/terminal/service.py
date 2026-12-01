@@ -62,6 +62,7 @@ class TerminalService:
         cwd: str | Path,
         cols: int = 80,
         rows: int = 24,
+        pane_id: str | None = None,
     ) -> PtyProcess:
         """Validate pane kind, folder, and size, then spawn and register a PTY process."""
         if cols < 1 or rows < 1:
@@ -77,6 +78,7 @@ class TerminalService:
             terminal_id=terminal_id,
             session_id=session_id,
             pane_kind=cast(PaneKind, pane_kind),
+            pane_id=pane_id,
             argv=argv,
             cwd=cwd_path,
             env=build_terminal_env(),
@@ -98,6 +100,14 @@ class TerminalService:
             for terminal in self._terminals.values()
             if terminal.session_id == session_id
         ]
+
+    def find_pane(self, session_id: str, pane_id: str | None) -> PtyProcess | None:
+        """The session's terminal already opened for this pane, if any."""
+        if pane_id is None:
+            return None
+        return next(
+            (t for t in self.list_session(session_id) if t.pane_id == pane_id), None
+        )
 
     def _require(self, terminal_id: str) -> PtyProcess:
         terminal = self._terminals.get(terminal_id)

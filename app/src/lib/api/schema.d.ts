@@ -939,7 +939,8 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		get?: never;
+		/** List Session Terminals */
+		get: operations['list_session_terminals_api_code_sessions__session_id__terminals_get'];
 		put?: never;
 		/** Open Terminal */
 		post: operations['open_terminal_api_code_sessions__session_id__terminals_post'];
@@ -2400,6 +2401,8 @@ export interface components {
 			 * @default 24
 			 */
 			rows: number;
+			/** Pane Id */
+			pane_id?: string | null;
 		};
 		/** OpenedTerminal */
 		OpenedTerminal: {
@@ -2780,6 +2783,25 @@ export interface components {
 			usage?: {
 				[key: string]: components['schemas']['StageUsage'];
 			};
+		};
+		/** RunningTerminal */
+		RunningTerminal: {
+			/** Terminal Id */
+			terminal_id: string;
+			/** Pane Id */
+			pane_id: string | null;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'shell' | 'claude' | 'codex';
+			/** Exited */
+			exited: boolean;
+		};
+		/** RunningTerminalsList */
+		RunningTerminalsList: {
+			/** Terminals */
+			terminals: components['schemas']['RunningTerminal'][];
 		};
 		/** SchemaMismatchError */
 		SchemaMismatchError: {
@@ -7022,6 +7044,55 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_session_terminals_api_code_sessions__session_id__terminals_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RunningTerminalsList'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

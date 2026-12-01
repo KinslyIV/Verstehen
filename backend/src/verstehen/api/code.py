@@ -68,12 +68,24 @@ class OpenTerminalInput(BaseModel):
     kind: PaneKind = "shell"
     cols: int = 80
     rows: int = 24
+    pane_id: str | None = None
 
 
 class OpenedTerminal(BaseModel):
     id: str
     session_id: str
     kind: PaneKind
+
+
+class RunningTerminal(BaseModel):
+    terminal_id: str
+    pane_id: str | None
+    kind: PaneKind
+    exited: bool
+
+
+class RunningTerminalsList(BaseModel):
+    terminals: list[RunningTerminal]
 
 
 class TerminalFontsList(BaseModel):
@@ -209,6 +221,13 @@ async def open_terminal(
         code_session = await code_sessions_store.get(session_id)
         if session is None or session.kind != "code" or code_session is None:
             return JSONResponse({"error": "Not found"}, status_code=404)
+        existing = terminal_service.find_pane(session_id, body.pane_id)
+        if existing is not None:
+            return OpenedTerminal(
+                id=existing.id,
+                session_id=existing.session_id,
+                kind=existing.pane_kind,
+            )
         try:
             terminal = terminal_service.open(
                 session_id,
@@ -216,11 +235,31 @@ async def open_terminal(
                 code_session.folder,
                 cols=body.cols,
                 rows=body.rows,
+                pane_id=body.pane_id,
             )
         except TerminalRefused as error:
             return JSONResponse({"error": error.message}, status_code=error.status_code)
     return OpenedTerminal(
         id=terminal.id, session_id=terminal.session_id, kind=terminal.pane_kind
+    )
+
+
+@router.get(
+    "/api/code/sessions/{session_id}/terminals", response_model=RunningTerminalsList
+)
+async def list_session_terminals(
+    session_id: str, terminal_service: TerminalServiceDependency
+) -> RunningTerminalsList:
+    return RunningTerminalsList(
+        terminals=[
+            RunningTerminal(
+                terminal_id=terminal.id,
+                pane_id=terminal.pane_id,
+                kind=terminal.pane_kind,
+                exited=terminal.exited,
+            )
+            for terminal in terminal_service.list_session(session_id)
+        ]
     )
 
 

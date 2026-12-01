@@ -6,6 +6,7 @@
 	import {
 		closeTerminal,
 		getCodeSession,
+		listSessionTerminals,
 		listTerminalAgents,
 		openTerminal,
 		saveCodeLayout,
@@ -20,17 +21,23 @@
 		createTab,
 		emptyLayout,
 		fromPersistedLayout,
+		hasPane,
+		hasSavedLayout,
 		markPaneExited,
 		selectTab,
 		setPaneTerminal,
 		setSplitRatio,
 		splitPane,
 		tabLabel,
-		toPersistedLayout,
 		type CodeLayoutState,
 		type SplitDirection
 	} from './layout.js';
-	import { getLiveCodeSession, setLiveCodeSession } from './live-terminals.svelte.js';
+	import {
+		getLiveCodeSession,
+		openPaneTerminal,
+		saveLayoutLatestWins,
+		setLiveCodeSession
+	} from './live-terminals.svelte.js';
 	import TerminalPane from './terminal-pane.svelte';
 
 	let { id }: { id: string } = $props();
@@ -56,26 +63,15 @@
 		}
 	}
 
-	async function persistLayout() {
-		try {
-			await saveCodeLayout(id, toPersistedLayout(layout));
-		} catch {
-			/* Layout persistence errors do not block active terminal usage. */
-		}
-	}
-
-	function hasPane(paneId: string): boolean {
-		return layout.tabs.some((tab) => tab.panes.some((pane) => pane.id === paneId));
+	function persistLayout() {
+		void saveLayoutLatestWins(id, layout, saveCodeLayout);
 	}
 
 	async function spawnPaneTerminal(paneId: string, kind: PaneKind) {
 		try {
-			const opened = await openTerminal(id, kind);
-			if (disposed || !hasPane(paneId)) {
-				void closeTerminal(opened.id);
-				return;
-			}
-			layout = setPaneTerminal(layout, paneId, opened.id);
+			const terminalId = await openPaneTerminal(id, paneId, kind, openTerminal, closeTerminal);
+			if (disposed || terminalId === null || !hasPane(layout, paneId)) return;
+			layout = setPaneTerminal(layout, paneId, terminalId);
 			syncLive();
 		} catch (cause) {
 			if (disposed) return;
@@ -90,7 +86,7 @@
 		const paneId = created?.panes[0]?.id;
 		layout = next;
 		syncLive();
-		void persistLayout();
+		persistLayout();
 		if (paneId) await spawnPaneTerminal(paneId, kind);
 	}
 
@@ -99,7 +95,7 @@
 		if (next === layout) return;
 		layout = next;
 		syncLive();
-		void persistLayout();
+		persistLayout();
 	}
 
 	async function splitActive(direction: SplitDirection) {
@@ -112,7 +108,7 @@
 		const paneId = updated?.panes[1]?.id;
 		layout = next;
 		syncLive();
-		void persistLayout();
+		persistLayout();
 		if (paneId) await spawnPaneTerminal(paneId, 'shell');
 	}
 
@@ -121,7 +117,7 @@
 		const terminalId = tab?.panes.find((pane) => pane.id === paneId)?.terminalId;
 		layout = closePane(layout, tabId, paneId);
 		syncLive();
-		void persistLayout();
+		persistLayout();
 		if (terminalId) void closeTerminal(terminalId);
 	}
 
@@ -131,7 +127,7 @@
 			tab?.panes.map((pane) => pane.terminalId).filter((tid): tid is string => tid !== null) ?? [];
 		layout = closeTab(layout, tabId);
 		syncLive();
-		void persistLayout();
+		persistLayout();
 		for (const terminalId of terminalIds) void closeTerminal(terminalId);
 	}
 
@@ -173,7 +169,7 @@
 		}
 		layout = setSplitRatio(layout, tabId, ratioFromPointer(event, direction));
 		syncLive();
-		void persistLayout();
+		persistLayout();
 	}
 
 	function dividerKeydown(event: KeyboardEvent, tabId: string, direction: SplitDirection) {
@@ -184,7 +180,7 @@
 		const current = activeTab?.ratio ?? 0.5;
 		layout = setSplitRatio(layout, tabId, current + delta);
 		syncLive();
-		void persistLayout();
+		persistLayout();
 	}
 
 	onMount(() => {
@@ -203,7 +199,7 @@
 				agents = available.length ? available : [{ kind: 'shell', label: 'Shell' }];
 
 				const existing = getLiveCodeSession(id);
-				if (existing && existing.layout.tabs.length > 0) {
+				if (existing) {
 					layout = existing.layout;
 					loading = false;
 					const missingPanes = layout.tabs.flatMap((tab) =>
@@ -213,16 +209,28 @@
 					return;
 				}
 
-				let restored = fromPersistedLayout(detail.layout);
-				const shouldSave = restored.tabs.length === 0;
-				if (shouldSave) restored = createTab(restored, 'shell');
+				const saved = hasSavedLayout(detail.layout);
+				let restored = saved
+					? fromPersistedLayout(detail.layout)
+					: createTab(emptyLayout(), 'shell');
+				const running = await listSessionTerminals(id, abort.signal).catch(() => []);
+				if (disposed) return;
+				for (const terminal of running) {
+					if (terminal.pane_id && hasPane(restored, terminal.pane_id)) {
+						restored = setPaneTerminal(restored, terminal.pane_id, terminal.terminal_id);
+					} else {
+						void closeTerminal(terminal.terminal_id);
+					}
+				}
 				layout = restored;
 				syncLive();
 				loading = false;
-				if (shouldSave) void persistLayout();
+				if (!saved) persistLayout();
 
-				const allPanes = restored.tabs.flatMap((tab) => tab.panes);
-				await Promise.all(allPanes.map((pane) => spawnPaneTerminal(pane.id, pane.kind)));
+				const fresh = restored.tabs.flatMap((tab) =>
+					tab.panes.filter((pane) => pane.terminalId === null)
+				);
+				await Promise.all(fresh.map((pane) => spawnPaneTerminal(pane.id, pane.kind)));
 			} catch (cause) {
 				if (abort.signal.aborted || disposed) return;
 				error = cause instanceof Error ? cause.message : 'Could not open Code session.';
@@ -293,6 +301,7 @@
 			<Popover.Trigger
 				type="button"
 				data-testid="code-add-tab"
+				disabled={loading}
 				aria-label="New terminal tab"
 				title="New terminal tab"
 				class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -329,7 +338,7 @@
 				data-testid="code-split-right"
 				aria-label="Split right"
 				title="Split right"
-				disabled={!canSplit}
+				disabled={loading || !canSplit}
 				onclick={() => void splitActive('right')}
 			>
 				<Columns2 class="size-3.5" aria-hidden="true" />
@@ -340,7 +349,7 @@
 				data-testid="code-split-down"
 				aria-label="Split down"
 				title="Split down"
-				disabled={!canSplit}
+				disabled={loading || !canSplit}
 				onclick={() => void splitActive('down')}
 			>
 				<Rows2 class="size-3.5" aria-hidden="true" />
@@ -445,10 +454,7 @@
 			<div
 				class="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
 			>
-				<p>No open terminals</p>
-				<Button variant="outline" size="sm" onclick={() => void addTab('shell')}>
-					<Terminal class="size-3.5" aria-hidden="true" /> Open shell
-				</Button>
+				<p data-testid="code-empty">No open terminals. Use + to start one.</p>
 			</div>
 		{/if}
 	</div>
