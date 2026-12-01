@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-01 (Speed up Mermaid rendering).
+> PRs. Last update: 2026-12-01 (Code sessions plan).
 
 ## Where we are
 
@@ -134,6 +134,9 @@ side chat, and the model's answer result (LH `c3ff55ff`, `7fa9e1fc`); see the
    later providers) and open [known gaps](roadmap.md#known-gaps).
 5. Review and merge the **General Chat agent** PR (`t3/general-chat-agent` → `dev`; delete
    [plan](plans/chat-agent.md) on merge).
+6. Implement **Code sessions, step 1** (branch off `dev`; [plan](plans/code-sessions.md),
+   approved 2026-12-01): `kind = "code"` with a project folder, tabbed terminals (shell, Claude
+   Code, Codex) with one split each, Settings → Terminal; Task 1 is the ligatures spike.
 
 ## Open questions
 

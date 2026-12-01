@@ -413,6 +413,21 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
+**Code sessions, step 1 ([plan](plans/code-sessions.md)), 2026-12-01:**
+
+- **Terminals over a WebSocket**, not `QWebChannel`: cookie required, foreign `Origin` rejected,
+  refused in server mode. PTYs through `ptyprocess`; xterm.js with `fit`, `web-links`, `webgl`.
+- **A Code session is laptop-only:** never pushed, pulled, or tombstoned by sync.
+- **Terminals live as long as the app**, survive session switches, and end on quit; a restart
+  restores tabs and splits with fresh processes. Tabs hold at most one split.
+- **Agents launch plainly in step 1** (`claude`, `codex` when on `PATH`); the injected Code agent,
+  resume, and graph extraction (seen/used, mastered only from the learner's own explanations) are
+  step 2.
+- **Native folder dialog** (`QFileDialog` via a Qt-thread bridge) plus recent folders.
+- **Settings → Terminal:** font, size, and Ligatures (off by default) through a backend-served font
+  file and `font-ligatures`, gated by a spike.
+- **A focused terminal gets every key**, Verstehen's shortcuts included.
+
 **PyMuPDF, PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
 
 - **PyMuPDF replaces pypdfium2 everywhere** (PDF worker, notes imports, self-check) before PDF
@@ -554,6 +569,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
   paginated base64-scrubbed transcripts, and bundled `guide.md`), learner-file tools,
   `research`/`pdf` jobs, and a 1-click `prepare_session` Launch Card that creates and starts a
   clean Teaching or Practice session only when clicked.
+
+### Code sessions
+
+- **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
+  counterpart). A project folder with embedded terminals running a shell or a coding agent's own TUI
+  (Claude Code, Codex); it uses no Verstehen model and skips extraction, coverage, and side chat.
 
 ### Providers and models
 
