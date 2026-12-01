@@ -102,9 +102,10 @@ Merged into `dev` and queued for `0.2.0` on `main`:
 - **Code sessions, step 1** (branch `t3/merge-dev-implement-plan`; [plan](plans/code-sessions.md),
   [terminal](architecture/terminal.md)): fourth session kind (`kind = "code"`, **Code**), migration
   `0013_code_sessions.sql`, `verstehen.terminal` (PTY processes, `TerminalService`), the terminal
-  WebSocket, native folder dialog, tabs with one split, reattach after reload, Settings → Terminal
-  with ligatures, never synced. Tasks 1–8 and four review rounds are done; the docs sync is Task 9.
-  The plan is deleted when the milestone merges.
+  WebSocket with server-side layout reconcile, native folder dialog, tabs with one split, reattach
+  after reload, Settings → Terminal with ligatures, never synced. Tasks 1–9 and eight review
+  rounds are done; the PR into `dev` waits for review and the laptop hand checks. The plan is
+  deleted when the milestone merges.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).
