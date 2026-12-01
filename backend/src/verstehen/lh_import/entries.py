@@ -61,8 +61,9 @@ ANSWER_KEYS = {
     "readingThinking": "reading_thinking",
     "correctIndices": "correct_indices",
     "answeredAt": "answered_at",
+    "optionOrder": "option_order",
 }
-DROPPED_ANSWER_KEYS = ("optionOrder", "images")
+DROPPED_ANSWER_KEYS = ("images",)
 
 
 def session_label(chat: lh.ChatRecord) -> str:

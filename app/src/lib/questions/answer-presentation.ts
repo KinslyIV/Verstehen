@@ -1,7 +1,37 @@
 import type { Entry, QuestionAnswer } from '#lib/api/client.js';
 import { asObject, parseQuestionInput } from './question-input.js';
-import { questionKinds, type Question, type QuestionTool } from './question-core.js';
+import {
+	displayedOptionLetter,
+	optionLetterAt,
+	questionKinds,
+	type Question,
+	type QuestionTool
+} from './question-core.js';
 import { recoverToolContent } from '#lib/markdown/tool-content.js';
+
+/** Letters for an answered card: the saved order, else only an older single-select answer with rows 1..n. */
+export function answeredOptionLetters(
+	answer: QuestionAnswer,
+	source?: Question
+): ReadonlyMap<number, string> {
+	const letters = new Map<number, string>();
+	const options = answer.options;
+	if (answer.dismissed || !options?.length) return letters;
+	if (answer.option_order) {
+		for (const { index } of options) {
+			const letter = displayedOptionLetter(answer.option_order, index);
+			if (letter) letters.set(index, letter);
+		}
+		return letters;
+	}
+	if (!optionLetterAt(options.length) || options.some(({ index }, i) => index !== i + 1)) {
+		return letters;
+	}
+	if (answer.kind === 'explain' || source?.mode !== 'single-select') return letters;
+	if (source.options.length !== options.length) return letters;
+	for (const { index } of options) letters.set(index, optionLetterAt(index)!);
+	return letters;
+}
 
 export function answerForPresentation(answer: QuestionAnswer, source?: Question): QuestionAnswer {
 	if (!source || answer.dismissed) return answer;

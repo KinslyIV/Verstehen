@@ -1,5 +1,6 @@
 import {
 	normalizeOptions,
+	optionOrderOf,
 	parseJson,
 	questionKinds,
 	resolveCorrect,
@@ -64,6 +65,7 @@ export function parseQuestionInput(
 			? readOptions(source.options, kind === 'ask')
 			: [];
 	if (!options) return;
+	const authored = options;
 	if (kind === 'quiz' && shuffleSeed !== undefined) {
 		options = shuffleOptions(options, seededRandom(shuffleSeed));
 	}
@@ -75,6 +77,7 @@ export function parseQuestionInput(
 		question,
 		details,
 		options,
+		optionOrder: multi ? undefined : optionOrderOf(authored, options),
 		mode: options.length ? (multi ? 'multi-select' : 'single-select') : 'text',
 		questionType:
 			(tool === 'quiz' || tool === 'explain') && (role === 'predict' || role === 'check')

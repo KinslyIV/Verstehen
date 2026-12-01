@@ -27,6 +27,20 @@ alternative, and the consequence, until the user reviews them at the end of the 
   bullets map to •/▪/●. Alternative: MuPDF's own lines. Consequence: lists, titles, tables, and
   RTL text match PDFium's output; round-4 fixes (mixed-direction lines) were not re-reviewed.
 
+**Option letters (implementation):**
+
+- **`option_order` is snake_case in the stored answer** (like every other answer field); only the
+  model-facing JSON says `optionOrder`. Alternative: a camelCase field, which the strict answer
+  model would reject.
+- **Screen readers hear the letter** ("A. Zero") through a hidden, unselectable prefix; the visible
+  mark stays decorative and unselectable, so copying options copies only labels. Alternative:
+  `aria-labelledby` wiring; same result, more markup.
+- **Side chat reads open questions like the dock** (`prepare_question_arguments`), so JSON-string
+  arguments and `multiSelect: "true"` now show and letter correctly. Alternative: the old raw-dict
+  reading, which dropped those questions.
+- **Not fixed: side chat pairs answers with calls by ID**, so a reused call ID could mislabel an
+  older answer. Pre-existing and the separate LH catch-up item `60b831d5`.
+
 **Mermaid speed-up (implementation):**
 
 - **Cached SVGs only get a fresh render id:** a cache hit rewrites the `verstehen-mermaid-…` id but
@@ -412,7 +426,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
-**Option letters, PyMuPDF, PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
+**PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
 
 - **Visual jobs save the annotated picture only on success**, photos included, as LH does; a failed
   or aborted job leaves no file in `<data dir>/images/`.
