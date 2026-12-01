@@ -30,8 +30,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
   plugin caches `servers.json`. Command/args/env edits save with empty selections, as the plugin's
   settings page does. Alternative: keep selections that still exist after discovery.
 - **MCP stale checks** use sha256s of the saved arguments and environment, the program path, and
-  its canonical target (so a retargeted link is stale), stored in the proposal snapshot, never sent to the model. Alternative: shown values only,
-  missing changed secrets.
+  its canonical target (so a retargeted link is stale), stored in the proposal snapshot, never
+  sent to the model. Alternative: shown values only, missing changed secrets.
 - **Apply reserves the session, writes outside the session lock, then appends the marker**, because
   sync takes the prompt lock before the session lock. Turns, compaction, wakes, and deletion wait
   meanwhile; one apply runs at a time app-wide. Alternative: write under the session lock (deadlock).
