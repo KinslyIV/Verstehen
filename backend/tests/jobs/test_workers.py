@@ -1049,3 +1049,15 @@ def test_search_clients_preserve_lh_null_field_fallbacks(engine):
             assert await search("q", 5, "key", client) == []
 
     asyncio.run(run())
+
+
+def test_pdf_tools_refuse_a_non_pdf_named_pdf(tmp_path):
+    import pymupdf
+
+    from verstehen.jobs.workers.pdf_ops import pdf_info
+
+    with pymupdf.open() as document:
+        document.new_page(width=10, height=10)
+        (tmp_path / "notes.pdf").write_bytes(document[0].get_pixmap().tobytes("png"))
+    with pytest.raises(ValueError, match="not a PDF"):
+        pdf_info(tmp_path / "notes.pdf")
