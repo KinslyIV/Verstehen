@@ -884,6 +884,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/code/sessions/{session_id}/restore': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Restore Code Session
+		 * @description Reconcile the saved layout under the session lock, starting fresh terminals for exited panes.
+		 */
+		post: operations['restore_code_session_api_code_sessions__session_id__restore_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/code/recent-folders': {
 		parameters: {
 			query?: never;
@@ -1606,13 +1626,6 @@ export interface components {
 			/** Members */
 			members: string[];
 		};
-		/** CodeLayout */
-		CodeLayout: {
-			/** Tabs */
-			tabs: components['schemas']['LayoutTab'][];
-			/** Activetabid */
-			activeTabId: string | null;
-		};
 		/** CodeSessionDetail */
 		CodeSessionDetail: {
 			/** Id */
@@ -1622,6 +1635,11 @@ export interface components {
 			/** Folder */
 			folder: string;
 			layout?: components['schemas']['JsonValue'] | null;
+			/**
+			 * Terminals
+			 * @default []
+			 */
+			terminals: components['schemas']['RunningTerminal'][];
 		};
 		/** CostTotals */
 		CostTotals: {
@@ -2197,29 +2215,6 @@ export interface components {
 			job_ids: string[];
 		};
 		JsonValue: unknown;
-		/** LayoutPane */
-		LayoutPane: {
-			/** Id */
-			id: string;
-			/**
-			 * Kind
-			 * @enum {string}
-			 */
-			kind: 'shell' | 'claude' | 'codex';
-		};
-		/** LayoutTab */
-		LayoutTab: {
-			/** Id */
-			id: string;
-			/** Title */
-			title?: string | null;
-			/** Direction */
-			direction: ('right' | 'down') | null;
-			/** Ratio */
-			ratio: number;
-			/** Panes */
-			panes: components['schemas']['LayoutPane'][];
-		};
 		/** MarkerEntry */
 		MarkerEntry: {
 			/** Entry Id */
@@ -2762,25 +2757,6 @@ export interface components {
 			/** Folders */
 			folders: string[];
 		};
-		/** ReconcileLayoutInput */
-		ReconcileLayoutInput: {
-			layout: components['schemas']['CodeLayout'];
-			/**
-			 * Cols
-			 * @default 80
-			 */
-			cols: number;
-			/**
-			 * Rows
-			 * @default 24
-			 */
-			rows: number;
-			/**
-			 * Restart Exited
-			 * @default false
-			 */
-			restart_exited: boolean;
-		};
 		/** ReconciledLayout */
 		ReconciledLayout: {
 			layout: components['schemas']['JsonValue'];
@@ -2820,6 +2796,19 @@ export interface components {
 			/** Title */
 			title: string;
 		};
+		/** RestoreInput */
+		RestoreInput: {
+			/**
+			 * Cols
+			 * @default 80
+			 */
+			cols: number;
+			/**
+			 * Rows
+			 * @default 24
+			 */
+			rows: number;
+		};
 		/** RunningExtraction */
 		RunningExtraction: {
 			/** Id */
@@ -2846,6 +2835,15 @@ export interface components {
 			usage?: {
 				[key: string]: components['schemas']['StageUsage'];
 			};
+		};
+		/** RunningTerminal */
+		RunningTerminal: {
+			/** Pane Id */
+			pane_id: string | null;
+			/** Terminal Id */
+			terminal_id: string;
+			/** Exited */
+			exited: boolean;
 		};
 		/** SchemaMismatchError */
 		SchemaMismatchError: {
@@ -6925,9 +6923,58 @@ export interface operations {
 			};
 			cookie?: never;
 		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReconciledLayout'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	restore_code_session_api_code_sessions__session_id__restore_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['ReconcileLayoutInput'];
+				'application/json': components['schemas']['RestoreInput'];
 			};
 		};
 		responses: {

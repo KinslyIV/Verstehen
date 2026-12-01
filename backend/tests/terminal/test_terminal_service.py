@@ -22,7 +22,12 @@ from verstehen.terminal import (
     TerminalSubscription,
     available_agents,
     build_terminal_env,
+    pty_process,
     resolve_pane_argv,
+)
+from verstehen.terminal.pty_process import (
+    MAX_TERMINAL_DIMENSION,
+    MIN_TERMINAL_DIMENSION,
 )
 
 
@@ -39,6 +44,7 @@ async def _read_until(
     timeout: float = 5.0,
 ) -> bytes:
     collected = bytearray(subscription.scrollback + subscription.undelivered)
+    subscription.mark_delivered(subscription.undelivered_end)
     if marker in collected:
         return bytes(collected)
     deadline = time.monotonic() + timeout
@@ -50,6 +56,7 @@ async def _read_until(
         event = await asyncio.wait_for(subscription.receive(), timeout=remaining)
         if isinstance(event, TerminalOutput):
             collected.extend(event.data)
+            subscription.mark_delivered(event.end_offset)
             if marker in collected:
                 return bytes(collected)
         elif isinstance(event, TerminalExit):
@@ -334,6 +341,32 @@ def test_output_no_client_received_is_undelivered_and_replays_once_a_client_got_
     asyncio.run(scenario())
 
 
+def test_output_counts_as_delivered_only_once_the_client_marks_it_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            service.write(terminal.id, b"printf '__UNSENT_%s__' 'MARK'\n")
+            await _wait_for_unattached_output(terminal, b"__UNSENT_MARK__")
+            with service.attach(terminal.id) as dropped:
+                assert b"__UNSENT_MARK__" in dropped.undelivered
+            with service.attach(terminal.id) as retried:
+                assert retried.scrollback == b""
+                assert b"__UNSENT_MARK__" in retried.undelivered
+                retried.mark_delivered(retried.undelivered_end)
+            with service.attach(terminal.id) as replayed:
+                assert b"__UNSENT_MARK__" in replayed.scrollback
+                assert replayed.undelivered == b""
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
 def test_the_delivered_offset_follows_scrollback_trimming(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -352,6 +385,7 @@ def test_the_delivered_offset_follows_scrollback_trimming(
                 assert first.scrollback == b""
                 assert b"__FIRST_MARK__" in first.undelivered
                 assert len(first.undelivered) <= 2048
+                first.mark_delivered(first.undelivered_end)
             service.write(terminal.id, b"printf '__LATER_%s__\\n' 'MARK'\n")
             await _wait_for_unattached_output(terminal, b"__LATER_MARK__")
             with service.attach(terminal.id) as second:
@@ -540,7 +574,7 @@ def test_lagging_subscriber_is_dropped_and_can_reattach_from_scrollback(
                 b"head -c 200000 /dev/zero | tr '\\0' x; printf '__BIG_%s__\\n' 'DONE'\n",
             )
             deadline = time.monotonic() + 5.0
-            while b"__BIG_DONE__" not in terminal.attach().scrollback:
+            while b"__BIG_DONE__" not in terminal._scrollback.snapshot():
                 assert time.monotonic() < deadline
                 await asyncio.sleep(0.05)
             assert (
@@ -550,9 +584,62 @@ def test_lagging_subscriber_is_dropped_and_can_reattach_from_scrollback(
             with pytest.raises(TimeoutError):
                 await asyncio.wait_for(lagging.receive(), timeout=0.3)
             with service.attach(terminal.id) as reattached:
-                assert b"__BIG_DONE__" in reattached.scrollback
+                assert reattached.scrollback == b""
+                assert b"__BIG_DONE__" in reattached.undelivered
         finally:
             await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_resize_and_open_refuse_dimensions_outside_the_bounds(tmp_path: Path):
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            with pytest.raises(TerminalRefused):
+                service.open(
+                    "session-1", "shell", tmp_path, cols=MAX_TERMINAL_DIMENSION + 1
+                )
+            with pytest.raises(TerminalRefused):
+                service.open("session-1", "shell", tmp_path, rows=0)
+            terminal = service.open("session-1", "shell", tmp_path)
+            with pytest.raises(TerminalRefused):
+                terminal.resize(rows=MAX_TERMINAL_DIMENSION + 1, cols=80)
+            with pytest.raises(TerminalRefused):
+                terminal.resize(rows=24, cols=0)
+            terminal.resize(rows=MAX_TERMINAL_DIMENSION, cols=MIN_TERMINAL_DIMENSION)
+            assert (terminal.rows, terminal.cols) == (MAX_TERMINAL_DIMENSION, 1)
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_a_failed_start_closes_both_pty_fds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    opened: list[int] = []
+    real_openpty = os.openpty
+
+    def recording_openpty() -> tuple[int, int]:
+        pair = real_openpty()
+        opened.extend(pair)
+        return pair
+
+    def failing_size(*_args: object) -> None:
+        raise RuntimeError("cannot size the pty")
+
+    monkeypatch.setattr(os, "openpty", recording_openpty)
+    monkeypatch.setattr(pty_process, "_set_window_size", failing_size)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        with pytest.raises(RuntimeError):
+            service.open("session-1", "shell", tmp_path)
+        assert len(opened) == 2
+        for fd in opened:
+            with pytest.raises(OSError):
+                os.fstat(fd)
 
     asyncio.run(scenario())
 

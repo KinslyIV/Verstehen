@@ -11,14 +11,20 @@ import uvicorn
 import websockets
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
+from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.typing import Origin
 
+from verstehen.api.code import MAX_LAYOUT_BODY_BYTES, MAX_LAYOUT_TABS
 from verstehen.app import create_app
 from verstehen.cli import mint_device_token
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.terminal import fonts as terminal_fonts
 from verstehen.terminal.folder_picker import StaticFolderPicker
 from verstehen.terminal.fonts import list_monospace_fonts, resolve_font_file
+from verstehen.terminal.pty_process import (
+    MAX_TERMINAL_DIMENSION,
+    MIN_TERMINAL_DIMENSION,
+)
 
 TOKEN = "test-token-" * 8
 VERIFY_TOKEN = "verify-token-" * 8
@@ -68,6 +74,16 @@ def _reconcile(
 
 def _terminal_ids(response) -> dict[str, str | None]:
     return {pane["pane_id"]: pane["terminal_id"] for pane in response.json()["panes"]}
+
+
+def _restore(client: TestClient, session_id: str, **extra: object):
+    return client.post(
+        f"/api/code/sessions/{session_id}/restore", json=extra, headers=COOKIE_HEADERS
+    )
+
+
+def _detail(client: TestClient, session_id: str) -> dict[str, object]:
+    return client.get(f"/api/code/sessions/{session_id}", headers=COOKIE_HEADERS).json()
 
 
 def _create_desktop_code_session(client: TestClient, folder: Path) -> tuple[str, str]:
@@ -296,11 +312,18 @@ def test_code_session_routes_and_deletion_terminates_terminals(
         assert put_resp.status_code == 200
         assert put_resp.json()["layout"] == layout
         assert _reconcile(client, data_a["id"], {"tabs": "nope"}).status_code == 400
+        running = {
+            terminal.pane_id: terminal
+            for terminal in app.state.terminal_service.list_session(data_a["id"])
+        }
         assert client.get(f"/api/code/sessions/{data_a['id']}").json() == {
             "id": data_a["id"],
             "title": "alpha-project",
             "folder": str(project_a.resolve()),
             "layout": layout,
+            "terminals": [
+                {"pane_id": "p1", "terminal_id": running["p1"].id, "exited": False}
+            ],
         }
 
         chat_id = client.post(
@@ -655,26 +678,54 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
             assert resp.status_code == 404
 
 
-def test_an_upright_bold_file_matched_as_oblique_is_not_a_bold_italic(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("style", "intrinsic", "accepted"),
+    [
+        ("bold", "200|0", True),
+        ("bold", "200|100", False),
+        ("bold", "80|0", False),
+        ("italic", "80|100", True),
+        ("italic", "200|100", False),
+        ("italic", "80|0", False),
+        ("bold-italic", "200|100", True),
+        ("bold-italic", "200|0", False),
+        ("bold-italic", "80|100", False),
+    ],
+)
+def test_a_styled_file_must_be_exactly_that_style_in_both_weight_and_slant(
+    style: str,
+    intrinsic: str,
+    accepted: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     regular = tmp_path / "Alpha-Regular.ttf"
-    bold = tmp_path / "Alpha-Bold.ttf"
+    styled = tmp_path / "Alpha-Styled.ttf"
     regular.write_bytes(b"REGULAR")
-    bold.write_bytes(b"BOLD")
+    styled.write_bytes(b"STYLED")
+    pattern = (
+        "Alpha Mono"
+        + {
+            "bold": ":weight=bold",
+            "italic": ":slant=italic",
+            "bold-italic": ":weight=bold:slant=italic",
+        }[style]
+    )
     matches = {
         "Alpha Mono": f"Alpha Mono|0|{regular}",
-        "Alpha Mono:weight=bold:slant=italic": f"Alpha Mono|0|{bold}",
+        pattern: f"Alpha Mono|0|{styled}",
     }
     monkeypatch.setattr(
         terminal_fonts.subprocess,
         "run",
         _fontconfig_fake(
-            regular, matches, {regular: "80|0", bold: "200|0"}, [regular, bold]
+            regular, matches, {regular: "80|0", styled: intrinsic}, [regular, styled]
         ),
     )
 
-    assert resolve_font_file("Alpha Mono", "bold-italic") is None
+    assert resolve_font_file("Alpha Mono", style) == (
+        styled.resolve() if accepted else None
+    )
 
 
 def test_real_fontconfig_monospace_smoke(tmp_path: Path):
@@ -998,7 +1049,7 @@ def test_a_missing_agent_is_an_error_on_its_pane_and_the_other_panes_still_open(
         assert panes["shell"]["error"] is None
 
 
-def test_reconcile_replaces_an_exited_terminal_only_when_asked_to(
+def test_reconcile_keeps_an_exited_terminal_and_restore_replaces_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     _configure_clean_shell(monkeypatch, tmp_path)
@@ -1026,13 +1077,46 @@ def test_reconcile_replaces_an_exited_terminal_only_when_asked_to(
         assert kept.json()["panes"] == [
             {"pane_id": "pane-1", "terminal_id": first, "exited": True, "error": None}
         ]
-        fresh = _reconcile(
-            client, session_id, _layout("pane-1"), COOKIE_HEADERS, restart_exited=True
-        )
-        fresh_id = _terminal_ids(fresh)["pane-1"]
+        assert _detail(client, session_id)["terminals"] == [
+            {"pane_id": "pane-1", "terminal_id": first, "exited": True}
+        ]
+        restored = _restore(client, session_id)
+        assert restored.json()["layout"] == _layout("pane-1")
+        fresh_id = _terminal_ids(restored)["pane-1"]
         assert fresh_id != first
-        assert fresh.json()["panes"][0]["exited"] is False
+        assert restored.json()["panes"][0]["exited"] is False
         assert app.state.terminal_service.get(first) is None
+
+
+def test_restore_reconciles_the_current_saved_layout_and_never_writes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = _session_with_project(client, tmp_path / "restore-project")
+        never_saved = _restore(client, session_id)
+        assert never_saved.json() == {"layout": None, "panes": []}
+        assert app.state.terminal_service.list_session(session_id) == []
+
+        _reconcile(client, session_id, _layout("a", "b"), COOKIE_HEADERS)
+        saved = _reconcile(client, session_id, _layout("a"), COOKIE_HEADERS)
+
+        async def forbidden_save(*_args: object) -> bool:
+            raise AssertionError("restore must not save the layout")
+
+        monkeypatch.setattr(
+            app.state.code_sessions_store, "save_layout", forbidden_save
+        )
+        restored = _restore(client, session_id)
+        assert restored.status_code == 200
+        assert restored.json()["layout"] == _layout("a")
+        assert _terminal_ids(restored) == _terminal_ids(saved)
+        assert [
+            t.pane_id for t in app.state.terminal_service.list_session(session_id)
+        ] == ["a"]
+        assert _restore(client, "missing").status_code == 404
+        assert _restore(client, session_id, cols=0).status_code == 400
 
 
 def test_concurrent_reconciles_of_one_session_are_serialized(
@@ -1070,3 +1154,163 @@ def test_concurrent_reconciles_of_one_session_are_serialized(
         assert most_running == 1
         assert all(_terminal_ids(r) == _terminal_ids(responses[0]) for r in responses)
         assert len(app.state.terminal_service.list_session(session_id)) == 2
+
+
+def _tab(tab_id: str, *pane_ids: str) -> dict[str, object]:
+    return {
+        "id": tab_id,
+        "direction": None,
+        "ratio": 0.5,
+        "panes": [{"id": pane_id, "kind": "shell"} for pane_id in pane_ids],
+    }
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        {"tabs": [_tab("t", "a"), _tab("t", "b")], "activeTabId": "t"},
+        {"tabs": [_tab("t1", "a"), _tab("t2", "a")], "activeTabId": "t1"},
+        {"tabs": [_tab("t", "a", "a")], "activeTabId": "t"},
+        {"tabs": [_tab("", "a")], "activeTabId": None},
+        {"tabs": [_tab("t", "")], "activeTabId": "t"},
+        {"tabs": [_tab("t")], "activeTabId": "t"},
+        {"tabs": [_tab("t", "a", "b", "c")], "activeTabId": "t"},
+        {"tabs": [_tab("t", "a")], "activeTabId": "missing"},
+        {
+            "tabs": [_tab(f"t{n}", f"p{n}") for n in range(MAX_LAYOUT_TABS + 1)],
+            "activeTabId": None,
+        },
+    ],
+    ids=[
+        "duplicate-tab-ids",
+        "duplicate-pane-ids-across-tabs",
+        "duplicate-pane-ids-in-a-tab",
+        "empty-tab-id",
+        "empty-pane-id",
+        "tab-without-panes",
+        "three-panes",
+        "unknown-active-tab",
+        "too-many-tabs",
+    ],
+)
+def test_an_invalid_layout_is_refused_and_nothing_is_saved_or_opened(
+    layout: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = _session_with_project(client, tmp_path / "invalid-project")
+        refused = _reconcile(client, session_id, layout, COOKIE_HEADERS)
+        assert refused.status_code == 400
+        assert _detail(client, session_id)["layout"] is None
+        assert app.state.terminal_service.list_session(session_id) == []
+
+
+def test_a_layout_with_the_most_tabs_and_no_active_tab_is_accepted_and_a_huge_body_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = _session_with_project(client, tmp_path / "limits-project")
+        full: dict[str, object] = {
+            "tabs": [_tab(f"t{n}", f"p{n}") for n in range(MAX_LAYOUT_TABS)],
+            "activeTabId": None,
+        }
+        assert _reconcile(client, session_id, full, COOKIE_HEADERS).status_code == 200
+        padding = "x" * MAX_LAYOUT_BODY_BYTES
+        huge: dict[str, object] = {
+            "tabs": [{**_tab("t", "a"), "title": padding}],
+            "activeTabId": "t",
+        }
+        assert _reconcile(client, session_id, huge, COOKIE_HEADERS).status_code == 400
+        assert len(_detail(client, session_id)["layout"]["tabs"]) == MAX_LAYOUT_TABS  # type: ignore[index]
+
+
+def test_dimensions_outside_the_bounds_are_refused_before_saving(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = _session_with_project(client, tmp_path / "size-project")
+        for extra in (
+            {"cols": 0},
+            {"rows": 0},
+            {"cols": MAX_TERMINAL_DIMENSION + 1},
+            {"rows": 70000},
+        ):
+            refused = _reconcile(
+                client, session_id, _layout("a"), COOKIE_HEADERS, **extra
+            )
+            assert refused.status_code == 400
+        assert _detail(client, session_id)["layout"] is None
+        assert app.state.terminal_service.list_session(session_id) == []
+        ok = _reconcile(
+            client,
+            session_id,
+            _layout("a"),
+            COOKIE_HEADERS,
+            cols=MAX_TERMINAL_DIMENSION,
+            rows=MIN_TERMINAL_DIMENSION,
+        )
+        assert ok.status_code == 200
+
+
+def test_a_websocket_resize_outside_the_bounds_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "resize-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        _, terminal_id = _create_desktop_code_session(client, project)
+        terminal = app.state.terminal_service.get(terminal_id)
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        with client.websocket_connect(
+            f"/api/terminals/{terminal_id}/ws", headers={"host": HOST, "origin": ORIGIN}
+        ) as ws:
+            for cols, rows in ((70000, 24), (80, 70000), (1001, 1001)):
+                ws.send_text(json.dumps({"type": "resize", "cols": cols, "rows": rows}))
+            ws.send_text(json.dumps({"type": "resize", "cols": 100, "rows": 30}))
+            ws.send_bytes(b'printf "__SIZE_%s__\\n" "$(stty size)"\n')
+            received = bytearray()
+            while b"__SIZE_30 100__" not in received:
+                received.extend(ws.receive().get("bytes") or b"")
+        assert (terminal.rows, terminal.cols) == (30, 100)
+
+
+def test_output_whose_send_failed_is_live_again_for_the_next_attach(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "dropped-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        _, terminal_id = _create_desktop_code_session(client, project)
+        terminal = app.state.terminal_service.get(terminal_id)
+        terminal.write(b"printf '__NEVER_%s__' 'SENT'\n")
+        deadline = time.monotonic() + 5.0
+        while b"__NEVER_SENT__" not in terminal._scrollback.snapshot():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        ws_headers = {"host": HOST, "origin": ORIGIN}
+        url = f"/api/terminals/{terminal_id}/ws"
+
+        async def disconnect_on_send(_self: object, _data: bytes) -> None:
+            raise WebSocketDisconnect()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(WebSocket, "send_bytes", disconnect_on_send)
+            with client.websocket_connect(url, headers=ws_headers) as ws:
+                assert ws.receive_json() == {"type": "replay-start"}
+                assert ws.receive_json() == {"type": "replay-end"}
+        with client.websocket_connect(url, headers=ws_headers) as ws:
+            assert ws.receive_json() == {"type": "replay-start"}
+            assert ws.receive_json() == {"type": "replay-end"}
+            live = bytearray()
+            while b"__NEVER_SENT__" not in live:
+                live.extend(ws.receive_bytes())

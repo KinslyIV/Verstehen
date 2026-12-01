@@ -53,6 +53,9 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   subscriber gets the scrollback on attach, split by a **delivered offset** (the stream position up to
   which some attached client has been sent output): `scrollback` is what a client already got (a
   replay), `undelivered` what none did (sent as live output after `replay-end`), then live output.
+- **Delivered means sent.** The WebSocket calls `mark_delivered` only after a send finished (the
+  undelivered block after `replay-end`, each live chunk); a disconnect mid-send or a lag drop leaves
+  those bytes undelivered, so the next attach sends them as live output.
 - **A subscriber's pending output is byte-capped** (1 MiB). Past it, the subscription is dropped with
   `TerminalLagged`; the socket closes with code **4001** and the page reattaches from scrollback.
 - **`TerminalService`** owns terminals by id: `open` (validates size, folder, pane kind; `shell` runs
@@ -74,8 +77,9 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 
 | Route | Does |
 |---|---|
-| `POST /api/code/sessions`, `GET …/{id}` | create (folder must be an existing directory; optional `folder_id`), read with folder and layout |
-| `PUT /api/code/sessions/{id}/layout` | **reconcile**: under the session's runtime lock, save the layout (tabs, panes with ids and kinds, direction, ratio, active tab; invalid is 400), then close terminals of removed panes and open missing ones (optional `cols`, `rows`, `restart_exited`). Answers the layout and `panes: [{pane_id, terminal_id \| null, exited, error \| null}]`. A failed save opens and closes nothing. |
+| `POST /api/code/sessions`, `GET …/{id}` | create (folder must be an existing directory; optional `folder_id`), read with folder, layout, and `terminals: [{pane_id, terminal_id, exited}]` (read-only) |
+| `PUT /api/code/sessions/{id}/layout` | **reconcile**: under the session's runtime lock, save the layout (tabs, panes with ids and kinds, direction, ratio, active tab), then close terminals of removed panes and open missing ones (optional `cols`, `rows`, each 1 to 1000). A body over 64 KiB, more than 16 tabs, a tab without 1 or 2 panes, a duplicate or empty tab or pane id, an unknown active tab, or bad dimensions is 400 and saves nothing. Answers the layout and `panes: [{pane_id, terminal_id \| null, exited, error \| null}]`. A failed save opens and closes nothing. |
+| `POST /api/code/sessions/{id}/restore` | **restore**: under the same lock, reconcile the *currently saved* layout with `restart_exited` (running terminals are kept, exited ones replaced); it never writes the layout. Answers like the reconcile, with `layout: null` and no panes for a session never saved. |
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
 | `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start"}`, the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output and live output and `{type: "exit", code}` out |
@@ -92,7 +96,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   and serves only a `.ttf`, `.otf`, or `.ttc` that fontconfig itself lists as monospace. `style`
   (`regular`, `bold`, `italic`, `bold-italic`) maps to `weight`/`slant` patterns; the match must
   report the requested family, and `fc-query` on the matched file and face index must show the file
-  itself is bold or italic (fc-match may report a synthesized slant), or the style answers **204** (as
+  has exactly the weight (bold at 180 or more) and slant asked for (a bold file is upright, an italic
+  one not bold, bold-italic both; fc-match may report a synthesized slant), or the style answers **204** (as
   does a match that is the regular file). `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
   runs a fixed picker.
 - **The Qt folder picker** (`DesktopFolderPicker`) lives on the Qt main thread and opens
@@ -117,11 +122,14 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   the layout at once and calls `syncLayout`: one reconcile request in flight per session, edits made
   meanwhile sent afterwards as the newest layout, the answer applied as terminal ids and exited marks
   (a pane removed meanwhile is ignored; the next request closes its terminal). A failure or a pane
-  error shows a message with **Retry**, which sends the newest layout again. A remount during a
+  error shows a message with **Retry**, which sends the newest layout again. A request that fails
+  while a newer edit is queued still lets the newest layout go out once; **Retry** shows only if
+  that send fails too. A remount during a
   request just observes its result.
-- **Reload reattaches.** With no live state, the page reads the saved layout (or one shell tab for a
-  session never saved) and reconciles it with `restart_exited`: running panes reattach, missing or
-  exited ones start fresh, orphans close.
+- **Reload reattaches.** With no live state, the page calls the restore route: the server reconciles
+  the saved layout (running panes reattach, missing or exited ones start fresh, orphans close) and
+  the page starts from its answer; a session never saved gets one shell tab, sent with the reconcile.
+  A failed restore shows **Retry**, which sends the restore again.
 - **Replay.** The replay sits between `replay-start` and `replay-end`; `replay-gate.ts` drops xterm's
   input (query replies) until xterm's write callback after the replay fires, so old queries get no
   reply. Output after `replay-end` (including never-delivered output) keeps replies on. The pane shows

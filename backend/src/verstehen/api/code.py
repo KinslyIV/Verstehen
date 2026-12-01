@@ -2,9 +2,9 @@ import asyncio
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue, ValidationError, model_validator
 
 from verstehen.api.deps import (
     get_code_sessions_store,
@@ -25,7 +25,11 @@ from verstehen.terminal.fonts import (
     list_monospace_fonts,
     resolve_font_file,
 )
-from verstehen.terminal.service import TerminalService
+from verstehen.terminal.pty_process import (
+    MAX_TERMINAL_DIMENSION,
+    MIN_TERMINAL_DIMENSION,
+)
+from verstehen.terminal.service import PaneTerminal, TerminalService
 
 SessionServiceDependency = Annotated[SessionService, Depends(get_session_service)]
 CodeSessionsStoreDependency = Annotated[
@@ -36,10 +40,19 @@ TerminalServiceDependency = Annotated[TerminalService, Depends(get_terminal_serv
 
 router = APIRouter(responses={400: {"model": ApiError}, 404: {"model": ApiError}})
 
+MAX_LAYOUT_TABS = 16
+MAX_LAYOUT_BODY_BYTES = 64 * 1024
+
 
 class NewCodeSessionInput(BaseModel):
     folder: str
     folder_id: str | None = None
+
+
+class RunningTerminal(BaseModel):
+    pane_id: str | None
+    terminal_id: str
+    exited: bool
 
 
 class CodeSessionDetail(BaseModel):
@@ -47,31 +60,46 @@ class CodeSessionDetail(BaseModel):
     title: str
     folder: str
     layout: JsonValue | None = None
+    terminals: list[RunningTerminal] = []
 
 
 class LayoutPane(BaseModel):
-    id: str
+    id: str = Field(min_length=1)
     kind: PaneKind
 
 
 class LayoutTab(BaseModel):
-    id: str
+    id: str = Field(min_length=1)
     title: str | None = None
     direction: Literal["right", "down"] | None
     ratio: float
-    panes: list[LayoutPane] = Field(max_length=2)
+    panes: list[LayoutPane] = Field(min_length=1, max_length=2)
 
 
 class CodeLayout(BaseModel):
-    tabs: list[LayoutTab]
+    tabs: list[LayoutTab] = Field(max_length=MAX_LAYOUT_TABS)
     activeTabId: str | None
+
+    @model_validator(mode="after")
+    def _ids_are_unique_and_the_active_tab_exists(self) -> "CodeLayout":
+        tab_ids = [tab.id for tab in self.tabs]
+        pane_ids = [pane.id for tab in self.tabs for pane in tab.panes]
+        if len(set(tab_ids)) != len(tab_ids) or len(set(pane_ids)) != len(pane_ids):
+            raise ValueError("Tab and pane ids must be unique.")
+        if self.activeTabId is not None and self.activeTabId not in tab_ids:
+            raise ValueError("The active tab does not exist.")
+        return self
 
 
 class ReconcileLayoutInput(BaseModel):
     layout: CodeLayout
-    cols: int = 80
-    rows: int = 24
-    restart_exited: bool = False
+    cols: int = Field(80, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION)
+    rows: int = Field(24, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION)
+
+
+class RestoreInput(BaseModel):
+    cols: int = Field(80, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION)
+    rows: int = Field(24, ge=MIN_TERMINAL_DIMENSION, le=MAX_TERMINAL_DIMENSION)
 
 
 class PaneTerminalState(BaseModel):
@@ -162,6 +190,7 @@ async def get_code_session(
     session_id: str,
     session_service: SessionServiceDependency,
     code_sessions_store: CodeSessionsStoreDependency,
+    terminal_service: TerminalServiceDependency,
 ):
     session = await session_service.sessions_store.get(session_id)
     code_session = await code_sessions_store.get(session_id)
@@ -172,18 +201,58 @@ async def get_code_session(
         title=session.title,
         folder=code_session.folder,
         layout=code_session.layout,
+        terminals=[
+            RunningTerminal(
+                pane_id=terminal.pane_id,
+                terminal_id=terminal.id,
+                exited=terminal.exited,
+            )
+            for terminal in terminal_service.list_session(session_id)
+        ],
     )
+
+
+async def _read_layout_input(request: Request) -> ReconcileLayoutInput | None:
+    """Parse the body only if it stays within `MAX_LAYOUT_BODY_BYTES`; None when it is too big or invalid."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > MAX_LAYOUT_BODY_BYTES:
+            return None
+    try:
+        return ReconcileLayoutInput.model_validate_json(body)
+    except ValidationError:
+        return None
+
+
+def _pane_states(results: list[PaneTerminal]) -> list[PaneTerminalState]:
+    return [
+        PaneTerminalState(
+            pane_id=result.pane_id,
+            terminal_id=result.terminal.id if result.terminal else None,
+            exited=result.terminal.exited if result.terminal else False,
+            error=result.error,
+        )
+        for result in results
+    ]
+
+
+def _layout_panes(layout: CodeLayout) -> list[tuple[str, str]]:
+    return [(pane.id, pane.kind) for tab in layout.tabs for pane in tab.panes]
 
 
 @router.put("/api/code/sessions/{session_id}/layout", response_model=ReconciledLayout)
 async def reconcile_code_session(
     session_id: str,
-    body: ReconcileLayoutInput,
+    request: Request,
     session_service: SessionServiceDependency,
     code_sessions_store: CodeSessionsStoreDependency,
     terminal_service: TerminalServiceDependency,
 ):
     """Save the layout, then close terminals of removed panes and open the missing ones."""
+    body = await _read_layout_input(request)
+    if body is None:
+        return JSONResponse({"error": "Invalid layout"}, status_code=400)
     async with session_service.runtimes.get(session_id).lock:
         session = await session_service.sessions_store.get(session_id)
         code_session = await code_sessions_store.get(session_id)
@@ -195,23 +264,44 @@ async def reconcile_code_session(
         results = await terminal_service.reconcile(
             session_id,
             code_session.folder,
-            [(pane.id, pane.kind) for tab in body.layout.tabs for pane in tab.panes],
+            _layout_panes(body.layout),
             cols=body.cols,
             rows=body.rows,
-            restart_exited=body.restart_exited,
         )
-    return ReconciledLayout(
-        layout=layout,
-        panes=[
-            PaneTerminalState(
-                pane_id=result.pane_id,
-                terminal_id=result.terminal.id if result.terminal else None,
-                exited=result.terminal.exited if result.terminal else False,
-                error=result.error,
+    return ReconciledLayout(layout=layout, panes=_pane_states(results))
+
+
+@router.post("/api/code/sessions/{session_id}/restore", response_model=ReconciledLayout)
+async def restore_code_session(
+    session_id: str,
+    body: RestoreInput,
+    session_service: SessionServiceDependency,
+    code_sessions_store: CodeSessionsStoreDependency,
+    terminal_service: TerminalServiceDependency,
+):
+    """Reconcile the saved layout under the session lock, starting fresh terminals for exited panes."""
+    async with session_service.runtimes.get(session_id).lock:
+        session = await session_service.sessions_store.get(session_id)
+        code_session = await code_sessions_store.get(session_id)
+        if session is None or session.kind != "code" or code_session is None:
+            return JSONResponse({"error": "Not found"}, status_code=404)
+        if code_session.layout is None:
+            return ReconciledLayout(layout=None, panes=[])
+        try:
+            layout = CodeLayout.model_validate(code_session.layout)
+        except ValidationError:
+            return JSONResponse(
+                {"error": "The saved layout is invalid."}, status_code=400
             )
-            for result in results
-        ],
-    )
+        results = await terminal_service.reconcile(
+            session_id,
+            code_session.folder,
+            _layout_panes(layout),
+            cols=body.cols,
+            rows=body.rows,
+            restart_exited=True,
+        )
+    return ReconciledLayout(layout=code_session.layout, panes=_pane_states(results))
 
 
 @router.get("/api/code/recent-folders", response_model=RecentFoldersList)

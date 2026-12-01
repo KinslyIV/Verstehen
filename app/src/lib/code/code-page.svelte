@@ -6,6 +6,7 @@
 	import {
 		getCodeSession,
 		listTerminalAgents,
+		restoreCodeSession,
 		type PaneKind,
 		type TerminalAgent
 	} from '#lib/api/client.js';
@@ -16,8 +17,6 @@
 		closeTab,
 		createTab,
 		emptyLayout,
-		fromPersistedLayout,
-		hasSavedLayout,
 		markPaneExited,
 		selectTab,
 		setSplitRatio,
@@ -29,7 +28,7 @@
 	import {
 		editLayout,
 		getLiveCodeSession,
-		startLiveCodeSession,
+		startRestoredCodeSession,
 		syncLayout
 	} from './live-terminals.svelte.js';
 	import TerminalPane from './terminal-pane.svelte';
@@ -144,11 +143,9 @@
 			folder = detail.folder;
 			agents = available.length ? available : [{ kind: 'shell', label: 'Shell' }];
 			if (!getLiveCodeSession(id)) {
-				const saved = hasSavedLayout(detail.layout)
-					? fromPersistedLayout(detail.layout)
-					: createTab(emptyLayout(), 'shell');
-				startLiveCodeSession(id, detail.folder, saved);
-				void syncLayout(id, true);
+				const restored = await restoreCodeSession(id, abort.signal);
+				if (disposed || abort.signal.aborted) return;
+				if (!getLiveCodeSession(id)) startRestoredCodeSession(id, detail.folder, restored);
 			}
 			loading = false;
 		} catch (cause) {

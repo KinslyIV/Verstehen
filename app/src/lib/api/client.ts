@@ -735,15 +735,24 @@ export async function getCodeSession(id: string, signal?: AbortSignal): Promise<
 	return (await request(codeSessionPath(id), { signal })).json();
 }
 /** Saves the layout, then the backend closes terminals of removed panes and opens missing ones. */
-export async function reconcileCodeSession(
-	id: string,
-	layout: unknown,
-	restartExited = false
-): Promise<ReconciledLayout> {
+export async function reconcileCodeSession(id: string, layout: unknown): Promise<ReconciledLayout> {
 	return (
 		await request(`${codeSessionPath(id)}/layout`, {
 			method: 'PUT',
-			body: JSON.stringify({ layout, restart_exited: restartExited })
+			body: JSON.stringify({ layout })
+		})
+	).json();
+}
+/** Reconciles the saved layout on the server, restarting exited terminals; `layout` is null if never saved. */
+export async function restoreCodeSession(
+	id: string,
+	signal?: AbortSignal
+): Promise<ReconciledLayout> {
+	return (
+		await request(`${codeSessionPath(id)}/restore`, {
+			method: 'POST',
+			body: JSON.stringify({}),
+			signal
 		})
 	).json();
 }

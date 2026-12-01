@@ -58,6 +58,11 @@ FONT_STYLE_PATTERNS: dict[str, str] = {
     "bold-italic": ":weight=bold:slant=italic",
 }
 BOLD_WEIGHT = 180
+STYLE_FLAGS = {
+    "bold": (True, False),
+    "italic": (False, True),
+    "bold-italic": (True, True),
+}
 MATCH_FORMAT = "%{family}|%{index}|%{file}"
 QUERY_FORMAT = "%{weight}|%{slant}\n"
 
@@ -72,9 +77,7 @@ def _file_has_style(file: Path, index: str, style: str) -> bool:
         weight, slant = float(first[0]), float(first[1])
     except ValueError:
         return False
-    if style in ("bold", "bold-italic") and weight < BOLD_WEIGHT:
-        return False
-    return style not in ("italic", "bold-italic") or slant > 0
+    return (weight >= BOLD_WEIGHT, slant > 0) == STYLE_FLAGS[style]
 
 
 def _match_font_file(family: str, style: str) -> Path | None:

@@ -4,6 +4,7 @@ import {
 	getCodeSession,
 	listTerminalAgents,
 	reconcileCodeSession,
+	restoreCodeSession,
 	type ReconciledLayout
 } from '#lib/api/client.js';
 import CodePageHost from './fixtures/code-page-host.svelte';
@@ -12,7 +13,8 @@ import { forgetCodeSession } from './live-terminals.svelte.js';
 vi.mock('#lib/api/client.js', () => ({
 	getCodeSession: vi.fn(),
 	listTerminalAgents: vi.fn(),
-	reconcileCodeSession: vi.fn()
+	reconcileCodeSession: vi.fn(),
+	restoreCodeSession: vi.fn()
 }));
 vi.mock('./terminal-pane.svelte', () => import('./fixtures/terminal-pane-stub.svelte'));
 
@@ -57,6 +59,9 @@ beforeEach(() => {
 	vi.mocked(listTerminalAgents)
 		.mockReset()
 		.mockResolvedValue([{ kind: 'shell', label: 'Shell' }]);
+	vi.mocked(restoreCodeSession)
+		.mockReset()
+		.mockImplementation(async () => answerAll(savedLayout));
 	vi.mocked(reconcileCodeSession)
 		.mockReset()
 		.mockImplementation(async (_id, layout) => answerAll(layout));
@@ -69,30 +74,28 @@ async function readyPage() {
 	await expect
 		.element(screen.getByTestId('stub-pane'))
 		.toHaveAttribute('data-terminal-id', 't-pane-1');
+	vi.mocked(restoreCodeSession).mockClear();
 	vi.mocked(reconcileCodeSession).mockClear();
 	return screen;
 }
 
-test('opening_a_session_reconciles_its_saved_layout_and_restarts_exited_terminals', async () => {
+test('opening_a_session_restores_it_on_the_server_and_never_writes_the_layout_back', async () => {
 	const screen = await render(CodePageHost);
 	await expect
 		.element(screen.getByTestId('stub-pane'))
 		.toHaveAttribute('data-terminal-id', 't-pane-1');
-	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
-	expect(vi.mocked(reconcileCodeSession).mock.calls[0]![1]).toMatchObject({
-		tabs: [{ id: 'tab-1', panes: [{ id: 'pane-1', kind: 'shell' }] }]
-	});
-	expect(vi.mocked(reconcileCodeSession).mock.calls[0]![2]).toBe(true);
+	expect(restoreCodeSession).toHaveBeenCalledTimes(1);
+	expect(reconcileCodeSession).not.toHaveBeenCalled();
 });
 
 test('a_session_without_a_saved_layout_starts_one_shell_tab', async () => {
 	vi.mocked(getCodeSession).mockResolvedValue({ id: 's1', folder: '/p', layout: null } as never);
+	vi.mocked(restoreCodeSession).mockResolvedValue({ layout: null, panes: [] });
 	const screen = await render(CodePageHost);
 	await expect
 		.element(screen.getByTestId('stub-pane'))
 		.toHaveAttribute('data-terminal-id', expect.stringMatching(/^t-/));
 	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
-	expect(vi.mocked(reconcileCodeSession).mock.calls[0]![2]).toBe(true);
 	expect(paneCount(sentLayout(0))).toBe(1);
 });
 
@@ -125,19 +128,23 @@ test('a_tab_closed_while_the_session_is_left_and_reopened_does_not_come_back', a
 	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
 	await expect.element(second.getByTestId('code-empty')).toBeVisible();
 	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
+	expect(restoreCodeSession).not.toHaveBeenCalled();
 });
 
 test('a_remount_during_a_request_shows_the_terminal_the_request_returns', async () => {
+	const first = await readyPage();
 	const releases = holdReconciles();
-	const first = await render(CodePageHost);
+	await first.getByTestId('code-split-right').click();
 	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
 	await first.unmount();
 	const second = await render(CodePageHost);
-	await expect.element(second.getByTestId('stub-pane')).toHaveAttribute('data-terminal-id', '');
+	await expect
+		.element(second.getByTestId('stub-pane').nth(1))
+		.toHaveAttribute('data-terminal-id', '');
 	releases[0]!();
 	await expect
-		.element(second.getByTestId('stub-pane'))
-		.toHaveAttribute('data-terminal-id', 't-pane-1');
+		.element(second.getByTestId('stub-pane').nth(1))
+		.toHaveAttribute('data-terminal-id', expect.stringMatching(/^t-/));
 	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
 });
 
@@ -202,4 +209,17 @@ test('a_failed_restore_keeps_the_controls_disabled_and_retry_runs_it_again', asy
 		.element(screen.getByTestId('stub-pane'))
 		.toHaveAttribute('data-terminal-id', 't-pane-1');
 	await expect.element(screen.getByTestId('code-add-tab')).toBeEnabled();
+});
+
+test('a_failed_startup_restore_is_sent_again_by_retry', async () => {
+	vi.mocked(restoreCodeSession).mockRejectedValueOnce(new Error('restore offline'));
+	const screen = await render(CodePageHost);
+	await expect.element(screen.getByText('restore offline')).toBeVisible();
+	await expect.element(screen.getByTestId('code-add-tab')).toBeDisabled();
+	await screen.getByRole('button', { name: 'Retry' }).click();
+	await expect
+		.element(screen.getByTestId('stub-pane'))
+		.toHaveAttribute('data-terminal-id', 't-pane-1');
+	expect(restoreCodeSession).toHaveBeenCalledTimes(2);
+	expect(reconcileCodeSession).not.toHaveBeenCalled();
 });

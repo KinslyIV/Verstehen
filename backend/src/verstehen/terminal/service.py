@@ -21,6 +21,7 @@ from verstehen.terminal.pty_process import (
     DEFAULT_SUBSCRIBER_BYTES,
     PtyProcess,
     TerminalSubscription,
+    validate_dimensions,
 )
 
 
@@ -75,8 +76,7 @@ class TerminalService:
         pane_id: str | None = None,
     ) -> PtyProcess:
         """Validate pane kind, folder, and size, then spawn and register a PTY process."""
-        if cols < 1 or rows < 1:
-            raise TerminalRefused("Terminal dimensions must be positive.")
+        validate_dimensions(rows, cols)
         cwd_path = Path(cwd)
         if not cwd_path.is_dir():
             raise TerminalRefused(f"Folder does not exist: {cwd}")

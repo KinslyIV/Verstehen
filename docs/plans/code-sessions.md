@@ -143,8 +143,10 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
 
 ### 4. Routes: Code sessions, WebSocket, agents, fonts
 - `api/code.py`: create a Code session (`folder` must be an existing directory; title = folder
-  name), get one with folder and layout, `PUT` layout, recent folders, available agents, open/close a
-  terminal. `api/terminal_ws.py`: `GET /api/terminals/{id}/ws`, the **WebSocket pattern**
+  name), get one with folder, layout, and running terminals, `PUT .../layout` (the reconcile: saves
+  the layout, closes removed panes' terminals, opens missing ones), `POST .../restore` (reconciles the
+  saved layout on open), recent folders, available agents. There are no standalone open/close
+  routes. `api/terminal_ws.py`: `GET /api/terminals/{id}/ws`, the **WebSocket pattern**
   (cookie check, `Origin` must equal the app origin, refused outside desktop and verification mode); binary frames for
   output and input, a JSON frame for resize and exit.
 - Deleting a session (`SessionService`) calls `TerminalService.close_session` for Code sessions.
@@ -173,7 +175,8 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
 - `app/src/lib/code/`: `code-page.svelte` (folder badge, tabs, **+** menu from available agents,
   split right or down, draggable divider, close pane/tab), `terminal-pane.svelte` (xterm.js with
   `fit`, `web-links`, `webgl`; WebSocket attach; resize on size change), `layout.ts` (tabs and
-  panes, saved with `PUT` after each change and restored on open by starting fresh panes).
+  panes, sent with the reconcile `PUT` after each change and restored on open through the restore
+  `POST`, which starts fresh terminals for exited panes).
 - **One bar:** the page passes its controls to the app's top bar (`setCodeControls` on the plan
   panel context), right of the session title: folder name (full path as tooltip), tabs (scroll
   horizontally; a tab shows its pane kinds, e.g. "Shell" or "Shell + Codex"), **+**, split buttons.

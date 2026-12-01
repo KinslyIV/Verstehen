@@ -17,11 +17,24 @@ DEFAULT_SCROLLBACK_LINES = 10_000
 DEFAULT_SCROLLBACK_BYTES = 2 * 1024 * 1024
 DEFAULT_SUBSCRIBER_BYTES = 1024 * 1024
 _READ_CHUNK_SIZE = 65_536
+MIN_TERMINAL_DIMENSION = 1
+MAX_TERMINAL_DIMENSION = 1000
+
+
+def validate_dimensions(rows: int, cols: int) -> None:
+    for value in (rows, cols):
+        if not MIN_TERMINAL_DIMENSION <= value <= MAX_TERMINAL_DIMENSION:
+            raise TerminalRefused(
+                f"Terminal dimensions must be {MIN_TERMINAL_DIMENSION} to {MAX_TERMINAL_DIMENSION}."
+            )
 
 
 @dataclass(frozen=True)
 class TerminalOutput:
+    """Live output; `end_offset` is the stream position after its last byte."""
+
     data: bytes
+    end_offset: int = 0
 
 
 @dataclass(frozen=True)
@@ -103,17 +116,22 @@ class ScrollbackBuffer:
 
 
 class TerminalSubscription:
-    """Live stream plus the output present at attach: `scrollback` an earlier client got, `undelivered` none did."""
+    """Live stream plus output at attach: `scrollback` a client already got, `undelivered` none did.
+    Bytes count as delivered only once the client calls `mark_delivered` for them."""
 
     def __init__(
         self,
         scrollback: bytes,
         undelivered: bytes,
+        undelivered_end: int,
         max_pending_bytes: int,
         unsubscribe: Callable[["TerminalSubscription"], None],
+        on_delivered: Callable[[int], None],
     ) -> None:
         self.scrollback = scrollback
         self.undelivered = undelivered
+        self.undelivered_end = undelivered_end
+        self._on_delivered = on_delivered
         self._queue: asyncio.Queue[TerminalEvent] = asyncio.Queue()
         self._max_pending_bytes = max_pending_bytes
         self._pending_bytes = 0
@@ -127,6 +145,10 @@ class TerminalSubscription:
                 return
             self._pending_bytes += len(event.data)
         self._queue.put_nowait(event)
+
+    def mark_delivered(self, end_offset: int) -> None:
+        """Record that the client was sent the stream up to `end_offset`."""
+        self._on_delivered(end_offset)
 
     def _drop_for_lag(self) -> None:
         self._queue = asyncio.Queue()
@@ -262,9 +284,13 @@ class PtyProcess:
                 close_fds=True,
                 start_new_session=False,
             )
-        except OSError as error:
+        except BaseException as error:
             os.close(master)
-            raise TerminalRefused(f"Failed to start {pane_kind}: {error}") from error
+            if isinstance(error, OSError):
+                raise TerminalRefused(
+                    f"Failed to start {pane_kind}: {error}"
+                ) from error
+            raise
         finally:
             os.close(slave)
         os.set_blocking(master, False)
@@ -329,9 +355,7 @@ class PtyProcess:
         if not data:
             return False
         self._scrollback.append(data)
-        self._publish(TerminalOutput(data))
-        if self._subscribers:
-            self._delivered_bytes = self._scrollback.appended_bytes
+        self._publish(TerminalOutput(data, self._scrollback.appended_bytes))
         return True
 
     def _on_readable(self) -> None:
@@ -380,12 +404,13 @@ class PtyProcess:
         snapshot = self._scrollback.snapshot()
         snapshot_start = self._scrollback.appended_bytes - len(snapshot)
         replayed = max(0, min(len(snapshot), self._delivered_bytes - snapshot_start))
-        self._delivered_bytes = self._scrollback.appended_bytes
         subscription = TerminalSubscription(
             snapshot[:replayed],
             snapshot[replayed:],
+            self._scrollback.appended_bytes,
             self._max_subscriber_bytes,
             self._subscribers.discard,
+            self._mark_delivered,
         )
         if self.exited:
             subscription.publish(TerminalExit(self.exit_code))
@@ -394,6 +419,9 @@ class PtyProcess:
         return subscription
 
     subscribe = attach
+
+    def _mark_delivered(self, end_offset: int) -> None:
+        self._delivered_bytes = max(self._delivered_bytes, end_offset)
 
     def write(self, data: bytes) -> None:
         if self.exited or self._master_closed or not data:
@@ -404,8 +432,7 @@ class PtyProcess:
             self._register_writer()
 
     def resize(self, rows: int, cols: int) -> None:
-        if rows < 1 or cols < 1:
-            raise TerminalRefused("Terminal dimensions must be positive.")
+        validate_dimensions(rows, cols)
         self.rows = rows
         self.cols = cols
         if not self._master_closed:

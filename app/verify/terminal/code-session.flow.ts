@@ -73,15 +73,12 @@ test('code-session', async ({ page, projectFolder }) => {
 
 	const sessionId = page.url().match(/\/session\/([^/?#]+)/)![1]!;
 	const running = async () => {
-		const { layout } = (await (
+		const { terminals } = (await (
 			await page.request.get(`/api/code/sessions/${sessionId}`)
 		).json()) as {
-			layout: unknown;
+			terminals: { pane_id: string; terminal_id: string; exited: boolean }[];
 		};
-		const reconciled = (await (
-			await page.request.put(`/api/code/sessions/${sessionId}/layout`, { data: { layout } })
-		).json()) as { panes: { pane_id: string; terminal_id: string }[] };
-		return reconciled.panes;
+		return terminals.map(({ pane_id, terminal_id }) => ({ pane_id, terminal_id }));
 	};
 	const shellPid = async (label: string) => {
 		await panes.first().click();

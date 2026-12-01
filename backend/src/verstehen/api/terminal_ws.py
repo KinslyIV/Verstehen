@@ -84,6 +84,7 @@ async def terminal_websocket(
             await websocket.send_json({"type": "replay-end"})
             if subscription.undelivered:
                 await websocket.send_bytes(subscription.undelivered)
+                subscription.mark_delivered(subscription.undelivered_end)
         except RuntimeError, WebSocketDisconnect:
             return
 
@@ -93,6 +94,7 @@ async def terminal_websocket(
                 if isinstance(event, TerminalOutput):
                     if event.data:
                         await websocket.send_bytes(event.data)
+                        subscription.mark_delivered(event.end_offset)
                 elif isinstance(event, TerminalExit):
                     await websocket.send_json({"type": "exit", "code": event.exit_code})
                     return NORMAL_CLOSE_CODE

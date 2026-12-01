@@ -129,18 +129,9 @@ test('an_error_on_one_pane_is_kept_while_the_other_panes_get_their_terminals', a
 	expect(terminalIds()).toEqual([null, 't-shell']);
 });
 
-test('restarting_exited_terminals_applies_to_the_first_request_only_and_exited_panes_are_marked', async () => {
+test('exited_panes_from_the_answer_are_marked', async () => {
 	const base = createTab(emptyLayout(), 'shell');
 	startLiveCodeSession('s1', '/p', base);
-	const releases = deferredReconciles();
-	const first = syncLayout('s1', true);
-	void syncLayout('s1');
-	releases[0]!();
-	await vi.waitFor(() => expect(releases).toHaveLength(2));
-	releases[1]!();
-	await first;
-	expect(vi.mocked(reconcileCodeSession).mock.calls.map((call) => call[2])).toEqual([true, false]);
-
 	const paneId = base.tabs[0]!.panes[0]!.id;
 	vi.mocked(reconcileCodeSession).mockResolvedValueOnce({
 		layout: {},
@@ -151,4 +142,67 @@ test('restarting_exited_terminals_applies_to_the_first_request_only_and_exited_p
 		terminalId: 't-old',
 		exited: true
 	});
+});
+
+test('a_failed_request_with_an_edit_queued_still_sends_the_newest_layout_once_and_shows_no_error_when_it_works', async () => {
+	startLiveCodeSession('s1', '/p', createTab(emptyLayout(), 'shell'));
+	const rejections: ((error: Error) => void)[] = [];
+	vi.mocked(reconcileCodeSession).mockImplementationOnce(
+		() => new Promise((_resolve, reject) => rejections.push(reject))
+	);
+	const first = syncLayout('s1');
+	editLayout('s1', (layout) => createTab(layout, 'shell'));
+	void syncLayout('s1');
+	rejections[0]!(new Error('offline'));
+	await first;
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(2);
+	expect(sentPaneIds(1)).toHaveLength(2);
+	expect(getLiveCodeSession('s1')!.error).toBeNull();
+	expect(terminalIds()).toEqual([expect.stringMatching(/^t-/), expect.stringMatching(/^t-/)]);
+});
+
+test('a_failed_request_with_an_edit_queued_shows_retry_only_when_the_newest_send_fails_too', async () => {
+	startLiveCodeSession('s1', '/p', createTab(emptyLayout(), 'shell'));
+	const rejections: ((error: Error) => void)[] = [];
+	vi.mocked(reconcileCodeSession)
+		.mockImplementationOnce(() => new Promise((_resolve, reject) => rejections.push(reject)))
+		.mockRejectedValueOnce(new Error('still offline'));
+	const first = syncLayout('s1');
+	editLayout('s1', (layout) => createTab(layout, 'shell'));
+	void syncLayout('s1');
+	rejections[0]!(new Error('offline'));
+	await first;
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(2);
+	expect(getLiveCodeSession('s1')!.error).toBe('still offline');
+	await syncLayout('s1');
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(3);
+	expect(sentPaneIds(2)).toHaveLength(2);
+	expect(getLiveCodeSession('s1')!.error).toBeNull();
+});
+
+test('a_failure_without_a_queued_edit_shows_the_error_and_leaves_no_request_in_flight', async () => {
+	startLiveCodeSession('s1', '/p', createTab(emptyLayout(), 'shell'));
+	vi.mocked(reconcileCodeSession).mockRejectedValueOnce(new Error('offline'));
+	await syncLayout('s1');
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
+	expect(getLiveCodeSession('s1')!.error).toBe('offline');
+	await syncLayout('s1');
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(2);
+	expect(getLiveCodeSession('s1')!.error).toBeNull();
+});
+
+test('forgetting_the_session_during_a_request_leaves_no_request_in_flight', async () => {
+	const releases = deferredReconciles();
+	startLiveCodeSession('s1', '/p', createTab(emptyLayout(), 'shell'));
+	const pending = syncLayout('s1');
+	forgetCodeSession('s1');
+	void syncLayout('s1');
+	releases[0]!();
+	await pending;
+	startLiveCodeSession('s1', '/p', createTab(emptyLayout(), 'shell'));
+	const next = syncLayout('s1');
+	await vi.waitFor(() => expect(releases).toHaveLength(2));
+	releases[1]!();
+	await next;
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(2);
 });

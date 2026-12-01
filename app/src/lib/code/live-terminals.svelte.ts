@@ -1,7 +1,11 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { reconcileCodeSession, type ReconciledLayout } from '#lib/api/client.js';
 import {
+	createTab,
+	emptyLayout,
 	findPane,
+	fromPersistedLayout,
+	hasSavedLayout,
 	markPaneExited,
 	setPaneTerminal,
 	toPersistedLayout,
@@ -29,6 +33,21 @@ export function getLiveCodeSession(sessionId: string): LiveCodeSession | undefin
 
 export function startLiveCodeSession(sessionId: string, folder: string, layout: CodeLayoutState) {
 	liveSessions.set(sessionId, { folder, layout, error: null });
+}
+
+/** Start from the server's restore answer; a session never saved gets one shell tab, sent at once. */
+export function startRestoredCodeSession(
+	sessionId: string,
+	folder: string,
+	restored: ReconciledLayout
+): void {
+	if (!hasSavedLayout(restored.layout)) {
+		startLiveCodeSession(sessionId, folder, createTab(emptyLayout(), 'shell'));
+		void syncLayout(sessionId);
+		return;
+	}
+	startLiveCodeSession(sessionId, folder, fromPersistedLayout(restored.layout));
+	applyReconciled(sessionId, restored);
 }
 
 export function forgetCodeSession(sessionId: string): void {
@@ -66,31 +85,34 @@ function applyReconciled(sessionId: string, { panes }: ReconciledLayout): void {
 	if (live) liveSessions.set(sessionId, { ...live, error: failed?.error ?? null });
 }
 
-async function runSync(sessionId: string, sync: Sync, restartExited: boolean): Promise<void> {
+/** Send the session's layout once; the error message on failure. */
+async function sendLayout(sessionId: string, layout: CodeLayoutState): Promise<string | null> {
 	try {
+		applyReconciled(sessionId, await reconcileCodeSession(sessionId, toPersistedLayout(layout)));
+		return null;
+	} catch (cause) {
+		return cause instanceof Error ? cause.message : 'Could not save the layout.';
+	}
+}
+
+async function runSync(sessionId: string, sync: Sync): Promise<void> {
+	try {
+		let failure: string | null;
 		do {
 			sync.dirty = false;
 			const live = liveSessions.get(sessionId);
 			if (!live) return;
-			const result = await reconcileCodeSession(
-				sessionId,
-				toPersistedLayout(live.layout),
-				restartExited
-			);
-			restartExited = false;
-			applyReconciled(sessionId, result);
+			failure = await sendLayout(sessionId, live.layout);
 		} while (sync.dirty);
-	} catch (cause) {
 		const live = liveSessions.get(sessionId);
-		const error = cause instanceof Error ? cause.message : 'Could not save the layout.';
-		if (live) liveSessions.set(sessionId, { ...live, error });
+		if (live && failure !== null) liveSessions.set(sessionId, { ...live, error: failure });
 	} finally {
 		syncs.delete(sessionId);
 	}
 }
 
 /** Send the newest layout, one request in flight; a failure sets `error` and a new call retries. */
-export function syncLayout(sessionId: string, restartExited = false): Promise<void> {
+export function syncLayout(sessionId: string): Promise<void> {
 	const running = syncs.get(sessionId);
 	if (running) {
 		running.dirty = true;
@@ -98,6 +120,6 @@ export function syncLayout(sessionId: string, restartExited = false): Promise<vo
 	}
 	const sync: Sync = { dirty: false, done: Promise.resolve() };
 	syncs.set(sessionId, sync);
-	sync.done = runSync(sessionId, sync, restartExited);
+	sync.done = runSync(sessionId, sync);
 	return sync.done;
 }
