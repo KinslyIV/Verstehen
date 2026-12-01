@@ -79,3 +79,45 @@ test('a_font_size_edit_made_during_another_save_is_saved_after_it', async () => 
 		})
 	);
 });
+
+test('a_size_changed_back_while_the_first_save_is_pending_is_saved_and_wins', async () => {
+	const { screen } = await renderTerminal();
+	let stored: Settings = await getSettings();
+	vi.mocked(getSettings).mockImplementation(async () => stored);
+	let release: () => void = () => undefined;
+	vi.mocked(saveSettings).mockImplementationOnce(async (settings) => {
+		await new Promise<void>((resolve) => (release = resolve));
+		stored = settings;
+		return settings;
+	});
+	vi.mocked(saveSettings).mockImplementation(async (settings) => (stored = settings));
+	const field = screen.getByRole('spinbutton', { name: 'Font size' });
+	await field.fill('20');
+	await userEvent.keyboard('{Enter}');
+	await field.fill('13');
+	await userEvent.keyboard('{Enter}');
+	release();
+	await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2));
+	expect(saveSettings).toHaveBeenLastCalledWith(
+		expect.objectContaining({ terminal: { font_family: null, font_size: 13, ligatures: false } })
+	);
+	await vi.waitFor(() => expect(stored.terminal?.font_size).toBe(13));
+	await expect.element(field).toHaveValue(13);
+});
+
+test('text_typed_after_a_size_save_started_is_kept_when_it_finishes', async () => {
+	const { screen } = await renderTerminal();
+	let release: () => void = () => undefined;
+	vi.mocked(saveSettings).mockImplementationOnce(async (settings) => {
+		await new Promise<void>((resolve) => (release = resolve));
+		return settings;
+	});
+	const field = screen.getByRole('spinbutton', { name: 'Font size' });
+	await field.fill('20');
+	await userEvent.keyboard('{Enter}');
+	await field.fill('15');
+	release();
+	await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
+	await expect.element(screen.getByRole('switch', { name: 'Ligatures' })).toBeEnabled();
+	await expect.element(field).toHaveValue(15);
+});

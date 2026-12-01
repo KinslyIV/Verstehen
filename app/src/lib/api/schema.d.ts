@@ -7241,6 +7241,7 @@ export interface operations {
 		parameters: {
 			query: {
 				family: string;
+				style?: string;
 			};
 			header?: never;
 			path?: never;

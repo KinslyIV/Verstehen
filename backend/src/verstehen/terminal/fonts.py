@@ -51,12 +51,16 @@ def _monospace_font_files() -> set[Path]:
     return files
 
 
-def resolve_font_file(family: str) -> Path | None:
-    """Resolve an exact fontconfig monospace family to its allowed local font file."""
-    cleaned = family.strip()
-    if not cleaned or cleaned not in set(list_monospace_fonts()):
-        return None
-    matched = _run_fontconfig(["fc-match", "-f", "%{file}", cleaned])
+FONT_STYLE_PATTERNS: dict[str, str] = {
+    "regular": "",
+    "bold": ":weight=bold",
+    "italic": ":slant=italic",
+    "bold-italic": ":weight=bold:slant=italic",
+}
+
+
+def _match_font_file(pattern: str) -> Path | None:
+    matched = _run_fontconfig(["fc-match", "-f", "%{file}", pattern])
     if not matched or not matched.strip():
         return None
     try:
@@ -68,3 +72,18 @@ def resolve_font_file(family: str) -> Path | None:
     if candidate not in _monospace_font_files() or not candidate.is_file():
         return None
     return candidate
+
+
+def resolve_font_file(family: str, style: str = "regular") -> Path | None:
+    """Resolve a monospace family and style to its allowed font file; None if the style is absent."""
+    cleaned = family.strip()
+    if not cleaned or cleaned not in set(list_monospace_fonts()):
+        return None
+    suffix = FONT_STYLE_PATTERNS.get(style)
+    if suffix is None:
+        return None
+    regular = _match_font_file(cleaned)
+    if style == "regular" or regular is None:
+        return regular
+    styled = _match_font_file(cleaned + suffix)
+    return None if styled == regular else styled

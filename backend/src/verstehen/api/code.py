@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, JsonValue
 
 from verstehen.api.deps import (
@@ -21,6 +21,7 @@ from verstehen.terminal.agents import PaneKind, TerminalAgent, TerminalRefused
 from verstehen.terminal.folder_picker import FolderPicker
 from verstehen.terminal.fonts import (
     FONT_MEDIA_TYPES,
+    FONT_STYLE_PATTERNS,
     list_monospace_fonts,
     resolve_font_file,
 )
@@ -281,8 +282,11 @@ async def get_terminal_fonts() -> TerminalFontsList:
 
 
 @router.get("/api/terminal/font-file", response_class=FileResponse)
-async def get_terminal_font_file(family: str):
-    path = await asyncio.to_thread(resolve_font_file, family)
+async def get_terminal_font_file(family: str, style: str = "regular"):
+    path = await asyncio.to_thread(resolve_font_file, family, style)
+    if path is None and style in FONT_STYLE_PATTERNS and style != "regular":
+        if await asyncio.to_thread(resolve_font_file, family) is not None:
+            return Response(status_code=204)
     if path is None:
         return JSONResponse({"error": "Font file not found."}, status_code=404)
     return FileResponse(

@@ -516,6 +516,65 @@ def test_font_routes_and_fontconfig_filtering(
     assert resolve_font_file("Alpha Mono") is None
 
 
+def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    regular = tmp_path / "Alpha-Regular.ttf"
+    bold = tmp_path / "Alpha-Bold.ttf"
+    regular.write_bytes(b"REGULAR")
+    bold.write_bytes(b"BOLD")
+    matches = {
+        "Alpha Mono": regular,
+        "Alpha Mono:weight=bold": bold,
+        "Alpha Mono:slant=italic": regular,
+        "Alpha Mono:weight=bold:slant=italic": bold,
+    }
+
+    def fake_run(
+        argv: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
+        if argv == ["fc-list", ":spacing=mono", "family"]:
+            return subprocess.CompletedProcess(
+                argv, 0, stdout="Alpha Mono\n", stderr=""
+            )
+        if argv == ["fc-list", ":spacing=mono", "file"]:
+            return subprocess.CompletedProcess(
+                argv, 0, stdout=f"{regular}: \n{bold}: \n", stderr=""
+            )
+        if argv[:3] == ["fc-match", "-f", "%{file}"]:
+            return subprocess.CompletedProcess(
+                argv, 0, stdout=str(matches.get(argv[3], "/etc/passwd")), stderr=""
+            )
+        return subprocess.CompletedProcess(argv, 1, stdout="", stderr="unknown")
+
+    monkeypatch.setattr(terminal_fonts.subprocess, "run", fake_run)
+
+    assert resolve_font_file("Alpha Mono", "regular") == regular.resolve()
+    assert resolve_font_file("Alpha Mono", "bold") == bold.resolve()
+    assert resolve_font_file("Alpha Mono", "italic") is None
+    assert resolve_font_file("Alpha Mono", "bold-italic") == bold.resolve()
+    assert resolve_font_file("Alpha Mono", "weight=bold:file=/etc/passwd") is None
+    assert resolve_font_file("Unknown", "bold") is None
+
+    app = create_app(Settings(_data_dir(tmp_path / "data"), verify_token=VERIFY_TOKEN))
+    with TestClient(
+        app, base_url="http://localhost", cookies={TOKEN_COOKIE: VERIFY_TOKEN}
+    ) as client:
+        path = "/api/terminal/font-file"
+        assert client.get(path, params={"family": "Alpha Mono"}).content == b"REGULAR"
+        bold_resp = client.get(path, params={"family": "Alpha Mono", "style": "bold"})
+        assert bold_resp.content == b"BOLD"
+        missing = client.get(path, params={"family": "Alpha Mono", "style": "italic"})
+        assert (missing.status_code, missing.content) == (204, b"")
+        for family, style in (
+            ("Alpha Mono", "oblique"),
+            ("Alpha Mono", ":file=/etc/passwd"),
+            ("Unknown", "bold"),
+        ):
+            resp = client.get(path, params={"family": family, "style": style})
+            assert resp.status_code == 404
+
+
 def test_real_fontconfig_monospace_smoke(tmp_path: Path):
     families = list_monospace_fonts()
     app = create_app(Settings(_data_dir(tmp_path / "data"), verify_token=VERIFY_TOKEN))

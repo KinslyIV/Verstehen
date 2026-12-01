@@ -448,8 +448,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
   records its pane id, `GET /api/code/sessions/{id}/terminals` lists them, panes without a running
   terminal start fresh (an exited terminal is discarded, never reattached), and running terminals
   outside the restored layout are closed. The saved layout is always a superset of the live
-  terminals: a new tab or split saves the layout before its terminal opens, and a closed pane
-  deletes its terminal before the reduced layout is saved, so an unsaved terminal is truly an orphan. Alternative:
+  terminals: every terminal open first saves the layout (a failed save opens nothing and the error
+  offers Retry), and a closed pane deletes its terminal before the reduced layout is saved. One
+  ordered queue per session, kept across remounts, runs saves, opens, and closes, so an unsaved
+  terminal is truly an orphan. Alternative:
   kill old terminals on reload (loses their work). After an app restart nothing is running, so all
   panes start fresh.
 - **Agents launch plainly in step 1** (`claude`, `codex` when on `PATH`); the injected Code agent,
@@ -457,7 +459,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   step 2.
 - **Native folder dialog** (`QFileDialog` via a Qt-thread bridge) plus recent folders.
 - **Settings → Terminal:** font, size, and Ligatures (off by default) through a backend-served font
-  file and `font-ligatures`, gated by a spike.
+  file and `font-ligatures`, gated by a spike. A font with no ligature rules is left alone (its
+  installed bold and italic stay); otherwise its real bold, italic, and bold-italic files
+  (fontconfig `weight`/`slant`, 204 when absent) are registered under the same alias.
 - **A focused terminal gets every key**, Verstehen's shortcuts included.
 
 **Mobile app and two-way sync ([plan](plans/mobile-and-sync.md)):**

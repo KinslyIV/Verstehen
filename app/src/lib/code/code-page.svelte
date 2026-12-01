@@ -33,9 +33,10 @@
 		type SplitDirection
 	} from './layout.js';
 	import {
+		closePaneTerminals,
 		getLiveCodeSession,
 		openPaneTerminal,
-		saveLayoutLatestWins,
+		saveLayout,
 		setLiveCodeSession
 	} from './live-terminals.svelte.js';
 	import TerminalPane from './terminal-pane.svelte';
@@ -49,6 +50,7 @@
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 	let restoreFailed = $state(false);
+	let openFailed = $state(false);
 	let addMenuOpen = $state(false);
 	let splitContainer = $state<HTMLDivElement | null>(null);
 	let dragging = $state(false);
@@ -64,20 +66,46 @@
 		}
 	}
 
-	function persistLayout(): Promise<void> {
-		return saveLayoutLatestWins(id, layout, saveCodeLayout);
+	function reportFailure(cause: unknown, fallback: string) {
+		if (disposed) return;
+		error = cause instanceof Error ? cause.message : fallback;
+	}
+
+	async function persistLayout() {
+		try {
+			await saveLayout(id, saveCodeLayout);
+		} catch (cause) {
+			reportFailure(cause, 'Could not save the layout.');
+		}
 	}
 
 	async function spawnPaneTerminal(paneId: string, kind: PaneKind) {
 		try {
-			const terminalId = await openPaneTerminal(id, paneId, kind, openTerminal, closeTerminal);
+			const terminalId = await openPaneTerminal(
+				id,
+				paneId,
+				kind,
+				openTerminal,
+				closeTerminal,
+				saveCodeLayout
+			);
 			if (disposed || terminalId === null || !hasPane(layout, paneId)) return;
 			layout = setPaneTerminal(layout, paneId, terminalId);
 			syncLive();
 		} catch (cause) {
 			if (disposed) return;
-			error = cause instanceof Error ? cause.message : 'Failed to start terminal.';
+			openFailed = true;
+			reportFailure(cause, 'Failed to start terminal.');
 		}
+	}
+
+	function retryOpens() {
+		error = null;
+		openFailed = false;
+		const waiting = layout.tabs.flatMap((tab) =>
+			tab.panes.filter((pane) => pane.terminalId === null && !pane.exited)
+		);
+		for (const pane of waiting) void spawnPaneTerminal(pane.id, pane.kind);
 	}
 
 	async function addTab(kind: PaneKind) {
@@ -87,7 +115,6 @@
 		const paneId = created?.panes[0]?.id;
 		layout = next;
 		syncLive();
-		await persistLayout();
 		if (paneId) await spawnPaneTerminal(paneId, kind);
 	}
 
@@ -96,7 +123,7 @@
 		if (next === layout) return;
 		layout = next;
 		syncLive();
-		persistLayout();
+		void persistLayout();
 	}
 
 	async function splitActive(direction: SplitDirection) {
@@ -109,7 +136,6 @@
 		const paneId = updated?.panes[1]?.id;
 		layout = next;
 		syncLive();
-		await persistLayout();
 		if (paneId) await spawnPaneTerminal(paneId, 'shell');
 	}
 
@@ -118,8 +144,12 @@
 		const terminalId = tab?.panes.find((pane) => pane.id === paneId)?.terminalId;
 		layout = closePane(layout, tabId, paneId);
 		syncLive();
-		if (terminalId) await closeTerminal(terminalId).catch(() => undefined);
-		await persistLayout();
+		await closePaneTerminals(
+			id,
+			terminalId ? [terminalId] : [],
+			closeTerminal,
+			saveCodeLayout
+		).catch((cause) => reportFailure(cause, 'Could not save the layout.'));
 	}
 
 	async function removeTab(tabId: string) {
@@ -128,8 +158,9 @@
 			tab?.panes.map((pane) => pane.terminalId).filter((tid): tid is string => tid !== null) ?? [];
 		layout = closeTab(layout, tabId);
 		syncLive();
-		await Promise.all(terminalIds.map((tid) => closeTerminal(tid).catch(() => undefined)));
-		await persistLayout();
+		await closePaneTerminals(id, terminalIds, closeTerminal, saveCodeLayout).catch((cause) =>
+			reportFailure(cause, 'Could not save the layout.')
+		);
 	}
 
 	function ratioFromPointer(event: PointerEvent, direction: SplitDirection): number {
@@ -170,7 +201,7 @@
 		}
 		layout = setSplitRatio(layout, tabId, ratioFromPointer(event, direction));
 		syncLive();
-		persistLayout();
+		void persistLayout();
 	}
 
 	function dividerKeydown(event: KeyboardEvent, tabId: string, direction: SplitDirection) {
@@ -181,7 +212,7 @@
 		const current = activeTab?.ratio ?? 0.5;
 		layout = setSplitRatio(layout, tabId, current + delta);
 		syncLive();
-		persistLayout();
+		void persistLayout();
 	}
 
 	let restoreAbort: AbortController | undefined;
@@ -192,6 +223,7 @@
 		restoreAbort = abort;
 		error = null;
 		restoreFailed = false;
+		openFailed = false;
 		loading = true;
 		try {
 			const [detail, available] = await Promise.all([
@@ -215,19 +247,18 @@
 
 			const saved = hasSavedLayout(detail.layout);
 			let restored = saved ? fromPersistedLayout(detail.layout) : createTab(emptyLayout(), 'shell');
-			const running = await listSessionTerminals(id, abort.signal).catch(() => []);
+			const running = await listSessionTerminals(id, abort.signal);
 			if (disposed || abort.signal.aborted) return;
 			for (const terminal of running) {
 				if (!terminal.exited && terminal.pane_id && hasPane(restored, terminal.pane_id)) {
 					restored = setPaneTerminal(restored, terminal.pane_id, terminal.terminal_id);
 				} else {
-					void closeTerminal(terminal.terminal_id);
+					void closeTerminal(terminal.terminal_id).catch(() => undefined);
 				}
 			}
 			layout = restored;
 			syncLive();
 			loading = false;
-			if (!saved) await persistLayout();
 
 			const fresh = restored.tabs.flatMap((tab) =>
 				tab.panes.filter((pane) => pane.terminalId === null)
@@ -375,9 +406,10 @@
 			<button
 				type="button"
 				class="text-muted-foreground hover:text-foreground"
-				onclick={() => (restoreFailed ? void restore() : (error = null))}
+				onclick={() =>
+					restoreFailed ? void restore() : openFailed ? retryOpens() : (error = null)}
 			>
-				{restoreFailed ? 'Retry' : 'Dismiss'}
+				{restoreFailed || openFailed ? 'Retry' : 'Dismiss'}
 			</button>
 		</div>
 	{/if}

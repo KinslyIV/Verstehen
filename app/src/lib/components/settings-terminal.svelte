@@ -18,6 +18,7 @@
 	let current = $state<SettingsStatus>();
 	let families = $state<string[]>([]);
 	let sizeText = $state<string>();
+	let queuedSize = $state<number>();
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 	const terminal = $derived({ ...defaults, ...current?.terminal });
@@ -65,17 +66,21 @@
 			} finally {
 				pendingSaves--;
 				saving = pendingSaves > 0;
+				if (!saving) queuedSize = undefined;
 			}
 		});
 		return queue;
 	}
 
 	async function commitSize() {
-		const size = Number(sizeText);
-		if (sizeText !== undefined && Number.isInteger(size) && size !== terminal.font_size) {
-			await save({ font_size: Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, size)) });
-		}
+		const text = sizeText;
 		sizeText = undefined;
+		const size = Number(text);
+		if (text === undefined || !Number.isInteger(size)) return;
+		const clamped = Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, size));
+		if (clamped === (queuedSize ?? terminal.font_size)) return;
+		queuedSize = clamped;
+		await save({ font_size: clamped });
 	}
 </script>
 
@@ -124,7 +129,7 @@
 			aria-describedby="terminal-size-hint"
 			data-testid="terminal-size-input"
 			disabled={!current}
-			value={sizeText ?? String(terminal.font_size)}
+			value={sizeText ?? String(queuedSize ?? terminal.font_size)}
 			oninput={(event) => (sizeText = event.currentTarget.value)}
 			onblur={() => void commitSize()}
 			onkeydown={(event) => {

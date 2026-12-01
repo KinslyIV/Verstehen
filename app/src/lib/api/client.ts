@@ -760,7 +760,11 @@ export function terminalWebSocketUrl(terminalId: string): string {
 	return `${protocol}//${window.location.host}/api/terminals/${encodeURIComponent(terminalId)}/ws`;
 }
 
-export async function getTerminalFontFile(family: string): Promise<ArrayBuffer> {
-	const response = await request(`/api/terminal/font-file?family=${encodeURIComponent(family)}`);
+export async function getTerminalFontFile(
+	family: string,
+	style: 'bold' | 'italic' | 'bold-italic' | 'regular' = 'regular'
+): Promise<ArrayBuffer> {
+	const query = `family=${encodeURIComponent(family)}&style=${style}`;
+	const response = await request(`/api/terminal/font-file?${query}`);
 	return response.arrayBuffer();
 }

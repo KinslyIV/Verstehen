@@ -114,9 +114,11 @@ test('code-session', async ({ page, projectFolder }) => {
 	const firstPaneId = (await panes.first().getAttribute('data-pane-id'))!;
 	expect(byPane(terminalsAfter, firstPaneId)).toBe(byPane(terminalsBefore, firstPaneId));
 	expect(byPane(terminalsAfter, secondPaneId)).not.toBe(closedTerminal.terminal_id);
-	await panes.first().click();
-	await page.keyboard.type('touch .verify-reload');
+	await expect(panes.nth(1)).toContainText(basename(projectFolder));
+	await panes.nth(1).click();
+	await page.keyboard.type('echo right-pane-$((6*7)) && touch .verify-reload');
 	await page.keyboard.press('Enter');
+	await expect(panes.nth(1)).toContainText('right-pane-42');
 	await expect
 		.poll(() =>
 			access(resolve(projectFolder, '.verify-reload')).then(

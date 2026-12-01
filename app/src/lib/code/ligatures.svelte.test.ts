@@ -5,6 +5,16 @@ import fontDataUrl from './fixtures/verstehen-ligature-test.ttf?inline';
 import { joinLigatures, loadLigatureFont } from './ligatures.js';
 
 vi.mock('#lib/api/client.js', () => ({ getTerminalFontFile: vi.fn() }));
+vi.mock('font-ligatures', async (importOriginal) => {
+	const original = await importOriginal<typeof import('font-ligatures')>();
+	return {
+		...original,
+		loadBuffer: (buffer: ArrayBuffer, options?: Parameters<typeof original.loadBuffer>[1]) =>
+			buffer.byteLength === 0
+				? { findLigatureRanges: () => [] }
+				: original.loadBuffer(buffer, options)
+	};
+});
 
 /** The test font is a 1.4 kB TrueType font made for this repo (AGPL-3.0) with `calt` rules for => != -> ===. */
 const fontFile = (): ArrayBuffer =>
@@ -32,7 +42,33 @@ test('a_family_is_fetched_and_parsed_once_across_panes', async () => {
 		loadLigatureFont('Test Mono B')
 	]);
 	expect(first).toBe(second);
-	expect(getTerminalFontFile).toHaveBeenCalledExactlyOnceWith('Test Mono B');
+	expect(vi.mocked(getTerminalFontFile).mock.calls.filter(([, style]) => !style)).toEqual([
+		['Test Mono B']
+	]);
+});
+
+test('ranges_are_utf16_offsets_when_an_emoji_comes_before_the_operator', async () => {
+	const font = await loadLigatureFont('Test Mono Emoji');
+	expect(font?.findLigatureRanges('😀 =>')).toEqual([[3, 5]]);
+});
+
+test('real_bold_and_italic_files_are_registered_under_the_alias_and_missing_ones_are_skipped', async () => {
+	vi.mocked(getTerminalFontFile).mockImplementation(async (_family, style) => {
+		if (style === 'italic') return new ArrayBuffer(0);
+		return fontFile();
+	});
+	const font = (await loadLigatureFont('Test Mono Variants'))!;
+	const faces = [...document.fonts].filter((face) => face.family.includes(font.alias));
+	const described = faces.map((face) => `${face.weight}/${face.style}`).sort();
+	expect(described).toEqual(['bold/italic', 'bold/normal', 'normal/normal']);
+});
+
+test('a_font_without_ligature_rules_gets_no_alias_so_bold_and_italic_stay_installed', async () => {
+	vi.mocked(getTerminalFontFile).mockResolvedValue(new ArrayBuffer(0));
+	expect(await loadLigatureFont('Plain Mono')).toBeNull();
+	expect(getTerminalFontFile).toHaveBeenCalledExactlyOnceWith('Plain Mono');
+	expect(await loadLigatureFont('Plain Mono')).toBeNull();
+	expect(getTerminalFontFile).toHaveBeenCalledTimes(1);
 });
 
 test('a_missing_or_unparseable_font_file_gives_no_font_and_no_error', async () => {
