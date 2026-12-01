@@ -307,6 +307,8 @@ def test_every_built_in_tool_name_is_reserved():
         read_ledger=Mock(),
         derive_graph=Mock(),
         read_accounts_status=Mock(),
+        read_catalog=Mock(),
+        read_mcp_access=Mock(),
         read_search_keys_status=Mock(),
         max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
     )

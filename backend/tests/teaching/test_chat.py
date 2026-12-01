@@ -142,6 +142,8 @@ def test_chat_agent_toolset_and_instructions(tmp_path: Path):
                 "read_session",
                 "read_app_guide",
                 "prepare_session",
+                "read_mcp_servers",
+                "propose_settings_change",
                 "read",
                 "ls",
                 "find",

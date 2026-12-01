@@ -29,7 +29,9 @@ const BUILT_IN_TOOLS = new Set([
 	'read_graph_node',
 	'read_session',
 	'read_app_guide',
-	'prepare_session'
+	'prepare_session',
+	'read_mcp_servers',
+	'propose_settings_change'
 ]);
 
 export function isBuiltInTool(name: string) {

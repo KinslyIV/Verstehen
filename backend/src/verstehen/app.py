@@ -84,7 +84,12 @@ from verstehen.sync.provision import (
     ServerProxy,
 )
 from verstehen.sync.service import SyncService
-from verstehen.teaching.chat import ChatAccountStatus, ChatSearchKeysStatus
+from verstehen.teaching.chat import (
+    ChatAccountCatalog,
+    ChatAccountStatus,
+    ChatCatalogModel,
+    ChatSearchKeysStatus,
+)
 
 DESKTOP_CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-inline' https:; "
@@ -354,6 +359,20 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                     effective_engine=status.effective_engine,
                 )
 
+            async def read_saved_catalog() -> list[ChatAccountCatalog]:
+                return [
+                    ChatAccountCatalog(
+                        account_id=entry.account.id,
+                        label=entry.account.label,
+                        usable=entry.account.usable,
+                        models=[
+                            ChatCatalogModel.model_validate(model, from_attributes=True)
+                            for model in entry.models
+                        ],
+                    )
+                    for entry in await asyncio.to_thread(catalog_store.read)
+                ]
+
             app.state.turn_service = turn_service = TurnService(
                 sessions_store,
                 entries_store,
@@ -375,6 +394,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 plugin_service,
                 accounts_status=read_accounts_status,
                 search_keys_status=read_search_keys_status,
+                saved_catalog=read_saved_catalog,
             )
 
             app.state.job_service = JobService(

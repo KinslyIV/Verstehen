@@ -1,8 +1,15 @@
 from verstehen.teaching.chat.agent import build_chat
 from verstehen.teaching.chat.schemas import (
     PREPARE_SESSION_TOOL,
+    PROPOSE_SETTINGS_TOOL,
+    ChatAccountCatalog,
     ChatAccountStatus,
+    ChatCatalogModel,
     ChatSearchKeysStatus,
+    McpAccess,
+    McpDraft,
+    McpServer,
+    McpTool,
     PreparedProposition,
     PrepareSessionPayload,
 )
@@ -11,8 +18,15 @@ from verstehen.teaching.chat.transcript import format_session_transcript
 
 __all__ = [
     "PREPARE_SESSION_TOOL",
+    "PROPOSE_SETTINGS_TOOL",
+    "ChatAccountCatalog",
     "ChatAccountStatus",
+    "ChatCatalogModel",
     "ChatSearchKeysStatus",
+    "McpAccess",
+    "McpDraft",
+    "McpServer",
+    "McpTool",
     "PrepareSessionPayload",
     "PreparedProposition",
     "build_chat",

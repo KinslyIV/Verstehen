@@ -14,10 +14,20 @@ from verstehen.store.entries import Entry
 from verstehen.store.graph import GraphChain, GraphLedger, GraphNode, SourceOrganization
 from verstehen.store.sessions import Session
 from verstehen.store.settings import SettingsStore
+from verstehen.teaching.chat.proposals import (
+    MCP_UNAVAILABLE,
+    LiveState,
+    ProposalRefused,
+    SettingsChange,
+    build_proposal,
+)
 from verstehen.teaching.chat.schemas import (
     PREPARE_SESSION_TOOL,
+    PROPOSE_SETTINGS_TOOL,
+    ChatAccountCatalog,
     ChatAccountStatus,
     ChatSearchKeysStatus,
+    McpAccess,
     PreparedProposition,
     PrepareSessionPayload,
 )
@@ -79,6 +89,19 @@ PREPARE_SESSION_DESCRIPTION = (
     "session. Writes nothing and runs no turn now; the learner clicks Start on the rendered "
     "card to create the clean session and start the Prober or Practitioner with opening_prompt."
 )
+PROPOSE_SETTINGS_DESCRIPTION = (
+    "Propose changes to Verstehen settings. Writes nothing: the learner gets a card with one "
+    "checkbox per change and applies or dismisses it, and you learn the outcome from a later "
+    "message. Only these can be proposed: lesson behavior and tools settings, the strong, "
+    "cheap, and vision model slots, prompt override text or its switch, and (desktop app "
+    "only) adding an MCP server, editing its command, arguments, or environment, and "
+    "choosing its tools per agent. One invalid item refuses the whole call."
+)
+READ_MCP_SERVERS_DESCRIPTION = (
+    "Read the saved MCP servers (desktop app only): id, name, command, arguments, "
+    "environment variable names (never their values), discovered tools, and the tools "
+    "selected for each agent."
+)
 
 
 def _folder_paths(org: SourceOrganization) -> dict[str, str]:
@@ -131,9 +154,11 @@ def chat_tools(
     derive_graph: Callable[[GraphLedger], tuple[list[GraphNode], list[GraphChain]]],
     read_accounts_status: Callable[[], Awaitable[Sequence[ChatAccountStatus]]],
     read_search_keys_status: Callable[[], Awaitable[ChatSearchKeysStatus]],
+    read_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]],
+    read_mcp_access: Callable[[], Awaitable[McpAccess | None]],
     max_proposition_picks: int,
 ) -> tuple[Tool[None], ...]:
-    """Build the 9 read-only inspection and session-preparation tools for the Chat agent."""
+    """Build the Chat agent's inspection, session-preparation, and proposal tools; none writes."""
 
     async def list_prompts() -> str:
         async with prompt_edit_lock:
@@ -681,6 +706,63 @@ def chat_tools(
         )
         return ToolReturn(ack, metadata=payload.model_dump(mode="json"))
 
+    async def read_mcp_servers() -> str:
+        mcp = await read_mcp_access()
+        if mcp is None:
+            raise ToolFailed(MCP_UNAVAILABLE)
+        servers = [
+            {
+                "id": server.id,
+                "name": server.name,
+                "command": server.command,
+                "args": server.args,
+                "env_names": sorted(server.env),
+                "tools": [tool.model_dump() for tool in server.tools],
+                "selections": server.selections,
+            }
+            for server in mcp.servers.values()
+        ]
+        return json.dumps({"servers": servers}, ensure_ascii=False, indent=2)
+
+    async def propose_settings_change(
+        items: Annotated[
+            list[SettingsChange],
+            Field(min_length=1, description="The changes to put on one proposal card."),
+        ],
+        summary: Annotated[
+            str,
+            Field(
+                min_length=1,
+                description="One short sentence telling the learner what the changes do and why.",
+            ),
+        ],
+    ) -> ToolReturn[str]:
+        if not summary.strip():
+            raise ToolFailed("summary must be a non-empty string.")
+        settings = await settings_store.read()
+        catalog = await read_catalog()
+        mcp = await read_mcp_access()
+        async with prompt_edit_lock:
+            switches = await settings_store.get("agent.prompts")
+            live = LiveState(
+                settings=settings,
+                prompt_switches=switches if isinstance(switches, dict) else {},
+                data_dir=data_dir,
+                catalog=catalog,
+                mcp=mcp,
+            )
+            try:
+                proposal = await asyncio.to_thread(
+                    build_proposal, items, summary.strip(), live
+                )
+            except ProposalRefused as error:
+                raise ToolFailed(str(error)) from error
+        ack = (
+            "Proposal card shown to the learner. Nothing has changed: a change happens only "
+            "if the learner applies it, and a later message tells you the outcome."
+        )
+        return ToolReturn(ack, metadata=proposal.model_dump(mode="json"))
+
     return (
         Tool(
             list_prompts,
@@ -726,6 +808,17 @@ def chat_tools(
             prepare_session,
             name=PREPARE_SESSION_TOOL,
             description=PREPARE_SESSION_DESCRIPTION,
+            schema_generator=TeachingToolSchema,
+        ),
+        Tool(
+            read_mcp_servers,
+            description=READ_MCP_SERVERS_DESCRIPTION,
+            schema_generator=TeachingToolSchema,
+        ),
+        Tool(
+            propose_settings_change,
+            name=PROPOSE_SETTINGS_TOOL,
+            description=PROPOSE_SETTINGS_DESCRIPTION,
             schema_generator=TeachingToolSchema,
         ),
     )

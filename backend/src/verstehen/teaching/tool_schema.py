@@ -11,7 +11,7 @@ class ToolInputShape(InlineDefsJsonSchemaTransformer):
         return {
             key: value
             for key, value in schema.items()
-            if key not in {"title", "default", "additionalProperties"}
+            if key not in {"title", "default", "additionalProperties", "discriminator"}
         }
 
 

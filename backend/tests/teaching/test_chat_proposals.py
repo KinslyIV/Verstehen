@@ -1,0 +1,577 @@
+import asyncio
+import json
+import sys
+from contextlib import asynccontextmanager
+from hashlib import sha256
+from pathlib import Path
+
+from pydantic_ai.messages import ModelMessage, ModelRequest
+from pydantic_ai.models.function import FunctionModel
+
+from backend.tests.session.test_turns import turn_service_context
+from backend.tests.teaching.test_chat import (
+    calls,
+    chat_session,
+    run_turn,
+    scripted_stream,
+)
+from verstehen.plugins.core import CORE_PLUGINS
+from verstehen.plugins.service import PluginService
+from verstehen.session.turns import TurnInput
+from verstehen.store.entries import ToolResultEntry
+from verstehen.store.plugins import PluginsStore
+from verstehen.store.settings import ModelPick
+from verstehen.teaching.chat import ChatAccountCatalog, ChatCatalogModel
+from verstehen.teaching.prompts import source_text
+
+PLUGIN_ID = "mcp-servers"
+SECRET = "SAVED-SECRET-VALUE-1234"
+CATALOG = [
+    ChatAccountCatalog(
+        account_id="fake",
+        label="Fake account",
+        usable=True,
+        models=[
+            ChatCatalogModel(
+                id="fake",
+                name="Fake model",
+                thinking_levels=["low", "medium"],
+                default_thinking_level="medium",
+            ),
+            ChatCatalogModel(id="eyes", name="Seeing model", accepts_images=True),
+        ],
+    ),
+    ChatAccountCatalog(account_id="gone", label="Gone", usable=False, models=[]),
+]
+SERVER = {
+    "id": "zotero",
+    "name": "Zotero",
+    "command": sys.executable,
+    "args": ["-m", "zotero"],
+    "env": {"TOKEN": SECRET, "MODE": "SAVED-MODE-VALUE"},
+    "tools": [{"name": "read", "description": "Read"}, {"name": "search"}],
+    "selections": {"chat": ["search"]},
+}
+
+
+@asynccontextmanager
+async def proposal_context(tmp_path: Path, model, *, mcp: bool = True):
+    """A chat turn service with a saved catalog and, when `mcp`, the running MCP plugin."""
+    data = tmp_path / "plugins" / PLUGIN_ID / "data"
+    data.mkdir(parents=True)
+    (data / "servers.json").write_text(json.dumps({"servers": {"zotero": SERVER}}))
+    plugin_service = PluginService(
+        PluginsStore(tmp_path),
+        tmp_path / "plugins",
+        "0.3.0",
+        True,
+        lambda: None,
+        lambda *_: None,
+        core_plugins=CORE_PLUGINS,
+    )
+    await plugin_service.discover()
+    if mcp:
+        await plugin_service.set_enabled(PLUGIN_ID, True)
+        await plugin_service.settled()
+    try:
+        async with turn_service_context(tmp_path, model) as (service, _):
+            service.plugin_service = plugin_service
+            service.saved_catalog = lambda: asyncio.sleep(0, CATALOG)
+            yield service
+    finally:
+        await plugin_service.close()
+
+
+def files_of(tmp_path: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(tmp_path)): path.read_bytes()
+        for folder in ("prompts", "plugins")
+        for path in (tmp_path / folder).rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+
+
+def run_calls(tmp_path: Path, *tool_calls: tuple[str, dict], mcp: bool = True):
+    """Run one chat turn making these calls; returns their results by position."""
+
+    async def scenario() -> list[ToolResultEntry]:
+        model, _ = scripted_stream(
+            calls(
+                *(
+                    (name, arguments, f"c{index}")
+                    for index, (name, arguments) in enumerate(tool_calls)
+                )
+            ),
+            "Done.",
+        )
+        async with proposal_context(tmp_path, model, mcp=mcp) as service:
+            settings_before = await service.settings_store.read()
+            switches_before = await service.settings_store.get("agent.prompts")
+            files_before = files_of(tmp_path)
+            session_id = await chat_session(service)
+            await run_turn(service, session_id, TurnInput(type="text", text="Change"))
+            assert await service.settings_store.read() == settings_before
+            assert await service.settings_store.get("agent.prompts") == switches_before
+            assert files_of(tmp_path) == files_before
+            entries = await service.entries_store.list(session_id)
+            results = {
+                entry.tool_call_id: entry
+                for entry in entries
+                if isinstance(entry, ToolResultEntry)
+            }
+            return [results[f"c{index}"] for index in range(len(tool_calls))]
+
+    return asyncio.run(scenario())
+
+
+def proposal(*items: dict) -> tuple[str, dict]:
+    return (
+        "propose_settings_change",
+        {"summary": "A change", "items": list(items)},
+    )
+
+
+def setting(kind: str, name: str, value: object) -> dict:
+    return {"type": f"{kind}_setting", "setting": name, "value": value}
+
+
+def items_of(result: ToolResultEntry) -> list[dict]:
+    assert not result.is_error, result.text
+    assert isinstance(result.details, dict)
+    items = result.details["items"]
+    assert isinstance(items, list)
+    return [item for item in items if isinstance(item, dict)]
+
+
+def refused(result: ToolResultEntry, message: str) -> None:
+    assert result.is_error
+    assert message in result.text, result.text
+    assert not result.details
+
+
+def test_settings_outside_the_allowlist_are_refused(tmp_path: Path):
+    outside = [
+        "background.chatgpt",
+        "background.claude_code",
+        "file_access",
+        "file_access.restricted",
+        "demo_browser",
+        "search_keys.tavily",
+        "accounts",
+        "sync",
+        "plugins.hello",
+        "models",
+        "tools",
+    ]
+    results = run_calls(
+        tmp_path,
+        *(proposal(setting("tool", name, False)) for name in outside[:3]),
+        proposal(*(setting("lesson", name, False) for name in outside[3:])),
+        proposal(setting("lesson", "tools.research", False)),
+    )
+    for result in results:
+        refused(result, "cannot be proposed")
+    assert all(name in results[3].text for name in outside[3:])
+
+
+def test_unknown_item_types_and_extra_fields_are_refused(tmp_path: Path):
+    results = run_calls(
+        tmp_path,
+        proposal({"type": "mcp_remove_server", "server_id": "zotero"}),
+        proposal({"type": "prompt_delete", "path": "chat/00-base.md"}),
+        proposal(
+            {
+                "type": "mcp_add_server",
+                "name": "New",
+                "command": sys.executable,
+                "selections": {"chat": []},
+            }
+        ),
+    )
+    assert all(result.is_error for result in results)
+
+
+def test_one_invalid_item_refuses_the_whole_proposal(tmp_path: Path):
+    (result,) = run_calls(
+        tmp_path,
+        proposal(
+            setting("lesson", "quizzing", "free"),
+            setting("lesson", "graph.enabled", "no"),
+        ),
+    )
+    refused(result, "Item 2 (lesson_setting): graph.enabled must be true or false.")
+
+
+def test_lesson_and_tool_settings_validate_and_snapshot_current_values(tmp_path: Path):
+    (result,) = run_calls(
+        tmp_path,
+        proposal(
+            setting("lesson", "quizzing", "free"),
+            setting("lesson", "graph.enabled", False),
+            setting("lesson", "graph.rendering", False),
+            setting("lesson", "graph.extraction_chunk_tokens", 500),
+            setting("lesson", "agent.graph_tools", False),
+            setting("lesson", "compaction_limit", 32_000),
+            setting("tool", "tools.research", False),
+            setting("tool", "tools.demo", False),
+            setting("tool", "tools.visual", False),
+            setting("tool", "tools.pdf", False),
+            setting("tool", "search_engine", "brave"),
+            setting("tool", "worker_request_concurrency", 2),
+        ),
+    )
+    items = items_of(result)
+    assert [item["id"] for item in items] == [f"item-{n}" for n in range(1, 13)]
+    assert [item["snapshot"]["value"] for item in items] == [
+        "choice",
+        True,
+        True,
+        4096,
+        True,
+        None,
+        True,
+        True,
+        True,
+        True,
+        "native",
+        None,
+    ]
+    assert items[0]["preview"] == {
+        "kind": "setting",
+        "current": "choice",
+        "proposed": "free",
+    }
+    assert "Nothing has changed" in result.text
+
+
+def test_setting_values_the_app_would_replace_and_no_ops_are_refused(tmp_path: Path):
+    cases = [
+        ("lesson", "quizzing", "essay"),
+        ("lesson", "quizzing", "choice"),
+        ("lesson", "graph.extraction_chunk_tokens", 499),
+        ("lesson", "compaction_limit", 31_999),
+        ("lesson", "agent.graph_tools", 0),
+        ("tool", "search_engine", "bing"),
+        ("tool", "worker_request_concurrency", 0),
+        ("tool", "worker_request_concurrency", True),
+    ]
+    results = run_calls(tmp_path, *(proposal(setting(*case)) for case in cases))
+    assert all(result.is_error for result in results)
+
+
+def test_two_items_changing_the_same_thing_are_refused(tmp_path: Path):
+    (result,) = run_calls(
+        tmp_path,
+        proposal(
+            setting("lesson", "quizzing", "free"),
+            setting("lesson", "quizzing", "free"),
+        ),
+    )
+    refused(result, "another item already changes this")
+
+
+def test_model_slots_validate_against_the_saved_catalog(tmp_path: Path):
+    def slot(slot: str, account: str, model: str, **extra: str) -> dict:
+        return {
+            "type": "model_slot",
+            "slot": slot,
+            "account": account,
+            "model": model,
+            **extra,
+        }
+
+    good, account, model, level, vision, unusable = run_calls(
+        tmp_path,
+        proposal(slot("cheap", "fake", "fake"), slot("vision", "fake", "eyes")),
+        proposal(slot("cheap", "nobody", "fake")),
+        proposal(slot("cheap", "fake", "imaginary")),
+        proposal(slot("cheap", "fake", "fake", thinking_level="max")),
+        proposal(slot("vision", "fake", "fake")),
+        proposal(slot("cheap", "gone", "fake")),
+    )
+    cheap, seeing = items_of(good)
+    assert cheap["change"]["thinking_level"] == "medium"
+    assert cheap["snapshot"] == {"kind": "model_slot", "pick": None}
+    assert cheap["preview"]["proposed"] == {
+        "account_label": "Fake account",
+        "model_name": "Fake model",
+        "thinking_level": "medium",
+    }
+    assert seeing["change"]["thinking_level"] is None
+    refused(account, "is not in the saved model catalog. Saved accounts: fake, gone")
+    refused(model, "Its models: fake, eyes")
+    refused(level, "Its levels: low, medium")
+    refused(vision, "requires a model that accepts images")
+    refused(unusable, "is not usable")
+
+
+def test_model_slot_snapshot_holds_the_current_pick(tmp_path: Path):
+    (result,) = run_calls(
+        tmp_path,
+        proposal(
+            {
+                "type": "model_slot",
+                "slot": "strong",
+                "account": "fake",
+                "model": "eyes",
+            }
+        ),
+    )
+    (item,) = items_of(result)
+    assert item["snapshot"]["pick"] == ModelPick(
+        account="fake", model="fake"
+    ).model_dump(mode="json")
+
+
+def digest(text: str) -> str:
+    return sha256(text.encode()).hexdigest()
+
+
+def test_prompt_text_snapshots_the_text_in_use(tmp_path: Path):
+    override = tmp_path / "prompts" / "chat" / "00-base.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("Saved but switched off")
+    (result,) = run_calls(
+        tmp_path,
+        proposal({"type": "prompt_text", "path": "chat/00-base.md", "text": "New"}),
+    )
+    (item,) = items_of(result)
+    shipped = source_text("chat/00-base.md")
+    assert item["snapshot"] == {
+        "kind": "prompt",
+        "text_sha256": digest(shipped),
+        "override_sha256": digest("Saved but switched off"),
+        "enabled": False,
+    }
+    assert item["preview"]["current_text"] == shipped
+    assert item["preview"]["proposed_text"] == "New"
+
+
+def test_prompt_switch_shows_the_text_it_would_use(tmp_path: Path):
+    override = tmp_path / "prompts" / "shared" / "10-voice.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("My voice")
+    on, off, missing = run_calls(
+        tmp_path,
+        proposal(
+            {"type": "prompt_switch", "path": "shared/10-voice.md", "enabled": True}
+        ),
+        proposal(
+            {"type": "prompt_switch", "path": "shared/10-voice.md", "enabled": False}
+        ),
+        proposal({"type": "prompt_switch", "path": "chat/00-base.md", "enabled": True}),
+    )
+    (item,) = items_of(on)
+    assert item["preview"]["proposed_text"] == "My voice"
+    assert item["snapshot"]["enabled"] is False
+    refused(off, "already off")
+    refused(missing, "no saved override")
+
+
+def test_unlisted_prompt_fragments_are_refused(tmp_path: Path):
+    paths = ["chat/guide.md", "side-chat/00-base.md", "../secret.md", "teacher/no.md"]
+    results = run_calls(
+        tmp_path,
+        *(proposal({"type": "prompt_text", "path": p, "text": "x"}) for p in paths),
+    )
+    for result in results:
+        refused(result, "is not a prompt fragment listed")
+
+
+def test_read_mcp_servers_lists_env_names_without_values(tmp_path: Path):
+    (result,) = run_calls(tmp_path, ("read_mcp_servers", {}))
+    assert not result.is_error
+    assert SECRET not in result.text and "SAVED-MODE-VALUE" not in result.text
+    (server,) = json.loads(result.text)["servers"]
+    assert server["env_names"] == ["MODE", "TOKEN"]
+    assert "env" not in server
+    assert server["args"] == ["-m", "zotero"]
+    assert [tool["name"] for tool in server["tools"]] == ["read", "search"]
+    assert server["selections"] == {"chat": ["search"]}
+
+
+def test_mcp_proposals_are_refused_when_the_plugin_is_disabled(tmp_path: Path):
+    read, add, edit, select, setting_result = run_calls(
+        tmp_path,
+        ("read_mcp_servers", {}),
+        proposal({"type": "mcp_add_server", "name": "N", "command": sys.executable}),
+        proposal({"type": "mcp_edit_server", "server_id": "zotero", "args": []}),
+        proposal(
+            {
+                "type": "mcp_tool_selection",
+                "server_id": "zotero",
+                "agent": "chat",
+                "tools": [],
+            }
+        ),
+        proposal(setting("lesson", "quizzing", "free")),
+        mcp=False,
+    )
+    for result in (read, add, edit, select):
+        refused(result, "MCP Servers isn't enabled here (desktop app only).")
+        assert SECRET not in result.text
+    assert items_of(setting_result)
+
+
+def test_mcp_add_shows_the_resolved_program_and_its_environment(tmp_path: Path):
+    program = tmp_path / "bin" / "my-server"
+    program.parent.mkdir()
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    good, missing, duplicate, blank = run_calls(
+        tmp_path,
+        proposal(
+            {
+                "type": "mcp_add_server",
+                "name": " Mine ",
+                "command": "my-server",
+                "args": ["--stdio"],
+                "env": {"PATH": str(program.parent)},
+            }
+        ),
+        proposal(
+            {"type": "mcp_add_server", "name": "No", "command": "no-such-program-xyz"}
+        ),
+        proposal(
+            {"type": "mcp_add_server", "name": "zotero", "command": sys.executable}
+        ),
+        proposal({"type": "mcp_add_server", "name": "No", "command": " "}),
+    )
+    (item,) = items_of(good)
+    assert item["snapshot"] == {"kind": "mcp_new_server"}
+    assert item["change"]["name"] == "Mine"
+    assert item["preview"]["executable"] == str(program)
+    assert item["preview"]["args"] == ["--stdio"]
+    assert item["preview"]["env_set"] == {"PATH": str(program.parent)}
+    refused(missing, "Executable not found")
+    refused(duplicate, "already exists")
+    refused(blank, "Enter an executable name or path.")
+
+
+def test_mcp_edit_keeps_saved_values_out_of_the_proposal(tmp_path: Path):
+    (result,) = run_calls(
+        tmp_path,
+        proposal(
+            {
+                "type": "mcp_edit_server",
+                "server_id": "zotero",
+                "args": ["--new"],
+                "env": {"TOKEN": None, "EXTRA": "proposed-value"},
+            }
+        ),
+    )
+    (item,) = items_of(result)
+    stored = json.dumps(result.details) + result.text
+    assert SECRET not in stored and "SAVED-MODE-VALUE" not in stored
+    assert item["preview"]["executable"] == sys.executable
+    assert item["preview"]["args"] == ["--new"]
+    assert item["preview"]["env_set"] == {"EXTRA": "proposed-value"}
+    assert item["preview"]["env_kept"] == ["TOKEN"]
+    assert item["preview"]["env_removed"] == ["MODE"]
+    assert item["snapshot"] == {
+        "kind": "mcp_server",
+        "name": "Zotero",
+        "command": sys.executable,
+        "args": ["-m", "zotero"],
+        "env_names": ["MODE", "TOKEN"],
+        "selections": {"chat": ["search"]},
+    }
+
+
+def test_mcp_edit_without_env_keeps_the_whole_environment(tmp_path: Path):
+    kept, unchanged, unknown, server = run_calls(
+        tmp_path,
+        proposal({"type": "mcp_edit_server", "server_id": "zotero", "args": []}),
+        proposal(
+            {
+                "type": "mcp_edit_server",
+                "server_id": "zotero",
+                "args": ["-m", "zotero"],
+            }
+        ),
+        proposal(
+            {"type": "mcp_edit_server", "server_id": "zotero", "env": {"NOPE": None}}
+        ),
+        proposal({"type": "mcp_edit_server", "server_id": "nope", "args": []}),
+    )
+    (item,) = items_of(kept)
+    assert item["preview"]["env_kept"] == ["MODE", "TOKEN"]
+    assert item["preview"]["env_removed"] == []
+    assert SECRET not in json.dumps(kept.details)
+    refused(unchanged, "changes nothing")
+    refused(unknown, "no such saved variable")
+    refused(server, "Unknown MCP server id")
+
+
+def test_mcp_tool_selection_is_limited_to_discovered_tools(tmp_path: Path):
+    def select(agent: str, tools: list[str]) -> dict:
+        return {
+            "type": "mcp_tool_selection",
+            "server_id": "zotero",
+            "agent": agent,
+            "tools": tools,
+        }
+
+    good, outside, same, with_edit = run_calls(
+        tmp_path,
+        proposal(
+            select("chat", ["read", "search", "read"]), select("teacher", ["read"])
+        ),
+        proposal(select("chat", ["delete_everything"])),
+        proposal(select("chat", ["search"])),
+        proposal(
+            {"type": "mcp_edit_server", "server_id": "zotero", "args": []},
+            select("chat", []),
+        ),
+    )
+    chat, teacher = items_of(good)
+    assert chat["change"]["tools"] == ["read", "search"]
+    assert chat["preview"]["current"] == ["search"]
+    assert teacher["preview"]["current"] == []
+    assert chat["snapshot"]["selections"] == {"chat": ["search"]}
+    assert SECRET not in json.dumps(good.details)
+    refused(outside, "no discovered tool named delete_everything")
+    refused(same, "already has exactly these tools")
+    refused(with_edit, "after the edit is applied")
+
+
+def test_the_model_never_receives_saved_environment_values(tmp_path: Path):
+    async def scenario():
+        seen: list[list[ModelMessage]] = []
+        replies = [
+            calls(("read_mcp_servers", {}, "r")),
+            calls(
+                (
+                    *proposal(
+                        {
+                            "type": "mcp_edit_server",
+                            "server_id": "zotero",
+                            "args": [],
+                        }
+                    ),
+                    "p",
+                )
+            ),
+            "Proposed.",
+        ]
+
+        async def stream(messages, info):
+            seen.append(list(messages))
+            yield replies[len(seen) - 1]
+
+        async with proposal_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as service:
+            session_id = await chat_session(service)
+            await run_turn(service, session_id, TurnInput(type="text", text="MCP"))
+        sent = "".join(
+            str(part.content)
+            for message in seen[-1]
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+            if hasattr(part, "content")
+        )
+        assert "env_names" in sent and "Proposal card shown" in sent
+        assert SECRET not in sent and "SAVED-MODE-VALUE" not in sent
+
+    asyncio.run(scenario())
