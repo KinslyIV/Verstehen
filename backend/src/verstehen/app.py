@@ -17,6 +17,7 @@ from verstehen.api.auth import PairingCodeManager
 from verstehen.api.auth import router as auth_router
 from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
+from verstehen.api.code import router as code_router
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
@@ -30,6 +31,7 @@ from verstehen.api.sessions import router as sessions_router
 from verstehen.api.side_chats import router as side_chats_router
 from verstehen.api.sync import router as sync_router
 from verstehen.api.sync_status import router as sync_status_router
+from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
 from verstehen.config import Settings
 from verstehen.graph.errors import GraphRefused
@@ -86,13 +88,14 @@ from verstehen.sync.provision import (
 )
 from verstehen.sync.service import SyncService
 from verstehen.teaching.chat import ChatAccountStatus, ChatSearchKeysStatus
+from verstehen.terminal.service import TerminalService
 
 DESKTOP_CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-inline' https:; "
     "style-src 'self' 'unsafe-inline' https:; "
     "img-src 'self' data: blob: 'unsafe-inline' https:; "
     "font-src 'self' data: 'unsafe-inline' https:; "
-    "connect-src 'self' http://127.0.0.1:* 'unsafe-inline' https:"
+    "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* 'unsafe-inline' https:"
 )
 
 
@@ -257,6 +260,8 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
             )
             app.state.extraction_service = extraction_service
             app.state.side_chat_service = side_chat_service
+            terminal_service = TerminalService()
+            app.state.terminal_service = terminal_service
             app.state.session_service = SessionService(
                 sessions_store,
                 entries_store,
@@ -270,6 +275,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 graph_store,
                 job_runner.images_lock,
                 side_chat_service,
+                terminal_service=terminal_service,
             )
 
             app.state.stats_service = StatsService(
@@ -440,6 +446,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 yield
             finally:
                 settled_watcher.cancel()
+                await terminal_service.close_all()
                 await runtimes.close()
                 await plugin_service.close()
                 await server_oauth_service.close()
@@ -478,6 +485,17 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
             if settings.server:
+                if path in (
+                    "/api/code",
+                    "/api/terminal",
+                    "/api/terminals",
+                ) or path.startswith(
+                    ("/api/code/", "/api/terminal/", "/api/terminals/")
+                ):
+                    return JSONResponse(
+                        {"error": "Code sessions are not available in server mode."},
+                        status_code=404,
+                    )
                 denied = await authenticate_server_request(
                     request, request.app.state.devices_store
                 )
@@ -530,6 +548,8 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
         app.include_router(demo_browser_router)
     app.include_router(router)
     app.include_router(sessions_router)
+    app.include_router(code_router)
+    app.include_router(terminal_ws_router)
     app.include_router(images_router)
     app.include_router(jobs_router)
     app.include_router(side_chats_router)

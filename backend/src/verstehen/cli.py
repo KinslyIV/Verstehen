@@ -39,13 +39,17 @@ def configure_logging(settings: Settings) -> None:
 
 
 class VerstehenServer(uvicorn.Server):
-    """Close long-lived notification streams before uvicorn waits for connections to drain."""
+    """Close long-lived streams and terminals before uvicorn waits for connections to drain."""
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         app = self.config.app
-        notifications = getattr(getattr(app, "state", None), "notifications", None)
+        state = getattr(app, "state", None)
+        notifications = getattr(state, "notifications", None)
         if notifications is not None:
             notifications.close()
+        terminal_service = getattr(state, "terminal_service", None)
+        if terminal_service is not None:
+            await terminal_service.close_all()
         await super().shutdown(sockets=sockets)
 
 

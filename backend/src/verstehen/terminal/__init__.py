@@ -7,6 +7,11 @@ from verstehen.terminal.agents import (
     available_agents,
     resolve_pane_argv,
 )
+from verstehen.terminal.fonts import (
+    FONT_MEDIA_TYPES,
+    list_monospace_fonts,
+    resolve_font_file,
+)
 from verstehen.terminal.pty_process import (
     DEFAULT_SCROLLBACK_BYTES,
     DEFAULT_SCROLLBACK_LINES,
@@ -22,6 +27,7 @@ from verstehen.terminal.service import TerminalService, build_terminal_env
 __all__ = [
     "DEFAULT_SCROLLBACK_BYTES",
     "DEFAULT_SCROLLBACK_LINES",
+    "FONT_MEDIA_TYPES",
     "PANE_KINDS",
     "PaneKind",
     "PtyProcess",
@@ -36,5 +42,7 @@ __all__ = [
     "TerminalUnavailableError",
     "available_agents",
     "build_terminal_env",
+    "list_monospace_fonts",
+    "resolve_font_file",
     "resolve_pane_argv",
 ]

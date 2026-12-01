@@ -450,7 +450,7 @@ class PtyProcess:
             self._terminate_task = asyncio.create_task(
                 self._terminate_impl(grace_seconds)
             )
-        await self._terminate_task
+        await asyncio.shield(self._terminate_task)
 
     async def _terminate_impl(self, grace_seconds: float) -> None:
         self._terminating = True
