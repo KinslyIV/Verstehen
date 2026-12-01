@@ -14,6 +14,19 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**PyMuPDF switch (implementation):**
+
+- **PyMuPDF is pinned to `>=1.28.2,<2`.** Alternative: 2.x. Consequence: 2.x pulls in onnxruntime
+  and numpy; the package grows 228 → 250 MB compressed (513 → 562 MB installed), not more.
+- **A non-PDF or password-protected file is refused** ("File is not a PDF", "PDF is password
+  protected") by the PDF tools and notes import. Alternative: let MuPDF open other formats it
+  supports (XPS, EPUB). Consequence: only real PDFs are read, as with PDFium.
+- **Notes-import lines are rebuilt from MuPDF's characters**: same-baseline, non-overlapping,
+  horizontal fragments join (left to right by position; drawing order when any glyph is
+  right-to-left), and a space goes where glyph boxes are more than a quarter em apart; Symbol-font
+  bullets map to •/▪/●. Alternative: MuPDF's own lines. Consequence: lists, titles, tables, and
+  RTL text match PDFium's output; round-4 fixes (mixed-direction lines) were not re-reviewed.
+
 **Mermaid speed-up (implementation):**
 
 - **Cached SVGs only get a fresh render id:** a cache hit rewrites the `verstehen-mermaid-…` id but
