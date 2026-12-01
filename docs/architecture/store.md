@@ -70,8 +70,9 @@ browsers in `<data dir>/browsers/`.
   `BEGIN`, runs `PRAGMA foreign_key_check` before commit, and always turns it back on. It keeps the
   lock through pragma changes and rollback, then propagates any cancellation. The rebuild
   recreates the `delete_session_usage` trigger.
-- **Sync requires matching schema versions.** After updating a paired laptop to schema `0011`,
-  use Settings → Sync to update the server before sync resumes.
+- **Sync requires matching schema versions.** After updating a paired laptop to schema `0012`,
+  use Settings → Sync to update the server before sync resumes. `0012` changes no tables: it marks
+  the `settings-proposal-outcome` marker type, which older peers can't read.
 - **Applied migrations never change.** Add a new numbered file and run `make lock-migrations`.
 - **A setting is never stored as `null`;** a missing setting reads as its typed default.
 

@@ -22,6 +22,8 @@ from verstehen.store.settings import (
     FILE_ACCESS_UNREADABLE,
     FileAccessSettings,
 )
+from verstehen.teaching.files.access import SourceAccess
+from verstehen.teaching.files.search import find_sources, grep_sources, list_sources
 
 
 @pytest.fixture
@@ -358,3 +360,55 @@ def test_file_tools_never_open_plugin_data_for_any_agent_search(
             assert grep_home.text == "No matches found"
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_file_tools_never_open_the_app_database_or_its_sidecars(
+    tmp_path: Path, learner_home: Path, linked: bool
+):
+    data = tmp_path / "data"
+    data.mkdir()
+    elsewhere = learner_home / "elsewhere"
+    elsewhere.mkdir()
+    suffixes = ("", "-wal", "-shm", "-journal")
+    folder = elsewhere if linked else data
+    for suffix in suffixes:
+        (folder / f"verstehen.db{suffix}").write_text("DB-SECRET")
+        if linked:
+            (data / f"verstehen.db{suffix}").symlink_to(
+                folder / f"verstehen.db{suffix}"
+            )
+    (folder / "notes.txt").write_text("DB-SECRET")
+    (learner_home / "alias").symlink_to(
+        folder / "verstehen.db", target_is_directory=False
+    )
+    access = SourceAccess(FileAccessSettings(restricted=False), data, learner_home)
+    for suffix in suffixes:
+        for path in (data / f"verstehen.db{suffix}", folder / f"verstehen.db{suffix}"):
+            with pytest.raises(ValueError, match="is a protected location."):
+                access.resolve(str(path))
+    with pytest.raises(ValueError, match="is a protected location."):
+        grep_sources(access, "~/alias", "SECRET", None, False, False, 0, 10)
+    assert find_sources(access, str(folder), "*", 10) == "notes.txt"
+    restricted = SourceAccess(
+        FileAccessSettings(restricted=True, folders=[str(folder)]), data, learner_home
+    )
+    assert list_sources(restricted, str(folder), 10) == "notes.txt"
+    assert (
+        grep_sources(access, str(folder), "SECRET", None, False, False, 0, 10)
+        == "notes.txt:1: DB-SECRET"
+    )
+
+
+def test_sidecars_beside_a_linked_database_are_protected(
+    tmp_path: Path, learner_home: Path
+):
+    data = tmp_path / "data"
+    data.mkdir()
+    target = learner_home / "moved.sqlite"
+    target.write_text("synthetic")
+    (data / "verstehen.db").symlink_to(target)
+    access = SourceAccess(FileAccessSettings(restricted=False), data, learner_home)
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        with pytest.raises(ValueError, match="is a protected location."):
+            access.resolve(f"{target}{suffix}")

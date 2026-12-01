@@ -14,6 +14,7 @@ from verstehen.store.entries import Entry
 from verstehen.store.graph import GraphChain, GraphLedger, GraphNode, SourceOrganization
 from verstehen.store.sessions import Session
 from verstehen.store.settings import SettingsStore
+from verstehen.teaching.chat.hidden_args import HIDDEN, hide_args
 from verstehen.teaching.chat.proposals import (
     MCP_UNAVAILABLE,
     LiveState,
@@ -28,6 +29,7 @@ from verstehen.teaching.chat.schemas import (
     ChatAccountStatus,
     ChatSearchKeysStatus,
     McpAccess,
+    McpServer,
     PreparedProposition,
     PrepareSessionPayload,
 )
@@ -99,9 +101,10 @@ PROPOSE_SETTINGS_DESCRIPTION = (
     "choosing its tools per agent. One invalid item refuses the whole call."
 )
 READ_MCP_SERVERS_DESCRIPTION = (
-    "Read the saved MCP servers (desktop app only): id, name, command, arguments, "
-    "environment variable names (never their values), discovered tools, and the tools "
-    "selected for each agent."
+    "Read the saved MCP servers (desktop app only): id, name, command, arguments "
+    f"(secret values show as {HIDDEN}), environment variable names (never their values), "
+    "discovered tools (with descriptions only for tools selected for some agent), and "
+    "the tools selected for each agent."
 )
 
 
@@ -141,6 +144,14 @@ def _parse_guide_sections(markdown: str) -> dict[str, str]:
         end = matches[i + 1].start() if i + 1 < len(matches) else len(markdown)
         sections[heading] = markdown[start:end].strip()
     return sections
+
+
+def _mcp_tool_listing(server: McpServer) -> list[dict[str, str]]:
+    selected = {name for names in server.selections.values() for name in names}
+    return [
+        tool.model_dump() if tool.name in selected else {"name": tool.name}
+        for tool in server.tools
+    ]
 
 
 def chat_tools(
@@ -720,9 +731,9 @@ def chat_tools(
                 "id": server.id,
                 "name": server.name,
                 "command": server.command,
-                "args": server.args,
+                "args": hide_args(server.args),
                 "env_names": sorted(server.env),
-                "tools": [tool.model_dump() for tool in server.tools],
+                "tools": _mcp_tool_listing(server),
                 "selections": server.selections,
             }
             for server in mcp.servers.values()

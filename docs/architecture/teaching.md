@@ -25,7 +25,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `plan/` | `plan_init` (`tool.py`), the tree and statuses (`tree.py`), Mermaid parsing, `current_plan` and plan blocks (`history.py`) |
 | `delivery.py` | `send_to_user` and the `NarrationGuard`, used by both agents when prose delivery is on (Claude models) |
 | `prose.py` | `teacher_prose`: which text counts as teacher prose (shared by side chat and graph coverage) |
-| `files/` | the learner-file tools `read`, `ls`, `find`, `grep`, with protected locations and the File access policy |
+| `files/` | the learner-file tools `read`, `ls`, `find`, `grep`, with protected locations (including plugin data and the app database) and the File access policy |
 | `images.py`, `image_dimensions.py` | `show_image` and learner-image loading and normalization |
 | `job_tools.py` | the `research`, `pdf`, `visual`, `demo` tools; they call an injected `start_job` |
 | `graph_tools.py` | the prober's `list_sessions` and `list_propositions` |
@@ -93,7 +93,10 @@ Frontend, `app/src/lib/`:
   writes nothing. It refuses changes outside the allowlist in code, validates the rest against the
   live settings, saved catalog, prompt fragments, and MCP servers, and returns `{summary, items}`
   as the tool result's metadata (streamed live), each item with its `change`, a `snapshot` of what
-  it replaces, and a card `preview`. `read_mcp_servers` returns environment variable names only.
+  it replaces, and a card `preview`. `read_mcp_servers` returns environment variable names only,
+  and describes only tools that some agent has selected. `chat/hidden_args.py` shows secret MCP
+  argument values (`--token x`, `--api-key=x`, and so on) as `<hidden>` in that listing, in
+  proposals, and in stale outcomes; an edit must keep each placeholder, and apply restores it.
   The learner's decision goes through the [session](session.md) apply route.
 - **Practice sessions** (`kind = "practice"`) skip probing, planning, extraction, and graph
   mastery writes and run the practitioner: `practice/*.md` plus the allowlisted `shared/` fragments

@@ -5,6 +5,8 @@ from pathlib import Path
 
 import aiosqlite
 
+DATABASE_FILE = "verstehen.db"
+
 
 async def wait_for_completion(task: asyncio.Future) -> bool:
     """Wait until work settles and report whether the caller was cancelled."""

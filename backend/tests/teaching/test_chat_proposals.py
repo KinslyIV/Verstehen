@@ -56,11 +56,13 @@ SERVER = {
 
 
 @asynccontextmanager
-async def proposal_context(tmp_path: Path, model, *, mcp: bool = True):
+async def proposal_context(
+    tmp_path: Path, model, *, mcp: bool = True, server: dict = SERVER
+):
     """A chat turn service with a saved catalog and, when `mcp`, the running MCP plugin."""
     data = tmp_path / "plugins" / PLUGIN_ID / "data"
     data.mkdir(parents=True)
-    (data / "servers.json").write_text(json.dumps({"servers": {"zotero": SERVER}}))
+    (data / "servers.json").write_text(json.dumps({"servers": {"zotero": server}}))
     plugin_service = PluginService(
         PluginsStore(tmp_path),
         tmp_path / "plugins",
@@ -92,7 +94,12 @@ def files_of(tmp_path: Path) -> dict[str, bytes]:
     }
 
 
-def run_calls(tmp_path: Path, *tool_calls: tuple[str, dict], mcp: bool = True):
+def run_calls(
+    tmp_path: Path,
+    *tool_calls: tuple[str, dict],
+    mcp: bool = True,
+    server: dict = SERVER,
+):
     """Run one chat turn making these calls; returns their results by position."""
 
     async def scenario() -> list[ToolResultEntry]:
@@ -105,7 +112,7 @@ def run_calls(tmp_path: Path, *tool_calls: tuple[str, dict], mcp: bool = True):
             ),
             "Done.",
         )
-        async with proposal_context(tmp_path, model, mcp=mcp) as service:
+        async with proposal_context(tmp_path, model, mcp=mcp, server=server) as service:
             settings_before = await service.settings_store.read()
             switches_before = await service.settings_store.get("agent.prompts")
             files_before = files_of(tmp_path)
@@ -391,6 +398,169 @@ def test_read_mcp_servers_lists_env_names_without_values(tmp_path: Path):
     assert server["selections"] == {"chat": ["search"]}
 
 
+def test_read_mcp_servers_describes_only_selected_tools(tmp_path: Path):
+    tools = [
+        {"name": "read", "description": "Read"},
+        {"name": "search", "description": "Search"},
+        {"name": "write", "description": "Write"},
+    ]
+    saved = SERVER | {
+        "tools": tools,
+        "selections": {"chat": ["search"], "teacher": ["write"], "prober": []},
+    }
+    (result,) = run_calls(tmp_path, ("read_mcp_servers", {}), server=saved)
+    (server,) = json.loads(result.text)["servers"]
+    assert server["tools"] == [{"name": "read"}, tools[1], tools[2]]
+
+
+def secret_server(*args: str) -> dict:
+    return SERVER | {"args": list(args)}
+
+
+SECRET_ARGS = (
+    "serve",
+    "--API-Key",
+    "hidden-one",
+    "--apikey=hidden-two",
+    "--token",
+    "hidden-three",
+    "--SECRET=hidden=four",
+    "--password",
+    "--hidden-five",
+    "--port",
+    "8000",
+)
+SHOWN_ARGS = [
+    "serve",
+    "--API-Key",
+    "<hidden>",
+    "--apikey=<hidden>",
+    "--token",
+    "<hidden>",
+    "--SECRET=<hidden>",
+    "--password",
+    "<hidden>",
+    "--port",
+    "8000",
+]
+
+
+def test_secret_arguments_are_hidden_from_the_model_and_the_card(tmp_path: Path):
+    listed, edit, command_only, selection = run_calls(
+        tmp_path,
+        ("read_mcp_servers", {}),
+        proposal(
+            {
+                "type": "mcp_edit_server",
+                "server_id": "zotero",
+                "args": [*SHOWN_ARGS[:-1], "9000"],
+            }
+        ),
+        proposal(
+            {"type": "mcp_edit_server", "server_id": "zotero", "env": {"TOKEN": None}}
+        ),
+        proposal(
+            {
+                "type": "mcp_tool_selection",
+                "server_id": "zotero",
+                "agent": "chat",
+                "tools": ["read"],
+            }
+        ),
+        server=secret_server(*SECRET_ARGS),
+    )
+    assert json.loads(listed.text)["servers"][0]["args"] == SHOWN_ARGS
+    for result in (listed, edit, command_only, selection):
+        assert not result.is_error, result.text
+        stored = json.dumps(result.details) + result.text
+        assert "hidden-" not in stored and "hidden=four" not in stored
+    (item,) = items_of(edit)
+    assert item["preview"]["current"]["args"] == SHOWN_ARGS
+    assert item["preview"]["args"] == [*SHOWN_ARGS[:-1], "9000"]
+    (unchanged,) = items_of(command_only)
+    assert unchanged["preview"]["args"] == SHOWN_ARGS
+
+
+def test_an_edit_cannot_change_drop_move_or_add_hidden_arguments(tmp_path: Path):
+    saved = ("--token", "hidden-one", "--api-key=hidden-two")
+    cases = [
+        ["--token", "new-value", "--api-key=<hidden>"],
+        ["--token", "<hidden>", "--api-key=new-value"],
+        ["--token", "<hidden>"],
+        [],
+        ["--api-key=<hidden>", "--token", "<hidden>"],
+        ["--password", "<hidden>", "--api-key=<hidden>"],
+        ["--token", "<hidden>", "--api-key=<hidden>", "--secret=mine"],
+        ["--token", "<hidden>", "--api-key=<hidden>", "<hidden>"],
+        ["--token", "<hidden>", "--api-key=<hidden>", "--url=<hidden>"],
+        ["--token", "<hidden>", "--api-key=<hidden>"],
+    ]
+    results = run_calls(
+        tmp_path,
+        *(
+            proposal({"type": "mcp_edit_server", "server_id": "zotero", "args": args})
+            for args in cases
+        ),
+        server=secret_server(*saved),
+    )
+    for result in results[:7]:
+        refused(result, "This server has hidden argument values.")
+    for result in results[7:9]:
+        refused(result, "<hidden> only stands for a saved hidden value")
+    refused(results[9], "changes nothing")
+    assert all("hidden-" not in result.text for result in results)
+
+
+def test_a_secret_flag_after_a_secret_flag_hides_both_and_refuses_new_args(
+    tmp_path: Path,
+):
+    listed, edit = run_calls(
+        tmp_path,
+        ("read_mcp_servers", {}),
+        proposal({"type": "mcp_edit_server", "server_id": "zotero", "args": []}),
+        server=secret_server("--token", "--password", "hidden-one"),
+    )
+    assert json.loads(listed.text)["servers"][0]["args"] == [
+        "--token",
+        "<hidden>",
+        "<hidden>",
+    ]
+    refused(edit, "This server has hidden argument values.")
+
+
+def test_the_placeholder_is_refused_where_nothing_is_saved(tmp_path: Path):
+    edit, add, own_secret = run_calls(
+        tmp_path,
+        proposal(
+            {
+                "type": "mcp_edit_server",
+                "server_id": "zotero",
+                "args": ["--token", "<hidden>"],
+            }
+        ),
+        proposal(
+            {
+                "type": "mcp_add_server",
+                "name": "New",
+                "command": sys.executable,
+                "args": ["--token=<hidden>"],
+            }
+        ),
+        proposal(
+            {
+                "type": "mcp_add_server",
+                "name": "Mine",
+                "command": sys.executable,
+                "args": ["--token", "proposed-token"],
+            }
+        ),
+    )
+    for result in (edit, add):
+        refused(result, "<hidden> only stands for a saved hidden value")
+    (item,) = items_of(own_secret)
+    assert item["preview"]["args"] == ["--token", "proposed-token"]
+
+
 def test_mcp_proposals_are_refused_when_the_plugin_is_disabled(tmp_path: Path):
     add, edit, select, setting_result = run_calls(
         tmp_path,
@@ -528,6 +698,7 @@ def test_mcp_edit_keeps_saved_values_out_of_the_proposal(tmp_path: Path):
         "name": "Zotero",
         "command": sys.executable,
         "args": ["-m", "zotero"],
+        "args_sha256": digest(json.dumps(["-m", "zotero"])),
         "env_names": ["MODE", "TOKEN"],
         "env_sha256": digest(
             json.dumps({"MODE": "SAVED-MODE-VALUE", "TOKEN": SECRET}, sort_keys=True)

@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
+from verstehen.store.database import DATABASE_FILE
 from verstehen.store.settings import FileAccessSettings
 
 SENSITIVE_HOME_PATHS = (
@@ -47,6 +48,7 @@ CREDENTIAL_NAMES = (
     "github-copilot-credentials.json",
     "xai-credentials.json",
 )
+SQLITE_SUFFIXES = ("", "-wal", "-shm", "-journal")
 UUID4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 LH_TEMP = re.compile(
     rf"(?:\.auth\.json\.tmp-\d+|auth\.json\.tmp-{UUID4}|(?:chatgpt|github-copilot|xai)-credentials\.json\.{UUID4}\.tmp)",
@@ -124,6 +126,16 @@ def in_plugin_data(path: Path, directories: set[Path]) -> bool:
     return False
 
 
+def database_paths(root: Path) -> list[Path]:
+    """The app database and its sidecars; SQLite puts them beside a linked database's target."""
+    database = root / DATABASE_FILE
+    return [
+        Path(f"{path}{suffix}")
+        for path in (database, protected_real_path(database))
+        for suffix in SQLITE_SUFFIXES
+    ]
+
+
 def credential_paths(home: Path, data_dir: Path) -> tuple[set[Path], set[Path]]:
     app_dirs = (data_dir, home / ".local/share/verstehen")
     roots = {
@@ -144,6 +156,7 @@ def credential_paths(home: Path, data_dir: Path) -> tuple[set[Path], set[Path]]:
         named.append(Path(lh_auth).absolute())
     for root in roots:
         named.append(root / "credentials.json")
+        named.extend(database_paths(root))
         try:
             named.extend(root.glob(".credentials-*"))
         except OSError:

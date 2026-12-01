@@ -78,6 +78,14 @@ applies".
 - **Environment values never reach the model.** `read_mcp_servers` returns names only. A proposed
   edit that keeps an existing variable refers to it by name; new values are shown in full on the
   card.
+- **Secret arguments are hidden.** The argument after `--api-key`, `--apikey`, `--token`,
+  `--secret`, or `--password` (any case), and the value in `--token=…` forms, shows as `<hidden>`
+  to the model, on the card, and in outcome markers. For a server with hidden values, an edit's
+  `args` must keep each `<hidden>` after the same flag, in the same order, and add no other secret
+  flag; apply puts the saved values back. `<hidden>` anywhere else is refused. Values the model
+  itself proposes for a server without hidden values are shown on the card.
+- **Only selected tools are described.** `read_mcp_servers` gives a tool's description only when
+  some agent has it selected; other tools are names.
 - **MCP command cards** show the executable's resolved path, every argument, and every environment
   variable the change adds or alters, under a warning that applying runs this program on this
   computer.

@@ -20,6 +20,7 @@ from backend.tests.teaching.test_chat import (
 from backend.tests.teaching.test_chat_proposals import (
     PLUGIN_ID,
     SECRET,
+    SERVER,
     proposal,
     proposal_context,
     setting,
@@ -77,11 +78,13 @@ class Lesson:
 
 
 @asynccontextmanager
-async def proposed(tmp_path: Path, *items: dict, mcp: bool = True):
+async def proposed(
+    tmp_path: Path, *items: dict, mcp: bool = True, server: dict = SERVER
+):
     model, requests = scripted_stream(
         calls((*proposal(*items), "p")), "Proposed.", "Noted."
     )
-    async with proposal_context(tmp_path, model, mcp=mcp) as turns:
+    async with proposal_context(tmp_path, model, mcp=mcp, server=server) as turns:
         session_id = await chat_session(turns)
         await run_turn(turns, session_id, TurnInput(type="text", text="Change"))
         entries = await turns.entries_store.list(session_id)
@@ -122,9 +125,10 @@ def run(
     check: Callable[[Lesson], Awaitable[None]],
     *,
     mcp: bool = True,
+    server: dict = SERVER,
 ):
     async def scenario():
-        async with proposed(tmp_path, *items, mcp=mcp) as lesson:
+        async with proposed(tmp_path, *items, mcp=mcp, server=server) as lesson:
             await check(lesson)
 
     asyncio.run(scenario())
@@ -541,6 +545,72 @@ def test_a_server_edited_during_discovery_is_not_overwritten(tmp_path: Path):
         assert (await lesson.servers())["zotero"]["args"] == ["by-hand"]
 
     run(tmp_path, [edit_server(args=[str(MCP_FIXTURE)])], check)
+
+
+def test_hidden_arguments_are_restored_on_apply(tmp_path: Path):
+    async def check(lesson: Lesson):
+        outcome = await lesson.apply("item-1")
+        assert isinstance(outcome, ProposalOutcome)
+        assert outcome.items[0].status == "applied", outcome
+        server = (await lesson.servers())["zotero"]
+        assert server["args"] == [str(MCP_FIXTURE), "--token", "SAVED-ARG-SECRET"]
+
+    run(
+        tmp_path,
+        [edit_server(args=[str(MCP_FIXTURE), "--token", "<hidden>"])],
+        check,
+        server=SERVER | {"args": ["--token", "SAVED-ARG-SECRET"]},
+    )
+
+
+def test_stale_markers_never_show_hidden_arguments(tmp_path: Path):
+    async def check(lesson: Lesson):
+        await change_saved_server(lesson, args=["--token", "ROTATED-ARG-SECRET"])
+        outcome = await lesson.apply("item-1", "item-2")
+        assert isinstance(outcome, ProposalOutcome)
+        edit, added = outcome.items
+        assert edit.status == "stale" and isinstance(edit.current, dict)
+        assert edit.current["changed"] == ["args"]
+        assert edit.current["args"] == ["--token", "<hidden>"]
+        assert added.status == "applied", outcome
+        (marker,) = await lesson.markers()
+        await run_turn(
+            lesson.turns, lesson.session_id, TurnInput(type="text", text="Done?")
+        )
+        sent = "".join(
+            str(getattr(part, "content", getattr(part, "args", "")))
+            for request in lesson.requests
+            for message in request
+            for part in message.parts
+        )
+        assert '"--token", "<hidden>"' in marker.content
+        stored = marker.model_dump_json() + sent + outcome.model_dump_json()
+        assert "ARG-SECRET" not in stored
+
+    run(
+        tmp_path,
+        [edit_server(env={}), add_server()],
+        check,
+        server=SERVER | {"args": ["--token", "SAVED-ARG-SECRET"]},
+    )
+
+
+def test_a_name_taken_meanwhile_is_reported_without_its_hidden_arguments(
+    tmp_path: Path,
+):
+    async def check(lesson: Lesson):
+        await change_saved_server(
+            lesson, name="Fixture", args=["--password=TAKEN-ARG-SECRET"]
+        )
+        outcome = await lesson.apply("item-1")
+        assert isinstance(outcome, ProposalOutcome)
+        (item,) = outcome.items
+        assert item.status == "stale" and isinstance(item.current, dict)
+        assert item.current["args"] == ["--password=<hidden>"]
+        (marker,) = await lesson.markers()
+        assert "ARG-SECRET" not in marker.model_dump_json()
+
+    run(tmp_path, [add_server()], check)
 
 
 def test_tool_selection_keeps_the_other_agents_selections(tmp_path: Path):

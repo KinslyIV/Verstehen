@@ -67,7 +67,7 @@ from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
-from verstehen.store.database import open_database
+from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.entries import EntriesStore
 from verstehen.store.graph import GraphStore
@@ -128,7 +128,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         """Keep a migrated database available to routes for the application lifetime."""
-        async with open_database(settings.data_dir / "verstehen.db") as database:
+        async with open_database(settings.data_dir / DATABASE_FILE) as database:
             await migrate(database)
             app.state.database = database
             app.state.data_dir = settings.data_dir

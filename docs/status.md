@@ -95,7 +95,9 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   `end_response` finish timestamps, and folded `SideEntryButton`.
 - **Chat settings proposals** (branch `t3/chat-settings-proposals`, not yet merged;
   [plan](plans/chat-settings-proposals.md)): the Chat agent proposes settings, model, prompt, and
-  MCP Servers changes on a card; only the learner's Apply writes them.
+  MCP Servers changes on a card; only the learner's Apply writes them. Secret MCP arguments are
+  hidden from it, learner file tools can't open the app database, and the empty migration `0012`
+  makes sync refuse older peers.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).

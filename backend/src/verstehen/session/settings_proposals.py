@@ -40,6 +40,7 @@ from verstehen.teaching.chat.proposals import (
     PromptSwitchChange,
     PromptTextChange,
     ToolSettingChange,
+    edited_args,
     edited_env,
     require_mcp,
 )
@@ -280,7 +281,7 @@ class SettingsProposalService:
                     command=server.command
                     if change.command is None
                     else change.command,
-                    args=server.args if change.args is None else change.args,
+                    args=edited_args(change, server),
                     env=edited_env(change, server),
                 )
                 return await self.write_command(item, draft, change.server_id)

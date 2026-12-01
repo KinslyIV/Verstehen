@@ -19,6 +19,7 @@ from verstehen.store.settings import (
     SlotName,
     ThinkingLevel,
 )
+from verstehen.teaching.chat.hidden_args import hide_args, restore_args
 from verstehen.teaching.chat.schemas import (
     ChatAccountCatalog,
     McpAccess,
@@ -140,7 +141,13 @@ class McpEditServerChange(Change):
     type: Literal["mcp_edit_server"]
     server_id: str
     command: str | None = None
-    args: list[str] | None = None
+    args: list[str] | None = Field(
+        default=None,
+        description=(
+            "The complete arguments after the edit. Keep every <hidden> value as "
+            "read_mcp_servers shows it."
+        ),
+    )
     env: dict[str, str | None] | None = Field(
         default=None,
         description=(
@@ -194,12 +201,15 @@ class PromptSnapshot(BaseModel):
 
 
 class McpServerSnapshot(BaseModel):
-    """`env_sha256` detects changed values; `executable` is what an edit would run."""
+    """`args` hides secrets; the hashes detect changed values.
+    `executable` is what an edit would run.
+    """
 
     kind: Literal["mcp_server"] = "mcp_server"
     name: str
     command: str
     args: list[str]
+    args_sha256: str
     env_names: list[str]
     env_sha256: str
     selections: dict[McpAgent, list[str]]
@@ -260,7 +270,7 @@ class McpCommandLine(BaseModel):
 
 
 class McpCommandPreview(BaseModel):
-    """What applying runs: `env_set` holds only values the model proposed."""
+    """What applying runs: `env_set` and visible secrets hold only values the model proposed."""
 
     kind: Literal["mcp_command"] = "mcp_command"
     server_name: str
@@ -615,11 +625,16 @@ def server_snapshot(server: McpServer) -> McpServerSnapshot:
     return McpServerSnapshot(
         name=server.name,
         command=server.command,
-        args=server.args,
+        args=hide_args(server.args),
+        args_sha256=args_digest(server.args),
         env_names=sorted(server.env),
         env_sha256=env_digest(server.env),
         selections=server.selections,
     )
+
+
+def args_digest(args: list[str]) -> str:
+    return sha256(json.dumps(args).encode()).hexdigest()
 
 
 def env_digest(env: dict[str, str]) -> str:
@@ -655,6 +670,7 @@ def check_mcp_add(change: McpAddServerChange, mcp: McpAccess) -> Checked:
         raise ProposalRefused(
             f"A server named {change.name!r} already exists. Edit it or pick another name."
         )
+    restore_args(change.args, [])
     executable = resolve_executable(change.command, change.env)
     return (
         change,
@@ -674,7 +690,7 @@ def check_mcp_add(change: McpAddServerChange, mcp: McpAccess) -> Checked:
 def check_mcp_edit(change: McpEditServerChange, mcp: McpAccess) -> Checked:
     server = require_server(change.server_id, mcp)
     command = server.command if change.command is None else change.command.strip()
-    args = server.args if change.args is None else change.args
+    args = edited_args(change, server)
     requested: dict[str, str | None] = (
         dict.fromkeys(server.env) if change.env is None else change.env
     )
@@ -700,16 +716,23 @@ def check_mcp_edit(change: McpEditServerChange, mcp: McpAccess) -> Checked:
             server_name=server.name,
             current=McpCommandLine(
                 command=server.command,
-                args=server.args,
+                args=hide_args(server.args),
                 env_names=sorted(server.env),
             ),
             executable=executable,
-            args=args,
+            args=hide_args(server.args) if change.args is None else change.args,
             env_set=set_values,
             env_kept=kept,
             env_removed=removed,
         ),
     )
+
+
+def edited_args(change: McpEditServerChange, server: McpServer) -> list[str]:
+    """The complete arguments once edited; hidden values take their saved values."""
+    if change.args is None:
+        return list(server.args)
+    return restore_args(change.args, server.args)
 
 
 def edited_env(change: McpEditServerChange, server: McpServer) -> dict[str, str]:

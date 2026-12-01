@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from pydantic import JsonValue
 
+from verstehen.teaching.chat.hidden_args import hide_args
 from verstehen.teaching.chat.proposals import (
     LiveState,
     McpAddServerChange,
@@ -14,6 +15,7 @@ from verstehen.teaching.chat.proposals import (
     ProposalItem,
     ProposalRefused,
     SettingSnapshot,
+    args_digest,
     edited_env,
     env_digest,
     prompt_state,
@@ -26,7 +28,7 @@ from verstehen.teaching.chat.schemas import McpServer
 
 @dataclass(frozen=True)
 class StaleItem:
-    """What the item's target holds now; never environment values or their hash."""
+    """What the item's target holds now; never environment values, hidden args, or hashes."""
 
     current: JsonValue
 
@@ -119,7 +121,7 @@ def stale_selection(
 def changed_command(server: McpServer, snapshot: McpServerSnapshot) -> list[str]:
     differences = {
         "command": server.command != snapshot.command,
-        "args": server.args != snapshot.args,
+        "args": args_digest(server.args) != snapshot.args_sha256,
         "environment": env_digest(server.env) != snapshot.env_sha256,
     }
     return [name for name, differs in differences.items() if differs]
@@ -135,7 +137,7 @@ def stale_server(server: McpServer, changed: list[str]) -> StaleItem:
             "changed": [*changed],
             "name": server.name,
             "command": server.command,
-            "args": [*server.args],
+            "args": [*hide_args(server.args)],
             "env_names": [*sorted(server.env)],
             "selections": {
                 agent: [*tools] for agent, tools in server.selections.items()
