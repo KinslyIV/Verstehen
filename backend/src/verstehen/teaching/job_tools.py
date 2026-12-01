@@ -3,7 +3,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.exceptions import ToolFailed
 
@@ -11,6 +11,7 @@ from verstehen.store.jobs import JobKind, JobsStore
 from verstehen.store.settings import SettingsStore, ToolSettings
 from verstehen.teaching.files.access import SourceAccess
 from verstehen.teaching.images import check_learner_image
+from verstehen.teaching.pdf_figure import check_pdf_page
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
 FIRE_AND_FORGET = "This call is fire-and-forget: continue your turn and keep teaching — do not wait, poll, or mention waiting. "
@@ -37,7 +38,10 @@ DESCRIPTIONS: dict[JobKind, str] = {
     "visual": "Dispatch a background sub-agent that hand-authors ONE precise SVG figure, renders it, LOOKS at the render, and iterates "
     "until correct. Use it for exact spatial pictures auto-layout diagrams can't do: coordinate geometry, number lines, vectors, "
     "function plots, physical layouts. For flows/relations/taxonomies write mermaid inline instead. "
-    "Pass `image` (a learner image file) to have the maker annotate that picture — arrows, outlines, labels — instead. Local image paths follow File access settings; use ls to discover allowed folders. "
+    "Pass `image` (a learner image file) to have the maker annotate that picture — arrows, outlines, labels — instead. "
+    "Pass `pdf` ({ path, page }) to annotate a figure on one page of a learner's PDF: the maker crops it from that page itself; "
+    "name the exact page and describe the figure in the brief so the maker can find it. "
+    "Local image and PDF paths follow File access settings; use ls to discover allowed folders. "
     "The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the verified figure arrives later "
     "as a new message.",
     "pdf": "Dispatch a background sub-agent that READS a learner-provided PDF on your behalf (triage, targeted extraction, visual page "
@@ -63,10 +67,20 @@ IMAGE = (
     "instead of drawing from scratch."
 )
 PDF_PATH = "Path to the learner's PDF (relative or absolute), exactly as they gave it."
+FIGURE_PAGE = "The 1-based page that holds the figure."
+FIGURE_PDF = (
+    "A figure on one page of the learner's PDF (lecture slides, a textbook chapter) to annotate — the maker crops it from "
+    "that page and draws on the crop. Never together with image."
+)
 PDF_QUESTION = (
     "What you need from the document — the specific content, explanation, or answer to extract and brief. "
     "The reader sees NOTHING else of the lesson."
 )
+
+
+class FigurePdf(BaseModel):
+    path: Annotated[str, Field(min_length=1, description=PDF_PATH)]
+    page: Annotated[int, Field(ge=1, description=FIGURE_PAGE)]
 
 
 class JobDispatcher:
@@ -133,16 +147,25 @@ def job_tools(
         ctx: RunContext[None],
         brief: Annotated[str, Field(description=VISUAL_BRIEF)],
         image: Annotated[str, Field(description=IMAGE)] = "",
+        pdf: Annotated[FigurePdf | None, Field(description=FIGURE_PDF)] = None,
     ) -> str:
         call_id = ctx.tool_call_id or ""
-        if image and await dispatcher.is_new(call_id):
+        if await dispatcher.is_new(call_id):
+            if image and pdf:
+                raise ToolFailed("Pass either image or pdf, not both.")
             try:
-                check_learner_image(image, await dispatcher.access())
+                access = await dispatcher.access()
+                if image:
+                    check_learner_image(image, access)
+                if pdf:
+                    await asyncio.to_thread(check_pdf_page, pdf.path, pdf.page, access)
             except (OSError, ValueError) as error:
                 raise ToolFailed(str(error)) from error
         input: dict[str, JsonValue] = {"brief": brief}
         if image:
             input["image"] = image
+        if pdf:
+            input["pdf"] = pdf.model_dump()
         return await dispatcher.dispatch("visual", call_id, input)
 
     async def pdf(

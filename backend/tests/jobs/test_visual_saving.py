@@ -1,0 +1,216 @@
+import asyncio
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PIL import Image
+from pydantic import JsonValue
+
+from backend.tests.jobs.test_jobs import markers, stack, teacher
+from backend.tests.jobs.test_pdf_figures import annotation, make_slide_pdf
+from verstehen.jobs.contracts import VisualResult
+from verstehen.store.jobs import JobRecord
+from verstehen.teaching.pdf_figure import PdfCrop
+
+
+def maker(**reply: Any) -> dict:
+    return {"role": "visualMaker", **reply}
+
+
+def tool(name: str, **arguments: Any) -> dict:
+    return maker(tool_calls=[{"name": name, "arguments": arguments}])
+
+
+def photo_replies() -> list[dict]:
+    return [
+        tool("write_svg", svg=annotation(10, 10)),
+        tool("render_svg"),
+        maker(text="Circled."),
+        teacher(text="Done."),
+    ]
+
+
+def pdf_replies() -> list[dict]:
+    return [
+        tool("crop_page", x=0, y=0, width=800, height=900),
+        tool("crop_page", x=800, y=0, width=800, height=900),
+        tool("write_svg", svg=annotation(1423, 1600)),
+        tool("render_svg"),
+        maker(text="Right half."),
+        teacher(text="Done."),
+    ]
+
+
+def images_in(data_dir: Path) -> list[Path]:
+    return (
+        sorted((data_dir / "images").glob("*"))
+        if (data_dir / "images").exists()
+        else []
+    )
+
+
+def make_photo(path: Path) -> Path:
+    Image.new("RGB", (10, 10), "red").save(path)
+    return path
+
+
+async def run_visual(
+    s: Any, call_id: str, input: dict[str, JsonValue]
+) -> tuple[JobRecord, VisualResult]:
+    job = await s.jobs.create(s.session_id, "visual", call_id, input)
+    s.runner.start(job.id)
+    await s.idle()
+    saved = await s.jobs.get(job.id)
+    assert saved is not None and saved.result is not None
+    return saved, VisualResult.model_validate(saved.result)
+
+
+def test_a_successful_photo_annotation_saves_exactly_the_annotated_picture(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    photo = make_photo(tmp_path / "photo.png")
+
+    async def scenario():
+        async with stack(tmp_path, photo_replies()) as s:
+            saved, result = await run_visual(
+                s, "v", {"brief": "b", "image": str(photo)}
+            )
+            assert saved.status == "done" and result.image is not None
+            assert result.image.path == str(photo) and result.image.page is None
+            [stored] = images_in(tmp_path)
+            assert stored.stem == result.image.snapshot_id
+
+    asyncio.run(scenario())
+
+
+def test_a_failed_photo_job_leaves_no_image_file(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    photo = make_photo(tmp_path / "photo.png")
+
+    async def scenario():
+        replies = [maker(text="I cannot find it."), teacher(text="Noted.")]
+        async with stack(tmp_path, replies) as s:
+            saved, result = await run_visual(
+                s, "v", {"brief": "b", "image": str(photo)}
+            )
+            assert saved.status == "error" and result.svg == ""
+            assert images_in(tmp_path) == []
+
+    asyncio.run(scenario())
+
+
+def test_an_aborted_photo_job_leaves_no_image_file(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    photo = make_photo(tmp_path / "photo.png")
+
+    async def scenario():
+        replies = [maker(text="Late.", delay_ms=2000), teacher(text="Aborted.")]
+        async with stack(tmp_path, replies) as s:
+            job = await s.jobs.create(
+                s.session_id, "visual", "v", {"brief": "b", "image": str(photo)}
+            )
+            s.runner.start(job.id)
+            await asyncio.sleep(0.2)
+            assert await s.runner.abort(job.id) == "aborted"
+            await s.idle()
+            assert [m.marker_type for m in markers(await s.entries())] == [
+                "subagent-abort"
+            ]
+            assert images_in(tmp_path) == []
+
+    asyncio.run(scenario())
+
+
+def test_a_pdf_job_stores_only_the_final_crop_and_records_page_and_crop(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pdf = make_slide_pdf(tmp_path / "slides.pdf")
+
+    async def scenario():
+        async with stack(tmp_path, pdf_replies()) as s:
+            saved, result = await run_visual(
+                s, "v", {"brief": "b", "pdf": {"path": str(pdf), "page": 1}}
+            )
+            assert saved.status == "done" and result.image is not None
+            assert result.image.path == str(pdf) and result.image.page == 1
+            assert result.image.crop == PdfCrop(x=0.5, y=0.0, width=0.5, height=1.0)
+            [stored] = images_in(tmp_path)
+            assert stored.stem == result.image.snapshot_id
+
+    asyncio.run(scenario())
+
+
+def test_a_pdf_job_without_a_figure_fails_with_the_makers_notes_and_saves_nothing(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pdf = make_slide_pdf(tmp_path / "slides.pdf")
+
+    async def scenario():
+        replies = [
+            tool("crop_page", x=0, y=0, width=800, height=900),
+            maker(text="The plot is not on this page."),
+            teacher(text="Noted."),
+        ]
+        async with stack(tmp_path, replies) as s:
+            saved, result = await run_visual(
+                s, "v", {"brief": "b", "pdf": {"path": str(pdf), "page": 1}}
+            )
+            assert saved.status == "error"
+            assert (result.notes or "").startswith("FAILED: the maker never wrote")
+            assert "The plot is not on this page." in (result.notes or "")
+            assert images_in(tmp_path) == []
+
+    asyncio.run(scenario())
+
+
+def test_a_pdf_job_whose_page_vanished_fails_at_job_start_without_calling_the_maker(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pdf = make_slide_pdf(tmp_path / "slides.pdf")
+
+    async def scenario():
+        async with stack(tmp_path, [teacher(text="Noted.")]) as s:
+            saved, result = await run_visual(
+                s, "v", {"brief": "b", "pdf": {"path": str(pdf), "page": 9}}
+            )
+            assert saved.status == "error"
+            assert "has 2 pages; page 9 does not exist" in (result.notes or "")
+            assert images_in(tmp_path) == []
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["photo", "pdf"])
+def test_a_job_that_is_no_longer_running_saves_nothing_even_if_the_maker_finished(
+    tmp_path: Path, monkeypatch, kind: str
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    source = (
+        make_photo(tmp_path / "photo.png")
+        if kind == "photo"
+        else make_slide_pdf(tmp_path / "slides.pdf")
+    )
+    input: dict[str, JsonValue] = (
+        {"brief": "b", "image": str(source)}
+        if kind == "photo"
+        else {"brief": "b", "pdf": {"path": str(source), "page": 1}}
+    )
+
+    async def scenario():
+        replies = photo_replies() if kind == "photo" else pdf_replies()
+        async with stack(tmp_path, replies) as s:
+            job = await s.jobs.create(s.session_id, "visual", "v", input)
+
+            async def not_running(job_id: str) -> bool:
+                return False
+
+            s.runner.is_running = not_running  # pyrefly: ignore
+            s.runner.start(job.id)
+            await s.idle()
+            assert images_in(tmp_path) == []
+
+    asyncio.run(scenario())

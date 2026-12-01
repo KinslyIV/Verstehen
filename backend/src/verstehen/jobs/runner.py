@@ -21,9 +21,10 @@ from verstehen.jobs.workers.common import RequestUsage, add_usage
 from verstehen.jobs.workers.demo import run_demo_builder
 from verstehen.jobs.workers.headless import DemoRunnerProvider
 from verstehen.jobs.workers.pdf import run_pdf_reader
+from verstehen.jobs.workers.pdf_figure import PdfFigureSource
 from verstehen.jobs.workers.research import run_researcher
 from verstehen.jobs.workers.search import choose_search
-from verstehen.jobs.workers.visual import LearnerImage, run_visual_maker
+from verstehen.jobs.workers.visual import run_visual_maker
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import (
@@ -44,8 +45,8 @@ from verstehen.store.jobs import (
 from verstehen.store.settings import SettingsStore
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.files.access import SourceAccess
-from verstehen.teaching.files.read import ImageAttachment
-from verstehen.teaching.images import load_learner_image
+from verstehen.teaching.files.read import save_attachment
+from verstehen.teaching.images import PreparedImage, prepare_learner_image
 
 logger = logging.getLogger(__name__)
 
@@ -280,24 +281,33 @@ class JobRunner:
     async def run_visual(
         self, job: JobRecord, model: AdmittedModel, resolved: ResolvedModel, callbacks
     ) -> VisualResult:
+        """Run the maker on the photo or PDF page, saving the annotated picture only if it made a figure."""
         input = VisualInput.model_validate(job.input)
-        image = None
-        if input.image:
+        image: PreparedImage | None = None
+        pdf: PdfFigureSource | None = None
+        if input.image or input.pdf:
             access = await self.source_access()
-            stored = await load_learner_image(input.image, access, self.data_dir)
-            extension = "png" if stored.mime_type == "image/png" else "jpeg"
-            path = ImageAttachment(sha256=stored.sha256, extension=extension).path(
-                self.data_dir
+            if input.image:
+                image = await asyncio.to_thread(
+                    prepare_learner_image, input.image, access
+                )
+            if input.pdf:
+                pdf = await PdfFigureSource.load(input.pdf.path, input.pdf.page, access)
+        result = await run_visual_maker(
+            input, model, learner_image=image, pdf=pdf, **callbacks
+        )
+        annotated: PreparedImage | None = image
+        if pdf and result.image:
+            annotated = pdf.image_for(result.image.snapshot_id)
+        if annotated and result.svg and await self.is_running(job.id):
+            await asyncio.to_thread(
+                save_attachment, annotated.data, annotated.extension, self.data_dir
             )
-            image = LearnerImage(
-                path=stored.path,
-                snapshot_id=stored.sha256,
-                data=await asyncio.to_thread(path.read_bytes),
-                mime_type=stored.mime_type,
-                width=stored.width,
-                height=stored.height,
-            )
-        return await run_visual_maker(input, model, learner_image=image, **callbacks)
+        return result
+
+    async def is_running(self, job_id: str) -> bool:
+        job = await self.jobs_store.get(job_id)
+        return job is not None and job.status == "running"
 
     async def source_access(self) -> SourceAccess:
         settings = await self.settings_store.read_file_access()
