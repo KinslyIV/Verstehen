@@ -88,6 +88,7 @@ from verstehen.sync.provision import (
 )
 from verstehen.sync.service import SyncService
 from verstehen.teaching.chat import ChatAccountStatus, ChatSearchKeysStatus
+from verstehen.terminal.folder_picker import FolderPicker, StaticFolderPicker
 from verstehen.terminal.service import TerminalService
 
 DESKTOP_CSP = (
@@ -117,7 +118,11 @@ class SinglePageFiles(StaticFiles):
         return response
 
 
-def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> FastAPI:
+def create_app(
+    settings: Settings,
+    demo_runner: DemoRunner | None = None,
+    folder_picker: FolderPicker | None = None,
+) -> FastAPI:
     """Build the API with database lifecycle and access checks; desktop mode also serves the app.
     The desktop shell injects its `demo_runner`; without one, demos run in Playwright's Chromium.
     """
@@ -466,6 +471,17 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
     app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
     app.state.pairing_code_manager = PairingCodeManager()
+    app.state.folder_picker = (
+        folder_picker
+        if folder_picker is not None
+        else (
+            StaticFolderPicker(settings.fake_folder_picker or None)
+            if settings.fake_folder_picker is not None
+            and not settings.desktop
+            and not settings.server
+            else None
+        )
+    )
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):

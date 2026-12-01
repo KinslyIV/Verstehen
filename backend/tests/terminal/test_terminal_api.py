@@ -10,8 +10,9 @@ from starlette.testclient import WebSocketDenialResponse
 
 from verstehen.app import create_app
 from verstehen.cli import mint_device_token
-from verstehen.config import TOKEN_COOKIE, Settings
+from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.terminal import fonts as terminal_fonts
+from verstehen.terminal.folder_picker import StaticFolderPicker
 from verstehen.terminal.fonts import list_monospace_fonts, resolve_font_file
 
 TOKEN = "test-token-" * 8
@@ -165,6 +166,7 @@ def test_http_code_and_terminal_routes_return_404_in_server_mode(tmp_path: Path)
         for headers in ({}, auth_headers):
             for method, path, body in (
                 ("POST", "/api/code/sessions", {"folder": str(tmp_path)}),
+                ("POST", "/api/code/pick-folder", None),
                 ("GET", "/api/code/sessions/s1", None),
                 ("PUT", "/api/code/sessions/s1/layout", {"layout": {}}),
                 ("GET", "/api/code/recent-folders", None),
@@ -518,3 +520,88 @@ def test_real_fontconfig_monospace_smoke(tmp_path: Path):
                 assert len(font_resp.content) > 0
                 assert font_resp.headers["cache-control"] == "public, max-age=86400"
                 break
+
+
+def test_pick_folder_route_uses_injected_or_env_fake_and_refuses_when_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    chosen = str((tmp_path / "chosen-project").resolve())
+    monkeypatch.setenv("VERSTEHEN_DATA_DIR", str(_data_dir(tmp_path / "env-data")))
+
+    injected_app = create_app(
+        Settings(_data_dir(tmp_path / "injected-path"), desktop=True, token=TOKEN),
+        folder_picker=StaticFolderPicker(chosen),
+    )
+    with TestClient(injected_app, base_url=ORIGIN) as client:
+        resp = client.post(
+            "/api/code/pick-folder", headers={"x-verstehen-token": TOKEN}
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"folder": chosen}
+
+    cancelled_app = create_app(
+        Settings(_data_dir(tmp_path / "injected-cancel"), desktop=True, token=TOKEN),
+        folder_picker=StaticFolderPicker(None),
+    )
+    with TestClient(cancelled_app, base_url=ORIGIN) as client:
+        resp = client.post(
+            "/api/code/pick-folder", headers={"x-verstehen-token": TOKEN}
+        )
+        assert resp.status_code == 200
+        assert resp.json() == {"folder": None}
+
+    monkeypatch.setenv("VERSTEHEN_FAKE_FOLDER_PICKER", chosen)
+    browser_settings = load_settings()
+    assert browser_settings.fake_folder_picker == chosen
+    with TestClient(
+        create_app(browser_settings), base_url="http://localhost"
+    ) as client:
+        resp = client.post("/api/code/pick-folder")
+        assert resp.status_code == 200
+        assert resp.json() == {"folder": chosen}
+
+    monkeypatch.setenv("VERSTEHEN_FAKE_FOLDER_PICKER", "")
+    cancel_settings = load_settings()
+    assert cancel_settings.fake_folder_picker == ""
+    with TestClient(create_app(cancel_settings), base_url="http://localhost") as client:
+        resp = client.post("/api/code/pick-folder")
+        assert resp.status_code == 200
+        assert resp.json() == {"folder": None}
+
+    monkeypatch.setenv("VERSTEHEN_FAKE_FOLDER_PICKER", chosen)
+    desktop_settings = load_settings(desktop_token=TOKEN)
+    assert desktop_settings.fake_folder_picker is None
+    with TestClient(create_app(desktop_settings), base_url=ORIGIN) as client:
+        resp = client.post(
+            "/api/code/pick-folder", headers={"x-verstehen-token": TOKEN}
+        )
+        assert resp.status_code == 503
+        assert resp.json() == {
+            "error": "Native folder picker is only available in the desktop app."
+        }
+
+    forced_desktop = Settings(
+        _data_dir(tmp_path / "forced-desktop"),
+        desktop=True,
+        token=TOKEN,
+        fake_folder_picker=chosen,
+    )
+    with TestClient(create_app(forced_desktop), base_url=ORIGIN) as client:
+        resp = client.post(
+            "/api/code/pick-folder", headers={"x-verstehen-token": TOKEN}
+        )
+        assert resp.status_code == 503
+
+    server_settings = load_settings(server=True)
+    assert server_settings.fake_folder_picker is None
+    with TestClient(create_app(server_settings)) as client:
+        assert client.post("/api/code/pick-folder").status_code == 404
+
+    monkeypatch.delenv("VERSTEHEN_FAKE_FOLDER_PICKER", raising=False)
+    unconfigured_app = create_app(load_settings())
+    with TestClient(unconfigured_app, base_url="http://localhost") as client:
+        resp = client.post("/api/code/pick-folder")
+        assert resp.status_code == 503
+        assert resp.json() == {
+            "error": "Native folder picker is only available in the desktop app."
+        }

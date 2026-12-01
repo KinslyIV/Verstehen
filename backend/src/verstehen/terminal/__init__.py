@@ -7,6 +7,7 @@ from verstehen.terminal.agents import (
     available_agents,
     resolve_pane_argv,
 )
+from verstehen.terminal.folder_picker import FolderPicker, StaticFolderPicker
 from verstehen.terminal.fonts import (
     FONT_MEDIA_TYPES,
     list_monospace_fonts,
@@ -28,10 +29,12 @@ __all__ = [
     "DEFAULT_SCROLLBACK_BYTES",
     "DEFAULT_SCROLLBACK_LINES",
     "FONT_MEDIA_TYPES",
+    "FolderPicker",
     "PANE_KINDS",
     "PaneKind",
     "PtyProcess",
     "ScrollbackBuffer",
+    "StaticFolderPicker",
     "TerminalAgent",
     "TerminalEvent",
     "TerminalExit",

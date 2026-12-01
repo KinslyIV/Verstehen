@@ -898,6 +898,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/code/pick-folder': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Pick Code Folder */
+		post: operations['pick_code_folder_api_code_pick_folder_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/terminal/agents': {
 		parameters: {
 			query?: never;
@@ -2513,6 +2530,11 @@ export interface components {
 			 * @default 220
 			 */
 			depth_base_radius: number;
+		};
+		/** PickedFolder */
+		PickedFolder: {
+			/** Folder */
+			folder: string | null;
 		};
 		/** PluginInfo */
 		PluginInfo: {
@@ -6890,6 +6912,53 @@ export interface operations {
 			};
 			/** @description Not Found */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	pick_code_folder_api_code_pick_folder_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PickedFolder'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
 				headers: {
 					[name: string]: unknown;
 				};

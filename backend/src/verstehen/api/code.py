@@ -8,6 +8,7 @@ from pydantic import BaseModel, JsonValue
 
 from verstehen.api.deps import (
     get_code_sessions_store,
+    get_folder_picker,
     get_session_service,
     get_terminal_service,
 )
@@ -17,6 +18,7 @@ from verstehen.session.sessions import SessionService
 from verstehen.store.code_sessions import CodeSessionsStore
 from verstehen.store.graph import SourcePlacement
 from verstehen.terminal.agents import PaneKind, TerminalAgent, TerminalRefused
+from verstehen.terminal.folder_picker import FolderPicker
 from verstehen.terminal.fonts import (
     FONT_MEDIA_TYPES,
     list_monospace_fonts,
@@ -28,6 +30,7 @@ SessionServiceDependency = Annotated[SessionService, Depends(get_session_service
 CodeSessionsStoreDependency = Annotated[
     CodeSessionsStore, Depends(get_code_sessions_store)
 ]
+FolderPickerDependency = Annotated[FolderPicker | None, Depends(get_folder_picker)]
 TerminalServiceDependency = Annotated[TerminalService, Depends(get_terminal_service)]
 
 router = APIRouter(responses={400: {"model": ApiError}, 404: {"model": ApiError}})
@@ -51,6 +54,10 @@ class CodeLayoutInput(BaseModel):
 
 class RecentFoldersList(BaseModel):
     folders: list[str]
+
+
+class PickedFolder(BaseModel):
+    folder: str | None
 
 
 class TerminalAgentsList(BaseModel):
@@ -166,6 +173,20 @@ async def get_recent_folders(
     code_sessions_store: CodeSessionsStoreDependency,
 ) -> RecentFoldersList:
     return RecentFoldersList(folders=await code_sessions_store.recent_folders(10))
+
+
+@router.post(
+    "/api/code/pick-folder",
+    response_model=PickedFolder,
+    responses={503: {"model": ApiError}},
+)
+async def pick_code_folder(folder_picker: FolderPickerDependency):
+    if folder_picker is None:
+        return JSONResponse(
+            {"error": "Native folder picker is only available in the desktop app."},
+            status_code=503,
+        )
+    return PickedFolder(folder=await folder_picker())
 
 
 @router.get("/api/terminal/agents", response_model=TerminalAgentsList)

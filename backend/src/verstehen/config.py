@@ -16,6 +16,7 @@ class Settings:
     port: int = 0
     allowed_hosts: tuple[str, ...] = ()
     fake_model_script: Path | None = None
+    fake_folder_picker: str | None = None
     provider_events: bool = False
     server_invocation_id: str | None = None
     server_deployment_id: str | None = None
@@ -98,6 +99,11 @@ def load_settings(
         port=resolved_port,
         allowed_hosts=allowed_hosts,
         fake_model_script=fake_model_script,
+        fake_folder_picker=(
+            os.environ.get("VERSTEHEN_FAKE_FOLDER_PICKER")
+            if not desktop and not is_server
+            else None
+        ),
         provider_events=os.environ.get("VERSTEHEN_PROVIDER_EVENTS") == "1",
         server_invocation_id=os.environ.get("INVOCATION_ID") if is_server else None,
         server_deployment_id=(
