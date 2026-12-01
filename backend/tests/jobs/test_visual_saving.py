@@ -273,3 +273,89 @@ def test_saving_a_picture_reports_its_path_only_when_it_created_the_file(
     assert first is not None and first.read_bytes() == b"picture"
     assert save_new_attachment(b"picture", "png", tmp_path) is None
     assert first.exists()
+
+
+def test_aborting_one_job_keeps_the_picture_a_completed_job_shares_with_it(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    photo = make_photo(tmp_path / "photo.png")
+    input: dict[str, JsonValue] = {"brief": "b", "image": str(photo)}
+    first_write = threading.Event()
+    release = threading.Event()
+    real_save = runner.save_new_attachment
+    saves: list[int] = []
+
+    def paused_save(*arguments: Any) -> Path | None:
+        saves.append(1)
+        created = real_save(*arguments)
+        if len(saves) == 1:
+            first_write.set()
+            release.wait(timeout=10)
+        return created
+
+    monkeypatch.setattr(runner, "save_new_attachment", paused_save)
+
+    async def scenario():
+        replies = photo_replies()[:3] * 2 + [teacher(text="Done.")] * 3
+        async with stack(tmp_path, replies) as s:
+            first = await s.jobs.create(s.session_id, "visual", "a", input)
+            s.runner.start(first.id)
+            while not first_write.is_set():
+                await asyncio.sleep(0.01)
+            second = await s.jobs.create(s.session_id, "visual", "b", input)
+            s.runner.start(second.id)
+            await asyncio.sleep(0.2)
+            assert await s.runner.abort(first.id) == "aborted"
+            release.set()
+            while s.runner.is_live(first.id) or s.runner.is_live(second.id):
+                await asyncio.sleep(0.01)
+            await s.idle()
+            saved = await s.jobs.get(second.id)
+            assert saved is not None and saved.status == "done"
+            result = VisualResult.model_validate(saved.result)
+            assert result.image is not None
+            assert len(saves) == 2
+            [stored] = images_in(tmp_path)
+            assert stored.stem == result.image.snapshot_id and stored.exists()
+
+    asyncio.run(scenario())
+
+
+def test_a_cancel_during_the_done_commit_keeps_the_picture_the_saved_result_references(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    photo = make_photo(tmp_path / "photo.png")
+
+    async def scenario():
+        async with stack(tmp_path, photo_replies()) as s:
+            committing, release = asyncio.Event(), asyncio.Event()
+            real_update = s.jobs.update
+
+            async def slow_update(job_id: str, patch: Any, **options: Any) -> bool:
+                if patch.status == "done":
+                    committing.set()
+                    await release.wait()
+                return await real_update(job_id, patch, **options)
+
+            monkeypatch.setattr(s.jobs, "update", slow_update)
+            job = await s.jobs.create(
+                s.session_id, "visual", "v", {"brief": "b", "image": str(photo)}
+            )
+            s.runner.start(job.id)
+            await committing.wait()
+            s.runner.live[job.id].cancel()
+            await asyncio.sleep(0.1)
+            assert s.runner.is_live(job.id)
+            release.set()
+            while s.runner.is_live(job.id):
+                await asyncio.sleep(0.01)
+            saved = await s.jobs.get(job.id)
+            assert saved is not None and saved.status == "done"
+            result = VisualResult.model_validate(saved.result)
+            assert result.image is not None
+            [stored] = images_in(tmp_path)
+            assert stored.stem == result.image.snapshot_id
+
+    asyncio.run(scenario())

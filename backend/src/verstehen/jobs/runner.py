@@ -34,6 +34,7 @@ from verstehen.providers.resolve import (
     ResolverService,
 )
 from verstehen.providers.usage import UsageModel
+from verstehen.store.database import wait_for_completion
 from verstehen.store.jobs import (
     JobDelivery,
     JobKind,
@@ -131,7 +132,9 @@ class JobRunner:
         self.provider_events = provider_events
         self.live: dict[str, asyncio.Task[None]] = {}
         self.aborted: set[str] = set()
-        self.written: dict[str, Path] = {}
+        self.figures: dict[str, PreparedImage] = {}
+        self.created_files: dict[str, Path] = {}
+        self.images_lock = asyncio.Lock()
         self.closing = False
 
     def is_live(self, job_id: str) -> bool:
@@ -181,7 +184,7 @@ class JobRunner:
         return "aborted"
 
     async def run(self, job_id: str) -> None:
-        """Run the job; a figure file it wrote that `finish` did not keep is removed."""
+        """Run the job; a figure file it created is removed unless a stored result references it."""
         job: JobRecord | None = None
         try:
             job = await self.jobs_store.get(job_id)
@@ -200,9 +203,14 @@ class JobRunner:
                     job, failure_result(job.kind, job.input, str(error)), str(error)
                 )
         finally:
-            unkept = self.written.pop(job_id, None)
-            if unkept:
-                unkept.unlink(missing_ok=True)
+            self.figures.pop(job_id, None)
+            if created := self.created_files.pop(job_id, None):
+                await self.remove_unreferenced(created)
+
+    async def remove_unreferenced(self, file: Path) -> None:
+        async with self.images_lock:
+            if not await self.jobs_store.references_image(file.stem):
+                file.unlink(missing_ok=True)
 
     async def work(self, job: JobRecord) -> JobResult | None:
         role = KIND_ROLE[job.kind]
@@ -305,23 +313,9 @@ class JobRunner:
         annotated: PreparedImage | None = image
         if pdf and result.image:
             annotated = pdf.image_for(result.image.snapshot_id)
-        if annotated and result.svg and await self.is_running(job.id):
-            await self.save_figure(job.id, annotated)
+        if annotated and result.svg:
+            self.figures[job.id] = annotated
         return result
-
-    async def save_figure(self, job_id: str, picture: PreparedImage) -> None:
-        """Write the picture off-thread; a cancel waits for the write so `run` can remove it."""
-        write = asyncio.ensure_future(
-            asyncio.to_thread(
-                save_new_attachment, picture.data, picture.extension, self.data_dir
-            )
-        )
-        try:
-            await asyncio.shield(write)
-        finally:
-            created = await write
-            if created:
-                self.written[job_id] = created
 
     async def is_running(self, job_id: str) -> bool:
         job = await self.jobs_store.get(job_id)
@@ -351,11 +345,25 @@ class JobRunner:
         )
         if failed:
             patch.error = error or failure_reason(result)
-        if not await self.jobs_store.update(
-            job.id, patch, only_if="status = 'running'"
-        ):
+        figure = None if failed else self.figures.get(job.id)
+        async with self.images_lock:
+            publish = asyncio.ensure_future(self.publish(job, patch, figure))
+            cancelled = await wait_for_completion(publish)
+        if cancelled:
+            raise asyncio.CancelledError
+        if not publish.result():
             return
-        if not failed:
-            self.written.pop(job.id, None)
         self.notify_changed(job.session_id)
         await self.wake_session(job.session_id)
+
+    async def publish(
+        self, job: JobRecord, patch: JobPatch, figure: PreparedImage | None
+    ) -> bool:
+        """Save the figure if the job is still running, then store the patch, as one step under the lock."""
+        if figure and await self.is_running(job.id):
+            created = await asyncio.to_thread(
+                save_new_attachment, figure.data, figure.extension, self.data_dir
+            )
+            if created:
+                self.created_files[job.id] = created
+        return await self.jobs_store.update(job.id, patch, only_if="status = 'running'")

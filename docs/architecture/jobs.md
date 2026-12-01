@@ -41,10 +41,12 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   side about 1600 px at no more than 300 dpi. The maker's `crop_page` re-renders a region (page
   fractions rounded to 4 decimals, clamped, at least 16 px) and discards any SVG; only the last
   crop of a reply stays in the model's history. The result records the page and final crop.
-- **The annotated picture is saved only on success.** The runner writes it to
-  `<data dir>/images/` only when the result has an SVG and the job is still running. An abort
-  during the write waits for the write, and `run` then removes the file unless `finish` completed
-  the job, so a failed or aborted job leaves no file. A file that already existed is never removed.
+- **The annotated picture is saved only on success.** `finish` writes it to `<data dir>/images/`
+  when the result has an SVG and the job is still running, then commits the done update, both under
+  the runner's one image lock; a cancel waits for the write and the commit. When `run` ends, it
+  takes the same lock and removes a file this job created unless a stored job result references
+  it (`JobsStore.references_image`), so a failed or aborted job leaves no file, a file another
+  job's result shares is kept, and a file that already existed is never removed.
 - **Workers are background requests.** Each run asks `ProviderPolicy.admit("background")`; a refusal
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
 - **Three delivery paths**, all with the deterministic marker id, so delivery happens once:
