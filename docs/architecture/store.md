@@ -121,7 +121,7 @@ not extracted again. `updated_at` is kept, so the sidebar order matches.
   which Verstehen replays to the same provider and model; a reasoning item without encrypted
   content is kept as text only. Other providers' signatures are kept verbatim.
 - **Tool results** use Verstehen's shapes: question answers become `QuestionAnswer` (snake_case,
-  validated; `optionOrder` and answer `images` are dropped), `plan_init` keeps its validated tree,
+  validated; `optionOrder` becomes `option_order`, answer `images` are dropped), `plan_init` keeps its validated tree,
   job tool results carry no details, `show_image` and `read` images are saved to `images/` and
   referenced as Verstehen's tools do. Markers use Verstehen's keys (`job_id`, `tool_call_id`,
   `thread_id`, compaction ids); a plan block keeps its `planCallId` and `block`.

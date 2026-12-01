@@ -1,7 +1,7 @@
 import re
 from collections.abc import Sequence
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from verstehen.store.entries import Entry, MarkerEntry, ToolCallPart, ToolResultEntry
 from verstehen.teaching.compaction import active_compaction, kept_index
@@ -14,12 +14,21 @@ from verstehen.teaching.practice.state import (
     model_solution_for_conclude,
 )
 from verstehen.teaching.prose import teacher_prose
-from verstehen.teaching.questions.inputs import QuestionAnswer
+from verstehen.teaching.questions.inputs import (
+    OPTION_LETTERS,
+    QuestionAnswer,
+    displayed_option_letter,
+    option_letter_at,
+)
 from verstehen.teaching.questions.pending import question_calls_of
-from verstehen.teaching.questions.validation import QUESTION_SCHEMAS
+from verstehen.teaching.questions.validation import (
+    DISPLAY_SCHEMAS,
+    QUESTION_SCHEMAS,
+    prepare_question_arguments,
+)
 
 
-def shuffled_labels(labels: list[str], seed: str) -> list[str]:
+def seeded_shuffle[Item](items: list[Item], seed: str) -> list[Item]:
     """Match the question card's UTF-16 FNV-1a seed and mulberry32 Fisher–Yates shuffle."""
     encoded = seed.encode("utf-16-le", errors="surrogatepass")
     state = 2166136261
@@ -27,7 +36,7 @@ def shuffled_labels(labels: list[str], seed: str) -> list[str]:
         state = (
             (state ^ int.from_bytes(encoded[index : index + 2], "little")) * 16777619
         ) & 0xFFFFFFFF
-    result = list(labels)
+    result = list(items)
     for index in range(len(result) - 1, 0, -1):
         state = (state + 0x6D2B79F5) & 0xFFFFFFFF
         value = ((state ^ (state >> 15)) * (1 | state)) & 0xFFFFFFFF
@@ -39,6 +48,52 @@ def shuffled_labels(labels: list[str], seed: str) -> list[str]:
         target = int(random * (index + 1))
         result[index], result[target] = result[target], result[index]
     return result
+
+
+def displayed_options(part: ToolCallPart) -> tuple[list[str], dict[str, int] | None]:
+    """Option labels in the order the dock shows them, and the letters' authored positions when lettered."""
+    schema = DISPLAY_SCHEMAS[part.tool_name]
+    try:
+        question = schema.model_validate(prepare_question_arguments(part.arguments))
+    except ValidationError:
+        return [], None
+    authored = [
+        option.label.strip() for option in getattr(question, "options", None) or []
+    ]
+    positions = list(range(1, len(authored) + 1))
+    if part.tool_name in ("quiz", "probe"):
+        positions = seeded_shuffle(positions, part.tool_call_id)
+    labels = [authored[position - 1] for position in positions]
+    if getattr(question, "multi_select", None) or not 1 <= len(labels) <= len(
+        OPTION_LETTERS
+    ):
+        return labels, None
+    return labels, dict(zip(OPTION_LETTERS, positions, strict=False))
+
+
+def answered_option_letters(
+    answer: QuestionAnswer, call: ToolCallPart | None
+) -> dict[int, str]:
+    """Letters for an answered card: the saved optionOrder, else only for an older single-select answer whose rows are 1..n."""
+    options = answer.options
+    if answer.dismissed or not options:
+        return {}
+    if answer.option_order:
+        return {
+            option.index: letter
+            for option in options
+            if (letter := displayed_option_letter(answer.option_order, option.index))
+        }
+    if option_letter_at(len(options)) is None or any(
+        option.index != position for position, option in enumerate(options, 1)
+    ):
+        return {}
+    if call is None or call.tool_name not in ("probe", "quiz", "ask_user_question"):
+        return {}
+    labels, order = displayed_options(call)
+    if order is None or len(labels) != len(options):
+        return {}
+    return {option.index: OPTION_LETTERS[option.index - 1] for option in options}
 
 
 def open_question_markdown(part: ToolCallPart) -> str | None:
@@ -56,21 +111,15 @@ def open_question_markdown(part: ToolCallPart) -> str | None:
     if isinstance(details, str) and details.strip():
         lines.append(details.strip())
     if part.tool_name not in ("explain", "recall"):
-        options = args.get("options")
-        labels = (
-            [
-                option["label"].strip()
-                for option in options
-                if isinstance(option, dict) and isinstance(option.get("label"), str)
-            ]
-            if isinstance(options, list)
-            else []
-        )
-        if part.tool_name in ("quiz", "probe"):
-            labels = shuffled_labels(labels, part.tool_call_id)
+        labels, order = displayed_options(part)
         if labels:
             lines.append(
-                "\n".join(f"{index + 1}. {label}" for index, label in enumerate(labels))
+                "\n".join(
+                    f"- {OPTION_LETTERS[index]}. {label}"
+                    if order is not None
+                    else f"{index + 1}. {label}"
+                    for index, label in enumerate(labels)
+                )
             )
     return "\n\n".join(lines)
 
@@ -116,6 +165,7 @@ def answered_question_markdown(
     chosen = {option.index for option in answer.answers}
     correct = set(answer.correct_indices or [])
     if answer.options:
+        letters = answered_option_letters(answer, call)
         options = []
         for option in answer.options:
             marks = []
@@ -123,8 +173,10 @@ def answered_question_markdown(
                 marks.append("correct")
             if option.index in chosen:
                 marks.append("chosen by the learner")
+            letter = f"{letters[option.index]}. " if option.index in letters else ""
             options.append(
-                f"- {option.label}" + (f" *({', '.join(marks)})*" if marks else "")
+                f"- {letter}{option.label}"
+                + (f" *({', '.join(marks)})*" if marks else "")
             )
         lines.append("\n".join(options))
     if answer.other:
