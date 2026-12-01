@@ -1,196 +1,154 @@
-import { afterEach, expect, test, vi } from 'vitest';
-import type { OpenedTerminal, PaneKind } from '#lib/api/client.js';
-import { closePane, createTab, emptyLayout, type CodeLayoutState } from './layout.js';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { reconcileCodeSession, type ReconciledLayout } from '#lib/api/client.js';
+import { closePane, createTab, emptyLayout, splitPane } from './layout.js';
 import {
+	editLayout,
 	forgetCodeSession,
 	getLiveCodeSession,
-	closePaneTerminals,
-	PaneCloseFailed,
-	openPaneTerminal,
-	saveLayout,
-	setLiveCodeSession
+	startLiveCodeSession,
+	syncLayout
 } from './live-terminals.svelte.js';
 
+vi.mock('#lib/api/client.js', () => ({ reconcileCodeSession: vi.fn() }));
+
+type SentLayout = { tabs: { panes: { id: string }[] }[] };
+const sentPaneIds = (call: number) =>
+	(vi.mocked(reconcileCodeSession).mock.calls[call]![1] as SentLayout).tabs.flatMap((tab) =>
+		tab.panes.map((pane) => pane.id)
+	);
+
+function answerAll(layout: unknown): ReconciledLayout {
+	const sent = layout as SentLayout;
+	return {
+		layout: sent,
+		panes: sent.tabs.flatMap((tab) =>
+			tab.panes.map((pane) => ({
+				pane_id: pane.id,
+				terminal_id: `t-${pane.id}`,
+				exited: false,
+				error: null
+			}))
+		)
+	};
+}
+
+function deferredReconciles() {
+	const releases: (() => void)[] = [];
+	vi.mocked(reconcileCodeSession).mockImplementation(
+		(_id, layout) => new Promise((resolve) => releases.push(() => resolve(answerAll(layout))))
+	);
+	return releases;
+}
+
+const terminalIds = () =>
+	getLiveCodeSession('s1')!.layout.tabs.flatMap((tab) => tab.panes.map((pane) => pane.terminalId));
+
+beforeEach(() => {
+	vi.mocked(reconcileCodeSession)
+		.mockReset()
+		.mockImplementation(async (_id, layout) => answerAll(layout));
+});
 afterEach(() => forgetCodeSession('s1'));
 
-const noSave = async () => undefined;
-
-function deferredOpen() {
-	const calls: string[] = [];
-	const closed: string[] = [];
-	let resolveOpen: (id: string) => void = () => undefined;
-	const gate = new Promise<string>((resolve) => (resolveOpen = resolve));
-	const open = async (sessionId: string, paneId: string, kind: PaneKind) => {
-		calls.push(paneId);
-		return { id: await gate, session_id: sessionId, kind } satisfies OpenedTerminal;
-	};
-	const close = async (terminalId: string) => void closed.push(terminalId);
-	return { calls, closed, resolveOpen, open, close };
-}
-
-function reduceToEmpty(layout: CodeLayoutState, paneId: string) {
-	return (current: CodeLayoutState) => closePane(current, layout.tabs[0]!.id, paneId);
-}
-
-function liveWithOnePane() {
-	const layout = createTab(emptyLayout(), 'shell');
-	setLiveCodeSession('s1', { folder: '/p', layout });
-	return { layout, paneId: layout.tabs[0]!.panes[0]!.id };
-}
-
-test('a_remount_during_a_pending_open_reuses_the_in_flight_terminal', async () => {
-	const { paneId } = liveWithOnePane();
-	const fake = deferredOpen();
-	const first = openPaneTerminal('s1', paneId, 'shell', fake.open, fake.close, noSave);
-	const second = openPaneTerminal('s1', paneId, 'shell', fake.open, fake.close, noSave);
-	fake.resolveOpen('t1');
-	expect(await first).toBe('t1');
-	expect(await second).toBe('t1');
-	expect(fake.calls).toEqual([paneId]);
-	expect(getLiveCodeSession('s1')!.layout.tabs[0]!.panes[0]!.terminalId).toBe('t1');
+test('the_answer_gives_each_pane_its_terminal_id', async () => {
+	startLiveCodeSession('s1', '/p', createTab(emptyLayout(), 'shell'));
+	await syncLayout('s1');
+	expect(terminalIds()).toEqual([expect.stringMatching(/^t-/)]);
+	expect(getLiveCodeSession('s1')!.error).toBeNull();
 });
 
-test('a_terminal_opened_for_a_removed_pane_is_closed', async () => {
-	const { layout, paneId } = liveWithOnePane();
-	const fake = deferredOpen();
-	const pending = openPaneTerminal('s1', paneId, 'shell', fake.open, fake.close, noSave);
-	await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
-	const removed: CodeLayoutState = closePane(layout, layout.tabs[0]!.id, paneId);
-	setLiveCodeSession('s1', { folder: '/p', layout: removed });
-	fake.resolveOpen('t1');
-	expect(await pending).toBeNull();
-	expect(fake.closed).toEqual(['t1']);
-});
-
-test('a_terminal_opened_for_a_forgotten_session_is_closed', async () => {
-	const { paneId } = liveWithOnePane();
-	const fake = deferredOpen();
-	const pending = openPaneTerminal('s1', paneId, 'shell', fake.open, fake.close, noSave);
-	await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
-	forgetCodeSession('s1');
-	fake.resolveOpen('t1');
-	expect(await pending).toBeNull();
-	expect(fake.closed).toEqual(['t1']);
-});
-
-test('layout_saves_across_remounts_share_one_queue_per_session_and_send_the_newest_layout', async () => {
-	const sent: { tabs: unknown[] }[] = [];
-	let release: () => void = () => undefined;
-	const send = async (_sessionId: string, layout: unknown) => {
-		sent.push(layout as { tabs: unknown[] });
-		if (sent.length === 1) await new Promise<void>((resolve) => (release = resolve));
-	};
+test('edits_during_a_request_are_sent_once_after_it_and_only_the_newest_layout_is_sent', async () => {
+	const releases = deferredReconciles();
 	const one = createTab(emptyLayout(), 'shell');
-	const two = createTab(one, 'shell');
-	const three = closePane(two, two.tabs[0]!.id, two.tabs[0]!.panes[0]!.id);
-	setLiveCodeSession('s1', { folder: '/p', layout: one });
-	const first = saveLayout('s1', send);
-	await vi.waitFor(() => expect(sent).toHaveLength(1));
-	setLiveCodeSession('s1', { folder: '/p', layout: two });
-	const second = saveLayout('s1', send);
-	setLiveCodeSession('s1', { folder: '/p', layout: three });
-	void saveLayout('s1', send);
-	expect(sent).toHaveLength(1);
-	release();
+	startLiveCodeSession('s1', '/p', one);
+	const first = syncLayout('s1');
+	editLayout('s1', (layout) => splitPane(layout, layout.tabs[0]!.id, 'right'));
+	void syncLayout('s1');
+	editLayout('s1', (layout) => createTab(layout, 'shell'));
+	const last = syncLayout('s1');
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
+	releases[0]!();
+	await vi.waitFor(() => expect(releases).toHaveLength(2));
+	releases[1]!();
+	await Promise.all([first, last]);
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(2);
+	expect(sentPaneIds(0)).toHaveLength(1);
+	expect(sentPaneIds(1)).toHaveLength(3);
+	expect(terminalIds()).toEqual([
+		expect.stringMatching(/^t-/),
+		expect.stringMatching(/^t-/),
+		expect.stringMatching(/^t-/)
+	]);
+});
+
+test('a_pane_removed_during_a_request_gets_no_terminal_and_the_next_request_omits_it', async () => {
+	const releases = deferredReconciles();
+	const base = createTab(emptyLayout(), 'shell');
+	const split = splitPane(base, base.tabs[0]!.id, 'right');
+	const [kept, removed] = split.tabs[0]!.panes;
+	startLiveCodeSession('s1', '/p', split);
+	const pending = syncLayout('s1');
+	editLayout('s1', (current) => closePane(current, current.tabs[0]!.id, removed!.id));
+	void syncLayout('s1');
+	releases[0]!();
+	await vi.waitFor(() => expect(releases).toHaveLength(2));
+	releases[1]!();
+	await pending;
+	expect(sentPaneIds(1)).toEqual([kept!.id]);
+	expect(terminalIds()).toEqual([`t-${kept!.id}`]);
+});
+
+test('a_failed_request_sets_the_error_and_a_retry_sends_the_newest_layout', async () => {
+	const base = createTab(emptyLayout(), 'shell');
+	startLiveCodeSession('s1', '/p', base);
+	vi.mocked(reconcileCodeSession).mockRejectedValueOnce(new Error('offline'));
+	await syncLayout('s1');
+	expect(getLiveCodeSession('s1')!.error).toBe('offline');
+	expect(terminalIds()).toEqual([null]);
+	editLayout('s1', (layout) => createTab(layout, 'shell'));
+	await syncLayout('s1');
+	expect(sentPaneIds(1)).toHaveLength(2);
+	expect(getLiveCodeSession('s1')!.error).toBeNull();
+	expect(terminalIds()).toEqual([expect.stringMatching(/^t-/), expect.stringMatching(/^t-/)]);
+});
+
+test('an_error_on_one_pane_is_kept_while_the_other_panes_get_their_terminals', async () => {
+	const tab = createTab(emptyLayout(), 'claude');
+	const layout = splitPane(tab, tab.tabs[0]!.id, 'right', 'shell');
+	const [agent, shell] = layout.tabs[0]!.panes;
+	startLiveCodeSession('s1', '/p', layout);
+	vi.mocked(reconcileCodeSession).mockResolvedValueOnce({
+		layout: {},
+		panes: [
+			{ pane_id: agent!.id, terminal_id: null, exited: false, error: 'claude is not installed' },
+			{ pane_id: shell!.id, terminal_id: 't-shell', exited: false, error: null }
+		]
+	});
+	await syncLayout('s1');
+	expect(getLiveCodeSession('s1')!.error).toBe('claude is not installed');
+	expect(terminalIds()).toEqual([null, 't-shell']);
+});
+
+test('restarting_exited_terminals_applies_to_the_first_request_only_and_exited_panes_are_marked', async () => {
+	const base = createTab(emptyLayout(), 'shell');
+	startLiveCodeSession('s1', '/p', base);
+	const releases = deferredReconciles();
+	const first = syncLayout('s1', true);
+	void syncLayout('s1');
+	releases[0]!();
+	await vi.waitFor(() => expect(releases).toHaveLength(2));
+	releases[1]!();
 	await first;
-	await second;
-	expect(sent).toHaveLength(2);
-	expect(sent[1]!.tabs).toHaveLength(1);
-});
+	expect(vi.mocked(reconcileCodeSession).mock.calls.map((call) => call[2])).toEqual([true, false]);
 
-test('a_failed_save_rejects_and_does_not_block_the_next_one', async () => {
-	liveWithOnePane();
-	const sent: string[] = [];
-	await expect(
-		saveLayout('s1', async () => {
-			throw new Error('offline');
-		})
-	).rejects.toThrow('offline');
-	await saveLayout('s1', async () => void sent.push('ok'));
-	expect(sent).toEqual(['ok']);
-});
-
-test('a_terminal_opens_only_after_the_layout_with_its_pane_was_saved', async () => {
-	const { paneId } = liveWithOnePane();
-	const events: string[] = [];
-	const open = async (sessionId: string, _paneId: string, kind: PaneKind) => {
-		events.push('open');
-		return { id: 't1', session_id: sessionId, kind } satisfies OpenedTerminal;
-	};
-	const send = async () => void events.push('save');
-	expect(await openPaneTerminal('s1', paneId, 'shell', open, async () => undefined, send)).toBe(
-		't1'
-	);
-	expect(events).toEqual(['save', 'open']);
-});
-
-test('a_failed_save_opens_no_terminal_and_a_retry_saves_again_then_opens', async () => {
-	const { paneId } = liveWithOnePane();
-	const fake = deferredOpen();
-	fake.resolveOpen('t1');
-	const failing = async () => {
-		throw new Error('offline');
-	};
-	await expect(
-		openPaneTerminal('s1', paneId, 'shell', fake.open, fake.close, failing)
-	).rejects.toThrow('offline');
-	expect(fake.calls).toEqual([]);
-	expect(getLiveCodeSession('s1')!.layout.tabs[0]!.panes[0]!.terminalId).toBeNull();
-	expect(await openPaneTerminal('s1', paneId, 'shell', fake.open, fake.close, noSave)).toBe('t1');
-});
-
-test('a_save_requested_during_a_close_waits_until_the_close_and_its_reduced_save_finished', async () => {
-	const { layout, paneId } = liveWithOnePane();
-	const events: string[] = [];
-	let release: () => void = () => undefined;
-	const close = async (paneId: string) => {
-		await new Promise<void>((resolve) => (release = resolve));
-		events.push(`close ${paneId}`);
-	};
-	const send = async (_sessionId: string, saved: unknown) =>
-		void events.push(`save ${(saved as { tabs: unknown[] }).tabs.length}`);
-	setLiveCodeSession('s1', { folder: '/p', layout });
-	const closing = closePaneTerminals('s1', [paneId], close, reduceToEmpty(layout, paneId), send);
-	const switching = saveLayout('s1', send);
-	await Promise.resolve();
-	expect(events).toEqual([]);
-	release();
-	await Promise.all([closing, switching]);
-	expect(events).toEqual([`close ${paneId}`, 'save 0', 'save 0']);
-});
-
-test('a_pane_removed_while_its_layout_is_saving_opens_no_terminal', async () => {
-	const { layout, paneId } = liveWithOnePane();
-	const fake = deferredOpen();
-	const send = async () => {
-		setLiveCodeSession('s1', {
-			folder: '/p',
-			layout: closePane(layout, layout.tabs[0]!.id, paneId)
-		});
-	};
-	expect(await openPaneTerminal('s1', paneId, 'shell', fake.open, fake.close, send)).toBeNull();
-	expect(fake.calls).toEqual([]);
-});
-
-test('a_failed_pane_close_rejects_keeps_the_pane_and_saves_nothing_and_a_retry_closes_it', async () => {
-	const { layout, paneId } = liveWithOnePane();
-	const saved: unknown[] = [];
-	const send = async (_sessionId: string, value: unknown) => void saved.push(value);
-	const reduce = reduceToEmpty(layout, paneId);
-	await expect(
-		closePaneTerminals(
-			's1',
-			[paneId],
-			async () => {
-				throw new Error('offline');
-			},
-			reduce,
-			send
-		)
-	).rejects.toBeInstanceOf(PaneCloseFailed);
-	expect(saved).toEqual([]);
-	expect(getLiveCodeSession('s1')!.layout.tabs).toHaveLength(1);
-	await closePaneTerminals('s1', [paneId], async () => undefined, reduce, send);
-	expect(getLiveCodeSession('s1')!.layout.tabs).toHaveLength(0);
-	expect(saved).toHaveLength(1);
+	const paneId = base.tabs[0]!.panes[0]!.id;
+	vi.mocked(reconcileCodeSession).mockResolvedValueOnce({
+		layout: {},
+		panes: [{ pane_id: paneId, terminal_id: 't-old', exited: true, error: null }]
+	});
+	await syncLayout('s1');
+	expect(getLiveCodeSession('s1')!.layout.tabs[0]!.panes[0]).toMatchObject({
+		terminalId: 't-old',
+		exited: true
+	});
 });

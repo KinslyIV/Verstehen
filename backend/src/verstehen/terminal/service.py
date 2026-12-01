@@ -1,7 +1,8 @@
 import asyncio
 import os
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -33,6 +34,15 @@ def build_terminal_env() -> dict[str, str]:
     env["TERM"] = "xterm-256color"
     env["COLORTERM"] = "truecolor"
     return env
+
+
+@dataclass(frozen=True)
+class PaneTerminal:
+    """What reconcile left running for one pane: its terminal, or why it has none."""
+
+    pane_id: str
+    terminal: PtyProcess | None
+    error: str | None = None
 
 
 class TerminalService:
@@ -90,6 +100,37 @@ class TerminalService:
         )
         self._terminals[terminal.id] = terminal
         return terminal
+
+    async def reconcile(
+        self,
+        session_id: str,
+        folder: str | Path,
+        panes: Sequence[tuple[str, str]],
+        *,
+        cols: int = 80,
+        rows: int = 24,
+        restart_exited: bool = False,
+    ) -> list[PaneTerminal]:
+        """Make the session's terminals match `panes` (id, kind): close extras, open missing ones."""
+        wanted = {pane_id for pane_id, _ in panes}
+        extras = [t for t in self.list_session(session_id) if t.pane_id not in wanted]
+        await asyncio.gather(*(self.close(terminal.id) for terminal in extras))
+        results: list[PaneTerminal] = []
+        for pane_id, kind in panes:
+            existing = self.find_pane(session_id, pane_id)
+            if existing is not None and existing.exited and restart_exited:
+                await self.close(existing.id)
+                existing = None
+            if existing is None:
+                try:
+                    existing = self.open(
+                        session_id, kind, folder, cols=cols, rows=rows, pane_id=pane_id
+                    )
+                except TerminalRefused as error:
+                    results.append(PaneTerminal(pane_id, None, error.message))
+                    continue
+            results.append(PaneTerminal(pane_id, existing))
+        return results
 
     def get(self, terminal_id: str) -> PtyProcess | None:
         return self._terminals.get(terminal_id)

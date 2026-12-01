@@ -1,10 +1,10 @@
 import asyncio
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, Field, JsonValue
 
 from verstehen.api.deps import (
     get_code_sessions_store,
@@ -12,12 +12,12 @@ from verstehen.api.deps import (
     get_session_service,
     get_terminal_service,
 )
-from verstehen.api.sessions import ApiError, Ok
+from verstehen.api.sessions import ApiError
 from verstehen.session.events import Notification
 from verstehen.session.sessions import SessionService
 from verstehen.store.code_sessions import CodeSessionsStore
 from verstehen.store.graph import SourcePlacement
-from verstehen.terminal.agents import PaneKind, TerminalAgent, TerminalRefused
+from verstehen.terminal.agents import PaneKind, TerminalAgent
 from verstehen.terminal.folder_picker import FolderPicker
 from verstehen.terminal.fonts import (
     FONT_MEDIA_TYPES,
@@ -49,8 +49,41 @@ class CodeSessionDetail(BaseModel):
     layout: JsonValue | None = None
 
 
-class CodeLayoutInput(BaseModel):
+class LayoutPane(BaseModel):
+    id: str
+    kind: PaneKind
+
+
+class LayoutTab(BaseModel):
+    id: str
+    title: str | None = None
+    direction: Literal["right", "down"] | None
+    ratio: float
+    panes: list[LayoutPane] = Field(max_length=2)
+
+
+class CodeLayout(BaseModel):
+    tabs: list[LayoutTab]
+    activeTabId: str | None
+
+
+class ReconcileLayoutInput(BaseModel):
+    layout: CodeLayout
+    cols: int = 80
+    rows: int = 24
+    restart_exited: bool = False
+
+
+class PaneTerminalState(BaseModel):
+    pane_id: str
+    terminal_id: str | None
+    exited: bool
+    error: str | None
+
+
+class ReconciledLayout(BaseModel):
     layout: JsonValue
+    panes: list[PaneTerminalState]
 
 
 class RecentFoldersList(BaseModel):
@@ -63,30 +96,6 @@ class PickedFolder(BaseModel):
 
 class TerminalAgentsList(BaseModel):
     agents: list[TerminalAgent]
-
-
-class OpenTerminalInput(BaseModel):
-    kind: PaneKind = "shell"
-    cols: int = 80
-    rows: int = 24
-    pane_id: str | None = None
-
-
-class OpenedTerminal(BaseModel):
-    id: str
-    session_id: str
-    kind: PaneKind
-
-
-class RunningTerminal(BaseModel):
-    terminal_id: str
-    pane_id: str | None
-    kind: PaneKind
-    exited: bool
-
-
-class RunningTerminalsList(BaseModel):
-    terminals: list[RunningTerminal]
 
 
 class TerminalFontsList(BaseModel):
@@ -166,19 +175,43 @@ async def get_code_session(
     )
 
 
-@router.put("/api/code/sessions/{session_id}/layout", response_model=Ok)
-async def put_code_session_layout(
+@router.put("/api/code/sessions/{session_id}/layout", response_model=ReconciledLayout)
+async def reconcile_code_session(
     session_id: str,
-    body: CodeLayoutInput,
+    body: ReconcileLayoutInput,
     session_service: SessionServiceDependency,
     code_sessions_store: CodeSessionsStoreDependency,
+    terminal_service: TerminalServiceDependency,
 ):
-    session = await session_service.sessions_store.get(session_id)
-    if session is None or session.kind != "code":
-        return JSONResponse({"error": "Not found"}, status_code=404)
-    if not await code_sessions_store.save_layout(session_id, body.layout):
-        return JSONResponse({"error": "Not found"}, status_code=404)
-    return Ok()
+    """Save the layout, then close terminals of removed panes and open the missing ones."""
+    async with session_service.runtimes.get(session_id).lock:
+        session = await session_service.sessions_store.get(session_id)
+        code_session = await code_sessions_store.get(session_id)
+        if session is None or session.kind != "code" or code_session is None:
+            return JSONResponse({"error": "Not found"}, status_code=404)
+        layout = body.layout.model_dump(mode="json", exclude_unset=True)
+        if not await code_sessions_store.save_layout(session_id, layout):
+            return JSONResponse({"error": "Not found"}, status_code=404)
+        results = await terminal_service.reconcile(
+            session_id,
+            code_session.folder,
+            [(pane.id, pane.kind) for tab in body.layout.tabs for pane in tab.panes],
+            cols=body.cols,
+            rows=body.rows,
+            restart_exited=body.restart_exited,
+        )
+    return ReconciledLayout(
+        layout=layout,
+        panes=[
+            PaneTerminalState(
+                pane_id=result.pane_id,
+                terminal_id=result.terminal.id if result.terminal else None,
+                exited=result.terminal.exited if result.terminal else False,
+                error=result.error,
+            )
+            for result in results
+        ],
+    )
 
 
 @router.get("/api/code/recent-folders", response_model=RecentFoldersList)
@@ -207,90 +240,6 @@ async def get_terminal_agents(
     terminal_service: TerminalServiceDependency,
 ) -> TerminalAgentsList:
     return TerminalAgentsList(agents=terminal_service.available_agents())
-
-
-@router.post("/api/code/sessions/{session_id}/terminals", response_model=OpenedTerminal)
-async def open_terminal(
-    session_id: str,
-    body: OpenTerminalInput,
-    session_service: SessionServiceDependency,
-    code_sessions_store: CodeSessionsStoreDependency,
-    terminal_service: TerminalServiceDependency,
-):
-    async with session_service.runtimes.get(session_id).lock:
-        session = await session_service.sessions_store.get(session_id)
-        code_session = await code_sessions_store.get(session_id)
-        if session is None or session.kind != "code" or code_session is None:
-            return JSONResponse({"error": "Not found"}, status_code=404)
-        existing = terminal_service.find_pane(session_id, body.pane_id)
-        if existing is not None and not existing.exited:
-            return OpenedTerminal(
-                id=existing.id,
-                session_id=existing.session_id,
-                kind=existing.pane_kind,
-            )
-        if existing is not None:
-            await terminal_service.close(existing.id)
-        try:
-            terminal = terminal_service.open(
-                session_id,
-                body.kind,
-                code_session.folder,
-                cols=body.cols,
-                rows=body.rows,
-                pane_id=body.pane_id,
-            )
-        except TerminalRefused as error:
-            return JSONResponse({"error": error.message}, status_code=error.status_code)
-    return OpenedTerminal(
-        id=terminal.id, session_id=terminal.session_id, kind=terminal.pane_kind
-    )
-
-
-@router.get(
-    "/api/code/sessions/{session_id}/terminals", response_model=RunningTerminalsList
-)
-async def list_session_terminals(
-    session_id: str, terminal_service: TerminalServiceDependency
-) -> RunningTerminalsList:
-    return RunningTerminalsList(
-        terminals=[
-            RunningTerminal(
-                terminal_id=terminal.id,
-                pane_id=terminal.pane_id,
-                kind=terminal.pane_kind,
-                exited=terminal.exited,
-            )
-            for terminal in terminal_service.list_session(session_id)
-        ]
-    )
-
-
-@router.delete("/api/terminals/{terminal_id}", response_model=Ok)
-async def close_terminal(
-    terminal_id: str,
-    terminal_service: TerminalServiceDependency,
-):
-    if not await terminal_service.close(terminal_id):
-        return JSONResponse({"error": "Not found"}, status_code=404)
-    return Ok()
-
-
-@router.delete(
-    "/api/code/sessions/{session_id}/panes/{pane_id}/terminal", response_model=Ok
-)
-async def close_pane_terminal(
-    session_id: str,
-    pane_id: str,
-    session_service: SessionServiceDependency,
-    terminal_service: TerminalServiceDependency,
-):
-    """Close the pane's terminal; succeeds when none runs, so a retried close is safe."""
-    async with session_service.runtimes.get(session_id).lock:
-        existing = terminal_service.find_pane(session_id, pane_id)
-        if existing is not None:
-            await terminal_service.close(existing.id)
-    return Ok()
 
 
 @router.get("/api/terminal/fonts", response_model=TerminalFontsList)

@@ -2,6 +2,8 @@ import asyncio
 import json
 import os
 import subprocess
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -36,6 +38,38 @@ def _configure_clean_shell(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
     monkeypatch.delenv("ENV", raising=False)
 
 
+def _layout(*pane_ids: str, kind: str = "shell") -> dict[str, object]:
+    """A layout with one tab per pane id."""
+    tabs = [
+        {
+            "id": f"tab-{pane_id}",
+            "direction": None,
+            "ratio": 0.5,
+            "panes": [{"id": pane_id, "kind": kind}],
+        }
+        for pane_id in pane_ids
+    ]
+    return {"tabs": tabs, "activeTabId": tabs[0]["id"] if tabs else None}
+
+
+def _reconcile(
+    client: TestClient,
+    session_id: str,
+    layout: dict[str, object],
+    headers: dict[str, str] | None = None,
+    **extra: object,
+):
+    return client.put(
+        f"/api/code/sessions/{session_id}/layout",
+        json={"layout": layout, **extra},
+        headers=headers,
+    )
+
+
+def _terminal_ids(response) -> dict[str, str | None]:
+    return {pane["pane_id"]: pane["terminal_id"] for pane in response.json()["panes"]}
+
+
 def _create_desktop_code_session(client: TestClient, folder: Path) -> tuple[str, str]:
     headers = COOKIE_HEADERS
     session = client.post(
@@ -45,13 +79,11 @@ def _create_desktop_code_session(client: TestClient, folder: Path) -> tuple[str,
     )
     assert session.status_code == 200
     session_id = session.json()["id"]
-    term = client.post(
-        f"/api/code/sessions/{session_id}/terminals",
-        json={"kind": "shell", "cols": 80, "rows": 24},
-        headers=headers,
-    )
-    assert term.status_code == 200
-    return session_id, term.json()["id"]
+    reconciled = _reconcile(client, session_id, _layout("p1"), headers)
+    assert reconciled.status_code == 200
+    terminal_id = _terminal_ids(reconciled)["p1"]
+    assert terminal_id is not None
+    return session_id, terminal_id
 
 
 def test_websocket_security_refuses_bad_auth_origin_host_and_server_mode(
@@ -127,12 +159,9 @@ def test_websocket_security_refuses_bad_auth_origin_host_and_server_mode(
         client.cookies.set(TOKEN_COOKIE, VERIFY_TOKEN)
         session = client.post("/api/code/sessions", json={"folder": str(project)})
         assert session.status_code == 200
-        term = client.post(
-            f"/api/code/sessions/{session.json()['id']}/terminals",
-            json={"kind": "shell"},
-        )
+        term = _reconcile(client, session.json()["id"], _layout("p1"))
         assert term.status_code == 200
-        term_id = term.json()["id"]
+        term_id = _terminal_ids(term)["p1"]
 
         with pytest.raises(WebSocketDenialResponse) as foreign_host:
             with client.websocket_connect(
@@ -176,10 +205,8 @@ def test_http_code_and_terminal_routes_return_404_in_server_mode(tmp_path: Path)
                 ("POST", "/api/code/sessions", {"folder": str(tmp_path)}),
                 ("POST", "/api/code/pick-folder", None),
                 ("GET", "/api/code/sessions/s1", None),
-                ("PUT", "/api/code/sessions/s1/layout", {"layout": {}}),
+                ("PUT", "/api/code/sessions/s1/layout", {"layout": _layout("p1")}),
                 ("GET", "/api/code/recent-folders", None),
-                ("POST", "/api/code/sessions/s1/terminals", {"kind": "shell"}),
-                ("DELETE", "/api/terminals/t1", None),
                 ("GET", "/api/terminal/agents", None),
                 ("GET", "/api/terminal/fonts", None),
                 ("GET", "/api/terminal/font-file?family=DejaVu%20Sans%20Mono", None),
@@ -264,12 +291,11 @@ def test_code_session_routes_and_deletion_terminates_terminals(
             "folders": [str(project_a.resolve()), str(project_b.resolve())]
         }
 
-        layout = {"tabs": [{"id": "t1", "panes": [{"id": "p1", "kind": "shell"}]}]}
-        put_resp = client.put(
-            f"/api/code/sessions/{data_a['id']}/layout", json={"layout": layout}
-        )
+        layout = _layout("p1")
+        put_resp = _reconcile(client, data_a["id"], layout)
         assert put_resp.status_code == 200
-        assert put_resp.json() == {"ok": True}
+        assert put_resp.json()["layout"] == layout
+        assert _reconcile(client, data_a["id"], {"tabs": "nope"}).status_code == 400
         assert client.get(f"/api/code/sessions/{data_a['id']}").json() == {
             "id": data_a["id"],
             "title": "alpha-project",
@@ -281,26 +307,14 @@ def test_code_session_routes_and_deletion_terminates_terminals(
             "/api/sessions", json={"title": "Chat", "kind": "chat"}
         ).json()["id"]
         assert client.get(f"/api/code/sessions/{chat_id}").status_code == 404
-        assert (
-            client.put(
-                f"/api/code/sessions/{chat_id}/layout", json={"layout": {}}
-            ).status_code
-            == 404
-        )
-        assert (
-            client.post(
-                f"/api/code/sessions/{chat_id}/terminals", json={"kind": "shell"}
-            ).status_code
-            == 404
-        )
+        assert _reconcile(client, chat_id, layout).status_code == 404
         assert client.get("/api/code/sessions/missing").status_code == 404
 
-        t1 = client.post(
-            f"/api/code/sessions/{data_a['id']}/terminals", json={"kind": "shell"}
-        ).json()["id"]
-        t2 = client.post(
-            f"/api/code/sessions/{data_a['id']}/terminals", json={"kind": "shell"}
-        ).json()["id"]
+        two_panes = _layout("p1")
+        two_panes["tabs"][0]["panes"].append({"id": "p2", "kind": "shell"})  # type: ignore[index]
+        two_panes["tabs"][0]["direction"] = "right"  # type: ignore[index]
+        terminals = _terminal_ids(_reconcile(client, data_a["id"], two_panes))
+        t1, t2 = terminals["p1"], terminals["p2"]
         pids = [
             app.state.terminal_service.get(t1).pid,
             app.state.terminal_service.get(t2).pid,
@@ -333,14 +347,41 @@ def test_websocket_frames_the_scrollback_replay_between_start_and_end_markers(
             f"/api/terminals/{terminal_id}/ws", headers=ws_headers
         ) as ws:
             assert ws.receive_json() == {"type": "replay-start"}
-            message = ws.receive()
-            if message.get("bytes"):
-                message = ws.receive()
-            assert json.loads(message["text"]) == {"type": "replay-end"}
+            assert ws.receive_json() == {"type": "replay-end"}
             ws.send_bytes(b"echo __LIVE_OUTPUT__\n")
             received = bytearray()
             while b"__LIVE_OUTPUT__" not in received:
                 received.extend(ws.receive_bytes())
+
+
+def test_output_before_the_first_attach_is_live_and_a_second_attach_replays_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "unseen-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        _, terminal_id = _create_desktop_code_session(client, project)
+        terminal = app.state.terminal_service.get(terminal_id)
+        terminal.write(b"printf '__QUERY_%s__' 'BEFORE'\n")
+        deadline = time.monotonic() + 5.0
+        while b"__QUERY_BEFORE__" not in terminal._scrollback.snapshot():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        ws_headers = {"host": HOST, "origin": ORIGIN}
+        url = f"/api/terminals/{terminal_id}/ws"
+        with client.websocket_connect(url, headers=ws_headers) as ws:
+            assert ws.receive_json() == {"type": "replay-start"}
+            assert ws.receive_json() == {"type": "replay-end"}
+            live = bytearray()
+            while b"__QUERY_BEFORE__" not in live:
+                live.extend(ws.receive_bytes())
+        with client.websocket_connect(url, headers=ws_headers) as ws:
+            assert ws.receive_json() == {"type": "replay-start"}
+            assert b"__QUERY_BEFORE__" in ws.receive_bytes()
+            assert ws.receive_json() == {"type": "replay-end"}
 
 
 def test_websocket_roundtrip_resize_reattach_and_exit(
@@ -362,14 +403,7 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
             for agent in agents_resp.json()["agents"]
         )
 
-        assert (
-            client.post(
-                "/api/code/sessions/unknown/terminals",
-                json={"kind": "shell"},
-                headers=headers,
-            ).status_code
-            == 404
-        )
+        assert _reconcile(client, "unknown", _layout("p1"), headers).status_code == 404
 
         session_id, terminal_id = _create_desktop_code_session(client, project)
         terminal = app.state.terminal_service.get(terminal_id)
@@ -410,13 +444,9 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
                     break
             assert exit_frame == {"type": "exit", "code": 0}
 
-        deleted = client.delete(f"/api/terminals/{terminal_id}", headers=headers)
-        assert deleted.status_code == 200
-        assert deleted.json() == {"ok": True}
-        assert (
-            client.delete(f"/api/terminals/{terminal_id}", headers=headers).status_code
-            == 404
-        )
+        emptied = _reconcile(client, session_id, _layout(), headers)
+        assert emptied.json()["panes"] == []
+        assert app.state.terminal_service.get(terminal_id) is None
 
         missing_dir = tmp_path / "gone"
         missing_dir.mkdir()
@@ -426,14 +456,10 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
             headers=headers,
         ).json()["id"]
         missing_dir.rmdir()
-        assert (
-            client.post(
-                f"/api/code/sessions/{gone_id}/terminals",
-                json={"kind": "shell"},
-                headers=headers,
-            ).status_code
-            == 400
-        )
+        gone = _reconcile(client, gone_id, _layout("p1"), headers)
+        assert gone.status_code == 200
+        assert gone.json()["panes"][0]["terminal_id"] is None
+        assert "Folder does not exist" in gone.json()["panes"][0]["error"]
 
 
 def test_font_routes_and_fontconfig_filtering(
@@ -469,7 +495,9 @@ def test_font_routes_and_fontconfig_filtering(
                 stdout=f"{ttf_font}: \n{otf_font}: \n{ttc_font}: \n{woff_font}: \n",
                 stderr="",
             )
-        if argv[:3] == ["fc-match", "-f", "%{family}|%{weight}|%{slant}|%{file}"]:
+        if argv[:3] == ["fc-query", "-i", "0"]:
+            return subprocess.CompletedProcess(argv, 0, stdout="80|0\n", stderr="")
+        if argv[:3] == ["fc-match", "-f", "%{family}|%{index}|%{file}"]:
             mapping = {
                 "Alpha Mono": str(ttf_font),
                 "Otf Mono": str(otf_font),
@@ -479,7 +507,7 @@ def test_font_routes_and_fontconfig_filtering(
             }
             file = mapping.get(argv[3], "/etc/passwd")
             return subprocess.CompletedProcess(
-                argv, 0, stdout=f"{argv[3]}|80|0|{file}", stderr=""
+                argv, 0, stdout=f"{argv[3]}|0|{file}", stderr=""
             )
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="unknown")
 
@@ -545,21 +573,12 @@ def test_font_routes_and_fontconfig_filtering(
     assert resolve_font_file("Alpha Mono") is None
 
 
-def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _fontconfig_fake(
+    regular: Path,
+    matches: dict[str, str],
+    intrinsic: dict[Path, str],
+    monospace_files: list[Path],
 ):
-    regular = tmp_path / "Alpha-Regular.ttf"
-    bold = tmp_path / "Alpha-Bold.ttf"
-    regular.write_bytes(b"REGULAR")
-    bold.write_bytes(b"BOLD")
-    matches = {
-        "Alpha Mono": f"Alpha Mono|80|0|{regular}",
-        "Alpha Mono:weight=bold": f"Alpha Mono,Alpha Mono Bold|200|0|{bold}",
-        "Alpha Mono:slant=italic": f"Alpha Mono|80|0|{regular}",
-        "Alpha Mono:weight=bold:slant=italic": f"Alpha Mono|200|0|{bold}",
-        "Beta Mono": f"Other Family|80|0|{regular}",
-    }
-
     def fake_run(
         argv: list[str], **_kwargs: object
     ) -> subprocess.CompletedProcess[str]:
@@ -568,24 +587,51 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
                 argv, 0, stdout="Alpha Mono\nBeta Mono\n", stderr=""
             )
         if argv == ["fc-list", ":spacing=mono", "file"]:
+            files = "".join(f"{file}: \n" for file in monospace_files)
+            return subprocess.CompletedProcess(argv, 0, stdout=files, stderr="")
+        if argv[:3] == ["fc-query", "-i", "0"]:
+            assert argv[3:5] == ["-f", "%{weight}|%{slant}\n"]
             return subprocess.CompletedProcess(
-                argv, 0, stdout=f"{regular}: \n{bold}: \n", stderr=""
+                argv, 0, stdout=intrinsic[Path(argv[5])] + "\n", stderr=""
             )
-        if argv[:3] == ["fc-match", "-f", "%{family}|%{weight}|%{slant}|%{file}"]:
+        if argv[:3] == ["fc-match", "-f", "%{family}|%{index}|%{file}"]:
             return subprocess.CompletedProcess(
                 argv,
                 0,
-                stdout=matches.get(argv[3], "Other|80|0|/etc/passwd"),
+                stdout=matches.get(argv[3], "Other|0|/etc/passwd"),
                 stderr="",
             )
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="unknown")
 
-    monkeypatch.setattr(terminal_fonts.subprocess, "run", fake_run)
+    return fake_run
+
+
+def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    regular = tmp_path / "Alpha-Regular.ttf"
+    bold = tmp_path / "Alpha-Bold.ttf"
+    bold_italic = tmp_path / "Alpha-BoldItalic.ttf"
+    for file, content in ((regular, b"REGULAR"), (bold, b"BOLD"), (bold_italic, b"BI")):
+        file.write_bytes(content)
+    matches = {
+        "Alpha Mono": f"Alpha Mono|0|{regular}",
+        "Alpha Mono:weight=bold": f"Alpha Mono,Alpha Mono Bold|0|{bold}",
+        "Alpha Mono:slant=italic": f"Alpha Mono|0|{regular}",
+        "Alpha Mono:weight=bold:slant=italic": f"Alpha Mono|0|{bold_italic}",
+        "Beta Mono": f"Other Family|0|{regular}",
+    }
+    intrinsic = {regular: "80|0", bold: "200|0", bold_italic: "200|100"}
+    monkeypatch.setattr(
+        terminal_fonts.subprocess,
+        "run",
+        _fontconfig_fake(regular, matches, intrinsic, [regular, bold, bold_italic]),
+    )
 
     assert resolve_font_file("Alpha Mono", "regular") == regular.resolve()
     assert resolve_font_file("Alpha Mono", "bold") == bold.resolve()
     assert resolve_font_file("Alpha Mono", "italic") is None
-    assert resolve_font_file("Alpha Mono", "bold-italic") is None
+    assert resolve_font_file("Alpha Mono", "bold-italic") == bold_italic.resolve()
     assert resolve_font_file("Beta Mono") is None
     assert resolve_font_file("Alpha Mono", "weight=bold:file=/etc/passwd") is None
     assert resolve_font_file("Unknown", "bold") is None
@@ -600,10 +646,6 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
         assert bold_resp.content == b"BOLD"
         missing = client.get(path, params={"family": "Alpha Mono", "style": "italic"})
         assert (missing.status_code, missing.content) == (204, b"")
-        missing = client.get(
-            path, params={"family": "Alpha Mono", "style": "bold-italic"}
-        )
-        assert (missing.status_code, missing.content) == (204, b"")
         for family, style in (
             ("Alpha Mono", "oblique"),
             ("Alpha Mono", ":file=/etc/passwd"),
@@ -611,6 +653,28 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
         ):
             resp = client.get(path, params={"family": family, "style": style})
             assert resp.status_code == 404
+
+
+def test_an_upright_bold_file_matched_as_oblique_is_not_a_bold_italic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    regular = tmp_path / "Alpha-Regular.ttf"
+    bold = tmp_path / "Alpha-Bold.ttf"
+    regular.write_bytes(b"REGULAR")
+    bold.write_bytes(b"BOLD")
+    matches = {
+        "Alpha Mono": f"Alpha Mono|0|{regular}",
+        "Alpha Mono:weight=bold:slant=italic": f"Alpha Mono|0|{bold}",
+    }
+    monkeypatch.setattr(
+        terminal_fonts.subprocess,
+        "run",
+        _fontconfig_fake(
+            regular, matches, {regular: "80|0", bold: "200|0"}, [regular, bold]
+        ),
+    )
+
+    assert resolve_font_file("Alpha Mono", "bold-italic") is None
 
 
 def test_real_fontconfig_monospace_smoke(tmp_path: Path):
@@ -730,7 +794,7 @@ def test_code_routes_need_desktop_or_verification_mode_and_the_cookie(
     code_requests = (
         ("POST", "/api/code/sessions", {"folder": str(project)}),
         ("GET", "/api/terminal/agents", None),
-        ("DELETE", "/api/terminals/t1", None),
+        ("PUT", "/api/code/sessions/s1/layout", {"layout": _layout("p1")}),
     )
 
     plain_browser = create_app(Settings(_data_dir(tmp_path / "plain")))
@@ -827,91 +891,126 @@ def test_websocket_round_trip_over_a_real_uvicorn_server(
     assert b"__REAL_30 90__" in asyncio.run(scenario())
 
 
-def test_session_terminals_route_lists_running_terminals_with_their_pane_ids(
+def _session_with_project(client: TestClient, project: Path) -> str:
+    project.mkdir(exist_ok=True)
+    return client.post(
+        "/api/code/sessions", json={"folder": str(project)}, headers=COOKIE_HEADERS
+    ).json()["id"]
+
+
+def test_reconcile_opens_new_panes_is_idempotent_and_closes_removed_ones(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     _configure_clean_shell(monkeypatch, tmp_path)
-    project = tmp_path / "list-project"
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = _session_with_project(client, tmp_path / "reconcile-project")
+        terminals = app.state.terminal_service
+        first = _reconcile(client, session_id, _layout("a", "b"), COOKIE_HEADERS)
+        ids = _terminal_ids(first)
+        assert set(ids) == {"a", "b"} and None not in ids.values()
+        assert [p["exited"] for p in first.json()["panes"]] == [False, False]
+
+        again = _reconcile(client, session_id, _layout("a", "b"), COOKIE_HEADERS)
+        assert _terminal_ids(again) == ids
+        assert len(terminals.list_session(session_id)) == 2
+
+        removed = _reconcile(client, session_id, _layout("a"), COOKIE_HEADERS)
+        assert _terminal_ids(removed) == {"a": ids["a"]}
+        assert terminals.get(ids["b"]) is None
+        assert terminals.get(ids["a"]) is not None
+        saved = client.get(f"/api/code/sessions/{session_id}", headers=COOKIE_HEADERS)
+        assert saved.json()["layout"] == _layout("a")
+
+
+def test_reconcile_closes_orphans_the_layout_never_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "orphan-project"
     project.mkdir()
     app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
     with TestClient(app, base_url=ORIGIN) as client:
-        session_id = client.post(
-            "/api/code/sessions", json={"folder": str(project)}, headers=COOKIE_HEADERS
-        ).json()["id"]
-        opened = client.post(
-            f"/api/code/sessions/{session_id}/terminals",
-            json={"kind": "shell", "pane_id": "pane-1"},
-            headers=COOKIE_HEADERS,
-        ).json()
-        listed = client.get(
-            f"/api/code/sessions/{session_id}/terminals", headers=COOKIE_HEADERS
+        session_id = _session_with_project(client, project)
+        terminals = app.state.terminal_service
+
+        def open_terminals():
+            return (
+                terminals.open(session_id, "shell", project, pane_id="gone"),
+                terminals.open(session_id, "shell", project),
+                terminals.open("another-session", "shell", project, pane_id="gone"),
+            )
+
+        assert client.portal is not None
+        orphan, unnamed, other = client.portal.call(open_terminals)
+        reconciled = _reconcile(client, session_id, _layout("a"), COOKIE_HEADERS)
+        assert terminals.get(orphan.id) is None
+        assert terminals.get(unnamed.id) is None
+        assert terminals.get(other.id) is other
+        assert [t.pane_id for t in terminals.list_session(session_id)] == ["a"]
+        assert _terminal_ids(reconciled)["a"] is not None
+
+
+def test_a_failed_save_opens_and_closes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN, raise_server_exceptions=False) as client:
+        session_id = _session_with_project(client, tmp_path / "save-project")
+        terminals = app.state.terminal_service
+        kept = _terminal_ids(
+            _reconcile(client, session_id, _layout("a"), COOKIE_HEADERS)
         )
-        assert listed.json() == {
-            "terminals": [
-                {
-                    "terminal_id": opened["id"],
-                    "pane_id": "pane-1",
-                    "kind": "shell",
-                    "exited": False,
-                }
+
+        async def failing_save(*_args: object) -> bool:
+            raise OSError("disk full")
+
+        monkeypatch.setattr(app.state.code_sessions_store, "save_layout", failing_save)
+        failed = _reconcile(client, session_id, _layout("b"), COOKIE_HEADERS)
+        assert failed.status_code == 500
+        assert [t.id for t in terminals.list_session(session_id)] == [kept["a"]]
+
+
+def test_a_missing_agent_is_an_error_on_its_pane_and_the_other_panes_still_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        real_which = app.state.terminal_service._which
+        monkeypatch.setattr(
+            app.state.terminal_service,
+            "_which",
+            lambda name: None if name == "claude" else real_which(name),
+        )
+        session_id = _session_with_project(client, tmp_path / "agent-project")
+        layout = _layout("agent", kind="claude")
+        layout["tabs"][0]["panes"].append({"id": "shell", "kind": "shell"})  # type: ignore[index]
+        panes = {
+            pane["pane_id"]: pane
+            for pane in _reconcile(client, session_id, layout, COOKIE_HEADERS).json()[
+                "panes"
             ]
         }
-        again = client.post(
-            f"/api/code/sessions/{session_id}/terminals",
-            json={"kind": "shell", "pane_id": "pane-1"},
-            headers=COOKIE_HEADERS,
-        ).json()
-        assert again["id"] == opened["id"]
-        client.delete(f"/api/terminals/{opened['id']}", headers=COOKIE_HEADERS)
-        empty = client.get(
-            f"/api/code/sessions/{session_id}/terminals", headers=COOKIE_HEADERS
-        )
-        assert empty.json() == {"terminals": []}
+        assert panes["agent"]["terminal_id"] is None
+        assert "claude" in panes["agent"]["error"].lower()
+        assert panes["shell"]["error"] is None
 
 
-def test_closing_a_pane_terminal_by_pane_id_is_idempotent(
+def test_reconcile_replaces_an_exited_terminal_only_when_asked_to(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     _configure_clean_shell(monkeypatch, tmp_path)
-    project = tmp_path / "pane-close-project"
-    project.mkdir()
     app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
     with TestClient(app, base_url=ORIGIN) as client:
-        session_id = client.post(
-            "/api/code/sessions", json={"folder": str(project)}, headers=COOKIE_HEADERS
-        ).json()["id"]
-        opened = client.post(
-            f"/api/code/sessions/{session_id}/terminals",
-            json={"kind": "shell", "pane_id": "pane-1"},
-            headers=COOKIE_HEADERS,
-        ).json()
-        url = f"/api/code/sessions/{session_id}/panes/pane-1/terminal"
-        assert client.delete(url, headers=COOKIE_HEADERS).json() == {"ok": True}
-        assert app.state.terminal_service.get(opened["id"]) is None
-        assert client.delete(url, headers=COOKIE_HEADERS).json() == {"ok": True}
-        other = f"/api/code/sessions/{session_id}/panes/never-opened/terminal"
-        assert client.delete(other, headers=COOKIE_HEADERS).status_code == 200
-
-
-def test_opening_a_pane_whose_terminal_exited_starts_a_fresh_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    _configure_clean_shell(monkeypatch, tmp_path)
-    project = tmp_path / "exited-project"
-    project.mkdir()
-    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
-    with TestClient(app, base_url=ORIGIN) as client:
-        session_id = client.post(
-            "/api/code/sessions", json={"folder": str(project)}, headers=COOKIE_HEADERS
-        ).json()["id"]
-        url = f"/api/code/sessions/{session_id}/terminals"
-        opened = client.post(
-            url, json={"kind": "shell", "pane_id": "pane-1"}, headers=COOKIE_HEADERS
-        ).json()
+        session_id = _session_with_project(client, tmp_path / "exited-project")
+        first = _terminal_ids(
+            _reconcile(client, session_id, _layout("pane-1"), COOKIE_HEADERS)
+        )["pane-1"]
         client.cookies.set(TOKEN_COOKIE, TOKEN)
         with client.websocket_connect(
-            f"/api/terminals/{opened['id']}/ws",
-            headers={"host": HOST, "origin": ORIGIN},
+            f"/api/terminals/{first}/ws", headers={"host": HOST, "origin": ORIGIN}
         ) as ws:
             ws.send_bytes(b"exit 0\n")
             while True:
@@ -921,12 +1020,53 @@ def test_opening_a_pane_whose_terminal_exited_starts_a_fresh_one(
                     break
                 if message["type"] == "websocket.close":
                     break
-        assert app.state.terminal_service.get(opened["id"]).exited is True
+        assert app.state.terminal_service.get(first).exited is True
 
-        fresh = client.post(
-            url, json={"kind": "shell", "pane_id": "pane-1"}, headers=COOKIE_HEADERS
-        ).json()
-        assert fresh["id"] != opened["id"]
-        listed = client.get(url, headers=COOKIE_HEADERS).json()["terminals"]
-        assert [t["terminal_id"] for t in listed] == [fresh["id"]]
-        assert listed[0]["exited"] is False
+        kept = _reconcile(client, session_id, _layout("pane-1"), COOKIE_HEADERS)
+        assert kept.json()["panes"] == [
+            {"pane_id": "pane-1", "terminal_id": first, "exited": True, "error": None}
+        ]
+        fresh = _reconcile(
+            client, session_id, _layout("pane-1"), COOKIE_HEADERS, restart_exited=True
+        )
+        fresh_id = _terminal_ids(fresh)["pane-1"]
+        assert fresh_id != first
+        assert fresh.json()["panes"][0]["exited"] is False
+        assert app.state.terminal_service.get(first) is None
+
+
+def test_concurrent_reconciles_of_one_session_are_serialized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = _session_with_project(client, tmp_path / "race-project")
+        store = app.state.code_sessions_store
+        real_save = store.save_layout
+        running = 0
+        most_running = 0
+
+        async def slow_save(*args: object) -> bool:
+            nonlocal running, most_running
+            running += 1
+            most_running = max(most_running, running)
+            await asyncio.sleep(0.05)
+            try:
+                return await real_save(*args)
+            finally:
+                running -= 1
+
+        monkeypatch.setattr(store, "save_layout", slow_save)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            responses = list(
+                pool.map(
+                    lambda _: _reconcile(
+                        client, session_id, _layout("a", "b"), COOKIE_HEADERS
+                    ),
+                    range(4),
+                )
+            )
+        assert most_running == 1
+        assert all(_terminal_ids(r) == _terminal_ids(responses[0]) for r in responses)
+        assert len(app.state.terminal_service.list_session(session_id)) == 2

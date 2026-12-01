@@ -11,17 +11,30 @@ vi.mock('font-ligatures', async (importOriginal) => {
 	return {
 		...original,
 		loadBuffer: (buffer: ArrayBuffer, options?: Parameters<typeof original.loadBuffer>[1]) =>
-			buffer.byteLength === 0
-				? { findLigatureRanges: () => [] }
-				: ligatureRules
-					? { findLigatureRanges: ligatureRules }
-					: original.loadBuffer(buffer, options)
+			ligatureRules
+				? { findLigatureRanges: ligatureRules, _lookupTrees: [{}] }
+				: original.loadBuffer(buffer, options)
 	};
 });
 
 /** The test font is a 1.4 kB TrueType font made for this repo (AGPL-3.0) with `calt` rules for => != -> ===. */
 const fontFile = (): ArrayBuffer =>
 	Uint8Array.from(atob(fontDataUrl.split(',')[1]!), (char) => char.charCodeAt(0)).buffer;
+
+/** The same font with its GSUB table renamed, so it has glyphs but no substitution rules. */
+const fontFileWithoutRules = (): ArrayBuffer => {
+	const bytes = new Uint8Array(fontFile());
+	const tables = new DataView(bytes.buffer).getUint16(4);
+	for (let record = 12; record < 12 + 16 * tables; record += 16) {
+		if (String.fromCharCode(...bytes.slice(record, record + 4)) === 'GSUB') {
+			bytes.set(
+				[...'ZSUB'].map((char) => char.charCodeAt(0)),
+				record
+			);
+		}
+	}
+	return bytes.buffer;
+};
 
 beforeEach(() => {
 	ligatureRules = null;
@@ -75,13 +88,11 @@ test('a_ligature_outside_any_sample_text_is_still_joined', async () => {
 	expect(font?.findLigatureRanges('=> !=')).toEqual([]);
 });
 
-test('a_font_without_ligature_rules_still_gets_the_alias_with_its_real_variants', async () => {
-	ligatureRules = () => [];
-	const font = (await loadLigatureFont('Plain Mono'))!;
-	expect(font.findLigatureRanges('=> -> ===')).toEqual([]);
-	const faces = [...document.fonts].filter((face) => face.family.includes(font.alias));
-	const described = faces.map((face) => `${face.weight}/${face.style}`).sort();
-	expect(described).toEqual(['bold/italic', 'bold/normal', 'normal/italic', 'normal/normal']);
+test('a_font_without_ligature_rules_gets_no_alias_no_joiner_and_no_variant_requests', async () => {
+	vi.mocked(getTerminalFontFile).mockImplementation(async () => fontFileWithoutRules());
+	expect(await loadLigatureFont('Plain Mono')).toBeNull();
+	expect(vi.mocked(getTerminalFontFile).mock.calls).toEqual([['Plain Mono']]);
+	expect([...document.fonts].some((face) => face.family.includes('Plain Mono'))).toBe(false);
 });
 
 test('a_missing_or_unparseable_font_file_gives_no_font_and_no_error', async () => {

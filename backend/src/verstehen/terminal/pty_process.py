@@ -59,11 +59,13 @@ class ScrollbackBuffer:
         self.max_bytes = max_bytes
         self._lines: deque[bytes] = deque()
         self._total_bytes = 0
+        self._appended_bytes = 0
         self._trailing_partial = False
 
     def append(self, data: bytes) -> None:
         if not data:
             return
+        self._appended_bytes += len(data)
         segments = _split_lines(data)
         if self._trailing_partial and self._lines:
             previous = self._lines.pop()
@@ -94,17 +96,24 @@ class ScrollbackBuffer:
     def byte_count(self) -> int:
         return self._total_bytes
 
+    @property
+    def appended_bytes(self) -> int:
+        """Every byte ever appended; the snapshot is the stream's newest `byte_count` bytes."""
+        return self._appended_bytes
+
 
 class TerminalSubscription:
-    """Live stream paired with the scrollback snapshot at attach time; pending output is byte-capped."""
+    """Live stream plus the output present at attach: `scrollback` an earlier client got, `undelivered` none did."""
 
     def __init__(
         self,
         scrollback: bytes,
+        undelivered: bytes,
         max_pending_bytes: int,
         unsubscribe: Callable[["TerminalSubscription"], None],
     ) -> None:
         self.scrollback = scrollback
+        self.undelivered = undelivered
         self._queue: asyncio.Queue[TerminalEvent] = asyncio.Queue()
         self._max_pending_bytes = max_pending_bytes
         self._pending_bytes = 0
@@ -204,6 +213,7 @@ class PtyProcess:
             max_bytes=max_scrollback_bytes,
         )
         self._subscribers: set[TerminalSubscription] = set()
+        self._delivered_bytes = 0
         self._write_buffer = bytearray()
         self._reader_registered = False
         self._writer_registered = False
@@ -320,6 +330,8 @@ class PtyProcess:
             return False
         self._scrollback.append(data)
         self._publish(TerminalOutput(data))
+        if self._subscribers:
+            self._delivered_bytes = self._scrollback.appended_bytes
         return True
 
     def _on_readable(self) -> None:
@@ -364,9 +376,14 @@ class PtyProcess:
             self._on_exit(self)
 
     def attach(self) -> TerminalSubscription:
-        """Return an atomic scrollback snapshot and a live subscription to future events."""
+        """Split the scrollback into what a client already received and what none did, then subscribe."""
+        snapshot = self._scrollback.snapshot()
+        snapshot_start = self._scrollback.appended_bytes - len(snapshot)
+        replayed = max(0, min(len(snapshot), self._delivered_bytes - snapshot_start))
+        self._delivered_bytes = self._scrollback.appended_bytes
         subscription = TerminalSubscription(
-            self._scrollback.snapshot(),
+            snapshot[:replayed],
+            snapshot[replayed:],
             self._max_subscriber_bytes,
             self._subscribers.discard,
         )

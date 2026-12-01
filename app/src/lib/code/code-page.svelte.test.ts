@@ -1,128 +1,194 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import {
-	closePaneTerminal,
-	closeTerminal,
 	getCodeSession,
-	listSessionTerminals,
 	listTerminalAgents,
-	openTerminal,
-	saveCodeLayout
+	reconcileCodeSession,
+	type ReconciledLayout
 } from '#lib/api/client.js';
 import CodePageHost from './fixtures/code-page-host.svelte';
 import { forgetCodeSession } from './live-terminals.svelte.js';
 
 vi.mock('#lib/api/client.js', () => ({
-	closePaneTerminal: vi.fn(),
-	closeTerminal: vi.fn(),
 	getCodeSession: vi.fn(),
-	listSessionTerminals: vi.fn(),
 	listTerminalAgents: vi.fn(),
-	openTerminal: vi.fn(),
-	saveCodeLayout: vi.fn()
+	reconcileCodeSession: vi.fn()
 }));
 vi.mock('./terminal-pane.svelte', () => import('./fixtures/terminal-pane-stub.svelte'));
 
+type SentLayout = { tabs: { panes: { id: string }[] }[] };
 const savedLayout = {
 	tabs: [{ id: 'tab-1', direction: null, ratio: 0.5, panes: [{ id: 'pane-1', kind: 'shell' }] }],
 	activeTabId: 'tab-1'
 };
-const events: string[] = [];
+
+function answerAll(layout: unknown): ReconciledLayout {
+	const sent = layout as SentLayout;
+	return {
+		layout: sent,
+		panes: sent.tabs.flatMap((tab) =>
+			tab.panes.map((pane) => ({
+				pane_id: pane.id,
+				terminal_id: `t-${pane.id}`,
+				exited: false,
+				error: null
+			}))
+		)
+	};
+}
+
+const sentLayout = (call: number) =>
+	vi.mocked(reconcileCodeSession).mock.calls[call]![1] as SentLayout;
+const paneCount = (layout: SentLayout) =>
+	layout.tabs.reduce((sum, tab) => sum + tab.panes.length, 0);
+
+function holdReconciles() {
+	const releases: (() => void)[] = [];
+	vi.mocked(reconcileCodeSession).mockImplementation(
+		(_id, layout) => new Promise((resolve) => releases.push(() => resolve(answerAll(layout))))
+	);
+	return releases;
+}
 
 beforeEach(() => {
-	events.length = 0;
 	vi.mocked(getCodeSession)
 		.mockReset()
 		.mockResolvedValue({ id: 's1', folder: '/p', layout: savedLayout } as never);
 	vi.mocked(listTerminalAgents)
 		.mockReset()
 		.mockResolvedValue([{ kind: 'shell', label: 'Shell' }]);
-	vi.mocked(listSessionTerminals).mockReset().mockResolvedValue([]);
-	vi.mocked(openTerminal)
+	vi.mocked(reconcileCodeSession)
 		.mockReset()
-		.mockImplementation(async (sessionId, paneId, kind = 'shell') => {
-			events.push(`open ${paneId}`);
-			return { id: `t-${paneId}`, session_id: sessionId, kind };
-		});
-	vi.mocked(closeTerminal)
-		.mockReset()
-		.mockImplementation(async (terminalId) => void events.push(`close ${terminalId}`));
-	vi.mocked(closePaneTerminal)
-		.mockReset()
-		.mockImplementation(async (_sessionId, paneId) => void events.push(`close ${paneId}`));
-	vi.mocked(saveCodeLayout)
-		.mockReset()
-		.mockImplementation(async (_id, layout) => {
-			const panes = (layout as typeof savedLayout).tabs.reduce(
-				(sum, tab) => sum + tab.panes.length,
-				0
-			);
-			events.push(`save ${panes}`);
-		});
+		.mockImplementation(async (_id, layout) => answerAll(layout));
 });
 
 afterEach(() => forgetCodeSession('s1'));
 
-test('a_new_tab_is_saved_in_the_layout_before_its_terminal_opens', async () => {
+async function readyPage() {
 	const screen = await render(CodePageHost);
 	await expect
 		.element(screen.getByTestId('stub-pane'))
 		.toHaveAttribute('data-terminal-id', 't-pane-1');
-	events.length = 0;
-	vi.mocked(saveCodeLayout).mockClear();
-	vi.mocked(openTerminal).mockClear();
-	let release: () => void = () => undefined;
-	vi.mocked(saveCodeLayout).mockImplementationOnce(async () => {
-		await new Promise<void>((resolve) => (release = resolve));
-		events.push('save done');
-	});
-	await screen.getByTestId('code-add-tab').click();
-	await screen.getByTestId('code-add-agent-shell').click();
-	await vi.waitFor(() => expect(saveCodeLayout).toHaveBeenCalledTimes(1));
-	expect(openTerminal).not.toHaveBeenCalled();
-	release();
-	await vi.waitFor(() => expect(openTerminal).toHaveBeenCalledTimes(1));
-	expect(events).toEqual(['save done', expect.stringMatching(/^open /)]);
-});
+	vi.mocked(reconcileCodeSession).mockClear();
+	return screen;
+}
 
-test('a_closed_tab_deletes_its_terminal_before_the_reduced_layout_is_saved', async () => {
-	vi.mocked(listSessionTerminals).mockResolvedValue([
-		{ terminal_id: 't-live', pane_id: 'pane-1', kind: 'shell', exited: false }
-	]);
+test('opening_a_session_reconciles_its_saved_layout_and_restarts_exited_terminals', async () => {
 	const screen = await render(CodePageHost);
 	await expect
 		.element(screen.getByTestId('stub-pane'))
-		.toHaveAttribute('data-terminal-id', 't-live');
-	events.length = 0;
-	let release: () => void = () => undefined;
-	vi.mocked(closePaneTerminal).mockImplementationOnce(async () => {
-		await new Promise<void>((resolve) => (release = resolve));
-		events.push('close pane-1');
+		.toHaveAttribute('data-terminal-id', 't-pane-1');
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
+	expect(vi.mocked(reconcileCodeSession).mock.calls[0]![1]).toMatchObject({
+		tabs: [{ id: 'tab-1', panes: [{ id: 'pane-1', kind: 'shell' }] }]
 	});
-	await screen.getByTestId('code-tab-close').click();
-	await vi.waitFor(() => expect(closePaneTerminal).toHaveBeenCalledWith('s1', 'pane-1'));
-	expect(saveCodeLayout).not.toHaveBeenCalled();
-	await expect.element(screen.getByTestId('stub-pane')).toBeVisible();
-	release();
-	await vi.waitFor(() => expect(saveCodeLayout).toHaveBeenCalledTimes(1));
-	expect(events).toEqual(['close pane-1', 'save 0']);
-	await expect.element(screen.getByTestId('code-empty')).toBeVisible();
+	expect(vi.mocked(reconcileCodeSession).mock.calls[0]![2]).toBe(true);
 });
 
-test('a_failed_close_keeps_the_pane_with_a_retry_and_a_pane_without_a_terminal_id_is_closed_by_pane_id', async () => {
-	vi.mocked(openTerminal).mockRejectedValue(new Error('response lost'));
+test('a_session_without_a_saved_layout_starts_one_shell_tab', async () => {
+	vi.mocked(getCodeSession).mockResolvedValue({ id: 's1', folder: '/p', layout: null } as never);
 	const screen = await render(CodePageHost);
-	await expect.element(screen.getByText('response lost')).toBeVisible();
-	vi.mocked(closePaneTerminal).mockRejectedValueOnce(new Error('close offline'));
+	await expect
+		.element(screen.getByTestId('stub-pane'))
+		.toHaveAttribute('data-terminal-id', expect.stringMatching(/^t-/));
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
+	expect(vi.mocked(reconcileCodeSession).mock.calls[0]![2]).toBe(true);
+	expect(paneCount(sentLayout(0))).toBe(1);
+});
+
+test('a_new_tab_is_sent_in_the_layout_and_its_pane_gets_the_returned_terminal', async () => {
+	const screen = await readyPage();
+	await screen.getByTestId('code-add-tab').click();
+	await screen.getByTestId('code-add-agent-shell').click();
+	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
+	expect(paneCount(sentLayout(0))).toBe(2);
+	await expect.element(screen.getByTestId('code-tab').nth(1)).toBeVisible();
+});
+
+test('a_closed_tab_leaves_at_once_and_the_reduced_layout_is_sent', async () => {
+	const screen = await readyPage();
+	const releases = holdReconciles();
 	await screen.getByTestId('code-tab-close').click();
-	await expect.element(screen.getByText('close offline')).toBeVisible();
-	await expect.element(screen.getByTestId('stub-pane')).toBeVisible();
-	expect(saveCodeLayout).not.toHaveBeenCalledWith('s1', expect.objectContaining({ tabs: [] }));
-	await screen.getByRole('button', { name: 'Retry' }).click();
 	await expect.element(screen.getByTestId('code-empty')).toBeVisible();
-	expect(closePaneTerminal).toHaveBeenCalledTimes(2);
-	expect(closePaneTerminal).toHaveBeenLastCalledWith('s1', 'pane-1');
-	expect(saveCodeLayout).toHaveBeenLastCalledWith('s1', expect.objectContaining({ tabs: [] }));
+	expect(paneCount(sentLayout(0))).toBe(0);
+	releases[0]!();
+});
+
+test('a_tab_closed_while_the_session_is_left_and_reopened_does_not_come_back', async () => {
+	const first = await readyPage();
+	const releases = holdReconciles();
+	await first.getByTestId('code-tab-close').click();
+	await first.unmount();
+	const second = await render(CodePageHost);
+	await expect.element(second.getByTestId('code-empty')).toBeVisible();
+	releases[0]!();
+	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
+	await expect.element(second.getByTestId('code-empty')).toBeVisible();
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
+});
+
+test('a_remount_during_a_request_shows_the_terminal_the_request_returns', async () => {
+	const releases = holdReconciles();
+	const first = await render(CodePageHost);
+	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
+	await first.unmount();
+	const second = await render(CodePageHost);
+	await expect.element(second.getByTestId('stub-pane')).toHaveAttribute('data-terminal-id', '');
+	releases[0]!();
+	await expect
+		.element(second.getByTestId('stub-pane'))
+		.toHaveAttribute('data-terminal-id', 't-pane-1');
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
+});
+
+test('edits_made_during_a_request_are_sent_together_as_the_newest_layout_afterwards', async () => {
+	const screen = await readyPage();
+	const releases = holdReconciles();
+	await screen.getByTestId('code-split-right').click();
+	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
+	await screen.getByTestId('code-add-tab').click();
+	await screen.getByTestId('code-add-agent-shell').click();
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(1);
+	releases[0]!();
+	await vi.waitFor(() => expect(releases).toHaveLength(2));
+	releases[1]!();
+	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(2));
+	expect(paneCount(sentLayout(0))).toBe(2);
+	expect(paneCount(sentLayout(1))).toBe(3);
+});
+
+test('a_failed_request_shows_an_error_and_retry_sends_the_latest_layout', async () => {
+	const screen = await readyPage();
+	vi.mocked(reconcileCodeSession).mockRejectedValueOnce(new Error('split offline'));
+	await screen.getByTestId('code-split-right').click();
+	await expect.element(screen.getByText('split offline')).toBeVisible();
+	await screen.getByTestId('code-add-tab').click();
+	await screen.getByTestId('code-add-agent-shell').click();
+	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(2));
+	await expect.element(screen.getByText('split offline')).not.toBeInTheDocument();
+	expect(paneCount(sentLayout(1))).toBe(3);
+
+	vi.mocked(reconcileCodeSession).mockRejectedValueOnce(new Error('still offline'));
+	await screen.getByTestId('code-tab-close').first().click();
+	await expect.element(screen.getByText('still offline')).toBeVisible();
+	await screen.getByRole('button', { name: 'Retry' }).click();
+	await expect.element(screen.getByText('still offline')).not.toBeInTheDocument();
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(4);
+	expect(paneCount(sentLayout(3))).toBe(1);
+});
+
+test('a_pane_that_could_not_start_shows_its_error_with_a_retry', async () => {
+	const screen = await readyPage();
+	vi.mocked(reconcileCodeSession).mockImplementationOnce(async (_id, layout) => ({
+		layout,
+		panes: [
+			{ pane_id: 'pane-1', terminal_id: null, exited: false, error: 'claude is not installed' }
+		]
+	}));
+	await screen.getByTestId('code-split-right').click();
+	await expect.element(screen.getByText('claude is not installed')).toBeVisible();
+	await screen.getByRole('button', { name: 'Retry' }).click();
+	await expect.element(screen.getByText('claude is not installed')).not.toBeInTheDocument();
 });
 
 test('a_failed_restore_keeps_the_controls_disabled_and_retry_runs_it_again', async () => {
@@ -136,111 +202,4 @@ test('a_failed_restore_keeps_the_controls_disabled_and_retry_runs_it_again', asy
 		.element(screen.getByTestId('stub-pane'))
 		.toHaveAttribute('data-terminal-id', 't-pane-1');
 	await expect.element(screen.getByTestId('code-add-tab')).toBeEnabled();
-});
-
-test('an_exited_terminal_is_discarded_on_reload_and_the_pane_gets_a_fresh_one', async () => {
-	vi.mocked(listSessionTerminals).mockResolvedValue([
-		{ terminal_id: 't-dead', pane_id: 'pane-1', kind: 'shell', exited: true }
-	]);
-	const screen = await render(CodePageHost);
-	await expect
-		.element(screen.getByTestId('stub-pane'))
-		.toHaveAttribute('data-terminal-id', 't-pane-1');
-	expect(closeTerminal).toHaveBeenCalledWith('t-dead');
-	expect(openTerminal).toHaveBeenCalledTimes(1);
-});
-
-test('a_failed_new_tab_save_opens_no_terminal_and_retry_saves_again_then_opens', async () => {
-	const screen = await render(CodePageHost);
-	await expect
-		.element(screen.getByTestId('stub-pane'))
-		.toHaveAttribute('data-terminal-id', 't-pane-1');
-	vi.mocked(saveCodeLayout).mockRejectedValueOnce(new Error('save offline'));
-	await screen.getByTestId('code-add-tab').click();
-	await screen.getByTestId('code-add-agent-shell').click();
-	await expect.element(screen.getByText('save offline')).toBeVisible();
-	expect(openTerminal).toHaveBeenCalledTimes(1);
-	await screen.getByRole('button', { name: 'Retry' }).click();
-	await vi.waitFor(() => expect(openTerminal).toHaveBeenCalledTimes(2));
-	await expect.element(screen.getByText('save offline')).not.toBeInTheDocument();
-});
-
-test('a_failed_split_save_opens_no_terminal_and_retry_opens_it', async () => {
-	const screen = await render(CodePageHost);
-	await expect
-		.element(screen.getByTestId('stub-pane'))
-		.toHaveAttribute('data-terminal-id', 't-pane-1');
-	vi.mocked(saveCodeLayout).mockRejectedValueOnce(new Error('split offline'));
-	await screen.getByTestId('code-split-right').click();
-	await expect.element(screen.getByText('split offline')).toBeVisible();
-	expect(openTerminal).toHaveBeenCalledTimes(1);
-	await screen.getByRole('button', { name: 'Retry' }).click();
-	await vi.waitFor(() => expect(openTerminal).toHaveBeenCalledTimes(2));
-	await expect
-		.element(screen.getByTestId('stub-pane').nth(1))
-		.toHaveAttribute('data-terminal-id', expect.stringMatching(/^t-/));
-});
-
-test('a_cached_restore_saves_the_layout_before_it_opens_a_pane_whose_earlier_open_failed', async () => {
-	vi.mocked(saveCodeLayout).mockRejectedValueOnce(new Error('first save offline'));
-	const first = await render(CodePageHost);
-	await expect.element(first.getByText('first save offline')).toBeVisible();
-	expect(openTerminal).not.toHaveBeenCalled();
-	await first.unmount();
-	events.length = 0;
-	const second = await render(CodePageHost);
-	await expect
-		.element(second.getByTestId('stub-pane'))
-		.toHaveAttribute('data-terminal-id', 't-pane-1');
-	expect(events).toEqual(['save 1', 'open pane-1']);
-});
-
-test('a_tab_switch_waits_for_a_pending_close_and_its_reduced_layout_save', async () => {
-	const tab = (n: number) => ({
-		id: `tab-${n}`,
-		direction: null,
-		ratio: 0.5,
-		panes: [{ id: `pane-${n}`, kind: 'shell' }]
-	});
-	vi.mocked(getCodeSession).mockResolvedValue({
-		id: 's1',
-		folder: '/p',
-		layout: { tabs: [tab(1), tab(2), tab(3)], activeTabId: 'tab-1' }
-	} as never);
-	vi.mocked(listSessionTerminals).mockResolvedValue(
-		[1, 2, 3].map((n) => ({
-			terminal_id: `t-${n}`,
-			pane_id: `pane-${n}`,
-			kind: 'shell' as const,
-			exited: false
-		}))
-	);
-	const screen = await render(CodePageHost);
-	await expect.element(screen.getByTestId('stub-pane')).toHaveAttribute('data-terminal-id', 't-1');
-	events.length = 0;
-	let release: () => void = () => undefined;
-	vi.mocked(closePaneTerminal).mockImplementationOnce(async (_sessionId, paneId) => {
-		await new Promise<void>((resolve) => (release = resolve));
-		events.push(`close ${paneId}`);
-	});
-	await screen.getByTestId('code-tab-close').first().click();
-	await vi.waitFor(() => expect(closePaneTerminal).toHaveBeenCalledTimes(1));
-	await screen.getByTestId('code-tab').nth(1).getByRole('button').first().click();
-	expect(saveCodeLayout).not.toHaveBeenCalled();
-	release();
-	await vi.waitFor(() => expect(saveCodeLayout).toHaveBeenCalledTimes(2));
-	expect(events).toEqual(['close pane-1', 'save 2', 'save 2']);
-});
-
-test('a_failed_terminal_list_shows_the_restore_error_and_retry_restores_the_layout', async () => {
-	vi.mocked(listSessionTerminals).mockRejectedValueOnce(new Error('list offline'));
-	const screen = await render(CodePageHost);
-	await expect.element(screen.getByText('list offline')).toBeVisible();
-	await expect.element(screen.getByTestId('code-add-tab')).toBeDisabled();
-	expect(openTerminal).not.toHaveBeenCalled();
-	expect(closeTerminal).not.toHaveBeenCalled();
-	await screen.getByRole('button', { name: 'Retry' }).click();
-	await expect
-		.element(screen.getByTestId('stub-pane'))
-		.toHaveAttribute('data-terminal-id', 't-pane-1');
 });

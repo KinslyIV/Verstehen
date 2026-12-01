@@ -872,8 +872,11 @@ export interface paths {
 			cookie?: never;
 		};
 		get?: never;
-		/** Put Code Session Layout */
-		put: operations['put_code_session_layout_api_code_sessions__session_id__layout_put'];
+		/**
+		 * Reconcile Code Session
+		 * @description Save the layout, then close terminals of removed panes and open the missing ones.
+		 */
+		put: operations['reconcile_code_session_api_code_sessions__session_id__layout_put'];
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -927,61 +930,6 @@ export interface paths {
 		put?: never;
 		post?: never;
 		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/code/sessions/{session_id}/terminals': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** List Session Terminals */
-		get: operations['list_session_terminals_api_code_sessions__session_id__terminals_get'];
-		put?: never;
-		/** Open Terminal */
-		post: operations['open_terminal_api_code_sessions__session_id__terminals_post'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/terminals/{terminal_id}': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post?: never;
-		/** Close Terminal */
-		delete: operations['close_terminal_api_terminals__terminal_id__delete'];
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
-	'/api/code/sessions/{session_id}/panes/{pane_id}/terminal': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		post?: never;
-		/**
-		 * Close Pane Terminal
-		 * @description Close the pane's terminal; succeeds when none runs, so a retried close is safe.
-		 */
-		delete: operations['close_pane_terminal_api_code_sessions__session_id__panes__pane_id__terminal_delete'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -1658,9 +1606,12 @@ export interface components {
 			/** Members */
 			members: string[];
 		};
-		/** CodeLayoutInput */
-		CodeLayoutInput: {
-			layout: components['schemas']['JsonValue'];
+		/** CodeLayout */
+		CodeLayout: {
+			/** Tabs */
+			tabs: components['schemas']['LayoutTab'][];
+			/** Activetabid */
+			activeTabId: string | null;
 		};
 		/** CodeSessionDetail */
 		CodeSessionDetail: {
@@ -2246,6 +2197,29 @@ export interface components {
 			job_ids: string[];
 		};
 		JsonValue: unknown;
+		/** LayoutPane */
+		LayoutPane: {
+			/** Id */
+			id: string;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'shell' | 'claude' | 'codex';
+		};
+		/** LayoutTab */
+		LayoutTab: {
+			/** Id */
+			id: string;
+			/** Title */
+			title?: string | null;
+			/** Direction */
+			direction: ('right' | 'down') | null;
+			/** Ratio */
+			ratio: number;
+			/** Panes */
+			panes: components['schemas']['LayoutPane'][];
+		};
 		/** MarkerEntry */
 		MarkerEntry: {
 			/** Entry Id */
@@ -2443,39 +2417,6 @@ export interface components {
 			 */
 			ok: boolean;
 		};
-		/** OpenTerminalInput */
-		OpenTerminalInput: {
-			/**
-			 * Kind
-			 * @default shell
-			 * @enum {string}
-			 */
-			kind: 'shell' | 'claude' | 'codex';
-			/**
-			 * Cols
-			 * @default 80
-			 */
-			cols: number;
-			/**
-			 * Rows
-			 * @default 24
-			 */
-			rows: number;
-			/** Pane Id */
-			pane_id?: string | null;
-		};
-		/** OpenedTerminal */
-		OpenedTerminal: {
-			/** Id */
-			id: string;
-			/** Session Id */
-			session_id: string;
-			/**
-			 * Kind
-			 * @enum {string}
-			 */
-			kind: 'shell' | 'claude' | 'codex';
-		};
 		/** OptionAnswer */
 		OptionAnswer: {
 			/** Index */
@@ -2541,6 +2482,17 @@ export interface components {
 			 * Format: date-time
 			 */
 			expires_at: string;
+		};
+		/** PaneTerminalState */
+		PaneTerminalState: {
+			/** Pane Id */
+			pane_id: string;
+			/** Terminal Id */
+			terminal_id: string | null;
+			/** Exited */
+			exited: boolean;
+			/** Error */
+			error: string | null;
 		};
 		/** ParkedDismissal */
 		ParkedDismissal: {
@@ -2810,6 +2762,31 @@ export interface components {
 			/** Folders */
 			folders: string[];
 		};
+		/** ReconcileLayoutInput */
+		ReconcileLayoutInput: {
+			layout: components['schemas']['CodeLayout'];
+			/**
+			 * Cols
+			 * @default 80
+			 */
+			cols: number;
+			/**
+			 * Rows
+			 * @default 24
+			 */
+			rows: number;
+			/**
+			 * Restart Exited
+			 * @default false
+			 */
+			restart_exited: boolean;
+		};
+		/** ReconciledLayout */
+		ReconciledLayout: {
+			layout: components['schemas']['JsonValue'];
+			/** Panes */
+			panes: components['schemas']['PaneTerminalState'][];
+		};
 		/** RegionTuning */
 		RegionTuning: {
 			/**
@@ -2869,25 +2846,6 @@ export interface components {
 			usage?: {
 				[key: string]: components['schemas']['StageUsage'];
 			};
-		};
-		/** RunningTerminal */
-		RunningTerminal: {
-			/** Terminal Id */
-			terminal_id: string;
-			/** Pane Id */
-			pane_id: string | null;
-			/**
-			 * Kind
-			 * @enum {string}
-			 */
-			kind: 'shell' | 'claude' | 'codex';
-			/** Exited */
-			exited: boolean;
-		};
-		/** RunningTerminalsList */
-		RunningTerminalsList: {
-			/** Terminals */
-			terminals: components['schemas']['RunningTerminal'][];
 		};
 		/** SchemaMismatchError */
 		SchemaMismatchError: {
@@ -6958,7 +6916,7 @@ export interface operations {
 			};
 		};
 	};
-	put_code_session_layout_api_code_sessions__session_id__layout_put: {
+	reconcile_code_session_api_code_sessions__session_id__layout_put: {
 		parameters: {
 			query?: never;
 			header?: never;
@@ -6969,7 +6927,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['CodeLayoutInput'];
+				'application/json': components['schemas']['ReconcileLayoutInput'];
 			};
 		};
 		responses: {
@@ -6979,7 +6937,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['Ok'];
+					'application/json': components['schemas']['ReconciledLayout'];
 				};
 			};
 			/** @description Bad Request */
@@ -7130,207 +7088,6 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
-				};
-			};
-		};
-	};
-	list_session_terminals_api_code_sessions__session_id__terminals_get: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				session_id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description Successful Response */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['RunningTerminalsList'];
-				};
-			};
-			/** @description Bad Request */
-			400: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Validation Error */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['HTTPValidationError'];
-				};
-			};
-		};
-	};
-	open_terminal_api_code_sessions__session_id__terminals_post: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				session_id: string;
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['OpenTerminalInput'];
-			};
-		};
-		responses: {
-			/** @description Successful Response */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['OpenedTerminal'];
-				};
-			};
-			/** @description Bad Request */
-			400: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Validation Error */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['HTTPValidationError'];
-				};
-			};
-		};
-	};
-	close_terminal_api_terminals__terminal_id__delete: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				terminal_id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description Successful Response */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Ok'];
-				};
-			};
-			/** @description Bad Request */
-			400: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Validation Error */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['HTTPValidationError'];
-				};
-			};
-		};
-	};
-	close_pane_terminal_api_code_sessions__session_id__panes__pane_id__terminal_delete: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				session_id: string;
-				pane_id: string;
-			};
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description Successful Response */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['Ok'];
-				};
-			};
-			/** @description Bad Request */
-			400: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Not Found */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ApiError'];
-				};
-			};
-			/** @description Validation Error */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

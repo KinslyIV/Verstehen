@@ -58,32 +58,45 @@ FONT_STYLE_PATTERNS: dict[str, str] = {
     "bold-italic": ":weight=bold:slant=italic",
 }
 BOLD_WEIGHT = 180
-MATCH_FORMAT = "%{family}|%{weight}|%{slant}|%{file}"
+MATCH_FORMAT = "%{family}|%{index}|%{file}"
+QUERY_FORMAT = "%{weight}|%{slant}\n"
+
+
+def _file_has_style(file: Path, index: str, style: str) -> bool:
+    """Whether the face inside the file is itself bold or italic, not just matched as such."""
+    output = _run_fontconfig(["fc-query", "-i", index, "-f", QUERY_FORMAT, str(file)])
+    first = output.splitlines()[0].split("|") if output and output.strip() else []
+    if len(first) != 2:
+        return False
+    try:
+        weight, slant = float(first[0]), float(first[1])
+    except ValueError:
+        return False
+    if style in ("bold", "bold-italic") and weight < BOLD_WEIGHT:
+        return False
+    return style not in ("italic", "bold-italic") or slant > 0
 
 
 def _match_font_file(family: str, style: str) -> Path | None:
-    """The file fontconfig picks for the style, only when its family, weight and slant fit it."""
+    """The file fontconfig picks for the style, only when its family fits and the file has the style."""
     output = _run_fontconfig(
         ["fc-match", "-f", MATCH_FORMAT, family + FONT_STYLE_PATTERNS[style]]
     )
-    parts = output.strip().split("|", 3) if output else []
-    if len(parts) != 4 or not parts[3]:
+    parts = output.strip().split("|", 2) if output else []
+    if len(parts) != 3 or not parts[2]:
         return None
-    families, weight_text, slant_text, file = parts
+    families, index, file = parts
     try:
-        weight, slant = float(weight_text), float(slant_text)
         candidate = Path(file).resolve()
-    except OSError, ValueError:
+    except OSError:
         return None
     if family not in {name.strip() for name in families.split(",")}:
-        return None
-    if style in ("bold", "bold-italic") and weight < BOLD_WEIGHT:
-        return None
-    if style in ("italic", "bold-italic") and slant <= 0:
         return None
     if candidate.suffix.lower() not in ALLOWED_FONT_SUFFIXES:
         return None
     if candidate not in _monospace_font_files() or not candidate.is_file():
+        return None
+    if style != "regular" and not _file_has_style(candidate, index, style):
         return None
     return candidate
 

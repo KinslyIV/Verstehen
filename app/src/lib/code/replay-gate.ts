@@ -1,7 +1,7 @@
 import type { Terminal } from '@xterm/xterm';
 
 /** Closed while scrollback is replayed, so xterm's replies to old queries never reach the live PTY. */
-export function createReplayGate(terminal: Pick<Terminal, 'write'>) {
+export function createReplayGate(terminal: Pick<Terminal, 'write'>, onLive: () => void) {
 	let replaying = true;
 	return {
 		get allowsInput() {
@@ -14,6 +14,7 @@ export function createReplayGate(terminal: Pick<Terminal, 'write'>) {
 		end() {
 			terminal.write('', () => {
 				replaying = false;
+				onLive();
 			});
 		}
 	};

@@ -73,8 +73,7 @@ export type PluginList = components['schemas']['PluginList'];
 export type CodeSessionDetail = components['schemas']['CodeSessionDetail'];
 export type TerminalAgent = components['schemas']['TerminalAgent'];
 export type PaneKind = TerminalAgent['kind'];
-export type OpenedTerminal = components['schemas']['OpenedTerminal'];
-export type RunningTerminal = components['schemas']['RunningTerminal'];
+export type ReconciledLayout = components['schemas']['ReconciledLayout'];
 export type ProposalOutcome = components['schemas']['ProposalOutcome'];
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
@@ -735,53 +734,24 @@ export async function createCodeSession(
 export async function getCodeSession(id: string, signal?: AbortSignal): Promise<CodeSessionDetail> {
 	return (await request(codeSessionPath(id), { signal })).json();
 }
-export async function saveCodeLayout(id: string, layout: unknown): Promise<void> {
-	await requestSettled(`${codeSessionPath(id)}/layout`, {
-		method: 'PUT',
-		body: JSON.stringify({ layout })
-	});
+/** Saves the layout, then the backend closes terminals of removed panes and opens missing ones. */
+export async function reconcileCodeSession(
+	id: string,
+	layout: unknown,
+	restartExited = false
+): Promise<ReconciledLayout> {
+	return (
+		await request(`${codeSessionPath(id)}/layout`, {
+			method: 'PUT',
+			body: JSON.stringify({ layout, restart_exited: restartExited })
+		})
+	).json();
 }
 export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
 	return (await (await request('/api/terminal/agents', { signal })).json()).agents;
 }
 export async function listTerminalFonts(signal?: AbortSignal): Promise<string[]> {
 	return (await (await request('/api/terminal/fonts', { signal })).json()).families;
-}
-export async function listSessionTerminals(
-	sessionId: string,
-	signal?: AbortSignal
-): Promise<RunningTerminal[]> {
-	return (await (await request(`${codeSessionPath(sessionId)}/terminals`, { signal })).json())
-		.terminals;
-}
-export async function openTerminal(
-	sessionId: string,
-	paneId: string,
-	kind: PaneKind = 'shell',
-	cols = 80,
-	rows = 24
-): Promise<OpenedTerminal> {
-	return (
-		await request(`${codeSessionPath(sessionId)}/terminals`, {
-			method: 'POST',
-			body: JSON.stringify({ kind, cols, rows, pane_id: paneId })
-		})
-	).json();
-}
-export async function closePaneTerminal(sessionId: string, paneId: string): Promise<void> {
-	await requestSettled(
-		`${codeSessionPath(sessionId)}/panes/${encodeURIComponent(paneId)}/terminal`,
-		{ method: 'DELETE' }
-	);
-}
-export async function closeTerminal(terminalId: string): Promise<void> {
-	try {
-		await requestSettled(`/api/terminals/${encodeURIComponent(terminalId)}`, {
-			method: 'DELETE'
-		});
-	} catch (error) {
-		if (!(error instanceof ApiError && error.status === 404)) throw error;
-	}
 }
 export function terminalWebSocketUrl(terminalId: string): string {
 	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';

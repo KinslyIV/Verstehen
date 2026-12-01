@@ -1,117 +1,103 @@
 import { SvelteMap } from 'svelte/reactivity';
-import type { OpenedTerminal, PaneKind } from '#lib/api/client.js';
-import { hasPane, setPaneTerminal, toPersistedLayout, type CodeLayoutState } from './layout.js';
+import { reconcileCodeSession, type ReconciledLayout } from '#lib/api/client.js';
+import {
+	findPane,
+	markPaneExited,
+	setPaneTerminal,
+	toPersistedLayout,
+	type CodeLayoutState
+} from './layout.js';
 
+/** One Code session's layout and terminal ids, shared by every page mount until the app reloads. */
 export interface LiveCodeSession {
 	folder: string;
 	layout: CodeLayoutState;
+	error: string | null;
 }
 
-type SendLayout = (sessionId: string, layout: unknown) => Promise<void>;
+interface Sync {
+	dirty: boolean;
+	done: Promise<void>;
+}
 
 const liveSessions = new SvelteMap<string, LiveCodeSession>();
-const pendingOpens = new SvelteMap<string, Promise<string | null>>();
-const operationTails = new SvelteMap<string, Promise<unknown>>();
-const waitingSaves = new SvelteMap<string, Promise<void>>();
+const syncs = new SvelteMap<string, Sync>();
 
 export function getLiveCodeSession(sessionId: string): LiveCodeSession | undefined {
 	return liveSessions.get(sessionId);
 }
 
-export function setLiveCodeSession(sessionId: string, entry: LiveCodeSession): void {
-	liveSessions.set(sessionId, entry);
+export function startLiveCodeSession(sessionId: string, folder: string, layout: CodeLayoutState) {
+	liveSessions.set(sessionId, { folder, layout, error: null });
 }
 
 export function forgetCodeSession(sessionId: string): void {
 	liveSessions.delete(sessionId);
-	operationTails.delete(sessionId);
-	waitingSaves.delete(sessionId);
 }
 
-/** Layout saves, terminal opens and terminal closes of one session run one at a time, in order. */
-function runInOrder<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-	const result = (operationTails.get(sessionId) ?? Promise.resolve()).then(task);
-	operationTails.set(
-		sessionId,
-		result.catch(() => undefined)
-	);
-	return result;
-}
-
-async function sendLatestLayout(sessionId: string, send: SendLayout): Promise<void> {
+/** Replace the session's layout in place; call `syncLayout` to send it. */
+export function editLayout(
+	sessionId: string,
+	update: (layout: CodeLayoutState) => CodeLayoutState
+): void {
 	const live = liveSessions.get(sessionId);
-	if (live) await send(sessionId, toPersistedLayout(live.layout));
+	if (!live) return;
+	const layout = update(live.layout);
+	if (layout !== live.layout) liveSessions.set(sessionId, { ...live, layout });
 }
 
-/** Save the session's newest layout; saves waiting in the queue merge into one. Rejects on failure. */
-export function saveLayout(sessionId: string, send: SendLayout): Promise<void> {
-	const waiting = waitingSaves.get(sessionId);
-	if (waiting) return waiting;
-	const save = runInOrder(sessionId, async () => {
-		waitingSaves.delete(sessionId);
-		await sendLatestLayout(sessionId, send);
+function applyReconciled(sessionId: string, { panes }: ReconciledLayout): void {
+	editLayout(sessionId, (layout) => {
+		let next = layout;
+		for (const result of panes) {
+			const pane = findPane(next, result.pane_id);
+			if (!pane || result.terminal_id === null) continue;
+			if (pane.terminalId !== result.terminal_id) {
+				next = setPaneTerminal(next, result.pane_id, result.terminal_id);
+			}
+			if (result.exited && !findPane(next, result.pane_id)?.exited) {
+				next = markPaneExited(next, result.pane_id, null);
+			}
+		}
+		return next;
 	});
-	waitingSaves.set(sessionId, save);
-	return save;
+	const live = liveSessions.get(sessionId);
+	const failed = panes.find((pane) => pane.error !== null);
+	if (live) liveSessions.set(sessionId, { ...live, error: failed?.error ?? null });
 }
 
-/** A pane's terminal could not be confirmed closed; the pane stays in the layout. */
-export class PaneCloseFailed extends Error {}
-
-/** Close the panes' terminals; once confirmed, apply `reduce` to the layout and save it. */
-export function closePaneTerminals(
-	sessionId: string,
-	paneIds: string[],
-	closePaneTerminal: (paneId: string) => Promise<void>,
-	reduce: (layout: CodeLayoutState) => CodeLayoutState,
-	send: SendLayout
-): Promise<void> {
-	return runInOrder(sessionId, async () => {
-		try {
-			await Promise.all(paneIds.map(closePaneTerminal));
-		} catch (cause) {
-			throw new PaneCloseFailed(
-				cause instanceof Error ? cause.message : 'Could not close the terminal.'
+async function runSync(sessionId: string, sync: Sync, restartExited: boolean): Promise<void> {
+	try {
+		do {
+			sync.dirty = false;
+			const live = liveSessions.get(sessionId);
+			if (!live) return;
+			const result = await reconcileCodeSession(
+				sessionId,
+				toPersistedLayout(live.layout),
+				restartExited
 			);
-		}
+			restartExited = false;
+			applyReconciled(sessionId, result);
+		} while (sync.dirty);
+	} catch (cause) {
 		const live = liveSessions.get(sessionId);
-		if (live) liveSessions.set(sessionId, { ...live, layout: reduce(live.layout) });
-		await sendLatestLayout(sessionId, send);
-	});
+		const error = cause instanceof Error ? cause.message : 'Could not save the layout.';
+		if (live) liveSessions.set(sessionId, { ...live, error });
+	} finally {
+		syncs.delete(sessionId);
+	}
 }
 
-/** Open a pane's terminal once, after its layout is saved; a failed save rejects, opening nothing. */
-export function openPaneTerminal(
-	sessionId: string,
-	paneId: string,
-	kind: PaneKind,
-	open: (sessionId: string, paneId: string, kind: PaneKind) => Promise<OpenedTerminal>,
-	close: (terminalId: string) => Promise<void>,
-	send: SendLayout
-): Promise<string | null> {
-	const key = `${sessionId}:${paneId}`;
-	const inFlight = pendingOpens.get(key);
-	if (inFlight) return inFlight;
-	const paneIsLive = () => {
-		const live = liveSessions.get(sessionId);
-		return live !== undefined && hasPane(live.layout, paneId);
-	};
-	const opening = runInOrder(sessionId, async () => {
-		if (!paneIsLive()) return null;
-		await sendLatestLayout(sessionId, send);
-		if (!paneIsLive()) return null;
-		const opened = await open(sessionId, paneId, kind);
-		const live = liveSessions.get(sessionId);
-		if (!live || !hasPane(live.layout, paneId)) {
-			void close(opened.id).catch(() => undefined);
-			return null;
-		}
-		liveSessions.set(sessionId, {
-			...live,
-			layout: setPaneTerminal(live.layout, paneId, opened.id)
-		});
-		return opened.id;
-	}).finally(() => pendingOpens.delete(key));
-	pendingOpens.set(key, opening);
-	return opening;
+/** Send the newest layout, one request in flight; a failure sets `error` and a new call retries. */
+export function syncLayout(sessionId: string, restartExited = false): Promise<void> {
+	const running = syncs.get(sessionId);
+	if (running) {
+		running.dirty = true;
+		return running.done;
+	}
+	const sync: Sync = { dirty: false, done: Promise.resolve() };
+	syncs.set(sessionId, sync);
+	sync.done = runSync(sessionId, sync, restartExited);
+	return sync.done;
 }

@@ -38,7 +38,7 @@ async def _read_until(
     *,
     timeout: float = 5.0,
 ) -> bytes:
-    collected = bytearray(subscription.scrollback)
+    collected = bytearray(subscription.scrollback + subscription.undelivered)
     if marker in collected:
         return bytes(collected)
     deadline = time.monotonic() + timeout
@@ -289,6 +289,75 @@ def test_reattach_replays_scrollback_and_does_not_duplicate_live_output(
                     assert isinstance(event, TerminalOutput)
                     live.extend(event.data)
                 assert b"__FIRST_OUT__" not in live
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+async def _wait_for_unattached_output(terminal: PtyProcess, marker: bytes) -> None:
+    deadline = time.monotonic() + 5.0
+    while marker not in terminal._scrollback.snapshot():
+        assert time.monotonic() < deadline, f"no {marker!r} in the scrollback"
+        await asyncio.sleep(0.02)
+
+
+def test_output_no_client_received_is_undelivered_and_replays_once_a_client_got_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            service.write(terminal.id, b"printf '__BEFORE_%s__' 'ATTACH'\n")
+            await _wait_for_unattached_output(terminal, b"__BEFORE_ATTACH__")
+            with service.attach(terminal.id) as first:
+                assert first.scrollback == b""
+                assert b"__BEFORE_ATTACH__" in first.undelivered
+                service.write(terminal.id, b"printf '__WHILE_%s__' 'ATTACHED'\n")
+                await _read_until(first, b"__WHILE_ATTACHED__")
+            with service.attach(terminal.id) as second:
+                assert b"__BEFORE_ATTACH__" in second.scrollback
+                assert b"__WHILE_ATTACHED__" in second.scrollback
+                assert second.undelivered == b""
+            service.write(terminal.id, b"printf '__BETWEEN_%s__' 'CLIENTS'\n")
+            await _wait_for_unattached_output(terminal, b"__BETWEEN_CLIENTS__")
+            with service.attach(terminal.id) as third:
+                assert b"__WHILE_ATTACHED__" in third.scrollback
+                assert b"__BETWEEN_CLIENTS__" not in third.scrollback
+                assert b"__BETWEEN_CLIENTS__" in third.undelivered
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_the_delivered_offset_follows_scrollback_trimming(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService(max_scrollback_lines=20, max_scrollback_bytes=2048)
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            service.write(
+                terminal.id,
+                b"seq 1 1000; printf '__FIRST_%s__\\n' 'MARK'\n",
+            )
+            await _wait_for_unattached_output(terminal, b"__FIRST_MARK__")
+            with service.attach(terminal.id) as first:
+                assert first.scrollback == b""
+                assert b"__FIRST_MARK__" in first.undelivered
+                assert len(first.undelivered) <= 2048
+            service.write(terminal.id, b"printf '__LATER_%s__\\n' 'MARK'\n")
+            await _wait_for_unattached_output(terminal, b"__LATER_MARK__")
+            with service.attach(terminal.id) as second:
+                assert b"__FIRST_MARK__" in second.scrollback
+                assert b"__LATER_MARK__" in second.undelivered
+                assert b"__LATER_MARK__" not in second.scrollback
         finally:
             await service.close_all()
 

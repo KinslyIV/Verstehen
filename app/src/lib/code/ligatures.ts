@@ -1,4 +1,5 @@
 import type { Terminal } from '@xterm/xterm';
+import type { Font } from 'font-ligatures';
 import { getTerminalFontFile } from '#lib/api/client.js';
 
 export type LigatureFont = {
@@ -31,10 +32,16 @@ async function addFace(alias: string, buffer: ArrayBuffer, descriptors: FontFace
 	document.fonts.add(await new FontFace(alias, buffer, descriptors).load());
 }
 
+/** font-ligatures builds lookup trees from the font's `calt` rules and has none for other fonts. */
+function hasLigatureRules(parsed: Font): boolean {
+	return ((parsed as unknown as { _lookupTrees?: unknown[] })._lookupTrees?.length ?? 0) > 0;
+}
+
 async function fetchLigatureFont(family: string): Promise<LigatureFont | null> {
 	const buffer = await getTerminalFontFile(family);
 	const { loadBuffer } = await import('font-ligatures');
 	const parsed = loadBuffer(buffer, { cacheSize: 100_000 });
+	if (!hasLigatureRules(parsed)) return null;
 	const alias = `Verstehen Terminal ${family}`;
 	await addFace(alias, buffer, {});
 	await Promise.all(
@@ -49,7 +56,7 @@ async function fetchLigatureFont(family: string): Promise<LigatureFont | null> {
 	};
 }
 
-/** Load and parse the font file of `family` once; null when it is missing or unparseable. */
+/** Load and parse the font file of `family` once; null when it is missing, unparseable, or has no ligature rules. */
 export function loadLigatureFont(family: string): Promise<LigatureFont | null> {
 	let font = loadedFonts.get(family);
 	if (!font) {

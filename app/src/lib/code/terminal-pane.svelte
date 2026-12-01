@@ -164,12 +164,14 @@
 		let lagCloses = 0;
 		let everOpened = false;
 		let exited = false;
-		let gate = createReplayGate(term);
+		let gate = createReplayGate(term, () => undefined);
 
 		const connect = () => {
 			term.reset();
-			gate = createReplayGate(term);
 			const next = new WebSocket(terminalWebSocketUrl(terminalId));
+			gate = createReplayGate(term, () => {
+				if (!disposed && ws === next) ready = true;
+			});
 			next.binaryType = 'arraybuffer';
 			ws = next;
 			socket = next;
@@ -185,7 +187,6 @@
 				everOpened = true;
 				fitAndResize();
 				sendResize(term, next);
-				ready = true;
 			});
 
 			next.addEventListener('message', (event) => {
@@ -270,6 +271,14 @@
 	>
 		<div bind:this={host} class="h-full w-full"></div>
 	</div>
+	{#if pane.terminalId && !ready && !disconnected && !pane.exited}
+		<span
+			data-testid="code-pane-connecting"
+			class="pointer-events-none absolute right-3 bottom-1.5 rounded bg-muted/80 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+		>
+			Connecting…
+		</span>
+	{/if}
 	{#if disconnected && !pane.exited}
 		<div
 			data-testid="code-pane-disconnected"

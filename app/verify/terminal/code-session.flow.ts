@@ -72,12 +72,17 @@ test('code-session', async ({ page, projectFolder }) => {
 	await expect(panes.first()).toContainText('hi');
 
 	const sessionId = page.url().match(/\/session\/([^/?#]+)/)![1]!;
-	const running = async () =>
-		(
-			(await (await page.request.get(`/api/code/sessions/${sessionId}/terminals`)).json()) as {
-				terminals: { terminal_id: string; pane_id: string }[];
-			}
-		).terminals;
+	const running = async () => {
+		const { layout } = (await (
+			await page.request.get(`/api/code/sessions/${sessionId}`)
+		).json()) as {
+			layout: unknown;
+		};
+		const reconciled = (await (
+			await page.request.put(`/api/code/sessions/${sessionId}/layout`, { data: { layout } })
+		).json()) as { panes: { pane_id: string; terminal_id: string }[] };
+		return reconciled.panes;
+	};
 	const shellPid = async (label: string) => {
 		await panes.first().click();
 		await page.keyboard.type(`echo "${label}=$$"`);
@@ -99,21 +104,23 @@ test('code-session', async ({ page, projectFolder }) => {
 	expect(await running()).toEqual(terminalsBefore);
 
 	const secondPaneId = (await panes.nth(1).getAttribute('data-pane-id'))!;
-	const closedTerminal = terminalsBefore.find((terminal) => terminal.pane_id === secondPaneId)!;
-	await page.goto('about:blank');
-	const closeResponse = await page.request.delete(`/api/terminals/${closedTerminal.terminal_id}`);
-	expect(closeResponse.ok()).toBe(true);
-	await page.goto(`/session/${sessionId}`);
+	const exitedTerminal = terminalsBefore.find((terminal) => terminal.pane_id === secondPaneId)!;
+	await panes.nth(1).click();
+	await page.keyboard.type('exit');
+	await page.keyboard.press('Enter');
+	await expect(page.getByTestId('code-pane-exited')).toBeVisible();
+	await page.reload();
 	await expect(panes).toHaveCount(2);
 	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
 	await expect(panes.nth(1)).toHaveAttribute('data-terminal-ready', 'true');
+	await expect(page.getByTestId('code-pane-exited')).toHaveCount(0);
 	const terminalsAfter = await running();
 	expect(terminalsAfter).toHaveLength(3);
 	const byPane = (list: typeof terminalsAfter, paneId: string) =>
 		list.find((terminal) => terminal.pane_id === paneId)!.terminal_id;
 	const firstPaneId = (await panes.first().getAttribute('data-pane-id'))!;
 	expect(byPane(terminalsAfter, firstPaneId)).toBe(byPane(terminalsBefore, firstPaneId));
-	expect(byPane(terminalsAfter, secondPaneId)).not.toBe(closedTerminal.terminal_id);
+	expect(byPane(terminalsAfter, secondPaneId)).not.toBe(exitedTerminal.terminal_id);
 	await expect(panes.nth(1)).toContainText(basename(projectFolder));
 	await panes.nth(1).click();
 	await page.keyboard.type('echo right-pane-$((6*7)) && touch .verify-reload');

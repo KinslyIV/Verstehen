@@ -50,19 +50,23 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   (`tcgetpgrp`, never the app's own), then SIGKILL after a 0.5 s grace. Closing a terminal ends its
   foreground job too.
 - **Scrollback** is raw output kept as lines, capped at 10,000 lines and 2 MiB, in memory only. A
-  subscriber gets the scrollback snapshot on attach, then live output.
+  subscriber gets the scrollback on attach, split by a **delivered offset** (the stream position up to
+  which some attached client has been sent output): `scrollback` is what a client already got (a
+  replay), `undelivered` what none did (sent as live output after `replay-end`), then live output.
 - **A subscriber's pending output is byte-capped** (1 MiB). Past it, the subscription is dropped with
   `TerminalLagged`; the socket closes with code **4001** and the page reattaches from scrollback.
 - **`TerminalService`** owns terminals by id: `open` (validates size, folder, pane kind; `shell` runs
   `$SHELL -l`, agents only when on `PATH`; `TERM=xterm-256color`, `COLORTERM=truecolor`, `VERSTEHEN_*`
-  variables removed), `get`, `list_session`, `find_pane`, `attach`, `write`, `resize`, `close`,
-  `close_session`, `close_all` (app shutdown). Deleting a Code session calls `close_session`
+  variables removed), `reconcile`, `get`, `list_session`, `find_pane`, `attach`, `write`, `resize`,
+  `close`, `close_session`, `close_all` (app shutdown). Deleting a Code session calls `close_session`
   ([`SessionService`](../../backend/src/verstehen/session/sessions.py)); the project folder is never touched.
 - **Terminals live as long as the app**, across session switches and page reloads; quitting ends them.
   After an app restart nothing runs, so every saved pane starts fresh.
-- **Pane ids.** The page gives each pane an id; the terminal records it. Opening a terminal for a
-  pane that already has a *running* terminal returns that one (idempotent); an exited one is closed
-  and replaced. Reattach after a reload matches terminals by pane id.
+- **Pane ids.** The page gives each pane an id; the terminal records it. `reconcile(session, folder,
+  panes)` closes the session's terminals whose pane id is not in `panes` (orphans included), keeps
+  a *running* terminal per pane (idempotent), opens the missing ones, and replaces an exited one only
+  with `restart_exited`. A pane that cannot start (a missing agent) comes back with an error and no
+  terminal. Reattach after a reload matches terminals by pane id.
 
 ## Routes and access
 
@@ -70,11 +74,11 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 
 | Route | Does |
 |---|---|
-| `POST /api/code/sessions`, `GET …/{id}`, `PUT …/{id}/layout` | create (folder must be an existing directory; optional `folder_id`), read with folder and layout, save the layout |
+| `POST /api/code/sessions`, `GET …/{id}` | create (folder must be an existing directory; optional `folder_id`), read with folder and layout |
+| `PUT /api/code/sessions/{id}/layout` | **reconcile**: under the session's runtime lock, save the layout (tabs, panes with ids and kinds, direction, ratio, active tab; invalid is 400), then close terminals of removed panes and open missing ones (optional `cols`, `rows`, `restart_exited`). Answers the layout and `panes: [{pane_id, terminal_id \| null, exited, error \| null}]`. A failed save opens and closes nothing. |
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
-| `POST /api/code/sessions/{id}/terminals`, `GET …/terminals`, `DELETE /api/terminals/{id}`, `DELETE /api/code/sessions/{id}/panes/{pane_id}/terminal` | open (under the session's runtime lock), list running terminals with pane ids, close by id, close by pane id (succeeds when nothing runs) |
-| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start"}`, the scrollback as one binary frame, `{type: "replay-end"}`, then live output and `{type: "exit", code}` out |
+| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start"}`, the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output and live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
 
 - **Available only in desktop mode, or in verification mode** (`VERSTEHEN_VERIFY_TOKEN`, at least 64
@@ -87,7 +91,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 - **Fonts.** `fc-list :spacing=mono` lists families. `font-file` resolves the family with `fc-match`
   and serves only a `.ttf`, `.otf`, or `.ttc` that fontconfig itself lists as monospace. `style`
   (`regular`, `bold`, `italic`, `bold-italic`) maps to `weight`/`slant` patterns; the match must
-  report the requested family and a bold weight or italic slant, or the style answers **204** (as
+  report the requested family, and `fc-query` on the matched file and face index must show the file
+  itself is bold or italic (fc-match may report a synthesized slant), or the style answers **204** (as
   does a match that is the regular file). `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
   runs a fixed picker.
 - **The Qt folder picker** (`DesktopFolderPicker`) lives on the Qt main thread and opens
@@ -107,19 +112,20 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   **empty tab state** with only **+** ("No open terminals"). A saved empty layout restores empty; a
   session never saved starts with one shell tab. A pane shows a corner × only when split; an exited
   pane shows "Exited" and a ×.
-- **Live-terminals store** (`live-terminals.svelte.ts`) keeps each session's layout and terminal ids
-  across page navigation. One **ordered queue per session** runs layout saves, terminal opens, and
-  terminal closes one at a time; queued saves merge into one. Invariant: *the saved layout is always
-  a superset of the live terminals.* An open saves the layout first (a failed save rejects and opens
-  nothing; the pane offers Retry), a close deletes the pane's terminal by pane id and keeps the pane (error and
-  Retry) until the backend confirms, then removes it and saves the reduced layout, and a pane removed
-  while its open waits opens nothing.
-- **Reload reattaches.** On load the page restores the saved layout, lists the session's running
-  terminals, attaches panes whose pane id matches, starts fresh terminals for the rest, and closes
-  running terminals outside the layout (orphans).
-- **Replay.** The scrollback replay sits between `replay-start` and `replay-end`; `replay-gate.ts`
-  drops xterm's input (query replies) until xterm's write callback after the replay fires, so old
-  queries get no reply. Live output keeps replies on.
+- **Live-terminals store** (`live-terminals.svelte.ts`) holds each session's layout, terminal ids,
+  and error, shared by every page mount; the page derives from it and keeps no copy. An edit changes
+  the layout at once and calls `syncLayout`: one reconcile request in flight per session, edits made
+  meanwhile sent afterwards as the newest layout, the answer applied as terminal ids and exited marks
+  (a pane removed meanwhile is ignored; the next request closes its terminal). A failure or a pane
+  error shows a message with **Retry**, which sends the newest layout again. A remount during a
+  request just observes its result.
+- **Reload reattaches.** With no live state, the page reads the saved layout (or one shell tab for a
+  session never saved) and reconciles it with `restart_exited`: running panes reattach, missing or
+  exited ones start fresh, orphans close.
+- **Replay.** The replay sits between `replay-start` and `replay-end`; `replay-gate.ts` drops xterm's
+  input (query replies) until xterm's write callback after the replay fires, so old queries get no
+  reply. Output after `replay-end` (including never-delivered output) keeps replies on. The pane shows
+  **Connecting…** and sets `data-terminal-ready` only after that callback.
 - **Socket and reconnect** (`reconnect.ts`, `terminal-pane.svelte`): a close after the socket had
   opened retries three times at 0.5, 1, and 2 s (a connection that stayed up 5 s resets the count);
   a socket that never opened shows **Disconnected, Reconnect** at once; a 4001 lag close reattaches
@@ -136,14 +142,14 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   the font file once per family, parses it with `font-ligatures` (`loadBuffer`; `vite.config.ts` stubs
   its Node-only lookup), and registers xterm's character joiner with the found ranges (code points
   converted to UTF-16 offsets). The same buffer is registered as a `FontFace` under an alias, with
-  the real bold, italic, and bold-italic files as variants (a 204 skips one). A font with no
-  ligature rules gets the alias too (the joiner finds no ranges).
+  the real bold, italic, and bold-italic files as variants (a 204 skips one). A font whose parsed
+  tables have no `calt` lookup rules gets no alias and no joiner and renders unchanged.
   Turning the switch off removes the joiner. See the [spike](../spikes/terminal-ligatures.md).
 
 ## Tests
 
 Backend `backend/tests/terminal/` (real shells: echo, resize, exit, `close_session`, `close_all`,
-lag, access refusals, WebSocket round trip, fonts), `backend/tests/store/test_code_sessions.py`,
+lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts), `backend/tests/store/test_code_sessions.py`,
 `backend/tests/sync/test_sync.py`, `backend/tests/shell/folder_picker_probe.py` (offscreen Qt). The
 fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` is generated for this repo
 (AGPL); its generator is not committed. Flows: `code-session`, `code-shortcuts`,
@@ -152,5 +158,5 @@ fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` is generate
 ## Traps
 
 - A terminal is killed by `close`, `close_session`, or `close_all`, never by a socket closing.
-- The page must never open a terminal for an unsaved pane; go through `openPaneTerminal`.
+- Never open or close terminals from the page directly; edit the layout and call `syncLayout`.
 - `TerminalRefused` carries its HTTP status; routes map it, they do not guess.
