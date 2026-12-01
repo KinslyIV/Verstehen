@@ -14,6 +14,29 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**PyMuPDF switch (implementation):**
+
+- **PyMuPDF is pinned to `>=1.28.2,<2`.** Alternative: 2.x. Consequence: 2.x pulls in onnxruntime
+  and numpy; the package grows 228 → 250 MB compressed (513 → 562 MB installed), not more.
+- **A non-PDF or password-protected file is refused** ("File is not a PDF", "PDF is password
+  protected") by the PDF tools and notes import. Alternative: let MuPDF open other formats it
+  supports (XPS, EPUB). Consequence: only real PDFs are read, as with PDFium.
+- **Notes-import lines are rebuilt from MuPDF's characters**: same-baseline, non-overlapping,
+  horizontal fragments join (left to right by position; drawing order when any glyph is
+  right-to-left), and a space goes where glyph boxes are more than a quarter em apart; Symbol-font
+  bullets map to •/▪/●. Alternative: MuPDF's own lines. Consequence: lists, titles, tables, and
+  RTL text match PDFium's output; round-4 fixes (mixed-direction lines) were not re-reviewed.
+
+**PDF figures (implementation):**
+
+- **The annotated picture is published atomically against abort, and a file is never deleted.**
+  `finish` writes the picture and commits the done update under the runner's image lock, and `abort`
+  takes the same lock before it changes the job. Alternative: delete the file when the job ends
+  without a result. Consequence: an abort either lands first (nothing written) or finds the job done.
+  Session deletion removes unreferenced images under the same lock. If the done commit fails after
+  the write (a database error, or a deletion synced from another device that removed the job), the
+  content-hash file stays, because other results or `show_image` may share it.
+
 **Option letters (implementation):**
 
 - **`option_order` is snake_case in the stored answer** (like every other answer field); only the
@@ -428,13 +451,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
   file and `font-ligatures`, gated by a spike.
 - **A focused terminal gets every key**, Verstehen's shortcuts included.
 
-**PyMuPDF, PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
-
-- **PyMuPDF replaces pypdfium2 everywhere** (PDF worker, notes imports, self-check) before PDF
-  figure annotation is built on it. One PDF library; about 20–30 MB more package size.
-- **Visual jobs save the annotated picture only on success**, photos included, as LH does; a failed
-  or aborted job leaves no file in `<data dir>/images/`.
-
 **Mobile app and two-way sync ([plan](plans/mobile-and-sync.md)):**
 
 - **Two-backend + thin mobile topology.** Laptop stays local-first (local SQLite, local files/PDFs,
@@ -509,7 +525,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **The no-browser demo failure text** points to Settings → Tools instead of Chrome and
   `CHROME_PATH`. A wrong configured browser path falls back to PATH, then the downloaded browser.
 - **Web pages are read with a Python parser** plus LH's Jina fallback, and PDF text comes from
-  PDFium, not Readability, Turndown, and pdfjs. Planned: PyMuPDF for PDF text.
+  PyMuPDF, not Readability, Turndown, and pdfjs.
+- **PDF figures render with PyMuPDF** (LH: pdfjs and a canvas), from one in-memory snapshot of the
+  file reopened per operation. Crop fractions are rounded to 4 decimals after subtraction (LH keeps
+  float noise), and LH's "loading image" and "rendering page N" job activity lines are not added.
+  A file that is not a PDF, or is password protected, fails with "File is not a PDF" / "PDF is
+  password protected" (one shared opener, `teaching/pdf_open.py`), not pdf.js's "Invalid PDF structure."
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat

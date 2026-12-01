@@ -400,11 +400,18 @@ class DemoResult(LhRecord):
     notes: str | None = None
 
 
+class PdfCrop(LhRecord):
+    x: float
+    y: float
+    width: float
+    height: float
+
+
 class VisualImage(LhRecord):
     path: str
     snapshot_id: str
     page: int | None = None
-    crop: dict[str, float] | None = None
+    crop: PdfCrop | None = None
 
 
 class VisualResult(LhRecord):

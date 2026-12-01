@@ -30,7 +30,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `job_tools.py` | the `research`, `pdf`, `visual`, `demo` tools; they call an injected `start_job` |
 | `graph_tools.py` | the prober's `list_sessions` and `list_propositions` |
 | `compaction.py` | pure compaction: token estimates, the cut, the summary prompt, `compacted_history` |
-| `pdfium.py` | `PDFIUM_LOCK`, shared by PDF workers and notes imports |
+| `pdf_lock.py` | `PDF_LOCK`, shared by PDF workers and notes imports |
 | `tool_schema.py` | the model-facing tool input shapes |
 
 Frontend, `app/src/lib/`:

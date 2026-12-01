@@ -23,22 +23,16 @@ def check_resvg() -> str:
     return f"PNG rendered ({len(png)} bytes)"
 
 
-def check_pdfium() -> str:
-    import pypdfium2 as pdfium
+def check_pymupdf() -> str:
+    import pymupdf
 
-    buffer = io.BytesIO()
-    with pdfium.PdfDocument.new() as document:
-        document.new_page(72, 72).close()
-        document.save(buffer)
-    with pdfium.PdfDocument(buffer.getvalue()) as document:
+    with pymupdf.open() as document:
+        document.new_page(width=72, height=72)
+        data = document.tobytes()
+    with pymupdf.open(stream=data, filetype="pdf") as document:
         if len(document) != 1:
             raise RuntimeError("PDF page count is not 1")
-        page = document[0]
-        try:
-            bitmap = page.render(scale=1)
-            bitmap.close()
-        finally:
-            page.close()
+        document[0].get_pixmap()
     return "one-page PDF created, opened, and rendered"
 
 
@@ -231,7 +225,7 @@ def run_self_check() -> bool:
     )
     checks: list[tuple[str, Callable[[], str]]] = [
         ("resvg", check_resvg),
-        ("pypdfium2", check_pdfium),
+        ("pymupdf", check_pymupdf),
         ("pillow", check_pillow),
         ("regex", check_regex),
         ("prompts", check_prompts),

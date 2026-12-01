@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, Field
 
 from verstehen.store.jobs import JobKind
+from verstehen.teaching.pdf_figure import PdfCrop
 
 
 class ResearchInput(BaseModel):
@@ -17,9 +18,15 @@ class DemoInput(BaseModel):
     brief: str
 
 
+class PdfPage(BaseModel):
+    path: str
+    page: int = Field(ge=1)
+
+
 class VisualInput(BaseModel):
     brief: str
     image: str | None = None
+    pdf: PdfPage | None = None
 
 
 class PdfInput(BaseModel):
@@ -46,9 +53,13 @@ class PdfResult(BaseModel):
 
 
 class VisualImage(BaseModel):
+    """The picture a figure annotates; from a PDF, `path` is the PDF and `crop` is absent for a whole page."""
+
     path: str
     snapshot_id: str
     extension: Literal["png", "jpeg", "gif", "webp"] | None = None
+    page: int | None = None
+    crop: PdfCrop | None = None
 
 
 class VisualResult(BaseModel):
