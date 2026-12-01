@@ -18,7 +18,8 @@ Backend, `backend/src/verstehen/`:
 | `jobs/workers/admission.py` | `WorkerAdmission`: the app-wide FIFO gate on worker model requests (default 8), also used by graph extraction |
 | `jobs/workers/research.py`, `search.py`, `web.py` | the researcher; native search, Tavily, or Brave; bounded public-only fetches |
 | `jobs/workers/pdf.py`, `pdf_ops.py` | the PDF reader on PyMuPDF (pinned `<2`: 2.x pulls in onnxruntime and numpy) |
-| `jobs/workers/visual.py` | SVG figures and photo annotation, rendered with resvg and looked at by the model |
+| `jobs/workers/visual.py` | SVG figures, photo annotation, and PDF page figures (`crop_page`), rendered with resvg and looked at by the model |
+| `jobs/workers/pdf_figure.py`, `teaching/pdf_figure.py` | `PdfFigureSource`: one snapshot of the PDF's bytes, the page image, and every crop made from it; the sync read, check, and render code (in `teaching/` because `teaching` may not import `jobs`) |
 | `jobs/workers/demo.py`, `headless.py`, `browser.py` | the demo builder, its mandatory check (`DemoRunner`, `DemoRunResult`, `PlaywrightDemoRunner`, `scheme_allowed`), and, for server mode, demo-browser discovery and download |
 | `desktop/demo_runner.py` | `DesktopDemoRunner`, the desktop's `DemoRunner`: a QtWebEngine page per check (see Demo checks below) |
 | `jobs/workers/common.py` | `WorkerModel`, typed `worker_tool` schema wrapper, CPU work in threads, usage |
@@ -33,6 +34,16 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 
 - **Dispatch is fire-and-forget.** A tool call saves a `jobs` row once per tool call id and returns
   LH's acknowledgement; the turn goes on.
+- **`visual` takes a photo (`image`) or a PDF page (`pdf: {path, page}`), never both.** Dispatch
+  checks file access, a regular non-empty file of at most 64 MiB, that the PDF opens, and that the
+  page exists; a failure is a `ToolFailed` and creates no job. The job reads the file once (a file
+  that grows or changes during the read fails), rechecks the page, and renders it with its long
+  side about 1600 px at no more than 300 dpi. The maker's `crop_page` re-renders a region (page
+  fractions rounded to 4 decimals, clamped, at least 16 px) and discards any SVG; only the last
+  crop of a reply stays in the model's history. The result records the page and final crop.
+- **The annotated picture is saved only on success.** The runner writes it to
+  `<data dir>/images/` only when the result has an SVG and the job is still running, so a failed
+  or aborted job leaves no file (a status change between that check and the write is not fenced).
 - **Workers are background requests.** Each run asks `ProviderPolicy.admit("background")`; a refusal
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
 - **Three delivery paths**, all with the deterministic marker id, so delivery happens once:
@@ -108,7 +119,5 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 - **`jobs/` may not import Pydantic AI outside `jobs/workers/`**, which is why the job tools live
   in `teaching/job_tools.py` and take an injected `start_job`.
 - **Account sign-in does not wake a session by itself**; the next trigger event does.
-- **A failed photo annotation can leave its image file behind.** Open; see the
-  [roadmap](../roadmap.md).
 - **Reload aborts the `/api/jobs` poll.** Verify fixtures must ignore that aborted request, or
   `job-recovery-reload` fails intermittently.
