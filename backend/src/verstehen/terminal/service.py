@@ -1,0 +1,134 @@
+import asyncio
+import os
+import shutil
+from collections.abc import Callable
+from pathlib import Path
+from typing import cast
+from uuid import uuid4
+
+from verstehen.terminal.agents import (
+    PANE_KINDS,
+    PaneKind,
+    TerminalAgent,
+    TerminalRefused,
+    available_agents,
+    resolve_pane_argv,
+)
+from verstehen.terminal.pty_process import (
+    DEFAULT_SCROLLBACK_BYTES,
+    DEFAULT_SCROLLBACK_LINES,
+    PtyProcess,
+    TerminalSubscription,
+)
+
+
+def build_terminal_env() -> dict[str, str]:
+    """Copy the host environment without VERSTEHEN_* internals and set xterm color vars."""
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("VERSTEHEN_")
+    }
+    env["TERM"] = "xterm-256color"
+    env["COLORTERM"] = "truecolor"
+    return env
+
+
+class TerminalService:
+    """Own live PTY processes keyed by terminal id and Code session id."""
+
+    def __init__(
+        self,
+        *,
+        which: Callable[[str], str | None] = shutil.which,
+        max_scrollback_lines: int = DEFAULT_SCROLLBACK_LINES,
+        max_scrollback_bytes: int = DEFAULT_SCROLLBACK_BYTES,
+    ) -> None:
+        self._which = which
+        self._max_scrollback_lines = max_scrollback_lines
+        self._max_scrollback_bytes = max_scrollback_bytes
+        self._terminals: dict[str, PtyProcess] = {}
+
+    def available_agents(self) -> list[TerminalAgent]:
+        return available_agents(which=self._which)
+
+    def open(
+        self,
+        session_id: str,
+        pane_kind: str,
+        cwd: str | Path,
+        cols: int = 80,
+        rows: int = 24,
+    ) -> PtyProcess:
+        """Validate pane kind, folder, and size, then spawn and register a PTY process."""
+        if cols < 1 or rows < 1:
+            raise TerminalRefused("Terminal dimensions must be positive.")
+        cwd_path = Path(cwd)
+        if not cwd_path.is_dir():
+            raise TerminalRefused(f"Folder does not exist: {cwd}")
+        argv = resolve_pane_argv(pane_kind, which=self._which)
+        if pane_kind not in PANE_KINDS:
+            raise TerminalRefused(f"Unknown terminal pane kind: {pane_kind}")
+        terminal_id = uuid4().hex
+        terminal = PtyProcess.spawn(
+            terminal_id=terminal_id,
+            session_id=session_id,
+            pane_kind=cast(PaneKind, pane_kind),
+            argv=argv,
+            cwd=cwd_path,
+            env=build_terminal_env(),
+            rows=rows,
+            cols=cols,
+            max_scrollback_lines=self._max_scrollback_lines,
+            max_scrollback_bytes=self._max_scrollback_bytes,
+        )
+        self._terminals[terminal.id] = terminal
+        return terminal
+
+    def get(self, terminal_id: str) -> PtyProcess | None:
+        return self._terminals.get(terminal_id)
+
+    def list_session(self, session_id: str) -> list[PtyProcess]:
+        return [
+            terminal
+            for terminal in self._terminals.values()
+            if terminal.session_id == session_id
+        ]
+
+    def _require(self, terminal_id: str) -> PtyProcess:
+        terminal = self._terminals.get(terminal_id)
+        if terminal is None:
+            raise TerminalRefused(f"Unknown terminal: {terminal_id}", status_code=404)
+        return terminal
+
+    def attach(self, terminal_id: str) -> TerminalSubscription:
+        return self._require(terminal_id).attach()
+
+    def write(self, terminal_id: str, data: bytes) -> None:
+        self._require(terminal_id).write(data)
+
+    def resize(self, terminal_id: str, rows: int, cols: int) -> None:
+        self._require(terminal_id).resize(rows, cols)
+
+    async def close(self, terminal_id: str) -> bool:
+        terminal = self._terminals.pop(terminal_id, None)
+        if terminal is None:
+            return False
+        await terminal.terminate()
+        return True
+
+    async def close_session(self, session_id: str) -> None:
+        ids = [
+            terminal_id
+            for terminal_id, terminal in self._terminals.items()
+            if terminal.session_id == session_id
+        ]
+        terminals = [self._terminals.pop(terminal_id) for terminal_id in ids]
+        if terminals:
+            await asyncio.gather(*(terminal.terminate() for terminal in terminals))
+
+    async def close_all(self) -> None:
+        while self._terminals:
+            terminals = list(self._terminals.values())
+            self._terminals.clear()
+            await asyncio.gather(*(terminal.terminate() for terminal in terminals))

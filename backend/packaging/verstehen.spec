@@ -30,6 +30,7 @@ for package in (
     "claude_agent_sdk",
     "fastmcp",
     "mcp",
+    "ptyprocess",
     "pymupdf",
     "resvg_py",
 ):

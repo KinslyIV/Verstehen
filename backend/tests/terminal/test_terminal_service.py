@@ -1,0 +1,317 @@
+import asyncio
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from verstehen.terminal import (
+    DEFAULT_SCROLLBACK_BYTES,
+    DEFAULT_SCROLLBACK_LINES,
+    ScrollbackBuffer,
+    TerminalExit,
+    TerminalOutput,
+    TerminalRefused,
+    TerminalService,
+    TerminalSubscription,
+    available_agents,
+    resolve_pane_argv,
+)
+
+
+def _configure_clean_shell(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("ENV", raising=False)
+
+
+async def _read_until(
+    subscription: TerminalSubscription,
+    marker: bytes,
+    *,
+    timeout: float = 5.0,
+) -> bytes:
+    collected = bytearray(subscription.scrollback)
+    if marker in collected:
+        return bytes(collected)
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, (
+            f"Timed out waiting for {marker!r}; got {bytes(collected)!r}"
+        )
+        event = await asyncio.wait_for(subscription.receive(), timeout=remaining)
+        if isinstance(event, TerminalOutput):
+            collected.extend(event.data)
+            if marker in collected:
+                return bytes(collected)
+        elif isinstance(event, TerminalExit):
+            raise AssertionError(
+                f"Terminal exited ({event.exit_code}) before {marker!r}; got {bytes(collected)!r}"
+            )
+
+
+def test_available_agents_and_argv_resolution(monkeypatch: pytest.MonkeyPatch):
+    assert [agent.kind for agent in available_agents(which=lambda _: None)] == ["shell"]
+    both = available_agents(which=lambda name: f"/usr/bin/{name}")
+    assert [(agent.kind, agent.label) for agent in both] == [
+        ("shell", "Shell"),
+        ("claude", "Claude Code"),
+        ("codex", "Codex"),
+    ]
+    only_claude = available_agents(
+        which=lambda name: "/opt/bin/claude" if name == "claude" else None
+    )
+    assert [agent.kind for agent in only_claude] == ["shell", "claude"]
+
+    monkeypatch.setenv("SHELL", "/bin/bash")
+    assert resolve_pane_argv("shell") == ["/bin/bash", "-l"]
+    monkeypatch.delenv("SHELL", raising=False)
+    assert resolve_pane_argv("shell") == ["/bin/sh", "-l"]
+    assert resolve_pane_argv("claude", which=lambda name: f"/bin/{name}") == [
+        "/bin/claude"
+    ]
+    assert resolve_pane_argv("codex", which=lambda name: f"/bin/{name}") == [
+        "/bin/codex"
+    ]
+
+
+def test_missing_or_unknown_agent_and_missing_cwd_are_refused(tmp_path: Path):
+    service = TerminalService(which=lambda _: None)
+    with pytest.raises(TerminalRefused, match="claude"):
+        service.open("s1", "claude", tmp_path)
+    with pytest.raises(TerminalRefused, match="codex"):
+        service.open("s1", "codex", tmp_path)
+    with pytest.raises(TerminalRefused, match="Unknown terminal pane kind"):
+        service.open("s1", "bogus", tmp_path)
+    with pytest.raises(TerminalRefused, match="Folder does not exist"):
+        service.open("s1", "shell", tmp_path / "missing")
+    with pytest.raises(TerminalRefused):
+        service.attach("nonexistent")
+    with pytest.raises(TerminalRefused):
+        service.write("nonexistent", b"hi\n")
+    with pytest.raises(TerminalRefused):
+        service.resize("nonexistent", 24, 80)
+
+
+def test_echo_in_real_shell_streams_to_subscriber_and_strips_verstehen_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    monkeypatch.setenv("VERSTEHEN_SECRET_TOKEN", "should-not-leak")
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            with service.attach(terminal.id) as sub:
+                service.write(
+                    terminal.id,
+                    b'echo "__ECHO_${TERM}_${COLORTERM}_${VERSTEHEN_SECRET_TOKEN:-unset}__"\n',
+                )
+                output = await _read_until(
+                    sub, b"__ECHO_xterm-256color_truecolor_unset__"
+                )
+                assert b"should-not-leak" not in output
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_resize_reaches_child_pty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            terminal = service.open("session-1", "shell", tmp_path, cols=80, rows=24)
+            with service.attach(terminal.id) as sub:
+                service.resize(terminal.id, rows=40, cols=120)
+                service.write(terminal.id, b'printf "__SIZE_%s__\\n" "$(stty size)"\n')
+                output = await _read_until(sub, b"__SIZE_40 120__")
+                assert b"__SIZE_40 120__" in output
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_child_exit_marks_terminal_exited_and_notifies_subscribers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            exit_event: TerminalExit | None = None
+            with service.attach(terminal.id) as sub:
+                service.write(terminal.id, b"exit 7\n")
+                async for event in sub:
+                    if isinstance(event, TerminalExit):
+                        exit_event = event
+                        break
+            assert exit_event == TerminalExit(exit_code=7)
+            assert terminal.exited is True
+            assert terminal.exit_code == 7
+            assert service.get(terminal.id) is terminal
+
+            with service.attach(terminal.id) as late_sub:
+                late_event = await asyncio.wait_for(late_sub.receive(), timeout=2.0)
+                assert late_event == TerminalExit(exit_code=7)
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_close_session_terminates_only_that_sessions_terminals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            a1 = service.open("session-a", "shell", tmp_path)
+            a2 = service.open("session-a", "shell", tmp_path)
+            b1 = service.open("session-b", "shell", tmp_path)
+
+            assert {t.id for t in service.list_session("session-a")} == {a1.id, a2.id}
+            assert [t.id for t in service.list_session("session-b")] == [b1.id]
+
+            await service.close_session("session-a")
+
+            assert service.list_session("session-a") == []
+            assert service.get(a1.id) is None
+            assert service.get(a2.id) is None
+            for dead_pid in (a1.pid, a2.pid):
+                with pytest.raises(ProcessLookupError):
+                    os.kill(dead_pid, 0)
+
+            assert [t.id for t in service.list_session("session-b")] == [b1.id]
+            with service.attach(b1.id) as sub:
+                service.write(b1.id, b"printf '__STILL_%s__\\n' 'ALIVE'\n")
+                await _read_until(sub, b"__STILL_ALIVE__")
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_close_single_terminal_and_missing_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            first = service.open("session-1", "shell", tmp_path)
+            second = service.open("session-1", "shell", tmp_path)
+
+            assert await service.close("does-not-exist") is False
+            assert await service.close(first.id) is True
+            assert service.get(first.id) is None
+            with pytest.raises(ProcessLookupError):
+                os.kill(first.pid, 0)
+
+            assert [t.id for t in service.list_session("session-1")] == [second.id]
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_close_all_terminates_all_children_including_sighup_ignoring_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            normal = service.open("session-1", "shell", tmp_path)
+            stubborn = service.open("session-2", "shell", tmp_path)
+            with service.attach(stubborn.id) as sub:
+                service.write(
+                    stubborn.id, b"trap '' HUP; printf '__TRAP_%s__\\n' 'READY'\n"
+                )
+                await _read_until(sub, b"__TRAP_READY__")
+            pids = [normal.pid, stubborn.pid]
+
+            await service.close_all()
+
+            assert service.get(normal.id) is None
+            assert service.get(stubborn.id) is None
+            assert normal.exited is True
+            assert stubborn.exited is True
+            for pid in pids:
+                with pytest.raises(ProcessLookupError):
+                    os.kill(pid, 0)
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_reattach_replays_scrollback_and_does_not_duplicate_live_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService(max_scrollback_lines=20, max_scrollback_bytes=4096)
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            with service.attach(terminal.id) as first:
+                service.write(terminal.id, b"printf '__FIRST_%s__\\n' 'OUT'\n")
+                await _read_until(first, b"__FIRST_OUT__")
+
+            with service.attach(terminal.id) as second:
+                assert b"__FIRST_OUT__" in second.scrollback
+                service.write(terminal.id, b"printf '__SECOND_%s__\\n' 'OUT'\n")
+                live = bytearray()
+                deadline = time.monotonic() + 5.0
+                while b"__SECOND_OUT__" not in live:
+                    remaining = deadline - time.monotonic()
+                    assert remaining > 0
+                    event = await asyncio.wait_for(second.receive(), timeout=remaining)
+                    assert isinstance(event, TerminalOutput)
+                    live.extend(event.data)
+                assert b"__FIRST_OUT__" not in live
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_scrollback_buffer_enforces_line_and_byte_caps():
+    default_buffer = ScrollbackBuffer()
+    assert default_buffer.max_lines == DEFAULT_SCROLLBACK_LINES == 10_000
+    assert default_buffer.max_bytes == DEFAULT_SCROLLBACK_BYTES == 2 * 1024 * 1024
+
+    line_bounded = ScrollbackBuffer(max_lines=3, max_bytes=1024)
+    line_bounded.append(b"line1\nline2\n")
+    line_bounded.append(b"line3\nline4\n")
+    assert line_bounded.line_count == 3
+    assert line_bounded.snapshot() == b"line2\nline3\nline4\n"
+
+    partial_merged = ScrollbackBuffer(max_lines=3, max_bytes=1024)
+    partial_merged.append(b"a\nb")
+    partial_merged.append(b"c\nd\n")
+    assert partial_merged.snapshot() == b"a\nbc\nd\n"
+
+    byte_bounded = ScrollbackBuffer(max_lines=100, max_bytes=12)
+    byte_bounded.append(b"12345\n")
+    byte_bounded.append(b"67890\n")
+    assert byte_bounded.snapshot() == b"12345\n67890\n"
+    byte_bounded.append(b"abc\n")
+    assert byte_bounded.byte_count <= 12
+    assert byte_bounded.snapshot() == b"67890\nabc\n"
+
+    oversized = ScrollbackBuffer(max_lines=5, max_bytes=4)
+    oversized.append(b"abcdef")
+    assert oversized.snapshot() == b"cdef"

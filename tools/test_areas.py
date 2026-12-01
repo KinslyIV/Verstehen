@@ -15,6 +15,7 @@ AREAS = (
     "store",
     "sync",
     "plugins",
+    "terminal",
     "shell",
 )
 
@@ -59,6 +60,7 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
         "src/lib/components/settings-accounts.svelte.test.ts",
     ),
     "store": (),
+    "terminal": (),
     "plugins": ("src/lib/plugins/**/*.test.ts",),
     "sync": (
         "src/lib/components/settings-sync.svelte.test.ts",
