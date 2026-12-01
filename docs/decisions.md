@@ -14,6 +14,20 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Code sessions, step 1 (implementation):**
+
+- **`websockets` is a plain dependency** (uvicorn's WebSocket transport). Alternative: `uvicorn[standard]`; consequence: one small package, no extras.
+- **Font routes are restricted to desktop and verification mode**, like every Code route. Alternative: serve fonts in server mode; consequence: a server never lists or serves its host's fonts.
+- **Linux only** (`setsid --ctty`, `pidfd`). Alternative: a portable PTY library; consequence: terminals do not run on macOS or Windows.
+- **Verification uses `VERSTEHEN_VERIFY_TOKEN` and a cookie** (at least 64 characters, never in server mode). Alternative: open the routes in plain browser-only mode; consequence: `make dev` has no terminals, `make verify` sets the token.
+- **A reload reattaches running terminals matched by pane id**, closes orphans, and keeps the saved layout a superset of the live terminals (save before open, delete before save, a successful save required to open, one ordered queue per session). Alternative: kill terminals on reload; consequence: no lost work, at the cost of the queue.
+- **Opening a terminal is idempotent per pane, for running terminals only**; an exited one is replaced. Alternative: always spawn; consequence: a retried open never leaves a duplicate shell.
+- **Reconnect policy:** three retries at 0.5, 1, and 2 s, a never-opened socket shows Disconnected at once, and a lag close (4001) reattaches at most 3 times per pane life. Alternative: retry forever; consequence: a broken backend shows an error instead of a loop.
+- **Closing the last tab leaves an empty tab state** with only **+**. Alternative: reopen a shell tab; consequence: the learner decides whether any terminal runs.
+- **Font size is clamped to 8 to 32**, and the font picker is a native select. Alternative: free size and a searchable list; consequence: simple, but a long font list scrolls.
+- **Ligatures use one font fetch registered as a `FontFace`** (alias) with the real bold, italic, and bold-italic files, and are skipped for a font whose probe string finds no ligature rules (its installed styles stay). A style the family lacks answers 204. Alternative: synthesized bold and italic; consequence: correct glyphs, up to four requests per family.
+- **A generated ligature test font is in the repo** (`app/src/lib/code/fixtures/`, AGPL); its generator is not committed. Alternative: commit the generator or a third-party font; consequence: the font cannot be regenerated from the repo.
+
 **PyMuPDF switch (implementation):**
 
 - **PyMuPDF is pinned to `>=1.28.2,<2`.** Alternative: 2.x. Consequence: 2.x pulls in onnxruntime
@@ -436,33 +450,14 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
-**Code sessions, step 1 ([plan](plans/code-sessions.md)), 2026-12-01:**
+**Code sessions, step 2 (the Code agent; [plan](plans/code-sessions.md)):**
 
-- **Terminals over a WebSocket**, not `QWebChannel`: cookie required, foreign `Origin` rejected,
-  available only in desktop and verification mode (`VERSTEHEN_VERIFY_TOKEN`). PTYs from `os.openpty()` with the child started by `subprocess` through
-  `setsid --ctty` (no Python runs between fork and exec; replaces `ptyprocess`, user, 2026-12-01); xterm.js with `fit`, `web-links`, `webgl`.
-- **A Code session is laptop-only:** never pushed, pulled, or tombstoned by sync.
-- **Terminals live as long as the app**, survive session switches, and end on quit; a restart
-  restores tabs and splits with fresh processes. Tabs hold at most one split.
-- **A page reload reattaches to still-running terminals** instead of killing them: each terminal
-  records its pane id, `GET /api/code/sessions/{id}/terminals` lists them, panes without a running
-  terminal start fresh (an exited terminal is discarded, never reattached), and running terminals
-  outside the restored layout are closed. The saved layout is always a superset of the live
-  terminals: every terminal open first saves the layout (a failed save opens nothing and the error
-  offers Retry), and a closed pane deletes its terminal before the reduced layout is saved. One
-  ordered queue per session, kept across remounts, runs saves, opens, and closes, so an unsaved
-  terminal is truly an orphan. Alternative:
-  kill old terminals on reload (loses their work). After an app restart nothing is running, so all
-  panes start fresh.
-- **Agents launch plainly in step 1** (`claude`, `codex` when on `PATH`); the injected Code agent,
-  resume, and graph extraction (seen/used, mastered only from the learner's own explanations) are
-  step 2.
-- **Native folder dialog** (`QFileDialog` via a Qt-thread bridge) plus recent folders.
-- **Settings → Terminal:** font, size, and Ligatures (off by default) through a backend-served font
-  file and `font-ligatures`, gated by a spike. A font with no ligature rules is left alone (its
-  installed bold and italic stay); otherwise its real bold, italic, and bold-italic files
-  (fontconfig `weight`/`slant`, 204 when absent) are registered under the same alias.
-- **A focused terminal gets every key**, Verstehen's shortcuts included.
+- **A separate Code agent**, not the teacher: no quizzes while coding, Verstehen's teaching
+  philosophy and the knowledge base injected at launch through per-launch flags (`claude
+  --append-system-prompt / --mcp-config / --session-id`, `codex -c …`), no hooks or MCP servers the
+  user installs by hand, and agent conversations resumable. Step 1 launches agents plainly.
+- **Extraction rule:** coding sessions add knowledge as **seen/used**; **mastered** only when the
+  learner explained it themselves.
 
 **Mobile app and two-way sync ([plan](plans/mobile-and-sync.md)):**
 

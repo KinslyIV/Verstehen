@@ -11,7 +11,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md#ev
 
 Backend, `backend/src/verstehen/api/`: one router per area (`auth.py`, `sync.py`, `sync_status.py`,
 `server_setup.py`, `sessions.py`, `jobs.py`, `side_chats.py`, `graph.py`, `providers.py`,
-`chatgpt.py`, `claude_code.py`, `tools.py`, `plugins.py`, `demo_browser.py` (not mounted on the desktop), `images.py`, `health.py`), `access.py`
+`chatgpt.py`, `claude_code.py`, `tools.py`, `plugins.py`, `code.py` and `terminal_ws.py` (desktop and verification only, [terminal](terminal.md)), `demo_browser.py` (not mounted on the desktop), `images.py`, `health.py`), `access.py`
 (`authenticate_server_request`, `request_refusal`), and `deps.py` (services from `app.state`, wired
 in `app.py`).
 
@@ -35,6 +35,7 @@ types stay behind the client.
 | Server setup | `GET POST /api/server/install`; `POST /api/server/trust-host`; `POST /api/server/connect`; `POST /api/server/disconnect`; `GET /api/server/accounts/claude-code`; `GET POST /api/server/accounts/chatgpt`; `GET /api/server/accounts/chatgpt/sign-in/{id}`; `DELETE /api/server/accounts/chatgpt/{id}`; `GET /api/server/devices`; `POST /api/server/pairing-code`; `DELETE /api/server/devices/{id}` (laptop mode only; `404` in server mode) |
 | Tools | `GET /api/search-keys`; `PUT DELETE /api/search-keys/{engine}`; `GET /api/demo-browser`; `GET POST /api/demo-browser/download` |
 | Plugins | `GET /api/plugins`; `POST /api/plugins/refresh`; `PUT /api/plugins/{id}/enabled`; `POST /api/plugins/{id}/call/{name}` (JSON in and out); `GET /api/plugins/{id}/files/{path}` (the manifest's `main`, `styles`, and `assets/`). The list reports `error` for a plugins-level problem (an unreadable state file or folder). Plugins load only in the desktop app, or in browser-only mode with `VERSTEHEN_PLUGINS=1`; otherwise the list is empty ([plugins](plugins.md)). |
+| Code and terminals | `POST /api/code/sessions`; `GET /api/code/sessions/{id}`; `PUT …/layout`; `GET POST …/terminals`; `GET /api/code/recent-folders`; `POST /api/code/pick-folder`; `GET /api/terminal/agents`; `GET /api/terminal/fonts`; `GET /api/terminal/font-file`; `DELETE /api/terminals/{id}`; WebSocket `GET /api/terminals/{id}/ws` (desktop mode, or verification mode with `VERSTEHEN_VERIFY_TOKEN`; `404` elsewhere; cookie required; `Origin` must match; see [terminal](terminal.md)) |
 | Other | `GET /api/images/{sha256}.{ext}`; `GET /api/health` |
 
 ## Events
@@ -86,6 +87,10 @@ In server mode under systemd, `GET /api/health` includes `X-Verstehen-Invocation
   (Capacitor with `androidScheme: 'http'`). The first device is bootstrapped with `verstehen mint-token <name>`,
   and additional devices pair with short-lived single-use codes via `/api/auth/pair`. The listener
   serves cleartext HTTP assuming a trusted Tailscale (WireGuard) network.
+- **Code and terminal paths** (`/api/code`, `/api/terminal`, `/api/terminals`) exist only in desktop
+  mode and in verification mode (`VERSTEHEN_VERIFY_TOKEN`, at least 64 characters, browser-only
+  runs): 404 otherwise, 403 without the matching `verstehen_token` cookie. The WebSocket also
+  checks `Origin`.
 - **Browser-only mode** (neither `--server` nor `VERSTEHEN_SERVER`, as in `make dev` and `make verify`): LH's Host check
   and cross-site write check; `VERSTEHEN_ALLOWED_HOSTS` adds names.
 - **Startup:** `DesktopServer` (`desktop/server.py`) binds `127.0.0.1:28420` (a fixed port keeps the

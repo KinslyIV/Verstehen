@@ -92,6 +92,14 @@ All of this is merged into `main`.
    Launch Card (`prepare_session`) to start a clean Teaching (Prober) or Practice session.
    Verstehen-only (no LearnHarness counterpart).
 
+5. **Code sessions** (branch `t3/merge-dev-implement-plan`; [plan](plans/code-sessions.md), step 1
+   built and ready for review). A fourth session kind (`kind = "code"`, **Code**): a project folder
+   with tabbed terminals (shell, Claude Code, Codex), one split per tab, running terminals that
+   survive reloads, Settings → Terminal (font, size, ligatures), never synced. Verstehen-only; see
+   [terminal](architecture/terminal.md). **Step 2, the Code agent, is next** (a later plan): the
+   teaching philosophy and knowledge base injected at launch, resumed agent conversations, and
+   extraction into the graph (seen/used; mastered only when the learner explained it).
+
 ## LH catch-up
 
 The specification moved from LearnHarness `cb25c8e` to `069a6a11` (2026-11-23). Every behavior
@@ -151,6 +159,9 @@ merges.
   memory (PSS) for a demo-free lesson and a 2-demo session, and five session switches followed by
   a Chromium heap snapshot (`VERSTEHEN_DEVTOOLS=1`) for detached `SessionThread` /
   `SessionController` objects or iframes.
+- **Code sessions hand checks pending on the laptop:** nvim and tmux keys, the Claude Code and
+  Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
+  shell or agent process. Terminals are Linux only (`setsid`, `pidfd`).
 - **Node selection while the camera or physics is moving.** A click can be swallowed during
   post-drag settling, and camera movement can immediately close a newly opened node card.
   Both reproduce in the graph renderer inherited from LearnHarness.

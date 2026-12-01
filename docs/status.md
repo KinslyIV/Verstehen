@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-01 (Code sessions plan; PDF figure annotation merged).
+> PRs. Last update: 2026-12-01 (Code sessions step 1 built).
 
 ## Where we are
 
@@ -94,6 +94,13 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   `message_update` flush and elapsed timer, and assistant/learner message footers with Copy,
   `end_response` finish timestamps, and folded `SideEntryButton`.
 
+- **Code sessions, step 1** (branch `t3/merge-dev-implement-plan`; [plan](plans/code-sessions.md),
+  [terminal](architecture/terminal.md)): fourth session kind (`kind = "code"`, **Code**), migration
+  `0012_code_sessions.sql`, `verstehen.terminal` (PTY processes, `TerminalService`), the terminal
+  WebSocket, native folder dialog, tabs with one split, reattach after reload, Settings → Terminal
+  with ligatures, never synced. Tasks 1–8 and four review rounds are done; the docs sync is Task 9.
+  The plan is deleted when the milestone merges.
+
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).
 
@@ -139,9 +146,10 @@ saves annotated pictures only when a job succeeds.
    later providers) and open [known gaps](roadmap.md#known-gaps).
 5. Review and merge the **General Chat agent** PR (`t3/general-chat-agent` → `dev`; delete
    [plan](plans/chat-agent.md) on merge).
-6. Implement **Code sessions, step 1** (branch off `dev`; [plan](plans/code-sessions.md),
-   approved 2026-12-01): `kind = "code"` with a project folder, tabbed terminals (shell, Claude
-   Code, Codex) with one split each, Settings → Terminal; Task 1 is the ligatures spike.
+6. Review and merge the **Code sessions** PR into `dev`. First the full `make check` and
+   `make verify`, then `make app` and the hand checks on the laptop: nvim and tmux keys, the
+   Claude Code and Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that
+   quitting leaves no shell or agent process. Then plan **step 2, the Code agent**.
 
 ## Open questions
 
