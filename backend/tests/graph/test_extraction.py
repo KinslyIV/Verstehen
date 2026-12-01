@@ -921,6 +921,29 @@ def test_pdf_right_to_left_words_keep_their_reading_order(monkeypatch):
     assert line.text == f"{shalom} {olam}"
 
 
+def test_pdf_mixed_direction_line_stays_one_line(monkeypatch):
+    from verstehen.graph import pdf_markdown
+    from verstehen.graph.pdf_markdown import Fragment, Glyph
+
+    def word(text, left, rtl=False):
+        step, start = (-6, left + 6 * (len(text) - 1)) if rtl else (6, left)
+        glyphs = [
+            Glyph(char, start + step * i, start + step * i + 6, 11)
+            for i, char in enumerate(text)
+        ]
+        return Fragment(glyphs, 600, False)
+
+    shalom = "\u05e9\u05dc\u05d5\u05dd"
+    fragments = [
+        word("English", 50),
+        word(shalom, 100, rtl=True),
+        word("paragraph", 130),
+    ]
+    monkeypatch.setattr(pdf_markdown, "page_fragments", lambda page: fragments)
+    [line] = pdf_markdown.scan_page(None)
+    assert line.text == f"English {shalom} paragraph"
+
+
 def test_pdf_rotated_dash_does_not_absorb_horizontal_text():
     def draw(page):
         page.insert_text((50, 200), "-", fontsize=11, rotate=90)
