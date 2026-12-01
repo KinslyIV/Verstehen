@@ -554,6 +554,46 @@ def test_an_edit_may_keep_a_saved_bare_secret_flag(tmp_path: Path):
     assert not result.is_error, result.text
 
 
+@pytest.mark.parametrize(
+    ("saved", "proposed"),
+    [
+        (["--token", "hidden-one"], ["--", "--token", "<hidden>"]),
+        (["--token=hidden-one"], ["--", "--token=<hidden>"]),
+        (["--", "--token", "hidden-one"], ["--token", "<hidden>"]),
+        (["--token=hidden-one", "--"], ["--", "--token=<hidden>"]),
+    ],
+)
+def test_an_edit_cannot_move_a_secret_flag_across_the_end_of_options(
+    tmp_path: Path, saved: list[str], proposed: list[str]
+):
+    (result,) = run_calls(
+        tmp_path,
+        proposal({"type": "mcp_edit_server", "server_id": "zotero", "args": proposed}),
+        server=secret_server(*saved),
+    )
+    refused(result, "This server has hidden argument values.")
+    assert "hidden-one" not in result.text
+
+
+@pytest.mark.parametrize("secret", [["--token", "<hidden>"], ["--token=<hidden>"]])
+def test_an_edit_may_change_ordinary_arguments_around_the_end_of_options(
+    tmp_path: Path, secret: list[str]
+):
+    saved = [arg.replace("<hidden>", "hidden-one") for arg in secret]
+    (result,) = run_calls(
+        tmp_path,
+        proposal(
+            {
+                "type": "mcp_edit_server",
+                "server_id": "zotero",
+                "args": ["--verbose", *secret, "--", "new-file"],
+            }
+        ),
+        server=secret_server(*saved, "--", "old-file"),
+    )
+    assert not result.is_error, result.text
+
+
 def test_a_secret_flag_after_a_secret_flag_hides_both_and_refuses_new_args(
     tmp_path: Path,
 ):

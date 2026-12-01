@@ -5,6 +5,7 @@ from pydantic import JsonValue
 
 from verstehen.teaching.chat.hidden_args import hide_args
 from verstehen.teaching.chat.proposals import (
+    Executable,
     LiveState,
     McpAddServerChange,
     McpEditServerChange,
@@ -16,12 +17,11 @@ from verstehen.teaching.chat.proposals import (
     ProposalRefused,
     SettingSnapshot,
     args_digest,
-    canonical_target,
     edited_env,
     env_digest,
+    find_executable,
     prompt_state,
     require_mcp,
-    resolve_executable,
     setting_value,
 )
 from verstehen.teaching.chat.schemas import McpServer
@@ -79,7 +79,7 @@ def stale_add(
         if server.name.casefold() == change.name.casefold():
             return stale_server(server, ["a server with this name now exists"])
     return stale_executable(
-        lambda: resolve_executable(change.command, change.env),
+        lambda: find_executable(change.command, change.env),
         item.snapshot.executable,
         item.snapshot.executable_target,
     )
@@ -90,7 +90,6 @@ def stale_edit(
 ) -> StaleItem | None:
     snapshot = item.snapshot
     assert isinstance(snapshot, McpServerSnapshot)
-    assert snapshot.executable and snapshot.executable_target
     server = require_mcp(live).servers.get(change.server_id)
     if server is None:
         return StaleItem(None)
@@ -101,7 +100,7 @@ def stale_edit(
         return stale_server(server, changed)
     command = server.command if change.command is None else change.command
     return stale_executable(
-        lambda: resolve_executable(command, edited_env(change, server)),
+        lambda: find_executable(command, edited_env(change, server)),
         snapshot.executable,
         snapshot.executable_target,
     )
@@ -152,14 +151,13 @@ def stale_server(server: McpServer, changed: list[str]) -> StaleItem:
 
 
 def stale_executable(
-    resolve: Callable[[], str], expected: str, expected_target: str
+    find: Callable[[], Executable], path: str | None, target: str | None
 ) -> StaleItem | None:
     """A retargeted link runs another program, so the new target is what gets reported."""
     try:
-        executable = resolve()
+        found = find()
     except ProposalRefused:
         return StaleItem({"executable": None})
-    if executable != expected:
-        return StaleItem({"executable": executable})
-    target = canonical_target(executable)
-    return None if target == expected_target else StaleItem({"executable": target})
+    if found.path != path:
+        return StaleItem({"executable": found.path})
+    return None if found.target == target else StaleItem({"executable": found.target})

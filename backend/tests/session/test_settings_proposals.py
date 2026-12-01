@@ -556,6 +556,67 @@ def test_a_retargeted_executable_link_makes_mcp_items_stale(tmp_path: Path, kind
     run(tmp_path, [change(command=str(link), args=[])], check)
 
 
+@pytest.mark.parametrize("kind", ["add", "edit"])
+def test_retargeting_a_linked_parent_before_dotdot_makes_mcp_items_stale(
+    tmp_path: Path, kind: str
+):
+    """`current/../my-server` leaves the folder `current` links to, not `tmp_path`."""
+    releases = [tmp_path / f"release-{version}" for version in (1, 2)]
+    for release in releases:
+        (release / "bin").mkdir(parents=True)
+        program = release / "my-server"
+        program.write_text("#!/bin/sh\n")
+        program.chmod(0o755)
+    current = tmp_path / "current"
+    current.symlink_to(releases[0] / "bin")
+    command = f"{current}/../my-server"
+    change = add_server if kind == "add" else edit_server
+
+    async def check(lesson: Lesson):
+        current.unlink()
+        current.symlink_to(releases[1] / "bin")
+        before = await lesson.servers()
+        outcome = await lesson.apply("item-1")
+        assert isinstance(outcome, ProposalOutcome)
+        (item,) = outcome.items
+        assert (item.status, item.current) == (
+            "stale",
+            {"executable": str((releases[1] / "my-server").resolve())},
+        )
+        assert await lesson.servers() == before
+
+    run(tmp_path, [change(command=command, args=[])], check)
+
+
+@pytest.mark.parametrize("kind", ["add", "edit"])
+def test_a_command_proposal_without_executable_fields_can_no_longer_be_read(
+    tmp_path: Path, kind: str
+):
+    change = add_server() if kind == "add" else edit_server(args=[])
+
+    async def check(lesson: Lesson):
+        async with lesson.turns.sessions_store.database.transaction() as connection:
+            cursor = await connection.execute(
+                "UPDATE entries SET payload = json_remove(payload, "
+                "'$.details.items[0].snapshot.executable', "
+                "'$.details.items[0].snapshot.executable_target') "
+                "WHERE session_id = ? AND kind = 'tool_result'",
+                (lesson.session_id,),
+            )
+            assert cursor.rowcount == 1
+        before = await lesson.servers()
+        for result in (
+            await lesson.apply("item-1"),
+            await lesson.proposals.dismiss(lesson.session_id, "p"),
+        ):
+            assert result == Refused(
+                409, {"error": "This proposal can no longer be read"}
+            )
+        assert await lesson.servers() == before and await lesson.markers() == []
+
+    run(tmp_path, [change], check)
+
+
 def test_an_applied_server_keeps_the_linked_command(tmp_path: Path):
     wrapper = tmp_path / "python-wrapper"
     wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')

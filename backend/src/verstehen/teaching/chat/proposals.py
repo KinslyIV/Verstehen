@@ -1,14 +1,13 @@
 import json
-import os
 import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 from os.path import expanduser
 from pathlib import Path
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal, NamedTuple, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from verstehen.store.settings import (
     COMPACTION_LIMIT_FLOOR,
@@ -201,8 +200,8 @@ class PromptSnapshot(BaseModel):
 
 
 class McpServerSnapshot(BaseModel):
-    """`args` hides secrets; the hashes detect changed values.
-    An edit would run `executable`, which links lead to `executable_target`.
+    """`args` hides secrets; the hashes detect changed values. Only command edits record
+    the `executable` they would run and the `executable_target` its links lead to.
     """
 
     kind: Literal["mcp_server"] = "mcp_server"
@@ -307,6 +306,16 @@ class ProposalItem(BaseModel):
     change: SettingsChange
     snapshot: Snapshot
     preview: Preview
+
+    @model_validator(mode="after")
+    def require_edit_executable(self) -> Self:
+        if isinstance(self.change, McpEditServerChange) and not (
+            isinstance(self.snapshot, McpServerSnapshot)
+            and self.snapshot.executable
+            and self.snapshot.executable_target
+        ):
+            raise ValueError("A command edit must record the executable it would run.")
+        return self
 
 
 class SettingsProposal(BaseModel):
@@ -643,18 +652,21 @@ def env_digest(env: dict[str, str]) -> str:
     return sha256(json.dumps(env, sort_keys=True).encode()).hexdigest()
 
 
-def resolve_executable(command: str, env: dict[str, str]) -> str:
-    """The program the plugin would start for this command, found the way it finds it."""
+class Executable(NamedTuple):
+    path: str
+    target: str
+
+
+def find_executable(command: str, env: dict[str, str]) -> Executable:
+    """The path the plugin would start, found the way it finds it, and where it leads.
+    The path stays unnormalized: collapsing `..` would skip a linked parent folder.
+    """
     path = shutil.which(expanduser(command.strip()), path=env.get("PATH"))
     if path is None:
         raise ProposalRefused(
             "Executable not found. Check the command or give its full path."
         )
-    return os.path.abspath(path)
-
-
-def canonical_target(executable: str) -> str:
-    return str(Path(executable).resolve())
+    return Executable(path, str(Path(path).resolve()))
 
 
 def check_mcp_add(change: McpAddServerChange, mcp: McpAccess) -> Checked:
@@ -677,12 +689,10 @@ def check_mcp_add(change: McpAddServerChange, mcp: McpAccess) -> Checked:
             f"A server named {change.name!r} already exists. Edit it or pick another name."
         )
     restore_args(change.args, [])
-    executable = resolve_executable(change.command, change.env)
+    executable, target = find_executable(change.command, change.env)
     return (
         change,
-        McpNewServerSnapshot(
-            executable=executable, executable_target=canonical_target(executable)
-        ),
+        McpNewServerSnapshot(executable=executable, executable_target=target),
         McpCommandPreview(
             server_name=change.name,
             current=None,
@@ -714,16 +724,13 @@ def check_mcp_edit(change: McpEditServerChange, mcp: McpAccess) -> Checked:
     mcp.check_draft(McpDraft(name=server.name, command=command, args=args, env=env))
     if (command, args) == (server.command, server.args) and not (set_values or removed):
         raise ProposalRefused("This edit changes nothing.")
-    executable = resolve_executable(command, env)
+    executable, target = find_executable(command, env)
     return (
         change.model_copy(
             update={"command": None if change.command is None else command}
         ),
         server_snapshot(server).model_copy(
-            update={
-                "executable": executable,
-                "executable_target": canonical_target(executable),
-            }
+            update={"executable": executable, "executable_target": target}
         ),
         McpCommandPreview(
             server_name=server.name,
