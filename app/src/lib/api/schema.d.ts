@@ -2522,6 +2522,10 @@ export interface components {
 			question_text: string;
 			/** Options */
 			options?: components['schemas']['OptionSnapshot'][] | null;
+			/** Option Order */
+			option_order?: {
+				[key: string]: number;
+			} | null;
 			/** Dont Know */
 			dont_know: boolean;
 			/** Answers */

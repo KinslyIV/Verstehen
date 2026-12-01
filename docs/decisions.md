@@ -22,15 +22,15 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Hidden MCP arguments can't be edited by a proposal:** a server with hidden values must keep each
   one after the same flag, in the same order, with no secret flag added, dropped, or moved.
   Alternative: let a proposal add or drop secret flags. Consequence: those edits are manual. A kept
-  secret follows a proposed command or other argument changes, as a kept environment value does. Only the five listed
-  flags are recognized (not `--api_key`, `-t`, headers, URLs, or `KEY=value` arguments).
+  secret follows a proposed command or other argument changes, as a kept environment value does.
+  Only the five listed flags are recognized (not `--api_key`, `-t`, headers, URLs, or `KEY=value` arguments).
 - **`read_settings` includes the saved model catalog** (accounts, models, thinking levels; no
   secrets) so model-slot proposals name real models. Alternative: the agent asks or guesses.
 - **MCP writes go through the running plugin's `save_server` / `test_connection`**, because the
   plugin caches `servers.json`. Command/args/env edits save with empty selections, as the plugin's
   settings page does. Alternative: keep selections that still exist after discovery.
-- **MCP stale checks** use sha256s of the saved arguments and environment and the resolved program
-  path, stored in the proposal snapshot, never sent to the model. Alternative: shown values only,
+- **MCP stale checks** use sha256s of the saved arguments and environment, the program path, and
+  its canonical target (so a retargeted link is stale), stored in the proposal snapshot, never sent to the model. Alternative: shown values only,
   missing changed secrets.
 - **Apply reserves the session, writes outside the session lock, then appends the marker**, because
   sync takes the prompt lock before the session lock. Turns, compaction, wakes, and deletion wait
@@ -41,6 +41,20 @@ alternative, and the consequence, until the user reviews them at the end of the 
   after a decision the checkboxes, buttons, and MCP warning go away; the outcome marker has no row
   of its own, only the card. Alternative: disable the buttons while a turn runs.
 - **Known limit:** two offline devices can each apply the same card before syncing.
+
+**Option letters (implementation):**
+
+- **`option_order` is snake_case in the stored answer** (like every other answer field); only the
+  model-facing JSON says `optionOrder`. Alternative: a camelCase field, which the strict answer
+  model would reject.
+- **Screen readers hear the letter** ("A. Zero") through a hidden, unselectable prefix; the visible
+  mark stays decorative and unselectable, so copying options copies only labels. Alternative:
+  `aria-labelledby` wiring; same result, more markup.
+- **Side chat reads open questions like the dock** (`prepare_question_arguments`), so JSON-string
+  arguments and `multiSelect: "true"` now show and letter correctly. Alternative: the old raw-dict
+  reading, which dropped those questions.
+- **Not fixed: side chat pairs answers with calls by ID**, so a reused call ID could mislabel an
+  older answer. Pre-existing and the separate LH catch-up item `60b831d5`.
 
 **Mermaid speed-up (implementation):**
 
@@ -428,6 +442,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
   an empty one, so mismatched peers are refused at the handshake.
 
 ## Decided, not yet implemented
+
+**PyMuPDF, PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
+
+- **PyMuPDF replaces pypdfium2 everywhere** (PDF worker, notes imports, self-check) before PDF
+  figure annotation is built on it. One PDF library; about 20–30 MB more package size.
+- **Visual jobs save the annotated picture only on success**, photos included, as LH does; a failed
+  or aborted job leaves no file in `<data dir>/images/`.
 
 **Mobile app and two-way sync ([plan](plans/mobile-and-sync.md)):**
 

@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from verstehen.sidechat.inputs import (
     SideChatInputError,
     parse_side_ask_input,
 )
-from verstehen.sidechat.lesson import shuffled_labels, side_chat_lesson_document
+from verstehen.sidechat.lesson import seeded_shuffle, side_chat_lesson_document
 from verstehen.sidechat.segments import (
     side_entry_points,
     side_segment_id,
@@ -167,9 +168,96 @@ def test_open_quiz_hides_its_key_explanation_and_marks_and_uses_the_card_shuffle
         and "*(correct" not in document
     )
     assert "answer key is hidden from you" in document
-    assert "".join(shuffled_labels(list("123456"), seed)) == expected
+    assert "".join(seeded_shuffle(list("123456"), seed)) == expected
     for index, label in enumerate(expected):
-        assert f"{index + 1}. {label}" in document
+        assert f"- {'ABCDEF'[index]}. {label}" in document
+
+
+def open_call(tool: str, call_id: str = "q", **arguments) -> AssistantEntry:
+    return AssistantEntry(
+        entry_id="open",
+        parts=[
+            ToolCallPart(
+                tool_name=tool,
+                tool_call_id=call_id,
+                arguments={
+                    "question": "Pick",
+                    "options": [{"label": "Mercury"}, {"label": "Venus"}],
+                    **arguments,
+                },
+            )
+        ],
+    )
+
+
+def test_open_ask_is_lettered_in_authored_order_and_multi_select_keeps_numbers():
+    assert "- A. Mercury\n- B. Venus" in side_chat_lesson_document(
+        [open_call("ask_user_question")]
+    )
+    for flag in (True, "true"):
+        multi = side_chat_lesson_document(
+            [open_call("ask_user_question", multiSelect=flag)]
+        )
+        assert "1. Mercury\n2. Venus" in multi and "A." not in multi
+
+
+def test_open_question_with_more_than_26_options_stays_numbered():
+    options = [{"label": f"Option {i}"} for i in range(27)]
+    document = side_chat_lesson_document(
+        [open_call("ask_user_question", options=options)]
+    )
+    assert "1. Option 0" in document and "27. Option 26" in document
+    assert "A." not in document
+
+
+ASK_ANSWER = QuestionAnswer(
+    kind="ask",
+    question_text="Pick",
+    dont_know=False,
+    options=[
+        OptionSnapshot(index=1, label="Mercury"),
+        OptionSnapshot(index=2, label="Venus"),
+    ],
+    answers=[OptionAnswer(index=2, label="Venus", value="Venus")],
+    answered_at="now",
+)
+
+
+def lettered_answer(**changes: object) -> QuestionAnswer:
+    return ASK_ANSWER.model_copy(update=changes)
+
+
+def answered_document(call: AssistantEntry, answer: QuestionAnswer) -> str:
+    result = new_answer_result(question_calls_of([call])[0], answer)
+    return side_chat_lesson_document([call, result])
+
+
+def test_answered_question_letters_come_from_the_saved_order():
+    document = answered_document(
+        open_call("ask_user_question"),
+        lettered_answer(option_order={"A": 2, "B": 1}),
+    )
+    assert "- A. Mercury\n- B. Venus *(chosen by the learner)*" in document
+
+
+def test_an_older_answer_is_lettered_only_for_a_matching_single_select_call():
+    call = open_call("ask_user_question")
+    assert "- A. Mercury\n- B. Venus" in answered_document(call, lettered_answer())
+    for other in (
+        open_call("ask_user_question", multiSelect=True),
+        open_call("ask_user_question", options=[{"label": "Mercury"}] * 3),
+        open_call("recall"),
+    ):
+        assert "- Mercury\n- Venus" in answered_document(other, lettered_answer())
+    skipped = lettered_answer(dismissed=True, answers=[], options=None)
+    assert "A." not in answered_document(call, skipped)
+    shifted = lettered_answer(
+        options=[
+            OptionSnapshot(index=2, label="Mercury"),
+            OptionSnapshot(index=1, label="Venus"),
+        ]
+    )
+    assert "A." not in answered_document(call, shifted)
 
 
 def test_answered_question_includes_the_full_answer_verdict_and_confidence():
@@ -1008,3 +1096,23 @@ def test_side_entry_points_scan_failed_outputs_once_however_long_the_session(
     points = segments.side_entry_points(entries)
     assert len(points) == 50
     assert len(calls) == 1
+
+
+def test_open_question_with_json_string_arguments_is_shown_and_lettered():
+    call = AssistantEntry(
+        entry_id="open",
+        parts=[
+            ToolCallPart(
+                tool_name="ask_user_question",
+                tool_call_id="q",
+                arguments=json.dumps(
+                    {
+                        "question": "Pick",
+                        "options": [{"label": "Mercury"}, {"label": "Venus"}],
+                    }
+                ),
+            )
+        ],
+    )
+    document = side_chat_lesson_document([call])
+    assert "**Q:** Pick" in document and "- A. Mercury\n- B. Venus" in document

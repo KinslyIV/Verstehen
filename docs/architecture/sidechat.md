@@ -33,6 +33,10 @@ message), `selection-ask.svelte` and `selection.ts` (select text → Ask, with a
   show their thinking traces, revealed solution, and conclusion.
 - **The lesson document** starts at the active compaction's kept entry and leaves out the private
   summary; an open question from before the cut stays in it.
+- **Options are lettered like the cards.** Open single-select questions list `- A. label` in the
+  displayed (shuffled for quizzes) order, answered ones prefix `A. ` to each lettered option (saved
+  `option_order`, else the older-answer rule in [teaching](teaching.md)); other questions keep
+  `1. label`.
 - **One thread per segment**, stored in `side_threads` and `side_exchanges`. With no thread
   opened, the tab shows the current segment's thread; Ctrl+J opens it and a second press closes
   the panel.
