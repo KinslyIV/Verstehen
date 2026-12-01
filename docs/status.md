@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-01 (Fix fast-turn teach-check reveal race).
+> PRs. Last update: 2026-12-01 (Speed up Mermaid rendering).
 
 ## Where we are
 
@@ -108,7 +108,9 @@ failures from the shielded ChatGPT model fetch task instead of raising out of it
 (`fix/desktop-early-sigterm`) fixed `quit_on_signals` and `DesktopServer` so early `SIGTERM`
 exits cleanly. The `fix/plugin-timing-flakes` branch replaces the four wall-clock plugin test
 assertions with explicit file gates. The `fix/check-reveal-fast-turn` branch fixes `questionArrival`
-so `wasQuestion` only applies to sibling questions in the same assistant message.
+so `wasQuestion` only applies to sibling questions in the same assistant message. The
+`t3/speed-up-mermaid-rendering` branch lazy-loads Mermaid, caches rendered SVGs by theme and source,
+and skips queued renders that were aborted (streaming no longer renders every stale token).
 
 ## Next
 

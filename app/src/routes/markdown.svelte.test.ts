@@ -124,6 +124,36 @@ test('mermaid_renders_a_valid_graph', async () => {
 	expect(svg).toContain('<svg');
 });
 
+test('mermaid_cache_returns_the_same_diagram_with_a_fresh_id', async () => {
+	const { default: mermaid } = await import('mermaid');
+	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
+	const render = vi.spyOn(mermaid, 'render');
+	const idPattern = /verstehen-mermaid-[0-9a-f-]+/;
+	const first = await renderMermaid('graph LR\n Cache --> Hit', false);
+	const second = await renderMermaid('graph LR\n Cache --> Hit', false);
+	expect(render).toHaveBeenCalledTimes(1);
+	render.mockRestore();
+	const firstId = idPattern.exec(first)![0];
+	const secondId = idPattern.exec(second)![0];
+	expect(secondId).not.toBe(firstId);
+	expect(second).not.toContain(firstId);
+	expect(second.replaceAll(secondId, firstId)).toBe(first);
+});
+
+test('mermaid_skips_renders_aborted_while_queued', async () => {
+	const { default: mermaid } = await import('mermaid');
+	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
+	const render = vi.spyOn(mermaid, 'render');
+	const running = renderMermaid('graph LR\n Running --> Job', true);
+	const controller = new AbortController();
+	const stale = renderMermaid('graph LR\n Stale --> Job', true, controller.signal);
+	controller.abort(new Error('stale'));
+	await expect(stale).rejects.toThrow('stale');
+	await running;
+	expect(render.mock.calls.map(([, chart]) => chart)).not.toContain('graph LR\n Stale --> Job');
+	render.mockRestore();
+});
+
 test('block_controls_copy_literal_code_tex_and_markdown_table', async () => {
 	const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
 	const source = 'const a = 1;\nconst b = 2;';

@@ -9,18 +9,19 @@
 	let error = $state<string | null>(null);
 	$effect(() => {
 		void attempt;
-		let cancelled = false;
+		const controller = new AbortController();
 		svg = null;
 		error = null;
-		renderMermaid(source, mode.current !== 'light')
+		renderMermaid(source, mode.current !== 'light', controller.signal)
 			.then((result) => {
-				if (!cancelled) svg = result;
+				if (!controller.signal.aborted) svg = result;
 			})
 			.catch((reason) => {
-				if (!cancelled) error = reason instanceof Error ? reason.message : String(reason);
+				if (!controller.signal.aborted)
+					error = reason instanceof Error ? reason.message : String(reason);
 			});
 		return () => {
-			cancelled = true;
+			controller.abort();
 		};
 	});
 	function capDiagram(element: HTMLDivElement, svg: string) {
