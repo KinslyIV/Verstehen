@@ -1,6 +1,10 @@
 import { test, expect } from '../fixtures';
 
-test.use({ script: 'verify/scripts/health.json', fakeFolderPicker: 'temp' });
+test.use({
+	script: 'verify/scripts/health.json',
+	fakeFolderPicker: 'temp',
+	ligatureTestFont: true
+});
 
 test('code-terminal-settings', async ({ page, request }) => {
 	await page.goto('/');
@@ -34,8 +38,15 @@ test('code-terminal-settings', async ({ page, request }) => {
 	);
 	await size.press('Enter');
 	await saved;
-	await dialog.getByRole('switch', { name: 'Ligatures' }).click();
-	await expect(dialog.getByRole('switch', { name: 'Ligatures' })).toBeChecked();
+	const ligatures = dialog.getByRole('switch', { name: 'Ligatures' });
+	await ligatures.click();
+	await expect(ligatures).toBeChecked();
+	const fontSaved = page.waitForResponse(
+		(response) =>
+			response.url().endsWith('/api/settings') && response.request().method() === 'PATCH'
+	);
+	await dialog.getByTestId('terminal-font-select').selectOption('Verstehen Ligature Test');
+	await fontSaved;
 	await page.screenshot({
 		path: test.info().outputPath('settings-terminal.png'),
 		animations: 'disabled'
@@ -51,6 +62,36 @@ test('code-terminal-settings', async ({ page, request }) => {
 		animations: 'disabled'
 	});
 
+	await expect(pane).toHaveAttribute('data-terminal-ligatures', 'true');
+	await pane.click();
+	await page.keyboard.type("printf '=> != -> ===\\n'");
+	await page.keyboard.press('Enter');
+	await expect(pane).toContainText('=> != -> ===');
+	const screen = pane.locator('.xterm-screen');
+	const joined = await screen.screenshot({
+		path: test.info().outputPath('terminal-ligatures-on.png'),
+		animations: 'disabled'
+	});
+
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Terminal', exact: true }).click();
+	await ligatures.click();
+	await expect(ligatures).not.toBeChecked();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(pane).not.toHaveAttribute('data-terminal-ligatures', 'true');
+	await expect
+		.poll(async () => (await screen.screenshot()).equals(joined), { timeout: 5000 })
+		.toBe(false);
+	await screen.screenshot({
+		path: test.info().outputPath('terminal-ligatures-off.png'),
+		animations: 'disabled'
+	});
+
 	const settings = await (await request.get('/api/settings')).json();
-	expect(settings.terminal).toEqual({ font_family: null, font_size: 20, ligatures: true });
+	expect(settings.terminal).toEqual({
+		font_family: 'Verstehen Ligature Test',
+		font_size: 20,
+		ligatures: false
+	});
 });

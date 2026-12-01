@@ -9,6 +9,7 @@
 	import { terminalWebSocketUrl } from '#lib/api/client.js';
 	import { cn } from '#lib/utils.js';
 	import { paneLabel, type CodePaneState } from './layout.js';
+	import { joinLigatures, loadLigatureFont } from './ligatures.js';
 	import { decideReconnect } from './reconnect.js';
 	import { observeTerminalTheme, readTerminalTheme } from './theme.js';
 	import {
@@ -37,6 +38,8 @@
 	let socket = $state.raw<WebSocket>();
 	let disconnected = $state(false);
 	let reconnectRequests = $state(0);
+	let ligatureAlias = $state<string | null>(null);
+	let ligaturesJoined = $state(false);
 
 	function sendResize(term: Terminal, ws: WebSocket | undefined) {
 		if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -113,9 +116,32 @@
 	$effect(() => {
 		const term = terminal;
 		if (!term) return;
-		term.options.fontFamily = terminalFontStack(terminalSettings.fontFamily);
+		term.options.fontFamily = terminalFontStack(terminalSettings.fontFamily, ligatureAlias);
 		term.options.fontSize = terminalSettings.fontSize;
 		fitAndResize();
+	});
+
+	$effect(() => {
+		const term = terminal;
+		const family = terminalSettings.fontFamily;
+		if (!term?.element) return;
+		const on = terminalSettings.ligatures && family !== null;
+		term.element.style.fontVariantLigatures = on ? '' : 'none';
+		if (!on) return;
+		let cancelled = false;
+		let undo: (() => void) | undefined;
+		void loadLigatureFont(family!).then((font) => {
+			if (cancelled || !font) return;
+			ligatureAlias = font.alias;
+			undo = joinLigatures(term, font);
+			ligaturesJoined = true;
+		});
+		return () => {
+			cancelled = true;
+			undo?.();
+			ligatureAlias = null;
+			ligaturesJoined = false;
+		};
 	});
 
 	$effect(() => {
@@ -228,6 +254,7 @@
 		data-terminal-pane
 		data-pane-id={pane.id}
 		data-terminal-ready={ready ? 'true' : undefined}
+		data-terminal-ligatures={ligaturesJoined ? 'true' : undefined}
 		aria-label={`${paneLabel(pane.kind)} terminal`}
 	>
 		<div bind:this={host} class="h-full w-full"></div>

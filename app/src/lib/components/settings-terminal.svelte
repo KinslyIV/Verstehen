@@ -131,7 +131,7 @@
 		<div>
 			<h3 class="text-sm font-medium">Ligatures</h3>
 			<p class="text-sm text-muted-foreground">
-				Join character pairs like -> and != in fonts that have them
+				Join character pairs like -> and != in a chosen font that has them
 			</p>
 		</div>
 		<Switch.Root

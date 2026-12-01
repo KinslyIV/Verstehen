@@ -6,15 +6,26 @@ const MONOSPACE_FALLBACK =
 	'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
 /** The saved terminal appearance, shared by every open terminal and kept current by saves. */
-export const terminalSettings = $state({ fontFamily: null as string | null, fontSize: 13 });
+export const terminalSettings = $state({
+	fontFamily: null as string | null,
+	fontSize: 13,
+	ligatures: false
+});
 
-export function terminalFontStack(family: string | null): string {
-	return family ? `"${family.replaceAll('"', '')}", ${MONOSPACE_FALLBACK}` : MONOSPACE_FALLBACK;
+/** The CSS font stack; `ligatureAlias` is the loaded font file of `family`, tried first. */
+export function terminalFontStack(
+	family: string | null,
+	ligatureAlias: string | null = null
+): string {
+	const names = [ligatureAlias, family].filter((name) => name !== null);
+	const quoted = names.map((name) => `"${name.replaceAll('"', '')}"`);
+	return [...quoted, MONOSPACE_FALLBACK].join(', ');
 }
 
 function apply(settings: Settings) {
 	terminalSettings.fontFamily = settings.terminal?.font_family ?? null;
 	terminalSettings.fontSize = settings.terminal?.font_size ?? 13;
+	terminalSettings.ligatures = settings.terminal?.ligatures ?? false;
 }
 
 let watching = false;

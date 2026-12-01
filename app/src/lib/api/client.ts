@@ -759,3 +759,8 @@ export function terminalWebSocketUrl(terminalId: string): string {
 	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 	return `${protocol}//${window.location.host}/api/terminals/${encodeURIComponent(terminalId)}/ws`;
 }
+
+export async function getTerminalFontFile(family: string): Promise<ArrayBuffer> {
+	const response = await request(`/api/terminal/font-file?family=${encodeURIComponent(family)}`);
+	return response.arrayBuffer();
+}

@@ -250,6 +250,8 @@ export const test = base.extend<{
 	dataDirectory: string;
 	/** What the fake native folder picker returns: the project folder, a cancel, or no fake. */
 	fakeFolderPicker: 'temp' | 'cancel' | 'none';
+	/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
+	ligatureTestFont: boolean;
 	/** A real folder inside the data directory for Code sessions. */
 	projectFolder: string;
 	/** The token the backend requires in the cookie before it serves Code sessions. */
@@ -280,6 +282,7 @@ export const test = base.extend<{
 	pluginsEnabled: [false, { option: true }],
 	expectedStatuses: [[], { option: true }],
 	fakeFolderPicker: ['none', { option: true }],
+	ligatureTestFont: [false, { option: true }],
 	goesOffline: [false, { option: true }],
 	client: ['sidecar', { option: true }],
 	serverAdmin: async ({ client, dataDirectory }, use) => {
@@ -376,6 +379,7 @@ export const test = base.extend<{
 			playwright,
 			dataDirectory,
 			fakeFolderPicker,
+			ligatureTestFont,
 			projectFolder,
 			verifyToken,
 			sidecarControl,
@@ -397,6 +401,14 @@ export const test = base.extend<{
 				: { VERSTEHEN_FAKE_FOLDER_PICKER: fakeFolderPicker === 'temp' ? projectFolder : '' }),
 			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) })
 		});
+		if (ligatureTestFont) {
+			const fontsConfig = resolve(dataDirectory, 'fonts.conf');
+			await writeFile(
+				fontsConfig,
+				`<?xml version="1.0"?><fontconfig><include>/etc/fonts/fonts.conf</include><dir>${resolve(appDirectory, 'src/lib/code/fixtures')}</dir><cachedir>${resolve(dataDirectory, 'fontconfig-cache')}</cachedir></fontconfig>`
+			);
+			env.FONTCONFIG_FILE = fontsConfig;
+		}
 		const remote = client === 'remote';
 		const sidecarArguments = remote ? ['--server', '--port', '0'] : [];
 		const children: ChildProcess[] = [];
