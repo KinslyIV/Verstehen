@@ -17,7 +17,7 @@ Backend, `backend/src/verstehen/`:
 | `jobs/contracts.py`, `jobs/markers.py` | inputs and results per kind, LH's delivery texts, and the job markers (`steer_<job id>`) |
 | `jobs/workers/admission.py` | `WorkerAdmission`: the app-wide FIFO gate on worker model requests (default 8), also used by graph extraction |
 | `jobs/workers/research.py`, `search.py`, `web.py` | the researcher; native search, Tavily, or Brave; bounded public-only fetches |
-| `jobs/workers/pdf.py`, `pdf_ops.py` | the PDF reader on pypdfium2 |
+| `jobs/workers/pdf.py`, `pdf_ops.py` | the PDF reader on PyMuPDF (pinned `<2`: 2.x pulls in onnxruntime and numpy) |
 | `jobs/workers/visual.py` | SVG figures and photo annotation, rendered with resvg and looked at by the model |
 | `jobs/workers/demo.py`, `headless.py`, `browser.py` | the demo builder, its mandatory check (`DemoRunner`, `DemoRunResult`, `PlaywrightDemoRunner`, `scheme_allowed`), and, for server mode, demo-browser discovery and download |
 | `desktop/demo_runner.py` | `DesktopDemoRunner`, the desktop's `DemoRunner`: a QtWebEngine page per check (see Demo checks below) |

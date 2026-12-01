@@ -14,6 +14,19 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**PyMuPDF switch (implementation):**
+
+- **PyMuPDF is pinned to `>=1.28.2,<2`.** Alternative: 2.x. Consequence: 2.x pulls in onnxruntime
+  and numpy; the package grows 228 → 250 MB compressed (513 → 562 MB installed), not more.
+- **A non-PDF or password-protected file is refused** ("File is not a PDF", "PDF is password
+  protected") by the PDF tools and notes import. Alternative: let MuPDF open other formats it
+  supports (XPS, EPUB). Consequence: only real PDFs are read, as with PDFium.
+- **Notes-import lines are rebuilt from MuPDF's characters**: same-baseline, non-overlapping,
+  horizontal fragments join (left to right by position; drawing order when any glyph is
+  right-to-left), and a space goes where glyph boxes are more than a quarter em apart; Symbol-font
+  bullets map to •/▪/●. Alternative: MuPDF's own lines. Consequence: lists, titles, tables, and
+  RTL text match PDFium's output; round-4 fixes (mixed-direction lines) were not re-reviewed.
+
 **Option letters (implementation):**
 
 - **`option_order` is snake_case in the stored answer** (like every other answer field); only the
@@ -413,10 +426,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
-**PyMuPDF, PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
+**PDF figures ([plan](plans/letters-pdf-figures.md)), 2026-12-01:**
 
-- **PyMuPDF replaces pypdfium2 everywhere** (PDF worker, notes imports, self-check) before PDF
-  figure annotation is built on it. One PDF library; about 20–30 MB more package size.
 - **Visual jobs save the annotated picture only on success**, photos included, as LH does; a failed
   or aborted job leaves no file in `<data dir>/images/`.
 
@@ -494,7 +505,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **The no-browser demo failure text** points to Settings → Tools instead of Chrome and
   `CHROME_PATH`. A wrong configured browser path falls back to PATH, then the downloaded browser.
 - **Web pages are read with a Python parser** plus LH's Jina fallback, and PDF text comes from
-  PDFium, not Readability, Turndown, and pdfjs. Planned: PyMuPDF for PDF text.
+  PyMuPDF, not Readability, Turndown, and pdfjs.
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat

@@ -1,14 +1,18 @@
+import math
 import re
 import unicodedata
 from collections import Counter
-from contextlib import closing
 from dataclasses import dataclass
+from functools import cached_property
+from typing import NamedTuple
 
 from pydantic import BaseModel
 
-from verstehen.teaching.pdfium import PDFIUM_LOCK
+from verstehen.teaching.pdf_lock import PDF_LOCK
 
 BULLET = re.compile(r"^\s*[\u2022\u25CF\u25AA\u2013\u2014\uF0B7-]\s+")
+SYMBOL_FONT = re.compile(r"symbol|wingdings", re.IGNORECASE)
+SYMBOL_BULLETS = {"\uf0b7": "\u2022", "\uf0a7": "\u25aa", "\uf06c": "\u25cf"}
 COMPAT = re.compile(r"[\uFB00-\uFB06\uFB50-\uFDFF\uFE70-\uFEFF]+")
 
 
@@ -27,55 +31,145 @@ class Line:
     rotated: bool
 
 
+class Glyph(NamedTuple):
+    char: str
+    left: float
+    right: float
+    size: float
+
+
+@dataclass
+class Fragment:
+    """Characters MuPDF grouped into one line; `baseline` is measured from the page bottom."""
+
+    glyphs: list[Glyph]
+    baseline: float
+    rotated: bool
+
+    @property
+    def left(self) -> float:
+        return min(glyph.left for glyph in self.glyphs)
+
+    @property
+    def right(self) -> float:
+        return max(glyph.right for glyph in self.glyphs)
+
+    @cached_property
+    def rtl(self) -> bool:
+        return any(
+            unicodedata.bidirectional(glyph.char) in ("R", "AL")
+            for glyph in self.glyphs
+        )
+
+    @property
+    def size(self) -> float:
+        return max(glyph.size for glyph in self.glyphs if glyph.char.strip())
+
+    def text(self) -> str:
+        """Insert a space where the gap between glyphs exceeds a quarter of the font size."""
+        chars = []
+        for previous, glyph in zip([None, *self.glyphs], self.glyphs):
+            if (
+                previous
+                and not self.rotated
+                and distance(previous, glyph) > glyph.size * 0.25
+                and previous.char.strip()
+                and glyph.char.strip()
+            ):
+                chars.append(" ")
+            chars.append(glyph.char)
+        return "".join(chars)
+
+
+def distance(a: Glyph | Fragment, b: Glyph | Fragment) -> float:
+    """Horizontal space between two boxes in either direction; negative when they overlap."""
+    return max(a.left, b.left) - min(a.right, b.right)
+
+
 def clean(text: str) -> str:
     text = COMPAT.sub(lambda m: unicodedata.normalize("NFKC", m[0]), text)
     return re.sub(r"[\uE000-\uF8FF\x00-\x08\x0B\x0C\x0E-\x1F\x7F]", "", text)
 
 
 def scan_page(page) -> list[Line]:
-    import pypdfium2.raw as raw
-
+    """Rebuild a page's lines from MuPDF's characters: adjacent same-baseline fragments join."""
+    merged: list[Fragment] = []
+    for fragment in page_fragments(page):
+        if merged and same_line(merged[-1], fragment):
+            first, second = reading_order(merged[-1], fragment)
+            merged[-1] = Fragment(
+                [*first.glyphs, *second.glyphs], first.baseline, False
+            )
+        else:
+            merged.append(fragment)
     lines = []
-    with closing(page.get_textpage()) as text:
-        chars: list[str] = []
-        size = x = y = 0
-        rotated = False
-        previous_end = None
-
-        def flush():
-            nonlocal chars, size, rotated, previous_end
-            value = " ".join(clean("".join(chars)).split())
-            if value:
-                lines.append(Line(value, size, x, y, rotated))
-            chars, size, rotated, previous_end = [], 0, False, None
-
-        for i in range(text.count_chars()):
-            char = chr(raw.FPDFText_GetUnicode(text.raw, i))
-            if char in "\r\n":
-                flush()
-                continue
-            left, bottom, right, top = text.get_charbox(i)
-            font_size = raw.FPDFText_GetFontSize(text.raw, i)
-            angle = raw.FPDFText_GetCharAngle(text.raw, i)
-            if chars and abs(bottom - y) > max(font_size, size, 1) * 0.8:
-                flush()
-            if not chars:
-                x, y = left, bottom
-            if (
-                previous_end is not None
-                and left - previous_end > font_size * 0.25
-                and chars
-                and not chars[-1].isspace()
-                and not char.isspace()
-            ):
-                chars.append(" ")
-            chars.append(char)
-            if char.strip():
-                size = max(size, font_size)
-                rotated |= abs(angle) > 0.01
-            previous_end = right
-        flush()
+    for fragment in merged:
+        value = " ".join(clean(fragment.text()).split())
+        if value:
+            lines.append(
+                Line(
+                    value,
+                    fragment.size,
+                    fragment.left,
+                    fragment.baseline,
+                    fragment.rotated,
+                )
+            )
     return lines
+
+
+def page_fragments(page) -> list[Fragment]:
+    import pymupdf
+
+    flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
+    fragments = []
+    for block in page.get_text("rawdict", flags=flags)["blocks"]:
+        for line in block.get("lines", []):
+            chars = [(char, span) for span in line["spans"] for char in span["chars"]]
+            while chars and not chars[-1][0]["c"].strip():
+                chars.pop()
+            while chars and not chars[0][0]["c"].strip():
+                chars.pop(0)
+            if chars:
+                dx, dy = line["dir"]
+                glyphs = [
+                    Glyph(
+                        bullet_glyph(char["c"], span["font"]),
+                        char["bbox"][0],
+                        char["bbox"][2],
+                        span["size"],
+                    )
+                    for char, span in chars
+                ]
+                baseline = page.rect.height - chars[0][0]["origin"][1]
+                fragments.append(
+                    Fragment(glyphs, baseline, abs(math.atan2(dy, dx)) > 0.01)
+                )
+    return fragments
+
+
+def bullet_glyph(char: str, font: str) -> str:
+    if char == "\u00b7" and SYMBOL_FONT.search(font):
+        return "\u2022"
+    return SYMBOL_BULLETS.get(char, char)
+
+
+def reading_order(a: Fragment, b: Fragment) -> tuple[Fragment, Fragment]:
+    """Left-to-right text reads by position (a marker drawn late still leads); RTL keeps drawing order."""
+    if a.rtl or b.rtl:
+        return a, b
+    first, second = sorted((a, b), key=lambda f: f.left)
+    return first, second
+
+
+def same_line(a: Fragment, b: Fragment) -> bool:
+    size = max(a.size, b.size)
+    return (
+        not a.rotated
+        and not b.rotated
+        and abs(a.baseline - b.baseline) <= size * 0.25
+        and distance(a, b) >= -size * 0.25
+    )
 
 
 def lines_to_markdown(lines: list[Line]) -> str:
@@ -154,29 +248,27 @@ def lines_to_markdown(lines: list[Line]) -> str:
 
 
 def convert_pdf(data: bytes, max_pages: int = 1000) -> list[PdfPage]:
-    import pypdfium2 as pdfium
-    import pypdfium2.raw as raw
+    import pymupdf
 
-    with PDFIUM_LOCK, pdfium.PdfDocument(data) as document:
+    with PDF_LOCK, pymupdf.open(stream=data, filetype="pdf") as document:
+        if not document.is_pdf:
+            raise ValueError("This file is not a PDF.")
+        if document.needs_pass:
+            raise ValueError("This PDF is password protected.")
         if len(document) > max_pages:
             raise ValueError("Too long. Max 1,000 pages.")
         pages = []
-        for i in range(len(document)):
-            with closing(document[i]) as page:
-                lines = scan_page(page)
-                if lines:
-                    pages.append(
-                        PdfPage(
-                            number=i + 1, kind="text", markdown=lines_to_markdown(lines)
-                        )
+        for i, page in enumerate(document):
+            lines = scan_page(page)
+            if lines:
+                pages.append(
+                    PdfPage(
+                        number=i + 1, kind="text", markdown=lines_to_markdown(lines)
                     )
-                else:
-                    image = any(
-                        True for _ in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE])
-                    )
-                    pages.append(
-                        PdfPage(number=i + 1, kind="image-only" if image else "empty")
-                    )
+                )
+            else:
+                kind = "image-only" if page.get_image_info() else "empty"
+                pages.append(PdfPage(number=i + 1, kind=kind))
         return pages
 
 
