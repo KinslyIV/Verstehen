@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
+from verstehen.store.database import DATABASE_FILE
 from verstehen.store.settings import FileAccessSettings
 
 SENSITIVE_HOME_PATHS = (
@@ -47,6 +48,7 @@ CREDENTIAL_NAMES = (
     "github-copilot-credentials.json",
     "xai-credentials.json",
 )
+SQLITE_SUFFIXES = ("", "-wal", "-shm", "-journal")
 UUID4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 LH_TEMP = re.compile(
     rf"(?:\.auth\.json\.tmp-\d+|auth\.json\.tmp-{UUID4}|(?:chatgpt|github-copilot|xai)-credentials\.json\.{UUID4}\.tmp)",
@@ -102,6 +104,38 @@ def sensitive_home_paths(home: Path) -> set[Path]:
     }
 
 
+def plugin_data_paths(directories: set[Path]) -> set[Path]:
+    """Where linked plugin data folders really are; plugins may keep secrets in them."""
+    found: set[Path] = set()
+    for directory in directories:
+        try:
+            found.update(directory.glob("plugins/*/data"))
+        except OSError:
+            pass
+    return {folded(protected_real_path(path)) for path in found}
+
+
+def in_plugin_data(path: Path, directories: set[Path]) -> bool:
+    """Whether the path is inside `<data dir>/plugins/<id>/data`."""
+    for directory in directories:
+        plugins = folded(directory / "plugins")
+        if folded(path).is_relative_to(plugins):
+            parts = folded(path).relative_to(plugins).parts
+            if parts[1:2] == ("data",):
+                return True
+    return False
+
+
+def database_paths(root: Path) -> list[Path]:
+    """The app database and its sidecars; SQLite puts them beside a linked database's target."""
+    database = root / DATABASE_FILE
+    return [
+        Path(f"{path}{suffix}")
+        for path in (database, protected_real_path(database))
+        for suffix in SQLITE_SUFFIXES
+    ]
+
+
 def credential_paths(home: Path, data_dir: Path) -> tuple[set[Path], set[Path]]:
     app_dirs = (data_dir, home / ".local/share/verstehen")
     roots = {
@@ -122,6 +156,8 @@ def credential_paths(home: Path, data_dir: Path) -> tuple[set[Path], set[Path]]:
         named.append(Path(lh_auth).absolute())
     for root in roots:
         named.append(root / "credentials.json")
+        named.extend(database_paths(root))
+        named.append(root / "backups")
         try:
             named.extend(root.glob(".credentials-*"))
         except OSError:
@@ -144,6 +180,7 @@ class SourceAccess:
         self.restricted = settings.restricted
         self.protected_home = sensitive_home_paths(home)
         self.credential_dirs, self.credentials = credential_paths(home, data_dir)
+        self.plugin_data = plugin_data_paths(self.credential_dirs)
         self.folders: list[Path] = []
         self.unavailable = 0
         for folder in settings.folders if self.restricted else ():
@@ -168,6 +205,8 @@ class SourceAccess:
             or name.startswith(".env.")
             or any(folded(path).is_relative_to(root) for root in self.protected_home)
             or any(path.is_relative_to(root) for root in self.credentials)
+            or in_plugin_data(path, self.credential_dirs)
+            or any(folded(path).is_relative_to(root) for root in self.plugin_data)
             or name in CREDENTIAL_NAMES
             or LH_TEMP.fullmatch(name) is not None
             or (

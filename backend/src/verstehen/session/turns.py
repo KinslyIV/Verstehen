@@ -15,6 +15,7 @@ from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.model import get_graph
 from verstehen.graph.snapshot import format_graph_propositions, format_graph_sessions
 from verstehen.jobs.runner import JobRunner
+from verstehen.plugins.mcp_servers import read_mcp_access
 from verstehen.plugins.service import PluginService
 from verstehen.plugins.toolsets import PluginToolsets
 from verstehen.providers.events import log_provider_event
@@ -59,8 +60,11 @@ from verstehen.store.side_chats import SideThread
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.chat import (
     PREPARE_SESSION_TOOL,
+    PROPOSE_SETTINGS_TOOL,
+    ChatAccountCatalog,
     ChatAccountStatus,
     ChatSearchKeysStatus,
+    McpAccess,
     build_chat,
     chat_tools,
 )
@@ -113,6 +117,7 @@ STREAMED_RESULT_TOOLS = (
     PRACTICE_PROBLEM_TOOL,
     PRACTICE_CONCLUDE_TOOL,
     PREPARE_SESSION_TOOL,
+    PROPOSE_SETTINGS_TOOL,
     *ACKNOWLEDGEMENTS,
 )
 logger = logging.getLogger(__name__)
@@ -219,7 +224,10 @@ class TurnService:
         accounts_status: Callable[[], Awaitable[Sequence[ChatAccountStatus]]]
         | None = None,
         search_keys_status: Callable[[], Awaitable[ChatSearchKeysStatus]] | None = None,
+        saved_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]]
+        | None = None,
     ):
+        self.saved_catalog = saved_catalog
         self.plugin_service = plugin_service
         self.accounts_status = accounts_status
         self.search_keys_status = search_keys_status
@@ -362,8 +370,13 @@ class TurnService:
                 appends = self.input_appends(state)
             except ValueError as error:
                 return Refused(400, {"error": str(error)})
-            if state.runtime.run is not None or (
-                state.input.type == "steers" and state.runtime.compaction is not None
+            if (
+                state.runtime.run is not None
+                or state.runtime.applying_proposal
+                or (
+                    state.input.type == "steers"
+                    and state.runtime.compaction is not None
+                )
             ):
                 return Refused(
                     409, {"error": "A turn is already running for this session"}
@@ -492,6 +505,7 @@ class TurnService:
             if (
                 state.runtime.run is not None
                 or state.runtime.compaction is not None
+                or state.runtime.applying_proposal
                 or (state.runtime.handoff_starting and not state.for_handoff)
             ):
                 return Refused(
@@ -539,14 +553,21 @@ class TurnService:
             if self.plugin_service
             else None
         )
+        mcp_running = role == "chat" and await self.mcp_access() is not None
         state.agent = self.build_role_agent(
             state,
             model,
             instructions,
             settings,
             plugins,
+            mcp_running=mcp_running,
         )
         return Continue(state)
+
+    async def mcp_access(self) -> McpAccess | None:
+        if self.plugin_service is None:
+            return None
+        return await read_mcp_access(self.plugin_service)
 
     def build_role_agent(
         self,
@@ -555,6 +576,8 @@ class TurnService:
         instructions: str,
         settings: Settings,
         plugins: PluginToolsets | None,
+        *,
+        mcp_running: bool,
     ) -> QuestionAgent:
         assert state.resolved is not None
         role = state.role
@@ -581,6 +604,9 @@ class TurnService:
             async def default_search_keys() -> ChatSearchKeysStatus:
                 return ChatSearchKeysStatus(tavily=False, brave=False)
 
+            async def default_catalog() -> Sequence[ChatAccountCatalog]:
+                return ()
+
             def derive_graph(
                 ledger: GraphLedger,
             ) -> tuple[list[GraphNode], list[GraphChain]]:
@@ -604,6 +630,9 @@ class TurnService:
                         read_accounts_status=self.accounts_status or default_accounts,
                         read_search_keys_status=self.search_keys_status
                         or default_search_keys,
+                        read_catalog=self.saved_catalog or default_catalog,
+                        read_mcp_access=self.mcp_access,
+                        mcp_running=mcp_running,
                         max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
                     ),
                     *files,

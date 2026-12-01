@@ -47,7 +47,12 @@ export function cutDividerText(tokensBefore: number): string {
 		: 'History compacted';
 }
 
-const skippedMarkers = ['plan-block', 'side-question', 'side-question-told'];
+const skippedMarkers = [
+	'plan-block',
+	'side-question',
+	'side-question-told',
+	'settings-proposal-outcome'
+];
 
 /** The failed reply at the end of the log, skipping tool results and display markers. */
 export function failedResponseAtEnd(

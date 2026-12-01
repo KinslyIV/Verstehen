@@ -34,7 +34,13 @@ def failed_response_at_end(entries: Sequence[Entry]) -> AssistantEntry | None:
         if entry.kind == "tool_result" or (
             entry.kind == "marker"
             and entry.marker_type
-            in {"plan-block", "compaction", "side-question", "side-question-told"}
+            in {
+                "plan-block",
+                "compaction",
+                "side-question",
+                "side-question-told",
+                "settings-proposal-outcome",
+            }
         ):
             continue
         if entry.kind == "assistant" and entry.stop_reason == "error":
@@ -53,6 +59,7 @@ def retry_drops(entries: Sequence[Entry]) -> set[str]:
             "plan-block",
             "side-question",
             "side-question-told",
+            "settings-proposal-outcome",
         }:
             index -= 1
             continue
@@ -247,6 +254,7 @@ def to_llm_messages(
                 "graph-context",
                 "practice-thinking",
                 "practice-next",
+                "settings-proposal-outcome",
             )
         ):
             messages.append(user_message(entry))

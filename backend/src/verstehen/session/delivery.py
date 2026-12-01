@@ -66,7 +66,11 @@ class DeliveryService:
         if not runtime.delivery.pending_markers():
             return
         async with runtime.lock:
-            if runtime.turn_in_flight or runtime.compaction is not None:
+            if (
+                runtime.turn_in_flight
+                or runtime.compaction is not None
+                or runtime.applying_proposal
+            ):
                 return
             entries = await self.entries_store.list(session_id)
         if (

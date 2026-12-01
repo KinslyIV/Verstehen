@@ -14,6 +14,35 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Chat settings proposals (implementation):**
+
+- **Plugin data is protected from file tools for every agent:** `<data dir>/plugins/*/data/` joins
+  the protected locations, since MCP `servers.json` holds environment values. Alternative: protect
+  only MCP Servers' file. Consequence: no agent can read any plugin's saved data.
+- **Hidden MCP arguments can't be edited by a proposal:** a server with hidden values must keep each
+  one after the same flag, in the same order, with no secret flag added, dropped, or moved.
+  Alternative: let a proposal add or drop secret flags. Consequence: those edits are manual. A kept
+  secret follows a proposed command or other argument changes, as a kept environment value does.
+  Only the five listed flags are recognized (not `--api_key`, `-t`, headers, URLs, or `KEY=value`
+  arguments).
+- **`read_settings` includes the saved model catalog** (accounts, models, thinking levels; no
+  secrets) so model-slot proposals name real models. Alternative: the agent asks or guesses.
+- **MCP writes go through the running plugin's `save_server` / `test_connection`**, because the
+  plugin caches `servers.json`. Command/args/env edits save with empty selections, as the plugin's
+  settings page does. Alternative: keep selections that still exist after discovery.
+- **MCP stale checks** use sha256s of the saved arguments and environment, the program path, and
+  its canonical target (so a retargeted link is stale), stored in the proposal snapshot, never
+  sent to the model. Alternative: shown values only, missing changed secrets.
+- **Apply reserves the session, writes outside the session lock, then appends the marker**, because
+  sync takes the prompt lock before the session lock. Turns, compaction, wakes, and deletion wait
+  meanwhile; one apply runs at a time app-wide. Alternative: write under the session lock (deadlock).
+- **Applying never starts a turn and doesn't count as a continuation trigger.** Alternative: let
+  the agent react immediately. Consequence: the agent sees the outcome on your next message.
+- **Card:** Apply/Dismiss stay enabled during a turn (the server refuses with an inline error);
+  after a decision the checkboxes, buttons, and MCP warning go away; the outcome marker has no row
+  of its own, only the card. Alternative: disable the buttons while a turn runs.
+- **Known limit:** two offline devices can each apply the same card before syncing.
+
 **PyMuPDF switch (implementation):**
 
 - **PyMuPDF is pinned to `>=1.28.2,<2`.** Alternative: 2.x. Consequence: 2.x pulls in onnxruntime
@@ -433,6 +462,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
 - **Compaction is always Verstehen's own**, never provider-native.
+- **A change to what sync sends** (for example a new entry or marker type) needs a migration, even
+  an empty one, so mismatched peers are refused at the handshake.
 
 ## Decided, not yet implemented
 
@@ -570,11 +601,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
   Uses the **Main (`strong`)** slot by default, exposes its own prompt segments in **Settings →
   Prompts**, skips graph extraction, coverage, the Chains table, and plugin `turn-settled`
   observers, supports opt-in plugin agent hooks (`agents=["chat"]`) and `top-bar` actions
-  (`sessions: ['chat']`), and provides 8 read-only inspection tools (prompts, non-secret
+  (`sessions: ['chat']`), and provides 9 read-only inspection tools (prompts, MCP servers without environment values, non-secret
   settings/account/search-key status, sessions and folders, canonical graph nodes and chains,
   paginated base64-scrubbed transcripts, and bundled `guide.md`), learner-file tools,
   `research`/`pdf` jobs, and a 1-click `prepare_session` Launch Card that creates and starts a
-  clean Teaching or Practice session only when clicked.
+  clean Teaching or Practice session only when clicked. It never writes a setting:
+  `propose_settings_change` shows an allowlisted set of changes that only the learner's **Apply**
+  writes ([plan](plans/chat-settings-proposals.md)).
 
 ### Providers and models
 
@@ -610,6 +643,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
   (a session snapshot), and the parts listed as deferred in the [roadmap](roadmap.md).
 - **MCP servers in the packaged app** should be external commands: `sys.executable` is the
   `verstehen` binary there, so a Python-script server does not start.
+- **Learner file tools cannot open any plugin's data folder** (`<data dir>/plugins/*/data/`),
+  **the app database** (`verstehen.db` and its `-wal`, `-shm`, `-journal` files), **or
+  `<data dir>/backups/`** (which holds database copies), for every agent. Plugins may keep secrets
+  there (MCP Servers saves environment values in `servers.json`), and the database holds every
+  session. LH's protected locations cover none of these.
 
 ### Frontend
 

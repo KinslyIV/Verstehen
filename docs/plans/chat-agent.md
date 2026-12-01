@@ -87,9 +87,9 @@ Every decision below was explicitly approved by the user on 2026-11-26:
    `practice`. Teaching sessions still start directly with the **Prober** (exact LearnHarness flow,
    zero extra turns or context pollution). The Chat agent launches a **brand-new, clean** Teaching
    (or Practice) session rather than transitioning in-place.
-2. **Permissions:** Read-only inspection + launching new sessions. The Chat agent does **not** edit
-   settings, prompt overrides, or folders directly — it tells the user what is set and where to
-   change it.
+2. **Permissions:** replaced on 2026-12-01 by [chat-settings-proposals](chat-settings-proposals.md):
+   the Chat agent may **propose** settings and prompt override changes, which only the learner's
+   Apply writes. It still writes nothing itself and does not edit folders.
 3. **Launch UX (1-click Launch Card):** `prepare_session` does **not** create a session or run a
    Prober turn during the Chat turn. It renders an inline card with a **Start teaching →** /
    **Start practice →** button. Clicking creates the session, fires the Prober/Practitioner opening

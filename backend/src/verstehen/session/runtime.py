@@ -84,7 +84,7 @@ class TurnRun:
 
 
 class SessionRuntime:
-    """Hold one session's turn claim, compaction task, failure, and deletion state.
+    """Hold one session's turn claim, compaction task, proposal apply, failure, and deletion state.
     Callers hold the lock for claims, question writes, snapshots, and deletion.
     """
 
@@ -92,6 +92,7 @@ class SessionRuntime:
         self.lock = asyncio.Lock()
         self.run: TurnRun | None = None
         self.compaction: asyncio.Task[None] | None = None
+        self.applying_proposal = False
         self.failure: str | None = None
         self.deleted = False
         self.handoff_starting = False
@@ -115,6 +116,7 @@ class SessionRuntime:
         if (
             self.run is not None
             or self.compaction is not None
+            or self.applying_proposal
             or self.deleted
             or (self.handoff_starting and not for_handoff)
         ):
