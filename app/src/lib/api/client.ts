@@ -70,6 +70,10 @@ export type PromptSegment = components['schemas']['PromptSegment'];
 export type PromptSegments = components['schemas']['PromptSegments'];
 export type PluginInfo = components['schemas']['PluginInfo'];
 export type PluginList = components['schemas']['PluginList'];
+export type CodeSessionDetail = components['schemas']['CodeSessionDetail'];
+export type TerminalAgent = components['schemas']['TerminalAgent'];
+export type PaneKind = TerminalAgent['kind'];
+export type OpenedTerminal = components['schemas']['OpenedTerminal'];
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
 	constructor(
@@ -686,3 +690,60 @@ export async function callPlugin(
 }
 /** The same-origin URL of a plugin's own file (`main`, `styles`, or something under `assets/`). */
 export const pluginFileUrl = (id: string, path: string) => `${pluginPath(id)}/files/${path}`;
+
+const codeSessionPath = (id: string) => `/api/code/sessions/${encodeURIComponent(id)}`;
+export async function pickCodeFolder(): Promise<string | null> {
+	return (await (await request('/api/code/pick-folder', { method: 'POST' })).json()).folder;
+}
+export async function listRecentCodeFolders(signal?: AbortSignal): Promise<string[]> {
+	return (await (await request('/api/code/recent-folders', { signal })).json()).folders;
+}
+export async function createCodeSession(
+	folder: string,
+	folder_id?: string
+): Promise<CodeSessionDetail> {
+	return (
+		await request('/api/code/sessions', {
+			method: 'POST',
+			body: JSON.stringify(folder_id ? { folder, folder_id } : { folder })
+		})
+	).json();
+}
+export async function getCodeSession(id: string, signal?: AbortSignal): Promise<CodeSessionDetail> {
+	return (await request(codeSessionPath(id), { signal })).json();
+}
+export async function saveCodeLayout(id: string, layout: unknown): Promise<void> {
+	await requestSettled(`${codeSessionPath(id)}/layout`, {
+		method: 'PUT',
+		body: JSON.stringify({ layout })
+	});
+}
+export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
+	return (await (await request('/api/terminal/agents', { signal })).json()).agents;
+}
+export async function openTerminal(
+	sessionId: string,
+	kind: PaneKind = 'shell',
+	cols = 80,
+	rows = 24
+): Promise<OpenedTerminal> {
+	return (
+		await request(`${codeSessionPath(sessionId)}/terminals`, {
+			method: 'POST',
+			body: JSON.stringify({ kind, cols, rows })
+		})
+	).json();
+}
+export async function closeTerminal(terminalId: string): Promise<void> {
+	try {
+		await requestSettled(`/api/terminals/${encodeURIComponent(terminalId)}`, {
+			method: 'DELETE'
+		});
+	} catch (error) {
+		if (!(error instanceof ApiError && error.status === 404)) throw error;
+	}
+}
+export function terminalWebSocketUrl(terminalId: string): string {
+	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+	return `${protocol}//${window.location.host}/api/terminals/${encodeURIComponent(terminalId)}/ws`;
+}

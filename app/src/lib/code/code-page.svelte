@@ -1,0 +1,440 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { Popover } from 'bits-ui';
+	import { Columns2, Plus, Rows2, Terminal, X } from '@lucide/svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import {
+		closeTerminal,
+		getCodeSession,
+		listTerminalAgents,
+		openTerminal,
+		saveCodeLayout,
+		type PaneKind,
+		type TerminalAgent
+	} from '#lib/api/client.js';
+	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
+	import { cn } from '#lib/utils.js';
+	import {
+		closePane,
+		closeTab,
+		createTab,
+		emptyLayout,
+		fromPersistedLayout,
+		markPaneExited,
+		selectTab,
+		setPaneTerminal,
+		setSplitRatio,
+		splitPane,
+		tabLabel,
+		toPersistedLayout,
+		type CodeLayoutState,
+		type SplitDirection
+	} from './layout.js';
+	import { getLiveCodeSession, setLiveCodeSession } from './live-terminals.svelte.js';
+	import TerminalPane from './terminal-pane.svelte';
+
+	let { id }: { id: string } = $props();
+	const panel = getPlanPanel();
+
+	let layout = $state<CodeLayoutState>(emptyLayout());
+	let folder = $state<string | null>(null);
+	let agents = $state<TerminalAgent[]>([{ kind: 'shell', label: 'Shell' }]);
+	let loading = $state(true);
+	let error = $state<string | null>(null);
+	let addMenuOpen = $state(false);
+	let splitContainer = $state<HTMLDivElement | null>(null);
+	let dragging = $state(false);
+	let disposed = false;
+
+	const activeTab = $derived(layout.tabs.find((tab) => tab.id === layout.activeTabId));
+	const canSplit = $derived(activeTab !== undefined && activeTab.panes.length < 2);
+
+	function syncLive() {
+		if (folder !== null) {
+			setLiveCodeSession(id, { folder, layout });
+		}
+	}
+
+	async function persistLayout() {
+		try {
+			await saveCodeLayout(id, toPersistedLayout(layout));
+		} catch {
+			/* Layout persistence errors do not block active terminal usage. */
+		}
+	}
+
+	function hasPane(paneId: string): boolean {
+		return layout.tabs.some((tab) => tab.panes.some((pane) => pane.id === paneId));
+	}
+
+	async function spawnPaneTerminal(paneId: string, kind: PaneKind) {
+		try {
+			const opened = await openTerminal(id, kind);
+			if (disposed || !hasPane(paneId)) {
+				void closeTerminal(opened.id);
+				return;
+			}
+			layout = setPaneTerminal(layout, paneId, opened.id);
+			syncLive();
+		} catch (cause) {
+			if (disposed) return;
+			error = cause instanceof Error ? cause.message : 'Failed to start terminal.';
+		}
+	}
+
+	async function addTab(kind: PaneKind) {
+		error = null;
+		const next = createTab(layout, kind);
+		const created = next.tabs.at(-1);
+		const paneId = created?.panes[0]?.id;
+		layout = next;
+		syncLive();
+		void persistLayout();
+		if (paneId) await spawnPaneTerminal(paneId, kind);
+	}
+
+	function activateTab(tabId: string) {
+		const next = selectTab(layout, tabId);
+		if (next === layout) return;
+		layout = next;
+		syncLive();
+		void persistLayout();
+	}
+
+	async function splitActive(direction: SplitDirection) {
+		const tab = activeTab;
+		if (!tab || tab.panes.length >= 2) return;
+		error = null;
+		const next = splitPane(layout, tab.id, direction, 'shell');
+		if (next === layout) return;
+		const updated = next.tabs.find((item) => item.id === tab.id);
+		const paneId = updated?.panes[1]?.id;
+		layout = next;
+		syncLive();
+		void persistLayout();
+		if (paneId) await spawnPaneTerminal(paneId, 'shell');
+	}
+
+	function removePane(tabId: string, paneId: string) {
+		const tab = layout.tabs.find((item) => item.id === tabId);
+		const terminalId = tab?.panes.find((pane) => pane.id === paneId)?.terminalId;
+		layout = closePane(layout, tabId, paneId);
+		syncLive();
+		void persistLayout();
+		if (terminalId) void closeTerminal(terminalId);
+	}
+
+	function removeTab(tabId: string) {
+		const tab = layout.tabs.find((item) => item.id === tabId);
+		const terminalIds =
+			tab?.panes.map((pane) => pane.terminalId).filter((tid): tid is string => tid !== null) ?? [];
+		layout = closeTab(layout, tabId);
+		syncLive();
+		void persistLayout();
+		for (const terminalId of terminalIds) void closeTerminal(terminalId);
+	}
+
+	function ratioFromPointer(event: PointerEvent, direction: SplitDirection): number {
+		if (!splitContainer) return 0.5;
+		const rect = splitContainer.getBoundingClientRect();
+		if (direction === 'down') {
+			return rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.5;
+		}
+		return rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0.5;
+	}
+
+	function startDividerDrag(event: PointerEvent, tabId: string, direction: SplitDirection) {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		dragging = true;
+		if (event.currentTarget instanceof HTMLElement) {
+			event.currentTarget.setPointerCapture(event.pointerId);
+		}
+		layout = setSplitRatio(layout, tabId, ratioFromPointer(event, direction));
+		syncLive();
+	}
+
+	function moveDividerDrag(event: PointerEvent, tabId: string, direction: SplitDirection) {
+		if (!dragging) return;
+		layout = setSplitRatio(layout, tabId, ratioFromPointer(event, direction));
+		syncLive();
+	}
+
+	function endDividerDrag(event: PointerEvent, tabId: string, direction: SplitDirection) {
+		if (!dragging) return;
+		dragging = false;
+		if (event.currentTarget instanceof HTMLElement) {
+			try {
+				event.currentTarget.releasePointerCapture(event.pointerId);
+			} catch {
+				/* Pointer capture may already be released. */
+			}
+		}
+		layout = setSplitRatio(layout, tabId, ratioFromPointer(event, direction));
+		syncLive();
+		void persistLayout();
+	}
+
+	function dividerKeydown(event: KeyboardEvent, tabId: string, direction: SplitDirection) {
+		const step = direction === 'down' ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+		if (event.key !== step[0] && event.key !== step[1]) return;
+		event.preventDefault();
+		const delta = event.key === step[0] ? -0.05 : 0.05;
+		const current = activeTab?.ratio ?? 0.5;
+		layout = setSplitRatio(layout, tabId, current + delta);
+		syncLive();
+		void persistLayout();
+	}
+
+	onMount(() => {
+		const abort = new AbortController();
+		disposed = false;
+
+		void (async () => {
+			try {
+				const [detail, available] = await Promise.all([
+					getCodeSession(id, abort.signal),
+					listTerminalAgents(abort.signal).catch(() => [{ kind: 'shell' as const, label: 'Shell' }])
+				]);
+				if (disposed) return;
+				folder = detail.folder;
+				agents = available.length ? available : [{ kind: 'shell', label: 'Shell' }];
+				panel?.setCodeFolder?.(detail.folder);
+
+				const existing = getLiveCodeSession(id);
+				if (existing && existing.layout.tabs.length > 0) {
+					layout = existing.layout;
+					loading = false;
+					const missingPanes = layout.tabs.flatMap((tab) =>
+						tab.panes.filter((pane) => pane.terminalId === null)
+					);
+					await Promise.all(missingPanes.map((pane) => spawnPaneTerminal(pane.id, pane.kind)));
+					return;
+				}
+
+				let restored = fromPersistedLayout(detail.layout);
+				const shouldSave = restored.tabs.length === 0;
+				if (shouldSave) restored = createTab(restored, 'shell');
+				layout = restored;
+				syncLive();
+				loading = false;
+				if (shouldSave) void persistLayout();
+
+				const allPanes = restored.tabs.flatMap((tab) => tab.panes);
+				await Promise.all(allPanes.map((pane) => spawnPaneTerminal(pane.id, pane.kind)));
+			} catch (cause) {
+				if (abort.signal.aborted || disposed) return;
+				error = cause instanceof Error ? cause.message : 'Could not open Code session.';
+				loading = false;
+			}
+		})();
+
+		return () => {
+			disposed = true;
+			abort.abort();
+			panel?.setCodeFolder?.(null);
+		};
+	});
+</script>
+
+<section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Code workspace">
+	<div
+		class="flex h-10 shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3"
+		data-testid="code-toolbar"
+	>
+		<div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist">
+			{#each layout.tabs as tab (tab.id)}
+				{@const active = tab.id === layout.activeTabId}
+				<div
+					role="tab"
+					aria-selected={active}
+					data-testid="code-tab"
+					data-active={active ? 'true' : undefined}
+					class={cn(
+						'flex shrink-0 items-center gap-1 rounded-md border text-xs transition-colors',
+						active
+							? 'border-border bg-background text-foreground shadow-xs'
+							: 'border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+					)}
+				>
+					<button
+						type="button"
+						class="flex items-center gap-1.5 py-1 pl-2.5 text-left font-medium"
+						onclick={() => activateTab(tab.id)}
+					>
+						<Terminal class="size-3 shrink-0 opacity-70" aria-hidden="true" />
+						<span>{tabLabel(tab)}</span>
+					</button>
+					<button
+						type="button"
+						data-testid="code-tab-close"
+						aria-label={`Close ${tabLabel(tab)} tab`}
+						class="mr-1 flex size-4 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+						onclick={() => removeTab(tab.id)}
+					>
+						<X class="size-3" aria-hidden="true" />
+					</button>
+				</div>
+			{/each}
+
+			<Popover.Root bind:open={addMenuOpen}>
+				<Popover.Trigger
+					type="button"
+					data-testid="code-add-tab"
+					aria-label="New terminal tab"
+					title="New terminal tab"
+					class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+				>
+					<Plus class="size-4" aria-hidden="true" />
+				</Popover.Trigger>
+				<Popover.Portal>
+					<Popover.Content
+						align="start"
+						sideOffset={4}
+						aria-label="New terminal type"
+						class="z-50 min-w-36 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+					>
+						{#each agents as agent (agent.kind)}
+							<button
+								type="button"
+								data-testid={`code-add-agent-${agent.kind}`}
+								class="block w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent"
+								onclick={() => {
+									addMenuOpen = false;
+									void addTab(agent.kind);
+								}}
+							>
+								{agent.label}
+							</button>
+						{/each}
+					</Popover.Content>
+				</Popover.Portal>
+			</Popover.Root>
+		</div>
+
+		<div class="flex shrink-0 items-center gap-1">
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				data-testid="code-split-right"
+				aria-label="Split right"
+				title="Split right"
+				disabled={!canSplit}
+				onclick={() => void splitActive('right')}
+			>
+				<Columns2 class="size-3.5" aria-hidden="true" />
+			</Button>
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				data-testid="code-split-down"
+				aria-label="Split down"
+				title="Split down"
+				disabled={!canSplit}
+				onclick={() => void splitActive('down')}
+			>
+				<Rows2 class="size-3.5" aria-hidden="true" />
+			</Button>
+		</div>
+	</div>
+
+	{#if error}
+		<div
+			role="alert"
+			class="flex shrink-0 items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+		>
+			<span>{error}</span>
+			<button
+				type="button"
+				class="text-muted-foreground hover:text-foreground"
+				onclick={() => (error = null)}
+			>
+				Dismiss
+			</button>
+		</div>
+	{/if}
+
+	<div class="relative min-h-0 flex-1 overflow-hidden">
+		{#if loading}
+			<div class="flex h-full items-center justify-center text-xs text-muted-foreground">
+				Starting terminal…
+			</div>
+		{:else if activeTab}
+			{@const isSplit = activeTab.panes.length === 2}
+			{@const direction = activeTab.direction ?? 'right'}
+			<div
+				bind:this={splitContainer}
+				class={cn('flex h-full min-h-0 min-w-0', direction === 'down' ? 'flex-col' : 'flex-row')}
+			>
+				{#if isSplit}
+					{@const first = activeTab.panes[0]!}
+					{@const second = activeTab.panes[1]!}
+					<div class="min-h-0 min-w-0" style:flex={`${activeTab.ratio} 1 0px`}>
+						{#key first.id}
+							<TerminalPane
+								pane={first}
+								onclose={() => removePane(activeTab.id, first.id)}
+								onexited={(code) => {
+									layout = markPaneExited(layout, first.id, code);
+									syncLive();
+								}}
+							/>
+						{/key}
+					</div>
+					<button
+						type="button"
+						data-testid="code-split-divider"
+						aria-label="Resize split panes"
+						class={cn(
+							'shrink-0 bg-border/80 transition-colors select-none hover:bg-primary/40 focus-visible:bg-primary/50 focus-visible:outline-none',
+							direction === 'down'
+								? 'h-1.5 w-full cursor-row-resize'
+								: 'h-full w-1.5 cursor-col-resize',
+							dragging && 'bg-primary/60'
+						)}
+						onpointerdown={(event) => startDividerDrag(event, activeTab.id, direction)}
+						onpointermove={(event) => moveDividerDrag(event, activeTab.id, direction)}
+						onpointerup={(event) => endDividerDrag(event, activeTab.id, direction)}
+						onpointercancel={(event) => endDividerDrag(event, activeTab.id, direction)}
+						onkeydown={(event) => dividerKeydown(event, activeTab.id, direction)}
+					></button>
+					<div class="min-h-0 min-w-0" style:flex={`${1 - activeTab.ratio} 1 0px`}>
+						{#key second.id}
+							<TerminalPane
+								pane={second}
+								onclose={() => removePane(activeTab.id, second.id)}
+								onexited={(code) => {
+									layout = markPaneExited(layout, second.id, code);
+									syncLive();
+								}}
+							/>
+						{/key}
+					</div>
+				{:else if activeTab.panes[0]}
+					{@const only = activeTab.panes[0]}
+					<div class="h-full min-h-0 min-w-0 flex-1">
+						{#key only.id}
+							<TerminalPane
+								pane={only}
+								onclose={() => removePane(activeTab.id, only.id)}
+								onexited={(code) => {
+									layout = markPaneExited(layout, only.id, code);
+									syncLive();
+								}}
+							/>
+						{/key}
+					</div>
+				{/if}
+			</div>
+		{:else}
+			<div
+				class="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
+			>
+				<p>No open terminals</p>
+				<Button variant="outline" size="sm" onclick={() => void addTab('shell')}>
+					<Terminal class="size-3.5" aria-hidden="true" /> Open shell
+				</Button>
+			</div>
+		{/if}
+	</div>
+</section>

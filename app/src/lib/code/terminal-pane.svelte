@@ -1,0 +1,205 @@
+<script lang="ts">
+	import '@xterm/xterm/css/xterm.css';
+	import { onMount } from 'svelte';
+	import { Terminal } from '@xterm/xterm';
+	import { FitAddon } from '@xterm/addon-fit';
+	import { WebLinksAddon } from '@xterm/addon-web-links';
+	import { WebglAddon } from '@xterm/addon-webgl';
+	import { X } from '@lucide/svelte';
+	import { terminalWebSocketUrl } from '#lib/api/client.js';
+	import { paneLabel, type CodePaneState } from './layout.js';
+	import { observeTerminalTheme, readTerminalTheme } from './theme.js';
+
+	const DEFAULT_FONT_FAMILY =
+		'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+
+	let {
+		pane,
+		onclose,
+		onexited
+	}: {
+		pane: CodePaneState;
+		onclose: () => void;
+		onexited?: (code: number | null) => void;
+	} = $props();
+
+	let paneElement = $state<HTMLDivElement | null>(null);
+	let host = $state<HTMLDivElement | null>(null);
+	let terminal = $state.raw<Terminal>();
+	let fitAddon = $state.raw<FitAddon>();
+	let ready = $state(false);
+	let socket = $state.raw<WebSocket>();
+
+	function sendResize(term: Terminal, ws: WebSocket | undefined) {
+		if (!ws || ws.readyState !== WebSocket.OPEN) return;
+		ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+	}
+
+	function fitAndResize() {
+		if (!host || !terminal || !fitAddon) return;
+		if (host.clientWidth < 16 || host.clientHeight < 16) return;
+		try {
+			fitAddon.fit();
+			sendResize(terminal, socket);
+		} catch {
+			/* Ignore transient zero-size layout measurements. */
+		}
+	}
+
+	onMount(() => {
+		if (!host) return;
+		const term = new Terminal({
+			scrollback: 10_000,
+			theme: readTerminalTheme(),
+			fontFamily: DEFAULT_FONT_FAMILY,
+			fontSize: 13,
+			cursorBlink: true,
+			screenReaderMode: true,
+			allowProposedApi: true
+		});
+		const fit = new FitAddon();
+		term.loadAddon(fit);
+		term.loadAddon(new WebLinksAddon());
+		term.open(host);
+
+		let webgl: WebglAddon | null = null;
+		try {
+			webgl = new WebglAddon();
+			webgl.onContextLoss(() => {
+				webgl?.dispose();
+				webgl = null;
+			});
+			term.loadAddon(webgl);
+		} catch {
+			webgl?.dispose();
+			webgl = null;
+		}
+
+		terminal = term;
+		fitAddon = fit;
+		fitAndResize();
+
+		const resizeObserver = new ResizeObserver(() => fitAndResize());
+		resizeObserver.observe(host);
+		const keepKeys = (event: KeyboardEvent) => event.stopPropagation();
+		const focusOnPress = () => term.focus();
+		paneElement?.addEventListener('keydown', keepKeys);
+		paneElement?.addEventListener('pointerdown', focusOnPress);
+		const stopTheme = observeTerminalTheme((theme) => {
+			term.options.theme = theme;
+		});
+
+		return () => {
+			stopTheme();
+			paneElement?.removeEventListener('keydown', keepKeys);
+			paneElement?.removeEventListener('pointerdown', focusOnPress);
+			resizeObserver.disconnect();
+			webgl?.dispose();
+			term.dispose();
+			terminal = undefined;
+			fitAddon = undefined;
+		};
+	});
+
+	$effect(() => {
+		const term = terminal;
+		const terminalId = pane.terminalId;
+		ready = false;
+		if (!term || !terminalId) {
+			socket = undefined;
+			return;
+		}
+
+		const encoder = new TextEncoder();
+		let disposed = false;
+		const ws = new WebSocket(terminalWebSocketUrl(terminalId));
+		ws.binaryType = 'arraybuffer';
+		socket = ws;
+
+		ws.addEventListener('open', () => {
+			if (disposed) {
+				ws.close();
+				return;
+			}
+			fitAndResize();
+			sendResize(term, ws);
+			ready = true;
+		});
+
+		ws.addEventListener('message', (event) => {
+			if (disposed) return;
+			if (event.data instanceof ArrayBuffer) {
+				term.write(new Uint8Array(event.data));
+				return;
+			}
+			if (typeof event.data === 'string') {
+				try {
+					const payload = JSON.parse(event.data) as { type?: string; code?: unknown };
+					if (payload.type === 'exit') {
+						onexited?.(typeof payload.code === 'number' ? payload.code : null);
+					}
+				} catch {
+					/* Ignore malformed text control frames. */
+				}
+			}
+		});
+
+		const onData = term.onData((data) => {
+			if (!disposed && ws.readyState === WebSocket.OPEN) ws.send(encoder.encode(data));
+		});
+		const onBinary = term.onBinary((data) => {
+			if (!disposed && ws.readyState === WebSocket.OPEN) {
+				ws.send(Uint8Array.from(data, (char) => char.charCodeAt(0)));
+			}
+		});
+
+		return () => {
+			disposed = true;
+			ready = false;
+			if (socket === ws) socket = undefined;
+			onData.dispose();
+			onBinary.dispose();
+			if (ws.readyState === WebSocket.OPEN) ws.close();
+		};
+	});
+</script>
+
+<div
+	class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
+	data-testid="code-pane"
+>
+	<div
+		class="flex h-7 shrink-0 items-center justify-between border-b bg-muted/30 px-2.5 text-xs text-muted-foreground"
+	>
+		<div class="flex min-w-0 items-center gap-2">
+			<span class="truncate font-medium text-foreground/85">{paneLabel(pane.kind)}</span>
+			{#if pane.exited}
+				<span
+					data-testid="code-pane-exited"
+					class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+				>
+					Exited{pane.exitCode !== null && pane.exitCode !== undefined ? ` (${pane.exitCode})` : ''}
+				</span>
+			{/if}
+		</div>
+		<button
+			type="button"
+			data-testid="code-pane-close"
+			aria-label={`Close ${paneLabel(pane.kind)} pane`}
+			class="flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+			onclick={onclose}
+		>
+			<X class="size-3.5" aria-hidden="true" />
+		</button>
+	</div>
+	<div
+		class="min-h-0 flex-1 overflow-hidden p-1.5"
+		bind:this={paneElement}
+		data-terminal-pane
+		data-pane-id={pane.id}
+		data-terminal-ready={ready ? 'true' : undefined}
+		aria-label={`${paneLabel(pane.kind)} terminal`}
+	>
+		<div bind:this={host} class="h-full w-full"></div>
+	</div>
+</div>

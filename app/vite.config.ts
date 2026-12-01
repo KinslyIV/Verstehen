@@ -29,7 +29,8 @@ export default defineConfig({
 		proxy: {
 			'/api': {
 				target: `http://127.0.0.1:${process.env.VERSTEHEN_PORT ?? '8765'}`,
-				changeOrigin: false
+				changeOrigin: false,
+				ws: true
 			}
 		}
 	},
@@ -37,7 +38,8 @@ export default defineConfig({
 		proxy: {
 			'/api': {
 				target: `http://127.0.0.1:${process.env.VERSTEHEN_PORT ?? '8765'}`,
-				changeOrigin: false
+				changeOrigin: false,
+				ws: true
 			}
 		}
 	},
@@ -53,6 +55,10 @@ export default defineConfig({
 						'@lucide/svelte',
 						'@lucide/svelte/icons/panel-left',
 						'@lucide/svelte/icons/x',
+						'@xterm/xterm',
+						'@xterm/addon-fit',
+						'@xterm/addon-web-links',
+						'@xterm/addon-webgl',
 						'bits-ui',
 						'paneforge',
 						'tailwind-variants',

@@ -18,8 +18,11 @@
 		PanelRight,
 		Plus,
 		Settings,
+		Terminal,
 		Waypoints
 	} from '@lucide/svelte';
+	import { clientMode } from '#lib/api/connection.js';
+	import { isTerminalFocused } from '#lib/code/focus.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
@@ -58,12 +61,15 @@
 	let phoneTab = $state<string | null>(null);
 	const phone = $derived(layout.tier === 'phone');
 	const tablet = $derived(layout.tier === 'tablet');
+	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
+	let codeFolder = $state<string | null>(null);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
 	const onPluginView = $derived(page.route.id === '/(lesson)/plugin/[id]/[view]');
 	const onSession = $derived(page.route.id === '/(lesson)/session/[id]');
 	const inSession = $derived(onSession || (!onGraph && !onPluginView && !!watched));
-	const noPanel = $derived(onGraph || onPluginView);
+	const isCodeSession = $derived(watched?.isCode ?? false);
+	const noPanel = $derived(onGraph || onPluginView || isCodeSession);
 	const shownPhoneTab = $derived(phone && !noPanel ? phoneTab : null);
 	const pluginViewName = $derived(
 		plugins.runtimes.get(page.params.id ?? '')?.views.find((view) => view.id === page.params.view)
@@ -81,7 +87,7 @@
 	const topBarSurface = $derived<ActionSurface | undefined>(
 		onPluginView
 			? { kind: 'plugin-view', pluginId: page.params.id!, viewId: page.params.view! }
-			: onSession && watched?.record
+			: onSession && watched?.record && watched.record.kind !== 'code'
 				? {
 						kind: 'session',
 						sessionId: page.params.id!,
@@ -110,6 +116,9 @@
 			activeTab = tab;
 			if (phone) phoneTab = tab;
 			else panelOpen = true;
+		},
+		setCodeFolder(folder) {
+			codeFolder = folder;
 		}
 	});
 
@@ -147,6 +156,8 @@
 			event.defaultPrevented ||
 			event.isComposing ||
 			!watched ||
+			isCodeSession ||
+			isTerminalFocused(event.target) ||
 			hasOpenOverlay()
 		)
 			return;
@@ -215,10 +226,20 @@
 				<Button
 					href={`${resolve('/(lesson)/session/new')}?mode=chat`}
 					variant="outline"
-					class="col-span-2 justify-start gap-2"
+					class={cn('justify-start gap-2', !desktopClient && 'col-span-2')}
 				>
 					<MessageSquare class="size-4" /> Chat
 				</Button>
+				{#if desktopClient}
+					<Button
+						href={`${resolve('/(lesson)/session/new')}?mode=code`}
+						variant="outline"
+						class="justify-start gap-2"
+						data-testid="sidebar-new-code"
+					>
+						<Terminal class="size-4" /> Code
+					</Button>
+				{/if}
 			</div>
 			<Button
 				href={resolve('/(lesson)/graph')}
@@ -342,6 +363,17 @@
 							>
 								<MessageSquare class="size-3" aria-hidden="true" /> Chat
 							</span>
+						{:else if watched.isCode}
+							{#if codeFolder}
+								<span
+									data-testid="code-folder-badge"
+									title={codeFolder}
+									class="flex min-w-0 items-center gap-1.5 truncate rounded-md bg-muted/60 px-2 py-0.5 font-mono text-xs text-muted-foreground"
+								>
+									<Terminal class="size-3 shrink-0" aria-hidden="true" />
+									<span class="truncate">{codeFolder}</span>
+								</span>
+							{/if}
 						{:else}
 							<span
 								data-testid="phase-chip"
