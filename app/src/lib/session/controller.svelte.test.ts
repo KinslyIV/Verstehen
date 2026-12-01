@@ -678,3 +678,44 @@ test('a_replacement_problem_is_not_discarded_by_a_dismissal_confirmed_for_the_ol
 	expect(api.dismissQuestion).not.toHaveBeenCalled();
 	expect(controller.activeProblem?.toolCallId).toBe('p2');
 });
+
+test('a_fast_turn_that_lands_a_new_messages_question_does_not_mark_was_question', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('one')]));
+	await controller.load();
+	expect(controller.questionArrival.wasQuestion).toBe(false);
+	vi.mocked(api.getSession).mockResolvedValue(
+		record([
+			questionBatch('one'),
+			questionResult('one'),
+			{ ...questionBatch('two'), entry_id: 'b' }
+		])
+	);
+	await controller.answerQuestion(
+		controller.pendingQuestion!,
+		{ kind: 'quiz' } as never,
+		{} as never
+	);
+	expect(controller.pendingQuestion?.toolCallId).toBe('two');
+	expect(controller.questionArrival.wasQuestion).toBe(false);
+});
+
+test('a_sibling_question_in_the_same_message_marks_was_question_until_the_batch_clears', async () => {
+	const batch = questionBatch('one', 'two', 'three');
+	vi.mocked(api.getSession).mockResolvedValue(record([batch]));
+	await controller.load();
+	expect(controller.questionArrival.wasQuestion).toBe(false);
+	const afterOne = record([batch, questionResult('one')]);
+	controller.adoptRecord(afterOne);
+	expect(controller.pendingQuestion?.toolCallId).toBe('two');
+	expect(controller.questionArrival.wasQuestion).toBe(true);
+	controller.adoptRecord(afterOne);
+	expect(controller.questionArrival.wasQuestion).toBe(true);
+	controller.adoptRecord(record([batch, questionResult('one'), questionResult('two')]));
+	expect(controller.pendingQuestion?.toolCallId).toBe('three');
+	expect(controller.questionArrival.wasQuestion).toBe(true);
+	controller.adoptRecord(
+		record([batch, questionResult('one'), questionResult('two'), questionResult('three')])
+	);
+	expect(controller.pendingQuestion).toBeUndefined();
+	expect(controller.questionArrival.wasQuestion).toBe(false);
+});
