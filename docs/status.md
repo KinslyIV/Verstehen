@@ -111,6 +111,9 @@ assertions with explicit file gates. The `fix/check-reveal-fast-turn` branch fix
 so `wasQuestion` only applies to sibling questions in the same assistant message. The
 `t3/speed-up-mermaid-rendering` branch lazy-loads Mermaid, caches rendered SVGs by theme and source,
 and skips queued renders that were aborted (streaming no longer renders every stale token).
+The `option-letters` branch letters single-select options A–Z in the question dock, answered cards,
+side chat, and the model's answer result (LH `c3ff55ff`, `7fa9e1fc`); see the
+[plan](plans/letters-pdf-figures.md), which also covers the PyMuPDF switch and PDF figure annotation.
 
 ## Next
 
