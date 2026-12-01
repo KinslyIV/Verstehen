@@ -45,8 +45,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   to `<data dir>/images/` when the result has an SVG and the job is still running, then commits the
   done update, both under the runner's one image lock; a cancel waits for the write and the commit.
   `abort` takes the same lock before it changes the job, so it lands either before the write
-  (nothing is saved) or after the commit (the job is done and abort refuses). A file is never
-  deleted, since it is named by its content hash and other results or `show_image` may share it.
+  (nothing is saved) or after the commit (the job is done and abort refuses). A job never deletes
+  a file, since it is named by its content hash and other results or `show_image` may share it.
+  Deleting a session removes its unreferenced images under the same lock, after any publish commits.
 - **Workers are background requests.** Each run asks `ProviderPolicy.admit("background")`; a refusal
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
 - **Three delivery paths**, all with the deterministic marker id, so delivery happens once:

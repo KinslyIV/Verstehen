@@ -33,8 +33,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   `finish` writes the picture and commits the done update under the runner's image lock, and `abort`
   takes the same lock before it changes the job. Alternative: delete the file when the job ends
   without a result. Consequence: an abort either lands first (nothing written) or finds the job done.
-  If the done commit itself fails with a database error after the write, the content-hash file stays,
-  because other results or `show_image` may share it.
+  Session deletion removes unreferenced images under the same lock. If the done commit fails after
+  the write (a database error, or a deletion synced from another device that removed the job), the
+  content-hash file stays, because other results or `show_image` may share it.
 
 **Mermaid speed-up (implementation):**
 
