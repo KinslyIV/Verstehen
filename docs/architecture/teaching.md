@@ -19,7 +19,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `questions/` | `tools.py` (`QuestionTools`: validation and the retry limit, `defer_question`), `schemas.py`, `validation.py`, `pending.py` (pending detection, dismissal and recovery tails, `needs_continuation`), `inputs.py` (answers, dismissals, recovery, the model-facing compact answer) |
 | `prompts/` | `segments.ts` (segment names, the Teacher/Prober/Practice/Chat/Shared sections) and `segment-dialog.svelte` (view default, edit with Markdown or Preview, save and activate, delete, discard confirmation); `components/settings-prompts.svelte` is the Settings section that lists them |
 | `practice/` | the practitioner: `schemas.py` (`problem` and `conclude` inputs, ack texts), `healing.py` (weak-model argument healing, target id resolution against the whole graph), `state.py` (derived folds: active problem, pending dismissal, model solution), `tools.py` (`PracticeGate`, both tools, `build_practitioner`) |
-| `chat/` | the general chat agent: `agent.py` (`build_chat`, `ConversationToolErrors`), `tools.py` (`chat_tools`: 8 read-only inspection tools + `prepare_session` using injected readers and the shared `MAX_GRAPH_CONTEXT_PICKS` limit), `schemas.py` (`PrepareSessionPayload`), `transcript.py` (`format_session_transcript` with serialized JSON char cap and base64 scrubbing) |
+| `chat/` | the general chat agent: `agent.py` (`build_chat`, `ConversationToolErrors`), `tools.py` (`chat_tools`: 9 read-only inspection tools, `prepare_session`, and `propose_settings_change`, using injected readers and the shared `MAX_GRAPH_CONTEXT_PICKS` limit), `proposals.py` (the proposable changes, their allowlist and validation, snapshots and card previews), `stale.py` (what changed since a proposal), `schemas.py` (`PrepareSessionPayload`, safe account and MCP shapes), `transcript.py` (`format_session_transcript` with serialized JSON char cap and base64 scrubbing) |
 | `phases.py` | `has_probe_done`, `phase_at`, `handoff_owed`, tagged plan nodes |
 | `handoff.py` | `HANDOFF_TEXT`, the probe-handoff marker's model text |
 | `plan/` | `plan_init` (`tool.py`), the tree and statuses (`tree.py`), Mermaid parsing, `current_plan` and plan blocks (`history.py`) |
@@ -37,7 +37,7 @@ Frontend, `app/src/lib/`:
 
 | Folder | What it holds |
 |---|---|
-| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation) |
+| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
 | `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte`, `conclude-card.svelte` with `metadata-popover.svelte` |
 | `questions/` | `question-dock.svelte` (replaces the composer while a question is pending), `answered-card.svelte`, `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte` |
 | `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`), `send_to_user` prose (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
@@ -72,11 +72,13 @@ Frontend, `app/src/lib/`:
   fragments are unavailable in the editor. Each file change is recorded with sync before returning.
   An older push acknowledgement cannot overwrite a pending local edit. Pulls apply in server
   sequence order, and a subsequent push reconciles the recorded local edit against that order.
-- **Chat sessions** (`kind = "chat"`) skip probing, planning, extraction, and plugins and run the
+- **Chat sessions** (`kind = "chat"`) skip probing, planning, extraction, and plugin `turn-settled`
+  observers (plugin agent hooks that target `chat` apply) and run the
   general chat agent (`teaching/chat/agent.py`): `chat/*.md` plus `CHAT_SHARED_FRAGMENTS` (voice,
-  accuracy, learner files, side conversations, formatting; no `system-prompt.md`), the 9 built-in
+  accuracy, learner files, side conversations, formatting; no `system-prompt.md`), the 11 built-in
   chat tools (`list_prompts`, `read_prompt`, `read_settings`, `list_sessions_and_folders`,
-  `list_graph_nodes`, `read_graph_node`, `read_session`, `read_app_guide`, `prepare_session`), the
+  `list_graph_nodes`, `read_graph_node`, `read_session`, `read_app_guide`, `read_mcp_servers`,
+  `prepare_session`, `propose_settings_change`), the
   learner-file tools, and `research` / `pdf` background jobs (under Settings → Tools and background
   consent). `read_settings` exposes only non-secret settings, safe account metadata, and boolean
   search-key status. `read_session` formats readable history using `teacher_prose()`, `result_tree()`,
@@ -86,6 +88,12 @@ Frontend, `app/src/lib/`:
   returning metadata streamed to `PrepareSessionCard`. Bundled `teaching/prompts/chat/guide.md` is
   unnumbered so `FRAGMENT_RE` ignores it while PyInstaller collects it and `self_check.py` verifies
   both numbered `chat/*.md` fragments and `guide.md`.
+- **Settings proposals** ([plan](../plans/chat-settings-proposals.md)): `propose_settings_change`
+  writes nothing. It refuses changes outside the allowlist in code, validates the rest against the
+  live settings, saved catalog, prompt fragments, and MCP servers, and returns `{summary, items}`
+  as the tool result's metadata (streamed live), each item with its `change`, a `snapshot` of what
+  it replaces, and a card `preview`. `read_mcp_servers` returns environment variable names only.
+  The learner's decision goes through the [session](session.md) apply route.
 - **Practice sessions** (`kind = "practice"`) skip probing, planning, extraction, and graph
   mastery writes and run the practitioner: `practice/*.md` plus the allowlisted `shared/` fragments
   (voice, accuracy, mental model, side conversations, formatting), `problem` and `conclude`, the
@@ -128,7 +136,7 @@ Frontend, `app/src/lib/`:
 
 - Entries: question calls in `assistant` entries, answers in `tool_result.details`, markers
   `probe-handoff`, `plan-block`, `graph-context`, and for practice `practice-thinking`,
-  `practice-next`, `problem-dismissed`.
+  `practice-next`, `problem-dismissed`, and for chat `settings-proposal-outcome`.
 - Settings: `quizzing`, `file_access`, `compaction_limit`, `agent.prompts` (switches, written only by `PromptOverridesService` and sync), `agent.graph_tools`.
 
 ## Collaborators

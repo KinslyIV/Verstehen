@@ -70,6 +70,7 @@ export type PromptSegment = components['schemas']['PromptSegment'];
 export type PromptSegments = components['schemas']['PromptSegments'];
 export type PluginInfo = components['schemas']['PluginInfo'];
 export type PluginList = components['schemas']['PluginList'];
+export type ProposalOutcome = components['schemas']['ProposalOutcome'];
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
 	constructor(
@@ -253,6 +254,27 @@ export async function dismissQuestion(
 }
 export async function abortSession(id: string): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/abort`, { method: 'POST' });
+}
+
+const proposalPath = (id: string, toolCallId: string) =>
+	`${sessionPath(id)}/settings-proposals/${encodeURIComponent(toolCallId)}`;
+export async function applySettingsProposal(
+	id: string,
+	toolCallId: string,
+	itemIds: string[]
+): Promise<ProposalOutcome> {
+	return (
+		await request(`${proposalPath(id, toolCallId)}/apply`, {
+			method: 'POST',
+			body: JSON.stringify({ item_ids: itemIds })
+		})
+	).json();
+}
+export async function dismissSettingsProposal(
+	id: string,
+	toolCallId: string
+): Promise<ProposalOutcome> {
+	return (await request(`${proposalPath(id, toolCallId)}/dismiss`, { method: 'POST' })).json();
 }
 
 /** Decode complete SSE frames across arbitrary UTF-8 and network boundaries. */

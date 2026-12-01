@@ -95,7 +95,7 @@ Open the knowledge graph from **Knowledge graph** in the left sidebar (`/graph`)
 
 **Settings → Plugins** (`/settings?section=plugins`, desktop only):
 - Discovers plugins placed in `<data_dir>/plugins/<id>/dist/`. Shows each plugin's name, version, status (`disabled`, `activating`, `active`, `invalid`, `failed`), warnings/errors, an enable switch, and a **Settings** button for plugin-contributed settings.
-- Active plugins can contribute custom views, sidebar/graph/session top-bar actions, and agent tools/instructions for `prober`, `teacher`, and `practice` turns.
+- Active plugins can contribute custom views, sidebar/graph/session top-bar actions, and agent tools/instructions for `prober`, `teacher`, `practice`, and `chat` turns.
 
 ## settings-sync-and-connection
 

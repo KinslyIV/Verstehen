@@ -1,6 +1,6 @@
 # Chat agent settings proposals
 
-Status: **all decisions made; awaiting plan approval.** No code yet. Branch `t3/chat-settings-proposals` from `dev`.
+Status: **implemented** (B1, B2, F1, docs) on branch `t3/chat-settings-proposals`, not yet merged.
 
 ## Overview
 

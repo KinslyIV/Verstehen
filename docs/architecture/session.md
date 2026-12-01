@@ -20,6 +20,7 @@ Backend, `backend/src/verstehen/session/`:
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
 | `delivery.py` | `DeliveryService`: restores saved deliveries and starts wake turns for idle sessions |
 | `compactions.py` | `CompactionService`: one summary task per runtime, the turn gate and the settle kick |
+| `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
 | `stats.py` | `StatsService` and `session_stats`: the stats route's numbers, folded from the saved entries and the session's usage rows |
 | `titles.py` | `TitleService`: the one-shot model-written title |
@@ -54,6 +55,15 @@ Frontend, `app/src/`:
   `TurnService` skips probe handoffs for `chat`, `SessionService` reports `coverage = None`, and
   `turn-settled` carries `kind` so plugin observers ignore Chat turns while sidebar/stats refresh
   normally.
+- **Settings proposals** (`api/settings_proposals.py`). Apply and dismiss re-read the proposal
+  from the saved tool result and refuse while a turn, compaction, or another apply runs. Apply
+  checks each ticked item against its snapshot, writes it through `ProviderService`, the prompt
+  override service, or the MCP Servers plugin (`plugins/mcp_servers.py`), and records `applied`,
+  `stale` (with the current value), `failed`, or `dismissed` in one `settings-proposal-outcome`
+  marker with the id `settings_outcome_{session}_{tool_call_id}`, which makes a second decision a
+  409. The apply reserves the session (`applying_proposal`) instead of holding its lock, because
+  sync takes the prompt lock before session locks. The model reads the marker's text on its next
+  turn; the UI shows it only on the proposal card.
 - **Create.** `POST /api/sessions` takes `kind`, and optionally `folder_id` and `client_request_id`
   (`NewSessionInput`): the new session, its folder placement (if any), its `graph-context` marker
   (if any), and the `session_create_requests` receipt commit in one SQLite transaction. An unknown
