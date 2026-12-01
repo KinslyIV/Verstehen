@@ -84,7 +84,10 @@
 					>
 						{#if letter}<span
 								data-option-letter={letter}
-								class="w-3 shrink-0 text-center text-xs font-medium text-muted-foreground"
+								class={cn(
+									'w-3 shrink-0 text-center text-xs font-medium',
+									picked ? 'text-foreground' : 'text-muted-foreground'
+								)}
 							>
 								{letter}
 							</span>{/if}
