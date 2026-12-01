@@ -12,7 +12,7 @@ test('question-reload', async ({ page, request, appendEntries }) => {
 		rows.evaluateAll((elements) =>
 			elements.map((element) => ({
 				letter: element.querySelector('[data-option-letter]')?.textContent,
-				label: (element.textContent ?? '').trim().replace(/^[A-Z]\s*/, '')
+				label: (element.textContent ?? '').trim().replace(/^[A-Z]\.\s*[A-Z]\s*/, '')
 			}))
 		);
 	const shown = await read();

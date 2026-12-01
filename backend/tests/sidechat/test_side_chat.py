@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -1095,3 +1096,23 @@ def test_side_entry_points_scan_failed_outputs_once_however_long_the_session(
     points = segments.side_entry_points(entries)
     assert len(points) == 50
     assert len(calls) == 1
+
+
+def test_open_question_with_json_string_arguments_is_shown_and_lettered():
+    call = AssistantEntry(
+        entry_id="open",
+        parts=[
+            ToolCallPart(
+                tool_name="ask_user_question",
+                tool_call_id="q",
+                arguments=json.dumps(
+                    {
+                        "question": "Pick",
+                        "options": [{"label": "Mercury"}, {"label": "Venus"}],
+                    }
+                ),
+            )
+        ],
+    )
+    document = side_chat_lesson_document([call])
+    assert "**Q:** Pick" in document and "- A. Mercury\n- B. Venus" in document

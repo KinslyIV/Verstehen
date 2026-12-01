@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import { selectOption, startLesson } from '../questions';
+import { optionName, selectOption, startLesson } from '../questions';
 
 test.use({ script: 'verify/scripts/question-probe-answer.json' });
 
@@ -22,7 +22,7 @@ test('question-probe-answer', async ({ page, request }) => {
 	).toHaveCount(0);
 	await selectOption(page, 'Zero');
 	const zeroLetter = (await dock
-		.getByRole('radio', { name: 'Zero', exact: true })
+		.getByRole('radio', { name: optionName('Zero') })
 		.locator('[data-option-letter]')
 		.textContent())!;
 	await expect(dock.getByRole('button', { name: 'Submit answer' })).toBeEnabled();

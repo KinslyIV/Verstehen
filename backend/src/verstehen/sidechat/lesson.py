@@ -1,7 +1,7 @@
 import re
 from collections.abc import Sequence
 
-from pydantic import JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from verstehen.store.entries import Entry, MarkerEntry, ToolCallPart, ToolResultEntry
 from verstehen.teaching.compaction import active_compaction, kept_index
@@ -50,16 +50,25 @@ def seeded_shuffle[Item](items: list[Item], seed: str) -> list[Item]:
     return result
 
 
+def displayed_question(part: ToolCallPart) -> BaseModel | None:
+    try:
+        return DISPLAY_SCHEMAS[part.tool_name].model_validate(
+            prepare_question_arguments(part.arguments)
+        )
+    except ValidationError:
+        return None
+
+
+def authored_labels(question: BaseModel) -> list[str]:
+    return [option.label.strip() for option in getattr(question, "options", None) or []]
+
+
 def displayed_options(part: ToolCallPart) -> tuple[list[str], dict[str, int] | None]:
     """Option labels in the order the dock shows them, and the letters' authored positions when lettered."""
-    schema = DISPLAY_SCHEMAS[part.tool_name]
-    try:
-        question = schema.model_validate(prepare_question_arguments(part.arguments))
-    except ValidationError:
+    question = displayed_question(part)
+    if question is None:
         return [], None
-    authored = [
-        option.label.strip() for option in getattr(question, "options", None) or []
-    ]
+    authored = authored_labels(question)
     positions = list(range(1, len(authored) + 1))
     if part.tool_name in ("quiz", "probe"):
         positions = seeded_shuffle(positions, part.tool_call_id)
@@ -90,14 +99,18 @@ def answered_option_letters(
         return {}
     if call is None or call.tool_name not in ("probe", "quiz", "ask_user_question"):
         return {}
-    labels, order = displayed_options(call)
-    if order is None or len(labels) != len(options):
+    question = displayed_question(call)
+    if (
+        question is None
+        or getattr(question, "multi_select", None)
+        or len(authored_labels(question)) != len(options)
+    ):
         return {}
     return {option.index: OPTION_LETTERS[option.index - 1] for option in options}
 
 
 def open_question_markdown(part: ToolCallPart) -> str | None:
-    args = part.arguments
+    args = prepare_question_arguments(part.arguments)
     if not isinstance(args, dict):
         return None
     question = args.get("question")

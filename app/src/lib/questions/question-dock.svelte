@@ -238,6 +238,7 @@
 <svelte:window onkeydown={keyboard} />
 
 {#snippet indicator(selected: boolean, square: boolean, letter?: string)}
+	{#if letter}<span class="sr-only">{letter}. </span>{/if}
 	<span
 		aria-hidden="true"
 		class={cn(
