@@ -23,6 +23,7 @@ from verstehen.store.entries import ToolResultEntry
 from verstehen.store.plugins import PluginsStore
 from verstehen.store.settings import ModelPick
 from verstehen.teaching.chat import ChatAccountCatalog, ChatCatalogModel
+from verstehen.teaching.chat.proposals import find_executable
 from verstehen.teaching.prompts import source_text
 
 PLUGIN_ID = "mcp-servers"
@@ -893,3 +894,16 @@ def test_the_model_never_receives_saved_environment_values(tmp_path: Path):
         assert SECRET not in sent and "SAVED-MODE-VALUE" not in sent
 
     asyncio.run(scenario())
+
+
+def test_a_relative_command_is_shown_as_an_absolute_unnormalized_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    program = tmp_path / "bin" / "my-server"
+    program.parent.mkdir()
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    found = find_executable("bin/../bin/my-server", {})
+    assert found.path == str(tmp_path / "bin" / ".." / "bin" / "my-server")
+    assert found.target == str(program.resolve())

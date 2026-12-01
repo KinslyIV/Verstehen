@@ -659,14 +659,14 @@ class Executable(NamedTuple):
 
 def find_executable(command: str, env: dict[str, str]) -> Executable:
     """The path the plugin would start, found the way it finds it, and where it leads.
-    The path stays unnormalized: collapsing `..` would skip a linked parent folder.
+    The path is made absolute but not normalized: collapsing `..` would skip a linked parent.
     """
     path = shutil.which(expanduser(command.strip()), path=env.get("PATH"))
     if path is None:
         raise ProposalRefused(
             "Executable not found. Check the command or give its full path."
         )
-    return Executable(path, str(Path(path).resolve()))
+    return Executable(str(Path(path).absolute()), str(Path(path).resolve()))
 
 
 def check_mcp_add(change: McpAddServerChange, mcp: McpAccess) -> Checked:
