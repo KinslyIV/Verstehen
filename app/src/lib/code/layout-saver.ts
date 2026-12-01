@@ -1,19 +1,27 @@
-/** Send values one at a time; while one is in flight only the newest later value is kept. */
+/** Send values one at a time; the returned promise settles once the newest value has been sent. */
 export function createLatestWinsSaver<T>(send: (value: T) => Promise<void>) {
-	let running = false;
 	let queued: { value: T } | null = null;
-	return async function save(value: T): Promise<void> {
-		queued = { value };
-		if (running) return;
-		running = true;
+	let draining: Promise<void> | null = null;
+
+	async function drain(): Promise<void> {
 		try {
 			while (queued) {
 				const next = queued.value;
 				queued = null;
-				await send(next).catch(() => undefined);
+				try {
+					await send(next);
+				} catch {
+					/* A failed save must not block the next one. */
+				}
 			}
 		} finally {
-			running = false;
+			draining = null;
 		}
+	}
+
+	return function save(value: T): Promise<void> {
+		queued = { value };
+		draining ??= drain();
+		return draining;
 	};
 }

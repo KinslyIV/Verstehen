@@ -30,3 +30,14 @@ test('a_failed_save_does_not_block_the_next_one', async () => {
 	await save(2);
 	expect(sent).toEqual([2]);
 });
+
+test('a_save_resolves_only_after_its_own_value_was_sent', async () => {
+	const sent: number[] = [];
+	const save = createLatestWinsSaver<number>(async (value) => {
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		sent.push(value);
+	});
+	void save(1);
+	await save(2);
+	expect(sent).toEqual([1, 2]);
+});

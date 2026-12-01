@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import {
+	closeTerminal,
+	getCodeSession,
+	listSessionTerminals,
+	listTerminalAgents,
+	openTerminal,
+	saveCodeLayout
+} from '#lib/api/client.js';
+import CodePageHost from './fixtures/code-page-host.svelte';
+import { forgetCodeSession } from './live-terminals.svelte.js';
+
+vi.mock('#lib/api/client.js', () => ({
+	closeTerminal: vi.fn(),
+	getCodeSession: vi.fn(),
+	listSessionTerminals: vi.fn(),
+	listTerminalAgents: vi.fn(),
+	openTerminal: vi.fn(),
+	saveCodeLayout: vi.fn()
+}));
+vi.mock('./terminal-pane.svelte', () => import('./fixtures/terminal-pane-stub.svelte'));
+
+const savedLayout = {
+	tabs: [{ id: 'tab-1', direction: null, ratio: 0.5, panes: [{ id: 'pane-1', kind: 'shell' }] }],
+	activeTabId: 'tab-1'
+};
+const events: string[] = [];
+
+beforeEach(() => {
+	events.length = 0;
+	vi.mocked(getCodeSession)
+		.mockReset()
+		.mockResolvedValue({ id: 's1', folder: '/p', layout: savedLayout } as never);
+	vi.mocked(listTerminalAgents)
+		.mockReset()
+		.mockResolvedValue([{ kind: 'shell', label: 'Shell' }]);
+	vi.mocked(listSessionTerminals).mockReset().mockResolvedValue([]);
+	vi.mocked(openTerminal)
+		.mockReset()
+		.mockImplementation(async (sessionId, paneId, kind = 'shell') => {
+			events.push(`open ${paneId}`);
+			return { id: `t-${paneId}`, session_id: sessionId, kind };
+		});
+	vi.mocked(closeTerminal)
+		.mockReset()
+		.mockImplementation(async (terminalId) => void events.push(`close ${terminalId}`));
+	vi.mocked(saveCodeLayout)
+		.mockReset()
+		.mockImplementation(async (_id, layout) => {
+			const panes = (layout as typeof savedLayout).tabs.reduce(
+				(sum, tab) => sum + tab.panes.length,
+				0
+			);
+			events.push(`save ${panes}`);
+		});
+});
+
+afterEach(() => forgetCodeSession('s1'));
+
+test('a_new_tab_is_saved_in_the_layout_before_its_terminal_opens', async () => {
+	const screen = await render(CodePageHost);
+	await expect
+		.element(screen.getByTestId('stub-pane'))
+		.toHaveAttribute('data-terminal-id', 't-pane-1');
+	events.length = 0;
+	let release: () => void = () => undefined;
+	vi.mocked(saveCodeLayout).mockImplementationOnce(async () => {
+		await new Promise<void>((resolve) => (release = resolve));
+		events.push('save done');
+	});
+	await screen.getByTestId('code-add-tab').click();
+	await screen.getByTestId('code-add-agent-shell').click();
+	await vi.waitFor(() => expect(saveCodeLayout).toHaveBeenCalledTimes(1));
+	expect(openTerminal).toHaveBeenCalledTimes(1);
+	release();
+	await vi.waitFor(() => expect(openTerminal).toHaveBeenCalledTimes(2));
+	expect(events).toEqual(['save done', expect.stringMatching(/^open /)]);
+});
+
+test('a_closed_tab_deletes_its_terminal_before_the_reduced_layout_is_saved', async () => {
+	vi.mocked(listSessionTerminals).mockResolvedValue([
+		{ terminal_id: 't-live', pane_id: 'pane-1', kind: 'shell', exited: false }
+	]);
+	const screen = await render(CodePageHost);
+	await expect
+		.element(screen.getByTestId('stub-pane'))
+		.toHaveAttribute('data-terminal-id', 't-live');
+	events.length = 0;
+	let release: () => void = () => undefined;
+	vi.mocked(closeTerminal).mockImplementationOnce(async () => {
+		await new Promise<void>((resolve) => (release = resolve));
+		events.push('close t-live');
+	});
+	await screen.getByTestId('code-tab-close').click();
+	await vi.waitFor(() => expect(closeTerminal).toHaveBeenCalledTimes(1));
+	expect(saveCodeLayout).not.toHaveBeenCalled();
+	release();
+	await vi.waitFor(() => expect(saveCodeLayout).toHaveBeenCalledTimes(1));
+	expect(events).toEqual(['close t-live', 'save 0']);
+});
+
+test('a_failed_restore_keeps_the_controls_disabled_and_retry_runs_it_again', async () => {
+	vi.mocked(getCodeSession).mockRejectedValueOnce(new Error('offline'));
+	const screen = await render(CodePageHost);
+	await expect.element(screen.getByText('offline')).toBeVisible();
+	await expect.element(screen.getByTestId('code-add-tab')).toBeDisabled();
+	await expect.element(screen.getByTestId('code-split-right')).toBeDisabled();
+	await screen.getByRole('button', { name: 'Retry' }).click();
+	await expect
+		.element(screen.getByTestId('stub-pane'))
+		.toHaveAttribute('data-terminal-id', 't-pane-1');
+	await expect.element(screen.getByTestId('code-add-tab')).toBeEnabled();
+});
+
+test('an_exited_terminal_is_discarded_on_reload_and_the_pane_gets_a_fresh_one', async () => {
+	vi.mocked(listSessionTerminals).mockResolvedValue([
+		{ terminal_id: 't-dead', pane_id: 'pane-1', kind: 'shell', exited: true }
+	]);
+	const screen = await render(CodePageHost);
+	await expect
+		.element(screen.getByTestId('stub-pane'))
+		.toHaveAttribute('data-terminal-id', 't-pane-1');
+	expect(closeTerminal).toHaveBeenCalledWith('t-dead');
+	expect(openTerminal).toHaveBeenCalledTimes(1);
+});

@@ -446,7 +446,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
   restores tabs and splits with fresh processes. Tabs hold at most one split.
 - **A page reload reattaches to still-running terminals** instead of killing them: each terminal
   records its pane id, `GET /api/code/sessions/{id}/terminals` lists them, panes without a running
-  terminal start fresh, and running terminals outside the restored layout are closed. Alternative:
+  terminal start fresh (an exited terminal is discarded, never reattached), and running terminals
+  outside the restored layout are closed. The saved layout is always a superset of the live
+  terminals: a new tab or split saves the layout before its terminal opens, and a closed pane
+  deletes its terminal before the reduced layout is saved, so an unsaved terminal is truly an orphan. Alternative:
   kill old terminals on reload (loses their work). After an app restart nothing is running, so all
   panes start fresh.
 - **Agents launch plainly in step 1** (`claude`, `codex` when on `PATH`); the injected Code agent,

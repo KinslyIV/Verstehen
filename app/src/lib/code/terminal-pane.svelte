@@ -160,6 +160,7 @@
 		let ws: WebSocket | undefined;
 		let retryTimer: ReturnType<typeof setTimeout> | undefined;
 		let attempt = 0;
+		let lagCloses = 0;
 		let everOpened = false;
 		let exited = false;
 
@@ -203,17 +204,20 @@
 				}
 			});
 
-			next.addEventListener('close', () => {
+			next.addEventListener('close', (event) => {
 				if (disposed || ws !== next) return;
 				ready = false;
 				const decision = decideReconnect({
 					exited,
 					everOpened,
 					attempt,
-					openForMs: openedAt === null ? null : Date.now() - openedAt
+					openForMs: openedAt === null ? null : Date.now() - openedAt,
+					closeCode: event.code,
+					lagCloses
 				});
 				if (decision.kind === 'retry') {
 					attempt = decision.attempt;
+					lagCloses = decision.lagCloses;
 					retryTimer = setTimeout(connect, decision.delayMs);
 				} else if (decision.kind === 'disconnected') {
 					disconnected = true;

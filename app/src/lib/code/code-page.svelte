@@ -48,6 +48,7 @@
 	let agents = $state<TerminalAgent[]>([{ kind: 'shell', label: 'Shell' }]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let restoreFailed = $state(false);
 	let addMenuOpen = $state(false);
 	let splitContainer = $state<HTMLDivElement | null>(null);
 	let dragging = $state(false);
@@ -63,8 +64,8 @@
 		}
 	}
 
-	function persistLayout() {
-		void saveLayoutLatestWins(id, layout, saveCodeLayout);
+	function persistLayout(): Promise<void> {
+		return saveLayoutLatestWins(id, layout, saveCodeLayout);
 	}
 
 	async function spawnPaneTerminal(paneId: string, kind: PaneKind) {
@@ -86,7 +87,7 @@
 		const paneId = created?.panes[0]?.id;
 		layout = next;
 		syncLive();
-		persistLayout();
+		await persistLayout();
 		if (paneId) await spawnPaneTerminal(paneId, kind);
 	}
 
@@ -108,27 +109,27 @@
 		const paneId = updated?.panes[1]?.id;
 		layout = next;
 		syncLive();
-		persistLayout();
+		await persistLayout();
 		if (paneId) await spawnPaneTerminal(paneId, 'shell');
 	}
 
-	function removePane(tabId: string, paneId: string) {
+	async function removePane(tabId: string, paneId: string) {
 		const tab = layout.tabs.find((item) => item.id === tabId);
 		const terminalId = tab?.panes.find((pane) => pane.id === paneId)?.terminalId;
 		layout = closePane(layout, tabId, paneId);
 		syncLive();
-		persistLayout();
-		if (terminalId) void closeTerminal(terminalId);
+		if (terminalId) await closeTerminal(terminalId).catch(() => undefined);
+		await persistLayout();
 	}
 
-	function removeTab(tabId: string) {
+	async function removeTab(tabId: string) {
 		const tab = layout.tabs.find((item) => item.id === tabId);
 		const terminalIds =
 			tab?.panes.map((pane) => pane.terminalId).filter((tid): tid is string => tid !== null) ?? [];
 		layout = closeTab(layout, tabId);
 		syncLive();
-		persistLayout();
-		for (const terminalId of terminalIds) void closeTerminal(terminalId);
+		await Promise.all(terminalIds.map((tid) => closeTerminal(tid).catch(() => undefined)));
+		await persistLayout();
 	}
 
 	function ratioFromPointer(event: PointerEvent, direction: SplitDirection): number {
@@ -183,64 +184,70 @@
 		persistLayout();
 	}
 
-	onMount(() => {
+	let restoreAbort: AbortController | undefined;
+
+	async function restore() {
+		restoreAbort?.abort();
 		const abort = new AbortController();
-		disposed = false;
-		panel?.setCodeControls?.(controls);
+		restoreAbort = abort;
+		error = null;
+		restoreFailed = false;
+		loading = true;
+		try {
+			const [detail, available] = await Promise.all([
+				getCodeSession(id, abort.signal),
+				listTerminalAgents(abort.signal).catch(() => [{ kind: 'shell' as const, label: 'Shell' }])
+			]);
+			if (disposed || abort.signal.aborted) return;
+			folder = detail.folder;
+			agents = available.length ? available : [{ kind: 'shell', label: 'Shell' }];
 
-		void (async () => {
-			try {
-				const [detail, available] = await Promise.all([
-					getCodeSession(id, abort.signal),
-					listTerminalAgents(abort.signal).catch(() => [{ kind: 'shell' as const, label: 'Shell' }])
-				]);
-				if (disposed) return;
-				folder = detail.folder;
-				agents = available.length ? available : [{ kind: 'shell', label: 'Shell' }];
-
-				const existing = getLiveCodeSession(id);
-				if (existing) {
-					layout = existing.layout;
-					loading = false;
-					const missingPanes = layout.tabs.flatMap((tab) =>
-						tab.panes.filter((pane) => pane.terminalId === null)
-					);
-					await Promise.all(missingPanes.map((pane) => spawnPaneTerminal(pane.id, pane.kind)));
-					return;
-				}
-
-				const saved = hasSavedLayout(detail.layout);
-				let restored = saved
-					? fromPersistedLayout(detail.layout)
-					: createTab(emptyLayout(), 'shell');
-				const running = await listSessionTerminals(id, abort.signal).catch(() => []);
-				if (disposed) return;
-				for (const terminal of running) {
-					if (terminal.pane_id && hasPane(restored, terminal.pane_id)) {
-						restored = setPaneTerminal(restored, terminal.pane_id, terminal.terminal_id);
-					} else {
-						void closeTerminal(terminal.terminal_id);
-					}
-				}
-				layout = restored;
-				syncLive();
+			const existing = getLiveCodeSession(id);
+			if (existing) {
+				layout = existing.layout;
 				loading = false;
-				if (!saved) persistLayout();
-
-				const fresh = restored.tabs.flatMap((tab) =>
+				const missingPanes = layout.tabs.flatMap((tab) =>
 					tab.panes.filter((pane) => pane.terminalId === null)
 				);
-				await Promise.all(fresh.map((pane) => spawnPaneTerminal(pane.id, pane.kind)));
-			} catch (cause) {
-				if (abort.signal.aborted || disposed) return;
-				error = cause instanceof Error ? cause.message : 'Could not open Code session.';
-				loading = false;
+				await Promise.all(missingPanes.map((pane) => spawnPaneTerminal(pane.id, pane.kind)));
+				return;
 			}
-		})();
 
+			const saved = hasSavedLayout(detail.layout);
+			let restored = saved ? fromPersistedLayout(detail.layout) : createTab(emptyLayout(), 'shell');
+			const running = await listSessionTerminals(id, abort.signal).catch(() => []);
+			if (disposed || abort.signal.aborted) return;
+			for (const terminal of running) {
+				if (!terminal.exited && terminal.pane_id && hasPane(restored, terminal.pane_id)) {
+					restored = setPaneTerminal(restored, terminal.pane_id, terminal.terminal_id);
+				} else {
+					void closeTerminal(terminal.terminal_id);
+				}
+			}
+			layout = restored;
+			syncLive();
+			loading = false;
+			if (!saved) await persistLayout();
+
+			const fresh = restored.tabs.flatMap((tab) =>
+				tab.panes.filter((pane) => pane.terminalId === null)
+			);
+			await Promise.all(fresh.map((pane) => spawnPaneTerminal(pane.id, pane.kind)));
+		} catch (cause) {
+			if (abort.signal.aborted || disposed) return;
+			error = cause instanceof Error ? cause.message : 'Could not open Code session.';
+			restoreFailed = true;
+			loading = false;
+		}
+	}
+
+	onMount(() => {
+		disposed = false;
+		panel?.setCodeControls?.(controls);
+		void restore();
 		return () => {
 			disposed = true;
-			abort.abort();
+			restoreAbort?.abort();
 			panel?.setCodeControls?.(null);
 		};
 	});
@@ -301,7 +308,7 @@
 			<Popover.Trigger
 				type="button"
 				data-testid="code-add-tab"
-				disabled={loading}
+				disabled={loading || restoreFailed}
 				aria-label="New terminal tab"
 				title="New terminal tab"
 				class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -338,7 +345,7 @@
 				data-testid="code-split-right"
 				aria-label="Split right"
 				title="Split right"
-				disabled={loading || !canSplit}
+				disabled={loading || restoreFailed || !canSplit}
 				onclick={() => void splitActive('right')}
 			>
 				<Columns2 class="size-3.5" aria-hidden="true" />
@@ -349,7 +356,7 @@
 				data-testid="code-split-down"
 				aria-label="Split down"
 				title="Split down"
-				disabled={loading || !canSplit}
+				disabled={loading || restoreFailed || !canSplit}
 				onclick={() => void splitActive('down')}
 			>
 				<Rows2 class="size-3.5" aria-hidden="true" />
@@ -368,9 +375,9 @@
 			<button
 				type="button"
 				class="text-muted-foreground hover:text-foreground"
-				onclick={() => (error = null)}
+				onclick={() => (restoreFailed ? void restore() : (error = null))}
 			>
-				Dismiss
+				{restoreFailed ? 'Retry' : 'Dismiss'}
 			</button>
 		</div>
 	{/if}
@@ -380,6 +387,8 @@
 			<div class="flex h-full items-center justify-center text-xs text-muted-foreground">
 				Starting terminal…
 			</div>
+		{:else if restoreFailed}
+			<div class="h-full"></div>
 		{:else if activeTab}
 			{@const isSplit = activeTab.panes.length === 2}
 			{@const direction = activeTab.direction ?? 'right'}

@@ -45,21 +45,29 @@
 		});
 	});
 
-	async function save(patch: Partial<Terminal>): Promise<void> {
-		if (saving) return;
+	let queue: Promise<void> = Promise.resolve();
+	let pendingSaves = 0;
+
+	/** Saves run one after another, each reading the stored settings first, so no edit is dropped. */
+	function save(patch: Partial<Terminal>): Promise<void> {
+		pendingSaves++;
 		saving = true;
 		error = null;
-		try {
-			const settings = await getSettings();
-			current = await saveSettings({
-				...settings,
-				terminal: { ...defaults, ...settings.terminal, ...patch }
-			});
-		} catch (cause) {
-			error = (cause as Error).message;
-		} finally {
-			saving = false;
-		}
+		queue = queue.then(async () => {
+			try {
+				const settings = await getSettings();
+				current = await saveSettings({
+					...settings,
+					terminal: { ...defaults, ...settings.terminal, ...patch }
+				});
+			} catch (cause) {
+				error = (cause as Error).message;
+			} finally {
+				pendingSaves--;
+				saving = pendingSaves > 0;
+			}
+		});
+		return queue;
 	}
 
 	async function commitSize() {

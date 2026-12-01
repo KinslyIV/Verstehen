@@ -222,12 +222,14 @@ async def open_terminal(
         if session is None or session.kind != "code" or code_session is None:
             return JSONResponse({"error": "Not found"}, status_code=404)
         existing = terminal_service.find_pane(session_id, body.pane_id)
-        if existing is not None:
+        if existing is not None and not existing.exited:
             return OpenedTerminal(
                 id=existing.id,
                 session_id=existing.session_id,
                 kind=existing.pane_kind,
             )
+        if existing is not None:
+            await terminal_service.close(existing.id)
         try:
             terminal = terminal_service.open(
                 session_id,

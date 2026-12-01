@@ -770,3 +770,41 @@ def test_session_terminals_route_lists_running_terminals_with_their_pane_ids(
             f"/api/code/sessions/{session_id}/terminals", headers=COOKIE_HEADERS
         )
         assert empty.json() == {"terminals": []}
+
+
+def test_opening_a_pane_whose_terminal_exited_starts_a_fresh_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "exited-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = client.post(
+            "/api/code/sessions", json={"folder": str(project)}, headers=COOKIE_HEADERS
+        ).json()["id"]
+        url = f"/api/code/sessions/{session_id}/terminals"
+        opened = client.post(
+            url, json={"kind": "shell", "pane_id": "pane-1"}, headers=COOKIE_HEADERS
+        ).json()
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        with client.websocket_connect(
+            f"/api/terminals/{opened['id']}/ws",
+            headers={"host": HOST, "origin": ORIGIN},
+        ) as ws:
+            ws.send_bytes(b"exit 0\n")
+            while True:
+                message = ws.receive()
+                if message["type"] == "websocket.send" and message.get("text"):
+                    break
+                if message["type"] == "websocket.close":
+                    break
+        assert app.state.terminal_service.get(opened["id"]).exited is True
+
+        fresh = client.post(
+            url, json={"kind": "shell", "pane_id": "pane-1"}, headers=COOKIE_HEADERS
+        ).json()
+        assert fresh["id"] != opened["id"]
+        listed = client.get(url, headers=COOKIE_HEADERS).json()["terminals"]
+        assert [t["terminal_id"] for t in listed] == [fresh["id"]]
+        assert listed[0]["exited"] is False

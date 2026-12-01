@@ -55,3 +55,27 @@ test('terminal_font_size_is_clamped_and_saved_on_enter_and_ligatures_switch_save
 		})
 	);
 });
+
+test('a_font_size_edit_made_during_another_save_is_saved_after_it', async () => {
+	const { screen } = await renderTerminal();
+	let stored: Settings = await getSettings();
+	vi.mocked(getSettings).mockImplementation(async () => stored);
+	let release: () => void = () => undefined;
+	vi.mocked(saveSettings).mockImplementationOnce(async (settings) => {
+		await new Promise<void>((resolve) => (release = resolve));
+		stored = settings;
+		return settings;
+	});
+	vi.mocked(saveSettings).mockImplementation(async (settings) => (stored = settings));
+	await screen.getByRole('switch', { name: 'Ligatures' }).click();
+	await screen.getByRole('spinbutton', { name: 'Font size' }).fill('20');
+	await userEvent.keyboard('{Enter}');
+	expect(saveSettings).toHaveBeenCalledTimes(1);
+	release();
+	await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2));
+	expect(saveSettings).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			terminal: { font_family: null, font_size: 20, ligatures: true }
+		})
+	);
+});
