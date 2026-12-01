@@ -7,6 +7,7 @@
 	import { WebglAddon } from '@xterm/addon-webgl';
 	import { X } from '@lucide/svelte';
 	import { terminalWebSocketUrl } from '#lib/api/client.js';
+	import { cn } from '#lib/utils.js';
 	import { paneLabel, type CodePaneState } from './layout.js';
 	import { observeTerminalTheme, readTerminalTheme } from './theme.js';
 
@@ -15,10 +16,12 @@
 
 	let {
 		pane,
+		split,
 		onclose,
 		onexited
 	}: {
 		pane: CodePaneState;
+		split: boolean;
 		onclose: () => void;
 		onexited?: (code: number | null) => void;
 	} = $props();
@@ -165,35 +168,11 @@
 </script>
 
 <div
-	class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
+	class="group relative h-full min-h-0 min-w-0 overflow-hidden bg-background"
 	data-testid="code-pane"
 >
 	<div
-		class="flex h-7 shrink-0 items-center justify-between border-b bg-muted/30 px-2.5 text-xs text-muted-foreground"
-	>
-		<div class="flex min-w-0 items-center gap-2">
-			<span class="truncate font-medium text-foreground/85">{paneLabel(pane.kind)}</span>
-			{#if pane.exited}
-				<span
-					data-testid="code-pane-exited"
-					class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
-				>
-					Exited{pane.exitCode !== null && pane.exitCode !== undefined ? ` (${pane.exitCode})` : ''}
-				</span>
-			{/if}
-		</div>
-		<button
-			type="button"
-			data-testid="code-pane-close"
-			aria-label={`Close ${paneLabel(pane.kind)} pane`}
-			class="flex size-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-			onclick={onclose}
-		>
-			<X class="size-3.5" aria-hidden="true" />
-		</button>
-	</div>
-	<div
-		class="min-h-0 flex-1 overflow-hidden p-1.5"
+		class="h-full min-h-0 overflow-hidden p-1.5"
 		bind:this={paneElement}
 		data-terminal-pane
 		data-pane-id={pane.id}
@@ -202,4 +181,28 @@
 	>
 		<div bind:this={host} class="h-full w-full"></div>
 	</div>
+	{#if pane.exited}
+		<span
+			data-testid="code-pane-exited"
+			class="pointer-events-none absolute right-3 bottom-1.5 rounded bg-muted/80 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+		>
+			Exited{pane.exitCode !== null && pane.exitCode !== undefined ? ` (${pane.exitCode})` : ''}
+		</span>
+	{/if}
+	{#if split || pane.exited}
+		<button
+			type="button"
+			data-testid="code-pane-close"
+			aria-label={`Close ${paneLabel(pane.kind)} pane`}
+			class={cn(
+				'absolute top-1.5 right-3 flex size-5 items-center justify-center rounded bg-muted/80 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100',
+				pane.exited
+					? 'opacity-100'
+					: 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
+			)}
+			onclick={onclose}
+		>
+			<X class="size-3.5" aria-hidden="true" />
+		</button>
+	{/if}
 </div>

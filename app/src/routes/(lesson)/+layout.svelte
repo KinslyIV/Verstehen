@@ -63,7 +63,7 @@
 	const tablet = $derived(layout.tier === 'tablet');
 	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
-	let codeFolder = $state<string | null>(null);
+	let codeControls = $state.raw<Snippet | null>(null);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
 	const onPluginView = $derived(page.route.id === '/(lesson)/plugin/[id]/[view]');
 	const onSession = $derived(page.route.id === '/(lesson)/session/[id]');
@@ -117,8 +117,8 @@
 			if (phone) phoneTab = tab;
 			else panelOpen = true;
 		},
-		setCodeFolder(folder) {
-			codeFolder = folder;
+		setCodeControls(controls) {
+			codeControls = controls;
 		}
 	});
 
@@ -317,6 +317,7 @@
 					</span>
 				{/if}
 				{#if shownPhoneTab}<span class="flex-1"></span>{/if}
+				{#if isCodeSession && codeControls}{@render codeControls()}{/if}
 				{#if !noPanel}
 					<div role="group" aria-label="Right panel" class="flex shrink-0 gap-0.5">
 						{#each tabs as { value, label, icon: Icon } (value)}
@@ -338,7 +339,7 @@
 					</span>{/if}
 				{#if inSession && watched?.record}
 					<div class="flex min-w-0 flex-1 items-center gap-3 px-2" data-testid="session-header">
-						<div class="max-w-md min-w-0">
+						<div class={cn('min-w-0', isCodeSession ? 'max-w-48 shrink-0' : 'max-w-md')}>
 							{#key watched.id}
 								<RenameSession
 									id={watched.id}
@@ -364,16 +365,7 @@
 								<MessageSquare class="size-3" aria-hidden="true" /> Chat
 							</span>
 						{:else if watched.isCode}
-							{#if codeFolder}
-								<span
-									data-testid="code-folder-badge"
-									title={codeFolder}
-									class="flex min-w-0 items-center gap-1.5 truncate rounded-md bg-muted/60 px-2 py-0.5 font-mono text-xs text-muted-foreground"
-								>
-									<Terminal class="size-3 shrink-0" aria-hidden="true" />
-									<span class="truncate">{codeFolder}</span>
-								</span>
-							{/if}
+							{#if codeControls}{@render codeControls()}{/if}
 						{:else}
 							<span
 								data-testid="phase-chip"

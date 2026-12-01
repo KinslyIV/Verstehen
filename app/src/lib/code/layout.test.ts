@@ -8,6 +8,7 @@ import {
 	selectTab,
 	setSplitRatio,
 	splitPane,
+	tabLabel,
 	toPersistedLayout
 } from './layout.js';
 
@@ -105,4 +106,13 @@ test('malformed_persisted_layouts_fall_back_safely', () => {
 	expect(partial.activeTabId).toBe('a');
 	expect(partial.tabs[0]).toMatchObject({ direction: 'right', ratio: 0.85 });
 	expect(partial.tabs[0]!.panes.map((pane) => pane.id)).toEqual(['p1', 'p3']);
+});
+
+test('a_tab_is_labelled_by_its_pane_kinds_without_repeating_a_kind', () => {
+	const shell = createTab(emptyLayout(), 'shell');
+	const tabId = shell.tabs[0]!.id;
+	const twoShells = splitPane(shell, tabId, 'right', 'shell');
+	expect(tabLabel(shell.tabs[0]!)).toBe('Shell');
+	expect(tabLabel(twoShells.tabs[0]!)).toBe('Shell');
+	expect(tabLabel(splitPane(shell, tabId, 'right', 'codex').tabs[0]!)).toBe('Shell + Codex');
 });

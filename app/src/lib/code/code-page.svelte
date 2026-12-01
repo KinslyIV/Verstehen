@@ -46,6 +46,7 @@
 	let dragging = $state(false);
 	let disposed = false;
 
+	const folderName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
 	const activeTab = $derived(layout.tabs.find((tab) => tab.id === layout.activeTabId));
 	const canSplit = $derived(activeTab !== undefined && activeTab.panes.length < 2);
 
@@ -189,6 +190,7 @@
 	onMount(() => {
 		const abort = new AbortController();
 		disposed = false;
+		panel?.setCodeControls?.(controls);
 
 		void (async () => {
 			try {
@@ -199,7 +201,6 @@
 				if (disposed) return;
 				folder = detail.folder;
 				agents = available.length ? available : [{ kind: 'shell', label: 'Shell' }];
-				panel?.setCodeFolder?.(detail.folder);
 
 				const existing = getLiveCodeSession(id);
 				if (existing && existing.layout.tabs.length > 0) {
@@ -232,17 +233,27 @@
 		return () => {
 			disposed = true;
 			abort.abort();
-			panel?.setCodeFolder?.(null);
+			panel?.setCodeControls?.(null);
 		};
 	});
 </script>
 
-<section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Code workspace">
-	<div
-		class="flex h-10 shrink-0 items-center justify-between gap-2 border-b bg-muted/20 px-3"
-		data-testid="code-toolbar"
-	>
-		<div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist">
+{#snippet controls()}
+	<div class="flex min-w-0 flex-1 items-center gap-2" data-testid="code-toolbar">
+		{#if folder}
+			<span
+				data-testid="code-folder-badge"
+				title={folder}
+				class="flex max-w-40 shrink-0 items-center gap-1.5 rounded-md bg-muted/60 px-2 py-0.5 font-mono text-xs text-muted-foreground"
+			>
+				<Terminal class="size-3 shrink-0" aria-hidden="true" />
+				<span class="truncate">{folderName(folder)}</span>
+			</span>
+		{/if}
+		<div
+			class="flex min-w-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto"
+			role="tablist"
+		>
 			{#each layout.tabs as tab (tab.id)}
 				{@const active = tab.id === layout.activeTabId}
 				<div
@@ -263,7 +274,7 @@
 						onclick={() => activateTab(tab.id)}
 					>
 						<Terminal class="size-3 shrink-0 opacity-70" aria-hidden="true" />
-						<span>{tabLabel(tab)}</span>
+						<span class="whitespace-nowrap">{tabLabel(tab)}</span>
 					</button>
 					<button
 						type="button"
@@ -276,43 +287,42 @@
 					</button>
 				</div>
 			{/each}
-
-			<Popover.Root bind:open={addMenuOpen}>
-				<Popover.Trigger
-					type="button"
-					data-testid="code-add-tab"
-					aria-label="New terminal tab"
-					title="New terminal tab"
-					class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-				>
-					<Plus class="size-4" aria-hidden="true" />
-				</Popover.Trigger>
-				<Popover.Portal>
-					<Popover.Content
-						align="start"
-						sideOffset={4}
-						aria-label="New terminal type"
-						class="z-50 min-w-36 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
-					>
-						{#each agents as agent (agent.kind)}
-							<button
-								type="button"
-								data-testid={`code-add-agent-${agent.kind}`}
-								class="block w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent"
-								onclick={() => {
-									addMenuOpen = false;
-									void addTab(agent.kind);
-								}}
-							>
-								{agent.label}
-							</button>
-						{/each}
-					</Popover.Content>
-				</Popover.Portal>
-			</Popover.Root>
 		</div>
 
-		<div class="flex shrink-0 items-center gap-1">
+		<Popover.Root bind:open={addMenuOpen}>
+			<Popover.Trigger
+				type="button"
+				data-testid="code-add-tab"
+				aria-label="New terminal tab"
+				title="New terminal tab"
+				class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+			>
+				<Plus class="size-4" aria-hidden="true" />
+			</Popover.Trigger>
+			<Popover.Portal>
+				<Popover.Content
+					align="start"
+					sideOffset={4}
+					aria-label="New terminal type"
+					class="z-50 min-w-36 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+				>
+					{#each agents as agent (agent.kind)}
+						<button
+							type="button"
+							data-testid={`code-add-agent-${agent.kind}`}
+							class="block w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent"
+							onclick={() => {
+								addMenuOpen = false;
+								void addTab(agent.kind);
+							}}
+						>
+							{agent.label}
+						</button>
+					{/each}
+				</Popover.Content>
+			</Popover.Portal>
+		</Popover.Root>
+		<div class="ml-auto flex shrink-0 items-center gap-1">
 			<Button
 				variant="ghost"
 				size="icon-xs"
@@ -337,7 +347,9 @@
 			</Button>
 		</div>
 	</div>
+{/snippet}
 
+<section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Code workspace">
 	{#if error}
 		<div
 			role="alert"
@@ -373,6 +385,7 @@
 						{#key first.id}
 							<TerminalPane
 								pane={first}
+								split={true}
 								onclose={() => removePane(activeTab.id, first.id)}
 								onexited={(code) => {
 									layout = markPaneExited(layout, first.id, code);
@@ -402,6 +415,7 @@
 						{#key second.id}
 							<TerminalPane
 								pane={second}
+								split={true}
 								onclose={() => removePane(activeTab.id, second.id)}
 								onexited={(code) => {
 									layout = markPaneExited(layout, second.id, code);
@@ -416,6 +430,7 @@
 						{#key only.id}
 							<TerminalPane
 								pane={only}
+								split={false}
 								onclose={() => removePane(activeTab.id, only.id)}
 								onexited={(code) => {
 									layout = markPaneExited(layout, only.id, code);

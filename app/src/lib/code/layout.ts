@@ -52,7 +52,8 @@ export function paneLabel(kind: PaneKind): string {
 export function tabLabel(tab: CodeTabState): string {
 	const custom = tab.title?.trim();
 	if (custom) return custom;
-	return tab.panes.map((pane) => paneLabel(pane.kind)).join(' · ') || 'Shell';
+	const labels = new Set(tab.panes.map((pane) => paneLabel(pane.kind)));
+	return [...labels].join(' + ') || 'Shell';
 }
 
 export function clampSplitRatio(ratio: number): number {
