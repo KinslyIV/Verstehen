@@ -202,7 +202,7 @@ class PromptSnapshot(BaseModel):
 
 class McpServerSnapshot(BaseModel):
     """`args` hides secrets; the hashes detect changed values.
-    `executable` is what an edit would run.
+    An edit would run `executable`, which links lead to `executable_target`.
     """
 
     kind: Literal["mcp_server"] = "mcp_server"
@@ -214,6 +214,7 @@ class McpServerSnapshot(BaseModel):
     env_sha256: str
     selections: dict[McpAgent, list[str]]
     executable: str | None = None
+    executable_target: str | None = None
 
 
 class McpNewServerSnapshot(BaseModel):
@@ -221,6 +222,7 @@ class McpNewServerSnapshot(BaseModel):
 
     kind: Literal["mcp_new_server"] = "mcp_new_server"
     executable: str
+    executable_target: str
 
 
 Snapshot = Annotated[
@@ -651,6 +653,10 @@ def resolve_executable(command: str, env: dict[str, str]) -> str:
     return os.path.abspath(path)
 
 
+def canonical_target(executable: str) -> str:
+    return str(Path(executable).resolve())
+
+
 def check_mcp_add(change: McpAddServerChange, mcp: McpAccess) -> Checked:
     change = change.model_copy(
         update={"name": change.name.strip(), "command": change.command.strip()}
@@ -674,7 +680,9 @@ def check_mcp_add(change: McpAddServerChange, mcp: McpAccess) -> Checked:
     executable = resolve_executable(change.command, change.env)
     return (
         change,
-        McpNewServerSnapshot(executable=executable),
+        McpNewServerSnapshot(
+            executable=executable, executable_target=canonical_target(executable)
+        ),
         McpCommandPreview(
             server_name=change.name,
             current=None,
@@ -711,7 +719,12 @@ def check_mcp_edit(change: McpEditServerChange, mcp: McpAccess) -> Checked:
         change.model_copy(
             update={"command": None if change.command is None else command}
         ),
-        server_snapshot(server).model_copy(update={"executable": executable}),
+        server_snapshot(server).model_copy(
+            update={
+                "executable": executable,
+                "executable_target": canonical_target(executable),
+            }
+        ),
         McpCommandPreview(
             server_name=server.name,
             current=McpCommandLine(

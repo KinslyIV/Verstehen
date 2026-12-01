@@ -16,11 +16,15 @@ from backend.tests.session.test_turns import (
     turn_service_context,
 )
 from backend.tests.teaching.test_teaching_flow import call
+from verstehen.lh_import.run import back_up
 from verstehen.session.projection import to_llm_messages
+from verstehen.store.database import open_database
+from verstehen.store.migrate import migrate
 from verstehen.store.settings import (
     FILE_ACCESS_ERROR,
     FILE_ACCESS_UNREADABLE,
     FileAccessSettings,
+    SettingsStore,
 )
 from verstehen.teaching.files.access import SourceAccess
 from verstehen.teaching.files.search import find_sources, grep_sources, list_sources
@@ -412,3 +416,43 @@ def test_sidecars_beside_a_linked_database_are_protected(
     for suffix in ("", "-wal", "-shm", "-journal"):
         with pytest.raises(ValueError, match="is a protected location."):
             access.resolve(f"{target}{suffix}")
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_file_tools_never_open_learnharness_import_backups(
+    tmp_path: Path, learner_home: Path, linked: bool
+):
+    data = tmp_path / "data"
+    data.mkdir()
+    if linked:
+        elsewhere = learner_home / "moved-backups"
+        elsewhere.mkdir()
+        (data / "backups").symlink_to(elsewhere, target_is_directory=True)
+
+    async def save_database():
+        async with open_database(data / "verstehen.db") as database:
+            await migrate(database)
+            await SettingsStore(database).set("note", "BACKUP-SECRET")
+
+    asyncio.run(save_database())
+    backup = back_up(data) / "verstehen.db"
+    assert b"BACKUP-SECRET" in backup.read_bytes()
+    (data / "verstehen.db").unlink()
+    (learner_home / "alias").symlink_to(backup)
+    access = SourceAccess(FileAccessSettings(restricted=False), data, learner_home)
+    for path in (backup, backup.resolve(), learner_home / "alias"):
+        for tool in (
+            lambda: access.resolve(str(path)),
+            lambda: grep_sources(
+                access, str(path), "SECRET", None, False, False, 0, 10
+            ),
+            lambda: find_sources(access, str(path), "*", 10),
+        ):
+            with pytest.raises(ValueError, match="is a protected location."):
+                tool()
+    for root in (data, learner_home):
+        assert "verstehen.db" not in find_sources(access, str(root), "**/*", 10)
+        assert (
+            grep_sources(access, str(root), "SECRET", None, False, False, 0, 10)
+            == "No matches found"
+        )

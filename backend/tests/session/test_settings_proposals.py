@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai.messages import ModelRequest, UserPromptPart
 
@@ -526,6 +527,48 @@ def test_a_changed_resolved_program_makes_mcp_items_stale(tmp_path: Path):
         [add_server(command="my-server", args=[], env={"PATH": search})],
         check,
     )
+
+
+@pytest.mark.parametrize("kind", ["add", "edit"])
+def test_a_retargeted_executable_link_makes_mcp_items_stale(tmp_path: Path, kind: str):
+    link = tmp_path / "bin" / "my-server"
+    link.parent.mkdir()
+    targets = [tmp_path / f"my-server-{version}" for version in (1, 2)]
+    for target in targets:
+        target.write_text("#!/bin/sh\n")
+        target.chmod(0o755)
+    link.symlink_to(targets[0])
+    change = add_server if kind == "add" else edit_server
+
+    async def check(lesson: Lesson):
+        link.unlink()
+        link.symlink_to(targets[1])
+        before = await lesson.servers()
+        outcome = await lesson.apply("item-1")
+        assert isinstance(outcome, ProposalOutcome)
+        (item,) = outcome.items
+        assert (item.status, item.current) == (
+            "stale",
+            {"executable": str(targets[1].resolve())},
+        )
+        assert await lesson.servers() == before
+
+    run(tmp_path, [change(command=str(link), args=[])], check)
+
+
+def test_an_applied_server_keeps_the_linked_command(tmp_path: Path):
+    wrapper = tmp_path / "python-wrapper"
+    wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    wrapper.chmod(0o755)
+    link = tmp_path / "python-link"
+    link.symlink_to(wrapper)
+
+    async def check(lesson: Lesson):
+        assert await lesson.statuses("item-1") == ["applied"]
+        commands = [s["command"] for s in (await lesson.servers()).values()]
+        assert str(link) in commands
+
+    run(tmp_path, [add_server(command=str(link))], check)
 
 
 def test_a_server_edited_during_discovery_is_not_overwritten(tmp_path: Path):

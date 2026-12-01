@@ -20,9 +20,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   the protected locations, since MCP `servers.json` holds environment values. Alternative: protect
   only MCP Servers' file. Consequence: no agent can read any plugin's saved data.
 - **Hidden MCP arguments can't be edited by a proposal:** a server with hidden values must keep each
-  one after the same flag, in the same order, with no other secret flag added. Alternative: let a
-  proposal add or drop secret flags. Consequence: those edits are manual. A kept secret follows a
-  proposed command or other argument changes, as a kept environment value does. Only the five listed
+  one after the same flag, in the same order, with no secret flag added, dropped, or moved.
+  Alternative: let a proposal add or drop secret flags. Consequence: those edits are manual. A kept
+  secret follows a proposed command or other argument changes, as a kept environment value does. Only the five listed
   flags are recognized (not `--api_key`, `-t`, headers, URLs, or `KEY=value` arguments).
 - **`read_settings` includes the saved model catalog** (accounts, models, thinking levels; no
   secrets) so model-slot proposals name real models. Alternative: the agent asks or guesses.
@@ -600,10 +600,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
   (a session snapshot), and the parts listed as deferred in the [roadmap](roadmap.md).
 - **MCP servers in the packaged app** should be external commands: `sys.executable` is the
   `verstehen` binary there, so a Python-script server does not start.
-- **Learner file tools cannot open any plugin's data folder** (`<data dir>/plugins/*/data/`) **or
-  the app database** (`verstehen.db` and its `-wal`, `-shm`, `-journal` files), for every agent.
-  Plugins may keep secrets there (MCP Servers saves environment values in `servers.json`), and the
-  database holds every session. LH's protected locations cover neither.
+- **Learner file tools cannot open any plugin's data folder** (`<data dir>/plugins/*/data/`),
+  **the app database** (`verstehen.db` and its `-wal`, `-shm`, `-journal` files), **or
+  `<data dir>/backups/`** (which holds database copies), for every agent. Plugins may keep secrets
+  there (MCP Servers saves environment values in `servers.json`), and the database holds every
+  session. LH's protected locations cover none of these.
 
 ### Frontend
 

@@ -16,6 +16,7 @@ from verstehen.teaching.chat.proposals import (
     ProposalRefused,
     SettingSnapshot,
     args_digest,
+    canonical_target,
     edited_env,
     env_digest,
     prompt_state,
@@ -78,7 +79,9 @@ def stale_add(
         if server.name.casefold() == change.name.casefold():
             return stale_server(server, ["a server with this name now exists"])
     return stale_executable(
-        lambda: resolve_executable(change.command, change.env), item.snapshot.executable
+        lambda: resolve_executable(change.command, change.env),
+        item.snapshot.executable,
+        item.snapshot.executable_target,
     )
 
 
@@ -86,7 +89,8 @@ def stale_edit(
     item: ProposalItem, change: McpEditServerChange, live: LiveState
 ) -> StaleItem | None:
     snapshot = item.snapshot
-    assert isinstance(snapshot, McpServerSnapshot) and snapshot.executable
+    assert isinstance(snapshot, McpServerSnapshot)
+    assert snapshot.executable and snapshot.executable_target
     server = require_mcp(live).servers.get(change.server_id)
     if server is None:
         return StaleItem(None)
@@ -99,6 +103,7 @@ def stale_edit(
     return stale_executable(
         lambda: resolve_executable(command, edited_env(change, server)),
         snapshot.executable,
+        snapshot.executable_target,
     )
 
 
@@ -146,9 +151,15 @@ def stale_server(server: McpServer, changed: list[str]) -> StaleItem:
     )
 
 
-def stale_executable(resolve: Callable[[], str], expected: str) -> StaleItem | None:
+def stale_executable(
+    resolve: Callable[[], str], expected: str, expected_target: str
+) -> StaleItem | None:
+    """A retargeted link runs another program, so the new target is what gets reported."""
     try:
         executable = resolve()
     except ProposalRefused:
         return StaleItem({"executable": None})
-    return None if executable == expected else StaleItem({"executable": executable})
+    if executable != expected:
+        return StaleItem({"executable": executable})
+    target = canonical_target(executable)
+    return None if target == expected_target else StaleItem({"executable": target})

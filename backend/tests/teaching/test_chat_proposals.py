@@ -511,6 +511,49 @@ def test_an_edit_cannot_change_drop_move_or_add_hidden_arguments(tmp_path: Path)
     assert all("hidden-" not in result.text for result in results)
 
 
+@pytest.mark.parametrize(
+    ("saved", "proposed"),
+    [
+        (["--token", "hidden-one"], ["--token", "<hidden>", "--token"]),
+        (["--token", "hidden-one"], ["--token", "<hidden>", "--Password"]),
+        (["--token=hidden-one", "--secret"], ["--token=<hidden>"]),
+        (
+            ["--token=hidden-one", "--secret"],
+            ["--token=<hidden>", "--secret", "--secret"],
+        ),
+        (
+            ["--token=hidden-one", "--port", "1", "--secret"],
+            ["--secret", "--port", "1", "--token=<hidden>"],
+        ),
+    ],
+)
+def test_an_edit_cannot_add_drop_or_move_a_bare_secret_flag(
+    tmp_path: Path, saved: list[str], proposed: list[str]
+):
+    (result,) = run_calls(
+        tmp_path,
+        proposal({"type": "mcp_edit_server", "server_id": "zotero", "args": proposed}),
+        server=secret_server(*saved),
+    )
+    refused(result, "This server has hidden argument values.")
+    assert "hidden-one" not in result.text
+
+
+def test_an_edit_may_keep_a_saved_bare_secret_flag(tmp_path: Path):
+    (result,) = run_calls(
+        tmp_path,
+        proposal(
+            {
+                "type": "mcp_edit_server",
+                "server_id": "zotero",
+                "args": ["--token=<hidden>", "--verbose", "--secret"],
+            }
+        ),
+        server=secret_server("--token=hidden-one", "--secret"),
+    )
+    assert not result.is_error, result.text
+
+
 def test_a_secret_flag_after_a_secret_flag_hides_both_and_refuses_new_args(
     tmp_path: Path,
 ):
@@ -663,7 +706,11 @@ def test_mcp_add_shows_the_resolved_program_and_its_environment(tmp_path: Path):
         proposal({"type": "mcp_add_server", "name": "No", "command": " "}),
     )
     (item,) = items_of(good)
-    assert item["snapshot"] == {"kind": "mcp_new_server", "executable": str(program)}
+    assert item["snapshot"] == {
+        "kind": "mcp_new_server",
+        "executable": str(program),
+        "executable_target": str(program.resolve()),
+    }
     assert item["change"]["name"] == "Mine"
     assert item["preview"]["executable"] == str(program)
     assert item["preview"]["args"] == ["--stdio"]
@@ -705,6 +752,7 @@ def test_mcp_edit_keeps_saved_values_out_of_the_proposal(tmp_path: Path):
         ),
         "selections": {"chat": ["search"]},
         "executable": sys.executable,
+        "executable_target": str(Path(sys.executable).resolve()),
     }
 
 

@@ -28,17 +28,20 @@ def hide_args(args: Sequence[str]) -> list[str]:
 
 def restore_args(proposed: Sequence[str], saved: Sequence[str]) -> list[str]:
     """The proposed arguments with saved secrets put back for their placeholders.
-    A server with saved secrets must keep every one: same flag, same order, still hidden.
+    A server with saved secrets keeps every secret flag in order and every secret hidden.
     """
     kept = secret_prefixes(saved)
     slots = secret_prefixes(proposed)
-    if kept and flagged(proposed, proposed, slots) != flagged(
-        saved, hide_args(saved), kept
+    shown = hide_args(saved)
+    if kept and (
+        secret_flags(proposed) != secret_flags(shown)
+        or flagged(proposed, proposed, slots) != flagged(saved, shown, kept)
     ):
         raise ValueError(
             "This server has hidden argument values. In args, keep each one exactly as "
             f"read_mcp_servers shows it ({HIDDEN} after the same flag, in the same order) "
-            "and add no other secret flag. The learner changes them in the plugin's settings."
+            "and don't add, drop, or move any secret flag, even one without a value. "
+            "The learner changes them in the plugin's settings."
         )
     placeholders = slots if kept else {}
     if any(HIDDEN in arg for i, arg in enumerate(proposed) if i not in placeholders):
@@ -49,6 +52,15 @@ def restore_args(proposed: Sequence[str], saved: Sequence[str]) -> list[str]:
     for slot, source in zip(placeholders, kept):
         restored[slot] = saved[source]
     return restored
+
+
+def secret_flags(args: Sequence[str]) -> list[str]:
+    """Every secret flag in order, with its `=` when the value is inline."""
+    return [
+        flag + separator
+        for flag, separator, _ in (arg.partition("=") for arg in args)
+        if flag.lower() in SECRET_FLAGS
+    ]
 
 
 def flagged(

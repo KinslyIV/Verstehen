@@ -81,9 +81,10 @@ applies".
 - **Secret arguments are hidden.** The argument after `--api-key`, `--apikey`, `--token`,
   `--secret`, or `--password` (any case), and the value in `--token=…` forms, shows as `<hidden>`
   to the model, on the card, and in outcome markers. For a server with hidden values, an edit's
-  `args` must keep each `<hidden>` after the same flag, in the same order, and add no other secret
-  flag; apply puts the saved values back. `<hidden>` anywhere else is refused. Values the model
-  itself proposes for a server without hidden values are shown on the card.
+  `args` must keep each `<hidden>` after the same flag, in the same order, and not add, drop, or
+  move any secret flag, with or without a value; apply puts the saved values back. `<hidden>`
+  anywhere else is refused. Values the model itself proposes for a server without hidden values are
+  shown on the card.
 - **Only selected tools are described.** `read_mcp_servers` gives a tool's description only when
   some agent has it selected; other tools are names.
 - **MCP command cards** show the executable's resolved path, every argument, and every environment
@@ -91,7 +92,8 @@ applies".
   computer.
 - **Prompt text cards** show a diff against the text in use.
 - **The stale check compares against the value recorded at proposal time** (for prompt text, a hash
-  of the text in use; for MCP, the server's saved command and selections).
+  of the text in use; for MCP, the server's command, argument hash (`args_sha256`), environment
+  hash, and selections, plus the resolved executable and its canonical target).
 - **Apply is idempotent per proposal:** a second Apply of the same proposal is refused once its
   outcome marker exists.
 
