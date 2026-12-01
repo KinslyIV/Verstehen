@@ -84,7 +84,7 @@
 					>
 						{#if letter}<span
 								data-option-letter={letter}
-								class="w-3 shrink-0 text-center text-xs font-medium text-muted-foreground/70"
+								class="w-3 shrink-0 text-center text-xs font-medium text-muted-foreground"
 							>
 								{letter}
 							</span>{/if}

@@ -238,11 +238,11 @@
 <svelte:window onkeydown={keyboard} />
 
 {#snippet indicator(selected: boolean, square: boolean, letter?: string)}
-	{#if letter}<span class="sr-only">{letter}. </span>{/if}
+	{#if letter}<span class="sr-only select-none">{letter}. </span>{/if}
 	<span
 		aria-hidden="true"
 		class={cn(
-			'flex size-4 shrink-0 items-center justify-center border',
+			'flex size-4 shrink-0 items-center justify-center border select-none',
 			square ? 'rounded-sm' : 'rounded-full',
 			selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'
 		)}
@@ -250,10 +250,7 @@
 		{#if letter}
 			<span
 				data-option-letter={letter}
-				class={cn(
-					'text-[0.625rem] leading-none font-medium',
-					!selected && 'text-muted-foreground/70'
-				)}
+				class={cn('text-[0.625rem] leading-none font-medium', !selected && 'text-muted-foreground')}
 			>
 				{letter}
 			</span>
