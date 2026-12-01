@@ -13,7 +13,7 @@ resumed agent conversations, and extraction of what you learned into the graph.
 
 ```
 Svelte: Code page ── tabs, one split each (xterm.js) ──WebSocket──▶ FastAPI: TerminalService
-   │                                                                 └─ ptyprocess: $SHELL / claude / codex
+   │                                                                 └─ openpty + subprocess: $SHELL / claude / codex
    │                                                                    (cwd = project folder)
    └─ "Choose folder…" ──▶ POST /api/code/pick-folder ──Qt signal──▶ QFileDialog (Qt main thread)
 SQLite: sessions.kind += 'code'; code_sessions(session_id, folder, layout)
@@ -62,8 +62,10 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
 - **Agent menu:** Shell (`$SHELL`), Claude Code, and Codex, each agent only when found on `PATH`.
 - **Transport:** a **WebSocket** on FastAPI, not `QWebChannel` (testable in `make verify`, one path
   from the page to the backend). It requires the session cookie, rejects any `Origin` other than the
-  app's own, and is refused in server mode.
-- **PTY:** `ptyprocess`, read with `asyncio`'s `add_reader` on its file descriptor. Frontend:
+  app's own. Code and terminal routes exist only in desktop mode and in explicit verification mode
+  (`VERSTEHEN_VERIFY_TOKEN`, cookie required, same check); plain browser-only and server mode get 404.
+- **PTY:** `os.openpty()` and `subprocess` through `setsid --ctty` (changed from `ptyprocess`
+  after review round 1: no Python code runs in the forked child), read with `asyncio`'s `add_reader` on its file descriptor. Frontend:
   `@xterm/xterm` with the `fit`, `web-links`, and `webgl` addons.
 - **A Code session is a session row** (`kind = "code"`), **laptop-only, never synced**.
 - **Terminal lifetime:** as long as the app runs; switching sessions keeps them running; quitting
@@ -122,7 +124,8 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
 ### 3. `TerminalService` and PTY processes
 - New `backend/src/verstehen/terminal/` (new test area `terminal` in `tools/test_areas.py`;
   import-linter: beside `jobs | sidechat | graph | plugins`):
-  - `pty_process.py`: `PtyProcess` wraps `ptyprocess.PtyProcess.spawn(argv, cwd, env, dimensions)`;
+  - `pty_process.py`: `PtyProcess` opens a PTY pair and starts `setsid --ctty argv` with `subprocess.Popen`
+    (cwd, env, size set by `TIOCSWINSZ`);
     output read through `loop.add_reader` and handed to subscribers; `write`, `resize`
     (`setwinsize`), `terminate` (SIGHUP, then SIGKILL after a short grace); 10,000 lines of
     scrollback kept as raw output with a byte cap for a reattaching page.
@@ -131,7 +134,7 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
     `COLORTERM=truecolor`), `attach`, `close`, `close_session`, `close_all` on app shutdown.
     Unknown or missing agents are refused.
   - `agents.py`: `available_agents()` via `shutil.which` for `claude` and `codex`.
-- `pyproject.toml`: `ptyprocess`; PyInstaller collects it.
+- No new dependency (`ptyprocess` dropped after review round 1).
 - Tests (`backend/tests/terminal/`): `echo` in a real shell comes back; resize reaches the child
   (`stty size`); exit closes the terminal and notifies subscribers; `close_session` ends only that
   session's terminals; `close_all` leaves no child process; a missing agent is refused; reattach
@@ -142,13 +145,16 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
 - `api/code.py`: create a Code session (`folder` must be an existing directory; title = folder
   name), get one with folder and layout, `PUT` layout, recent folders, available agents, open/close a
   terminal. `api/terminal_ws.py`: `GET /api/terminals/{id}/ws`, the **WebSocket pattern**
-  (cookie check, `Origin` must equal the app origin, refused in server mode); binary frames for
+  (cookie check, `Origin` must equal the app origin, refused outside desktop and verification mode); binary frames for
   output and input, a JSON frame for resize and exit.
 - Deleting a session (`SessionService`) calls `TerminalService.close_session` for Code sessions.
 - Fonts: `GET /api/terminal/fonts` (monospace families from `fc-list :spacing=mono family`),
   `GET /api/terminal/font-file?family=` (path from `fc-match -f '%{file}'`, served only when the
   file is a font that fontconfig reports; nothing else on disk is reachable).
-- All Code and terminal routes return 404 in server mode.
+- All Code and terminal routes return 404 in server and plain browser-only mode; verification mode
+  (`VERSTEHEN_VERIFY_TOKEN`) requires the same cookie, and `make verify` sets it.
+- A subscriber's pending output is byte-capped; a lagging WebSocket closes with code 4001 and the
+  page reattaches from the scrollback. Closing a terminal also kills the PTY's foreground job.
 - Tests (`backend/tests/terminal/`, `backend/tests/shell/`): missing cookie, foreign `Origin`, and
   server mode are refused; a WebSocket round trip echoes input; folder must exist; deleting a Code
   session ends its terminals; the font-file route refuses a non-font path.
@@ -164,10 +170,15 @@ Settings → Terminal: font, size, ligatures (backend lists fonts and serves the
 - Scoped check: `make check AREA='shell'`.
 
 ### 6. Frontend: Code sessions, tabs, split
-- `app/src/lib/code/`: `code-page.svelte` (tab bar, **+** menu from available agents, split right
-  or down, draggable divider, close pane/tab), `terminal-pane.svelte` (xterm.js with `fit`,
-  `web-links`, `webgl`; WebSocket attach; resize on size change), `layout.ts` (tabs and panes,
-  saved with `PUT` after each change and restored on open by starting fresh panes).
+- `app/src/lib/code/`: `code-page.svelte` (folder badge, tabs, **+** menu from available agents,
+  split right or down, draggable divider, close pane/tab), `terminal-pane.svelte` (xterm.js with
+  `fit`, `web-links`, `webgl`; WebSocket attach; resize on size change), `layout.ts` (tabs and
+  panes, saved with `PUT` after each change and restored on open by starting fresh panes).
+- **One bar:** the page passes its controls to the app's top bar (`setCodeControls` on the plan
+  panel context), right of the session title: folder name (full path as tooltip), tabs (scroll
+  horizontally; a tab shows its pane kinds, e.g. "Shell" or "Shell + Codex"), **+**, split buttons.
+  There is no tab row and no per-pane header: a split pane shows a small × in its top-right corner
+  on hover or focus; an unsplit pane has none; an exited pane shows a subtle "Exited" line and a ×.
 - Focus: while a terminal has focus, Verstehen's global shortcuts (Ctrl+J, Esc ladder, search,
   question keys) do not fire; xterm gets every key.
 - `/session/new?mode=code`: **Choose folder…** and recent folders; New → Code in the sidebar

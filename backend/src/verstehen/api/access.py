@@ -6,10 +6,22 @@ from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
 from starlette.websockets import WebSocket
 
-from verstehen.config import TOKEN_COOKIE, Settings
+from verstehen.config import TOKEN_COOKIE, Settings, code_token
 from verstehen.store.devices import DevicesStore
 
 SERVER_EXEMPT_PATHS = {"/api/health", "/api/auth/pair"}
+CODE_PATH_PREFIXES = ("/api/code", "/api/terminal", "/api/terminals")
+CODE_UNAVAILABLE = "Code sessions are only available in the desktop app."
+
+
+def is_code_path(path: str) -> bool:
+    return any(
+        path == prefix or path.startswith(f"{prefix}/") for prefix in CODE_PATH_PREFIXES
+    )
+
+
+def cookie_token_matches(cookie: str, token: str | None) -> bool:
+    return token is not None and hmac.compare_digest(cookie.encode(), token.encode())
 
 
 def extract_bearer_token(request: Request) -> str | None:
@@ -87,6 +99,20 @@ def host_allowed(hostname: str, settings: Settings) -> bool:
         return hostname in settings.allowed_hosts
 
 
+def code_request_refusal(
+    request: Request, settings: Settings
+) -> tuple[int, str] | None:
+    """Return (status, reason) for a Code or terminal request the launch mode does not allow."""
+    token = code_token(settings)
+    if token is None:
+        return 404, CODE_UNAVAILABLE
+    if not settings.desktop and not cookie_token_matches(
+        request.cookies.get(TOKEN_COOKIE, ""), token
+    ):
+        return 403, "Code sessions require the trusted Verstehen window."
+    return None
+
+
 def request_refusal(request: Request, settings: Settings) -> str | None:
     """Return an access-denial reason, or None when the launch mode permits the request."""
     if settings.desktop:
@@ -121,14 +147,11 @@ def websocket_refusal(
     websocket: WebSocket, settings: Settings
 ) -> tuple[int, str] | None:
     """Return (status, reason) for a rejected WebSocket upgrade, or None when allowed."""
-    if settings.server:
-        return 404, "Code sessions are not available in server mode."
-    if settings.desktop:
-        cookie = websocket.cookies.get(TOKEN_COOKIE, "")
-        if not settings.token or not hmac.compare_digest(
-            cookie.encode(), settings.token.encode()
-        ):
-            return 403, "Desktop API access requires the trusted Verstehen window."
+    token = code_token(settings)
+    if token is None:
+        return 404, CODE_UNAVAILABLE
+    if not cookie_token_matches(websocket.cookies.get(TOKEN_COOKIE, ""), token):
+        return 403, "Code sessions require the trusted Verstehen window."
     addressed = addressed_origin(websocket)
     if addressed is None or (
         not settings.desktop and not host_allowed(addressed[0], settings)

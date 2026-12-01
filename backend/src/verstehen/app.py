@@ -12,7 +12,12 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse, Response
 from starlette.types import Scope
 
-from verstehen.api.access import authenticate_server_request, request_refusal
+from verstehen.api.access import (
+    authenticate_server_request,
+    code_request_refusal,
+    is_code_path,
+    request_refusal,
+)
 from verstehen.api.auth import PairingCodeManager
 from verstehen.api.auth import router as auth_router
 from verstehen.api.chatgpt import router as chatgpt_router
@@ -500,18 +505,16 @@ def create_app(
         """Reject API requests that fail the launch mode’s access policy."""
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
+            code_refusal = (
+                code_request_refusal(request, settings) if is_code_path(path) else None
+            )
+            if code_refusal is not None:
+                return JSONResponse(
+                    {"error": code_refusal[1]},
+                    status_code=code_refusal[0],
+                    headers={"Cache-Control": "no-store"},
+                )
             if settings.server:
-                if path in (
-                    "/api/code",
-                    "/api/terminal",
-                    "/api/terminals",
-                ) or path.startswith(
-                    ("/api/code/", "/api/terminal/", "/api/terminals/")
-                ):
-                    return JSONResponse(
-                        {"error": "Code sessions are not available in server mode."},
-                        status_code=404,
-                    )
                 denied = await authenticate_server_request(
                     request, request.app.state.devices_store
                 )

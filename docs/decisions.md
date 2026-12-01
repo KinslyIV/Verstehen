@@ -439,7 +439,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 **Code sessions, step 1 ([plan](plans/code-sessions.md)), 2026-12-01:**
 
 - **Terminals over a WebSocket**, not `QWebChannel`: cookie required, foreign `Origin` rejected,
-  refused in server mode. PTYs through `ptyprocess`; xterm.js with `fit`, `web-links`, `webgl`.
+  available only in desktop and verification mode (`VERSTEHEN_VERIFY_TOKEN`). PTYs from `os.openpty()` with the child started by `subprocess` through
+  `setsid --ctty` (no Python runs between fork and exec; replaces `ptyprocess`, user, 2026-12-01); xterm.js with `fit`, `web-links`, `webgl`.
 - **A Code session is laptop-only:** never pushed, pulled, or tombstoned by sync.
 - **Terminals live as long as the app**, survive session switches, and end on quit; a restart
   restores tabs and splits with fresh processes. Tabs hold at most one split.

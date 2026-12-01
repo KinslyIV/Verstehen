@@ -1,6 +1,10 @@
 import asyncio
 import os
+import re
+import shutil
+import threading
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -8,13 +12,16 @@ import pytest
 from verstehen.terminal import (
     DEFAULT_SCROLLBACK_BYTES,
     DEFAULT_SCROLLBACK_LINES,
+    PtyProcess,
     ScrollbackBuffer,
     TerminalExit,
+    TerminalLagged,
     TerminalOutput,
     TerminalRefused,
     TerminalService,
     TerminalSubscription,
     available_agents,
+    build_terminal_env,
     resolve_pane_argv,
 )
 
@@ -315,3 +322,168 @@ def test_scrollback_buffer_enforces_line_and_byte_caps():
     oversized = ScrollbackBuffer(max_lines=5, max_bytes=4)
     oversized.append(b"abcdef")
     assert oversized.snapshot() == b"cdef"
+
+
+def _wait_until_gone(pid: int, timeout: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_shell_is_the_setsid_pid_in_its_own_session_with_the_pty_as_controlling_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            deadline = time.monotonic() + 5.0
+            while os.getsid(terminal.pid) != terminal.pid:
+                assert time.monotonic() < deadline
+                await asyncio.sleep(0.01)
+            assert os.readlink(f"/proc/{terminal.pid}/exe") == os.path.realpath(
+                "/bin/sh"
+            )
+            assert os.readlink(f"/proc/{terminal.pid}/fd/0").startswith("/dev/pts/")
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())
+
+
+def test_opening_a_terminal_from_a_worker_thread_with_other_threads_running_raises_no_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    stop = threading.Event()
+    helpers = [threading.Thread(target=stop.wait) for _ in range(3)]
+    failures: list[BaseException] = []
+
+    async def scenario() -> None:
+        service = TerminalService()
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            with service.attach(terminal.id) as sub:
+                service.write(terminal.id, b"printf '__THREAD_%s__\\n' 'OK'\n")
+                await _read_until(sub, b"__THREAD_OK__")
+        finally:
+            await service.close_all()
+
+    def worker() -> None:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                asyncio.run(scenario())
+        except BaseException as error:
+            failures.append(error)
+
+    for helper in helpers:
+        helper.start()
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join(timeout=30)
+    stop.set()
+    for helper in helpers:
+        helper.join()
+    assert not thread.is_alive()
+    assert failures == []
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash job control")
+def test_closing_a_terminal_kills_a_foreground_job_that_ignores_sighup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("SHELL", shutil.which("bash") or "/bin/bash")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("BASH_ENV", raising=False)
+
+    async def scenario() -> int:
+        service = TerminalService()
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            with service.attach(terminal.id) as sub:
+                service.write(
+                    terminal.id,
+                    b"sh -c \"trap '' HUP; echo FG_PID=\\$\\$=END; exec sleep 1000\"\n",
+                )
+                output = await _read_until(sub, b"=END\r")
+            match = re.search(rb"FG_PID=(\d+)=END\r", output)
+            assert match is not None
+            job_pid = int(match.group(1))
+            os.kill(job_pid, 0)
+            await service.close(terminal.id)
+            return job_pid
+        finally:
+            await service.close_all()
+
+    job_pid = asyncio.run(scenario())
+    assert _wait_until_gone(job_pid)
+
+
+def test_child_that_leaves_the_pty_is_still_reaped_with_its_real_exit_code(
+    tmp_path: Path,
+):
+    async def scenario() -> tuple[int, TerminalExit]:
+        loop = asyncio.get_running_loop()
+        terminal = PtyProcess.spawn(
+            terminal_id="t1",
+            session_id="s1",
+            pane_kind="shell",
+            argv=["sh", "-c", "exec >/dev/null 2>&1 </dev/null; sleep 0.3; exit 5"],
+            cwd=tmp_path,
+            env=build_terminal_env(),
+        )
+        started = loop.time()
+        try:
+            with terminal.attach() as sub:
+                while True:
+                    event = await asyncio.wait_for(sub.receive(), timeout=5.0)
+                    if isinstance(event, TerminalExit):
+                        assert loop.time() - started >= 0.25
+                        return terminal.pid, event
+        finally:
+            await terminal.terminate()
+
+    pid, event = asyncio.run(scenario())
+    assert event == TerminalExit(exit_code=5)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_lagging_subscriber_is_dropped_and_can_reattach_from_scrollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+
+    async def scenario() -> None:
+        service = TerminalService(max_subscriber_bytes=1024)
+        try:
+            terminal = service.open("session-1", "shell", tmp_path)
+            lagging = service.attach(terminal.id)
+            service.write(
+                terminal.id,
+                b"head -c 200000 /dev/zero | tr '\\0' x; printf '__BIG_%s__\\n' 'DONE'\n",
+            )
+            deadline = time.monotonic() + 5.0
+            while b"__BIG_DONE__" not in terminal.attach().scrollback:
+                assert time.monotonic() < deadline
+                await asyncio.sleep(0.05)
+            assert (
+                await asyncio.wait_for(lagging.receive(), timeout=5.0)
+                == TerminalLagged()
+            )
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(lagging.receive(), timeout=0.3)
+            with service.attach(terminal.id) as reattached:
+                assert b"__BIG_DONE__" in reattached.scrollback
+        finally:
+            await service.close_all()
+
+    asyncio.run(scenario())

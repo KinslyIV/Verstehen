@@ -1,21 +1,29 @@
 import asyncio
 import json
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
 
 from verstehen.api.access import deny_websocket, websocket_refusal
 from verstehen.api.deps import get_terminal_service
 from verstehen.terminal.agents import TerminalRefused
-from verstehen.terminal.pty_process import PtyProcess, TerminalExit, TerminalOutput
+from verstehen.terminal.pty_process import (
+    PtyProcess,
+    TerminalExit,
+    TerminalLagged,
+    TerminalOutput,
+)
 from verstehen.terminal.service import TerminalService
 
 TerminalServiceDependency = Annotated[TerminalService, Depends(get_terminal_service)]
 
 router = APIRouter()
 
+NORMAL_CLOSE_CODE = 1000
+LAGGED_CLOSE_CODE = 4001
 
-def _silence_task_exception(task: asyncio.Task[bool]) -> None:
+
+def _silence_task_exception(task: asyncio.Task[Any]) -> None:
     if not task.cancelled():
         task.exception()
 
@@ -75,7 +83,7 @@ async def terminal_websocket(
         except RuntimeError, WebSocketDisconnect:
             return
 
-        async def sender() -> bool:
+        async def sender() -> int:
             while True:
                 event = await subscription.receive()
                 if isinstance(event, TerminalOutput):
@@ -83,14 +91,16 @@ async def terminal_websocket(
                         await websocket.send_bytes(event.data)
                 elif isinstance(event, TerminalExit):
                     await websocket.send_json({"type": "exit", "code": event.exit_code})
-                    return True
+                    return NORMAL_CLOSE_CODE
+                elif isinstance(event, TerminalLagged):
+                    return LAGGED_CLOSE_CODE
 
-        async def receiver() -> bool:
+        async def receiver() -> None:
             try:
                 while True:
                     message = await websocket.receive()
                     if message["type"] == "websocket.disconnect":
-                        return False
+                        return
                     data = message.get("bytes")
                     if data:
                         terminal.write(data)
@@ -99,7 +109,7 @@ async def terminal_websocket(
                     if text is not None:
                         _handle_text_frame(terminal, text)
             except WebSocketDisconnect:
-                return False
+                return
 
         send_task = asyncio.create_task(sender())
         recv_task = asyncio.create_task(receiver())
@@ -119,6 +129,6 @@ async def terminal_websocket(
             and send_task.exception() is None
         ):
             try:
-                await websocket.close()
+                await websocket.close(code=send_task.result())
             except RuntimeError, WebSocketDisconnect:
                 pass

@@ -11,6 +11,8 @@
 	import { paneLabel, type CodePaneState } from './layout.js';
 	import { observeTerminalTheme, readTerminalTheme } from './theme.js';
 
+	/** The backend closes with this code when output outran the page; reattaching replays scrollback. */
+	const LAGGED_CLOSE_CODE = 4001;
 	const DEFAULT_FONT_FAMILY =
 		'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
@@ -115,43 +117,57 @@
 
 		const encoder = new TextEncoder();
 		let disposed = false;
-		const ws = new WebSocket(terminalWebSocketUrl(terminalId));
-		ws.binaryType = 'arraybuffer';
-		socket = ws;
+		let ws: WebSocket | undefined;
 
-		ws.addEventListener('open', () => {
-			if (disposed) {
-				ws.close();
-				return;
-			}
-			fitAndResize();
-			sendResize(term, ws);
-			ready = true;
-		});
+		const connect = () => {
+			term.reset();
+			const next = new WebSocket(terminalWebSocketUrl(terminalId));
+			next.binaryType = 'arraybuffer';
+			ws = next;
+			socket = next;
 
-		ws.addEventListener('message', (event) => {
-			if (disposed) return;
-			if (event.data instanceof ArrayBuffer) {
-				term.write(new Uint8Array(event.data));
-				return;
-			}
-			if (typeof event.data === 'string') {
-				try {
-					const payload = JSON.parse(event.data) as { type?: string; code?: unknown };
-					if (payload.type === 'exit') {
-						onexited?.(typeof payload.code === 'number' ? payload.code : null);
-					}
-				} catch {
-					/* Ignore malformed text control frames. */
+			next.addEventListener('open', () => {
+				if (disposed || ws !== next) {
+					next.close();
+					return;
 				}
-			}
-		});
+				fitAndResize();
+				sendResize(term, next);
+				ready = true;
+			});
+
+			next.addEventListener('message', (event) => {
+				if (disposed || ws !== next) return;
+				if (event.data instanceof ArrayBuffer) {
+					term.write(new Uint8Array(event.data));
+					return;
+				}
+				if (typeof event.data === 'string') {
+					try {
+						const payload = JSON.parse(event.data) as { type?: string; code?: unknown };
+						if (payload.type === 'exit') {
+							onexited?.(typeof payload.code === 'number' ? payload.code : null);
+						}
+					} catch {
+						/* Ignore malformed text control frames. */
+					}
+				}
+			});
+
+			next.addEventListener('close', (event) => {
+				if (disposed || ws !== next || event.code !== LAGGED_CLOSE_CODE) return;
+				ready = false;
+				connect();
+			});
+		};
+
+		connect();
 
 		const onData = term.onData((data) => {
-			if (!disposed && ws.readyState === WebSocket.OPEN) ws.send(encoder.encode(data));
+			if (!disposed && ws?.readyState === WebSocket.OPEN) ws.send(encoder.encode(data));
 		});
 		const onBinary = term.onBinary((data) => {
-			if (!disposed && ws.readyState === WebSocket.OPEN) {
+			if (!disposed && ws?.readyState === WebSocket.OPEN) {
 				ws.send(Uint8Array.from(data, (char) => char.charCodeAt(0)));
 			}
 		});
@@ -162,7 +178,7 @@
 			if (socket === ws) socket = undefined;
 			onData.dispose();
 			onBinary.dispose();
-			if (ws.readyState === WebSocket.OPEN) ws.close();
+			if (ws?.readyState === WebSocket.OPEN) ws.close();
 		};
 	});
 </script>

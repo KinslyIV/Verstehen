@@ -5,8 +5,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import uvicorn
+import websockets
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
+from websockets.typing import Origin
 
 from verstehen.app import create_app
 from verstehen.cli import mint_device_token
@@ -16,6 +19,7 @@ from verstehen.terminal.folder_picker import StaticFolderPicker
 from verstehen.terminal.fonts import list_monospace_fonts, resolve_font_file
 
 TOKEN = "test-token-" * 8
+VERIFY_TOKEN = "verify-token-" * 8
 ORIGIN = "http://127.0.0.1:8765"
 HOST = "127.0.0.1:8765"
 
@@ -115,8 +119,11 @@ def test_websocket_security_refuses_bad_auth_origin_host_and_server_mode(
                 pass
         assert unknown_terminal.value.status_code == 404
 
-    browser_app = create_app(Settings(_data_dir(tmp_path / "browser")))
-    with TestClient(browser_app, base_url="http://localhost") as client:
+    verify_app = create_app(
+        Settings(_data_dir(tmp_path / "browser"), verify_token=VERIFY_TOKEN)
+    )
+    with TestClient(verify_app, base_url="http://localhost") as client:
+        client.cookies.set(TOKEN_COOKIE, VERIFY_TOKEN)
         session = client.post("/api/code/sessions", json={"folder": str(project)})
         assert session.status_code == 200
         term = client.post(
@@ -193,8 +200,10 @@ def test_code_session_routes_and_deletion_terminates_terminals(
     not_a_dir = tmp_path / "plain.txt"
     not_a_dir.write_text("file", encoding="utf-8")
 
-    app = create_app(Settings(_data_dir(tmp_path / "data")))
-    with TestClient(app, base_url="http://localhost") as client:
+    app = create_app(Settings(_data_dir(tmp_path / "data"), verify_token=VERIFY_TOKEN))
+    with TestClient(
+        app, base_url="http://localhost", cookies={TOKEN_COOKIE: VERIFY_TOKEN}
+    ) as client:
         assert client.post("/api/code/sessions", json={"folder": ""}).status_code == 400
         assert (
             client.post(
@@ -463,8 +472,10 @@ def test_font_routes_and_fontconfig_filtering(
     assert resolve_font_file("Alpha Mono:file=/etc/passwd") is None
     assert resolve_font_file("") is None
 
-    app = create_app(Settings(_data_dir(tmp_path / "data")))
-    with TestClient(app, base_url="http://localhost") as client:
+    app = create_app(Settings(_data_dir(tmp_path / "data"), verify_token=VERIFY_TOKEN))
+    with TestClient(
+        app, base_url="http://localhost", cookies={TOKEN_COOKIE: VERIFY_TOKEN}
+    ) as client:
         fonts_resp = client.get("/api/terminal/fonts")
         assert fonts_resp.status_code == 200
         assert fonts_resp.json() == {"families": list_monospace_fonts()}
@@ -506,8 +517,10 @@ def test_font_routes_and_fontconfig_filtering(
 
 def test_real_fontconfig_monospace_smoke(tmp_path: Path):
     families = list_monospace_fonts()
-    app = create_app(Settings(_data_dir(tmp_path / "data")))
-    with TestClient(app, base_url="http://localhost") as client:
+    app = create_app(Settings(_data_dir(tmp_path / "data"), verify_token=VERIFY_TOKEN))
+    with TestClient(
+        app, base_url="http://localhost", cookies={TOKEN_COOKIE: VERIFY_TOKEN}
+    ) as client:
         resp = client.get("/api/terminal/fonts")
         assert resp.status_code == 200
         assert resp.json() == {"families": families}
@@ -550,11 +563,14 @@ def test_pick_folder_route_uses_injected_or_env_fake_and_refuses_when_missing(
         assert resp.status_code == 200
         assert resp.json() == {"folder": None}
 
+    monkeypatch.setenv("VERSTEHEN_VERIFY_TOKEN", VERIFY_TOKEN)
     monkeypatch.setenv("VERSTEHEN_FAKE_FOLDER_PICKER", chosen)
     browser_settings = load_settings()
     assert browser_settings.fake_folder_picker == chosen
     with TestClient(
-        create_app(browser_settings), base_url="http://localhost"
+        create_app(browser_settings),
+        base_url="http://localhost",
+        cookies={TOKEN_COOKIE: VERIFY_TOKEN},
     ) as client:
         resp = client.post("/api/code/pick-folder")
         assert resp.status_code == 200
@@ -563,7 +579,11 @@ def test_pick_folder_route_uses_injected_or_env_fake_and_refuses_when_missing(
     monkeypatch.setenv("VERSTEHEN_FAKE_FOLDER_PICKER", "")
     cancel_settings = load_settings()
     assert cancel_settings.fake_folder_picker == ""
-    with TestClient(create_app(cancel_settings), base_url="http://localhost") as client:
+    with TestClient(
+        create_app(cancel_settings),
+        base_url="http://localhost",
+        cookies={TOKEN_COOKIE: VERIFY_TOKEN},
+    ) as client:
         resp = client.post("/api/code/pick-folder")
         assert resp.status_code == 200
         assert resp.json() == {"folder": None}
@@ -599,9 +619,105 @@ def test_pick_folder_route_uses_injected_or_env_fake_and_refuses_when_missing(
 
     monkeypatch.delenv("VERSTEHEN_FAKE_FOLDER_PICKER", raising=False)
     unconfigured_app = create_app(load_settings())
-    with TestClient(unconfigured_app, base_url="http://localhost") as client:
+    with TestClient(
+        unconfigured_app,
+        base_url="http://localhost",
+        cookies={TOKEN_COOKIE: VERIFY_TOKEN},
+    ) as client:
         resp = client.post("/api/code/pick-folder")
         assert resp.status_code == 503
         assert resp.json() == {
             "error": "Native folder picker is only available in the desktop app."
         }
+
+
+def test_code_routes_need_desktop_or_verification_mode_and_the_cookie(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "gate-project"
+    project.mkdir()
+    code_requests = (
+        ("POST", "/api/code/sessions", {"folder": str(project)}),
+        ("GET", "/api/terminal/agents", None),
+        ("DELETE", "/api/terminals/t1", None),
+    )
+
+    plain_browser = create_app(Settings(_data_dir(tmp_path / "plain")))
+    with TestClient(plain_browser, base_url="http://localhost") as client:
+        client.cookies.set(TOKEN_COOKIE, VERIFY_TOKEN)
+        for method, path, body in code_requests:
+            assert client.request(method, path, json=body).status_code == 404
+        with pytest.raises(WebSocketDenialResponse) as denied:
+            with client.websocket_connect(
+                "/api/terminals/t1/ws",
+                headers={"host": "localhost", "origin": "http://localhost"},
+            ):
+                pass
+        assert denied.value.status_code == 404
+        assert client.get("/api/health").status_code == 200
+
+    verification = create_app(
+        Settings(_data_dir(tmp_path / "verify"), verify_token=VERIFY_TOKEN)
+    )
+    with TestClient(verification, base_url="http://localhost") as client:
+        for method, path, body in code_requests:
+            assert client.request(method, path, json=body).status_code == 403
+        client.cookies.set(TOKEN_COOKIE, "wrong")
+        assert client.get("/api/terminal/agents").status_code == 403
+        with pytest.raises(WebSocketDenialResponse) as no_cookie:
+            with client.websocket_connect(
+                "/api/terminals/t1/ws",
+                headers={"host": "localhost", "origin": "http://localhost"},
+            ):
+                pass
+        assert no_cookie.value.status_code == 403
+        client.cookies.set(TOKEN_COOKIE, VERIFY_TOKEN)
+        assert client.get("/api/terminal/agents").status_code == 200
+        assert client.get("/api/health").status_code == 200
+
+    monkeypatch.setenv("VERSTEHEN_VERIFY_TOKEN", "short")
+    with pytest.raises(ValueError, match="VERSTEHEN_VERIFY_TOKEN"):
+        load_settings()
+    monkeypatch.setenv("VERSTEHEN_VERIFY_TOKEN", VERIFY_TOKEN)
+    assert load_settings(server=True).verify_token is None
+    assert load_settings(desktop_token=TOKEN).verify_token is None
+
+
+def test_websocket_round_trip_over_a_real_uvicorn_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+
+    async def scenario() -> bytes:
+        server = uvicorn.Server(
+            uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
+        )
+        serving = asyncio.create_task(server.serve())
+        try:
+            async with asyncio.timeout(15):
+                while not server.started:
+                    await asyncio.sleep(0.01)
+                port = server.servers[0].sockets[0].getsockname()[1]
+                terminal = app.state.terminal_service.open("s1", "shell", tmp_path)
+                async with websockets.connect(
+                    f"ws://127.0.0.1:{port}/api/terminals/{terminal.id}/ws",
+                    origin=Origin(f"http://127.0.0.1:{port}"),
+                    additional_headers={"Cookie": f"{TOKEN_COOKIE}={TOKEN}"},
+                ) as socket:
+                    await socket.send(
+                        json.dumps({"type": "resize", "cols": 90, "rows": 30})
+                    )
+                    await socket.send(b'printf "__REAL_%s__\\n" "$(stty size)"\n')
+                    received = bytearray()
+                    while b"__REAL_30 90__" not in received:
+                        message = await socket.recv()
+                        if isinstance(message, bytes):
+                            received.extend(message)
+                    return bytes(received)
+        finally:
+            server.should_exit = True
+            await serving
+
+    assert b"__REAL_30 90__" in asyncio.run(scenario())

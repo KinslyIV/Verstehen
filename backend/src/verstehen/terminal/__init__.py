@@ -16,10 +16,12 @@ from verstehen.terminal.fonts import (
 from verstehen.terminal.pty_process import (
     DEFAULT_SCROLLBACK_BYTES,
     DEFAULT_SCROLLBACK_LINES,
+    DEFAULT_SUBSCRIBER_BYTES,
     PtyProcess,
     ScrollbackBuffer,
     TerminalEvent,
     TerminalExit,
+    TerminalLagged,
     TerminalOutput,
     TerminalSubscription,
 )
@@ -28,6 +30,7 @@ from verstehen.terminal.service import TerminalService, build_terminal_env
 __all__ = [
     "DEFAULT_SCROLLBACK_BYTES",
     "DEFAULT_SCROLLBACK_LINES",
+    "DEFAULT_SUBSCRIBER_BYTES",
     "FONT_MEDIA_TYPES",
     "FolderPicker",
     "PANE_KINDS",
@@ -38,6 +41,7 @@ __all__ = [
     "TerminalAgent",
     "TerminalEvent",
     "TerminalExit",
+    "TerminalLagged",
     "TerminalOutput",
     "TerminalRefused",
     "TerminalService",

@@ -1,4 +1,5 @@
 import { test as base, expect, type Frame, type Request } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -251,6 +252,9 @@ export const test = base.extend<{
 	fakeFolderPicker: 'temp' | 'cancel' | 'none';
 	/** A real folder inside the data directory for Code sessions. */
 	projectFolder: string;
+	/** The token the backend requires in the cookie before it serves Code sessions. */
+	verifyToken: string;
+	verifyCookie: void;
 	appendEntries: (sessionId: string, entries: Entry[]) => Promise<void>;
 	seedGraph: (seed: GraphSeed) => Promise<void>;
 	expectedStatuses: number[];
@@ -327,6 +331,14 @@ export const test = base.extend<{
 			await rm(directory, { recursive: true, force: true });
 		}
 	},
+	verifyToken: [randomBytes(32).toString('hex'), { option: true }],
+	verifyCookie: [
+		async ({ context, baseURL, verifyToken }, use) => {
+			await context.addCookies([{ name: 'verstehen_token', value: verifyToken, url: baseURL! }]);
+			await use();
+		},
+		{ auto: true }
+	],
 	projectFolder: async ({ dataDirectory }, use) => {
 		const folder = resolve(dataDirectory, 'project');
 		await mkdir(folder);
@@ -365,6 +377,7 @@ export const test = base.extend<{
 			dataDirectory,
 			fakeFolderPicker,
 			projectFolder,
+			verifyToken,
 			sidecarControl,
 			networkControl,
 			serverAdmin
@@ -377,6 +390,7 @@ export const test = base.extend<{
 		Object.assign(env, {
 			VERSTEHEN_DATA_DIR: dataDirectory,
 			VERSTEHEN_PORT: '0',
+			VERSTEHEN_VERIFY_TOKEN: verifyToken,
 			...(pluginsEnabled || plugins.length ? { VERSTEHEN_PLUGINS: '1' } : {}),
 			...(fakeFolderPicker === 'none'
 				? {}

@@ -10,7 +10,6 @@ dependencies = [
     "fastapi>=0.165.0",
     "httpx2>=2.0.0",
     "pillow>=13.0.0",
-    "ptyprocess>=0.7.0",
     "pydantic>=2.14.3",
     "pydantic-ai-slim[anthropic,mcp,openai]==2.70.0",
     "pymupdf>=1.28.2,<2",

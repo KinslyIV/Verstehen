@@ -17,6 +17,7 @@ from verstehen.terminal.agents import (
 from verstehen.terminal.pty_process import (
     DEFAULT_SCROLLBACK_BYTES,
     DEFAULT_SCROLLBACK_LINES,
+    DEFAULT_SUBSCRIBER_BYTES,
     PtyProcess,
     TerminalSubscription,
 )
@@ -43,10 +44,12 @@ class TerminalService:
         which: Callable[[str], str | None] = shutil.which,
         max_scrollback_lines: int = DEFAULT_SCROLLBACK_LINES,
         max_scrollback_bytes: int = DEFAULT_SCROLLBACK_BYTES,
+        max_subscriber_bytes: int = DEFAULT_SUBSCRIBER_BYTES,
     ) -> None:
         self._which = which
         self._max_scrollback_lines = max_scrollback_lines
         self._max_scrollback_bytes = max_scrollback_bytes
+        self._max_subscriber_bytes = max_subscriber_bytes
         self._terminals: dict[str, PtyProcess] = {}
 
     def available_agents(self) -> list[TerminalAgent]:
@@ -81,6 +84,7 @@ class TerminalService:
             cols=cols,
             max_scrollback_lines=self._max_scrollback_lines,
             max_scrollback_bytes=self._max_scrollback_bytes,
+            max_subscriber_bytes=self._max_subscriber_bytes,
         )
         self._terminals[terminal.id] = terminal
         return terminal
