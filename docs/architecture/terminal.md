@@ -73,8 +73,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 | `POST /api/code/sessions`, `GET …/{id}`, `PUT …/{id}/layout` | create (folder must be an existing directory; optional `folder_id`), read with folder and layout, save the layout |
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
-| `POST /api/code/sessions/{id}/terminals`, `GET …/terminals`, `DELETE /api/terminals/{id}` | open (under the session's runtime lock), list running terminals with pane ids, close |
-| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in, `{type: "exit", code}` out |
+| `POST /api/code/sessions/{id}/terminals`, `GET …/terminals`, `DELETE /api/terminals/{id}`, `DELETE /api/code/sessions/{id}/panes/{pane_id}/terminal` | open (under the session's runtime lock), list running terminals with pane ids, close by id, close by pane id (succeeds when nothing runs) |
+| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start"}`, the scrollback as one binary frame, `{type: "replay-end"}`, then live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
 
 - **Available only in desktop mode, or in verification mode** (`VERSTEHEN_VERIFY_TOKEN`, at least 64
@@ -86,8 +86,9 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   refused before `accept` with an HTTP denial, and sends 1000 on exit and 4001 on lag.
 - **Fonts.** `fc-list :spacing=mono` lists families. `font-file` resolves the family with `fc-match`
   and serves only a `.ttf`, `.otf`, or `.ttc` that fontconfig itself lists as monospace. `style`
-  (`regular`, `bold`, `italic`, `bold-italic`) maps to `weight`/`slant` patterns; a style the family
-  lacks (matches the regular file) answers **204**. `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
+  (`regular`, `bold`, `italic`, `bold-italic`) maps to `weight`/`slant` patterns; the match must
+  report the requested family and a bold weight or italic slant, or the style answers **204** (as
+  does a match that is the regular file). `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
   runs a fixed picker.
 - **The Qt folder picker** (`DesktopFolderPicker`) lives on the Qt main thread and opens
   `QFileDialog.getExistingDirectory` (the portal on Wayland). The server thread awaits it through a
@@ -110,11 +111,15 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   across page navigation. One **ordered queue per session** runs layout saves, terminal opens, and
   terminal closes one at a time; queued saves merge into one. Invariant: *the saved layout is always
   a superset of the live terminals.* An open saves the layout first (a failed save rejects and opens
-  nothing; the pane offers Retry), a close deletes the terminal before saving the reduced layout, and
-  a pane removed while its open waits opens nothing.
+  nothing; the pane offers Retry), a close deletes the pane's terminal by pane id and keeps the pane (error and
+  Retry) until the backend confirms, then removes it and saves the reduced layout, and a pane removed
+  while its open waits opens nothing.
 - **Reload reattaches.** On load the page restores the saved layout, lists the session's running
   terminals, attaches panes whose pane id matches, starts fresh terminals for the rest, and closes
   running terminals outside the layout (orphans).
+- **Replay.** The scrollback replay sits between `replay-start` and `replay-end`; `replay-gate.ts`
+  drops xterm's input (query replies) until xterm's write callback after the replay fires, so old
+  queries get no reply. Live output keeps replies on.
 - **Socket and reconnect** (`reconnect.ts`, `terminal-pane.svelte`): a close after the socket had
   opened retries three times at 0.5, 1, and 2 s (a connection that stayed up 5 s resets the count);
   a socket that never opened shows **Disconnected, Reconnect** at once; a 4001 lag close reattaches
@@ -124,14 +129,15 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 - **Theme.** `theme.ts` builds the xterm theme from the app's theme variables (plus light and dark
   ANSI palettes) and follows theme changes. xterm uses `fit`, `web-links`, and `webgl` addons.
 - **Settings → Terminal** (desktop only): a native select listing installed monospace fonts or the
-  system default, a size field clamped 8 to 32, and **Ligatures** (off by default). Open terminals
+  system default, a size field clamped 8 to 32, and **Ligatures** (off by default); saves send only
+  the `terminal` group. Open terminals
   update at once through `terminal-settings.svelte.ts`.
 - **Ligatures** (`ligatures.ts`): the official xterm ligatures addon needs Node, so the page fetches
   the font file once per family, parses it with `font-ligatures` (`loadBuffer`; `vite.config.ts` stubs
   its Node-only lookup), and registers xterm's character joiner with the found ranges (code points
   converted to UTF-16 offsets). The same buffer is registered as a `FontFace` under an alias, with
-  the real bold, italic, and bold-italic files as variants (a 204 skips one). A font whose probe
-  string (`=> != -> === …`) has no ligature rules is left alone, so its installed styles stay.
+  the real bold, italic, and bold-italic files as variants (a 204 skips one). A font with no
+  ligature rules gets the alias too (the joiner finds no ranges).
   Turning the switch off removes the joiner. See the [spike](../spikes/terminal-ligatures.md).
 
 ## Tests

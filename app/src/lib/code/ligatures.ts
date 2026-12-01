@@ -8,7 +8,6 @@ export type LigatureFont = {
 };
 
 const loadedFonts = new Map<string, Promise<LigatureFont | null>>();
-const PROBE_TEXT = '=> != -> === <= >= == && || :: ++ -- <> !== </ /> www';
 const VARIANTS = [
 	{ style: 'bold', descriptors: { weight: 'bold' } },
 	{ style: 'italic', descriptors: { style: 'italic' } },
@@ -36,7 +35,6 @@ async function fetchLigatureFont(family: string): Promise<LigatureFont | null> {
 	const buffer = await getTerminalFontFile(family);
 	const { loadBuffer } = await import('font-ligatures');
 	const parsed = loadBuffer(buffer, { cacheSize: 100_000 });
-	if (parsed.findLigatureRanges(PROBE_TEXT).length === 0) return null;
 	const alias = `Verstehen Terminal ${family}`;
 	await addFace(alias, buffer, {});
 	await Promise.all(
@@ -51,7 +49,7 @@ async function fetchLigatureFont(family: string): Promise<LigatureFont | null> {
 	};
 }
 
-/** Load and parse the font file of `family` once; null when it is missing, unparseable, or has no ligatures. */
+/** Load and parse the font file of `family` once; null when it is missing or unparseable. */
 export function loadLigatureFont(family: string): Promise<LigatureFont | null> {
 	let font = loadedFonts.get(family);
 	if (!font) {

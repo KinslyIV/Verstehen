@@ -25,35 +25,45 @@ async function renderTerminal() {
 	return { screen, current };
 }
 
-test('terminal_font_picker_saves_the_family_and_keeps_the_other_settings', async () => {
-	const { screen, current } = await renderTerminal();
+test('terminal_font_picker_saves_only_the_terminal_group', async () => {
+	const { screen } = await renderTerminal();
 	await screen.getByRole('combobox', { name: 'Font' }).selectOptions('Fira Code');
 	await vi.waitFor(() =>
 		expect(saveSettings).toHaveBeenCalledWith({
-			...current,
 			terminal: { font_family: 'Fira Code', font_size: 13, ligatures: false }
 		})
 	);
 });
 
 test('terminal_font_size_is_clamped_and_saved_on_enter_and_ligatures_switch_saves', async () => {
-	const { screen, current } = await renderTerminal();
+	const { screen } = await renderTerminal();
 	const field = screen.getByRole('spinbutton', { name: 'Font size' });
 	await field.fill('99');
 	await userEvent.keyboard('{Enter}');
 	await vi.waitFor(() =>
 		expect(saveSettings).toHaveBeenCalledWith({
-			...current,
 			terminal: { font_family: null, font_size: 32, ligatures: false }
 		})
 	);
 	await screen.getByRole('switch', { name: 'Ligatures' }).click();
 	await vi.waitFor(() =>
 		expect(saveSettings).toHaveBeenLastCalledWith({
-			...current,
 			terminal: { font_family: null, font_size: 13, ligatures: true }
 		})
 	);
+});
+
+test('a_setting_changed_elsewhere_after_the_page_loaded_is_not_overwritten_by_a_terminal_save', async () => {
+	const { screen } = await renderTerminal();
+	vi.mocked(getSettings).mockResolvedValue({
+		quizzing: 'choice',
+		terminal: { font_family: null, font_size: 13, ligatures: false }
+	});
+	await screen.getByRole('switch', { name: 'Ligatures' }).click();
+	await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
+	expect(vi.mocked(saveSettings).mock.calls[0]![0]).toEqual({
+		terminal: { font_family: null, font_size: 13, ligatures: true }
+	});
 });
 
 test('a_font_size_edit_made_during_another_save_is_saved_after_it', async () => {

@@ -4,6 +4,7 @@
 	import { Columns2, Plus, Rows2, Terminal, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
+		closePaneTerminal,
 		closeTerminal,
 		getCodeSession,
 		listSessionTerminals,
@@ -34,6 +35,7 @@
 	} from './layout.js';
 	import {
 		closePaneTerminals,
+		PaneCloseFailed,
 		getLiveCodeSession,
 		openPaneTerminal,
 		saveLayout,
@@ -51,6 +53,7 @@
 	let error = $state<string | null>(null);
 	let restoreFailed = $state(false);
 	let openFailed = $state(false);
+	let closeRetry = $state.raw<(() => void) | null>(null);
 	let addMenuOpen = $state(false);
 	let splitContainer = $state<HTMLDivElement | null>(null);
 	let dragging = $state(false);
@@ -139,27 +142,42 @@
 		if (paneId) await spawnPaneTerminal(paneId, 'shell');
 	}
 
-	async function removePane(tabId: string, paneId: string) {
-		const tab = layout.tabs.find((item) => item.id === tabId);
-		const terminalId = tab?.panes.find((pane) => pane.id === paneId)?.terminalId;
-		layout = closePane(layout, tabId, paneId);
+	async function closeFromLayout(
+		paneIds: string[],
+		reduce: (layout: CodeLayoutState) => CodeLayoutState
+	) {
+		error = null;
+		openFailed = false;
+		closeRetry = null;
+		try {
+			await closePaneTerminals(
+				id,
+				paneIds,
+				(paneId) => closePaneTerminal(id, paneId),
+				reduce,
+				saveCodeLayout
+			);
+		} catch (cause) {
+			if (cause instanceof PaneCloseFailed) {
+				closeRetry = () => void closeFromLayout(paneIds, reduce);
+				reportFailure(cause, 'Could not close the terminal.');
+				return;
+			}
+			reportFailure(cause, 'Could not save the layout.');
+		}
+		if (disposed) return;
+		layout = reduce(layout);
 		syncLive();
-		await closePaneTerminals(
-			id,
-			terminalId ? [terminalId] : [],
-			closeTerminal,
-			saveCodeLayout
-		).catch((cause) => reportFailure(cause, 'Could not save the layout.'));
 	}
 
-	async function removeTab(tabId: string) {
+	function removePane(tabId: string, paneId: string) {
+		return closeFromLayout([paneId], (current) => closePane(current, tabId, paneId));
+	}
+
+	function removeTab(tabId: string) {
 		const tab = layout.tabs.find((item) => item.id === tabId);
-		const terminalIds =
-			tab?.panes.map((pane) => pane.terminalId).filter((tid): tid is string => tid !== null) ?? [];
-		layout = closeTab(layout, tabId);
-		syncLive();
-		await closePaneTerminals(id, terminalIds, closeTerminal, saveCodeLayout).catch((cause) =>
-			reportFailure(cause, 'Could not save the layout.')
+		return closeFromLayout(tab?.panes.map((pane) => pane.id) ?? [], (current) =>
+			closeTab(current, tabId)
 		);
 	}
 
@@ -407,9 +425,15 @@
 				type="button"
 				class="text-muted-foreground hover:text-foreground"
 				onclick={() =>
-					restoreFailed ? void restore() : openFailed ? retryOpens() : (error = null)}
+					restoreFailed
+						? void restore()
+						: openFailed
+							? retryOpens()
+							: closeRetry
+								? closeRetry()
+								: (error = null)}
 			>
-				{restoreFailed || openFailed ? 'Retry' : 'Dismiss'}
+				{restoreFailed || openFailed || closeRetry ? 'Retry' : 'Dismiss'}
 			</button>
 		</div>
 	{/if}

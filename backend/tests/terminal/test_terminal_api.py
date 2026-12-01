@@ -318,6 +318,31 @@ def test_code_session_routes_and_deletion_terminates_terminals(
         assert kept_file.read_text(encoding="utf-8") == "keep me"
 
 
+def test_websocket_frames_the_scrollback_replay_between_start_and_end_markers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "replay-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        _, terminal_id = _create_desktop_code_session(client, project)
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        ws_headers = {"host": HOST, "origin": ORIGIN}
+        with client.websocket_connect(
+            f"/api/terminals/{terminal_id}/ws", headers=ws_headers
+        ) as ws:
+            assert ws.receive_json() == {"type": "replay-start"}
+            message = ws.receive()
+            if message.get("bytes"):
+                message = ws.receive()
+            assert json.loads(message["text"]) == {"type": "replay-end"}
+            ws.send_bytes(b"echo __LIVE_OUTPUT__\n")
+            received = bytearray()
+            while b"__LIVE_OUTPUT__" not in received:
+                received.extend(ws.receive_bytes())
+
+
 def test_websocket_roundtrip_resize_reattach_and_exit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -360,7 +385,8 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
             ws.send_bytes(b'printf "__WS_ECHO_%s__\\n" "$(stty size)"\n')
             received = bytearray()
             while b"__WS_ECHO_35 110__" not in received:
-                received.extend(ws.receive_bytes())
+                message = ws.receive()
+                received.extend(message.get("bytes") or b"")
 
         os.kill(terminal.pid, 0)
         assert terminal.exited is False
@@ -368,8 +394,10 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
         with client.websocket_connect(
             f"/api/terminals/{terminal_id}/ws", headers=ws_headers
         ) as ws:
+            assert ws.receive_json() == {"type": "replay-start"}
             scrollback = ws.receive_bytes()
             assert b"__WS_ECHO_35 110__" in scrollback
+            assert ws.receive_json() == {"type": "replay-end"}
             ws.send_bytes(b"exit 0\n")
             exit_frame: dict[str, object] | None = None
             while True:
@@ -441,7 +469,7 @@ def test_font_routes_and_fontconfig_filtering(
                 stdout=f"{ttf_font}: \n{otf_font}: \n{ttc_font}: \n{woff_font}: \n",
                 stderr="",
             )
-        if argv[:3] == ["fc-match", "-f", "%{file}"]:
+        if argv[:3] == ["fc-match", "-f", "%{family}|%{weight}|%{slant}|%{file}"]:
             mapping = {
                 "Alpha Mono": str(ttf_font),
                 "Otf Mono": str(otf_font),
@@ -449,8 +477,9 @@ def test_font_routes_and_fontconfig_filtering(
                 "Woff Mono": str(woff_font),
                 "Unlisted Mono": str(unlisted_font),
             }
+            file = mapping.get(argv[3], "/etc/passwd")
             return subprocess.CompletedProcess(
-                argv, 0, stdout=mapping.get(argv[3], "/etc/passwd"), stderr=""
+                argv, 0, stdout=f"{argv[3]}|80|0|{file}", stderr=""
             )
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="unknown")
 
@@ -524,10 +553,11 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
     regular.write_bytes(b"REGULAR")
     bold.write_bytes(b"BOLD")
     matches = {
-        "Alpha Mono": regular,
-        "Alpha Mono:weight=bold": bold,
-        "Alpha Mono:slant=italic": regular,
-        "Alpha Mono:weight=bold:slant=italic": bold,
+        "Alpha Mono": f"Alpha Mono|80|0|{regular}",
+        "Alpha Mono:weight=bold": f"Alpha Mono,Alpha Mono Bold|200|0|{bold}",
+        "Alpha Mono:slant=italic": f"Alpha Mono|80|0|{regular}",
+        "Alpha Mono:weight=bold:slant=italic": f"Alpha Mono|200|0|{bold}",
+        "Beta Mono": f"Other Family|80|0|{regular}",
     }
 
     def fake_run(
@@ -535,15 +565,18 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
     ) -> subprocess.CompletedProcess[str]:
         if argv == ["fc-list", ":spacing=mono", "family"]:
             return subprocess.CompletedProcess(
-                argv, 0, stdout="Alpha Mono\n", stderr=""
+                argv, 0, stdout="Alpha Mono\nBeta Mono\n", stderr=""
             )
         if argv == ["fc-list", ":spacing=mono", "file"]:
             return subprocess.CompletedProcess(
                 argv, 0, stdout=f"{regular}: \n{bold}: \n", stderr=""
             )
-        if argv[:3] == ["fc-match", "-f", "%{file}"]:
+        if argv[:3] == ["fc-match", "-f", "%{family}|%{weight}|%{slant}|%{file}"]:
             return subprocess.CompletedProcess(
-                argv, 0, stdout=str(matches.get(argv[3], "/etc/passwd")), stderr=""
+                argv,
+                0,
+                stdout=matches.get(argv[3], "Other|80|0|/etc/passwd"),
+                stderr="",
             )
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="unknown")
 
@@ -552,7 +585,8 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
     assert resolve_font_file("Alpha Mono", "regular") == regular.resolve()
     assert resolve_font_file("Alpha Mono", "bold") == bold.resolve()
     assert resolve_font_file("Alpha Mono", "italic") is None
-    assert resolve_font_file("Alpha Mono", "bold-italic") == bold.resolve()
+    assert resolve_font_file("Alpha Mono", "bold-italic") is None
+    assert resolve_font_file("Beta Mono") is None
     assert resolve_font_file("Alpha Mono", "weight=bold:file=/etc/passwd") is None
     assert resolve_font_file("Unknown", "bold") is None
 
@@ -565,6 +599,10 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
         bold_resp = client.get(path, params={"family": "Alpha Mono", "style": "bold"})
         assert bold_resp.content == b"BOLD"
         missing = client.get(path, params={"family": "Alpha Mono", "style": "italic"})
+        assert (missing.status_code, missing.content) == (204, b"")
+        missing = client.get(
+            path, params={"family": "Alpha Mono", "style": "bold-italic"}
+        )
         assert (missing.status_code, missing.content) == (204, b"")
         for family, style in (
             ("Alpha Mono", "oblique"),
@@ -831,6 +869,30 @@ def test_session_terminals_route_lists_running_terminals_with_their_pane_ids(
         assert empty.json() == {"terminals": []}
 
 
+def test_closing_a_pane_terminal_by_pane_id_is_idempotent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "pane-close-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = client.post(
+            "/api/code/sessions", json={"folder": str(project)}, headers=COOKIE_HEADERS
+        ).json()["id"]
+        opened = client.post(
+            f"/api/code/sessions/{session_id}/terminals",
+            json={"kind": "shell", "pane_id": "pane-1"},
+            headers=COOKIE_HEADERS,
+        ).json()
+        url = f"/api/code/sessions/{session_id}/panes/pane-1/terminal"
+        assert client.delete(url, headers=COOKIE_HEADERS).json() == {"ok": True}
+        assert app.state.terminal_service.get(opened["id"]) is None
+        assert client.delete(url, headers=COOKIE_HEADERS).json() == {"ok": True}
+        other = f"/api/code/sessions/{session_id}/panes/never-opened/terminal"
+        assert client.delete(other, headers=COOKIE_HEADERS).status_code == 200
+
+
 def test_opening_a_pane_whose_terminal_exited_starts_a_fresh_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -854,7 +916,8 @@ def test_opening_a_pane_whose_terminal_exited_starts_a_fresh_one(
             ws.send_bytes(b"exit 0\n")
             while True:
                 message = ws.receive()
-                if message["type"] == "websocket.send" and message.get("text"):
+                text = message.get("text")
+                if text and json.loads(text)["type"] == "exit":
                     break
                 if message["type"] == "websocket.close":
                     break

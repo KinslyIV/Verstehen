@@ -5,6 +5,7 @@ import {
 	forgetCodeSession,
 	getLiveCodeSession,
 	closePaneTerminals,
+	PaneCloseFailed,
 	openPaneTerminal,
 	saveLayout,
 	setLiveCodeSession
@@ -25,6 +26,10 @@ function deferredOpen() {
 	};
 	const close = async (terminalId: string) => void closed.push(terminalId);
 	return { calls, closed, resolveOpen, open, close };
+}
+
+function reduceToEmpty(layout: CodeLayoutState, paneId: string) {
+	return (current: CodeLayoutState) => closePane(current, layout.tabs[0]!.id, paneId);
 }
 
 function liveWithOnePane() {
@@ -138,23 +143,20 @@ test('a_save_requested_during_a_close_waits_until_the_close_and_its_reduced_save
 	const { layout, paneId } = liveWithOnePane();
 	const events: string[] = [];
 	let release: () => void = () => undefined;
-	const close = async (terminalId: string) => {
+	const close = async (paneId: string) => {
 		await new Promise<void>((resolve) => (release = resolve));
-		events.push(`close ${terminalId}`);
+		events.push(`close ${paneId}`);
 	};
 	const send = async (_sessionId: string, saved: unknown) =>
 		void events.push(`save ${(saved as { tabs: unknown[] }).tabs.length}`);
-	setLiveCodeSession('s1', {
-		folder: '/p',
-		layout: closePane(layout, layout.tabs[0]!.id, paneId)
-	});
-	const closing = closePaneTerminals('s1', ['t1'], close, send);
+	setLiveCodeSession('s1', { folder: '/p', layout });
+	const closing = closePaneTerminals('s1', [paneId], close, reduceToEmpty(layout, paneId), send);
 	const switching = saveLayout('s1', send);
 	await Promise.resolve();
 	expect(events).toEqual([]);
 	release();
 	await Promise.all([closing, switching]);
-	expect(events).toEqual(['close t1', 'save 0', 'save 0']);
+	expect(events).toEqual([`close ${paneId}`, 'save 0', 'save 0']);
 });
 
 test('a_pane_removed_while_its_layout_is_saving_opens_no_terminal', async () => {
@@ -168,4 +170,27 @@ test('a_pane_removed_while_its_layout_is_saving_opens_no_terminal', async () => 
 	};
 	expect(await openPaneTerminal('s1', paneId, 'shell', fake.open, fake.close, send)).toBeNull();
 	expect(fake.calls).toEqual([]);
+});
+
+test('a_failed_pane_close_rejects_keeps_the_pane_and_saves_nothing_and_a_retry_closes_it', async () => {
+	const { layout, paneId } = liveWithOnePane();
+	const saved: unknown[] = [];
+	const send = async (_sessionId: string, value: unknown) => void saved.push(value);
+	const reduce = reduceToEmpty(layout, paneId);
+	await expect(
+		closePaneTerminals(
+			's1',
+			[paneId],
+			async () => {
+				throw new Error('offline');
+			},
+			reduce,
+			send
+		)
+	).rejects.toBeInstanceOf(PaneCloseFailed);
+	expect(saved).toEqual([]);
+	expect(getLiveCodeSession('s1')!.layout.tabs).toHaveLength(1);
+	await closePaneTerminals('s1', [paneId], async () => undefined, reduce, send);
+	expect(getLiveCodeSession('s1')!.layout.tabs).toHaveLength(0);
+	expect(saved).toHaveLength(1);
 });

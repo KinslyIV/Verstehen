@@ -49,7 +49,7 @@
 	let queue: Promise<void> = Promise.resolve();
 	let pendingSaves = 0;
 
-	/** Saves run one after another, each reading the stored settings first, so no edit is dropped. */
+	/** Saves run one after another and send only the terminal group, so other settings are never overwritten. */
 	function save(patch: Partial<Terminal>): Promise<void> {
 		pendingSaves++;
 		saving = true;
@@ -58,7 +58,6 @@
 			try {
 				const settings = await getSettings();
 				current = await saveSettings({
-					...settings,
 					terminal: { ...defaults, ...settings.terminal, ...patch }
 				});
 			} catch (cause) {

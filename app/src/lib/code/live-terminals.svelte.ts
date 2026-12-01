@@ -55,15 +55,27 @@ export function saveLayout(sessionId: string, send: SendLayout): Promise<void> {
 	return save;
 }
 
-/** Close terminals, then save the reduced layout, so an unsaved terminal never outlives its pane. */
+/** A pane's terminal could not be confirmed closed; the pane stays in the layout. */
+export class PaneCloseFailed extends Error {}
+
+/** Close the panes' terminals; once confirmed, apply `reduce` to the layout and save it. */
 export function closePaneTerminals(
 	sessionId: string,
-	terminalIds: string[],
-	close: (terminalId: string) => Promise<void>,
+	paneIds: string[],
+	closePaneTerminal: (paneId: string) => Promise<void>,
+	reduce: (layout: CodeLayoutState) => CodeLayoutState,
 	send: SendLayout
 ): Promise<void> {
 	return runInOrder(sessionId, async () => {
-		await Promise.all(terminalIds.map((terminalId) => close(terminalId).catch(() => undefined)));
+		try {
+			await Promise.all(paneIds.map(closePaneTerminal));
+		} catch (cause) {
+			throw new PaneCloseFailed(
+				cause instanceof Error ? cause.message : 'Could not close the terminal.'
+			);
+		}
+		const live = liveSessions.get(sessionId);
+		if (live) liveSessions.set(sessionId, { ...live, layout: reduce(live.layout) });
 		await sendLatestLayout(sessionId, send);
 	});
 }

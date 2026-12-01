@@ -78,8 +78,10 @@ async def terminal_websocket(
         return
     with subscription:
         try:
+            await websocket.send_json({"type": "replay-start"})
             if subscription.scrollback:
                 await websocket.send_bytes(subscription.scrollback)
+            await websocket.send_json({"type": "replay-end"})
         except RuntimeError, WebSocketDisconnect:
             return
 

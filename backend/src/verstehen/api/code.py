@@ -276,6 +276,23 @@ async def close_terminal(
     return Ok()
 
 
+@router.delete(
+    "/api/code/sessions/{session_id}/panes/{pane_id}/terminal", response_model=Ok
+)
+async def close_pane_terminal(
+    session_id: str,
+    pane_id: str,
+    session_service: SessionServiceDependency,
+    terminal_service: TerminalServiceDependency,
+):
+    """Close the pane's terminal; succeeds when none runs, so a retried close is safe."""
+    async with session_service.runtimes.get(session_id).lock:
+        existing = terminal_service.find_pane(session_id, pane_id)
+        if existing is not None:
+            await terminal_service.close(existing.id)
+    return Ok()
+
+
 @router.get("/api/terminal/fonts", response_model=TerminalFontsList)
 async def get_terminal_fonts() -> TerminalFontsList:
     return TerminalFontsList(families=await asyncio.to_thread(list_monospace_fonts))

@@ -281,6 +281,21 @@ def test_background_and_slot_repairs_allow_unchanged_unavailable_pins(tmp_path: 
         assert client.put("/api/settings", json=settings).status_code == 503
 
 
+def test_patching_only_the_terminal_group_keeps_other_settings_changed_since(
+    tmp_path: Path,
+):
+    with configured_client(tmp_path) as client:
+        client.patch("/api/settings", json={"quizzing": "free"})
+        terminal = {"font_family": None, "font_size": 14, "ligatures": True}
+        assert (
+            client.patch("/api/settings", json={"terminal": terminal}).status_code
+            == 200
+        )
+        saved = client.get("/api/settings").json()
+        assert saved["quizzing"] == "free"
+        assert saved["terminal"] == terminal
+
+
 def test_terminal_settings_round_trip_validate_and_default_a_blank_font(tmp_path: Path):
     with configured_client(tmp_path) as client:
         terminal = {"font_family": " Fira Code ", "font_size": 16, "ligatures": True}

@@ -967,6 +967,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/code/sessions/{session_id}/panes/{pane_id}/terminal': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/**
+		 * Close Pane Terminal
+		 * @description Close the pane's terminal; succeeds when none runs, so a retried close is safe.
+		 */
+		delete: operations['close_pane_terminal_api_code_sessions__session_id__panes__pane_id__terminal_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/terminal/fonts': {
 		parameters: {
 			query?: never;
@@ -7222,6 +7242,56 @@ export interface operations {
 			header?: never;
 			path: {
 				terminal_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	close_pane_terminal_api_code_sessions__session_id__panes__pane_id__terminal_delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				pane_id: string;
 			};
 			cookie?: never;
 		};

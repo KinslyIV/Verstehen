@@ -11,6 +11,7 @@
 	import { paneLabel, type CodePaneState } from './layout.js';
 	import { joinLigatures, loadLigatureFont } from './ligatures.js';
 	import { decideReconnect } from './reconnect.js';
+	import { createReplayGate } from './replay-gate.js';
 	import { observeTerminalTheme, readTerminalTheme } from './theme.js';
 	import {
 		terminalFontStack,
@@ -163,9 +164,11 @@
 		let lagCloses = 0;
 		let everOpened = false;
 		let exited = false;
+		let gate = createReplayGate(term);
 
 		const connect = () => {
 			term.reset();
+			gate = createReplayGate(term);
 			const next = new WebSocket(terminalWebSocketUrl(terminalId));
 			next.binaryType = 'arraybuffer';
 			ws = next;
@@ -194,7 +197,9 @@
 				if (typeof event.data === 'string') {
 					try {
 						const payload = JSON.parse(event.data) as { type?: string; code?: unknown };
-						if (payload.type === 'exit') {
+						if (payload.type === 'replay-start') gate.start();
+						else if (payload.type === 'replay-end') gate.end();
+						else if (payload.type === 'exit') {
 							exited = true;
 							onexited?.(typeof payload.code === 'number' ? payload.code : null);
 						}
@@ -228,10 +233,12 @@
 		connect();
 
 		const onData = term.onData((data) => {
-			if (!disposed && ws?.readyState === WebSocket.OPEN) ws.send(encoder.encode(data));
+			if (!disposed && gate.allowsInput && ws?.readyState === WebSocket.OPEN) {
+				ws.send(encoder.encode(data));
+			}
 		});
 		const onBinary = term.onBinary((data) => {
-			if (!disposed && ws?.readyState === WebSocket.OPEN) {
+			if (!disposed && gate.allowsInput && ws?.readyState === WebSocket.OPEN) {
 				ws.send(Uint8Array.from(data, (char) => char.charCodeAt(0)));
 			}
 		});

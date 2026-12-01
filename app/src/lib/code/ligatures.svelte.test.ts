@@ -5,6 +5,7 @@ import fontDataUrl from './fixtures/verstehen-ligature-test.ttf?inline';
 import { joinLigatures, loadLigatureFont } from './ligatures.js';
 
 vi.mock('#lib/api/client.js', () => ({ getTerminalFontFile: vi.fn() }));
+let ligatureRules: ((text: string) => [number, number][]) | null = null;
 vi.mock('font-ligatures', async (importOriginal) => {
 	const original = await importOriginal<typeof import('font-ligatures')>();
 	return {
@@ -12,7 +13,9 @@ vi.mock('font-ligatures', async (importOriginal) => {
 		loadBuffer: (buffer: ArrayBuffer, options?: Parameters<typeof original.loadBuffer>[1]) =>
 			buffer.byteLength === 0
 				? { findLigatureRanges: () => [] }
-				: original.loadBuffer(buffer, options)
+				: ligatureRules
+					? { findLigatureRanges: ligatureRules }
+					: original.loadBuffer(buffer, options)
 	};
 });
 
@@ -21,6 +24,7 @@ const fontFile = (): ArrayBuffer =>
 	Uint8Array.from(atob(fontDataUrl.split(',')[1]!), (char) => char.charCodeAt(0)).buffer;
 
 beforeEach(() => {
+	ligatureRules = null;
 	vi.mocked(getTerminalFontFile).mockReset();
 	vi.mocked(getTerminalFontFile).mockImplementation(async () => fontFile());
 });
@@ -63,12 +67,21 @@ test('real_bold_and_italic_files_are_registered_under_the_alias_and_missing_ones
 	expect(described).toEqual(['bold/italic', 'bold/normal', 'normal/normal']);
 });
 
-test('a_font_without_ligature_rules_gets_no_alias_so_bold_and_italic_stay_installed', async () => {
-	vi.mocked(getTerminalFontFile).mockResolvedValue(new ArrayBuffer(0));
-	expect(await loadLigatureFont('Plain Mono')).toBeNull();
-	expect(getTerminalFontFile).toHaveBeenCalledExactlyOnceWith('Plain Mono');
-	expect(await loadLigatureFont('Plain Mono')).toBeNull();
-	expect(getTerminalFontFile).toHaveBeenCalledTimes(1);
+test('a_ligature_outside_any_sample_text_is_still_joined', async () => {
+	ligatureRules = (text) =>
+		text.includes('<~>') ? [[text.indexOf('<~>'), text.indexOf('<~>') + 3]] : [];
+	const font = await loadLigatureFont('Test Mono Rare');
+	expect(font?.findLigatureRanges('x <~> y')).toEqual([[2, 5]]);
+	expect(font?.findLigatureRanges('=> !=')).toEqual([]);
+});
+
+test('a_font_without_ligature_rules_still_gets_the_alias_with_its_real_variants', async () => {
+	ligatureRules = () => [];
+	const font = (await loadLigatureFont('Plain Mono'))!;
+	expect(font.findLigatureRanges('=> -> ===')).toEqual([]);
+	const faces = [...document.fonts].filter((face) => face.family.includes(font.alias));
+	const described = faces.map((face) => `${face.weight}/${face.style}`).sort();
+	expect(described).toEqual(['bold/italic', 'bold/normal', 'normal/italic', 'normal/normal']);
 });
 
 test('a_missing_or_unparseable_font_file_gives_no_font_and_no_error', async () => {

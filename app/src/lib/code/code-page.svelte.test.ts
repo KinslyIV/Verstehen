@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import {
+	closePaneTerminal,
 	closeTerminal,
 	getCodeSession,
 	listSessionTerminals,
@@ -12,6 +13,7 @@ import CodePageHost from './fixtures/code-page-host.svelte';
 import { forgetCodeSession } from './live-terminals.svelte.js';
 
 vi.mock('#lib/api/client.js', () => ({
+	closePaneTerminal: vi.fn(),
 	closeTerminal: vi.fn(),
 	getCodeSession: vi.fn(),
 	listSessionTerminals: vi.fn(),
@@ -45,6 +47,9 @@ beforeEach(() => {
 	vi.mocked(closeTerminal)
 		.mockReset()
 		.mockImplementation(async (terminalId) => void events.push(`close ${terminalId}`));
+	vi.mocked(closePaneTerminal)
+		.mockReset()
+		.mockImplementation(async (_sessionId, paneId) => void events.push(`close ${paneId}`));
 	vi.mocked(saveCodeLayout)
 		.mockReset()
 		.mockImplementation(async (_id, layout) => {
@@ -90,16 +95,34 @@ test('a_closed_tab_deletes_its_terminal_before_the_reduced_layout_is_saved', asy
 		.toHaveAttribute('data-terminal-id', 't-live');
 	events.length = 0;
 	let release: () => void = () => undefined;
-	vi.mocked(closeTerminal).mockImplementationOnce(async () => {
+	vi.mocked(closePaneTerminal).mockImplementationOnce(async () => {
 		await new Promise<void>((resolve) => (release = resolve));
-		events.push('close t-live');
+		events.push('close pane-1');
 	});
 	await screen.getByTestId('code-tab-close').click();
-	await vi.waitFor(() => expect(closeTerminal).toHaveBeenCalledTimes(1));
+	await vi.waitFor(() => expect(closePaneTerminal).toHaveBeenCalledWith('s1', 'pane-1'));
 	expect(saveCodeLayout).not.toHaveBeenCalled();
+	await expect.element(screen.getByTestId('stub-pane')).toBeVisible();
 	release();
 	await vi.waitFor(() => expect(saveCodeLayout).toHaveBeenCalledTimes(1));
-	expect(events).toEqual(['close t-live', 'save 0']);
+	expect(events).toEqual(['close pane-1', 'save 0']);
+	await expect.element(screen.getByTestId('code-empty')).toBeVisible();
+});
+
+test('a_failed_close_keeps_the_pane_with_a_retry_and_a_pane_without_a_terminal_id_is_closed_by_pane_id', async () => {
+	vi.mocked(openTerminal).mockRejectedValue(new Error('response lost'));
+	const screen = await render(CodePageHost);
+	await expect.element(screen.getByText('response lost')).toBeVisible();
+	vi.mocked(closePaneTerminal).mockRejectedValueOnce(new Error('close offline'));
+	await screen.getByTestId('code-tab-close').click();
+	await expect.element(screen.getByText('close offline')).toBeVisible();
+	await expect.element(screen.getByTestId('stub-pane')).toBeVisible();
+	expect(saveCodeLayout).not.toHaveBeenCalledWith('s1', expect.objectContaining({ tabs: [] }));
+	await screen.getByRole('button', { name: 'Retry' }).click();
+	await expect.element(screen.getByTestId('code-empty')).toBeVisible();
+	expect(closePaneTerminal).toHaveBeenCalledTimes(2);
+	expect(closePaneTerminal).toHaveBeenLastCalledWith('s1', 'pane-1');
+	expect(saveCodeLayout).toHaveBeenLastCalledWith('s1', expect.objectContaining({ tabs: [] }));
 });
 
 test('a_failed_restore_keeps_the_controls_disabled_and_retry_runs_it_again', async () => {
@@ -196,17 +219,17 @@ test('a_tab_switch_waits_for_a_pending_close_and_its_reduced_layout_save', async
 	await expect.element(screen.getByTestId('stub-pane')).toHaveAttribute('data-terminal-id', 't-1');
 	events.length = 0;
 	let release: () => void = () => undefined;
-	vi.mocked(closeTerminal).mockImplementationOnce(async (terminalId) => {
+	vi.mocked(closePaneTerminal).mockImplementationOnce(async (_sessionId, paneId) => {
 		await new Promise<void>((resolve) => (release = resolve));
-		events.push(`close ${terminalId}`);
+		events.push(`close ${paneId}`);
 	});
 	await screen.getByTestId('code-tab-close').first().click();
-	await vi.waitFor(() => expect(closeTerminal).toHaveBeenCalledTimes(1));
+	await vi.waitFor(() => expect(closePaneTerminal).toHaveBeenCalledTimes(1));
 	await screen.getByTestId('code-tab').nth(1).getByRole('button').first().click();
 	expect(saveCodeLayout).not.toHaveBeenCalled();
 	release();
 	await vi.waitFor(() => expect(saveCodeLayout).toHaveBeenCalledTimes(2));
-	expect(events).toEqual(['close t-1', 'save 2', 'save 2']);
+	expect(events).toEqual(['close pane-1', 'save 2', 'save 2']);
 });
 
 test('a_failed_terminal_list_shows_the_restore_error_and_retry_restores_the_layout', async () => {

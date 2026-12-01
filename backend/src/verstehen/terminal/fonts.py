@@ -57,15 +57,29 @@ FONT_STYLE_PATTERNS: dict[str, str] = {
     "italic": ":slant=italic",
     "bold-italic": ":weight=bold:slant=italic",
 }
+BOLD_WEIGHT = 180
+MATCH_FORMAT = "%{family}|%{weight}|%{slant}|%{file}"
 
 
-def _match_font_file(pattern: str) -> Path | None:
-    matched = _run_fontconfig(["fc-match", "-f", "%{file}", pattern])
-    if not matched or not matched.strip():
+def _match_font_file(family: str, style: str) -> Path | None:
+    """The file fontconfig picks for the style, only when its family, weight and slant fit it."""
+    output = _run_fontconfig(
+        ["fc-match", "-f", MATCH_FORMAT, family + FONT_STYLE_PATTERNS[style]]
+    )
+    parts = output.strip().split("|", 3) if output else []
+    if len(parts) != 4 or not parts[3]:
         return None
+    families, weight_text, slant_text, file = parts
     try:
-        candidate = Path(matched.strip()).resolve()
-    except OSError:
+        weight, slant = float(weight_text), float(slant_text)
+        candidate = Path(file).resolve()
+    except OSError, ValueError:
+        return None
+    if family not in {name.strip() for name in families.split(",")}:
+        return None
+    if style in ("bold", "bold-italic") and weight < BOLD_WEIGHT:
+        return None
+    if style in ("italic", "bold-italic") and slant <= 0:
         return None
     if candidate.suffix.lower() not in ALLOWED_FONT_SUFFIXES:
         return None
@@ -79,11 +93,9 @@ def resolve_font_file(family: str, style: str = "regular") -> Path | None:
     cleaned = family.strip()
     if not cleaned or cleaned not in set(list_monospace_fonts()):
         return None
-    suffix = FONT_STYLE_PATTERNS.get(style)
-    if suffix is None:
+    if style not in FONT_STYLE_PATTERNS:
         return None
-    regular = _match_font_file(cleaned)
-    if style == "regular" or regular is None:
-        return regular
-    styled = _match_font_file(cleaned + suffix)
-    return None if styled == regular else styled
+    styled = _match_font_file(cleaned, style)
+    if style == "regular" or styled is None:
+        return styled
+    return None if styled == _match_font_file(cleaned, "regular") else styled

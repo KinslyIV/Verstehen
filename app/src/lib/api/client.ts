@@ -768,6 +768,12 @@ export async function openTerminal(
 		})
 	).json();
 }
+export async function closePaneTerminal(sessionId: string, paneId: string): Promise<void> {
+	await requestSettled(
+		`${codeSessionPath(sessionId)}/panes/${encodeURIComponent(paneId)}/terminal`,
+		{ method: 'DELETE' }
+	);
+}
 export async function closeTerminal(terminalId: string): Promise<void> {
 	try {
 		await requestSettled(`/api/terminals/${encodeURIComponent(terminalId)}`, {
