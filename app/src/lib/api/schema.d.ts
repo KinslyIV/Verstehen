@@ -3086,6 +3086,7 @@ export interface components {
 		Settings: {
 			graph?: components['schemas']['GraphSettings'];
 			agent?: components['schemas']['AgentSettings'];
+			terminal?: components['schemas']['TerminalSettings'];
 			models?: components['schemas']['ModelSlots'];
 			background?: components['schemas']['BackgroundSettings'];
 			tools?: components['schemas']['ToolSettings'];
@@ -3111,6 +3112,7 @@ export interface components {
 		SettingsStatus: {
 			graph?: components['schemas']['GraphSettings'];
 			agent?: components['schemas']['AgentSettings'];
+			terminal?: components['schemas']['TerminalSettings'];
 			models?: components['schemas']['ModelSlots'];
 			background?: components['schemas']['BackgroundSettings'];
 			tools?: components['schemas']['ToolSettings'];
@@ -3420,6 +3422,24 @@ export interface components {
 		TerminalFontsList: {
 			/** Families */
 			families: string[];
+		};
+		/**
+		 * TerminalSettings
+		 * @description Code-session terminal appearance; laptop-only, never synced.
+		 */
+		TerminalSettings: {
+			/** Font Family */
+			font_family?: string | null;
+			/**
+			 * Font Size
+			 * @default 13
+			 */
+			font_size: number;
+			/**
+			 * Ligatures
+			 * @default false
+			 */
+			ligatures: boolean;
 		};
 		/** TextPart */
 		TextPart: {

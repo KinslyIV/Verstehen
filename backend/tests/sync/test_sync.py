@@ -36,6 +36,7 @@ from verstehen.store.settings import (
     ModelPick,
     ModelSlots,
     SettingsStore,
+    TerminalSettings,
 )
 from verstehen.store.settings import (
     Settings as AppSettings,
@@ -178,6 +179,7 @@ def test_two_way_sync_all_entities_images_and_prompts(tmp_path: Path):
                         restricted=True, folders=["/home/secret/laptop-docs"]
                     ),
                     demo_browser="/usr/bin/local-chromium",
+                    terminal=TerminalSettings(font_family="Laptop Mono", font_size=20),
                 )
             )
             await l_settings.set("agent.prompts", {"system-prompt.md": True})
@@ -247,6 +249,7 @@ def test_two_way_sync_all_entities_images_and_prompts(tmp_path: Path):
             assert srv_cfg.models.strong is None
             assert srv_cfg.file_access.folders == []
             assert srv_cfg.demo_browser is None
+            assert srv_cfg.terminal == TerminalSettings()
 
             # 2. Reverse direction: server adds an assistant reply with a new image and renames session.
             srv_img_bytes = b"\xff\xd8\xff\xe0server-jpeg-bytes"

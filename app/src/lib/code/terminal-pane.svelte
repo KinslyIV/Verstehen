@@ -10,11 +10,14 @@
 	import { cn } from '#lib/utils.js';
 	import { paneLabel, type CodePaneState } from './layout.js';
 	import { observeTerminalTheme, readTerminalTheme } from './theme.js';
+	import {
+		terminalFontStack,
+		terminalSettings,
+		watchTerminalSettings
+	} from './terminal-settings.svelte.js';
 
 	/** The backend closes with this code when output outran the page; reattaching replays scrollback. */
 	const LAGGED_CLOSE_CODE = 4001;
-	const DEFAULT_FONT_FAMILY =
-		'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
 	let {
 		pane,
@@ -53,11 +56,12 @@
 
 	onMount(() => {
 		if (!host) return;
+		watchTerminalSettings();
 		const term = new Terminal({
 			scrollback: 10_000,
 			theme: readTerminalTheme(),
-			fontFamily: DEFAULT_FONT_FAMILY,
-			fontSize: 13,
+			fontFamily: terminalFontStack(terminalSettings.fontFamily),
+			fontSize: terminalSettings.fontSize,
 			cursorBlink: true,
 			screenReaderMode: true,
 			allowProposedApi: true
@@ -104,6 +108,14 @@
 			terminal = undefined;
 			fitAddon = undefined;
 		};
+	});
+
+	$effect(() => {
+		const term = terminal;
+		if (!term) return;
+		term.options.fontFamily = terminalFontStack(terminalSettings.fontFamily);
+		term.options.fontSize = terminalSettings.fontSize;
+		fitAndResize();
 	});
 
 	$effect(() => {

@@ -721,6 +721,9 @@ export async function saveCodeLayout(id: string, layout: unknown): Promise<void>
 export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
 	return (await (await request('/api/terminal/agents', { signal })).json()).agents;
 }
+export async function listTerminalFonts(signal?: AbortSignal): Promise<string[]> {
+	return (await (await request('/api/terminal/fonts', { signal })).json()).families;
+}
 export async function openTerminal(
 	sessionId: string,
 	kind: PaneKind = 'shell',

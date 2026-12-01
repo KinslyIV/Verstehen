@@ -1,0 +1,57 @@
+import { expect, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { render } from 'vitest-browser-svelte';
+import { getSettings, listTerminalFonts, saveSettings, type Settings } from '#lib/api/client.js';
+import SettingsTerminal from './settings-terminal.svelte';
+
+vi.mock('#lib/api/client.js', () => ({
+	getSettings: vi.fn(),
+	saveSettings: vi.fn(),
+	listTerminalFonts: vi.fn()
+}));
+
+async function renderTerminal() {
+	const current: Settings = {
+		quizzing: 'free',
+		terminal: { font_family: null, font_size: 13, ligatures: false }
+	};
+	vi.mocked(getSettings).mockReset().mockResolvedValue(current);
+	vi.mocked(saveSettings)
+		.mockReset()
+		.mockImplementation(async (settings) => settings);
+	vi.mocked(listTerminalFonts).mockReset().mockResolvedValue(['DejaVu Sans Mono', 'Fira Code']);
+	const screen = await render(SettingsTerminal);
+	await expect.element(screen.getByRole('spinbutton', { name: 'Font size' })).toBeEnabled();
+	return { screen, current };
+}
+
+test('terminal_font_picker_saves_the_family_and_keeps_the_other_settings', async () => {
+	const { screen, current } = await renderTerminal();
+	await screen.getByRole('combobox', { name: 'Font' }).selectOptions('Fira Code');
+	await vi.waitFor(() =>
+		expect(saveSettings).toHaveBeenCalledWith({
+			...current,
+			terminal: { font_family: 'Fira Code', font_size: 13, ligatures: false }
+		})
+	);
+});
+
+test('terminal_font_size_is_clamped_and_saved_on_enter_and_ligatures_switch_saves', async () => {
+	const { screen, current } = await renderTerminal();
+	const field = screen.getByRole('spinbutton', { name: 'Font size' });
+	await field.fill('99');
+	await userEvent.keyboard('{Enter}');
+	await vi.waitFor(() =>
+		expect(saveSettings).toHaveBeenCalledWith({
+			...current,
+			terminal: { font_family: null, font_size: 32, ligatures: false }
+		})
+	);
+	await screen.getByRole('switch', { name: 'Ligatures' }).click();
+	await vi.waitFor(() =>
+		expect(saveSettings).toHaveBeenLastCalledWith({
+			...current,
+			terminal: { font_family: null, font_size: 13, ligatures: true }
+		})
+	);
+});

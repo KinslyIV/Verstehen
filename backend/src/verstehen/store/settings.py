@@ -151,10 +151,25 @@ class AgentSettings(BaseModel):
         return value if isinstance(value, bool) else True
 
 
+class TerminalSettings(BaseModel):
+    """Code-session terminal appearance; laptop-only, never synced."""
+
+    model_config = ConfigDict(extra="forbid")
+    font_family: str | None = None
+    font_size: int = Field(default=13, ge=8, le=32)
+    ligatures: bool = False
+
+    @field_validator("font_family", mode="before")
+    @classmethod
+    def blank_family_is_default(cls, value: object) -> object:
+        return (value.strip() or None) if isinstance(value, str) else value
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     graph: GraphSettings = Field(default_factory=GraphSettings)
     agent: AgentSettings = Field(default_factory=AgentSettings)
+    terminal: TerminalSettings = Field(default_factory=TerminalSettings)
     models: ModelSlots = Field(default_factory=ModelSlots)
     background: BackgroundSettings = Field(default_factory=BackgroundSettings)
     tools: ToolSettings = Field(default_factory=ToolSettings)

@@ -345,12 +345,11 @@ def test_shell_is_the_setsid_pid_in_its_own_session_with_the_pty_as_controlling_
         try:
             terminal = service.open("session-1", "shell", tmp_path)
             deadline = time.monotonic() + 5.0
-            while os.getsid(terminal.pid) != terminal.pid:
+            shell = os.path.realpath("/bin/sh")
+            while os.readlink(f"/proc/{terminal.pid}/exe") != shell:
                 assert time.monotonic() < deadline
                 await asyncio.sleep(0.01)
-            assert os.readlink(f"/proc/{terminal.pid}/exe") == os.path.realpath(
-                "/bin/sh"
-            )
+            assert os.getsid(terminal.pid) == terminal.pid
             assert os.readlink(f"/proc/{terminal.pid}/fd/0").startswith("/dev/pts/")
         finally:
             await service.close_all()
