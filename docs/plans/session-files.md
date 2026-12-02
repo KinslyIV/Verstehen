@@ -67,10 +67,12 @@ FastAPI (/api/files/..., desktop & VERSTEHEN_VERIFY_TOKEN only; 404 elsewhere):
     setups update the server once via Settings → Sync before syncing resumes; `session_files` rows
     stay laptop-only while `UserEntry.references` sync cleanly with sessions (citation cards render
     read-only on remote/phone clients, and the **Files** tab is hidden there).
-  - `pdfjs-dist` runs its worker from a static same-origin Vite asset
-    (`new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url)`) with bundled cmaps and
-    standard fonts so it works 100% offline under `DESKTOP_CSP` (`default-src 'self'`) and ships
-    inside the PyInstaller desktop bundle with zero CDN fetches.
+  - `pdfjs-dist` uses its **legacy build** (`pdfjs-dist/legacy/build/pdf.min.mjs` and static
+    same-origin worker `new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url)`
+    — QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`) with `cmaps`, `standard_fonts`,
+    `iccs`, and `*_nowasm_fallback.js` served at `/pdfjs/...` via a small Vite plugin in
+    `app/vite.config.ts` so it works 100% offline under unchanged `DESKTOP_CSP` (`default-src 'self'`)
+    and ships inside the PyInstaller desktop bundle with zero CDN fetches.
   - Relative images inside attached Markdown documents rewrite to
     `/api/files/sessions/{id}/content?path=...` inside the viewer only; assistant-message Markdown
     keeps `rehype-harden`'s `allowedImagePrefixes: []` unchanged.
@@ -137,6 +139,31 @@ FastAPI (/api/files/..., desktop & VERSTEHEN_VERIFY_TOKEN only; 404 elsewhere):
 - **Desktop/verify gating:** All `/api/files/...` routes exist only in desktop mode and verification
   mode (`VERSTEHEN_VERIFY_TOKEN` + `verstehen_token` cookie), answering 404 in server and plain
   browser-only mode (same `code_token` / `api/access.py` pattern as Code sessions).
+
+## Spike results applied ([spike](../spikes/pdfjs-viewer.md))
+
+Tested `pdfjs-dist` **6.5.438**, Vite 8.4.1 (`adapter-static`), Playwright Chromium, and offscreen
+PySide6 **6.12.0** QtWebEngine (Chromium **140.0.7339.225**) under Verstehen's `DESKTOP_CSP` +
+`X-Content-Type-Options: nosniff` with all non-loopback network requests blocked:
+
+- **Legacy build required:** QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`, so the
+  modern build throws during `page.render()`. Task 6 must import from
+  `pdfjs-dist/legacy/build/pdf.min.mjs` and `pdfjs-dist/legacy/build/pdf.worker.min.mjs`
+  (`new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).href`).
+- **`DESKTOP_CSP` stays unchanged:** Worker, canvas, text layer, CMaps, standard fonts, and ICC
+  profiles work offline under the current `DESKTOP_CSP` with zero errors. WebAssembly is blocked
+  without `'wasm-unsafe-eval'`, so PDF.js falls back to its JS decoders
+  (`openjpeg_nowasm_fallback.js`, `jbig2_nowasm_fallback.js`); omit `*.wasm` and `quickjs-eval.*`
+  (~0.9 MB saved).
+- **Offline assets via Vite plugin (not committed to git):** Copy `cmaps/`, `standard_fonts/`,
+  `iccs/`, and the two `*_nowasm_fallback.js` files from `node_modules/pdfjs-dist/` into
+  `build/pdfjs/` (and serve them at `/pdfjs/...` in dev) via a small Vite plugin in
+  `app/vite.config.ts`, passing `cMapUrl: '/pdfjs/cmaps/'`, `cMapPacked: true`,
+  `standardFontDataUrl: '/pdfjs/standard_fonts/'`, `iccUrl: '/pdfjs/iccs/'`, and
+  `wasmUrl: '/pdfjs/wasm/'`. Keep only the minimal text-layer CSS needed rather than the full
+  177 kB `pdf_viewer.css`.
+- **QtWebEngine test note:** Any offscreen QtWebEngine PDF render test must call `view.show()` so
+  `requestAnimationFrame` runs.
 
 ## Tasks (commit order)
 
@@ -239,8 +266,14 @@ FastAPI (/api/files/..., desktop & VERSTEHEN_VERIFY_TOKEN only; 404 elsewhere):
   rewriting) + `make check AREA='session shell'`.
 
 ### 6. Frontend: Embedded PDF.js viewer
-- Add `pdfjs-dist` to `app/package.json`; lazy-load only when `Files` renders a PDF; wire static
-  same-origin worker and bundled cmaps/standard fonts per the Task 1 spike.
+- Add `pdfjs-dist` to `app/package.json` and a small asset-copy/dev-serve plugin in
+  `app/vite.config.ts` (copying `cmaps/`, `standard_fonts/`, `iccs/`, and `*_nowasm_fallback.js`
+  from `node_modules/pdfjs-dist/` into `build/pdfjs/`, omitted from git). Lazy-load
+  `pdfjs-dist/legacy/build/pdf.min.mjs` only when `Files` renders a PDF, with static same-origin
+  worker `new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).href`,
+  `cMapUrl: '/pdfjs/cmaps/'`, `cMapPacked: true`, `standardFontDataUrl: '/pdfjs/standard_fonts/'`,
+  `iccUrl: '/pdfjs/iccs/'`, `wasmUrl: '/pdfjs/wasm/'`, and minimal text-layer CSS per the Task 1
+  spike.
 - `app/src/lib/files/pdf-viewer.svelte`, `pdf-search.ts`, `pdf-outline.svelte`:
   - Continuous lazy-rendered pages via `IntersectionObserver`, aligned selectable text layer.
   - Toolbar: page indicator + jump-to-page input, zoom (`Fit width`, `-`, `+`, `%`), **Ask p. N**
