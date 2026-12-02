@@ -14,6 +14,16 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Code sessions, step 2b (implementation):**
+
+- **A history row without a transcript path is skipped**, not resolved from the folder. Alternative: recompute Claude's path; consequence: such a row (only possible if the hook gave no path) is never extracted.
+- **Codex user messages without provenance count as the learner's** unless they start with `<environment_context>`; a message without an id gets `line-N`. Alternative: skip them; consequence: older rollouts still extract.
+- **An unreadable transcript is reported through the session's `failure_reason`** during a run. Alternative: its own warning; consequence: no new UI.
+- **The session detail's `coverage` stays empty for Code sessions**; only `GET /api/sessions/{id}/coverage` reads transcripts. Alternative: compute it on every detail read; consequence: no transcript reads when opening a session.
+- **The hook publishes `chats-changed`** so the ring refreshes. Alternative: `turn-settled`; consequence: plugins and sync are not woken by coding turns.
+- **`Code · project` names Code sources** in graph titles, clusters, the index, and costs, but not the editable source label (it would be saved back as the title). Alternative: prefix everywhere; consequence: the chains table shows the plain project name.
+- **Code session sidebar placements are not synced** with the stub. Alternative: sync folder placement; consequence: a Code session sits at the top level on other devices (where it is hidden anyway).
+
 **Code sessions, step 2a (implementation):**
 
 - **Claude's conversation is recorded by its first `Stop` hook, not at launch.** Alternative: record the `--session-id` at launch; consequence: a pane closed before its first turn ends starts fresh without a false "not found" notice.
@@ -666,6 +676,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
   the learner; all three extractor prompts are built from shared pieces, teaching and notes
   byte-identical to LH.
 
+- **Session terminal (planned, not yet implemented; [plan](plans/session-terminal.md)):**
+  Teaching, Practice, and Chat sessions get one plain shell in a desktop-only Terminal tab of the
+  right panel, its folder picked once and remembered on the laptop, running until the app quits.
+  LearnHarness has no terminals.
 ### Providers and models
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
