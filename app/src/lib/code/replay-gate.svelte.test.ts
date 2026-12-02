@@ -65,3 +65,32 @@ test('scrollback_laid_out_for_a_wider_pty_is_replayed_at_that_width_so_no_prompt
 	expect(rows).not.toContain('%');
 	expect(rows).toContain('> ls');
 });
+
+test('undelivered_output_after_the_replay_parses_at_the_attach_width_and_still_gets_query_replies', async () => {
+	const terminal = new Terminal({ cols: 61, rows: 8, allowProposedApi: true });
+	const widthsAtLive: number[] = [];
+	const gate = createReplayGate(terminal, () => {
+		widthsAtLive.push(terminal.cols);
+		terminal.resize(61, 8);
+	});
+	const sent: string[] = [];
+	terminal.onData((data) => {
+		if (gate.allowsInput) sent.push(data);
+	});
+	const zshPromptSpace = (cols: number) => `%${' '.repeat(cols - 1)}\r \r\r> `;
+
+	gate.start({ cols: 127, rows: 8 }, true);
+	terminal.write('old\r\n');
+	gate.end();
+	terminal.write(`${zshPromptSpace(127)}\x1b[6n`);
+	gate.settle();
+	await write(terminal, '');
+
+	expect(widthsAtLive).toEqual([127]);
+	expect(sent).toHaveLength(1);
+	const rows = Array.from({ length: 8 }, (_, index) =>
+		terminal.buffer.active.getLine(index)?.translateToString(true).trim()
+	);
+	expect(rows).not.toContain('%');
+	expect(rows).toContain('>');
+});

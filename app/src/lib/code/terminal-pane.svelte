@@ -191,7 +191,6 @@
 		let exited = false;
 		let gate = createReplayGate(term, () => undefined);
 
-		let settling = false;
 		const finishReplay = () => {
 			replaying = false;
 			fitAndResize();
@@ -200,12 +199,12 @@
 
 		const connect = () => {
 			replaying = false;
-			settling = false;
 			term.reset();
 			const next = new WebSocket(terminalWebSocketUrl(id));
+			let closed = false;
+			const current = () => !disposed && !closed && ws === next;
 			gate = createReplayGate(term, () => {
-				if (disposed || ws !== next || settling) return;
-				finishReplay();
+				if (current()) finishReplay();
 			});
 			next.binaryType = 'arraybuffer';
 			ws = next;
@@ -241,14 +240,10 @@
 						};
 						if (payload.type === 'replay-start') {
 							replaying = true;
-							settling = payload.undelivered === true;
-							gate.start(replaySize(payload.cols, payload.rows));
+							gate.start(replaySize(payload.cols, payload.rows), payload.undelivered === true);
 						} else if (payload.type === 'replay-end') gate.end();
 						else if (payload.type === 'replay-settled') {
-							settling = false;
-							term.write('', () => {
-								if (!disposed && ws === next) finishReplay();
-							});
+							gate.settle();
 						} else if (payload.type === 'exit') {
 							exited = true;
 							term.options.cursorBlink = false;
@@ -262,6 +257,7 @@
 			});
 
 			next.addEventListener('close', (event) => {
+				closed = true;
 				if (disposed || ws !== next) return;
 				ready = false;
 				const decision = decideReconnect({
