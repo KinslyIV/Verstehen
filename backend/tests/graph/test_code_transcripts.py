@@ -251,3 +251,15 @@ def test_a_codex_prose_block_without_text_is_unreadable_but_other_blocks_are_ski
     path.write_text(record([{"type": block_type}]))
     with pytest.raises(TranscriptUnreadable, match="Line 1 has a text block"):
         read_codex_transcript(path, "thread-1")
+
+
+def test_claude_cli_envelopes_and_interruption_markers_are_not_learner_messages():
+    messages = read_claude_transcript(FIXTURES / "claude_cli.jsonl")
+    assert messages == [
+        TranscriptMessage(
+            "c-u3",
+            "learner",
+            "What does the <command-name> tag in these logs mean? "
+            "Also, [Request interrupted by user] showed up.",
+        )
+    ]

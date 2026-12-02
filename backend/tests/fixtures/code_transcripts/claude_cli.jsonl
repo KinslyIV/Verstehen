@@ -1,0 +1,4 @@
+{"type": "user", "uuid": "c-cmd", "isSidechain": false, "message": {"role": "user", "content": "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>"}}
+{"type": "user", "uuid": "c-out", "isSidechain": false, "message": {"role": "user", "content": [{"type": "text", "text": "<local-command-stdout>CLI_OUTPUT</local-command-stdout>"}]}}
+{"type": "user", "uuid": "c-int", "isSidechain": false, "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]}}
+{"type": "user", "uuid": "c-u3", "isSidechain": false, "message": {"role": "user", "content": "What does the <command-name> tag in these logs mean? Also, [Request interrupted by user] showed up."}}

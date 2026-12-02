@@ -1,10 +1,20 @@
 import json
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from verstehen.store.code_sessions import AgentConversation
+
+CLI_ENVELOPE = re.compile(
+    r"\s*(?:<(command-name|command-message|command-args|local-command-stdout"
+    r"|local-command-stderr|local-command-caveat)>.*?</\1>\s*)+",
+    re.DOTALL,
+)
+INTERRUPTION_MARKERS = frozenset(
+    {"[Request interrupted by user]", "[Request interrupted by user for tool use]"}
+)
 
 
 class TranscriptUnreadable(Exception):
@@ -42,7 +52,7 @@ def read_claude_transcript(path: Path) -> list[TranscriptMessage]:
         if not isinstance(message, dict):
             raise TranscriptUnreadable("A message line has no message object")
         text = claude_text(message.get("content"), number)
-        if not text:
+        if not text or (kind == "user" and is_cli_record(text)):
             continue
         uuid = line.get("uuid")
         if not isinstance(uuid, str):
@@ -51,6 +61,11 @@ def read_claude_transcript(path: Path) -> list[TranscriptMessage]:
             TranscriptMessage(uuid, "learner" if kind == "user" else "agent", text)
         )
     return messages
+
+
+def is_cli_record(text: str) -> bool:
+    """Claude Code records slash commands, their output, and interruptions as `user` lines."""
+    return text in INTERRUPTION_MARKERS or CLI_ENVELOPE.fullmatch(text) is not None
 
 
 def claude_text(content: Any, number: int) -> str:

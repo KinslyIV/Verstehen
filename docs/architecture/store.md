@@ -63,8 +63,8 @@ the handshake, and queues one stub upsert per existing Code session so an alread
 When sync deletes a Code session here, `ApplySummary.deleted_code_sessions` carries its id out of the
 transaction, and `SyncService` has `SessionService.release_deleted_code_sessions` close its terminals, wind down
 its extraction run, and forget it, as a local delete does; it also removes the session's local placement row, as
-a local delete does, and the pull's apply, its release task, and its notifications run as one task the sync only waits on (shielded),
-so cancelling a sync, even mid-commit, cannot skip them. Terminal settings stay local.
+a local delete does, and the pull's apply, its bookkeeping, its release task, and its notifications run as one task the sync waits on
+with `wait_for_completion`: a cancelled sync keeps its locks until that task settles, then the cancel propagates. Terminal settings stay local.
 
 Files outside SQLite: learner images at `<data dir>/images/<sha256>.<ext>` (`show_image` stores PNG
 or JPEG; a `read` attachment can also be GIF or WebP), credentials in
