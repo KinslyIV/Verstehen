@@ -1,7 +1,7 @@
 # Terminal (Code sessions)
 
 Owns the **Code** session kind (`kind = "code"`): a project folder with tabbed terminals running a
-shell or a coding agent's own TUI (Claude Code, Codex). Agent panes are Code agents (injected prompt, knowledge tools, resumed conversations; see Code agents below); extraction is step 2b ([plan](../plans/code-agent.md)).
+shell or a coding agent's own TUI (Claude Code, Codex). Agent panes are Code agents (injected prompt, knowledge tools, resumed conversations; see Code agents below); their conversations are extracted into the graph ([graph](graph.md)).
 Verstehen-only, no LearnHarness counterpart ([decisions](../decisions.md#code-sessions)). Linux only
 (`setsid`, `pidfd`).
 

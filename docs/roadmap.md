@@ -95,9 +95,12 @@ All of this is merged into `main`.
 5. **Code sessions** ([plan](plans/code-sessions.md), step 1 merged in PR #56–#58). A fourth session kind (`kind = "code"`, **Code**): a project folder
    with tabbed terminals (shell, Claude Code, Codex), one split per tab, running terminals that
    survive reloads, Settings → Terminal (font, size, ligatures), never synced. Verstehen-only; see
-   [terminal](architecture/terminal.md). **Step 2, the Code agent, is next** ([plan](plans/code-agent.md)): the
+   [terminal](architecture/terminal.md). **Step 2, the Code agent** ([plan](plans/code-agent.md); 2a merged in PR #61, 2b in its PR): the
    teaching philosophy and knowledge base injected at launch, resumed agent conversations, and
    extraction into the graph (what was explained in the conversation; no mastery levels).
+   Follow-ups: *suggest a lesson* (a Launch Card from coding), marking code-born ideas in the
+   graph, and the [session terminal](plans/session-terminal.md) (a shell tab in Teaching,
+   Practice, and Chat sessions).
 
 ## LH catch-up
 
@@ -161,6 +164,10 @@ merges.
 - **Code sessions hand checks pending on the laptop:** nvim and tmux keys, the Claude Code and
   Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
   shell or agent process. Terminals are Linux only (`setsid`, `pidfd`).
+- **Code extraction depends on each CLI's transcript format**, which is not a public contract:
+  fixture tests cover the observed records, and a changed format shows *unreadable transcript*
+  instead of passing silently. Claude Code deletes transcripts after 30 days
+  (`cleanupPeriodDays`); what was not extracted by then is lost.
 - **Node selection while the camera or physics is moving.** A click can be swallowed during
   post-drag settling, and camera movement can immediately close a newly opened node card.
   Both reproduce in the graph renderer inherited from LearnHarness.

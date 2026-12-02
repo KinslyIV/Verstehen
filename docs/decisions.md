@@ -662,23 +662,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
 ### Code sessions
 
 - **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
-  counterpart). A project folder with embedded terminals running a shell or a coding agent's own TUI
-  (Claude Code, Codex); it uses no Verstehen model and skips extraction, coverage, and side chat.
-- **Code agent (step 2, not yet implemented; [plan](plans/code-agent.md)):** every Claude Code or
-  Codex pane from **+** is launched with the appended `code/` prompt, a read-only knowledge-base
-  MCP server inside the app (four Chat tools, per-pane token), and end-of-turn hooks (Claude `Stop`,
-  Codex `notify`); it resumes its conversation, or starts fresh with a notice when the transcript
-  is gone. Coding conversations are extracted (2b) with no mastery levels: only what was explained
-  to or by the learner. Code is treated like Teaching in the graph; the Code session row syncs as a
-  stub (id, title, kind) behind a schema bump, everything else stays on the laptop.
-- **Code extraction (2b, not yet implemented):** a Code session keeps a history of every
-  conversation it has had (migration `0015`, never synced); closing a pane or `/clear` / `/new`
-  replaces only the pane's resume pointer, and extraction and coverage read every history
-  conversation whose transcript still exists. Codex `commentary` and `final_answer` messages are
-  both agent prose, like every Claude text block. The Code extractor prompt
-  (`CODE_EXTRACTOR_INSTRUCTIONS`, not in Settings → Prompts) keeps only ideas explained to or by
-  the learner; all three extractor prompts are built from shared pieces, teaching and notes
-  byte-identical to LH.
+  counterpart). A project folder with embedded terminals running a shell or a coding agent; Claude
+  Code and Codex panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
+  server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
+- **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
+  Code extractor prompt (not editable in Settings → Prompts); Code is treated like Teaching in the
+  graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on
+  the laptop ([graph](architecture/graph.md)).
 - **Session terminal (planned, not yet implemented; [plan](plans/session-terminal.md)):**
   Teaching, Practice, and Chat sessions get one plain shell in a desktop-only Terminal tab of the
   right panel, its folder picked once and remembered on the laptop, running until the app quits.

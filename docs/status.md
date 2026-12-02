@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-02 (Code agent 2a merged; 2b, extraction, in progress).
+> PRs. Last update: 2026-12-02 (Code agent 2b, extraction, in review).
 
 ## Where we are
 
@@ -108,8 +108,7 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   (PR #57). PR #58 fixes `exit` reconnecting in a loop and ligatures missing on scaled displays.
   Branch `t3/terminal-appearance` adds terminal colors (Settings → Terminal and a Chat `terminal_appearance` proposal), closes a pane when its shell exits 0, and fixes zsh's stray `%` row after a split or reload. The laptop hand checks are still open.
 - **Code sessions, step 2: the Code agent** (planned and approved 2026-12-02; 2a merged in PR #61; 2b
-  (extraction, with conversation history and the Code extractor prompt decided 2026-12-02) in
-  progress on `t3/code-agent-extraction`;
+  (extraction) on `t3/code-agent-extraction`, four review rounds done, PR into `dev` open;
   [plan](plans/code-agent.md)): every Claude Code or Codex pane becomes a Code agent with the Code
   prompt, a read-only knowledge-base MCP server, end-of-turn hooks, and resumed conversations (2a);
   then extraction of coding conversations into the graph (2b).
@@ -162,8 +161,9 @@ saves annotated pictures only when a job succeeds.
    [plan](plans/chat-agent.md) on merge).
 6. Finish the Code sessions hand checks on the laptop: nvim and tmux keys, the Claude Code and
    Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
-   shell or agent process. Review and merge Code agent 2a ([plan](plans/code-agent.md)), hand-check it in
-   the installed app, then build 2b (extraction).
+   shell or agent process. Hand-check Code agent 2a in the installed app; review and merge the 2b PR
+   (extraction; [plan](plans/code-agent.md)), then hand-check a real coding conversation reaching
+   the graph. Then build the [session terminal](plans/session-terminal.md).
 
 ## Open questions
 
