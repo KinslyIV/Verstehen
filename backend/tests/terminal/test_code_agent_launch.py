@@ -398,3 +398,21 @@ def test_a_shell_pane_starts_plain_without_a_token(
             assert "VERSTEHEN_CODE_TOKEN" not in build_terminal_env()
 
     asyncio.run(run())
+
+
+def test_terminals_do_not_inherit_the_session_markers_of_a_claude_code_that_started_the_app(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+    monkeypatch.setenv("CLAUDE_CODE_MESSAGING_TOKEN", "secret")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "4096")
+
+    env = build_terminal_env()
+
+    assert {
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDECODE",
+    }.isdisjoint(env)
+    assert env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "4096"

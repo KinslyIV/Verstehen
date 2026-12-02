@@ -26,13 +26,32 @@ from verstehen.terminal.pty_process import (
     validate_dimensions,
 )
 
+CLAUDE_CODE_SESSION_MARKERS = frozenset(
+    {
+        "CLAUDECODE",
+        "CLAUDE_PID",
+        "CLAUDE_EFFORT",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_CHILD_NOTES_DIR",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+    }
+)
+
 
 def build_terminal_env() -> dict[str, str]:
-    """Copy the host environment without VERSTEHEN_* internals and set xterm color vars."""
+    """Copy the host environment without VERSTEHEN_* internals or the markers of a Claude Code
+    session that started the app (a child marker turns off an agent pane's transcript).
+    """
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith("VERSTEHEN_")
+        if not key.startswith("VERSTEHEN_") and key not in CLAUDE_CODE_SESSION_MARKERS
     }
     env["TERM"] = "xterm-256color"
     env["COLORTERM"] = "truecolor"
