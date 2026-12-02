@@ -6,6 +6,7 @@ import { loneMarkerRows } from '../terminal';
 test.use({ script: 'verify/scripts/health.json', fakeFolderPicker: 'temp' });
 
 test('code-session', async ({ page, projectFolder }) => {
+	test.setTimeout(60_000);
 	await page.goto('/');
 	await page.getByTestId('sidebar-new-code').click();
 	await expect(page.getByTestId('recent-code-folders')).toBeVisible();
@@ -181,10 +182,22 @@ test('code-session', async ({ page, projectFolder }) => {
 	await expect.poll(() => loneMarkerRows(panes.first())).toBe(0);
 	await expect.poll(() => loneMarkerRows(panes.nth(1))).toBe(0);
 
-	await panes.nth(1).click();
-	await page.keyboard.type('exit');
+	const firstTab = page.getByTestId('code-tab').first().getByRole('button').first();
+	const secondTab = page.getByTestId('code-tab').nth(1).getByRole('button').first();
+	await panes.first().click();
+	await page.keyboard.type('sleep 1; exit 0');
 	await page.keyboard.press('Enter');
+	await secondTab.click();
+	await page.waitForTimeout(2000);
+	await page.reload();
+	await expect(page.getByTestId('code-tab')).toHaveCount(2);
+	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	await firstTab.click();
 	await expect(panes).toHaveCount(1);
+	await expect(page.getByTestId('code-pane-exited')).toHaveCount(0);
+	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	await expect.poll(async () => (await running()).length).toBe(2);
+
 	await panes.first().click();
 	await page.keyboard.type('exit');
 	await page.keyboard.press('Enter');

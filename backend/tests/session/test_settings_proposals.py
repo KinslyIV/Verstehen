@@ -441,18 +441,32 @@ def test_only_the_terminal_fields_a_change_gives_can_make_it_stale(tmp_path: Pat
     run(tmp_path / "given", change, given)
 
 
-def test_terminal_appearance_fails_to_apply_where_terminals_stopped_existing(
+def test_a_terminal_proposal_is_left_open_on_a_server_without_terminals(
     tmp_path: Path,
 ):
     async def check(lesson: Lesson):
         lesson.proposals.terminal_available = False
-        outcome = await lesson.apply("item-1")
-        assert isinstance(outcome, ProposalOutcome)
-        (item,) = outcome.items
-        assert item.status == "failed" and "desktop app only" in (item.error or "")
-        assert (await lesson.turns.settings_store.read()).terminal.font_size == 13
+        for decide in (
+            lesson.apply("item-1", "item-2"),
+            lesson.proposals.dismiss(lesson.session_id, "p"),
+        ):
+            refusal(await decide, 409)
+        assert await lesson.markers() == []
+        store = lesson.turns.settings_store
+        assert (await store.read()).terminal.font_size == 13
+        assert (await store.read()).quizzing == "choice"
+        lesson.proposals.terminal_available = True
+        assert await lesson.statuses("item-1", "item-2") == ["applied", "applied"]
+        assert (await store.read()).terminal.font_size == 17
 
-    run(tmp_path, [{"type": "terminal_appearance", "font_size": 17}], check)
+    run(
+        tmp_path,
+        [
+            {"type": "terminal_appearance", "font_size": 17},
+            setting("lesson", "quizzing", "free"),
+        ],
+        check,
+    )
 
 
 def test_prompt_text_is_saved_and_switched_on_and_a_switch_applies(tmp_path: Path):

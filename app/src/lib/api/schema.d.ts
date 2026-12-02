@@ -2486,6 +2486,8 @@ export interface components {
 			terminal_id: string | null;
 			/** Exited */
 			exited: boolean;
+			/** Exit Code */
+			exit_code?: number | null;
 			/** Error */
 			error: string | null;
 		};

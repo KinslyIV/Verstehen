@@ -82,10 +82,8 @@ def stale_terminal(
     """Only the fields this change sets count."""
     snapshot = item.snapshot
     assert isinstance(snapshot, TerminalSnapshot)
-    now = terminal_look(live.settings.terminal).model_dump(mode="json")
-    recorded = snapshot.look.model_dump(mode="json")
-    touched = {name: now[name] for name in change.given()}
-    if touched == {name: recorded[name] for name in touched}:
+    touched = terminal_look(live.settings.terminal, change.given())
+    if touched == snapshot.look:
         return None
     return StaleItem(touched)
 

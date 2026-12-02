@@ -111,14 +111,22 @@ class TerminalService:
         rows: int = 24,
         restart_exited: bool = False,
     ) -> list[PaneTerminal]:
-        """Make the session's terminals match `panes` (id, kind): close extras, open missing ones."""
+        """Make the session's terminals match `panes` (id, kind): close extras, open missing ones.
+        A terminal that exited 0 is never restarted: the page closes its pane.
+        """
         wanted = {pane_id for pane_id, _ in panes}
         extras = [t for t in self.list_session(session_id) if t.pane_id not in wanted]
         await asyncio.gather(*(self.close(terminal.id) for terminal in extras))
         results: list[PaneTerminal] = []
         for pane_id, kind in panes:
             existing = self.find_pane(session_id, pane_id)
-            if existing is not None and existing.exited and restart_exited:
+            cleanly_exited = existing is not None and existing.exit_code == 0
+            if (
+                existing is not None
+                and existing.exited
+                and restart_exited
+                and not cleanly_exited
+            ):
                 await self.close(existing.id)
                 existing = None
             if existing is None:

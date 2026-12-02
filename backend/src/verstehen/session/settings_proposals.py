@@ -49,6 +49,12 @@ from verstehen.teaching.chat.proposals import (
 )
 
 OUTCOME_MARKER = "settings-proposal-outcome"
+TERMINAL_CLIENT_REFUSAL = Refused(
+    409,
+    {
+        "error": "This proposal changes the terminals. Apply or dismiss it on your laptop."
+    },
+)
 logger = logging.getLogger(__name__)
 
 
@@ -118,6 +124,8 @@ class SettingsProposalService:
             proposal = await self.open_proposal(session_id, tool_call_id, runtime)
             if isinstance(proposal, Refused):
                 return proposal
+            if self.needs_terminals(proposal):
+                return TERMINAL_CLIENT_REFUSAL
             known = {item.id for item in proposal.items}
             if not item_ids or not known.issuperset(item_ids):
                 return Refused(
@@ -158,12 +166,20 @@ class SettingsProposalService:
             proposal = await self.open_proposal(session_id, tool_call_id, runtime)
             if isinstance(proposal, Refused):
                 return proposal
+            if self.needs_terminals(proposal):
+                return TERMINAL_CLIENT_REFUSAL
             results = [
                 OutcomeItem(id=item.id, status="dismissed") for item in proposal.items
             ]
             outcome = await self.record(session_id, tool_call_id, proposal, results)
         self.notify_changed(session_id)
         return outcome
+
+    def needs_terminals(self, proposal: SettingsProposal) -> bool:
+        """A terminal change must be decided where terminals exist, so no outcome is recorded here."""
+        return not self.terminal_available and any(
+            isinstance(item.change, TerminalAppearanceChange) for item in proposal.items
+        )
 
     async def open_proposal(
         self, session_id: str, tool_call_id: str, runtime: SessionRuntime

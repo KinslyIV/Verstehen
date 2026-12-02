@@ -934,6 +934,15 @@ def terminal_change(**fields: object) -> dict:
     return {"type": "terminal_appearance"} | fields
 
 
+def test_a_font_only_terminal_proposal_carries_no_palette(tmp_path: Path):
+    (result,) = run_calls(tmp_path, proposal(terminal_change(font_size=15)))
+    (item,) = items_of(result)
+    assert item["snapshot"]["look"] == {"font_size": 13}
+    assert item["preview"]["current"] == {"font_size": 13}
+    assert item["preview"]["proposed"] == {"font_size": 15}
+    assert "colors" not in result.text and "palette" not in str(result.details)
+
+
 def test_terminal_appearance_snapshots_current_look_and_previews_the_merge(
     tmp_path: Path,
 ):
@@ -944,11 +953,10 @@ def test_terminal_appearance_snapshots_current_look_and_previews_the_merge(
         ),
     )
     (item,) = items_of(result)
-    current = {"font_family": None, "font_size": 13, "ligatures": False, "colors": None}
+    current = {"font_family": None, "font_size": 13, "colors": None}
     proposed = {
         "font_family": "Fira Code",
         "font_size": 15,
-        "ligatures": False,
         "colors": COLORS
         | {"background": "#1a1b26", "foreground": "#c0caf5"}
         | {"cursor": "#c0caf5", "selection_background": "#33467c"},

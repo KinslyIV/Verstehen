@@ -1,13 +1,13 @@
 import json
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 from os.path import expanduser
 from pathlib import Path
 from typing import Annotated, Literal, NamedTuple, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from verstehen.store.settings import (
     COMPACTION_LIMIT_FLOOR,
@@ -257,13 +257,8 @@ class McpNewServerSnapshot(BaseModel):
     executable_target: str
 
 
-class TerminalLook(BaseModel):
-    """The terminal settings a proposal can change."""
-
-    font_family: str | None
-    font_size: int
-    ligatures: bool
-    colors: TerminalColors | None
+TerminalLook = dict[str, JsonValue]
+"""Terminal settings as JSON, only the fields a change sets (None is a real value for some)."""
 
 
 class TerminalSnapshot(BaseModel):
@@ -852,13 +847,9 @@ def check_mcp_selection(change: McpToolSelectionChange, mcp: McpAccess) -> Check
     )
 
 
-def terminal_look(terminal: TerminalSettings) -> TerminalLook:
-    return TerminalLook(
-        font_family=terminal.font_family,
-        font_size=terminal.font_size,
-        ligatures=terminal.ligatures,
-        colors=terminal.colors,
-    )
+def terminal_look(terminal: TerminalSettings, fields: Iterable[str]) -> TerminalLook:
+    dumped = terminal.model_dump(mode="json")
+    return {name: dumped[name] for name in fields}
 
 
 def updated_terminal(
@@ -881,8 +872,9 @@ def check_terminal_appearance(
         raise ProposalRefused(
             "Give at least one of font_family, font_size, ligatures, colors."
         )
-    current = terminal_look(live.settings.terminal)
-    proposed = terminal_look(updated_terminal(live.settings.terminal, change))
+    fields = change.given()
+    current = terminal_look(live.settings.terminal, fields)
+    proposed = terminal_look(updated_terminal(live.settings.terminal, change), fields)
     if proposed == current:
         raise ProposalRefused("The terminals already look like this.")
     return (

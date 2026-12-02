@@ -83,6 +83,7 @@ async def terminal_websocket(
                     "type": "replay-start",
                     "cols": terminal.widest_cols,
                     "rows": terminal.rows,
+                    "undelivered": bool(subscription.undelivered),
                 }
             )
             if subscription.scrollback:
@@ -91,6 +92,7 @@ async def terminal_websocket(
             if subscription.undelivered:
                 await websocket.send_bytes(subscription.undelivered)
                 subscription.mark_delivered(subscription.undelivered_end)
+                await websocket.send_json({"type": "replay-settled"})
         except RuntimeError, WebSocketDisconnect:
             return
 

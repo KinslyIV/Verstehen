@@ -84,7 +84,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 | `POST /api/code/sessions/{id}/restore` | **restore**: under the same lock, reconcile the *currently saved* layout with `restart_exited` (running terminals are kept, exited ones replaced); it never writes the layout. Answers like the reconcile, with `layout: null` and no panes for a session never saved. |
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
-| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows}` (the widest the PTY has been, and its current rows), the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output and live output and `{type: "exit", code}` out |
+| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the widest the PTY has been, its current rows, and whether never-delivered output follows), the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
 
 - **Available only in desktop mode, or in verification mode** (`VERSTEHEN_VERIFY_TOKEN`, at least 64
@@ -120,7 +120,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   session never saved starts with one shell tab. A pane shows a corner × only when split. **Exit code
   0 closes the pane exactly like its ×** (`closePaneById`: the terminal is deleted, a split
   collapses, the only pane closes its tab, the last tab leaves the empty state, the layout is saved),
-  also when the exit frame arrives right after a replay. **Any other exit code** keeps the pane with
+  also when the exit frame arrives right after a replay, and in a tab that was not shown: restore keeps a terminal that exited 0 (`restart_exited` skips it), the pane result carries `exit_code`, and the page closes the pane and saves the layout. **Any other exit code** keeps the pane with
   "Exited (n)" and a ×, and stops and hides the xterm cursor; a reload starts a fresh terminal there.
 - **Live-terminals store** (`live-terminals.svelte.ts`) holds each session's layout, terminal ids,
   and error, shared by every page mount; the page derives from it and keeps no copy. An edit changes
@@ -139,7 +139,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   input (query replies) until xterm's write callback after the replay fires, so old queries get no
   reply. Scrollback is raw output laid out for the width the shell had, so xterm first takes the
   `replay-start` size (the widest the PTY has been), and the pane refits it after the replay's write
-  callback. Replaying into a narrower xterm wraps zsh's width-padded partial-line marker, which showed
+  callback (after `replay-settled` when never-delivered output followed, since it was produced at the same width). Replaying into a narrower xterm wraps zsh's width-padded partial-line marker, which showed
   a lone inverted `%` row after a split or reload. Output after `replay-end` (including never-delivered output) keeps replies on. The pane shows
   **Connecting…** and sets `data-terminal-ready` only after that callback.
 - **Socket and reconnect** (`reconnect.ts`, `terminal-pane.svelte`): a close after the socket had

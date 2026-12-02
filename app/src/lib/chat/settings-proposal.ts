@@ -15,11 +15,12 @@ export interface CommandLine {
 	args: string[];
 	env_names: string[];
 }
+/** Only the fields the change sets are present. */
 export interface TerminalLook {
-	font_family: string | null;
-	font_size: number;
-	ligatures: boolean;
-	colors: TerminalColors | null;
+	font_family?: string | null;
+	font_size?: number;
+	ligatures?: boolean;
+	colors?: TerminalColors | null;
 }
 export type Preview =
 	| { kind: 'setting'; current: SettingValue; proposed: SettingValue }
@@ -155,10 +156,6 @@ export function itemTitle({ change, preview }: ProposalItem): string {
 
 export function terminalFontText(family: string | null): string {
 	return family ?? 'System default';
-}
-
-export function sameColors(a: TerminalColors | null, b: TerminalColors | null): boolean {
-	return JSON.stringify(a) === JSON.stringify(b);
 }
 
 export function toolList(tools: string[]): string {

@@ -191,15 +191,21 @@
 		let exited = false;
 		let gate = createReplayGate(term, () => undefined);
 
+		let settling = false;
+		const finishReplay = () => {
+			replaying = false;
+			fitAndResize();
+			ready = true;
+		};
+
 		const connect = () => {
 			replaying = false;
+			settling = false;
 			term.reset();
 			const next = new WebSocket(terminalWebSocketUrl(id));
 			gate = createReplayGate(term, () => {
-				if (disposed || ws !== next) return;
-				replaying = false;
-				fitAndResize();
-				ready = true;
+				if (disposed || ws !== next || settling) return;
+				finishReplay();
 			});
 			next.binaryType = 'arraybuffer';
 			ws = next;
@@ -231,12 +237,19 @@
 							code?: unknown;
 							cols?: unknown;
 							rows?: unknown;
+							undelivered?: unknown;
 						};
 						if (payload.type === 'replay-start') {
 							replaying = true;
+							settling = payload.undelivered === true;
 							gate.start(replaySize(payload.cols, payload.rows));
 						} else if (payload.type === 'replay-end') gate.end();
-						else if (payload.type === 'exit') {
+						else if (payload.type === 'replay-settled') {
+							settling = false;
+							term.write('', () => {
+								if (!disposed && ws === next) finishReplay();
+							});
+						} else if (payload.type === 'exit') {
 							exited = true;
 							term.options.cursorBlink = false;
 							term.write('\x1b[?25l');

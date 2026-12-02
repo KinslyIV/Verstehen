@@ -4,6 +4,11 @@ import * as api from '#lib/api/client.js';
 import SettingsProposalCard from './settings-proposal-card.svelte';
 import { proposalOutcomes, type Preview } from './settings-proposal.js';
 
+const client = vi.hoisted(() => ({ mode: 'sidecar' }));
+vi.mock('#lib/api/connection.js', async (original) => ({
+	...(await original<typeof import('#lib/api/connection.js')>()),
+	clientMode: () => client.mode
+}));
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
 	applySettingsProposal: vi.fn(),
@@ -50,7 +55,10 @@ function outcome(items: api.ProposalOutcome['items']): api.ProposalOutcome {
 	return { tool_call_id: 'tc_1', items };
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+	vi.clearAllMocks();
+	client.mode = 'sidecar';
+});
 
 test('every_change_starts_ticked_and_apply_sends_only_the_ticked_ids', async () => {
 	vi.mocked(api.applySettingsProposal).mockResolvedValueOnce(
@@ -290,7 +298,7 @@ const terminal = item(
 	{
 		kind: 'terminal_appearance',
 		current: look,
-		proposed: { ...look, font_family: 'Fira Code', font_size: 16, colors: proposedColors }
+		proposed: { font_family: 'Fira Code', font_size: 16, colors: proposedColors }
 	}
 );
 
@@ -304,7 +312,7 @@ test('a_terminal_appearance_item_shows_the_proposed_font_size_and_swatches', asy
 	const text = change.element().textContent?.replace(/\s+/g, ' ');
 	expect(text).toContain('Font: System default → changes to Fira Code');
 	expect(text).toContain('Size: 13 px → changes to 16 px');
-	expect(text).toContain('Ligatures: Off');
+	expect(text).not.toContain('Ligatures');
 	await expect.element(change.getByTestId('terminal-swatches')).toBeVisible();
 });
 
@@ -331,4 +339,16 @@ test('a_stale_terminal_appearance_item_lists_what_the_terminal_has_now', async (
 	await screen.getByRole('button', { name: 'Apply' }).click();
 	await expect.element(screen.getByText('Size now: 20 px')).toBeVisible();
 	expect(api.announceSavedSettings).not.toHaveBeenCalled();
+});
+
+test('a_terminal_proposal_cannot_be_decided_on_a_client_without_terminals', async () => {
+	client.mode = 'remote';
+	const screen = await render(SettingsProposalCard, {
+		result: proposal([quizzing, { ...terminal, id: 'item-9' }]),
+		sessionId: 's1'
+	});
+	await expect.element(screen.getByTestId('settings-proposal-laptop-note')).toBeVisible();
+	await expect.element(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+	await expect.element(screen.getByRole('button', { name: 'Dismiss' })).toBeDisabled();
+	await expect.element(screen.getByRole('checkbox').first()).toBeDisabled();
 });
