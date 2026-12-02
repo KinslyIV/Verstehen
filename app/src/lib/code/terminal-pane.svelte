@@ -42,6 +42,7 @@
 	let ligatureAlias = $state<string | null>(null);
 	let ligaturesJoined = $state(false);
 	let renderer = $state<'dom' | 'webgl'>('dom');
+	const terminalId = $derived(pane.terminalId);
 
 	function sendResize(term: Terminal, ws: WebSocket | undefined) {
 		if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -138,6 +139,7 @@
 		if (!term?.element) return;
 		const on = terminalSettings.ligatures && family !== null;
 		term.element.style.fontVariantLigatures = on ? '' : 'none';
+		term.element.style.fontFeatureSettings = on ? '"calt" 1, "liga" 1' : '';
 		if (!on) return;
 		let cancelled = false;
 		let undo: (() => void) | undefined;
@@ -157,11 +159,11 @@
 
 	$effect(() => {
 		const term = terminal;
-		const terminalId = pane.terminalId;
+		const id = terminalId;
 		void reconnectRequests;
 		ready = false;
 		disconnected = false;
-		if (!term || !terminalId) {
+		if (!term || !id) {
 			socket = undefined;
 			return;
 		}
@@ -178,7 +180,7 @@
 
 		const connect = () => {
 			term.reset();
-			const next = new WebSocket(terminalWebSocketUrl(terminalId));
+			const next = new WebSocket(terminalWebSocketUrl(id));
 			gate = createReplayGate(term, () => {
 				if (!disposed && ws === next) ready = true;
 			});

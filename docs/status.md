@@ -104,8 +104,9 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   `0013_code_sessions.sql`, `verstehen.terminal` (PTY processes, `TerminalService`), the terminal
   WebSocket with server-side layout reconcile, native folder dialog, tabs with one split, reattach
   after reload, Settings → Terminal with ligatures, never synced. On the laptop, WebGL drew some
-  glyphs as black boxes, so branch `t3/terminal-gpu-rendering` makes the DOM renderer the default
-  with a **GPU rendering** switch. The laptop hand checks are still open.
+  glyphs as black boxes, so the DOM renderer is the default with a **GPU rendering** switch
+  (PR #57). Branch `t3/terminal-exit-ligatures` fixes `exit` reconnecting in a loop and ligatures
+  missing on scaled displays. The laptop hand checks are still open.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).
@@ -152,7 +153,7 @@ saves annotated pictures only when a job succeeds.
    later providers) and open [known gaps](roadmap.md#known-gaps).
 5. Review and merge the **General Chat agent** PR (`t3/general-chat-agent` → `dev`; delete
    [plan](plans/chat-agent.md) on merge).
-6. Merge the **terminal GPU rendering** PR, then finish the Code sessions hand checks on the
+6. Merge the **terminal exit and ligatures** PR, then finish the Code sessions hand checks on the
    laptop: nvim and tmux keys, the Claude Code and Codex TUIs, the folder dialog on Wayland,
    ligatures with a real font, and that quitting leaves no shell or agent process. Then plan
    **step 2, the Code agent**.
