@@ -230,20 +230,48 @@ In `docs/spikes/code-agent-cli.md`, with `claude` 2.1.330 and `codex` 0.171.0, a
 - `terminal/transcripts.py` (or `graph/code_transcripts.py`): `read_claude_transcript(path)`,
   `read_codex_transcript(path)` → `[TranscriptMessage(id, role, text)]`, prose only; unreadable
   files raise one `TranscriptUnreadable` with a reason. Fixture files from the spike.
+- Codex assistant messages of both phases (`commentary` and `final_answer`) are agent prose, like
+  every Claude assistant text block (user decision, 2026-12-02).
 
 ### 2b.2 Code extraction
+- **Conversation history** (user decision, 2026-12-02): migration `0015` adds
+  `code_agent_conversation_history(session_id → sessions ON DELETE CASCADE, conversation_id, agent,
+  pane_id, transcript_path, recorded_at, updated_at, PRIMARY KEY (session_id, conversation_id))`,
+  never synced. The hook route records into it as well as into the pane's resume row; closing a
+  pane, `/clear`, or `/new` changes only the resume row, never history. Existing 0014 rows are
+  copied into it by the migration.
 - `graph/coverage.py` gains slots built from transcript messages (`LEARNER`/`AGENT` lines);
-  `graph/prompts.py` a Code extractor prompt variant (decision 1); `ExtractionService.run_session`
-  reads every conversation of a Code session; the hook route calls `trigger`; polling fallback per
-  decision 4 only for an agent the spike failed.
+  `ExtractionService.run_session` and coverage read every history conversation of a Code session
+  whose transcript still exists (a missing or unreadable one is skipped, its coverage rows kept);
+  the hook route calls `trigger`. No polling fallback (both hooks passed the spike).
+- `graph/prompts.py`: `CODE_EXTRACTOR_INSTRUCTIONS` (approved 2026-12-02): the Code preamble and
+  THE GOAL below, then the shared entailment, knowledge, standalone, continuation, submission, and
+  messageId paragraphs. All three extractor prompts are built from the shared pieces
+  (`SESSION_PREAMBLE`, `NOTES_PREAMBLE`, `EXTRACTION_CORE`, `SESSION_MESSAGE_ID_RULE`, now unused);
+  a test pins `EXTRACTOR_INSTRUCTIONS` and `NOTES_EXTRACTOR_INSTRUCTIONS` byte-identical to today.
+  - Preamble: *You are the extraction stage of a learning application. You read one stretch of a
+    source — a coding session between a learner and a coding agent, rendered as the learner's and
+    the agent's prose in reading order (LEARNER and AGENT lines; the agent's edits, commands, and
+    their output are not shown) — and report what it teaches as findings for the learner's global
+    knowledge graph, building on everything already extracted from this source.*
+  - Goal: *THE GOAL: capture the knowledge that came up in the conversation — ideas the agent
+    explained to the learner, and ideas the learner discussed or explained themselves. Most of a
+    coding session is work, not teaching: what the agent did or is about to do ("I'll update the
+    parser", "the tests pass now"), file and function names of this project, and plans for the task
+    are not knowledge — drop them. Keep the general ideas behind the work: how a language feature,
+    library, algorithm, tool, or design principle behaves and why, stated so that they hold outside
+    this project. Where the learner's own explanation was wrong and the agent corrected it, the
+    correction is the idea.*
 - Lift the `kind != "teach"` refusals for `code` (coverage, Extract now, chains table, delete
   dialog graph options, birth-session clusters); summary row **Code sessions**.
 - Tests (`backend/tests/graph/`): FunctionModel extraction of a fixture conversation, tool output
-  never reaches the extractor, coverage after a run, a deleted transcript leaves coverage as is.
+  never reaches the extractor, coverage after a run, a deleted transcript leaves coverage as is, a
+  closed pane's and a cleared conversation's tail is still extracted, the two LH prompts unchanged.
 
 ### 2b.3 Sync stub
-- `store/migrations/0015_code_session_stub.sql` (schema bump); `store/sync.py`: the `code` session
-  row syncs (title, kind, timestamps), everything keyed to it still does not; incoming `code` rows
+- `store/migrations/0015_code_session_stub.sql` (schema bump, plus the history table of 2b.2);
+  `store/sync.py`: the `code` session row syncs (title, kind, timestamps), everything keyed to it
+  (history included) still does not; incoming `code` rows
   accepted as stubs. Remote clients hide Code sessions from the sidebar and show *Open on the
   laptop* for one.
 - Tests (`backend/tests/sync/`): stub round trip, entries/layout/conversations never sent, older

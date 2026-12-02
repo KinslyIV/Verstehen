@@ -657,6 +657,14 @@ alternative, and the consequence, until the user reviews them at the end of the 
   is gone. Coding conversations are extracted (2b) with no mastery levels: only what was explained
   to or by the learner. Code is treated like Teaching in the graph; the Code session row syncs as a
   stub (id, title, kind) behind a schema bump, everything else stays on the laptop.
+- **Code extraction (2b, not yet implemented):** a Code session keeps a history of every
+  conversation it has had (migration `0015`, never synced); closing a pane or `/clear` / `/new`
+  replaces only the pane's resume pointer, and extraction and coverage read every history
+  conversation whose transcript still exists. Codex `commentary` and `final_answer` messages are
+  both agent prose, like every Claude text block. The Code extractor prompt
+  (`CODE_EXTRACTOR_INSTRUCTIONS`, not in Settings → Prompts) keeps only ideas explained to or by
+  the learner; all three extractor prompts are built from shared pieces, teaching and notes
+  byte-identical to LH.
 
 ### Providers and models
 
