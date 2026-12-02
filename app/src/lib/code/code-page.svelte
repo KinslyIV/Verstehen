@@ -198,7 +198,7 @@
 			loading = false;
 		} catch (cause) {
 			if (abort.signal.aborted || disposed) return;
-			if (cause instanceof ApiError && cause.status === 404) {
+			if (cause instanceof ApiError && cause.code === 'code_session_not_local') {
 				hostedElsewhere = true;
 				panel?.setCodeControls?.(null);
 				return;

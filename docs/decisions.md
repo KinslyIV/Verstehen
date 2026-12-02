@@ -26,7 +26,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Only Code sessions remember a `trigger` skipped during a run** and recheck the threshold once when it settles. Alternative: the same for teaching; consequence: teaching keeps LearnHarness's behaviour (a skipped trigger waits for the next turn).
 - **Unreadable transcripts show as the coverage's own `unreadable_reason`, computed on every coverage read of a Code session**, under Extract now even when everything readable is covered; Teaching's display is unchanged. Alternative: report only during a run; consequence: the warning stays visible until the file is readable or gone.
 - **Migration 0015 keeps one history row per conversation** (earliest time as `recorded_at`, latest as `updated_at`, the latest row's agent, pane, and non-null path) and queues one stub upsert per existing Code session on paired devices. Alternative: startup code; consequence: no extra code path, and unpaired devices rebuild the log anyway.
-- **A Code session without a local row shows *Open on the laptop*** on any client, from the Code detail endpoint's 404. Alternative: a list flag; consequence: no new field, one request before the message shows.
+- **A Code session without a local row shows *Open on the laptop*** on any client, from a distinct `409 code_session_not_local` on the Code detail, restore, and reconcile routes (an ordinary 404 is a missing session with the page's normal error). Alternative: a list flag; consequence: no new field, one request before the message shows.
 
 **Code sessions, step 2a (implementation):**
 
