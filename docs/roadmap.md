@@ -172,6 +172,12 @@ merges.
   post-drag settling, and camera movement can immediately close a newly opened node card.
   Both reproduce in the graph renderer inherited from LearnHarness.
 
+- **`test_the_window_shows_why_the_server_did_not_start` under full `make check` on Pixal.**
+  It failed in two full runs on `t3/code-agent-extraction` (2026-12-02): first the probe read the page at a
+  fixed 4 s while it still said *Starting Verstehen…*; the probe now waits for the starting page
+  to change (up to 30 s), and the second run then hit the 60 s subprocess timeout. It passes alone,
+  under a 6-process CPU load, and in the full backend suite alone (1827 passed). Pixal showed kernel
+  `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,
