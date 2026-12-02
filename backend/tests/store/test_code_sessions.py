@@ -346,3 +346,99 @@ def test_migration_0015_copies_the_saved_conversations_into_the_history(
             ]
 
     asyncio.run(run())
+
+
+async def migrate_to_14_with(database: Database, tmp_path: Path, statements: list[str]):
+    older = tmp_path / "older"
+    older.mkdir()
+    for path in sorted(MIGRATIONS.glob("*.sql")):
+        if int(path.name[:4]) <= 14:
+            (older / path.name).write_text(path.read_text())
+    await migrate(database, older)
+    async with database.transaction() as connection:
+        for statement in statements:
+            await connection.execute(statement)
+    await migrate(database, MIGRATIONS)
+
+
+def test_migration_0015_keeps_one_history_row_per_conversation(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate_to_14_with(
+                database,
+                tmp_path,
+                [
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
+                    "VALUES ('s1', 'app', 'code', 't', 't')",
+                    "INSERT INTO code_agent_conversations "
+                    "(session_id, pane_id, agent, conversation_id, transcript_path, updated_at) VALUES "
+                    "('s1', 'p1', 'codex', 'thread-1', '/early.jsonl', '2026-12-01T00:00:00'), "
+                    "('s1', 'p2', 'codex', 'thread-1', NULL, '2026-12-02T00:00:00'), "
+                    "('s1', 'p3', 'claude', 'conv-2', '/c.jsonl', '2026-12-01T12:00:00')",
+                ],
+            )
+            async with database.read() as connection:
+                async with connection.execute(
+                    "SELECT conversation_id, agent, pane_id, transcript_path, recorded_at, updated_at "
+                    "FROM code_agent_conversation_history ORDER BY conversation_id"
+                ) as cursor:
+                    rows = [tuple(row) for row in await cursor.fetchall()]
+
+            assert rows == [
+                (
+                    "conv-2",
+                    "claude",
+                    "p3",
+                    "/c.jsonl",
+                    "2026-12-01T12:00:00",
+                    "2026-12-01T12:00:00",
+                ),
+                (
+                    "thread-1",
+                    "codex",
+                    "p2",
+                    "/early.jsonl",
+                    "2026-12-01T00:00:00",
+                    "2026-12-02T00:00:00",
+                ),
+            ]
+
+    asyncio.run(run())
+
+
+def test_migration_0015_queues_one_stub_upsert_for_each_existing_code_session(
+    tmp_path: Path,
+):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate_to_14_with(
+                database,
+                tmp_path,
+                [
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) VALUES "
+                    "('s1', 'app', 'code', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00'), "
+                    "('s2', 'lesson', 'teach', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')",
+                    "INSERT INTO sync_log (entity, op, entity_id, session_id, payload, origin_device_id, origin_seq, created_at) "
+                    "SELECT 'session', 'upsert', 's2', 's2', '{}', device_id, 7, 't' FROM sync_state",
+                ],
+            )
+            async with database.read() as connection:
+                async with connection.execute(
+                    "SELECT entity, op, entity_id, origin_seq, pushed, payload FROM sync_log "
+                    "WHERE entity_id = 's1'"
+                ) as cursor:
+                    rows = [tuple(row) for row in await cursor.fetchall()]
+
+            assert len(rows) == 1
+            entity, op, entity_id, seq, pushed, payload = rows[0]
+            assert (entity, op, entity_id, seq, pushed) == (
+                "session",
+                "upsert",
+                "s1",
+                8,
+                0,
+            )
+            session = Session.model_validate_json(payload)
+            assert (session.title, session.kind) == ("app", "code")
+
+    asyncio.run(run())
