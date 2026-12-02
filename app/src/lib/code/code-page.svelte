@@ -51,7 +51,8 @@
 	let dragging = $state(false);
 	let disposed = false;
 	let coverage = $state<SessionCoverage | null>(null);
-	let coverageRequest = 0;
+	let coverageInFlight = false;
+	let coverageQueued = false;
 	let coverageTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const live = $derived(getLiveCodeSession(id));
@@ -142,14 +143,24 @@
 		change((layout) => setSplitRatio(layout, tabId, current + delta));
 	}
 
-	/** Rereads coverage when a turn, an extraction, or a graph change may have moved it; the newest answer wins. */
+	/** Rereads coverage with one request in flight and at most one follow-up, so the newest answer lands last. */
 	async function loadCoverage() {
-		const request = ++coverageRequest;
+		if (coverageInFlight) {
+			coverageQueued = true;
+			return;
+		}
+		coverageInFlight = true;
 		try {
 			const next = await getSessionCoverage(id);
-			if (request === coverageRequest && !disposed) coverage = next;
+			if (!disposed) coverage = next;
 		} catch {
 			/* The next event carries the coverage. */
+		} finally {
+			coverageInFlight = false;
+			if (coverageQueued && !disposed) {
+				coverageQueued = false;
+				void loadCoverage();
+			}
 		}
 	}
 

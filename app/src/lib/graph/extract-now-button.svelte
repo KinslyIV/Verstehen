@@ -21,7 +21,7 @@
 	} = $props();
 	let requesting = $state(false);
 	let refusal = $state<string | null>(null);
-	let message = $derived(busy || complete ? null : (refusal ?? failure));
+	let message = $derived(busy ? null : complete ? failure : (refusal ?? failure));
 	/** Bumped when coverage reports newer state, so an older refusal is discarded. */
 	let attempt = 0;
 	$effect(() => {
@@ -60,7 +60,7 @@
 	)}
 	onclick={() => void start()}
 >
-	{busy || requesting ? 'Running' : message ? 'Try again' : 'Extract now'}
+	{busy || requesting ? 'Running' : message && !complete ? 'Try again' : 'Extract now'}
 </button>
 {#if message}<p role="alert" class="mt-1 text-xs text-destructive" data-testid={`${testid}-error`}>
 		{message}

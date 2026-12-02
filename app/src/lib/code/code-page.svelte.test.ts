@@ -305,3 +305,28 @@ test('the_top_bar_shows_the_coverage_ring_and_rereads_coverage_when_a_turn_settl
 	await expect.element(ring).toHaveAttribute('data-fill', '0.75');
 	expect(getSessionCoverage).toHaveBeenLastCalledWith('s1');
 });
+
+test('coverage_rereads_keep_one_request_in_flight_and_one_follow_up_with_the_newest_answer_last', async () => {
+	const screen = await readyPage();
+	const ring = screen.getByTestId('coverage-ring');
+	await expect.element(ring).toHaveAttribute('data-fill', '0.25');
+	vi.mocked(getSessionCoverage).mockClear();
+	const answers: ((value: typeof coverage) => void)[] = [];
+	vi.mocked(getSessionCoverage).mockImplementation(
+		() => new Promise((resolve) => answers.push(resolve))
+	);
+
+	window.dispatchEvent(new CustomEvent('verstehen:extractions-changed'));
+	await vi.waitFor(() => expect(answers).toHaveLength(1));
+	for (let i = 0; i < 5; i++)
+		window.dispatchEvent(new CustomEvent('verstehen:extractions-changed'));
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	expect(getSessionCoverage).toHaveBeenCalledTimes(1);
+
+	answers[0]!({ ...coverage, uncovered_tokens: 2000, uncovered_count: 3 });
+	await vi.waitFor(() => expect(answers).toHaveLength(2));
+	answers[1]!({ ...coverage, uncovered_tokens: 3000, uncovered_count: 6 });
+	await expect.element(ring).toHaveAttribute('data-fill', '0.75');
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	expect(getSessionCoverage).toHaveBeenCalledTimes(2);
+});

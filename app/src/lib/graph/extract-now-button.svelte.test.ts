@@ -22,6 +22,17 @@ test('a_failure_after_launch_reported_in_coverage_shows_its_reason', async () =>
 	await render(ExtractNowButton, { ...props, failure: 'ChatGPT authorization expired.' });
 	await expect.element(page.getByRole('alert')).toHaveTextContent('ChatGPT authorization expired.');
 });
+test('a_reported_failure_still_shows_when_everything_readable_is_covered', async () => {
+	await render(ExtractNowButton, {
+		...props,
+		complete: true,
+		failure: 'A claude conversation could not be read: Line 2 is not JSON'
+	});
+	await expect
+		.element(page.getByRole('alert'))
+		.toHaveTextContent('A claude conversation could not be read: Line 2 is not JSON');
+	await expect.element(page.getByRole('button', { name: 'Extract now' })).toBeDisabled();
+});
 test('a_refusal_is_retired_when_coverage_shows_a_newer_run_or_completion', async () => {
 	vi.mocked(api.extractCoverage).mockRejectedValue(
 		new api.ApiError(503, 'model_unavailable', 'unavailable', 'Sign in again.')
