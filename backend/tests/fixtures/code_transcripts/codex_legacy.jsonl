@@ -1,0 +1,6 @@
+{"timestamp": "2026-12-02T10:00:00Z", "type": "session_meta", "payload": {"id": "legacy"}}
+{"timestamp": "2026-12-02T10:00:00Z", "type": "response_item", "payload": {"type": "message", "id": "l-agents", "role": "user", "content": [{"type": "input_text", "text": "# AGENTS.md instructions for /work/app\n\n<INSTRUCTIONS>\nUse tabs.\n</INSTRUCTIONS>"}]}}
+{"timestamp": "2026-12-02T10:00:00Z", "type": "response_item", "payload": {"type": "message", "id": "l-user-instr", "role": "user", "content": [{"type": "input_text", "text": "<user_instructions>\nBe brief.\n</user_instructions>"}]}}
+{"timestamp": "2026-12-02T10:00:00Z", "type": "response_item", "payload": {"type": "message", "id": "l-env", "role": "user", "content": [{"type": "input_text", "text": "<environment_context>\n  <cwd>/work/app</cwd>\n</environment_context>"}]}}
+{"timestamp": "2026-12-02T10:00:00Z", "type": "response_item", "payload": {"type": "message", "id": "l-u1", "role": "user", "content": [{"type": "input_text", "text": "Why use tabs? My <user_instructions> file says so."}]}}
+{"timestamp": "2026-12-02T10:00:00Z", "type": "response_item", "payload": {"type": "message", "id": "l-a1", "role": "assistant", "content": [{"type": "output_text", "text": "Tabs let each reader choose their indentation width."}]}}

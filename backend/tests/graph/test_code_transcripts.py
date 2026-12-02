@@ -253,7 +253,7 @@ def test_a_codex_prose_block_without_text_is_unreadable_but_other_blocks_are_ski
         read_codex_transcript(path, "thread-1")
 
 
-def test_claude_cli_envelopes_and_interruption_markers_are_not_learner_messages():
+def test_claude_cli_and_generated_envelopes_and_interruption_markers_are_not_learner_messages():
     messages = read_claude_transcript(FIXTURES / "claude_cli.jsonl")
     assert messages == [
         TranscriptMessage(
@@ -261,5 +261,22 @@ def test_claude_cli_envelopes_and_interruption_markers_are_not_learner_messages(
             "learner",
             "What does the <command-name> tag in these logs mean? "
             "Also, [Request interrupted by user] showed up.",
-        )
+        ),
+        TranscriptMessage(
+            "c-u4",
+            "learner",
+            "Why does a <tick> record show up, and what is a <session-start-hook>?",
+        ),
+    ]
+
+
+def test_a_codex_rollout_without_provenance_skips_injected_instructions_and_keeps_typed_messages():
+    messages = read_codex_transcript(FIXTURES / "codex_legacy.jsonl", "legacy")
+    assert messages == [
+        TranscriptMessage(
+            "l-u1", "learner", "Why use tabs? My <user_instructions> file says so."
+        ),
+        TranscriptMessage(
+            "l-a1", "agent", "Tabs let each reader choose their indentation width."
+        ),
     ]

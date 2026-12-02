@@ -2,3 +2,7 @@
 {"type": "user", "uuid": "c-out", "isSidechain": false, "message": {"role": "user", "content": [{"type": "text", "text": "<local-command-stdout>CLI_OUTPUT</local-command-stdout>"}]}}
 {"type": "user", "uuid": "c-int", "isSidechain": false, "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}]}}
 {"type": "user", "uuid": "c-u3", "isSidechain": false, "message": {"role": "user", "content": "What does the <command-name> tag in these logs mean? Also, [Request interrupted by user] showed up."}}
+{"type": "user", "uuid": "c-hook", "isSidechain": false, "message": {"role": "user", "content": "<session-start-hook>Hook output SECRET</session-start-hook>"}}
+{"type": "user", "uuid": "c-tick", "isSidechain": false, "message": {"role": "user", "content": [{"type": "text", "text": "<tick>12:00:00</tick>"}]}}
+{"type": "user", "uuid": "c-rem", "isSidechain": false, "message": {"role": "user", "content": "<system-reminder>REMINDER</system-reminder>"}}
+{"type": "user", "uuid": "c-u4", "isSidechain": false, "message": {"role": "user", "content": "Why does a <tick> record show up, and what is a <session-start-hook>?"}}
