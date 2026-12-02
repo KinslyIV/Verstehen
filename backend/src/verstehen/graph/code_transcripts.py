@@ -27,7 +27,7 @@ class TranscriptMessage:
 def read_claude_transcript(path: Path) -> list[TranscriptMessage]:
     """The learner's typed messages and the agent's text blocks, in file order."""
     messages = []
-    for _, line in jsonl_objects(path):
+    for number, line in jsonl_objects(path):
         kind = line.get("type")
         if (
             kind not in ("user", "assistant")
@@ -41,12 +41,14 @@ def read_claude_transcript(path: Path) -> list[TranscriptMessage]:
         if not isinstance(message, dict):
             raise TranscriptUnreadable("A message line has no message object")
         text = claude_text(message.get("content"))
-        if text and isinstance(line.get("uuid"), str):
-            messages.append(
-                TranscriptMessage(
-                    line["uuid"], "learner" if kind == "user" else "agent", text
-                )
-            )
+        if not text:
+            continue
+        uuid = line.get("uuid")
+        if not isinstance(uuid, str):
+            raise TranscriptUnreadable(f"Line {number} is a message without a uuid")
+        messages.append(
+            TranscriptMessage(uuid, "learner" if kind == "user" else "agent", text)
+        )
     return messages
 
 
@@ -74,6 +76,12 @@ def read_codex_transcript(path: Path, conversation_id: str) -> list[TranscriptMe
             continue
         if payload.get("type") != "message":
             continue
+        if not isinstance(payload.get("role"), str) or not isinstance(
+            payload.get("content"), list
+        ):
+            raise TranscriptUnreadable(
+                f"Line {number} is a message without a role or content"
+            )
         text = codex_text(payload.get("content"))
         role: Literal["learner", "agent"]
         match payload.get("role"):
@@ -124,22 +132,31 @@ def typed_by_learner(payload: dict[str, Any], text: str) -> bool:
 
 
 def jsonl_objects(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
-    """Each JSON object line with its number, read as a stream. Only a last line without its newline may be half written."""
+    """Each JSON object line with its number, read as a stream of bytes.
+    Only a last line without its newline may be half written, even mid-character.
+    """
     try:
-        with path.open(encoding="utf-8", newline="\n") as file:
-            for number, line in enumerate(file, start=1):
-                if not line.strip():
-                    continue
+        with path.open("rb") as file:
+            for number, raw in enumerate(file, start=1):
+                complete = raw.endswith(b"\n")
                 try:
-                    value = json.loads(line)
-                except json.JSONDecodeError as error:
-                    if not line.endswith("\n"):
+                    line = raw.decode("utf-8")
+                    value = json.loads(line) if line.strip() else None
+                except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                    if not complete:
                         return
-                    raise TranscriptUnreadable(f"Line {number} is not JSON") from error
+                    problem = (
+                        "not valid UTF-8"
+                        if isinstance(error, UnicodeDecodeError)
+                        else "not JSON"
+                    )
+                    raise TranscriptUnreadable(f"Line {number} is {problem}") from error
+                if value is None:
+                    continue
                 if not isinstance(value, dict):
                     raise TranscriptUnreadable(f"Line {number} is not a JSON object")
                 yield number, value
-    except (OSError, UnicodeDecodeError) as error:
+    except OSError as error:
         raise TranscriptUnreadable(f"The transcript cannot be read: {error}") from error
 
 

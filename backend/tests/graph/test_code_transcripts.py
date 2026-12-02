@@ -141,3 +141,59 @@ def test_a_claude_message_line_without_a_message_is_unreadable(tmp_path: Path):
     path.write_text('{"type": "user", "uuid": "u"}\n')
     with pytest.raises(TranscriptUnreadable, match="no message object"):
         read_claude_transcript(path)
+
+
+def test_a_claude_prose_record_without_a_uuid_is_unreadable_but_metadata_and_tool_records_are_skipped(
+    tmp_path: Path,
+):
+    path = tmp_path / "t.jsonl"
+    skipped = [
+        {"type": "summary", "summary": "x"},
+        {"type": "user", "isMeta": True, "message": {"content": "meta"}},
+        {"type": "user", "toolUseResult": {}, "message": {"content": "result"}},
+        {
+            "type": "assistant",
+            "message": {"content": [{"type": "tool_use", "name": "Bash"}]},
+        },
+    ]
+    path.write_text("".join(json.dumps(line) + "\n" for line in skipped))
+    assert read_claude_transcript(path) == []
+
+    prose = {
+        "type": "assistant",
+        "message": {"content": [{"type": "text", "text": "Hi"}]},
+    }
+    path.write_text(json.dumps(skipped[0]) + "\n" + json.dumps(prose) + "\n")
+    with pytest.raises(
+        TranscriptUnreadable, match="Line 2 is a message without a uuid"
+    ):
+        read_claude_transcript(path)
+
+
+def test_a_codex_message_without_a_role_or_content_is_unreadable_but_other_records_are_skipped(
+    tmp_path: Path,
+):
+    path = tmp_path / "t.jsonl"
+    call = {"type": "response_item", "payload": {"type": "function_call", "name": "sh"}}
+    path.write_text(json.dumps(call) + "\n")
+    assert read_codex_transcript(path, "thread-1") == []
+
+    broken = {"type": "response_item", "payload": {"type": "message", "role": "user"}}
+    path.write_text(json.dumps(call) + "\n" + json.dumps(broken) + "\n")
+    with pytest.raises(
+        TranscriptUnreadable, match="Line 2 is a message without a role"
+    ):
+        read_codex_transcript(path, "thread-1")
+
+
+@pytest.mark.parametrize("reader", READERS)
+def test_a_partial_character_in_the_last_record_is_ignored_but_elsewhere_is_unreadable(
+    tmp_path: Path, reader
+):
+    path = tmp_path / "t.jsonl"
+    path.write_bytes(b'{"type": "summary"}\n{"type": "user", "text": "\xe2\x82')
+    assert reader(path) == []
+
+    path.write_bytes(b'{"type": "summary", "text": "\xe2\x82"}\n{"type": "summary"}\n')
+    with pytest.raises(TranscriptUnreadable, match="Line 1 is not valid UTF-8"):
+        reader(path)
