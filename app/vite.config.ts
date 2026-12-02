@@ -77,7 +77,7 @@ export default defineConfig({
 						'paneforge',
 						'tailwind-variants',
 						'shiki',
-						'mermaid',
+						'pele',
 						'mode-watcher',
 						'@streamdown/cjk',
 						'unified',

@@ -22,7 +22,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/lib/api/connection.ts` | `ServerConnection`, the storage behind it (Capacitor Preferences on Android, `localStorage` for headless flows), the client mode, and server-address rules |
 | `src/routes/lesson-test-harness.svelte`, `session-thread-test-page.svelte` | wrappers for component tests |
 | `src/lib/code/`, `lib/components/settings-terminal.svelte` | Code sessions: the page, xterm.js panes, tabs and split, the Settings → Terminal section ([terminal](terminal.md)) |
-| `src/lib/markdown/` | assistant markdown: Streamdown-style top-level blocks, each parsed by LH's unified/remark stack and sanitized; math, Shiki code, app-owned Mermaid; learner text stays plain |
+| `src/lib/markdown/` | LH's unified/remark stack parses and sanitizes Streamdown-style blocks of assistant Markdown. Supports math, Shiki code, and Mermaid diagrams rendered by Pele. Learner text stays plain. |
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
 | `src/lib/api/client.ts` (`openExternal`, `onLinkRefused`) | opening an external link with `window.open`, and the `verstehen:link-refused` window event the desktop shell raises when it declines one |
@@ -38,6 +38,10 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 - **Look:** sleek and minimal, modeled on T3 Code. Tailwind v4, shadcn-svelte on bits-ui,
   tailwind-variants, `@lucide/svelte`. Dark by default; Dark / Light / System through mode-watcher,
   saved in localStorage and applied before first paint.
+- Mermaid fences lazy-load Pele. Its SVGs are cached by source and receive
+  unique fragment IDs. Diagram colors follow the app theme through CSS. Pele renders with links and
+  images disabled. KaTeX supplies measured MathML for `$$...$$` in supported diagram labels.
+  The Svelte block owns source copy, expansion, and error recovery.
 - **New sessions:** `/session/new` is the teaching screen, `/session/new?mode=practice` the
   practice one, and `/session/new?mode=chat` the general chat one; the `Teach | Practice | Chat`
   toggle navigates between them without remounting, so the draft and picked nodes stay (`NodePicker`
