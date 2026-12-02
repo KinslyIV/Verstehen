@@ -9,6 +9,8 @@
 		type SettingsStatus
 	} from '#lib/api/client.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import TerminalSwatches from '#lib/code/terminal-swatches.svelte';
 	import { MAX_FONT_SIZE, MIN_FONT_SIZE } from '#lib/code/terminal-settings.svelte.js';
 	import { onReconnect } from './settings-reconnect.js';
 
@@ -17,7 +19,8 @@
 		font_family: null,
 		font_size: 13,
 		ligatures: false,
-		gpu_rendering: false
+		gpu_rendering: false,
+		colors: null
 	};
 
 	let current = $state<SettingsStatus>();
@@ -184,6 +187,32 @@
 				class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
 			/>
 		</Switch.Root>
+	</div>
+	<div
+		data-testid="terminal-row-colors"
+		class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4"
+	>
+		<div>
+			<h3 class="text-sm font-medium">Colors</h3>
+			<p class="text-sm text-muted-foreground">
+				Ask Chat to port your kitty theme, or any other terminal's
+			</p>
+		</div>
+		<div class="flex items-center gap-3">
+			{#if terminal.colors}
+				<TerminalSwatches colors={terminal.colors} />
+			{:else}
+				<span class="text-sm text-muted-foreground">Verstehen theme</span>
+			{/if}
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={!current || saving || !terminal.colors}
+				onclick={() => void save({ colors: null })}
+			>
+				Reset colors
+			</Button>
+		</div>
 	</div>
 </div>
 {#if error}<p role="alert" class="mt-2 text-sm text-destructive">{error}</p>{/if}

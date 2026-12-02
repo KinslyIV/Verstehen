@@ -78,7 +78,13 @@ async def terminal_websocket(
         return
     with subscription:
         try:
-            await websocket.send_json({"type": "replay-start"})
+            await websocket.send_json(
+                {
+                    "type": "replay-start",
+                    "cols": terminal.widest_cols,
+                    "rows": terminal.rows,
+                }
+            )
             if subscription.scrollback:
                 await websocket.send_bytes(subscription.scrollback)
             await websocket.send_json({"type": "replay-end"})

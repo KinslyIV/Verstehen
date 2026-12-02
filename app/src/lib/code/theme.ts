@@ -1,5 +1,8 @@
 import type { ITheme } from '@xterm/xterm';
+import type { Settings } from '#lib/api/client.js';
 import { tokenHex } from '#lib/graph/theme-colors.js';
+
+export type TerminalColors = NonNullable<NonNullable<Settings['terminal']>['colors']>;
 
 const DARK_ANSI: Omit<
 	ITheme,
@@ -55,8 +58,40 @@ const LIGHT_ANSI: Omit<
 	brightWhite: '#1f2328'
 };
 
-/** Resolve app CSS tokens (oklch) to #rrggbb hex values for xterm's WebGL renderer. */
-export function readTerminalTheme(): ITheme {
+const ANSI_NAMES = [
+	'black',
+	'red',
+	'green',
+	'yellow',
+	'blue',
+	'magenta',
+	'cyan',
+	'white',
+	'brightBlack',
+	'brightRed',
+	'brightGreen',
+	'brightYellow',
+	'brightBlue',
+	'brightMagenta',
+	'brightCyan',
+	'brightWhite'
+] as const;
+
+function customTheme(colors: TerminalColors): ITheme {
+	return {
+		background: colors.background,
+		foreground: colors.foreground,
+		cursor: colors.cursor,
+		cursorAccent: colors.background,
+		selectionBackground: colors.selection_background,
+		selectionInactiveBackground: colors.selection_background,
+		...Object.fromEntries(ANSI_NAMES.map((name, index) => [name, colors.palette[index]]))
+	};
+}
+
+/** The user's terminal colors, or else the app's CSS tokens (oklch) resolved to #rrggbb hex. */
+export function readTerminalTheme(colors: TerminalColors | null = null): ITheme {
+	if (colors) return customTheme(colors);
 	const dark = document.documentElement.classList.contains('dark');
 	const background = tokenHex('--background');
 	const foreground = tokenHex('--foreground');
@@ -74,8 +109,8 @@ export function readTerminalTheme(): ITheme {
 }
 
 /** Notify when the root theme class or inline style changes; returns a cleanup function. */
-export function observeTerminalTheme(onChange: (theme: ITheme) => void): () => void {
-	const observer = new MutationObserver(() => onChange(readTerminalTheme()));
+export function observeTerminalTheme(onChange: () => void): () => void {
+	const observer = new MutationObserver(onChange);
 	observer.observe(document.documentElement, {
 		attributes: true,
 		attributeFilter: ['class', 'style']

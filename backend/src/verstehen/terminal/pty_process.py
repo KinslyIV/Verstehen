@@ -195,7 +195,9 @@ def _set_window_size(fd: int, rows: int, cols: int) -> None:
 
 
 class PtyProcess:
-    """One child on its own PTY: scrollback, capped subscribers, and a reaper independent of output."""
+    """One child on its own PTY: scrollback, capped subscribers, and a reaper independent of output.
+    `widest_cols` is the widest the PTY has been: scrollback laid out for it needs that width.
+    """
 
     def __init__(
         self,
@@ -222,6 +224,7 @@ class PtyProcess:
         self.cwd = cwd
         self.rows = rows
         self.cols = cols
+        self.widest_cols = cols
         self.pid: int = proc.pid
         self.exited = False
         self.exit_code: int | None = None
@@ -435,6 +438,7 @@ class PtyProcess:
         validate_dimensions(rows, cols)
         self.rows = rows
         self.cols = cols
+        self.widest_cols = max(self.widest_cols, cols)
         if not self._master_closed:
             _set_window_size(self._master_fd, rows, cols)
 

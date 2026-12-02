@@ -7,7 +7,8 @@ import { proposalOutcomes, type Preview } from './settings-proposal.js';
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
 	applySettingsProposal: vi.fn(),
-	dismissSettingsProposal: vi.fn()
+	dismissSettingsProposal: vi.fn(),
+	announceSavedSettings: vi.fn().mockResolvedValue(undefined)
 }));
 
 function item(id: string, change: Record<string, unknown>, preview: Preview) {
@@ -273,4 +274,61 @@ test('a_refused_apply_shows_the_servers_error_and_keeps_the_card_open', async ()
 		.element(screen.getByTestId('settings-proposal-error'))
 		.toHaveTextContent('This session is busy — try again when it finishes');
 	await expect.element(screen.getByRole('button', { name: 'Apply' })).toBeEnabled();
+});
+
+const look = { font_family: null, font_size: 13, ligatures: false, colors: null };
+const proposedColors = {
+	background: '#1a1b26',
+	foreground: '#c0caf5',
+	cursor: '#c0caf5',
+	selection_background: '#33467c',
+	palette: Array.from({ length: 16 }, (_, index) => `#${index.toString(16).repeat(6)}`)
+};
+const terminal = item(
+	'item-1',
+	{ type: 'terminal_appearance', font_size: 16 },
+	{
+		kind: 'terminal_appearance',
+		current: look,
+		proposed: { ...look, font_family: 'Fira Code', font_size: 16, colors: proposedColors }
+	}
+);
+
+test('a_terminal_appearance_item_shows_the_proposed_font_size_and_swatches', async () => {
+	const screen = await render(SettingsProposalCard, {
+		result: proposal([terminal]),
+		sessionId: 's1'
+	});
+	const change = screen.getByTestId('settings-proposal-terminal');
+	await expect.element(change).toBeVisible();
+	const text = change.element().textContent?.replace(/\s+/g, ' ');
+	expect(text).toContain('Font: System default → changes to Fira Code');
+	expect(text).toContain('Size: 13 px → changes to 16 px');
+	expect(text).toContain('Ligatures: Off');
+	await expect.element(change.getByTestId('terminal-swatches')).toBeVisible();
+});
+
+test('applying_a_terminal_appearance_item_tells_open_terminals_the_settings_changed', async () => {
+	vi.mocked(api.applySettingsProposal).mockResolvedValueOnce(
+		outcome([{ id: 'item-1', status: 'applied' }])
+	);
+	const screen = await render(SettingsProposalCard, {
+		result: proposal([terminal]),
+		sessionId: 's1'
+	});
+	await screen.getByRole('button', { name: 'Apply' }).click();
+	await vi.waitFor(() => expect(api.announceSavedSettings).toHaveBeenCalledTimes(1));
+});
+
+test('a_stale_terminal_appearance_item_lists_what_the_terminal_has_now', async () => {
+	vi.mocked(api.applySettingsProposal).mockResolvedValueOnce(
+		outcome([{ id: 'item-1', status: 'stale', current: { font_size: 20 } }])
+	);
+	const screen = await render(SettingsProposalCard, {
+		result: proposal([terminal]),
+		sessionId: 's1'
+	});
+	await screen.getByRole('button', { name: 'Apply' }).click();
+	await expect.element(screen.getByText('Size now: 20 px')).toBeVisible();
+	expect(api.announceSavedSettings).not.toHaveBeenCalled();
 });

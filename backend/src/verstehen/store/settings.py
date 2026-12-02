@@ -1,7 +1,7 @@
 import math
 import re
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from aiosqlite import Connection
 from aiosqlite import Error as DatabaseError
@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    StringConstraints,
     TypeAdapter,
     ValidationError,
     field_validator,
@@ -151,6 +152,22 @@ class AgentSettings(BaseModel):
         return value if isinstance(value, bool) else True
 
 
+HexColor = Annotated[
+    str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$", to_lower=True)
+]
+
+
+class TerminalColors(BaseModel):
+    """A full terminal color scheme: strict #rrggbb colors and the 16 ANSI palette entries."""
+
+    model_config = ConfigDict(extra="forbid")
+    background: HexColor
+    foreground: HexColor
+    cursor: HexColor
+    selection_background: HexColor
+    palette: list[HexColor] = Field(min_length=16, max_length=16)
+
+
 class TerminalSettings(BaseModel):
     """Code-session terminal appearance; laptop-only, never synced."""
 
@@ -159,6 +176,7 @@ class TerminalSettings(BaseModel):
     font_size: int = Field(default=13, ge=8, le=32)
     ligatures: bool = False
     gpu_rendering: bool = False
+    colors: TerminalColors | None = None
 
     @field_validator("font_family", mode="before")
     @classmethod

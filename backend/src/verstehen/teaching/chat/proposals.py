@@ -16,6 +16,8 @@ from verstehen.store.settings import (
     SearchEngine,
     Settings,
     SlotName,
+    TerminalColors,
+    TerminalSettings,
     ThinkingLevel,
 )
 from verstehen.teaching.chat.hidden_args import hide_args, restore_args
@@ -58,6 +60,9 @@ NEVER_PROPOSABLE = (
     "overrides stay manual."
 )
 MCP_UNAVAILABLE = "MCP Servers isn't enabled here (desktop app only)."
+TERMINAL_UNAVAILABLE = "Terminal settings aren't available here (desktop app only)."
+MIN_FONT_SIZE = 8
+MAX_FONT_SIZE = 32
 
 SettingValue = bool | int | str | None
 
@@ -167,6 +172,33 @@ class McpToolSelectionChange(Change):
     )
 
 
+class TerminalAppearanceChange(Change):
+    """Change the Code terminals' font, size, ligatures, or colors (desktop app only).
+    Give only what changes; `colors` is the complete scheme.
+    """
+
+    type: Literal["terminal_appearance"]
+    font_family: str | None = Field(
+        default=None, description="An installed monospace font family name."
+    )
+    font_size: int | None = Field(
+        default=None, ge=MIN_FONT_SIZE, le=MAX_FONT_SIZE, description="Size in px."
+    )
+    ligatures: bool | None = None
+    colors: TerminalColors | None = Field(
+        default=None,
+        description=(
+            "The complete color scheme: background, foreground, cursor, "
+            "selection_background, and the 16 ANSI palette entries (0 to 15), "
+            "each as #rrggbb."
+        ),
+    )
+
+    def given(self) -> dict[str, object]:
+        """The fields the change sets, as settings values."""
+        return self.model_dump(exclude={"type"}, exclude_none=True)
+
+
 SettingsChange = Annotated[
     LessonSettingChange
     | ToolSettingChange
@@ -175,7 +207,8 @@ SettingsChange = Annotated[
     | PromptSwitchChange
     | McpAddServerChange
     | McpEditServerChange
-    | McpToolSelectionChange,
+    | McpToolSelectionChange
+    | TerminalAppearanceChange,
     Field(discriminator="type"),
 ]
 
@@ -224,12 +257,27 @@ class McpNewServerSnapshot(BaseModel):
     executable_target: str
 
 
+class TerminalLook(BaseModel):
+    """The terminal settings a proposal can change."""
+
+    font_family: str | None
+    font_size: int
+    ligatures: bool
+    colors: TerminalColors | None
+
+
+class TerminalSnapshot(BaseModel):
+    kind: Literal["terminal"] = "terminal"
+    look: TerminalLook
+
+
 Snapshot = Annotated[
     SettingSnapshot
     | ModelSlotSnapshot
     | PromptSnapshot
     | McpServerSnapshot
-    | McpNewServerSnapshot,
+    | McpNewServerSnapshot
+    | TerminalSnapshot,
     Field(discriminator="kind"),
 ]
 
@@ -291,12 +339,19 @@ class McpSelectionPreview(BaseModel):
     proposed: list[str]
 
 
+class TerminalPreview(BaseModel):
+    kind: Literal["terminal_appearance"] = "terminal_appearance"
+    current: TerminalLook
+    proposed: TerminalLook
+
+
 Preview = Annotated[
     SettingPreview
     | ModelSlotPreview
     | PromptPreview
     | McpCommandPreview
-    | McpSelectionPreview,
+    | McpSelectionPreview
+    | TerminalPreview,
     Field(discriminator="kind"),
 ]
 
@@ -329,13 +384,16 @@ class ProposalRefused(ValueError):
 
 @dataclass(frozen=True)
 class LiveState:
-    """What proposals are checked against; `mcp` is None where MCP Servers is not enabled."""
+    """What proposals are checked against; `mcp` is None where MCP Servers is not enabled
+    and `terminal_available` is False where Code terminals do not exist.
+    """
 
     settings: Settings
     prompt_switches: Mapping[str, object]
     data_dir: Path
     catalog: Sequence[ChatAccountCatalog]
     mcp: McpAccess | None
+    terminal_available: bool = False
 
 
 Checked = tuple[SettingsChange, Snapshot, Preview]
@@ -404,6 +462,8 @@ def target_of(change: SettingsChange) -> tuple[str, ...]:
             return ("mcp_command", change.server_id)
         case McpToolSelectionChange():
             return ("mcp_selection", change.server_id, change.agent)
+        case TerminalAppearanceChange():
+            return ("terminal_appearance",)
 
 
 def check_change(change: SettingsChange, live: LiveState) -> Checked:
@@ -424,6 +484,8 @@ def check_change(change: SettingsChange, live: LiveState) -> Checked:
             return check_mcp_edit(change, require_mcp(live))
         case McpToolSelectionChange():
             return check_mcp_selection(change, require_mcp(live))
+        case TerminalAppearanceChange():
+            return check_terminal_appearance(change, live)
 
 
 def setting_value(settings: Settings, name: str) -> SettingValue:
@@ -787,4 +849,44 @@ def check_mcp_selection(change: McpToolSelectionChange, mcp: McpAccess) -> Check
             current=current,
             proposed=tools,
         ),
+    )
+
+
+def terminal_look(terminal: TerminalSettings) -> TerminalLook:
+    return TerminalLook(
+        font_family=terminal.font_family,
+        font_size=terminal.font_size,
+        ligatures=terminal.ligatures,
+        colors=terminal.colors,
+    )
+
+
+def updated_terminal(
+    terminal: TerminalSettings, change: TerminalAppearanceChange
+) -> TerminalSettings:
+    return TerminalSettings.model_validate(terminal.model_dump() | change.given())
+
+
+def check_terminal_appearance(
+    change: TerminalAppearanceChange, live: LiveState
+) -> Checked:
+    if not live.terminal_available:
+        raise ProposalRefused(TERMINAL_UNAVAILABLE)
+    if change.font_family is not None:
+        family = change.font_family.strip()
+        if not family:
+            raise ProposalRefused("font_family cannot be blank.")
+        change = change.model_copy(update={"font_family": family})
+    if not change.given():
+        raise ProposalRefused(
+            "Give at least one of font_family, font_size, ligatures, colors."
+        )
+    current = terminal_look(live.settings.terminal)
+    proposed = terminal_look(updated_terminal(live.settings.terminal, change))
+    if proposed == current:
+        raise ProposalRefused("The terminals already look like this.")
+    return (
+        change,
+        TerminalSnapshot(look=current),
+        TerminalPreview(current=current, proposed=proposed),
     )

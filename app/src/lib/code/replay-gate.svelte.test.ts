@@ -44,3 +44,24 @@ test('input_stays_blocked_until_the_replayed_bytes_are_parsed', async () => {
 	expect(gate.allowsInput).toBe(true);
 	expect(onLive).toHaveBeenCalledTimes(1);
 });
+
+function wrappedPromptRows(replayCols: number | undefined) {
+	const terminal = new Terminal({ cols: 61, rows: 8, allowProposedApi: true });
+	const gate = createReplayGate(terminal, () => terminal.resize(61, 8));
+	gate.start(replayCols ? { cols: replayCols, rows: 8 } : undefined);
+	const zshPromptSpace = (cols: number) => `%${' '.repeat(cols - 1)}\r \r\r> `;
+	terminal.write(`${zshPromptSpace(127)}ls\r\n${zshPromptSpace(127)}`);
+	gate.end();
+	return write(terminal, '').then(() =>
+		Array.from({ length: 8 }, (_, index) =>
+			terminal.buffer.active.getLine(index)?.translateToString(true).trim()
+		)
+	);
+}
+
+test('scrollback_laid_out_for_a_wider_pty_is_replayed_at_that_width_so_no_prompt_marker_wraps', async () => {
+	expect(await wrappedPromptRows(undefined)).toContain('%');
+	const rows = await wrappedPromptRows(127);
+	expect(rows).not.toContain('%');
+	expect(rows).toContain('> ls');
+});

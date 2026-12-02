@@ -33,6 +33,13 @@ HOST = "127.0.0.1:8765"
 COOKIE_HEADERS = {"Cookie": f"{TOKEN_COOKIE}={TOKEN}"}
 
 
+def receive_replay_start(ws) -> dict:
+    """The replay-start frame, with the width the replayed scrollback needs and the PTY's rows."""
+    frame = ws.receive_json()
+    assert frame["type"] == "replay-start"
+    return frame
+
+
 def _data_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -369,7 +376,7 @@ def test_websocket_frames_the_scrollback_replay_between_start_and_end_markers(
         with client.websocket_connect(
             f"/api/terminals/{terminal_id}/ws", headers=ws_headers
         ) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            receive_replay_start(ws)
             assert ws.receive_json() == {"type": "replay-end"}
             ws.send_bytes(b"echo __LIVE_OUTPUT__\n")
             received = bytearray()
@@ -396,13 +403,13 @@ def test_output_before_the_first_attach_is_live_and_a_second_attach_replays_it(
         ws_headers = {"host": HOST, "origin": ORIGIN}
         url = f"/api/terminals/{terminal_id}/ws"
         with client.websocket_connect(url, headers=ws_headers) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            receive_replay_start(ws)
             assert ws.receive_json() == {"type": "replay-end"}
             live = bytearray()
             while b"__QUERY_BEFORE__" not in live:
                 live.extend(ws.receive_bytes())
         with client.websocket_connect(url, headers=ws_headers) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            receive_replay_start(ws)
             assert b"__QUERY_BEFORE__" in ws.receive_bytes()
             assert ws.receive_json() == {"type": "replay-end"}
 
@@ -451,7 +458,11 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
         with client.websocket_connect(
             f"/api/terminals/{terminal_id}/ws", headers=ws_headers
         ) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            assert receive_replay_start(ws) == {
+                "type": "replay-start",
+                "cols": 110,
+                "rows": 35,
+            }
             scrollback = ws.receive_bytes()
             assert b"__WS_ECHO_35 110__" in scrollback
             assert ws.receive_json() == {"type": "replay-end"}
@@ -1342,11 +1353,43 @@ def test_output_whose_send_failed_is_live_again_for_the_next_attach(
         with monkeypatch.context() as patch:
             patch.setattr(WebSocket, "send_bytes", disconnect_on_send)
             with client.websocket_connect(url, headers=ws_headers) as ws:
-                assert ws.receive_json() == {"type": "replay-start"}
+                receive_replay_start(ws)
                 assert ws.receive_json() == {"type": "replay-end"}
         with client.websocket_connect(url, headers=ws_headers) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            receive_replay_start(ws)
             assert ws.receive_json() == {"type": "replay-end"}
             live = bytearray()
             while b"__NEVER_SENT__" not in live:
                 live.extend(ws.receive_bytes())
+
+
+def test_replay_start_announces_the_widest_the_pty_was_and_its_current_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "widest-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = {"host": HOST, "origin": ORIGIN, "x-verstehen-token": TOKEN}
+        session_id, terminal_id = _create_desktop_code_session(client, project)
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        url = f"/api/terminals/{terminal_id}/ws"
+        with client.websocket_connect(url, headers=headers) as ws:
+            assert receive_replay_start(ws) == {
+                "type": "replay-start",
+                "cols": 80,
+                "rows": 24,
+            }
+            ws.send_text(json.dumps({"type": "resize", "cols": 120, "rows": 40}))
+            ws.send_text(json.dumps({"type": "resize", "cols": 61, "rows": 30}))
+            ws.send_bytes(b'printf "__SIZED_%s__\\n" "$(stty size)"\n')
+            received = bytearray()
+            while b"__SIZED_30 61__" not in received:
+                received.extend(ws.receive().get("bytes") or b"")
+        with client.websocket_connect(url, headers=headers) as ws:
+            assert receive_replay_start(ws) == {
+                "type": "replay-start",
+                "cols": 120,
+                "rows": 30,
+            }

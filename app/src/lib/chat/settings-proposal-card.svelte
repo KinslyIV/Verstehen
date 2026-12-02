@@ -3,6 +3,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		ApiError,
+		announceSavedSettings,
 		applySettingsProposal,
 		dismissSettingsProposal,
 		type ProposalOutcome,
@@ -11,6 +12,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import McpCommandChange from './mcp-command-change.svelte';
 	import PromptChange from './prompt-change.svelte';
+	import TerminalChange from './terminal-change.svelte';
 	import {
 		itemTitle,
 		modelText,
@@ -46,6 +48,15 @@
 		dismissed: { label: 'Dismissed', icon: CircleSlash, tone: 'text-muted-foreground' }
 	} as const;
 
+	function appliedTerminalAppearance(decided: ProposalOutcome): boolean {
+		return decided.items.some(
+			(item) =>
+				item.status === 'applied' &&
+				proposal?.items.find((candidate) => candidate.id === item.id)?.preview.kind ===
+					'terminal_appearance'
+		);
+	}
+
 	function outcomeOf(id: string): OutcomeItem | undefined {
 		return outcome?.items.find((item) => item.id === id);
 	}
@@ -60,6 +71,7 @@
 				action === 'apply'
 					? await applySettingsProposal(sessionId, callId, ticked)
 					: await dismissSettingsProposal(sessionId, callId);
+			if (appliedTerminalAppearance(replied)) void announceSavedSettings().catch(() => {});
 		} catch (cause) {
 			error =
 				cause instanceof ApiError
@@ -128,6 +140,8 @@
 							<p class="text-xs wrap-anywhere text-muted-foreground">
 								Added: {toolList(added)} · Removed: {toolList(removed)}
 							</p>
+						{:else if preview.kind === 'terminal_appearance'}
+							<TerminalChange {preview} />
 						{/if}
 					</div>
 					{#if decided}

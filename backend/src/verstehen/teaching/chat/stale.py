@@ -16,6 +16,8 @@ from verstehen.teaching.chat.proposals import (
     ProposalItem,
     ProposalRefused,
     SettingSnapshot,
+    TerminalAppearanceChange,
+    TerminalSnapshot,
     args_digest,
     edited_env,
     env_digest,
@@ -23,6 +25,7 @@ from verstehen.teaching.chat.proposals import (
     prompt_state,
     require_mcp,
     setting_value,
+    terminal_look,
 )
 from verstehen.teaching.chat.schemas import McpServer
 
@@ -44,6 +47,8 @@ def find_stale(item: ProposalItem, live: LiveState) -> StaleItem | None:
             return stale_edit(item, change, live)
         case McpToolSelectionChange():
             return stale_selection(item, change, live)
+        case TerminalAppearanceChange():
+            return stale_terminal(item, change, live)
     match snapshot:
         case SettingSnapshot():
             assert change.type in ("lesson_setting", "tool_setting")
@@ -69,6 +74,20 @@ def find_stale(item: ProposalItem, live: LiveState) -> StaleItem | None:
             )
         case _:
             raise ProposalRefused("This item does not match its recorded snapshot.")
+
+
+def stale_terminal(
+    item: ProposalItem, change: TerminalAppearanceChange, live: LiveState
+) -> StaleItem | None:
+    """Only the fields this change sets count."""
+    snapshot = item.snapshot
+    assert isinstance(snapshot, TerminalSnapshot)
+    now = terminal_look(live.settings.terminal).model_dump(mode="json")
+    recorded = snapshot.look.model_dump(mode="json")
+    touched = {name: now[name] for name in change.given()}
+    if touched == {name: recorded[name] for name in touched}:
+        return None
+    return StaleItem(touched)
 
 
 def stale_add(

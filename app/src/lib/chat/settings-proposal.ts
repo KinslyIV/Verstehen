@@ -1,5 +1,6 @@
 import type { Entry, ProposalOutcome } from '#lib/api/client.js';
 import { modelTabs, levelName } from '#lib/models/picks.js';
+import type { TerminalColors } from '#lib/code/theme.js';
 import { asObject } from '#lib/questions/question-input.js';
 
 /** The saved metadata of a `propose_settings_change` call; the backend's `chat/proposals.py` shapes. */
@@ -13,6 +14,12 @@ export interface CommandLine {
 	command: string;
 	args: string[];
 	env_names: string[];
+}
+export interface TerminalLook {
+	font_family: string | null;
+	font_size: number;
+	ligatures: boolean;
+	colors: TerminalColors | null;
 }
 export type Preview =
 	| { kind: 'setting'; current: SettingValue; proposed: SettingValue }
@@ -40,7 +47,8 @@ export type Preview =
 			agent: string;
 			current: string[];
 			proposed: string[];
-	  };
+	  }
+	| { kind: 'terminal_appearance'; current: TerminalLook; proposed: TerminalLook };
 export interface ProposalItem {
 	id: string;
 	change: { type: string; setting?: string; slot?: string; path?: string };
@@ -52,7 +60,14 @@ export interface Proposal {
 }
 export type OutcomeItem = ProposalOutcome['items'][number];
 
-const previewKinds = ['setting', 'model_slot', 'prompt', 'mcp_command', 'mcp_selection'];
+const previewKinds = [
+	'setting',
+	'model_slot',
+	'prompt',
+	'mcp_command',
+	'mcp_selection',
+	'terminal_appearance'
+];
 
 /** The proposal in a tool result's details; undefined when any item cannot be shown. */
 export function parseProposal(details: unknown): Proposal | undefined {
@@ -133,7 +148,17 @@ export function itemTitle({ change, preview }: ProposalItem): string {
 			return `${preview.current ? 'Edit' : 'Add'} MCP server: ${preview.server_name}`;
 		case 'mcp_selection':
 			return `MCP tools: ${preview.server_name} for ${preview.agent}`;
+		case 'terminal_appearance':
+			return 'Terminal appearance';
 	}
+}
+
+export function terminalFontText(family: string | null): string {
+	return family ?? 'System default';
+}
+
+export function sameColors(a: TerminalColors | null, b: TerminalColors | null): boolean {
+	return JSON.stringify(a) === JSON.stringify(b);
 }
 
 export function toolList(tools: string[]): string {
@@ -173,6 +198,8 @@ export function staleText(
 				text: typeof value?.text === 'string' ? value.text : undefined
 			};
 		}
+		case 'terminal_appearance':
+			return { lines: staleTerminalLines(value) };
 		default:
 			return { lines: staleServerLines(value, preview) };
 	}
@@ -196,5 +223,16 @@ function staleServerLines(value: Record<string, unknown> | undefined, preview: P
 		lines.push(
 			`Tools for ${preview.agent}: ${toolList(strings(asObject(value.selections)?.[preview.agent]))}`
 		);
+	return lines;
+}
+
+function staleTerminalLines(value: Record<string, unknown> | undefined): string[] {
+	const lines: string[] = [];
+	if (value && 'font_family' in value)
+		lines.push(`Font now: ${terminalFontText(value.font_family as string | null)}`);
+	if (value && 'font_size' in value) lines.push(`Size now: ${String(value.font_size)} px`);
+	if (value && 'ligatures' in value) lines.push(`Ligatures now: ${value.ligatures ? 'On' : 'Off'}`);
+	if (value && 'colors' in value)
+		lines.push(`Colors now: ${value.colors ? 'custom' : 'the Verstehen theme'}`);
 	return lines;
 }
