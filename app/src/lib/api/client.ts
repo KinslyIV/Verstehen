@@ -561,10 +561,15 @@ export async function getJobs(session: string, signal?: AbortSignal): Promise<Jo
 export async function abortJob(id: string): Promise<void> {
 	await requestSettled(`/api/jobs/${encodeURIComponent(id)}/abort`, { method: 'POST' });
 }
-export async function steerSession(id: string, steerId: string, text: string): Promise<void> {
+export async function steerSession(
+	id: string,
+	steerId: string,
+	text: string,
+	references: FileReference[] = []
+): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/steer`, {
 		method: 'POST',
-		body: JSON.stringify({ id: steerId, text })
+		body: JSON.stringify({ id: steerId, text, ...(references.length > 0 && { references }) })
 	});
 }
 export async function setArtifactView(

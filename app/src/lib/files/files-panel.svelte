@@ -7,11 +7,30 @@
 	import ImageViewer from './image-viewer.svelte';
 	import MarkdownViewer from './markdown-viewer.svelte';
 	import PdfViewer from './pdf-viewer.svelte';
+	import FileSelectionAsk from './file-selection-ask.svelte';
 	import { fileName, previewKindFromPath } from './preview.js';
 	import type { SessionFilesController } from './store.svelte.js';
 
-	let { files }: { files: SessionFilesController } = $props();
+	import type { FileReference } from '#lib/api/client.js';
+
+	let {
+		files,
+		canAsk = false,
+		askDisabledReason,
+		canSideChat = false,
+		onask,
+		onsidechat
+	}: {
+		files: SessionFilesController;
+		canAsk?: boolean;
+		askDisabledReason?: string;
+		canSideChat?: boolean;
+		onask?: (reference: FileReference) => void;
+		onsidechat?: (quote: string) => void;
+	} = $props();
+	let documentEl = $state<HTMLElement | null>(null);
 	const active = $derived(files.tabs.find((tab) => tab.path === files.activePath));
+	const activeKind = $derived(active ? previewKindFromPath(active.path) : undefined);
 	const empty = $derived(files.loaded && !files.attachments.length && !files.tabs.length);
 
 	$effect(() => {
@@ -113,7 +132,7 @@
 					<FileTree {files} />
 				</aside>
 			{/if}
-			<section class="min-w-0 flex-1" aria-label="Document">
+			<section bind:this={documentEl} class="min-w-0 flex-1" aria-label="Document">
 				{#if active}
 					{#key active.path}
 						{@const kind = previewKindFromPath(active.path)}
@@ -146,6 +165,9 @@
 								jumpToken={files.jump?.path === active.path ? files.jump.token : 0}
 								onstatechange={update}
 								onclose={close}
+								canAskPage={canAsk}
+								onaskpage={(page) =>
+									onask?.({ path: active.path, name: fileName(active.path), page, quote: null })}
 							/>
 						{:else}
 							<p
@@ -162,6 +184,18 @@
 					</p>
 				{/if}
 			</section>
+			{#if active && activeKind && ['pdf', 'markdown', 'code'].includes(activeKind) && onask && onsidechat}
+				<FileSelectionAsk
+					viewport={documentEl}
+					path={active.path}
+					kind={activeKind}
+					{canAsk}
+					{askDisabledReason}
+					{canSideChat}
+					{onask}
+					{onsidechat}
+				/>
+			{/if}
 		</div>
 	{/if}
 </div>

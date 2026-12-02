@@ -37,6 +37,7 @@
 		jumpToken = 0,
 		onstatechange,
 		onclose,
+		canAskPage = true,
 		onaskpage
 	}: {
 		sessionId: string;
@@ -46,6 +47,7 @@
 		jumpToken?: number;
 		onstatechange: (position: { page?: number; zoom?: number }) => void;
 		onclose?: () => void;
+		canAskPage?: boolean;
 		onaskpage?: (page: number) => void;
 	} = $props();
 
@@ -446,6 +448,7 @@
 				variant="outline"
 				size="xs"
 				data-testid="pdf-ask-page"
+				disabled={!canAskPage}
 				onclick={() => onaskpage?.(currentPage)}
 			>
 				<MessageSquarePlus aria-hidden="true" />Ask p. {currentPage}

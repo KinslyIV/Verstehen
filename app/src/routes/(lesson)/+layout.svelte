@@ -117,6 +117,13 @@
 		else panelOpen = true;
 	}
 
+	function openSideChatWithQuote(quote: string) {
+		const segment = watched?.record?.side_segments.current;
+		if (!watched || !segment) return;
+		watched.side.open(segment, quote);
+		openTab('side-chat');
+	}
+
 	setPlanPanel({
 		watch(controller) {
 			watched = controller;
@@ -209,7 +216,16 @@
 {/snippet}
 {#snippet filesBody()}
 	{#if sessionFiles}
-		{#key sessionFiles.sessionId}<FilesPanel files={sessionFiles} />{/key}
+		{#key sessionFiles.sessionId}<FilesPanel
+				files={sessionFiles}
+				canAsk={watched?.canAddComposerReference ?? false}
+				askDisabledReason={watched?.pendingQuestion || watched?.activeProblem
+					? 'Finish or dismiss question first'
+					: 'Max 5 quotes'}
+				canSideChat={Boolean(watched?.record?.side_segments.current)}
+				onask={(reference) => watched?.addReference(reference)}
+				onsidechat={openSideChatWithQuote}
+			/>{/key}
 	{/if}
 {/snippet}
 {#snippet sideChatBody()}

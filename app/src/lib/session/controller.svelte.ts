@@ -10,6 +10,7 @@ import {
 	steerSession,
 	streamTurn,
 	type Entry,
+	type FileReference,
 	type DismissInput,
 	type QuestionAnswer,
 	type SessionDetail,
@@ -35,6 +36,12 @@ import { phaseTimeline } from '#lib/teaching/phases.js';
 import { planFromResult, type Plan } from '#lib/teaching/plan.js';
 import { dismissedAnswer, type QuestionDraft } from '#lib/questions/question-core.js';
 
+const MAX_REFERENCES = 5;
+const sameReference = (a: FileReference, b: FileReference) =>
+	a.path === b.path &&
+	(a.page ?? null) === (b.page ?? null) &&
+	(a.quote ?? null) === (b.quote ?? null);
+
 /** Own one mounted session thread's reactive state, send/attach recovery, and saved/live entry merge.
  * Disposal cancels this controller's reads and streams; the backend owns the running turn.
  */
@@ -42,6 +49,9 @@ export class SessionController {
 	record = $state<SessionDetail>();
 	entries = $state<Entry[]>([]);
 	draft = $state('');
+	/** Quoted file passages waiting in the composer, sent with the next message or steer. */
+	pendingReferences = $state<FileReference[]>([]);
+	composerFocusToken = $state(0);
 	busy = $state(false);
 	loading = $state(true);
 	error = $state<string | null>(null);
@@ -94,6 +104,9 @@ export class SessionController {
 		const id = this.activeProblem?.toolCallId;
 		if (id) this.thinkingDrafts.set(id, text);
 	}
+	canAddComposerReference = $derived(
+		!this.pendingQuestion && !this.activeProblem && this.pendingReferences.length < MAX_REFERENCES
+	);
 	/** A failed reply behind a compaction cannot be retried (LearnHarness `failedTail`). */
 	retryBlocked = $derived(
 		failedResponseAtEnd(this.record?.entries ?? [])?.afterCompaction ?? false
@@ -346,24 +359,50 @@ export class SessionController {
 			if (type === 'text') await this.steer();
 			return;
 		}
-		await this.submit(type === 'text' ? { type, text: this.draft } : { type });
+		await this.submit(
+			type === 'text'
+				? {
+						type,
+						text: this.draft,
+						...(this.pendingReferences.length > 0 && { references: [...this.pendingReferences] })
+					}
+				: { type }
+		);
 	}
 
 	/** Steer the running turn; a refused steer (the turn just ended) is sent as a normal message. */
 	private async steer(): Promise<void> {
 		const text = this.draft;
+		const references = [...this.pendingReferences];
 		const steer = { id: `steer_${crypto.randomUUID()}`, text };
 		this.draft = '';
+		this.pendingReferences = [];
 		this.steers.push(steer);
 		try {
-			await steerSession(this.id, steer.id, text);
+			await steerSession(this.id, steer.id, text, references);
 		} catch (error) {
 			this.steers = this.steers.filter((queued) => queued.id !== steer.id);
 			this.draft = text;
+			this.pendingReferences = references;
 			if (error instanceof ApiError && error.status === 409)
-				await this.submit({ type: 'text', text });
+				await this.submit({ type: 'text', text, ...(references.length > 0 && { references }) });
 			else this.fail(error);
 		}
+	}
+
+	addReference(reference: FileReference): void {
+		if (!this.canAddComposerReference) return;
+		if (!this.pendingReferences.some((known) => sameReference(known, reference)))
+			this.pendingReferences.push(reference);
+		this.composerFocusToken++;
+	}
+
+	removeReference(index: number): void {
+		this.pendingReferences.splice(index, 1);
+	}
+
+	clearReferences(): void {
+		this.pendingReferences = [];
 	}
 
 	setInverted(entryId: string, inverted: boolean): void {
@@ -459,7 +498,11 @@ export class SessionController {
 		const text = this.draft;
 		const thinkingId = input.type === 'thinking' ? input.problem_call_id : undefined;
 		const thinking = thinkingId ? this.thinkingDrafts.get(thinkingId) : undefined;
-		if (input.type === 'text') this.draft = '';
+		const references = input.type === 'text' ? (input.references ?? []) : [];
+		if (input.type === 'text') {
+			this.draft = '';
+			this.pendingReferences = [];
+		}
 		const failureBeforeRetry = input.type === 'retry' ? this.error : null;
 		this.error = null;
 		this.notice = null;
@@ -501,7 +544,10 @@ export class SessionController {
 				this.busy = false;
 			}
 		} catch (error) {
-			if (!accepted && input.type === 'text') this.draft = text;
+			if (!accepted && input.type === 'text') {
+				this.draft = text;
+				this.pendingReferences = references;
+			}
 			this.automaticContinuationBlocked = true;
 			if (error instanceof ApiError && error.code === 'models_not_configured') {
 				this.setupOpen = true;

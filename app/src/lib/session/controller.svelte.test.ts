@@ -480,7 +480,8 @@ test('text_steers_while_busy_and_sends_normally_when_idle', async () => {
 	expect(api.steerSession).toHaveBeenCalledWith(
 		'one',
 		expect.stringMatching(/^steer_/),
-		'Use a bike'
+		'Use a bike',
+		[]
 	);
 	expect(api.postInput).not.toHaveBeenCalled();
 	expect(controller.draft).toBe('');
@@ -718,4 +719,63 @@ test('a_sibling_question_in_the_same_message_marks_was_question_until_the_batch_
 	);
 	expect(controller.pendingQuestion).toBeUndefined();
 	expect(controller.questionArrival.wasQuestion).toBe(false);
+});
+
+const quote: api.FileReference = { path: '/n/a.pdf', name: 'a.pdf', page: 3, quote: 'Entropy' };
+
+test('references_are_capped_at_five_and_identical_ones_are_not_repeated', async () => {
+	await controller.load();
+	controller.addReference(quote);
+	controller.addReference({ ...quote });
+	expect(controller.pendingReferences).toEqual([quote]);
+	for (let page = 4; page < 9; page++) controller.addReference({ ...quote, page });
+	expect(controller.pendingReferences).toHaveLength(5);
+	expect(controller.canAddComposerReference).toBe(false);
+	controller.removeReference(0);
+	expect(controller.pendingReferences).toHaveLength(4);
+	controller.clearReferences();
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('a_send_carries_references_and_a_refused_send_restores_them', async () => {
+	await controller.load();
+	controller.draft = 'Explain this';
+	controller.addReference(quote);
+	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'text', text: 'Explain this', references: [quote] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.pendingReferences).toEqual([quote]);
+	await controller.send();
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('a_mid_turn_steer_carries_references_and_a_failed_steer_restores_them', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use this';
+	controller.addReference(quote);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(400, undefined, 'bad'));
+	await controller.send();
+	expect(api.steerSession).toHaveBeenCalledWith(
+		'one',
+		expect.stringMatching(/^steer_/),
+		'Use this',
+		[quote]
+	);
+	expect(controller.pendingReferences).toEqual([quote]);
+	expect(controller.draft).toBe('Use this');
+	await controller.send();
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('references_cannot_be_added_while_a_question_owns_the_dock', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
+	await controller.load();
+	expect(controller.pendingQuestion).toBeDefined();
+	controller.addReference(quote);
+	expect(controller.pendingReferences).toEqual([]);
 });
