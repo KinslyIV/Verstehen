@@ -70,6 +70,10 @@
 				checked={Boolean(node.properties.checked)}
 			/>
 		{:else if node.tagName === 'source'}<svelte:element this={node.tagName} {...attributes(node)} />
+		{:else if node.tagName === 'img'}<img
+				{...attributes(node)}
+				class="my-3 max-w-full rounded-md"
+			/>
 		{:else if node.tagName === 'br'}<br />
 		{:else if node.tagName === 'hr'}<hr />
 		{:else}

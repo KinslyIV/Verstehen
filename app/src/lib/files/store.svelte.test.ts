@@ -1,0 +1,188 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import * as api from '#lib/api/client.js';
+import { SessionFilesController } from './store.svelte.js';
+
+vi.mock('#lib/api/client.js', async (original) => ({
+	...(await original<typeof api>()),
+	getSessionFiles: vi.fn(),
+	attachSessionFiles: vi.fn(),
+	detachSessionFile: vi.fn(),
+	listSessionFileTree: vi.fn(),
+	saveSessionViewerState: vi.fn(),
+	pickSessionFolder: vi.fn(),
+	pickSessionFiles: vi.fn()
+}));
+
+const folder = { path: '/notes', kind: 'folder', name: 'notes', exists: true } as const;
+const file = {
+	path: '/books/a.pdf',
+	kind: 'file',
+	name: 'a.pdf',
+	exists: true,
+	preview: 'pdf'
+} as const;
+const state = (
+	attachments: api.AttachedItem[] = [folder],
+	viewer_state: api.SessionViewerState = { tree_open: true }
+): api.SessionFilesState => ({ attachments, viewer_state });
+
+async function loaded(initial = state()) {
+	vi.mocked(api.getSessionFiles).mockResolvedValue(initial);
+	const files = new SessionFilesController('s1');
+	await files.load();
+	return files;
+}
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	vi.useFakeTimers();
+	vi.mocked(api.saveSessionViewerState).mockResolvedValue(state());
+});
+afterEach(() => vi.useRealTimers());
+
+test('saved_attachments_tabs_and_tree_state_are_restored_on_load', async () => {
+	const files = await loaded(
+		state([folder], {
+			tabs: [{ path: '/notes/a.md', scroll_top: 40 }],
+			active_path: '/notes/a.md',
+			tree_open: false
+		})
+	);
+	expect(files.attachments).toEqual([folder]);
+	expect(files.tabs).toEqual([{ path: '/notes/a.md', scroll_top: 40 }]);
+	expect(files.activePath).toBe('/notes/a.md');
+	expect(files.treeOpen).toBe(false);
+});
+
+test('attaching_a_folder_lists_its_first_level_and_attaching_files_adds_them', async () => {
+	const files = await loaded(state([]));
+	vi.mocked(api.pickSessionFolder).mockResolvedValue('/notes');
+	vi.mocked(api.attachSessionFiles).mockResolvedValue(state([folder]));
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([
+		{ name: 'a.md', path: '/notes/a.md', kind: 'file', preview: 'markdown' }
+	]);
+	await files.attachFolder();
+	expect(api.attachSessionFiles).toHaveBeenCalledWith('s1', ['/notes']);
+	expect(files.directories.get('/notes')).toMatchObject({ status: 'ready' });
+	vi.mocked(api.pickSessionFiles).mockResolvedValue(['/books/a.pdf']);
+	vi.mocked(api.attachSessionFiles).mockResolvedValue(state([folder, file]));
+	await files.attachFiles();
+	expect(files.attachments.map((item) => item.path)).toEqual(['/notes', '/books/a.pdf']);
+});
+
+test('a_refused_attach_shows_the_error_and_keeps_the_attachments', async () => {
+	const files = await loaded();
+	vi.mocked(api.pickSessionFiles).mockResolvedValue(['/home/me/.ssh/id']);
+	vi.mocked(api.attachSessionFiles).mockRejectedValue(
+		new api.ApiError(400, undefined, 'That path is protected.')
+	);
+	await files.attachFiles();
+	expect(files.error).toBe('That path is protected.');
+	expect(files.attachments).toEqual([folder]);
+});
+
+test('directories_are_listed_once_and_cached_until_the_root_is_detached', async () => {
+	const files = await loaded();
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/notes', '/notes');
+	await files.toggleDir('/notes', '/notes');
+	await files.toggleDir('/notes', '/notes');
+	expect(api.listSessionFileTree).toHaveBeenCalledTimes(1);
+	expect(api.listSessionFileTree).toHaveBeenCalledWith('s1', '/notes', '', expect.anything());
+	await files.toggleDir('/notes', '/notes/sub');
+	expect(vi.mocked(api.listSessionFileTree).mock.calls[1].slice(0, 3)).toEqual([
+		's1',
+		'/notes',
+		'sub'
+	]);
+	vi.mocked(api.detachSessionFile).mockResolvedValue(state([], { tabs: [], tree_open: true }));
+	await files.detach('/notes');
+	expect(files.directories.size).toBe(0);
+	expect(files.attachments).toEqual([]);
+});
+
+test('detaching_adopts_the_tabs_the_backend_kept', async () => {
+	const files = await loaded(
+		state([folder, file], {
+			tabs: [{ path: '/notes/a.md' }, { path: '/books/a.pdf' }],
+			active_path: '/notes/a.md',
+			tree_open: true
+		})
+	);
+	vi.mocked(api.detachSessionFile).mockResolvedValue(
+		state([file], {
+			tabs: [{ path: '/books/a.pdf' }],
+			active_path: '/books/a.pdf',
+			tree_open: true
+		})
+	);
+	await files.detach('/notes');
+	expect(files.tabs.map((tab) => tab.path)).toEqual(['/books/a.pdf']);
+	expect(files.activePath).toBe('/books/a.pdf');
+});
+
+test('opening_and_closing_tabs_activates_neighbours_and_saves_immediately', async () => {
+	const files = await loaded();
+	files.openTab('/notes/a.md');
+	files.openTab('/notes/b.md');
+	files.openTab('/notes/a.md');
+	expect(files.tabs.map((tab) => tab.path)).toEqual(['/notes/a.md', '/notes/b.md']);
+	expect(files.activePath).toBe('/notes/a.md');
+	files.closeTab('/notes/a.md');
+	expect(files.activePath).toBe('/notes/b.md');
+	await vi.advanceTimersByTimeAsync(0);
+	expect(api.saveSessionViewerState).toHaveBeenLastCalledWith('s1', {
+		tabs: [{ path: '/notes/b.md' }],
+		active_path: '/notes/b.md',
+		tree_open: true
+	});
+});
+
+test('opening_a_thirteenth_file_closes_the_oldest_inactive_tab', async () => {
+	const files = await loaded();
+	for (let i = 1; i <= 12; i++) files.openTab(`/notes/${i}.md`);
+	files.setActiveTab('/notes/1.md');
+	files.openTab('/notes/13.md');
+	expect(files.tabs).toHaveLength(12);
+	expect(files.tabs.map((tab) => tab.path)).not.toContain('/notes/2.md');
+	expect(files.tabs.map((tab) => tab.path)).toContain('/notes/1.md');
+	expect(files.activePath).toBe('/notes/13.md');
+});
+
+test('reading_positions_save_once_after_a_pause_and_never_overlap', async () => {
+	const files = await loaded();
+	files.openTab('/notes/a.md');
+	await vi.advanceTimersByTimeAsync(0);
+	vi.mocked(api.saveSessionViewerState).mockClear();
+	files.updateTabPosition('/notes/a.md', { scroll_top: 10 });
+	files.updateTabPosition('/notes/a.md', { scroll_top: 90 });
+	await vi.advanceTimersByTimeAsync(299);
+	expect(api.saveSessionViewerState).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(1);
+	expect(api.saveSessionViewerState).toHaveBeenCalledTimes(1);
+	expect(vi.mocked(api.saveSessionViewerState).mock.calls[0][1].tabs).toEqual([
+		{ path: '/notes/a.md', scroll_top: 90 }
+	]);
+});
+
+test('citations_open_attached_files_at_a_page_and_unattached_ones_show_a_notice', async () => {
+	const files = await loaded(state([folder, file]));
+	files.openTab('/notes/a.md');
+	await files.openCitation('/books/a.pdf', 12);
+	expect(files.activePath).toBe('/books/a.pdf');
+	expect(files.tabs.find((tab) => tab.path === '/books/a.pdf')?.page).toBe(12);
+	expect(files.jump).toMatchObject({ path: '/books/a.pdf', page: 12 });
+	await files.openCitation('/elsewhere/b.pdf', 3);
+	expect(files.notice).toBe('b.pdf is not attached to this session any more.');
+	expect(files.activePath).toBe('/books/a.pdf');
+	expect(files.tabs).toHaveLength(2);
+	files.dismissNotice();
+	expect(files.notice).toBeNull();
+});
+
+test('a_citation_into_a_missing_root_explains_it_is_gone_from_disk', async () => {
+	const files = await loaded(state([{ ...folder, exists: false }]));
+	await files.openCitation('/notes/a.md');
+	expect(files.notice).toBe('notes is no longer on disk.');
+	expect(files.tabs).toEqual([]);
+});

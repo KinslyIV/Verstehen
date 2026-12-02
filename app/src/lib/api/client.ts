@@ -77,6 +77,13 @@ export type TerminalAgent = components['schemas']['TerminalAgent'];
 export type PaneKind = TerminalAgent['kind'];
 export type ReconciledLayout = components['schemas']['ReconciledLayout'];
 export type ProposalOutcome = components['schemas']['ProposalOutcome'];
+export type SessionFilesState = components['schemas']['SessionFilesState'];
+export type AttachedItem = components['schemas']['AttachedItem'];
+export type TreeEntry = components['schemas']['TreeEntry'];
+export type OpenFileTab = components['schemas']['OpenFileTab'];
+export type SessionViewerState = components['schemas']['SessionViewerState'];
+export type FileReference = components['schemas']['FileReference'];
+export type PreviewKind = NonNullable<TreeEntry['preview']>;
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
 	constructor(
@@ -193,7 +200,8 @@ export async function createSession(
 	graph_context?: GraphContext,
 	kind: SessionKind = 'teach',
 	folder_id?: string,
-	client_request_id?: string
+	client_request_id?: string,
+	attachedPaths: string[] = []
 ): Promise<components['schemas']['Created']> {
 	return (
 		await request('/api/sessions', {
@@ -204,12 +212,77 @@ export async function createSession(
 				graph_context,
 				kind,
 				folder_id,
-				...(client_request_id ? { client_request_id } : {})
+				...(client_request_id ? { client_request_id } : {}),
+				...(attachedPaths.length ? { attached_paths: attachedPaths } : {})
 			})
 		})
 	).json();
 }
 const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
+
+const filesPath = (id: string) => `/api/files/sessions/${encodeURIComponent(id)}`;
+export async function pickSessionFolder(): Promise<string | null> {
+	return (await (await request('/api/files/pick-folder', { method: 'POST' })).json()).path;
+}
+export async function pickSessionFiles(): Promise<string[]> {
+	return (await (await request('/api/files/pick-files', { method: 'POST' })).json()).paths;
+}
+export async function getSessionFiles(
+	id: string,
+	signal?: AbortSignal
+): Promise<SessionFilesState> {
+	return (await request(filesPath(id), { signal })).json();
+}
+export async function attachSessionFiles(id: string, paths: string[]): Promise<SessionFilesState> {
+	return (
+		await request(`${filesPath(id)}/attachments`, {
+			method: 'POST',
+			body: JSON.stringify({ paths })
+		})
+	).json();
+}
+export async function detachSessionFile(id: string, path: string): Promise<SessionFilesState> {
+	return (
+		await request(`${filesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
+			method: 'DELETE'
+		})
+	).json();
+}
+export async function listSessionFileTree(
+	id: string,
+	root: string,
+	rel = '',
+	signal?: AbortSignal
+): Promise<TreeEntry[]> {
+	const query = `root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`;
+	return (await request(`${filesPath(id)}/tree?${query}`, { signal })).json();
+}
+export async function saveSessionViewerState(
+	id: string,
+	state: SessionViewerState
+): Promise<SessionFilesState> {
+	return (
+		await request(`${filesPath(id)}/state`, { method: 'PUT', body: JSON.stringify(state) })
+	).json();
+}
+/** The same-origin URL the viewer's `<img>` loads an attached file from. */
+export const sessionFileContentUrl = (id: string, path: string) =>
+	`${filesPath(id)}/content?path=${encodeURIComponent(path)}`;
+export async function readSessionFileText(
+	id: string,
+	path: string,
+	signal?: AbortSignal
+): Promise<string> {
+	return (await request(sessionFileContentUrl(id, path), { signal })).text();
+}
+export async function readSessionFileBytes(
+	id: string,
+	path: string,
+	signal?: AbortSignal
+): Promise<Uint8Array> {
+	const response = await request(sessionFileContentUrl(id, path), { signal });
+	return new Uint8Array(await response.arrayBuffer());
+}
 export async function getSession(id: string, signal?: AbortSignal): Promise<SessionDetail> {
 	return (await request(sessionPath(id), { signal })).json();
 }

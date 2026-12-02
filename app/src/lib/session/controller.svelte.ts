@@ -26,6 +26,8 @@ import {
 } from '#lib/questions/pending.js';
 import { activeProblemOf, hasProblemCall, type ActiveProblem } from '#lib/practice/state.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
+import { clientMode } from '#lib/api/connection.js';
+import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
@@ -98,6 +100,8 @@ export class SessionController {
 	);
 	readonly jobs: JobsFeed;
 	readonly side: SideChatFeed;
+	/** The attached files and viewer; desktop clients only, never for Code sessions. */
+	files = $state.raw<SessionFilesController | null>(null);
 	/** The open question's unsubmitted text, mirrored by the dock for side asks. */
 	working = '';
 	private steers = $state<{ id: string; text: string }[]>([]);
@@ -128,6 +132,8 @@ export class SessionController {
 		if (this.saved.some((entry) => !ids.has(entry.entry_id))) return;
 		const watched = this.record !== undefined;
 		this.record = record;
+		if (!this.files && record.kind !== 'code' && clientMode() !== 'remote')
+			this.files = new SessionFilesController(this.id);
 		this.saved = record.entries;
 		this.live = this.live.filter(
 			(entry) => !ids.has(entry.entry_id) && (record.turn_in_flight || entry.kind !== 'tool_result')
@@ -539,6 +545,7 @@ export class SessionController {
 		clearTimeout(this.coverageTimer);
 		this.jobs.dispose();
 		this.side.dispose();
+		this.files?.dispose();
 		this.lifetime.abort();
 	}
 }

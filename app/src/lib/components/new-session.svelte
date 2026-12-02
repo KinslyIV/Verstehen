@@ -2,7 +2,15 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { Dumbbell, Folder, MessageSquare, Terminal } from '@lucide/svelte';
+	import {
+		Dumbbell,
+		Folder,
+		FilePlus,
+		FolderPlus,
+		MessageSquare,
+		Terminal,
+		X
+	} from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
 	import {
@@ -11,13 +19,16 @@
 		createCodeSession,
 		createSession,
 		listRecentCodeFolders,
-		pickCodeFolder
+		pickCodeFolder,
+		pickSessionFiles,
+		pickSessionFolder
 	} from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { models as modelCatalog } from '#lib/models/catalog.svelte.js';
 	import ChainTable from '#lib/graph/chain-table.svelte';
 	import NodePicker from '#lib/graph/node-picker.svelte';
 	import { picks } from '#lib/graph/picks.svelte.js';
+	import { fileName } from '#lib/files/preview.js';
 	import { OPENING_FAILURE, stashOpening } from '#lib/session/opening.js';
 	import { newSessionQuery, type NewSessionMode } from './new-session-query.js';
 	import Composer from './composer.svelte';
@@ -52,9 +63,31 @@
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let recentFolders = $state<string[]>([]);
+	let attachedPaths = $state<string[]>([]);
 	let created:
 		| { text: string; id: string; kind: Exclude<NewSessionMode, 'code'>; folderId?: string }
 		| undefined;
+
+	async function attach(pick: () => Promise<string[]>) {
+		error = null;
+		try {
+			const chosen = await pick();
+			attachedPaths = [...new Set([...attachedPaths, ...chosen])];
+			created = undefined;
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : 'Could not open the file picker.';
+		}
+	}
+
+	async function chooseFolder(): Promise<string[]> {
+		const chosen = await pickSessionFolder();
+		return chosen ? [chosen] : [];
+	}
+
+	function detach(path: string) {
+		attachedPaths = attachedPaths.filter((candidate) => candidate !== path);
+		created = undefined;
+	}
 
 	$effect(() => {
 		if (kind !== 'code') return;
@@ -132,7 +165,15 @@
 					text: draft,
 					kind,
 					folderId,
-					...(await createSession(draft, pick, graphContext, kind, folderId))
+					...(await createSession(
+						draft,
+						pick,
+						graphContext,
+						kind,
+						folderId,
+						undefined,
+						attachedPaths
+					))
 				};
 			}
 			stashOpening(created.id, draft);
@@ -286,6 +327,41 @@
 						created = undefined;
 					}}
 				/>
+			</div>
+		{/if}
+		{#if desktopClient}
+			<div
+				class="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-6 pb-1 max-md:px-4"
+				data-testid="new-session-attachments"
+			>
+				<Button variant="ghost" size="xs" disabled={busy} onclick={() => void attach(chooseFolder)}>
+					<FolderPlus aria-hidden="true" /> Attach folder
+				</Button>
+				<Button
+					variant="ghost"
+					size="xs"
+					disabled={busy}
+					onclick={() => void attach(pickSessionFiles)}
+				>
+					<FilePlus aria-hidden="true" /> Attach file
+				</Button>
+				{#each attachedPaths as path (path)}
+					<span
+						class="flex items-center gap-1 rounded-full border bg-card py-0.5 pr-1 pl-2.5 text-xs"
+						title={path}
+						data-testid="attached-chip"
+					>
+						{fileName(path)}
+						<button
+							type="button"
+							class="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+							aria-label="Remove {fileName(path)}"
+							onclick={() => detach(path)}
+						>
+							<X class="size-3" aria-hidden="true" />
+						</button>
+					</span>
+				{/each}
 			</div>
 		{/if}
 		<Composer
