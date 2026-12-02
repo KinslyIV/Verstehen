@@ -79,14 +79,21 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   token. Files (`prompt.md`, `mcp.json`, `settings.json` for Claude; `auth-header` for both) are `0600` in a
   `0700` directory under `$XDG_RUNTIME_DIR/verstehen/code`, or a private temp directory without it. They are removed
   when the terminal ends or in `close_all`, and the token stops working then. The token is in `VERSTEHEN_CODE_TOKEN`
-  in that pane's environment only, never in `argv`.
+  in that pane's environment only, never in `argv`. A failed start of any kind removes the launch files and never
+  registers the token. Tokens are compared as bytes, so a non-ASCII bearer is a plain 401.
+- The hooks' `curl` runs with `-q` and `--noproxy '*'`, and agent panes (not shells) get `127.0.0.1,localhost`
+  appended to `NO_PROXY` and `no_proxy` (an existing value is kept), so neither `~/.curlrc` nor a proxy setting
+  reaches the app's local address.
 - Claude Code gets `--append-system-prompt-file`, `--mcp-config`, `--settings` (a `Stop` hook running `curl`),
   `--allowedTools 'mcp__verstehen__*'`, and `--session-id <new uuid>` or `--resume <id>`. Codex gets `-c` overrides
   (`developer_instructions`, `mcp_servers.verstehen.*` with `bearer_token_env_var` and
   `default_tools_approval_mode="approve"`, `notify`) and `resume <id>` after the subcommand.
 - The hook posts to `POST /api/code/agent-turn`; the token names the pane and the route records the conversation id
   and transcript path in `code_agent_conversations` (migration `0014`, never synced; Codex's rollout file is found from
-  its `thread-id`). Removing a pane from the layout deletes its row, deleting the session cascades.
+  its `thread-id`, searched under `$CODEX_HOME` or `~/.codex`, also for the resume check). The route records under
+  the session's runtime lock and only while the pane's terminal runs and the pane is still in the saved layout
+  (otherwise 401 for an ended terminal, 204 without writing), so a late hook cannot bring back a removed pane's
+  row. Removing a pane from the layout deletes its row, deleting the session cascades.
 - **Resume** happens only for a recorded conversation whose transcript file still exists; otherwise a new
   conversation starts, the row is dropped, and the reconcile or restore answer carries the pane's `notice`
   ("Previous conversation not found, started a new one"), shown above the terminal until dismissed. The app's own port

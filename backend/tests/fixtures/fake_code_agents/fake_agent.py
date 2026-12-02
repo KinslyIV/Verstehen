@@ -38,12 +38,21 @@ else:
 transcript = cwd / ".fake-agent" / f"{conversation_id}.jsonl"
 transcript.parent.mkdir(exist_ok=True)
 transcript.write_text('{"type": "user"}\n')
+if name == "codex":
+    rollout = (
+        Path(os.environ["CODEX_HOME"])
+        / "sessions/2026/12/02"
+        / f"rollout-2026-12-02T10-00-00-{conversation_id}.jsonl"
+    )
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_text('{"type": "session_meta"}\n')
 (cwd / f".fake-agent-{name}.json").write_text(
     json.dumps(
         {
             "argv": args,
             "conversation_id": conversation_id,
             "token_in_environment": bool(os.environ.get("VERSTEHEN_CODE_TOKEN")),
+            "no_proxy": os.environ.get("NO_PROXY"),
             "mcp_overrides": {
                 key: value
                 for key, value in (codex_overrides() if name == "codex" else {}).items()
@@ -64,14 +73,25 @@ if name == "claude":
         "transcript_path": str(transcript),
         "hook_event_name": "Stop",
     }
-    subprocess.run(command, shell=True, input=json.dumps(payload).encode())
+    hook = subprocess.run(
+        f"{command} -w '%{{http_code}}'",
+        shell=True,
+        input=json.dumps(payload).encode(),
+        capture_output=True,
+    )
 else:
     notify = codex_overrides()["notify"]
     assert isinstance(notify, list)
     payload = {"type": "agent-turn-complete", "thread-id": conversation_id}
-    subprocess.run([*map(str, notify), json.dumps(payload)])
+    hook = subprocess.run(
+        [*map(str, notify), json.dumps(payload), "-w", "%{http_code}"],
+        capture_output=True,
+    )
 
-print("hook called; type q and Enter to exit", flush=True)
+if hook.returncode == 0 and hook.stdout == b"204":
+    print("hook called; type q and Enter to exit", flush=True)
+else:
+    print(f"hook failed: {hook.returncode} {hook.stdout!r}; type q to exit", flush=True)
 for line in sys.stdin:
     if line.strip() == "q":
         break

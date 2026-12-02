@@ -85,6 +85,18 @@ def open_pane(client: Backend, tmp_path: Path, kind: str = "claude"):
     terminals = client.app.state.terminal_service
 
     launch = CodeAgentLaunch(["/bin/cat"], PANE_TOKEN, tmp_path / "launch")
+    layout = {
+        "tabs": [
+            {
+                "id": "t1",
+                "direction": None,
+                "ratio": 0.5,
+                "panes": [{"id": "p1", "kind": kind}],
+            }
+        ],
+        "activeTabId": "t1",
+    }
+    client.run(client.app.state.code_sessions_store.save_layout, session_id, layout)
 
     async def open_terminal():
         return terminals.open(session_id, kind, project, pane_id="p1", launch=launch)
@@ -238,6 +250,7 @@ def test_a_codex_notification_records_the_thread_and_finds_its_rollout_file(
     client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
     rollout = (
         tmp_path
         / "home/.codex/sessions/2026/12/02/rollout-2026-12-02T10-00-00-thread-9.jsonl"
@@ -287,3 +300,63 @@ def test_a_hook_with_an_unknown_token_or_a_bad_payload_records_nothing(
         )
         is None
     )
+
+
+def test_a_codex_notification_finds_its_rollout_in_codex_home(
+    client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
+    rollout = (
+        tmp_path / "codex-home/sessions/rollout-2026-12-02T10-00-00-thread-9.jsonl"
+    )
+    rollout.parent.mkdir(parents=True)
+    rollout.write_text("{}\n")
+    session_id, _ = open_pane(client, tmp_path, kind="codex")
+    response = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps({"type": "agent-turn-complete", "thread-id": "thread-9"}),
+        headers=pane_headers(),
+    )
+    assert response.status_code == 204
+    saved = client.run(
+        client.app.state.code_agent_conversations_store.get, session_id, "p1"
+    )
+    assert saved is not None and saved.transcript_path == str(rollout)
+
+
+def test_a_hook_whose_pane_is_removed_while_it_is_pending_writes_nothing(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path)
+    original = client.app.state.code_sessions_store.get
+
+    async def remove_pane_before_reading(session: str):
+        await client.app.state.code_sessions_store.save_layout(
+            session, {"tabs": [], "activeTabId": None}
+        )
+        return await original(session)
+
+    client.app.state.code_sessions_store.get = remove_pane_before_reading
+    response = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps({"session_id": "late", "transcript_path": "/x/y.jsonl"}),
+        headers=pane_headers(),
+    )
+    assert response.status_code == 204
+    saved = client.run(
+        client.app.state.code_agent_conversations_store.get, session_id, "p1"
+    )
+    assert saved is None
+
+
+def test_a_non_ascii_bearer_is_unauthorized_while_a_pane_runs(
+    client: Backend, tmp_path: Path
+):
+    open_pane(client, tmp_path)
+    for path in ("/api/code/agent-turn", "/api/code/mcp"):
+        response = client.http.post(
+            path,
+            content=b"{}",
+            headers={b"Authorization": "Bearer t\u00f6k\u00e9n".encode("latin-1")},
+        )
+        assert response.status_code == 401

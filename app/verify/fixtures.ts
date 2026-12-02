@@ -406,7 +406,10 @@ export const test = base.extend<{
 				: { VERSTEHEN_FAKE_FOLDER_PICKER: fakeFolderPicker === 'temp' ? projectFolder : '' }),
 			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) })
 		});
-		if (fakeAgents) env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;
+		if (fakeAgents) {
+			env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;
+			env.CODEX_HOME = resolve(dataDirectory, 'codex-home');
+		}
 		if (ligatureTestFont) {
 			const fontsConfig = resolve(dataDirectory, 'fonts.conf');
 			await writeFile(

@@ -45,6 +45,13 @@ class CodeAgentLaunch:
         shutil.rmtree(self.directory, ignore_errors=True)
 
 
+def add_local_no_proxy(env: dict[str, str]) -> None:
+    """Keep the agents' own HTTP clients from proxying the app's local address."""
+    for key in ("NO_PROXY", "no_proxy"):
+        hosts = [host for host in env.get(key, "").split(",") if host]
+        env[key] = ",".join([*hosts, "127.0.0.1", "localhost"])
+
+
 def toml_string(text: str) -> str:
     """A TOML basic string: JSON's escapes are TOML's, apart from DEL."""
     return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
@@ -155,7 +162,7 @@ class CodeAgentLauncher:
         write_private(directory / "mcp.json", json.dumps(mcp_config, indent=2))
         hook = " ".join(
             [
-                "curl -s -X POST",
+                "curl -q -s --noproxy '*' -X POST",
                 "-H",
                 shlex.quote(f"@{directory / 'auth-header'}"),
                 '-H "Content-Type: application/json" --data-binary @-',
@@ -185,7 +192,10 @@ class CodeAgentLauncher:
     ) -> list[str]:
         notify = [
             "curl",
+            "-q",
             "-s",
+            "--noproxy",
+            "*",
             "-H",
             f"@{directory / 'auth-header'}",
             f"{self._url}{AGENT_TURN_PATH}",

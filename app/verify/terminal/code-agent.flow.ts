@@ -11,7 +11,7 @@ type FakeAgentRecord = {
 	mcp_overrides: Record<string, unknown>;
 };
 
-test('code-agent', async ({ page, projectFolder }) => {
+test('code-agent', async ({ page, projectFolder, sidecarControl }) => {
 	const record = async (agent: 'claude' | 'codex') =>
 		JSON.parse(
 			await readFile(resolve(projectFolder, `.fake-agent-${agent}.json`), 'utf8')
@@ -97,6 +97,22 @@ test('code-agent', async ({ page, projectFolder }) => {
 	});
 	await page.screenshot({
 		path: test.info().outputPath('code-agent-codex.png'),
+		animations: 'disabled'
+	});
+
+	await rm(resolve(projectFolder, '.fake-agent-codex.json'));
+	const sessionUrl = page.url();
+	await page.goto('about:blank');
+	await sidecarControl.restart();
+	await page.goto(sessionUrl);
+	await expect(agentPane(0)).toContainText('hook called');
+	const resumedCodex = await record('codex');
+	expect(resumedCodex.argv[0]).toBe('resume');
+	expect(resumedCodex.argv.at(-1)).toBe(codex.conversation_id);
+	expect(resumedCodex.conversation_id).toBe(codex.conversation_id);
+	await expect(page.getByTestId('code-pane-notice')).toHaveCount(0);
+	await page.screenshot({
+		path: test.info().outputPath('code-agent-codex-resumed.png'),
 		animations: 'disabled'
 	});
 });

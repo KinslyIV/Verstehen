@@ -16,7 +16,12 @@ from verstehen.terminal.agents import (
     available_agents,
     resolve_pane_argv,
 )
-from verstehen.terminal.code_agent import AgentKind, CodeAgentLaunch, CodeAgentLauncher
+from verstehen.terminal.code_agent import (
+    AgentKind,
+    CodeAgentLaunch,
+    CodeAgentLauncher,
+    add_local_no_proxy,
+)
 from verstehen.terminal.pty_process import (
     DEFAULT_SCROLLBACK_BYTES,
     DEFAULT_SCROLLBACK_LINES,
@@ -123,6 +128,7 @@ class TerminalService:
         env = build_terminal_env()
         if launch is not None:
             env.update(launch.env)
+            add_local_no_proxy(env)
         terminal_id = uuid4().hex
         terminal = PtyProcess.spawn(
             terminal_id=terminal_id,
@@ -147,7 +153,7 @@ class TerminalService:
     def pane_for_token(self, token: str) -> PtyProcess | None:
         """The running terminal a Code agent token was issued for; None once it ended or for an unknown token."""
         for terminal_id, launch in self._launches.items():
-            if hmac.compare_digest(launch.token, token):
+            if hmac.compare_digest(launch.token.encode(), token.encode()):
                 terminal = self._terminals.get(terminal_id)
                 return None if terminal is None or terminal.exited else terminal
         return None
@@ -207,7 +213,7 @@ class TerminalService:
                             pane_id=pane_id,
                             launch=launch,
                         )
-                    except TerminalRefused:
+                    except BaseException:
                         if launch is not None:
                             launch.remove()
                         raise

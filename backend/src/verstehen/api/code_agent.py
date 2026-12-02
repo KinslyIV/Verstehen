@@ -7,15 +7,30 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.responses import JSONResponse, Response
 
 from verstehen.api.access import extract_bearer_token
-from verstehen.api.deps import get_code_agent_conversations_store, get_terminal_service
+from verstehen.api.code import CodeLayout, layout_panes
+from verstehen.api.deps import (
+    get_code_agent_conversations_store,
+    get_code_sessions_store,
+    get_session_service,
+    get_terminal_service,
+)
 from verstehen.api.sessions import ApiError
-from verstehen.store.code_sessions import AgentConversation, CodeAgentConversationsStore
+from verstehen.session.sessions import SessionService
+from verstehen.store.code_sessions import (
+    AgentConversation,
+    CodeAgentConversationsStore,
+    CodeSessionsStore,
+)
 from verstehen.terminal.code_agent import AGENT_TURN_PATH
 from verstehen.terminal.service import TerminalService
 from verstehen.terminal.transcript_files import find_codex_rollout
 
 router = APIRouter(responses={400: {"model": ApiError}, 401: {"model": ApiError}})
 
+SessionServiceDependency = Annotated[SessionService, Depends(get_session_service)]
+CodeSessionsStoreDependency = Annotated[
+    CodeSessionsStore, Depends(get_code_sessions_store)
+]
 TerminalServiceDependency = Annotated[TerminalService, Depends(get_terminal_service)]
 ConversationsStoreDependency = Annotated[
     CodeAgentConversationsStore, Depends(get_code_agent_conversations_store)
@@ -40,18 +55,16 @@ class CodexNotification(BaseModel):
 @router.post(AGENT_TURN_PATH, status_code=204, response_class=Response)
 async def agent_turn(
     request: Request,
+    session_service: SessionServiceDependency,
+    code_sessions_store: CodeSessionsStoreDependency,
     terminal_service: TerminalServiceDependency,
     conversations_store: ConversationsStoreDependency,
 ):
     """Record the conversation a Code agent pane just finished a turn of; the token names the pane."""
     token = extract_bearer_token(request)
     terminal = None if token is None else terminal_service.pane_for_token(token)
-    if terminal is None or terminal.pane_id is None:
-        return JSONResponse(
-            {"error": "A running Code agent pane's token is required."},
-            status_code=401,
-            headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
-        )
+    if token is None or terminal is None or terminal.pane_id is None:
+        return _unauthorized()
     agent = terminal.pane_kind
     if agent == "shell":
         return JSONResponse({"error": "Not an agent pane"}, status_code=400)
@@ -71,13 +84,37 @@ async def agent_turn(
             transcript = None if rollout is None else str(rollout)
     except ValidationError, ValueError:
         return JSONResponse({"error": "Invalid hook payload"}, status_code=400)
-    await conversations_store.record(
-        AgentConversation(
-            session_id=terminal.session_id,
-            pane_id=terminal.pane_id,
-            agent=agent,
-            conversation_id=conversation_id,
-            transcript_path=transcript,
+    async with session_service.runtimes.get(terminal.session_id).lock:
+        if terminal_service.pane_for_token(token) is None:
+            return _unauthorized()
+        code_session = await code_sessions_store.get(terminal.session_id)
+        if code_session is None or not _layout_has_pane(
+            code_session.layout, terminal.pane_id
+        ):
+            return Response(status_code=204)
+        await conversations_store.record(
+            AgentConversation(
+                session_id=terminal.session_id,
+                pane_id=terminal.pane_id,
+                agent=agent,
+                conversation_id=conversation_id,
+                transcript_path=transcript,
+            )
         )
-    )
     return Response(status_code=204)
+
+
+def _unauthorized() -> JSONResponse:
+    return JSONResponse(
+        {"error": "A running Code agent pane's token is required."},
+        status_code=401,
+        headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
+    )
+
+
+def _layout_has_pane(layout: object, pane_id: str) -> bool:
+    try:
+        panes = layout_panes(CodeLayout.model_validate(layout))
+    except ValidationError:
+        return False
+    return any(candidate == pane_id for candidate, _ in panes)

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import stat
 import tempfile
 import tomllib
@@ -75,6 +76,9 @@ async def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
     (tmp_path / "run").mkdir()
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
     folder = tmp_path / "project"
     folder.mkdir()
     async with open_database(tmp_path / "test.db") as database:
@@ -134,6 +138,7 @@ def test_a_new_claude_pane_starts_with_the_prompt_the_tools_the_hook_and_a_sessi
             settings = json.loads((directory / "settings.json").read_text())
             hook = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
             assert f"@{directory / 'auth-header'}" in hook
+            assert hook.startswith("curl -q -s --noproxy '*' ")
             assert hook.endswith(f"http://127.0.0.1:{HOOK_PORT}/api/code/agent-turn")
 
     asyncio.run(run())
@@ -298,7 +303,10 @@ def test_a_codex_pane_gets_its_instructions_tools_and_hook_as_config_overrides(
                 "mcp_servers.verstehen.default_tools_approval_mode": "approve",
                 "notify": [
                     "curl",
+                    "-q",
                     "-s",
+                    "--noproxy",
+                    "*",
                     "-H",
                     f"@{directory / 'auth-header'}",
                     f"http://127.0.0.1:{HOOK_PORT}/api/code/agent-turn",
@@ -319,7 +327,7 @@ def test_a_codex_pane_resumes_a_recorded_thread_whose_rollout_file_exists(
         async with rig(tmp_path, monkeypatch) as rig_:
             rollout = (
                 tmp_path
-                / "home/.codex/sessions/2026/12/02/rollout-2026-12-02T10-00-00-thread-1.jsonl"
+                / "codex-home/sessions/2026/12/02/rollout-2026-12-02T10-00-00-thread-1.jsonl"
             )
             rollout.parent.mkdir(parents=True)
             rollout.write_text("{}\n")
@@ -337,6 +345,73 @@ def test_a_codex_pane_resumes_a_recorded_thread_whose_rollout_file_exists(
             assert started["argv"][0] == "resume"
             assert started["argv"][-1] == "thread-1"
             assert started["conversation_id"] == "thread-1"
+
+    asyncio.run(run())
+
+
+def test_a_codex_pane_looks_for_its_rollout_in_the_home_of_the_codex_it_launched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def run():
+        async with rig(tmp_path, monkeypatch) as rig_:
+            rollout = (
+                tmp_path
+                / "home/.codex/sessions/rollout-2026-12-02T10-00-00-thread-1.jsonl"
+            )
+            rollout.parent.mkdir(parents=True)
+            rollout.write_text("{}\n")
+            await rig_.conversations.record(
+                AgentConversation(
+                    session_id=rig_.session_id,
+                    pane_id="p1",
+                    agent="codex",
+                    conversation_id="thread-1",
+                )
+            )
+            [pane] = await rig_.reconcile(("p1", "codex"))
+            assert pane.notice == MISSING_CONVERSATION_NOTICE
+
+    asyncio.run(run())
+
+
+def test_an_agent_pane_never_proxies_the_local_app_and_keeps_an_existing_no_proxy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def run():
+        async with rig(tmp_path, monkeypatch) as rig_:
+            monkeypatch.setenv("NO_PROXY", "corp.example")
+            await rig_.reconcile(("p1", "claude"))
+            started = await rig_.started("claude")
+            assert started["no_proxy"] == "corp.example,127.0.0.1,localhost"
+
+    asyncio.run(run())
+
+
+def test_a_failed_start_removes_the_launch_files_and_never_registers_the_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def run():
+        async with rig(tmp_path, monkeypatch) as rig_:
+
+            def broken_openpty():
+                raise RuntimeError("no ptys left")
+
+            monkeypatch.setattr(os, "openpty", broken_openpty)
+            with pytest.raises(RuntimeError):
+                await rig_.reconcile(("p1", "claude"))
+            assert launch_directories(tmp_path) == []
+            assert rig_.service._launches == {}
+
+    asyncio.run(run())
+
+
+def test_a_non_ascii_token_is_just_an_unknown_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def run():
+        async with rig(tmp_path, monkeypatch) as rig_:
+            await rig_.reconcile(("p1", "claude"))
+            assert rig_.service.pane_for_token("tökén-é") is None
 
     asyncio.run(run())
 

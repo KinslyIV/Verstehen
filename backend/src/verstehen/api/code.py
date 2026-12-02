@@ -270,7 +270,7 @@ def _pane_states(results: list[PaneTerminal]) -> list[PaneTerminalState]:
     ]
 
 
-def _layout_panes(layout: CodeLayout) -> list[tuple[str, str]]:
+def layout_panes(layout: CodeLayout) -> list[tuple[str, str]]:
     return [(pane.id, pane.kind) for tab in layout.tabs for pane in tab.panes]
 
 
@@ -306,7 +306,7 @@ async def reconcile_code_session(
         results = await terminal_service.reconcile(
             session_id,
             code_session.folder,
-            _layout_panes(body.layout),
+            layout_panes(body.layout),
             cols=body.cols,
             rows=body.rows,
         )
@@ -338,7 +338,7 @@ async def restore_code_session(
         results = await terminal_service.reconcile(
             session_id,
             code_session.folder,
-            _layout_panes(layout),
+            layout_panes(layout),
             cols=body.cols,
             rows=body.rows,
             restart_exited=True,
