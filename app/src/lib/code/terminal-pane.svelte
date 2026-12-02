@@ -328,17 +328,35 @@
 			</button>
 		</div>
 	{/if}
-	<div
-		class="min-h-0 flex-1 overflow-hidden p-1.5"
-		bind:this={paneElement}
-		data-terminal-pane
-		data-pane-id={pane.id}
-		data-terminal-ready={ready ? 'true' : undefined}
-		data-terminal-ligatures={ligaturesJoined ? 'true' : undefined}
-		data-terminal-renderer={renderer}
-		aria-label={`${paneLabel(pane.kind)} terminal`}
-	>
-		<div bind:this={host} class="h-full w-full"></div>
+	<div class="relative min-h-0 flex-1">
+		<div
+			class="h-full overflow-hidden p-1.5"
+			bind:this={paneElement}
+			data-terminal-pane
+			data-pane-id={pane.id}
+			data-terminal-ready={ready ? 'true' : undefined}
+			data-terminal-ligatures={ligaturesJoined ? 'true' : undefined}
+			data-terminal-renderer={renderer}
+			aria-label={`${paneLabel(pane.kind)} terminal`}
+		>
+			<div bind:this={host} class="h-full w-full"></div>
+		</div>
+		{#if split || pane.exited}
+			<button
+				type="button"
+				data-testid="code-pane-close"
+				aria-label={`Close ${paneLabel(pane.kind)} pane`}
+				class={cn(
+					'absolute top-1.5 right-3 flex size-5 items-center justify-center rounded bg-muted/80 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100',
+					pane.exited
+						? 'opacity-100'
+						: 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
+				)}
+				onclick={onclose}
+			>
+				<X class="size-3.5" aria-hidden="true" />
+			</button>
+		{/if}
 	</div>
 	{#if pane.terminalId && !ready && !disconnected && !pane.exited}
 		<span
@@ -371,22 +389,5 @@
 		>
 			Exited{pane.exitCode !== null && pane.exitCode !== undefined ? ` (${pane.exitCode})` : ''}
 		</span>
-	{/if}
-	{#if split || pane.exited}
-		<button
-			type="button"
-			data-testid="code-pane-close"
-			aria-label={`Close ${paneLabel(pane.kind)} pane`}
-			class={cn(
-				'absolute right-3 flex size-5 items-center justify-center rounded bg-muted/80 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100',
-				pane.notice ? 'top-8' : 'top-1.5',
-				pane.exited
-					? 'opacity-100'
-					: 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
-			)}
-			onclick={onclose}
-		>
-			<X class="size-3.5" aria-hidden="true" />
-		</button>
 	{/if}
 </div>
