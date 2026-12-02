@@ -49,7 +49,12 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                 "extraction_chunk_tokens": 4096,
             },
             "agent": {"graph_tools": True},
-            "terminal": {"font_family": None, "font_size": 13, "ligatures": False},
+            "terminal": {
+                "font_family": None,
+                "font_size": 13,
+                "ligatures": False,
+                "gpu_rendering": False,
+            },
             "models": {"strong": None, "cheap": None, "vision": None},
             "background": {"chatgpt": True, "claude_code": True},
             "quizzing": "choice",
@@ -152,7 +157,12 @@ def test_settings_writes_validate_catalog_vision_and_whole_fields(tmp_path: Path
                 "extraction_chunk_tokens": 4096,
             },
             "agent": {"graph_tools": True},
-            "terminal": {"font_family": None, "font_size": 13, "ligatures": False},
+            "terminal": {
+                "font_family": None,
+                "font_size": 13,
+                "ligatures": False,
+                "gpu_rendering": False,
+            },
             "models": {"strong": None, "cheap": None, "vision": None},
             "background": {"chatgpt": True, "claude_code": True},
             "quizzing": "choice",
@@ -286,7 +296,12 @@ def test_patching_only_the_terminal_group_keeps_other_settings_changed_since(
 ):
     with configured_client(tmp_path) as client:
         client.patch("/api/settings", json={"quizzing": "free"})
-        terminal = {"font_family": None, "font_size": 14, "ligatures": True}
+        terminal = {
+            "font_family": None,
+            "font_size": 14,
+            "ligatures": True,
+            "gpu_rendering": True,
+        }
         assert (
             client.patch("/api/settings", json={"terminal": terminal}).status_code
             == 200
@@ -301,7 +316,12 @@ def test_terminal_settings_round_trip_validate_and_default_a_blank_font(tmp_path
         terminal = {"font_family": " Fira Code ", "font_size": 16, "ligatures": True}
         saved = client.patch("/api/settings", json={"terminal": terminal})
         assert saved.status_code == 200
-        expected = {"font_family": "Fira Code", "font_size": 16, "ligatures": True}
+        expected = {
+            "font_family": "Fira Code",
+            "font_size": 16,
+            "ligatures": True,
+            "gpu_rendering": False,
+        }
         assert saved.json()["terminal"] == expected
         assert client.get("/api/settings").json()["terminal"] == expected
         blank = {**expected, "font_family": "  "}

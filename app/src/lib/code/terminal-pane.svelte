@@ -41,6 +41,7 @@
 	let reconnectRequests = $state(0);
 	let ligatureAlias = $state<string | null>(null);
 	let ligaturesJoined = $state(false);
+	let renderer = $state<'dom' | 'webgl'>('dom');
 
 	function sendResize(term: Terminal, ws: WebSocket | undefined) {
 		if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -75,19 +76,6 @@
 		term.loadAddon(new WebLinksAddon());
 		term.open(host);
 
-		let webgl: WebglAddon | null = null;
-		try {
-			webgl = new WebglAddon();
-			webgl.onContextLoss(() => {
-				webgl?.dispose();
-				webgl = null;
-			});
-			term.loadAddon(webgl);
-		} catch {
-			webgl?.dispose();
-			webgl = null;
-		}
-
 		terminal = term;
 		fitAddon = fit;
 		fitAndResize();
@@ -107,10 +95,32 @@
 			paneElement?.removeEventListener('keydown', keepKeys);
 			paneElement?.removeEventListener('pointerdown', focusOnPress);
 			resizeObserver.disconnect();
-			webgl?.dispose();
 			term.dispose();
 			terminal = undefined;
 			fitAddon = undefined;
+		};
+	});
+
+	$effect(() => {
+		const term = terminal;
+		if (!term || !terminalSettings.gpuRendering) return;
+		let webgl: WebglAddon | undefined;
+		try {
+			webgl = new WebglAddon();
+			webgl.onContextLoss(() => {
+				webgl?.dispose();
+				webgl = undefined;
+				renderer = 'dom';
+			});
+			term.loadAddon(webgl);
+			renderer = 'webgl';
+		} catch {
+			webgl?.dispose();
+			webgl = undefined;
+		}
+		return () => {
+			webgl?.dispose();
+			renderer = 'dom';
 		};
 	});
 
@@ -267,6 +277,7 @@
 		data-pane-id={pane.id}
 		data-terminal-ready={ready ? 'true' : undefined}
 		data-terminal-ligatures={ligaturesJoined ? 'true' : undefined}
+		data-terminal-renderer={renderer}
 		aria-label={`${paneLabel(pane.kind)} terminal`}
 	>
 		<div bind:this={host} class="h-full w-full"></div>

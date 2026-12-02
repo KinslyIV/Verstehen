@@ -13,7 +13,12 @@
 	import { onReconnect } from './settings-reconnect.js';
 
 	type Terminal = NonNullable<Settings['terminal']>;
-	const defaults: Terminal = { font_family: null, font_size: 13, ligatures: false };
+	const defaults: Terminal = {
+		font_family: null,
+		font_size: 13,
+		ligatures: false,
+		gpu_rendering: false
+	};
 
 	let current = $state<SettingsStatus>();
 	let families = $state<string[]>([]);
@@ -151,6 +156,28 @@
 			checked={terminal.ligatures}
 			disabled={!current || saving}
 			onCheckedChange={(on) => void save({ ligatures: on })}
+			class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 disabled:opacity-50 data-[state=checked]:bg-primary"
+		>
+			<Switch.Thumb
+				class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
+			/>
+		</Switch.Root>
+	</div>
+	<div
+		data-testid="terminal-row-gpu"
+		class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4"
+	>
+		<div>
+			<h3 class="text-sm font-medium">GPU rendering</h3>
+			<p class="text-sm text-muted-foreground">
+				Faster for heavy output; turn off if characters show as black boxes
+			</p>
+		</div>
+		<Switch.Root
+			aria-label="GPU rendering"
+			checked={terminal.gpu_rendering}
+			disabled={!current || saving}
+			onCheckedChange={(on) => void save({ gpu_rendering: on })}
 			class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 disabled:opacity-50 data-[state=checked]:bg-primary"
 		>
 			<Switch.Thumb

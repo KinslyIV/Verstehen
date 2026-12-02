@@ -12,6 +12,7 @@ test('code-terminal-settings', async ({ page, request }) => {
 	await page.getByTestId('choose-code-folder').click();
 	const pane = page.locator('[data-terminal-pane]').first();
 	await expect(pane).toHaveAttribute('data-terminal-ready', 'true');
+	await expect(pane).toHaveAttribute('data-terminal-renderer', 'dom');
 	const measuredSize = () =>
 		pane.locator('.xterm-accessibility').evaluate((element) => getComputedStyle(element).fontSize);
 	await pane.click();
@@ -88,10 +89,29 @@ test('code-terminal-settings', async ({ page, request }) => {
 		animations: 'disabled'
 	});
 
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Terminal', exact: true }).click();
+	const gpu = dialog.getByRole('switch', { name: 'GPU rendering' });
+	await expect(gpu).not.toBeChecked();
+	await gpu.click();
+	await expect(gpu).toBeChecked();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(pane).toHaveAttribute('data-terminal-renderer', 'webgl');
+	await pane.click();
+	await page.keyboard.type('echo gpu-rendering-check');
+	await page.keyboard.press('Enter');
+	await expect(pane).toContainText('gpu-rendering-check');
+	await screen.screenshot({
+		path: test.info().outputPath('terminal-gpu-rendering.png'),
+		animations: 'disabled'
+	});
+
 	const settings = await (await request.get('/api/settings')).json();
 	expect(settings.terminal).toEqual({
 		font_family: 'Verstehen Ligature Test',
 		font_size: 20,
-		ligatures: false
+		ligatures: false,
+		gpu_rendering: true
 	});
 });

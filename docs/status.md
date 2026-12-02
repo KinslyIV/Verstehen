@@ -99,13 +99,13 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   hidden from it, learner file tools can't open the app database, and the empty migration `0012`
   makes sync refuse older peers.
 
-- **Code sessions, step 1** (branch `t3/merge-dev-implement-plan`; [plan](plans/code-sessions.md),
+- **Code sessions, step 1** (merged in PR #56; [plan](plans/code-sessions.md),
   [terminal](architecture/terminal.md)): fourth session kind (`kind = "code"`, **Code**), migration
   `0013_code_sessions.sql`, `verstehen.terminal` (PTY processes, `TerminalService`), the terminal
   WebSocket with server-side layout reconcile, native folder dialog, tabs with one split, reattach
-  after reload, Settings → Terminal with ligatures, never synced. Tasks 1–9 and eight review
-  rounds are done; the PR into `dev` waits for review and the laptop hand checks. The plan is
-  deleted when the milestone merges.
+  after reload, Settings → Terminal with ligatures, never synced. On the laptop, WebGL drew some
+  glyphs as black boxes, so branch `t3/terminal-gpu-rendering` makes the DOM renderer the default
+  with a **GPU rendering** switch. The laptop hand checks are still open.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).
@@ -152,10 +152,10 @@ saves annotated pictures only when a job succeeds.
    later providers) and open [known gaps](roadmap.md#known-gaps).
 5. Review and merge the **General Chat agent** PR (`t3/general-chat-agent` → `dev`; delete
    [plan](plans/chat-agent.md) on merge).
-6. Review and merge the **Code sessions** PR into `dev`. First the full `make check` and
-   `make verify`, then `make app` and the hand checks on the laptop: nvim and tmux keys, the
-   Claude Code and Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that
-   quitting leaves no shell or agent process. Then plan **step 2, the Code agent**.
+6. Merge the **terminal GPU rendering** PR, then finish the Code sessions hand checks on the
+   laptop: nvim and tmux keys, the Claude Code and Codex TUIs, the folder dialog on Wayland,
+   ligatures with a real font, and that quitting leaves no shell or agent process. Then plan
+   **step 2, the Code agent**.
 
 ## Open questions
 

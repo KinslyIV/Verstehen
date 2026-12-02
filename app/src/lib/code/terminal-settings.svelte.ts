@@ -9,7 +9,8 @@ const MONOSPACE_FALLBACK =
 export const terminalSettings = $state({
 	fontFamily: null as string | null,
 	fontSize: 13,
-	ligatures: false
+	ligatures: false,
+	gpuRendering: false
 });
 
 /** The CSS font stack; `ligatureAlias` is the loaded font file of `family`, tried first. */
@@ -26,6 +27,7 @@ function apply(settings: Settings) {
 	terminalSettings.fontFamily = settings.terminal?.font_family ?? null;
 	terminalSettings.fontSize = settings.terminal?.font_size ?? 13;
 	terminalSettings.ligatures = settings.terminal?.ligatures ?? false;
+	terminalSettings.gpuRendering = settings.terminal?.gpu_rendering ?? false;
 }
 
 let watching = false;

@@ -158,6 +158,7 @@ class TerminalSettings(BaseModel):
     font_family: str | None = None
     font_size: int = Field(default=13, ge=8, le=32)
     ligatures: bool = False
+    gpu_rendering: bool = False
 
     @field_validator("font_family", mode="before")
     @classmethod
