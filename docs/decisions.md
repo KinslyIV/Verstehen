@@ -14,6 +14,20 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Code sessions, step 2b (implementation):**
+
+- **A history row without a transcript path is skipped**, not resolved from the folder. Alternative: recompute Claude's path; consequence: such a row (only possible if the hook gave no path) is never extracted.
+- **Codex user messages without provenance count as the learner's** unless they start with `<environment_context>`; a message without an id gets `line-N`. Alternative: skip them; consequence: older rollouts still extract.
+- **The session detail's `coverage` stays empty for Code sessions**; only `GET /api/sessions/{id}/coverage` reads transcripts. Alternative: compute it on every detail read; consequence: no transcript reads when opening a session.
+- **The hook publishes `chats-changed`** so the ring refreshes. Alternative: `turn-settled`; consequence: plugins and sync are not woken by coding turns.
+- **`Code · project` names Code sources** in graph titles, clusters, the index, and costs, but not the editable source label (it would be saved back as the title). Alternative: prefix everywhere; consequence: the chains table shows the plain project name.
+- **Code session sidebar placements are not synced** with the stub. Alternative: sync folder placement; consequence: a Code session sits at the top level on other devices (where it is hidden anyway).
+- **Code coverage rows sync like all graph data** (review round 1 asked to keep them local). Alternative: keep Code coverage on the laptop; consequence: other devices receive per-message hashes and token counts, no conversation content (user decision 9).
+- **Only Code sessions remember a `trigger` skipped during a run** and recheck the threshold once when it settles. Alternative: the same for teaching; consequence: teaching keeps LearnHarness's behaviour (a skipped trigger waits for the next turn).
+- **Unreadable transcripts show as the coverage's own `unreadable_reason`, computed on every coverage read of a Code session**, under Extract now even when everything readable is covered; Teaching's display is unchanged. Alternative: report only during a run; consequence: the warning stays visible until the file is readable or gone.
+- **Migration 0015 keeps one history row per conversation** (earliest time as `recorded_at`, latest as `updated_at`, the latest row's agent, pane, and non-null path) and queues one stub upsert per existing Code session on paired devices. Alternative: startup code; consequence: no extra code path, and unpaired devices rebuild the log anyway.
+- **A Code session without a local row shows *Open on the laptop*** on any client, from the Code detail endpoint's 404. Alternative: a list flag; consequence: no new field, one request before the message shows.
+
 **Code sessions, step 2a (implementation):**
 
 - **Claude's conversation is recorded by its first `Stop` hook, not at launch.** Alternative: record the `--session-id` at launch; consequence: a pane closed before its first turn ends starts fresh without a false "not found" notice.
@@ -648,15 +662,17 @@ alternative, and the consequence, until the user reviews them at the end of the 
 ### Code sessions
 
 - **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
-  counterpart). A project folder with embedded terminals running a shell or a coding agent's own TUI
-  (Claude Code, Codex); it uses no Verstehen model and skips extraction, coverage, and side chat.
-- **Code agent (step 2, not yet implemented; [plan](plans/code-agent.md)):** every Claude Code or
-  Codex pane from **+** is launched with the appended `code/` prompt, a read-only knowledge-base
-  MCP server inside the app (four Chat tools, per-pane token), and end-of-turn hooks (Claude `Stop`,
-  Codex `notify`); it resumes its conversation, or starts fresh with a notice when the transcript
-  is gone. Coding conversations are extracted (2b) with no mastery levels: only what was explained
-  to or by the learner. Code is treated like Teaching in the graph; the Code session row syncs as a
-  stub (id, title, kind) behind a schema bump, everything else stays on the laptop.
+  counterpart). A project folder with embedded terminals running a shell or a coding agent; Claude
+  Code and Codex panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
+  server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
+- **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
+  Code extractor prompt (not editable in Settings → Prompts); Code is treated like Teaching in the
+  graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on
+  the laptop ([graph](architecture/graph.md)).
+- **Session terminal (planned, not yet implemented; [plan](plans/session-terminal.md)):**
+  Teaching, Practice, and Chat sessions get one plain shell in a desktop-only Terminal tab of the
+  right panel, its folder picked once and remembered on the laptop, running until the app quits.
+  LearnHarness has no terminals.
 
 ### Providers and models
 

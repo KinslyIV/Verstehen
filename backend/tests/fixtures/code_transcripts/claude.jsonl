@@ -1,0 +1,12 @@
+{"type": "permission-mode", "permissionMode": "auto"}
+{"type": "user", "uuid": "c-u1", "isSidechain": false, "origin": {"kind": "human"}, "promptSource": "typed", "message": {"role": "user", "content": "Why does a Python generator not run when I call it?"}}
+{"type": "assistant", "uuid": "c-a0", "isSidechain": false, "message": {"id": "msg_1", "role": "assistant", "content": [{"type": "thinking", "thinking": "", "signature": "sig"}]}}
+{"type": "assistant", "uuid": "c-a1", "isSidechain": false, "message": {"id": "msg_1", "role": "assistant", "content": [{"type": "text", "text": "Calling a generator function only builds the generator object; the body runs when something asks for the next value."}]}}
+{"type": "assistant", "uuid": "c-a2", "isSidechain": false, "message": {"id": "msg_2", "role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "SECRET_TOOL_COMMAND"}}]}}
+{"type": "user", "uuid": "c-r1", "sourceToolAssistantUUID": "c-a2", "toolUseResult": "SECRET_TOOL_OUTPUT", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "SECRET_TOOL_OUTPUT"}]}}
+{"type": "user", "uuid": "c-m1", "isMeta": true, "message": {"role": "user", "content": "<local-command-caveat>ignore</local-command-caveat>"}}
+{"type": "assistant", "uuid": "c-s1", "isSidechain": true, "message": {"id": "msg_3", "role": "assistant", "content": [{"type": "text", "text": "SIDECHAIN_TEXT"}]}}
+{"type": "system", "subtype": "stop_hook_summary", "uuid": "c-sys"}
+{"type": "user", "uuid": "c-cs", "isSidechain": false, "isCompactSummary": true, "message": {"role": "user", "content": "This session is being continued from a previous conversation. SUMMARY_TEXT"}}
+{"type": "user", "uuid": "c-u2", "isSidechain": false, "origin": {"kind": "human"}, "message": {"role": "user", "content": [{"type": "text", "text": "So next() is what starts it?"}]}}
+{"type": "assistant", "uuid": "c-a3", "isSidechain": false, "message": {"id": "msg_4", "role": "assistant", "content": [{"type": "text", "text": "Yes. Each next() runs the body up to the following yield."}, {"type": "text", "text": "A for loop calls next() for you."}]}}

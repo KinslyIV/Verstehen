@@ -21,7 +21,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/routes/pair/+page.svelte` | the pairing form (outside the lesson group): server address, code, device name |
 | `src/lib/api/connection.ts` | `ServerConnection`, the storage behind it (Capacitor Preferences on Android, `localStorage` for headless flows), the client mode, and server-address rules |
 | `src/routes/lesson-test-harness.svelte`, `session-thread-test-page.svelte` | wrappers for component tests |
-| `src/lib/code/`, `lib/components/settings-terminal.svelte` | Code sessions: the page, xterm.js panes, tabs and split, the Settings → Terminal section ([terminal](terminal.md)) |
+| `src/lib/code/`, `lib/components/settings-terminal.svelte` | Code sessions: the page (with its `CoverageRing`), xterm.js panes, tabs and split, the Settings → Terminal section ([terminal](terminal.md)). A remote client lists no Code sessions and, opening one by link, sees *Open on the laptop* instead of the page. |
 | `src/lib/markdown/` | LH's unified/remark stack parses and sanitizes Streamdown-style blocks of assistant Markdown. Supports math, Shiki code, and Mermaid diagrams rendered by Pele. Learner text stays plain. |
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |

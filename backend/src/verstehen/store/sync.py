@@ -21,6 +21,7 @@ from verstehen.store.sync_log import (
     SYNCED_SETTINGS_KEYS,
     SyncOp,
     append_sync_log,
+    is_code_session,
     is_tombstoned,
     local_device_id,
     record_tombstone,
@@ -106,6 +107,7 @@ class ApplySummary(BaseModel):
     folder_deleted: bool = False
     forked_sessions: list[str] = Field(default_factory=list)
     deferred_session_ids: list[str] = Field(default_factory=list)
+    deleted_code_sessions: set[str] = Field(default_factory=set)
     accepted_changes: list[AcceptedChange] = Field(default_factory=list)
     prompt_changes: list[SyncChange] = Field(default_factory=list)
 
@@ -256,10 +258,7 @@ def validate_inbound_change(change: SyncChange) -> str | None:
                 if not isinstance(sid, str) or not sid:
                     raise InvalidSyncPayloadError("Session delete requires id.")
                 return sid
-            parsed = _SessionUpsertPayload.model_validate(payload)
-            if parsed.kind == "code":
-                raise InvalidSyncPayloadError("Code sessions are not synced.")
-            return parsed.id
+            return _SessionUpsertPayload.model_validate(payload).id
         if entity == "entry":
             if op != "upsert":
                 raise InvalidSyncPayloadError("Entry only supports upsert.")
@@ -441,12 +440,18 @@ async def _apply_one(
                 origin_device_id=change.origin_device_id,
                 deleted_at=change.created_at,
             )
+            if await is_code_session(connection, sid):
+                summary.deleted_code_sessions.add(sid)
+                cursor = await connection.execute(
+                    "DELETE FROM graph_source_placements WHERE id = ?", (sid,)
+                )
+                if cursor.rowcount > 0:
+                    summary.graph_revision = 0
+                await cursor.close()
             await connection.execute("DELETE FROM sessions WHERE id = ?", (sid,))
             summary.chats_changed.add(sid)
             return True
-        if payload.get("kind") == "code" or await is_tombstoned(
-            connection, "session", sid
-        ):
+        if await is_tombstoned(connection, "session", sid):
             return False
         if not await _should_apply_lww(connection, "session", sid, server_seq):
             return False
@@ -1821,7 +1826,7 @@ class SyncStore:
 
             async with connection.execute(
                 "SELECT id, title, kind, created_at, updated_at, model_account, model_id, thinking_level "
-                "FROM sessions WHERE kind != 'code' ORDER BY created_at, id"
+                "FROM sessions ORDER BY created_at, id"
             ) as cursor:
                 for row in await cursor.fetchall():
                     sid = str(row[0])

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for the claude and codex CLIs, run as `claude` or `codex` through a symlink.
-It records its arguments, calls the end-of-turn hook it was given, and exits on `q` (code 0)
-or `crash` (code 3)."""
+It saves a short conversation transcript, records its arguments, calls the end-of-turn hook it
+was given, and exits on `q` (code 0) or `crash` (code 3)."""
 
 import json
 import os
@@ -36,17 +36,68 @@ elif args[:1] == ["resume"]:
 else:
     conversation_id = str(uuid.uuid4())
 
+QUESTION = "Why does calling a generator function not run its body?"
+ANSWER = "Calling a generator function only builds the generator object; the body runs when something asks for the next value."
+
+
+def claude_lines() -> list[dict[str, object]]:
+    def prose(role: str, uuid: str, content: object) -> dict[str, object]:
+        return {
+            "type": role,
+            "uuid": uuid,
+            "isSidechain": False,
+            "message": {"role": role, "content": content},
+        }
+
+    return [
+        prose("user", "fake-learner", QUESTION),
+        prose("assistant", "fake-agent", [{"type": "text", "text": ANSWER}]),
+        prose("assistant", "fake-tool", [{"type": "tool_use", "name": "Bash"}]),
+        {
+            **prose("user", "fake-result", "FAKE_TOOL_OUTPUT"),
+            "toolUseResult": "FAKE_TOOL_OUTPUT",
+        },
+    ]
+
+
+def codex_lines() -> list[dict[str, object]]:
+    def message(id: str, role: str, text: str, provenance: str) -> dict[str, object]:
+        kind = "input_text" if role == "user" else "output_text"
+        payload: dict[str, object] = {
+            "type": "message",
+            "id": id,
+            "role": role,
+            "content": [{"type": kind, "text": text}],
+        }
+        if role == "user":
+            payload["internal_chat_message_metadata_passthrough"] = {
+                "content_item_metadata": [{"provenance": {"type": provenance}}]
+            }
+        return {"type": "response_item", "payload": payload}
+
+    return [
+        {"type": "session_meta", "payload": {"id": conversation_id}},
+        message("fake-context", "user", "<environment_context>FAKE_CONTEXT", "harness"),
+        message("fake-learner", "user", QUESTION, "user"),
+        message("fake-agent", "assistant", ANSWER, "model"),
+    ]
+
+
+def write_jsonl(path: Path, lines: list[dict[str, object]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
 transcript = cwd / ".fake-agent" / f"{conversation_id}.jsonl"
-transcript.parent.mkdir(exist_ok=True)
-transcript.write_text('{"type": "user"}\n')
-if name == "codex":
+if name == "claude":
+    write_jsonl(transcript, claude_lines())
+else:
     rollout = (
         Path(os.environ["CODEX_HOME"])
         / "sessions/2026/12/02"
         / f"rollout-2026-12-02T10-00-00-{conversation_id}.jsonl"
     )
-    rollout.parent.mkdir(parents=True, exist_ok=True)
-    rollout.write_text('{"type": "session_meta"}\n')
+    write_jsonl(rollout, codex_lines())
 (cwd / f".fake-agent-{name}.json").write_text(
     json.dumps(
         {

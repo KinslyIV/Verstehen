@@ -75,7 +75,9 @@ class AgentConversation(BaseModel):
 
 
 class CodeAgentConversationsStore:
-    """Remember which agent conversation each Code agent pane runs. Never synced."""
+    """Remember which agent conversation each Code agent pane runs (the row a restart resumes) and
+    every conversation a Code session has had (the history extraction reads). Never synced.
+    """
 
     def __init__(self, database: Database):
         self.database = database
@@ -99,8 +101,29 @@ class CodeAgentConversationsStore:
         )
 
     async def record(self, conversation: AgentConversation) -> None:
-        """Save the pane's conversation id, replacing an earlier one; a missing path keeps the old path."""
+        """Save the pane's conversation id, replacing an earlier one; a missing path keeps the old path.
+        The conversation is also added to the session's history, which closing a pane never changes.
+        """
+        now = datetime.now(UTC).isoformat()
         async with self.database.transaction() as connection:
+            await connection.execute(
+                "INSERT INTO code_agent_conversation_history "
+                "(session_id, conversation_id, agent, pane_id, transcript_path, recorded_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (session_id, conversation_id) DO UPDATE SET "
+                "agent = excluded.agent, pane_id = excluded.pane_id, "
+                "transcript_path = COALESCE(excluded.transcript_path, transcript_path), "
+                "updated_at = excluded.updated_at",
+                (
+                    conversation.session_id,
+                    conversation.conversation_id,
+                    conversation.agent,
+                    conversation.pane_id,
+                    conversation.transcript_path,
+                    now,
+                    now,
+                ),
+            )
             await connection.execute(
                 "INSERT INTO code_agent_conversations "
                 "(session_id, pane_id, agent, conversation_id, transcript_path, updated_at) "
@@ -118,9 +141,30 @@ class CodeAgentConversationsStore:
                     conversation.agent,
                     conversation.conversation_id,
                     conversation.transcript_path,
-                    datetime.now(UTC).isoformat(),
+                    now,
                 ),
             )
+
+    async def history(self, session_id: str) -> list[AgentConversation]:
+        """Every conversation the session has had, the earliest first."""
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT pane_id, agent, conversation_id, transcript_path "
+                "FROM code_agent_conversation_history WHERE session_id = ? "
+                "ORDER BY recorded_at, conversation_id",
+                (session_id,),
+            ) as cursor:
+                rows = await cursor.fetchall()
+        return [
+            AgentConversation(
+                session_id=session_id,
+                pane_id=row[0],
+                agent=row[1],
+                conversation_id=row[2],
+                transcript_path=row[3],
+            )
+            for row in rows
+        ]
 
     async def delete_pane(self, session_id: str, pane_id: str) -> None:
         async with self.database.transaction() as connection:

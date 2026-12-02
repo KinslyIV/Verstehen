@@ -66,8 +66,12 @@ async def append_sync_log(
     origin_seq: int | None = None,
     created_at: str | None = None,
 ) -> int | None:
-    """Append one change inside the caller's transaction; a Code session's changes are never logged."""
-    if session_id is not None and await is_code_session(connection, session_id):
+    """Append one change inside the caller's transaction; only a Code session's own row is logged, never what is keyed to it."""
+    if (
+        entity != "session"
+        and session_id is not None
+        and await is_code_session(connection, session_id)
+    ):
         return None
     device_id = origin_device_id or await local_device_id(connection)
     seq = (

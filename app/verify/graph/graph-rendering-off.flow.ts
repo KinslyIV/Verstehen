@@ -3,21 +3,46 @@ import { demoGraph, setGraphSettings } from '../graph';
 
 test.use({ script: 'none' });
 
-test('graph-rendering-off', async ({ page, request, seedGraph }) => {
-	await seedGraph(await demoGraph(request));
+test('graph-rendering-off', async ({ page, request, seedGraph, projectFolder }) => {
+	const seed = await demoGraph(request);
+	const code = await page.request.post('/api/code/sessions', { data: { folder: projectFolder } });
+	expect(code.status(), await code.text()).toBe(200);
+	const codeSession: string = (await code.json()).id;
+	seed.nodes.push(
+		{
+			id: 'n_e1',
+			name: 'Generators',
+			statement: 'A generator yields values lazily.',
+			session: codeSession
+		},
+		{
+			id: 'n_e2',
+			name: 'Iterators',
+			statement: 'An iterator hands out one value at a time.',
+			session: codeSession
+		}
+	);
+	seed.chains.push({
+		id: 'arg_ch10',
+		premises: ['n_e1'],
+		conclusion: 'n_e2',
+		session: codeSession
+	});
+	await seedGraph(seed);
 	await setGraphSettings(request, { rendering: false });
 	await page.goto('/graph');
 	const summary = page.getByTestId('knowledge-summary');
-	await expect(summary).toContainText('17 propositions');
-	await expect(summary).toContainText('9 chains');
+	await expect(summary).toContainText('19 propositions');
+	await expect(summary).toContainText('10 chains');
 	await expect(summary).toContainText('3 teaching sessions');
+	await expect(summary).toContainText('1 code session');
 	await expect(summary).toContainText('1 imported note');
 	await expect(page.getByTestId('graph-canvas')).toHaveCount(0);
 	await expect(page.getByRole('textbox', { name: 'Search nodes' })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Graph display settings' })).toHaveCount(0);
 	await expect(page.getByTestId('import-notes')).toBeVisible();
 	await page.getByTestId('open-chain-table').click();
-	await expect(page.getByTestId('chain-table')).toContainText('13 chains · 17 nodes');
+	await expect(page.getByTestId('chain-table')).toContainText('14 chains · 19 nodes');
 	await page.screenshot({ path: test.info().outputPath('summary.png'), animations: 'disabled' });
 
 	await page.keyboard.press('Escape');

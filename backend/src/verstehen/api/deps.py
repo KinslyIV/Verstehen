@@ -1,6 +1,7 @@
 from fastapi import Request
 from starlette.requests import HTTPConnection
 
+from verstehen.graph.extraction_service import ExtractionService
 from verstehen.plugins.service import PluginService
 from verstehen.session.sessions import SessionService
 from verstehen.session.stats import StatsService
@@ -25,6 +26,10 @@ def get_code_sessions_store(request: Request) -> CodeSessionsStore:
 
 def get_code_agent_conversations_store(request: Request) -> CodeAgentConversationsStore:
     return request.app.state.code_agent_conversations_store
+
+
+def get_extraction_service(request: Request) -> ExtractionService:
+    return request.app.state.extraction_service
 
 
 def get_folder_picker(request: HTTPConnection) -> FolderPicker | None:

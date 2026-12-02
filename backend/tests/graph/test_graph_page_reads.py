@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from verstehen.app import create_app
 from verstehen.config import Settings
-from verstehen.graph.snapshot import graph_snapshot
+from verstehen.graph.snapshot import graph_snapshot, graph_titles
 from verstehen.store.graph import (
     GraphLedger,
     GraphNode,
@@ -32,14 +32,35 @@ def usage(session_id: str, request_id: str) -> UsageRecord:
     )
 
 
-def test_snapshot_counts_every_teaching_and_practice_session_without_a_session_list():
+def test_snapshot_counts_every_teaching_practice_and_code_session_without_a_session_list():
     sessions = [
         Session(id="a", title="A"),
         Session(id="b", title="B", kind="practice"),
         Session(id="c", title="C"),
+        Session(id="d", title="app", kind="code"),
     ]
     snapshot = graph_snapshot(GraphLedger(), sessions)
-    assert (snapshot.teach_sessions, snapshot.practice_sessions) == (2, 1)
+    assert (
+        snapshot.teach_sessions,
+        snapshot.practice_sessions,
+        snapshot.code_sessions,
+    ) == (2, 1, 1)
+
+
+def test_the_graph_names_a_code_source_by_its_project_folder_with_a_code_prefix():
+    ledger = GraphLedger(
+        nodes=[
+            GraphNode(
+                id="n1",
+                name="Generators",
+                statement="Generators are lazy.",
+                provenance=[ProvenancePoint(session_id="d")],
+            )
+        ]
+    )
+    sessions = [Session(id="d", title="app", kind="code")]
+    assert graph_snapshot(ledger, sessions).sessions == {"d": "Code · app"}
+    assert graph_titles(sessions).sessions == {"d": "Code · app"}
 
 
 def test_titles_route_lists_every_session_title_and_follows_a_rename(tmp_path: Path):

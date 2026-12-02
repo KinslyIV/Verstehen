@@ -18,6 +18,11 @@ vi.mock('@capacitor/app', () => ({
 		exitApp: vi.fn()
 	}
 }));
+const connection = vi.hoisted(() => ({ mode: 'sidecar' as 'sidecar' | 'remote' }));
+vi.mock('#lib/api/connection.js', async (original) => ({
+	...(await original<typeof import('#lib/api/connection.js')>()),
+	clientMode: () => connection.mode
+}));
 const pressBack = () => backListeners.forEach((listener) => listener({ canGoBack: true }));
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
@@ -32,6 +37,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	streamTurn: vi.fn()
 }));
 beforeEach(() => {
+	connection.mode = 'sidecar';
 	vi.spyOn(history, 'back').mockImplementation(() => {});
 	sessionStorage.clear();
 	vi.mocked(api.getJobs).mockReset().mockResolvedValue({ jobs: [], turn_in_flight: false });
@@ -68,6 +74,20 @@ test('saved_thread_renders_plain_learner_text_markdown_and_collapsed_thinking', 
 		.toHaveAttribute('aria-expanded', 'false');
 	await screen.getByRole('button', { name: "AGENT'S THINKING" }).click();
 	await expect.element(screen.getByText('Consider slope.')).toBeVisible();
+});
+test('a_remote_client_opening_a_code_session_is_told_to_open_it_on_the_laptop', async () => {
+	connection.mode = 'remote';
+	vi.mocked(api.getSession).mockResolvedValue({
+		side_segments: { by_entry: {}, entry_points: {}, current: null },
+		id: 'one',
+		title: 'app',
+		kind: 'code',
+		turn_in_flight: false,
+		turn_error: null,
+		entries: []
+	});
+	const screen = await render(SessionThread, { id: 'one' });
+	await expect.element(screen.getByText(/Open on the laptop/)).toBeVisible();
 });
 test('failed_saved_reply_offers_retry_after_reload', async () => {
 	vi.mocked(api.getSession).mockResolvedValue({

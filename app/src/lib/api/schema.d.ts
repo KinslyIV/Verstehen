@@ -1000,7 +1000,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Agent Turn
-		 * @description Record the conversation a Code agent pane just finished a turn of; the token names the pane.
+		 * @description Record the conversation a Code agent pane just finished a turn of, then offer it to extraction.
+		 *     The token names the pane.
 		 */
 		post: operations['agent_turn_api_code_agent_turn_post'];
 		delete?: never;
@@ -2000,6 +2001,8 @@ export interface components {
 			teach_sessions: number;
 			/** Practice Sessions */
 			practice_sessions: number;
+			/** Code Sessions */
+			code_sessions: number;
 		};
 		/**
 		 * GraphTitles
@@ -3063,6 +3066,8 @@ export interface components {
 			last_folded_at: string | null;
 			/** Failure Reason */
 			failure_reason?: string | null;
+			/** Unreadable Reason */
+			unreadable_reason?: string | null;
 		};
 		/** SessionDetail */
 		SessionDetail: {

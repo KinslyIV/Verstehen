@@ -1,8 +1,9 @@
 import { readFile, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { test, expect } from '../fixtures';
+import { scriptExtractors, setGraphSettings } from '../graph';
 
-test.use({ script: 'verify/scripts/health.json', fakeFolderPicker: 'temp', fakeAgents: true });
+test.use({ script: 'verify/scripts/code-agent.json', fakeFolderPicker: 'temp', fakeAgents: true });
 
 type FakeAgentRecord = {
 	argv: string[];
@@ -11,13 +12,15 @@ type FakeAgentRecord = {
 	mcp_overrides: Record<string, unknown>;
 };
 
-test('code-agent', async ({ page, projectFolder, sidecarControl }) => {
+test('code-agent', async ({ page, request, projectFolder, sidecarControl }) => {
 	const record = async (agent: 'claude' | 'codex') =>
 		JSON.parse(
 			await readFile(resolve(projectFolder, `.fake-agent-${agent}.json`), 'utf8')
 		) as FakeAgentRecord;
 	const agentPane = (index: number) => page.locator('[data-terminal-pane]').nth(index);
 
+	await scriptExtractors(request);
+	await setGraphSettings(request, { extraction_chunk_tokens: 500 });
 	await page.goto('/');
 	await page.getByTestId('sidebar-new-code').click();
 	await page.getByTestId('choose-code-folder').click();
@@ -48,6 +51,31 @@ test('code-agent', async ({ page, projectFolder, sidecarControl }) => {
 		path: test.info().outputPath('code-agent-claude.png'),
 		animations: 'disabled'
 	});
+
+	// The top bar's ring counts the conversation's prose; tool calls and results are not in it.
+	const ring = page.getByTestId('coverage-ring');
+	await expect(ring).toHaveAttribute('data-fill', /^0\.[1-9]/);
+	await ring.click();
+	const popover = page.getByTestId('coverage-ring-popover');
+	await expect(popover).toContainText('0 / 2');
+	await page.screenshot({
+		path: test.info().outputPath('code-agent-ring.png'),
+		animations: 'disabled'
+	});
+	await popover.getByTestId('coverage-extract').click();
+	await expect(popover.getByTestId('coverage-extract')).toHaveText('Running');
+	await expect(ring).toHaveAttribute('data-fill', '0.00', { timeout: 30_000 });
+	await expect(popover).toContainText('2 / 2');
+	await page.screenshot({
+		path: test.info().outputPath('code-agent-extracted.png'),
+		animations: 'disabled'
+	});
+	await page.keyboard.press('Escape');
+	const graph = await (await request.get('/api/graph')).json();
+	expect(graph.propositions.map((node: { name: string }) => node.name)).toEqual([
+		'Generators are lazy'
+	]);
+	expect(Object.values(graph.sessions)).toEqual([`Code · ${basename(projectFolder)}`]);
 
 	await claude.click();
 	await page.keyboard.type('crash');
@@ -119,4 +147,25 @@ test('code-agent', async ({ page, projectFolder, sidecarControl }) => {
 		path: test.info().outputPath('code-agent-codex-resumed.png'),
 		animations: 'disabled'
 	});
+
+	// The sidebar menu reports the same coverage, and deleting the session offers the graph choice.
+	await page.getByTestId('session-list').getByRole('link').first().click({ button: 'right' });
+	await expect(page.getByTestId('ctx-coverage')).toContainText('fully extracted');
+	await page.screenshot({
+		path: test.info().outputPath('code-agent-menu.png'),
+		animations: 'disabled'
+	});
+	await page.getByRole('menuitem', { name: 'Delete' }).click();
+	const dialog = page.getByTestId('delete-session-dialog');
+	await expect(dialog).toContainText('project folder');
+	await dialog.getByRole('checkbox').check();
+	await page.screenshot({
+		path: test.info().outputPath('code-agent-delete.png'),
+		animations: 'disabled'
+	});
+	await dialog.getByTestId('delete-confirm').click();
+	await expect(dialog).toBeHidden();
+	await expect
+		.poll(async () => (await (await request.get('/api/graph')).json()).propositions)
+		.toEqual([]);
 });

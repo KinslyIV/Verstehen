@@ -1,9 +1,10 @@
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import httpx2
 from pydantic import BaseModel, Field
@@ -11,6 +12,7 @@ from pydantic import BaseModel, Field
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.runtime import RuntimeRegistry
+from verstehen.store.database import wait_for_completion
 from verstehen.store.sync import (
     AcceptedChange,
     ApplySummary,
@@ -67,6 +69,7 @@ class SyncService:
         debounce_seconds: float = DEFAULT_DEBOUNCE_SECONDS,
         fallback_seconds: float = DEFAULT_FALLBACK_SECONDS,
         backoff_schedule: tuple[float, ...] = DEFAULT_BACKOFF_SCHEDULE,
+        release_code_sessions: Callable[[set[str]], Awaitable[None]] | None = None,
     ):
         self.sync_store = sync_store
         self.credentials_store = credentials_store
@@ -79,6 +82,9 @@ class SyncService:
         self._debounce_seconds = debounce_seconds
         self._fallback_seconds = fallback_seconds
         self._backoff_schedule = backoff_schedule
+        self._release_code_sessions = release_code_sessions
+        self._releases: set[asyncio.Task[None]] = set()
+        self._applies: set[asyncio.Future[ApplySummary]] = set()
 
         self.lifecycle_lock = asyncio.Lock()
         self.connection_generation = 0
@@ -374,6 +380,54 @@ class SyncService:
         async with self._prompt_lock:
             await record_prompt_snapshot(self.sync_store, self.data_dir)
 
+    async def _apply_pulled(
+        self,
+        changes: list[SyncChange],
+        bookkeeping: Callable[[], None],
+        **options: Any,
+    ) -> ApplySummary:
+        """Apply pulled changes as one task: the commit, the caller's bookkeeping, the release of deleted
+        Code sessions, and the notifications. A cancelled caller keeps its locks until the task settles.
+        """
+        work = asyncio.ensure_future(
+            self._apply_and_follow_up(changes, bookkeeping, options)
+        )
+        self._applies.add(work)
+        work.add_done_callback(self._applies.discard)
+        if await wait_for_completion(work):
+            work.exception()
+            raise asyncio.CancelledError
+        return work.result()
+
+    async def _apply_and_follow_up(
+        self,
+        changes: list[SyncChange],
+        bookkeeping: Callable[[], None],
+        options: dict[str, Any],
+    ) -> ApplySummary:
+        summary = await self.sync_store.apply_pulled_changes(changes, **options)
+        bookkeeping()
+        if summary.deleted_code_sessions and self._release_code_sessions is not None:
+            release = asyncio.create_task(
+                self._release_deleted(summary.deleted_code_sessions)
+            )
+            self._releases.add(release)
+            release.add_done_callback(self._releases.discard)
+        self._emit_summary_notifications(summary)
+        return summary
+
+    async def _release_deleted(self, session_ids: set[str]) -> None:
+        assert self._release_code_sessions is not None
+        try:
+            await self._release_code_sessions(session_ids)
+        except Exception:
+            logger.exception("Releasing deleted Code sessions failed")
+
+    async def _wait_for_releases(self) -> None:
+        """Wait for the release tasks; a cancel here leaves them running."""
+        if self._releases:
+            await asyncio.wait(set(self._releases))
+
     def _emit_summary_notifications(self, summary: ApplySummary) -> None:
         for sid in sorted(summary.chats_changed):
             self.notifications.publish(
@@ -420,15 +474,19 @@ class SyncService:
                     return 0
                 remaining = {k: v for k, v in self._deferred.items() if k != session_id}
                 cursor = self._compute_db_cursor(remaining, self._seen_seq)
+
+                def forget_deferred() -> None:
+                    self._deferred.pop(session_id, None)
+
                 async with self._edit_lock:
-                    summary = await self.sync_store.apply_pulled_changes(
+                    summary = await self._apply_pulled(
                         queued,
+                        forget_deferred,
                         advance_pulled_seq=cursor,
                         on_prompt_winners=write_winners,
                         on_prompt_rollback=rollback_winners,
                     )
-                self._deferred.pop(session_id, None)
-        self._emit_summary_notifications(summary)
+        await self._wait_for_releases()
         return summary.applied
 
     async def flush_deferred(self, session_id: str) -> int:
@@ -618,17 +676,20 @@ class SyncService:
                         provisional_deferred, provisional_seen
                     )
 
+                    def remember_pull() -> None:
+                        self._seen_seq = provisional_seen
+                        self._deferred = provisional_deferred
+
                     async with self._edit_lock:
-                        summary = await self.sync_store.apply_pulled_changes(
+                        await self._apply_pulled(
                             ready,
+                            remember_pull,
                             advance_pulled_seq=db_cursor,
                             on_prompt_winners=write_winners,
                             on_prompt_rollback=rollback_winners,
                         )
-                    self._seen_seq = provisional_seen
-                    self._deferred = provisional_deferred
 
-            self._emit_summary_notifications(summary)
+            await self._wait_for_releases()
             if not has_more:
                 return True
 
@@ -713,3 +774,6 @@ class SyncService:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        if self._applies:
+            await asyncio.wait(set(self._applies))
+        await self._wait_for_releases()

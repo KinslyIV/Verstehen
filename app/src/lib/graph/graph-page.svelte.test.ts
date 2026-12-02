@@ -28,7 +28,8 @@ const snapshot = {
 	positions: {},
 	revision: 1,
 	teach_sessions: 2,
-	practice_sessions: 0
+	practice_sessions: 0,
+	code_sessions: 0
 } as unknown as api.GraphSnapshot;
 
 beforeEach(() => {
