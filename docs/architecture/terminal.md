@@ -156,7 +156,9 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   converted to UTF-16 offsets). The same buffer is registered as a `FontFace` under an alias, with
   the real bold, italic, and bold-italic files as variants (a 204 skips one). A font whose parsed
   tables have no `calt` lookup rules gets no alias and no joiner and renders unchanged.
-  Turning the switch off removes the joiner. See the [spike](../spikes/terminal-ligatures.md).
+  Turning the switch off removes the joiner. The DOM renderer sets a fractional `letter-spacing`
+  on scaled displays, which makes Chromium drop ligatures, so ligatures on also sets
+  `font-feature-settings: "calt", "liga"`. See the [spike](../spikes/terminal-ligatures.md).
 
 ## Tests
 

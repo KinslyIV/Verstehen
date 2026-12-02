@@ -3,7 +3,8 @@ import { test, expect } from '../fixtures';
 test.use({
 	script: 'verify/scripts/health.json',
 	fakeFolderPicker: 'temp',
-	ligatureTestFont: true
+	ligatureTestFont: true,
+	deviceScaleFactor: 1.25
 });
 
 test('code-terminal-settings', async ({ page, request }) => {
@@ -64,6 +65,8 @@ test('code-terminal-settings', async ({ page, request }) => {
 	});
 
 	await expect(pane).toHaveAttribute('data-terminal-ligatures', 'true');
+	await expect(pane.locator('.xterm-rows')).not.toHaveCSS('letter-spacing', '0px');
+	await expect(pane.locator('.xterm-rows')).toHaveCSS('font-feature-settings', '"calt", "liga"');
 	await pane.click();
 	await page.keyboard.type("printf '=> != -> ===\\n'");
 	await page.keyboard.press('Enter');
@@ -81,6 +84,7 @@ test('code-terminal-settings', async ({ page, request }) => {
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
 	await expect(pane).not.toHaveAttribute('data-terminal-ligatures', 'true');
+	await expect(pane.locator('.xterm-rows')).toHaveCSS('font-feature-settings', 'normal');
 	await expect
 		.poll(async () => (await screen.screenshot()).equals(joined), { timeout: 5000 })
 		.toBe(false);

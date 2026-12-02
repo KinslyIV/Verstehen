@@ -102,10 +102,16 @@ test('code-session', async ({ page, projectFolder }) => {
 
 	const secondPaneId = (await panes.nth(1).getAttribute('data-pane-id'))!;
 	const exitedTerminal = terminalsBefore.find((terminal) => terminal.pane_id === secondPaneId)!;
+	let reconnectsAfterExit = 0;
+	page.on('websocket', (socket) => {
+		if (socket.url().includes(exitedTerminal.terminal_id)) reconnectsAfterExit++;
+	});
 	await panes.nth(1).click();
 	await page.keyboard.type('exit');
 	await page.keyboard.press('Enter');
 	await expect(page.getByTestId('code-pane-exited')).toBeVisible();
+	await page.waitForTimeout(2000);
+	expect(reconnectsAfterExit).toBe(0);
 	await page.reload();
 	await expect(panes).toHaveCount(2);
 	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
