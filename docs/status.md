@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-01 (Code sessions step 1 built; Chat settings proposals merged).
+> PRs. Last update: 2026-12-02 (Code sessions step 1 built; Chat settings proposals merged).
 
 ## Where we are
 
@@ -106,7 +106,7 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   after reload, Settings → Terminal with ligatures, never synced. On the laptop, WebGL drew some
   glyphs as black boxes, so the DOM renderer is the default with a **GPU rendering** switch
   (PR #57). Branch `t3/terminal-exit-ligatures` fixes `exit` reconnecting in a loop and ligatures
-  missing on scaled displays. The laptop hand checks are still open.
+  missing on scaled displays. Branch `t3/terminal-appearance` adds terminal colors (Settings → Terminal and a Chat `terminal_appearance` proposal), closes a pane when its shell exits 0, and fixes zsh's stray `%` row after a split or reload. The laptop hand checks are still open.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).

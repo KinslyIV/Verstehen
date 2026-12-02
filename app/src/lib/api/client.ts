@@ -359,10 +359,17 @@ export async function saveSettings(
 	const saved: Settings = await (
 		await request('/api/settings', { method: 'PATCH', body: JSON.stringify(body) })
 	).json();
-	if (typeof window !== 'undefined') {
-		window.dispatchEvent(new CustomEvent('verstehen:settings-changed', { detail: saved }));
-	}
+	announceSettings(saved);
 	return saved;
+}
+function announceSettings(settings: Settings) {
+	if (typeof window !== 'undefined') {
+		window.dispatchEvent(new CustomEvent('verstehen:settings-changed', { detail: settings }));
+	}
+}
+/** Tell open pages the settings changed outside a settings save, such as an applied proposal. */
+export async function announceSavedSettings(): Promise<void> {
+	announceSettings(await getSettings());
 }
 const promptPath = (path: string) =>
 	`/api/prompts/${path.split('/').map(encodeURIComponent).join('/')}`;

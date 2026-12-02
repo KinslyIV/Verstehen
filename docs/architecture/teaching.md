@@ -37,7 +37,7 @@ Frontend, `app/src/lib/`:
 
 | Folder | What it holds |
 |---|---|
-| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
+| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
 | `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte`, `conclude-card.svelte` with `metadata-popover.svelte` |
 | `questions/` | `question-dock.svelte` (replaces the composer while a question is pending), `answered-card.svelte`, `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte` |
 | `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`), `send_to_user` prose (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
@@ -97,7 +97,13 @@ Frontend, `app/src/lib/`:
   and describes only tools that some agent has selected. `chat/hidden_args.py` shows secret MCP
   argument values (`--token x`, `--api-key=x`, and so on) as `<hidden>` in that listing, in
   proposals, and in stale outcomes; an edit must keep each placeholder, and apply restores it.
-  The learner's decision goes through the [session](session.md) apply route.
+  The `terminal_appearance` change (the Code terminals' `font_family`, `font_size`, `ligatures`,
+  and full `colors`; it applies only the fields given) is desktop only: the proposal is refused where
+  `LiveState.terminal_available` is false (no Code token), and an apply there fails. Its tool
+  description tells the agent how to port a theme: read the source config, take the app's built-in
+  defaults for colors the config leaves out, and convert point sizes to px by × 4/3. A stale check
+  compares only the fields the change gives. The learner's decision goes through the
+  [session](session.md) apply route.
 - **Practice sessions** (`kind = "practice"`) skip probing, planning, extraction, and graph
   mastery writes and run the practitioner: `practice/*.md` plus the allowlisted `shared/` fragments
   (voice, accuracy, mental model, side conversations, formatting), `problem` and `conclude`, the

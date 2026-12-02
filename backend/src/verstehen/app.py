@@ -39,7 +39,7 @@ from verstehen.api.sync import router as sync_router
 from verstehen.api.sync_status import router as sync_status_router
 from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
-from verstehen.config import Settings
+from verstehen.config import Settings, code_token
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.service import GraphService
@@ -416,6 +416,7 @@ def create_app(
                 accounts_status=read_accounts_status,
                 search_keys_status=read_search_keys_status,
                 saved_catalog=read_saved_catalog,
+                terminal_available=code_token(settings) is not None,
             )
 
             app.state.job_service = JobService(
@@ -445,6 +446,7 @@ def create_app(
                 turn_service.delivery_service,
                 settings.data_dir,
                 prompt_edit_lock,
+                terminal_available=code_token(settings) is not None,
             )
             sync_service = SyncService(
                 sync_store,

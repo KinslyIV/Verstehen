@@ -32,6 +32,7 @@ from verstehen.teaching.chat import (
     find_stale,
 )
 from verstehen.teaching.chat.proposals import (
+    TERMINAL_UNAVAILABLE,
     LessonSettingChange,
     McpAddServerChange,
     McpEditServerChange,
@@ -39,13 +40,21 @@ from verstehen.teaching.chat.proposals import (
     ModelSlotChange,
     PromptSwitchChange,
     PromptTextChange,
+    TerminalAppearanceChange,
     ToolSettingChange,
     edited_args,
     edited_env,
     require_mcp,
+    updated_terminal,
 )
 
 OUTCOME_MARKER = "settings-proposal-outcome"
+TERMINAL_CLIENT_REFUSAL = Refused(
+    409,
+    {
+        "error": "This proposal changes the terminals. Apply or dismiss it on your laptop."
+    },
+)
 logger = logging.getLogger(__name__)
 
 
@@ -91,7 +100,9 @@ class SettingsProposalService:
         delivery_service: DeliveryService,
         data_dir: Path,
         prompt_edit_lock: asyncio.Lock,
+        terminal_available: bool = False,
     ):
+        self.terminal_available = terminal_available
         self.sessions_store = sessions_store
         self.entries_store = entries_store
         self.settings_store = settings_store
@@ -113,6 +124,8 @@ class SettingsProposalService:
             proposal = await self.open_proposal(session_id, tool_call_id, runtime)
             if isinstance(proposal, Refused):
                 return proposal
+            if self.needs_terminals(proposal):
+                return TERMINAL_CLIENT_REFUSAL
             known = {item.id for item in proposal.items}
             if not item_ids or not known.issuperset(item_ids):
                 return Refused(
@@ -153,12 +166,20 @@ class SettingsProposalService:
             proposal = await self.open_proposal(session_id, tool_call_id, runtime)
             if isinstance(proposal, Refused):
                 return proposal
+            if self.needs_terminals(proposal):
+                return TERMINAL_CLIENT_REFUSAL
             results = [
                 OutcomeItem(id=item.id, status="dismissed") for item in proposal.items
             ]
             outcome = await self.record(session_id, tool_call_id, proposal, results)
         self.notify_changed(session_id)
         return outcome
+
+    def needs_terminals(self, proposal: SettingsProposal) -> bool:
+        """A terminal change must be decided where terminals exist, so no outcome is recorded here."""
+        return not self.terminal_available and any(
+            isinstance(item.change, TerminalAppearanceChange) for item in proposal.items
+        )
 
     async def open_proposal(
         self, session_id: str, tool_call_id: str, runtime: SessionRuntime
@@ -243,6 +264,7 @@ class SettingsProposalService:
                 data_dir=self.data_dir,
                 catalog=(),
                 mcp=mcp,
+                terminal_available=self.terminal_available,
             )
             return live, await asyncio.to_thread(find_stale, item, live)
 
@@ -285,6 +307,15 @@ class SettingsProposalService:
                     env=edited_env(change, server),
                 )
                 return await self.write_command(item, draft, change.server_id)
+            case TerminalAppearanceChange():
+                if not live.terminal_available:
+                    raise ValueError(TERMINAL_UNAVAILABLE)
+                await self.provider_service.save_settings(
+                    Settings.model_validate(
+                        {"terminal": updated_terminal(live.settings.terminal, change)}
+                    ),
+                    partial=True,
+                )
             case McpToolSelectionChange():
                 server = require_mcp(live).servers[change.server_id]
                 selections = server.selections | {change.agent: change.tools}
@@ -396,6 +427,8 @@ def describe(item: ProposalItem) -> str:
         case McpToolSelectionChange():
             tools = ", ".join(change.tools) or "none"
             return f"set the {change.agent} tools of MCP server {change.server_id} to {tools}"
+        case TerminalAppearanceChange():
+            return f"change the terminal appearance ({', '.join(change.given())})"
 
 
 def describe_result(item: ProposalItem, result: OutcomeItem) -> str:

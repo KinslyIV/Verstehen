@@ -33,6 +33,13 @@ HOST = "127.0.0.1:8765"
 COOKIE_HEADERS = {"Cookie": f"{TOKEN_COOKIE}={TOKEN}"}
 
 
+def receive_replay_start(ws) -> dict:
+    """The replay-start frame's `cols` (widest the PTY was), `rows`, and `undelivered`."""
+    frame = ws.receive_json()
+    assert frame.pop("type") == "replay-start"
+    return frame
+
+
 def _data_dir(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -369,7 +376,7 @@ def test_websocket_frames_the_scrollback_replay_between_start_and_end_markers(
         with client.websocket_connect(
             f"/api/terminals/{terminal_id}/ws", headers=ws_headers
         ) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            receive_replay_start(ws)
             assert ws.receive_json() == {"type": "replay-end"}
             ws.send_bytes(b"echo __LIVE_OUTPUT__\n")
             received = bytearray()
@@ -396,13 +403,13 @@ def test_output_before_the_first_attach_is_live_and_a_second_attach_replays_it(
         ws_headers = {"host": HOST, "origin": ORIGIN}
         url = f"/api/terminals/{terminal_id}/ws"
         with client.websocket_connect(url, headers=ws_headers) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            receive_replay_start(ws)
             assert ws.receive_json() == {"type": "replay-end"}
             live = bytearray()
             while b"__QUERY_BEFORE__" not in live:
                 live.extend(ws.receive_bytes())
         with client.websocket_connect(url, headers=ws_headers) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            receive_replay_start(ws)
             assert b"__QUERY_BEFORE__" in ws.receive_bytes()
             assert ws.receive_json() == {"type": "replay-end"}
 
@@ -451,7 +458,8 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
         with client.websocket_connect(
             f"/api/terminals/{terminal_id}/ws", headers=ws_headers
         ) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            start = receive_replay_start(ws)
+            assert (start["cols"], start["rows"]) == (110, 35)
             scrollback = ws.receive_bytes()
             assert b"__WS_ECHO_35 110__" in scrollback
             assert ws.receive_json() == {"type": "replay-end"}
@@ -1049,7 +1057,7 @@ def test_a_missing_agent_is_an_error_on_its_pane_and_the_other_panes_still_open(
         assert panes["shell"]["error"] is None
 
 
-def test_reconcile_keeps_an_exited_terminal_and_restore_replaces_it(
+def test_reconcile_keeps_a_failed_terminal_and_restore_replaces_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     _configure_clean_shell(monkeypatch, tmp_path)
@@ -1063,7 +1071,7 @@ def test_reconcile_keeps_an_exited_terminal_and_restore_replaces_it(
         with client.websocket_connect(
             f"/api/terminals/{first}/ws", headers={"host": HOST, "origin": ORIGIN}
         ) as ws:
-            ws.send_bytes(b"exit 0\n")
+            ws.send_bytes(b"exit 3\n")
             while True:
                 message = ws.receive()
                 text = message.get("text")
@@ -1075,7 +1083,13 @@ def test_reconcile_keeps_an_exited_terminal_and_restore_replaces_it(
 
         kept = _reconcile(client, session_id, _layout("pane-1"), COOKIE_HEADERS)
         assert kept.json()["panes"] == [
-            {"pane_id": "pane-1", "terminal_id": first, "exited": True, "error": None}
+            {
+                "pane_id": "pane-1",
+                "terminal_id": first,
+                "exited": True,
+                "exit_code": 3,
+                "error": None,
+            }
         ]
         assert _detail(client, session_id)["terminals"] == [
             {"pane_id": "pane-1", "terminal_id": first, "exited": True}
@@ -1085,6 +1099,38 @@ def test_reconcile_keeps_an_exited_terminal_and_restore_replaces_it(
         fresh_id = _terminal_ids(restored)["pane-1"]
         assert fresh_id != first
         assert restored.json()["panes"][0]["exited"] is False
+        assert app.state.terminal_service.get(first) is None
+
+
+def test_restore_keeps_a_cleanly_exited_terminal_for_the_page_to_close(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        session_id = _session_with_project(client, tmp_path / "clean-exit-project")
+        first = _terminal_ids(
+            _reconcile(client, session_id, _layout("pane-1"), COOKIE_HEADERS)
+        )["pane-1"]
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        with client.websocket_connect(
+            f"/api/terminals/{first}/ws", headers={"host": HOST, "origin": ORIGIN}
+        ) as ws:
+            ws.send_bytes(b"exit 0\n")
+            while True:
+                text = ws.receive().get("text")
+                if text and json.loads(text)["type"] == "exit":
+                    break
+        restored = _restore(client, session_id)
+        (pane,) = restored.json()["panes"]
+        assert (pane["terminal_id"], pane["exited"], pane["exit_code"]) == (
+            first,
+            True,
+            0,
+        )
+        assert app.state.terminal_service.get(first) is not None
+        emptied = _reconcile(client, session_id, _layout(), COOKIE_HEADERS)
+        assert emptied.json()["panes"] == []
         assert app.state.terminal_service.get(first) is None
 
 
@@ -1342,11 +1388,66 @@ def test_output_whose_send_failed_is_live_again_for_the_next_attach(
         with monkeypatch.context() as patch:
             patch.setattr(WebSocket, "send_bytes", disconnect_on_send)
             with client.websocket_connect(url, headers=ws_headers) as ws:
-                assert ws.receive_json() == {"type": "replay-start"}
+                receive_replay_start(ws)
                 assert ws.receive_json() == {"type": "replay-end"}
         with client.websocket_connect(url, headers=ws_headers) as ws:
-            assert ws.receive_json() == {"type": "replay-start"}
+            receive_replay_start(ws)
             assert ws.receive_json() == {"type": "replay-end"}
             live = bytearray()
             while b"__NEVER_SENT__" not in live:
                 live.extend(ws.receive_bytes())
+
+
+def test_replay_start_announces_the_widest_the_pty_was_and_its_current_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "widest-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        headers = {"host": HOST, "origin": ORIGIN, "x-verstehen-token": TOKEN}
+        session_id, terminal_id = _create_desktop_code_session(client, project)
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        url = f"/api/terminals/{terminal_id}/ws"
+        with client.websocket_connect(url, headers=headers) as ws:
+            start = receive_replay_start(ws)
+            assert (start["cols"], start["rows"]) == (80, 24)
+            ws.send_text(json.dumps({"type": "resize", "cols": 120, "rows": 40}))
+            ws.send_text(json.dumps({"type": "resize", "cols": 61, "rows": 30}))
+            ws.send_bytes(b'printf "__SIZED_%s__\\n" "$(stty size)"\n')
+            received = bytearray()
+            while b"__SIZED_30 61__" not in received:
+                received.extend(ws.receive().get("bytes") or b"")
+        with client.websocket_connect(url, headers=headers) as ws:
+            start = receive_replay_start(ws)
+            assert (start["cols"], start["rows"]) == (120, 30)
+
+
+def test_a_wide_prompt_queued_before_a_narrow_reattach_is_announced_and_settled_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    project = tmp_path / "queued-project"
+    project.mkdir()
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        _, terminal_id = _create_desktop_code_session(client, project)
+        terminal = app.state.terminal_service.get(terminal_id)
+        terminal.resize(rows=24, cols=127)
+        terminal.write(b"printf '__WIDE_%s__' 'QUEUED'\n")
+        deadline = time.monotonic() + 5.0
+        while b"__WIDE_QUEUED__" not in terminal._scrollback.snapshot():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        terminal.resize(rows=24, cols=61)
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        headers = {"host": HOST, "origin": ORIGIN}
+        with client.websocket_connect(
+            f"/api/terminals/{terminal_id}/ws", headers=headers
+        ) as ws:
+            start = receive_replay_start(ws)
+            assert (start["cols"], start["undelivered"]) == (127, True)
+            assert ws.receive_json() == {"type": "replay-end"}
+            assert b"__WIDE_QUEUED__" in ws.receive_bytes()
+            assert ws.receive_json() == {"type": "replay-settled"}

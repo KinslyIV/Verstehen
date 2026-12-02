@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -54,6 +55,7 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                 "font_size": 13,
                 "ligatures": False,
                 "gpu_rendering": False,
+                "colors": None,
             },
             "models": {"strong": None, "cheap": None, "vision": None},
             "background": {"chatgpt": True, "claude_code": True},
@@ -162,6 +164,7 @@ def test_settings_writes_validate_catalog_vision_and_whole_fields(tmp_path: Path
                 "font_size": 13,
                 "ligatures": False,
                 "gpu_rendering": False,
+                "colors": None,
             },
             "models": {"strong": None, "cheap": None, "vision": None},
             "background": {"chatgpt": True, "claude_code": True},
@@ -301,6 +304,7 @@ def test_patching_only_the_terminal_group_keeps_other_settings_changed_since(
             "font_size": 14,
             "ligatures": True,
             "gpu_rendering": True,
+            "colors": None,
         }
         assert (
             client.patch("/api/settings", json={"terminal": terminal}).status_code
@@ -321,6 +325,7 @@ def test_terminal_settings_round_trip_validate_and_default_a_blank_font(tmp_path
             "font_size": 16,
             "ligatures": True,
             "gpu_rendering": False,
+            "colors": None,
         }
         assert saved.json()["terminal"] == expected
         assert client.get("/api/settings").json()["terminal"] == expected
@@ -333,3 +338,50 @@ def test_terminal_settings_round_trip_validate_and_default_a_blank_font(tmp_path
             )
             assert bad.status_code == 400
         assert client.get("/api/settings").json()["terminal"]["font_size"] == 16
+
+
+TERMINAL_COLORS = {
+    "background": "#1A1B26",
+    "foreground": "#c0caf5",
+    "cursor": "#C0CAF5",
+    "selection_background": "#33467c",
+    "palette": [f"#{n:02X}{n:02x}{n:02x}" for n in range(0, 256, 16)],
+}
+
+
+def test_terminal_colors_round_trip_lowercased_and_reset_with_null(tmp_path: Path):
+    with configured_client(tmp_path) as client:
+        client.patch("/api/settings", json={"quizzing": "free"})
+        saved = client.patch(
+            "/api/settings", json={"terminal": {"colors": TERMINAL_COLORS}}
+        )
+        assert saved.status_code == 200
+        colors = saved.json()["terminal"]["colors"]
+        assert colors["background"] == "#1a1b26" and colors["cursor"] == "#c0caf5"
+        assert colors["palette"][15] == "#f0f0f0" and len(colors["palette"]) == 16
+        assert client.get("/api/settings").json()["terminal"]["colors"] == colors
+        assert client.get("/api/settings").json()["quizzing"] == "free"
+        reset = client.patch("/api/settings", json={"terminal": {"colors": None}})
+        assert reset.json()["terminal"]["colors"] is None
+
+
+@pytest.mark.parametrize(
+    "colors",
+    [
+        {**TERMINAL_COLORS, "background": "#fff"},
+        {**TERMINAL_COLORS, "cursor": "red"},
+        {**TERMINAL_COLORS, "foreground": "#c0caf5ff"},
+        {**TERMINAL_COLORS, "selection_background": "#33467g"},
+        {**TERMINAL_COLORS, "palette": TERMINAL_COLORS["palette"][:15]},
+        {**TERMINAL_COLORS, "palette": [*TERMINAL_COLORS["palette"], "#000000"]},
+        {**TERMINAL_COLORS, "palette": ["#000000"] * 15 + ["nope"]},
+        {**TERMINAL_COLORS, "extra": "#000000"},
+    ],
+)
+def test_invalid_terminal_colors_are_rejected_and_nothing_is_saved(
+    tmp_path: Path, colors: dict
+):
+    with configured_client(tmp_path) as client:
+        bad = client.patch("/api/settings", json={"terminal": {"colors": colors}})
+        assert bad.status_code == 400
+        assert client.get("/api/settings").json()["terminal"]["colors"] is None

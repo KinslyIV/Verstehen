@@ -2486,6 +2486,8 @@ export interface components {
 			terminal_id: string | null;
 			/** Exited */
 			exited: boolean;
+			/** Exit Code */
+			exit_code?: number | null;
 			/** Error */
 			error: string | null;
 		};
@@ -3482,6 +3484,22 @@ export interface components {
 			/** Agents */
 			agents: components['schemas']['TerminalAgent'][];
 		};
+		/**
+		 * TerminalColors
+		 * @description A full terminal color scheme: strict #rrggbb colors and the 16 ANSI palette entries.
+		 */
+		TerminalColors: {
+			/** Background */
+			background: string;
+			/** Foreground */
+			foreground: string;
+			/** Cursor */
+			cursor: string;
+			/** Selection Background */
+			selection_background: string;
+			/** Palette */
+			palette: string[];
+		};
 		/** TerminalFontsList */
 		TerminalFontsList: {
 			/** Families */
@@ -3509,6 +3527,7 @@ export interface components {
 			 * @default false
 			 */
 			gpu_rendering: boolean;
+			colors?: components['schemas']['TerminalColors'] | null;
 		};
 		/** TextPart */
 		TextPart: {

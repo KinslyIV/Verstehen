@@ -98,7 +98,12 @@ PROPOSE_SETTINGS_DESCRIPTION = (
     "message. Only these can be proposed: lesson behavior and tools settings, the strong, "
     "cheap, and vision model slots, prompt override text or its switch, and (desktop app "
     "only) adding an MCP server, editing its command, arguments, or environment, and "
-    "choosing its tools per agent. One invalid item refuses the whole call."
+    "choosing its tools per agent. Also desktop app only: terminal_appearance (the Code "
+    "terminals' font, size, ligatures, and full color scheme). To port a theme from another "
+    "terminal app, read its config (kitty.conf and its includes, alacritty.toml, wezterm, "
+    "ghostty, ...); colors the config does not set take that app's own built-in defaults; "
+    "font sizes in points become px by multiplying by 4/3 and rounding. One invalid item "
+    "refuses the whole call."
 )
 READ_MCP_SERVERS_DESCRIPTION = (
     "Read the saved MCP servers (desktop app only): id, name, command, arguments "
@@ -170,6 +175,7 @@ def chat_tools(
     read_mcp_access: Callable[[], Awaitable[McpAccess | None]],
     mcp_running: bool,
     max_proposition_picks: int,
+    terminal_available: bool = False,
 ) -> tuple[Tool[None], ...]:
     """Build the Chat agent's inspection, session-preparation, and proposal tools; none writes."""
 
@@ -766,6 +772,7 @@ def chat_tools(
                 data_dir=data_dir,
                 catalog=catalog,
                 mcp=mcp,
+                terminal_available=terminal_available,
             )
             try:
                 proposal = await asyncio.to_thread(

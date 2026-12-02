@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
 	closePane,
+	closePaneById,
 	closeTab,
 	createTab,
 	emptyLayout,
@@ -131,4 +132,14 @@ test('creating_a_tab_at_the_tab_limit_is_a_no_op', () => {
 	for (let n = 0; n < MAX_LAYOUT_TABS; n += 1) layout = createTab(layout);
 	expect(layout.tabs).toHaveLength(MAX_LAYOUT_TABS);
 	expect(createTab(layout, 'claude')).toBe(layout);
+});
+
+test('a_pane_is_closed_by_id_in_whichever_tab_holds_it_and_an_unknown_id_changes_nothing', () => {
+	const base = twoTabs();
+	const split = splitPane(base, base.tabs[1]!.id, 'right');
+	const [first, second] = split.tabs[1]!.panes;
+	const collapsed = closePaneById(split, second!.id);
+	expect(collapsed.tabs[1]!.panes.map((pane) => pane.id)).toEqual([first!.id]);
+	expect(closePaneById(collapsed, first!.id).tabs).toHaveLength(1);
+	expect(closePaneById(split, 'missing')).toBe(split);
 });

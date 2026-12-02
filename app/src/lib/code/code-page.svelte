@@ -14,6 +14,7 @@
 	import { cn } from '#lib/utils.js';
 	import {
 		closePane,
+		closePaneById,
 		closeTab,
 		createTab,
 		emptyLayout,
@@ -76,6 +77,12 @@
 
 	function removePane(tabId: string, paneId: string) {
 		change((current) => closePane(current, tabId, paneId));
+	}
+
+	/** A clean exit closes the pane like its close button; any other exit keeps it, marked. */
+	function paneExited(paneId: string, code: number | null) {
+		if (code === 0) change((current) => closePaneById(current, paneId));
+		else change((current) => markPaneExited(current, paneId, code), false);
 	}
 
 	function removeTab(tabId: string) {
@@ -321,8 +328,7 @@
 								pane={first}
 								split={true}
 								onclose={() => removePane(activeTab.id, first.id)}
-								onexited={(code) =>
-									change((current) => markPaneExited(current, first.id, code), false)}
+								onexited={(code) => paneExited(first.id, code)}
 							/>
 						{/key}
 					</div>
@@ -349,8 +355,7 @@
 								pane={second}
 								split={true}
 								onclose={() => removePane(activeTab.id, second.id)}
-								onexited={(code) =>
-									change((current) => markPaneExited(current, second.id, code), false)}
+								onexited={(code) => paneExited(second.id, code)}
 							/>
 						{/key}
 					</div>
@@ -362,8 +367,7 @@
 								pane={only}
 								split={false}
 								onclose={() => removePane(activeTab.id, only.id)}
-								onexited={(code) =>
-									change((current) => markPaneExited(current, only.id, code), false)}
+								onexited={(code) => paneExited(only.id, code)}
 							/>
 						{/key}
 					</div>

@@ -3,14 +3,17 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		ApiError,
+		announceSavedSettings,
 		applySettingsProposal,
 		dismissSettingsProposal,
 		type ProposalOutcome,
 		type ToolResult
 	} from '#lib/api/client.js';
+	import { clientMode } from '#lib/api/connection.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import McpCommandChange from './mcp-command-change.svelte';
 	import PromptChange from './prompt-change.svelte';
+	import TerminalChange from './terminal-change.svelte';
 	import {
 		itemTitle,
 		modelText,
@@ -28,6 +31,10 @@
 	}: { result: ToolResult; sessionId: string; saved?: ProposalOutcome } = $props();
 
 	const proposal = $derived(parseProposal(result.details));
+	const onLaptop = $derived(
+		clientMode() !== 'remote' ||
+			!proposal?.items.some((item) => item.preview.kind === 'terminal_appearance')
+	);
 	const unticked = new SvelteSet<string>();
 	const ticked = $derived(
 		proposal?.items.filter((item) => !unticked.has(item.id)).map((item) => item.id) ?? []
@@ -46,6 +53,15 @@
 		dismissed: { label: 'Dismissed', icon: CircleSlash, tone: 'text-muted-foreground' }
 	} as const;
 
+	function appliedTerminalAppearance(decided: ProposalOutcome): boolean {
+		return decided.items.some(
+			(item) =>
+				item.status === 'applied' &&
+				proposal?.items.find((candidate) => candidate.id === item.id)?.preview.kind ===
+					'terminal_appearance'
+		);
+	}
+
 	function outcomeOf(id: string): OutcomeItem | undefined {
 		return outcome?.items.find((item) => item.id === id);
 	}
@@ -60,6 +76,7 @@
 				action === 'apply'
 					? await applySettingsProposal(sessionId, callId, ticked)
 					: await dismissSettingsProposal(sessionId, callId);
+			if (appliedTerminalAppearance(replied)) void announceSavedSettings().catch(() => {});
 		} catch (cause) {
 			error =
 				cause instanceof ApiError
@@ -100,7 +117,7 @@
 								type="checkbox"
 								class="mt-0.5 size-4 shrink-0 accent-primary"
 								checked={!unticked.has(item.id)}
-								disabled={!!pending}
+								disabled={!!pending || !onLaptop}
 								onchange={(event) => {
 									if (event.currentTarget.checked) unticked.delete(item.id);
 									else unticked.add(item.id);
@@ -128,6 +145,8 @@
 							<p class="text-xs wrap-anywhere text-muted-foreground">
 								Added: {toolList(added)} · Removed: {toolList(removed)}
 							</p>
+						{:else if preview.kind === 'terminal_appearance'}
+							<TerminalChange {preview} />
 						{/if}
 					</div>
 					{#if decided}
@@ -157,12 +176,17 @@
 				</li>
 			{/each}
 		</ul>
+		{#if !outcome && !onLaptop}
+			<p data-testid="settings-proposal-laptop-note" class="text-xs text-muted-foreground">
+				Apply on your laptop: this proposal changes the terminals, which exist only there.
+			</p>
+		{/if}
 		{#if !outcome}
 			<div class="flex flex-wrap items-center justify-end gap-2">
 				<Button
 					variant="ghost"
 					size="sm"
-					disabled={!!pending}
+					disabled={!!pending || !onLaptop}
 					onclick={() => void decide('dismiss')}
 				>
 					{#if pending === 'dismiss'}
@@ -171,7 +195,7 @@
 				</Button>
 				<Button
 					size="sm"
-					disabled={!!pending || !ticked.length}
+					disabled={!!pending || !ticked.length || !onLaptop}
 					onclick={() => void decide('apply')}
 				>
 					{#if pending === 'apply'}

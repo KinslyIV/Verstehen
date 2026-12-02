@@ -206,3 +206,21 @@ test('forgetting_the_session_during_a_request_leaves_no_request_in_flight', asyn
 	await next;
 	expect(reconcileCodeSession).toHaveBeenCalledTimes(2);
 });
+
+test('a_pane_whose_shell_exited_cleanly_while_away_is_closed_and_the_shorter_layout_is_sent', async () => {
+	const base = createTab(createTab(emptyLayout(), 'shell'), 'shell');
+	startLiveCodeSession('s1', '/p', base);
+	const [away, other] = base.tabs.map((tab) => tab.panes[0]!.id);
+	vi.mocked(reconcileCodeSession).mockResolvedValueOnce({
+		layout: {},
+		panes: [
+			{ pane_id: away!, terminal_id: 't-away', exited: true, exit_code: 0, error: null },
+			{ pane_id: other!, terminal_id: 't-other', exited: true, exit_code: 3, error: null }
+		]
+	});
+	await syncLayout('s1');
+	const panes = getLiveCodeSession('s1')!.layout.tabs.flatMap((tab) => tab.panes);
+	expect(panes.map((pane) => pane.id)).toEqual([other]);
+	expect(reconcileCodeSession).toHaveBeenCalledTimes(2);
+	expect(sentPaneIds(1)).toEqual([other]);
+});

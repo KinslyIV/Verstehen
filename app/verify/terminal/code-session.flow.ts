@@ -1,10 +1,12 @@
 import { access } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { test, expect } from '../fixtures';
+import { loneMarkerRows } from '../terminal';
 
 test.use({ script: 'verify/scripts/health.json', fakeFolderPicker: 'temp' });
 
 test('code-session', async ({ page, projectFolder }) => {
+	test.setTimeout(60_000);
 	await page.goto('/');
 	await page.getByTestId('sidebar-new-code').click();
 	await expect(page.getByTestId('recent-code-folders')).toBeVisible();
@@ -48,6 +50,8 @@ test('code-session', async ({ page, projectFolder }) => {
 	await page.mouse.move(0, 0);
 	await page.getByTestId('code-toolbar').hover();
 	await expect(close).toHaveCSS('opacity', '0');
+	await expect.poll(() => loneMarkerRows(panes.first())).toBe(0);
+	await expect.poll(() => loneMarkerRows(panes.nth(1))).toBe(0);
 	await page.screenshot({ path: test.info().outputPath('code-split.png'), animations: 'disabled' });
 	await page.getByTestId('code-pane').first().hover();
 	await expect(close).toHaveCSS('opacity', '1');
@@ -100,16 +104,50 @@ test('code-session', async ({ page, projectFolder }) => {
 	expect(await shellPid('PIDAFTER')).toBe(pidBefore);
 	expect(await running()).toEqual(terminalsBefore);
 
+	await expect.poll(() => loneMarkerRows(panes.first())).toBe(0);
+	await expect.poll(() => loneMarkerRows(panes.nth(1))).toBe(0);
+
+	const cleanPaneId = (await panes.nth(1).getAttribute('data-pane-id'))!;
+	const cleanTerminal = terminalsBefore.find((terminal) => terminal.pane_id === cleanPaneId)!;
+	await panes.nth(1).click();
+	await page.keyboard.type('exit');
+	await page.keyboard.press('Enter');
+	await expect(panes).toHaveCount(1);
+	await expect(page.getByTestId('code-pane-exited')).toHaveCount(0);
+	await expect(page.getByTestId('code-split-right')).toBeEnabled();
+	await expect
+		.poll(async () => (await running()).map((terminal) => terminal.terminal_id))
+		.not.toContain(cleanTerminal.terminal_id);
+	expect(await running()).toHaveLength(2);
+	await page.reload();
+	await expect(panes).toHaveCount(1);
+	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	await expect(page.getByTestId('code-tab')).toHaveCount(2);
+
+	await page.getByTestId('code-split-right').click();
+	await expect(panes).toHaveCount(2);
+	await expect(panes.nth(1)).toHaveAttribute('data-terminal-ready', 'true');
+	await expect(panes.nth(1)).toContainText(basename(projectFolder));
+	const terminalsSplit = await running();
+	expect(terminalsSplit).toHaveLength(3);
 	const secondPaneId = (await panes.nth(1).getAttribute('data-pane-id'))!;
-	const exitedTerminal = terminalsBefore.find((terminal) => terminal.pane_id === secondPaneId)!;
+	const exitedTerminal = terminalsSplit.find((terminal) => terminal.pane_id === secondPaneId)!;
 	let reconnectsAfterExit = 0;
 	page.on('websocket', (socket) => {
 		if (socket.url().includes(exitedTerminal.terminal_id)) reconnectsAfterExit++;
 	});
 	await panes.nth(1).click();
-	await page.keyboard.type('exit');
+	await expect(panes.nth(1).locator('[class*="xterm-cursor"]')).toHaveCount(1);
+	await page.keyboard.type('exit 3');
 	await page.keyboard.press('Enter');
-	await expect(page.getByTestId('code-pane-exited')).toBeVisible();
+	await expect(page.getByTestId('code-pane-exited')).toHaveText('Exited (3)');
+	await expect(panes).toHaveCount(2);
+	await expect(page.getByTestId('code-pane-close').nth(1)).toHaveCSS('opacity', '1');
+	await expect(panes.nth(1).locator('[class*="xterm-cursor"]')).toHaveCount(0);
+	await page.screenshot({
+		path: test.info().outputPath('code-exited-nonzero.png'),
+		animations: 'disabled'
+	});
 	await page.waitForTimeout(2000);
 	expect(reconnectsAfterExit).toBe(0);
 	await page.reload();
@@ -141,4 +179,39 @@ test('code-session', async ({ page, projectFolder }) => {
 		path: test.info().outputPath('code-reload.png'),
 		animations: 'disabled'
 	});
+	await expect.poll(() => loneMarkerRows(panes.first())).toBe(0);
+	await expect.poll(() => loneMarkerRows(panes.nth(1))).toBe(0);
+
+	const firstTab = page.getByTestId('code-tab').first().getByRole('button').first();
+	const secondTab = page.getByTestId('code-tab').nth(1).getByRole('button').first();
+	await panes.first().click();
+	await page.keyboard.type('sleep 1; exit 0');
+	await page.keyboard.press('Enter');
+	await secondTab.click();
+	await page.waitForTimeout(2000);
+	await page.reload();
+	await expect(page.getByTestId('code-tab')).toHaveCount(2);
+	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	await firstTab.click();
+	await expect(panes).toHaveCount(1);
+	await expect(page.getByTestId('code-pane-exited')).toHaveCount(0);
+	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	await expect.poll(async () => (await running()).length).toBe(2);
+
+	await panes.first().click();
+	await page.keyboard.type('exit');
+	await page.keyboard.press('Enter');
+	await expect(page.getByTestId('code-tab')).toHaveCount(1);
+	await expect(panes).toHaveCount(1);
+	await panes.first().click();
+	await page.keyboard.type('exit');
+	await page.keyboard.press('Enter');
+	await expect(page.getByTestId('code-empty')).toBeVisible();
+	await page.screenshot({
+		path: test.info().outputPath('code-exited-last.png'),
+		animations: 'disabled'
+	});
+	await page.reload();
+	await expect(page.getByTestId('code-empty')).toBeVisible();
+	await expect.poll(async () => (await running()).length).toBe(0);
 });
