@@ -321,6 +321,7 @@ class ExtractionService:
                     if len(batches) > 1
                     else None,
                     slots=batch,
+                    code=session.kind == "code",
                 )
                 stats.add(merged)
             except asyncio.CancelledError:
@@ -407,6 +408,7 @@ class ExtractionService:
         part: ExtractionPart | None = None,
         slots: list[CoverageSlot] | None = None,
         folded_at: str | None = None,
+        code: bool = False,
     ) -> EmissionStats:
         notes = slots is None
         kind: Literal["chat", "notes"] = "notes" if notes else "chat"
@@ -441,6 +443,7 @@ class ExtractionService:
                 findings_tool(
                     {n.id for n in graph.nodes},
                     {s.message_id for s in slots} if slots is not None else None,
+                    code,
                 ),
                 purpose,
             )

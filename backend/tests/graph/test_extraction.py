@@ -1078,6 +1078,42 @@ def test_notes_partial_failure_keeps_successful_chunk_checkpoint(tmp_path):
     asyncio.run(scenario())
 
 
+def test_code_runs_name_the_learner_and_agent_labels_in_the_schema_and_retry_messages():
+    async def scenario():
+        tool = findings_tool(set(), {"m1"}, code=True)
+        schema = json.dumps(tool.definition.parameters_json_schema)
+        assert "LEARNER [id]" in schema and "AGENT [id]" in schema
+        assert "TEACHER" not in schema
+        raw = tool.schema.model_validate(
+            {
+                "propositions": [
+                    {"id": "p1", "name": "N", "statement": "S", "messageId": "other"}
+                ],
+                "chains": [],
+            }
+        )
+        with pytest.raises(
+            ValueError, match=r"LEARNER \[id\] or AGENT \[id\] passages"
+        ):
+            await tool.execute(raw)
+        blank = tool.schema.model_validate(
+            {
+                "propositions": [
+                    {"id": "p1", "name": "N", "statement": "S", "messageId": " "}
+                ],
+                "chains": [],
+            }
+        )
+        with pytest.raises(ValueError, match=r"\(LEARNER \[id\] or AGENT \[id\]\)"):
+            await tool.execute(blank)
+        teaching = json.dumps(
+            findings_tool(set(), {"m1"}).definition.parameters_json_schema
+        )
+        assert "TEACHER [id]" in teaching
+
+    asyncio.run(scenario())
+
+
 def test_tool_schemas_and_candidate_serialization_use_camel_case_wire_names():
     expected = json.loads(
         (
