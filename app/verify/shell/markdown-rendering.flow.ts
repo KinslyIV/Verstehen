@@ -1,6 +1,7 @@
 import { test, expect } from '../fixtures';
 test.use({ script: 'verify/scripts/markdown.json' });
-test(`markdown-rendering`, async ({ page }) => {
+test(`markdown-rendering`, async ({ page }, testInfo) => {
+	await page.setViewportSize({ width: 1280, height: 1280 });
 	await page.goto('/');
 	await page
 		.getByRole('textbox', { name: 'What do you want to learn?' })
@@ -10,6 +11,12 @@ test(`markdown-rendering`, async ({ page }) => {
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
 	await expect(page.locator('.katex').first()).toBeVisible();
 	await expect(page.locator('pre code')).toContainText('const rate');
-	await expect(page.locator('[data-testid=md-mermaid] svg')).toBeVisible();
+	const diagram = page.getByTestId('md-mermaid');
+	await expect(diagram.locator('svg.pele-flowchart')).toBeVisible();
+	await diagram.getByRole('button', { name: 'Expand diagram' }).click();
+	await expect(diagram).toHaveAttribute('data-mermaid-focus', '');
+	await page.keyboard.press('Escape');
+	await expect(diagram).not.toHaveAttribute('data-mermaid-focus');
+	await diagram.screenshot({ path: testInfo.outputPath('diagram.png') });
 	await page.getByRole('heading', { name: 'Understanding change' }).scrollIntoViewIfNeeded();
 });

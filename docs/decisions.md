@@ -102,13 +102,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Not fixed: side chat pairs answers with calls by ID**, so a reused call ID could mislabel an
   older answer. Pre-existing and the separate LH catch-up item `60b831d5`.
 
-**Mermaid speed-up (implementation):**
-
-- **Cached SVGs only get a fresh render id:** a cache hit rewrites the `verstehen-mermaid-…` id but
-  keeps Mermaid's unprefixed ids (sequence `actor0`, `root-0`), so a sequence diagram shown twice
-  repeats them. Mermaid only looks them up inside the diagram while it renders, and strict mode strips
-  the popup `onclick`, so nothing breaks. Alternative: rewrite every id and its references.
-
 **General Chat agent (implementation):**
 
 - **Idempotent session creation (`client_request_id` + `session_create_requests` in `0011_chat_sessions.sql`):**
@@ -688,6 +681,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Frontend
 
+- **Pele renders Mermaid fences.** LH uses Mermaid.js. Verstehen keeps the same fence syntax and
+  uses Pele's layout and CSS theming. Layout and handling of some Mermaid syntax can differ.
 - **`/session/new`** instead of LH's `/chat/new`.
 - **Touch on `/graph`:** a tap opens the card, a press and hold the menu, any drag pans, and a pinch
   zooms; touch never drags a node. Mouse input is LH's.
