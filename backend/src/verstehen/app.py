@@ -244,6 +244,7 @@ def create_app(
                 wake_session,
                 jobs_changed,
                 settings.provider_events,
+                session_files_store=app.state.session_files_store,
             )
 
             async def before_side_ask(session_id: str) -> None:
@@ -444,6 +445,7 @@ def create_app(
                 search_keys_status=read_search_keys_status,
                 saved_catalog=read_saved_catalog,
                 terminal_available=code_token(settings) is not None,
+                session_files_store=app.state.session_files_store,
             )
 
             app.state.job_service = JobService(

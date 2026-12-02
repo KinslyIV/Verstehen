@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 import stat
@@ -7,7 +8,8 @@ from pathlib import Path
 from typing import BinaryIO
 
 from verstehen.store.database import DATABASE_FILE
-from verstehen.store.settings import FileAccessSettings
+from verstehen.store.session_files import SessionFilesStore
+from verstehen.store.settings import FileAccessSettings, SettingsStore
 
 SENSITIVE_HOME_PATHS = (
     ".claude",
@@ -175,16 +177,25 @@ def credential_paths(home: Path, data_dir: Path) -> tuple[set[Path], set[Path]]:
 class SourceAccess:
     """Resolve one operation's policy snapshot and guard named and canonical paths."""
 
-    def __init__(self, settings: FileAccessSettings, data_dir: Path, home: Path):
+    def __init__(
+        self,
+        settings: FileAccessSettings,
+        data_dir: Path,
+        home: Path,
+        extra_folders: Sequence[str | Path] = (),
+        extra_files: Sequence[str | Path] = (),
+    ):
         self.home = home
         self.restricted = settings.restricted
         self.protected_home = sensitive_home_paths(home)
         self.credential_dirs, self.credentials = credential_paths(home, data_dir)
         self.plugin_data = plugin_data_paths(self.credential_dirs)
         self.folders: list[Path] = []
+        self.files: list[Path] = []
         self.unavailable = 0
-        for folder in settings.folders if self.restricted else ():
-            path = home_path(home, folder)
+        folders = [*settings.folders, *extra_folders] if self.restricted else ()
+        for folder in folders:
+            path = home_path(home, str(folder))
             try:
                 real = path.resolve(strict=True)
                 if not real.is_dir() or not os.access(real, os.R_OK | os.X_OK):
@@ -197,6 +208,16 @@ class SourceAccess:
                     root for root in self.folders if not root.is_relative_to(real)
                 ]
                 self.folders.append(real)
+        for file in extra_files if self.restricted else ():
+            try:
+                real = home_path(home, str(file)).resolve(strict=True)
+                if not real.is_file() or not os.access(real, os.R_OK):
+                    raise OSError
+            except OSError:
+                self.unavailable += 1
+                continue
+            if real not in self.files:
+                self.files.append(real)
 
     def denied(self, path: Path) -> bool:
         name = path.name.lower()
@@ -224,8 +245,9 @@ class SourceAccess:
                 f"Access denied: {absolute} is a protected location. Learner file tools cannot open it. "
                 "Do not paste credentials or private transcripts into chat. Use another source or a manually reviewed, non-sensitive excerpt."
             )
-        if self.restricted and not any(
-            real.is_relative_to(root) for root in self.folders
+        if self.restricted and not (
+            real in self.files
+            or any(real.is_relative_to(root) for root in self.folders)
         ):
             raise ValueError(
                 f"Access denied: {absolute} is outside the allowed folders, or no allowed folders are available. "
@@ -233,15 +255,23 @@ class SourceAccess:
             )
         return real
 
+    def standalone_files(self) -> list[Path]:
+        """Attached files not already inside an allowed folder."""
+        return [
+            file
+            for file in self.files
+            if not any(file.is_relative_to(root) for root in self.folders)
+        ]
+
     def search_roots(self, path: str | None) -> tuple[Sequence[Path], list[str], bool]:
         if path or not self.restricted:
             return [self.resolve(path)], [], False
         roots: list[Path] = []
         notices: list[str] = []
         protected = 0
-        for folder in self.folders:
+        for source in (*self.folders, *self.standalone_files()):
             try:
-                roots.append(self.resolve(str(folder)))
+                roots.append(self.resolve(str(source)))
             except ValueError:
                 protected += 1
         if not roots:
@@ -257,6 +287,30 @@ class SourceAccess:
                 f"Skipped {protected} protected allowed folder(s); sensitive-location denials cannot be overridden"
             )
         return roots, notices, True
+
+
+async def session_source_access(
+    settings_store: SettingsStore,
+    session_files_store: SessionFilesStore | None,
+    session_id: str | None,
+    data_dir: Path,
+) -> SourceAccess:
+    """Build the access policy fresh: global File access plus the session's attached paths."""
+    settings = await settings_store.read_file_access()
+    record = (
+        await session_files_store.get(session_id)
+        if session_files_store and session_id
+        else None
+    )
+    attachments = record.attachments if record else []
+    return await asyncio.to_thread(
+        SourceAccess,
+        settings,
+        data_dir,
+        Path.home(),
+        [item.path for item in attachments if item.kind == "folder"],
+        [item.path for item in attachments if item.kind == "file"],
+    )
 
 
 @contextmanager

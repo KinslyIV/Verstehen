@@ -11,8 +11,13 @@ from pydantic_ai import Tool
 from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.tools import ToolReturn
 
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore
-from verstehen.teaching.files.access import SourceAccess, regular_file
+from verstehen.teaching.files.access import (
+    SourceAccess,
+    regular_file,
+    session_source_access,
+)
 from verstehen.teaching.files.read import save_attachment
 from verstehen.teaching.image_dimensions import bounded, check_image_dimensions
 from verstehen.teaching.tool_schema import TeachingToolSchema
@@ -178,7 +183,12 @@ async def load_learner_image(
     return await asyncio.to_thread(load)
 
 
-def show_image_tool(settings_store: SettingsStore, data_dir: Path) -> Tool[None]:
+def show_image_tool(
+    settings_store: SettingsStore,
+    data_dir: Path,
+    session_files_store: SessionFilesStore | None = None,
+    session_id: str | None = None,
+) -> Tool[None]:
     async def show_image(
         path: Annotated[
             str,
@@ -192,9 +202,8 @@ def show_image_tool(settings_store: SettingsStore, data_dir: Path) -> Tool[None]
         ] = "",
     ) -> ToolReturn[str]:
         try:
-            settings = await settings_store.read_file_access()
-            access = await asyncio.to_thread(
-                SourceAccess, settings, data_dir, Path.home()
+            access = await session_source_access(
+                settings_store, session_files_store, session_id, data_dir
             )
             image = await load_learner_image(path, access, data_dir)
         except (OSError, ValueError) as error:

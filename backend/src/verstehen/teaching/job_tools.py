@@ -8,8 +8,9 @@ from pydantic_ai import RunContext, Tool
 from pydantic_ai.exceptions import ToolFailed
 
 from verstehen.store.jobs import JobKind, JobsStore
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore, ToolSettings
-from verstehen.teaching.files.access import SourceAccess
+from verstehen.teaching.files.access import SourceAccess, session_source_access
 from verstehen.teaching.images import check_learner_image
 from verstehen.teaching.pdf_figure import check_pdf_page
 from verstehen.teaching.tool_schema import TeachingToolSchema
@@ -93,7 +94,9 @@ class JobDispatcher:
         start_job: Callable[[str], None],
         settings_store: SettingsStore,
         data_dir: Path,
+        session_files_store: SessionFilesStore | None = None,
     ):
+        self.session_files_store = session_files_store
         self.session_id = session_id
         self.jobs_store = jobs_store
         self.start_job = start_job
@@ -101,9 +104,11 @@ class JobDispatcher:
         self.data_dir = data_dir
 
     async def access(self) -> SourceAccess:
-        settings = await self.settings_store.read_file_access()
-        return await asyncio.to_thread(
-            SourceAccess, settings, self.data_dir, Path.home()
+        return await session_source_access(
+            self.settings_store,
+            self.session_files_store,
+            self.session_id,
+            self.data_dir,
         )
 
     async def dispatch(

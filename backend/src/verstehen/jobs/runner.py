@@ -43,9 +43,10 @@ from verstehen.store.jobs import (
     JobsStore,
     JobUsage,
 )
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.usage import UsageStore
-from verstehen.teaching.files.access import SourceAccess
+from verstehen.teaching.files.access import SourceAccess, session_source_access
 from verstehen.teaching.files.read import save_attachment
 from verstehen.teaching.images import PreparedImage, prepare_learner_image
 
@@ -117,7 +118,9 @@ class JobRunner:
         wake_session: Callable[[str], Awaitable[None]],
         notify_changed: Callable[[str], None],
         provider_events: bool = False,
+        session_files_store: SessionFilesStore | None = None,
     ):
+        self.session_files_store = session_files_store
         self.jobs_store = jobs_store
         self.settings_store = settings_store
         self.resolver_service = resolver_service
@@ -278,7 +281,7 @@ class JobRunner:
             case "visual":
                 return await self.run_visual(job, model, resolved, callbacks)
             case "pdf":
-                access = await self.source_access()
+                access = await self.source_access(job)
                 return await run_pdf_reader(
                     PdfInput.model_validate(job.input),
                     model,
@@ -294,7 +297,7 @@ class JobRunner:
         image: PreparedImage | None = None
         pdf: PdfFigureSource | None = None
         if input.image or input.pdf:
-            access = await self.source_access()
+            access = await self.source_access(job)
             if input.image:
                 image = await asyncio.to_thread(
                     prepare_learner_image, input.image, access
@@ -315,10 +318,12 @@ class JobRunner:
         job = await self.jobs_store.get(job_id)
         return job is not None and job.status == "running"
 
-    async def source_access(self) -> SourceAccess:
-        settings = await self.settings_store.read_file_access()
-        return await asyncio.to_thread(
-            SourceAccess, settings, self.data_dir, Path.home()
+    async def source_access(self, job: JobRecord) -> SourceAccess:
+        return await session_source_access(
+            self.settings_store,
+            self.session_files_store,
+            job.session_id,
+            self.data_dir,
         )
 
     async def refuse(self, job: JobRecord, reason: str) -> JobResult:

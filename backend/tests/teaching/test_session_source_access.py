@@ -1,0 +1,256 @@
+import asyncio
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from pydantic_ai.exceptions import ToolFailed
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from backend.tests.session.test_turns import completed, start, turn_service_context
+from verstehen.jobs.runner import JobRecord
+from verstehen.store.session_files import AttachedPath, SessionFilesStore
+from verstehen.store.settings import FileAccessSettings
+from verstehen.teaching.files.access import SourceAccess, session_source_access
+from verstehen.teaching.files.search import find_sources, grep_sources, list_sources
+from verstehen.teaching.files.tools import file_tools
+from verstehen.teaching.images import show_image_tool
+from verstehen.teaching.job_tools import JobDispatcher
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch) -> Path:
+    path = tmp_path / "home"
+    path.mkdir()
+    monkeypatch.setenv("HOME", str(path))
+    monkeypatch.delenv("LH_AUTH_FILE", raising=False)
+    return path
+
+
+def restricted(home: Path, tmp_path: Path, **extra) -> SourceAccess:
+    return SourceAccess(
+        FileAccessSettings(restricted=True), tmp_path / "data", home, **extra
+    )
+
+
+def test_extra_folder_is_readable_and_protected_names_inside_stay_denied(
+    tmp_path: Path, home: Path
+):
+    folder = home / "course"
+    folder.mkdir()
+    (folder / "notes.txt").write_text("hello")
+    (folder / ".env").write_text("secret")
+    (folder / "verstehen.db").write_text("db")
+    (folder / "credentials.json").write_text("{}")
+    (home / "outside.txt").write_text("no")
+    access = SourceAccess(
+        FileAccessSettings(restricted=True),
+        folder,
+        home,
+        extra_folders=[str(folder)],
+    )
+    assert access.resolve(str(folder / "notes.txt")) == folder / "notes.txt"
+    for name in (".env", "verstehen.db", "credentials.json"):
+        with pytest.raises(ValueError, match="protected"):
+            access.resolve(str(folder / name))
+    with pytest.raises(ValueError, match="outside the allowed"):
+        access.resolve(str(home / "outside.txt"))
+
+
+def test_extra_folder_never_overrides_sensitive_home_paths(tmp_path: Path, home: Path):
+    ssh = home / ".ssh"
+    ssh.mkdir()
+    (ssh / "id").write_text("key")
+    access = restricted(home, tmp_path, extra_folders=[str(home)])
+    with pytest.raises(ValueError, match="protected"):
+        access.resolve(str(ssh / "id"))
+
+
+def test_extra_file_exposes_only_that_file_and_lists_without_its_parent(
+    tmp_path: Path, home: Path
+):
+    parent = home / "docs"
+    parent.mkdir()
+    attached = parent / "paper.txt"
+    attached.write_text("needle in paper")
+    (parent / "sibling.txt").write_text("needle in sibling")
+    access = restricted(home, tmp_path, extra_files=[str(attached)])
+    assert access.resolve(str(attached)) == attached
+    with pytest.raises(ValueError, match="outside the allowed"):
+        access.resolve(str(parent / "sibling.txt"))
+    with pytest.raises(ValueError, match="outside the allowed"):
+        access.resolve(str(parent))
+    listing = list_sources(access, "", 500)
+    assert listing == f"Allowed files:\n{attached}"
+    assert find_sources(access, "", "*.txt", 100) == str(attached)
+    found = grep_sources(access, "", "needle", None, False, True, 0, 100)
+    assert str(attached) in found and "sibling" not in found
+
+
+def test_extra_file_inside_extra_folder_is_listed_once(tmp_path: Path, home: Path):
+    folder = home / "course"
+    folder.mkdir()
+    note = folder / "note.txt"
+    note.write_text("x")
+    access = restricted(
+        home, tmp_path, extra_folders=[str(folder)], extra_files=[str(note)]
+    )
+    assert list_sources(access, "", 500) == f"Allowed folders:\n{folder}"
+
+
+def test_output_is_unchanged_without_extras(tmp_path: Path, home: Path):
+    folder = home / "course"
+    folder.mkdir()
+    access = SourceAccess(
+        FileAccessSettings(restricted=True, folders=[str(folder)]),
+        tmp_path / "data",
+        home,
+    )
+    assert list_sources(access, "", 500) == f"Allowed folders:\n{folder}"
+    assert access.files == []
+
+
+async def attach(store: SessionFilesStore, session_id: str, *items: AttachedPath):
+    assert await store.save_attachments(session_id, list(items))
+
+
+def test_attachments_are_scoped_to_their_session_across_tools_and_workers(
+    tmp_path: Path, home: Path
+):
+    folder = home / "course"
+    folder.mkdir()
+    (folder / "note.txt").write_text("session A only")
+    Image.new("RGB", (4, 4), "red").save(folder / "pic.png")
+
+    async def scenario():
+        async with turn_service_context(tmp_path) as (service, session_a):
+            session_b = (await service.sessions_store.create("B")).id
+            files = SessionFilesStore(service.sessions_store.database)
+            await attach(
+                files, session_a, AttachedPath(path=str(folder), kind="folder")
+            )
+            settings = await service.settings_store.read()
+            settings.file_access = FileAccessSettings(restricted=True)
+            await service.settings_store.write(settings)
+
+            def tools(session_id: str):
+                return {
+                    tool.name: tool.function
+                    for tool in file_tools(
+                        service.settings_store,
+                        tmp_path / "data",
+                        accepts_images=False,
+                        session_files_store=files,
+                        session_id=session_id,
+                    )
+                }
+
+            result = await tools(session_a)["read"](str(folder / "note.txt"))
+            assert "session A only" in str(result.return_value)
+            with pytest.raises(ToolFailed, match="outside the allowed"):
+                await tools(session_b)["read"](str(folder / "note.txt"))
+
+            image = show_image_tool(
+                service.settings_store, tmp_path / "data", files, session_a
+            )
+            shown = await image.function(str(folder / "pic.png"))
+            assert "Shown to the learner" in str(shown.return_value)
+            refused = show_image_tool(
+                service.settings_store, tmp_path / "data", files, session_b
+            )
+            with pytest.raises(ToolFailed):
+                await refused.function(str(folder / "pic.png"))
+
+            for session_id, readable in ((session_a, True), (session_b, False)):
+                dispatcher = JobDispatcher(
+                    session_id,
+                    service.jobs_store,
+                    lambda job_id: None,
+                    service.settings_store,
+                    tmp_path / "data",
+                    files,
+                )
+                access = await dispatcher.access()
+                if readable:
+                    assert access.resolve(str(folder / "note.txt"))
+                else:
+                    with pytest.raises(ValueError):
+                        access.resolve(str(folder / "note.txt"))
+
+            service.job_runner.session_files_store = files
+            for session_id, readable in ((session_a, True), (session_b, False)):
+                job = JobRecord(
+                    session_id=session_id, kind="pdf", tool_call_id="t", input={}
+                )
+                access = await service.job_runner.source_access(job)
+                assert bool(access.folders) == readable
+
+    asyncio.run(scenario())
+
+
+def test_attaching_mid_session_applies_to_the_next_access(tmp_path: Path, home: Path):
+    note = home / "note.txt"
+    note.write_text("x")
+
+    async def scenario():
+        async with turn_service_context(tmp_path) as (service, session_id):
+            files = SessionFilesStore(service.sessions_store.database)
+            settings = await service.settings_store.read()
+            settings.file_access = FileAccessSettings(restricted=True)
+            await service.settings_store.write(settings)
+
+            async def access():
+                return await session_source_access(
+                    service.settings_store, files, session_id, tmp_path
+                )
+
+            with pytest.raises(ValueError):
+                (await access()).resolve(str(note))
+            await attach(files, session_id, AttachedPath(path=str(note), kind="file"))
+            assert (await access()).resolve(str(note)) == note
+            await attach(files, session_id)
+            with pytest.raises(ValueError):
+                (await access()).resolve(str(note))
+
+    asyncio.run(scenario())
+
+
+def test_turn_instructions_list_attached_paths_and_stay_unchanged_without_them(
+    tmp_path: Path, home: Path
+):
+    folder = home / "course"
+    folder.mkdir()
+    paper = home / "paper.pdf"
+    paper.write_bytes(b"%PDF")
+    seen: list[str] = []
+
+    async def stream(messages: list, info: AgentInfo):
+        seen.append(info.instructions or "")
+        yield "ok"
+
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (
+            service,
+            session_id,
+        ):
+            service.session_files_store = SessionFilesStore(
+                service.sessions_store.database
+            )
+            await completed(await start(service, session_id))
+            await attach(
+                service.session_files_store,
+                session_id,
+                AttachedPath(path=str(folder), kind="folder"),
+                AttachedPath(path=str(paper), kind="file"),
+            )
+            await completed(await start(service, session_id))
+
+    asyncio.run(scenario())
+    plain, attached = seen[0], seen[-1]
+    assert "Attached session files" not in plain
+    assert attached.startswith(plain)
+    block = attached[len(plain) :]
+    assert block.startswith("\n\n---\n\n## Attached session files\n")
+    assert f"- Folder: {folder}" in block and f"- File: {paper}" in block
+    assert "tab" not in block.lower() and "page" not in block.lower()
