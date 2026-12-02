@@ -25,6 +25,7 @@ class GraphSnapshot(GraphView):
     revision: int
     teach_sessions: int
     practice_sessions: int
+    code_sessions: int
 
 
 class GraphTitles(BaseModel):
@@ -40,6 +41,11 @@ class GraphSessionEntry(BaseModel):
     created_at: str | None
     updated_at: str | None
     propositions: int
+
+
+def source_title(session: Session) -> str:
+    """How the graph names a session; a Code session's title is only its project folder."""
+    return f"Code · {session.title}" if session.kind == "code" else session.title
 
 
 def birth_session(node: GraphNode) -> str | None:
@@ -70,7 +76,7 @@ def graph_snapshot(ledger: GraphLedger, sessions: list[Session]) -> GraphSnapsho
     chats = {session.id: session for session in sessions}
     sources = {source.id: source.file_path for source in ledger.sources}
     ids = dict.fromkeys(p.session_id for node in view.nodes for p in node.provenance)
-    titles = {id: chats[id].title for id in ids if id in chats}
+    titles = {id: source_title(chats[id]) for id in ids if id in chats}
     files = {id: sources[id] for id in ids if id not in chats and id in sources}
     node_sessions = {}
     for node in view.nodes:
@@ -138,11 +144,14 @@ def graph_snapshot(ledger: GraphLedger, sessions: list[Session]) -> GraphSnapsho
         revision=ledger.revision,
         teach_sessions=sum(session.kind == "teach" for session in sessions),
         practice_sessions=sum(session.kind == "practice" for session in sessions),
+        code_sessions=sum(session.kind == "code" for session in sessions),
     )
 
 
 def graph_titles(sessions: list[Session]) -> GraphTitles:
-    return GraphTitles(sessions={session.id: session.title for session in sessions})
+    return GraphTitles(
+        sessions={session.id: source_title(session) for session in sessions}
+    )
 
 
 def graph_session_index(
@@ -156,7 +165,7 @@ def graph_session_index(
         entries.append(
             GraphSessionEntry(
                 id=id,
-                name=chat.title if chat else source.file_path if source else id,
+                name=source_title(chat) if chat else source.file_path if source else id,
                 kind="chat" if chat else "file",
                 created_at=chat.created_at.isoformat()
                 if chat

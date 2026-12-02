@@ -2001,6 +2001,8 @@ export interface components {
 			teach_sessions: number;
 			/** Practice Sessions */
 			practice_sessions: number;
+			/** Code Sessions */
+			code_sessions: number;
 		};
 		/**
 		 * GraphTitles

@@ -99,7 +99,8 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   row. Removing a pane from the layout deletes its resume row, deleting the session cascades.
 - **History and extraction.** The same record also adds the conversation to `code_agent_conversation_history`
   (migration `0015`, never synced), which closing a pane, a missing transcript, or a new id from `/clear` or `/new`
-  never changes. After recording, the route calls `ExtractionService.trigger` (outside the lock). Extraction and
+  never changes. After recording, the route publishes `chats-changed` (so the Code page's coverage ring rereads) and
+  calls `ExtractionService.trigger` (outside the lock). Extraction and
   coverage read every history conversation whose transcript file exists (a missing one is skipped, its coverage rows
   are kept; an unreadable one is skipped and reported as the session's failure reason) ([graph](graph.md)).
 - **Resume** happens only for a recorded conversation whose transcript file still exists; otherwise a new

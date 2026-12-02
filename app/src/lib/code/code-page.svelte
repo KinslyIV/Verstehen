@@ -5,11 +5,14 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
 		getCodeSession,
+		getSessionCoverage,
 		listTerminalAgents,
 		restoreCodeSession,
 		type PaneKind,
+		type SessionCoverage,
 		type TerminalAgent
 	} from '#lib/api/client.js';
+	import CoverageRing from '#lib/graph/coverage-ring.svelte';
 	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
 	import { cn } from '#lib/utils.js';
 	import {
@@ -47,6 +50,9 @@
 	let splitContainer = $state<HTMLDivElement | null>(null);
 	let dragging = $state(false);
 	let disposed = false;
+	let coverage = $state<SessionCoverage | null>(null);
+	let coverageRequest = 0;
+	let coverageTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const live = $derived(getLiveCodeSession(id));
 	const layout = $derived(live?.layout ?? emptyLayout());
@@ -136,6 +142,24 @@
 		change((layout) => setSplitRatio(layout, tabId, current + delta));
 	}
 
+	/** Rereads coverage when a turn, an extraction, or a graph change may have moved it; the newest answer wins. */
+	async function loadCoverage() {
+		const request = ++coverageRequest;
+		try {
+			const next = await getSessionCoverage(id);
+			if (request === coverageRequest && !disposed) coverage = next;
+		} catch {
+			/* The next event carries the coverage. */
+		}
+	}
+
+	function coverageEvent(event: Event) {
+		const detail = (event as CustomEvent<unknown>).detail;
+		if (event.type === 'verstehen:sessions-changed' && detail !== id && detail !== '') return;
+		clearTimeout(coverageTimer);
+		coverageTimer = setTimeout(() => void loadCoverage(), 250);
+	}
+
 	let restoreAbort: AbortController | undefined;
 
 	async function restore() {
@@ -169,7 +193,16 @@
 		disposed = false;
 		panel?.setCodeControls?.(controls);
 		void restore();
+		void loadCoverage();
+		const events = [
+			'verstehen:sessions-changed',
+			'verstehen:extractions-changed',
+			'verstehen:graph-changed'
+		];
+		for (const name of events) window.addEventListener(name, coverageEvent);
 		return () => {
+			for (const name of events) window.removeEventListener(name, coverageEvent);
+			clearTimeout(coverageTimer);
 			disposed = true;
 			restoreAbort?.abort();
 			panel?.setCodeControls?.(null);
@@ -263,6 +296,7 @@
 			</Popover.Portal>
 		</Popover.Root>
 		<div class="ml-auto flex shrink-0 items-center gap-1">
+			<CoverageRing sessionId={id} {coverage} onextract={() => void loadCoverage()} />
 			<Button
 				variant="ghost"
 				size="icon-xs"

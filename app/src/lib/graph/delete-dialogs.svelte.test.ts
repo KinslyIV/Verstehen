@@ -44,6 +44,20 @@ test('session_delete_with_the_box_checked_removes_the_graph_traces', async () =>
 	expect(deleteSession).toHaveBeenLastCalledWith('s1', 'delete-nodes');
 });
 
+test('a_code_session_delete_offers_the_graph_traces_like_a_lesson', async () => {
+	vi.mocked(deleteSession).mockReset().mockResolvedValue();
+	const screen = await render(DeleteSessionDialog, {
+		session: { ...session, kind: 'code' },
+		onclose: vi.fn(),
+		ondeleted: vi.fn()
+	});
+	await expect.element(screen.getByText(TRACES_COPY.title)).toBeVisible();
+	await expect.element(screen.getByText(/project folder/)).toBeVisible();
+	await screen.getByRole('checkbox').click();
+	await screen.getByRole('button', { name: 'Delete', exact: true }).click();
+	expect(deleteSession).toHaveBeenLastCalledWith('s1', 'delete-nodes');
+});
+
 test.each(['practice', 'chat'] as const)(
 	'a_%s_session_delete_offers_no_graph_traces_and_preserves_the_graph',
 	async (kind) => {

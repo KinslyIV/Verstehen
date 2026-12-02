@@ -6,6 +6,7 @@
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
 	import LearnerMessage from '#lib/markdown/learner-message.svelte';
 	import { SessionController } from '#lib/session/controller.svelte.js';
+	import { clientMode } from '#lib/api/connection.js';
 	import CodePage from '#lib/code/code-page.svelte';
 	import { isTerminalFocused } from '#lib/code/focus.js';
 	import DeferredRow from '#lib/session/deferred-row.svelte';
@@ -294,7 +295,14 @@
 
 <svelte:window onkeydown={escape} />
 
-{#if controller.isCode}
+{#if controller.isCode && clientMode() === 'remote'}
+	<p
+		data-testid="code-open-on-laptop"
+		class="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground"
+	>
+		Open on the laptop: this Code session's terminals run there.
+	</p>
+{:else if controller.isCode}
 	<CodePage {id} />
 {:else}
 	<section

@@ -17,6 +17,7 @@ from verstehen.api.deps import (
 )
 from verstehen.api.sessions import ApiError
 from verstehen.graph.extraction_service import ExtractionService
+from verstehen.session.events import Notification
 from verstehen.session.sessions import SessionService
 from verstehen.store.code_sessions import (
     AgentConversation,
@@ -109,6 +110,9 @@ async def agent_turn(
                 transcript_path=transcript,
             )
         )
+    session_service.notifications.publish(
+        Notification(type="chats-changed", session_id=terminal.session_id)
+    )
     await extraction_service.trigger(terminal.session_id)
     return Response(status_code=204)
 

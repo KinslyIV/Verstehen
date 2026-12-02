@@ -257,6 +257,12 @@ def test_the_hook_keeps_every_conversation_in_the_history_and_offers_the_turn_to
         triggered.append(session)
 
     monkeypatch.setattr(client.app.state.extraction_service, "trigger", trigger)
+    published: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        client.app.state.notifications,
+        "publish",
+        lambda event: published.append((event.type, event.session_id)),
+    )
     for conversation_id in ("conv-1", "conv-2"):
         response = client.post(
             "/api/code/agent-turn",
@@ -276,6 +282,7 @@ def test_the_hook_keeps_every_conversation_in_the_history_and_offers_the_turn_to
     assert resume.conversation_id == "conv-2"
     assert [item.conversation_id for item in history] == ["conv-1", "conv-2"]
     assert triggered == [session_id, session_id]
+    assert published == [("chats-changed", session_id)] * 2
 
 
 def test_code_sessions_report_coverage_and_may_start_extraction(

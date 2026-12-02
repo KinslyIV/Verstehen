@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import {
 	getCodeSession,
+	getSessionCoverage,
+	getSettings,
 	listTerminalAgents,
 	reconcileCodeSession,
 	restoreCodeSession,
@@ -12,6 +14,8 @@ import { forgetCodeSession } from './live-terminals.svelte.js';
 
 vi.mock('#lib/api/client.js', () => ({
 	getCodeSession: vi.fn(),
+	getSessionCoverage: vi.fn(),
+	getSettings: vi.fn(),
 	listTerminalAgents: vi.fn(),
 	reconcileCodeSession: vi.fn(),
 	restoreCodeSession: vi.fn()
@@ -52,7 +56,24 @@ function holdReconciles() {
 	return releases;
 }
 
+const coverage = {
+	total_messages: 4,
+	covered_count: 0,
+	uncovered_count: 4,
+	uncovered_tokens: 1000,
+	covered_tokens: 0,
+	last_folded_at: null,
+	running: false,
+	failure_reason: null
+};
+
 beforeEach(() => {
+	vi.mocked(getSessionCoverage).mockReset().mockResolvedValue(coverage);
+	vi.mocked(getSettings)
+		.mockReset()
+		.mockResolvedValue({
+			graph: { enabled: true, rendering: true, extraction_chunk_tokens: 4000 }
+		} as never);
 	vi.mocked(getCodeSession)
 		.mockReset()
 		.mockResolvedValue({ id: 's1', folder: '/p', layout: savedLayout } as never);
@@ -267,4 +288,20 @@ test('a_non_zero_exit_keeps_the_pane_marked_exited_and_saves_nothing', async () 
 	await screen.getByRole('button', { name: 'Exit pane pane-1 with 3' }).click();
 	await expect.element(screen.getByTestId('stub-pane')).toHaveAttribute('data-exited', '3');
 	expect(reconcileCodeSession).not.toHaveBeenCalled();
+});
+
+test('the_top_bar_shows_the_coverage_ring_and_rereads_coverage_when_a_turn_settles', async () => {
+	const screen = await readyPage();
+	const ring = screen.getByTestId('coverage-ring');
+	await expect.element(ring).toHaveAttribute('data-fill', '0.25');
+
+	vi.mocked(getSessionCoverage).mockResolvedValue({
+		...coverage,
+		uncovered_tokens: 3000,
+		uncovered_count: 6
+	});
+	window.dispatchEvent(new CustomEvent('verstehen:sessions-changed', { detail: 'other-session' }));
+	window.dispatchEvent(new CustomEvent('verstehen:sessions-changed', { detail: 's1' }));
+	await expect.element(ring).toHaveAttribute('data-fill', '0.75');
+	expect(getSessionCoverage).toHaveBeenLastCalledWith('s1');
 });

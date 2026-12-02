@@ -1,6 +1,7 @@
 import type { GraphChain, GraphNode, SourceDirectory, SourceFolder } from '#lib/api/client.js';
 import { chainsForSelection, type ReasoningChain } from './chains.js';
 import { fuzzyScore } from './fuzzy.js';
+import { extractsToGraph } from './session-kinds.js';
 import { foldersOf, placementOf, sourceNameMatches } from './source-organization.js';
 
 export type SortColumn = 'name' | 'props' | 'created';
@@ -50,7 +51,7 @@ export function sourceNodeSets(
 	return membership;
 }
 
-/** The source groups for the table: chains grouped by their conclusion's birth, searched and sorted; non-teaching sessions are left out. */
+/** The source groups for the table: chains grouped by their conclusion's birth, searched and sorted; Practice and Chat sessions are left out. */
 export function buildGroups(input: {
 	nodes: GraphNode[];
 	storedChains: GraphChain[];
@@ -63,7 +64,7 @@ export function buildGroups(input: {
 	const sources = new Map(directory.sources.map((source) => [source.id, source]));
 	const nonTeachSources = new Set(
 		directory.sources
-			.filter((source) => source.session_kind && source.session_kind !== 'teach')
+			.filter((source) => source.session_kind && !extractsToGraph(source.session_kind))
 			.map(({ id }) => id)
 	);
 	const chains = chainsForSelection(nodes, storedChains).filter(

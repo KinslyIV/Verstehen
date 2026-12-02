@@ -49,7 +49,9 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   results never read) and `CODE_EXTRACTOR_INSTRUCTIONS`, which keeps only ideas explained to or by the learner. A
   message is fingerprinted like a teacher message, so no coverage migration; a deleted transcript leaves its coverage
   rows and shrinks the session's message counts. `GET /api/sessions/{id}/coverage` answers for Code sessions (the
-  session detail's `coverage` stays null).
+  session detail's `coverage` stays null). The graph names a Code session's source `Code · {folder name}`
+  (snapshot titles, cluster labels, the session index, costs); the editable directory label stays the plain
+  title. The snapshot counts `code_sessions` for the Graph-rendering-off summary.
 - **Pipeline.** For each batch: the extractor proposes propositions and chains; the auditor reviews
   them against BM25 candidates; the merge applies the verdicts deterministically and commits with
   the coverage or checkpoint. Audit and merge are serialized app-wide (FIFO).
@@ -60,7 +62,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 - **Position saves return their revision.** The page skips the refetch for revisions created
   by its own saves. A save that changes nothing returns a null revision. A snapshot older
   than the position save retains the saved positions.
-- **Loading order.** The snapshot (with the teaching and practice session counts the summary
+- **Loading order.** The snapshot (with the teaching, practice and code session counts the summary
   needs), the Graph settings and the render settings are requested together; costs and extraction
   status are requested only after the graph has arrived. Costs title their sources from sessions
   and notes sources without reading the whole ledger.
