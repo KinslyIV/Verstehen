@@ -51,6 +51,7 @@
 			complete={view.state === 'complete'}
 			testid="ctx-extract"
 			failure={coverage.failure_reason}
+			unreadable={coverage.unreadable_reason}
 			onstarted={load}
 		/>
 	</div>

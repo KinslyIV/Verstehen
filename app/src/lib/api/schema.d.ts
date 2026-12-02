@@ -3066,6 +3066,8 @@ export interface components {
 			last_folded_at: string | null;
 			/** Failure Reason */
 			failure_reason?: string | null;
+			/** Unreadable Reason */
+			unreadable_reason?: string | null;
 		};
 		/** SessionDetail */
 		SessionDetail: {

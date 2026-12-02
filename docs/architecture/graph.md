@@ -48,13 +48,18 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   history of [terminal](terminal.md), read as a stream and hashed off the event loop: `LEARNER [id] …` and `AGENT [id] …` lines, thinking, tool calls, and tool
   results never read) and `CODE_EXTRACTOR_INSTRUCTIONS`, which keeps only ideas explained to or by the learner. A
   message is fingerprinted like a teacher message, so no coverage migration; a deleted transcript leaves its coverage
-  rows and shrinks the session's message counts, and an unreadable one is named in the coverage's `failure_reason`
-  whenever coverage is read. A Code `trigger` that arrives during a run is remembered and rechecked once when
+  rows and shrinks the session's message counts, and an unreadable one is named in the coverage's `unreadable_reason`
+  (not `failure_reason`, which stays a run's failure) whenever coverage is read. A recognised prose record that
+  lacks a required field (Claude `uuid`, Codex message role or content) makes the transcript unreadable; a
+  partial last record, even mid-character, is ignored. A Code `trigger` that arrives during a run is remembered and rechecked once when
   the run ends (teaching keeps LearnHarness's skip). The extractor tool's `messageId` description and retry
   messages name `LEARNER [id]` or `AGENT [id]` for Code runs (`CodeFindings`), `TEACHER [id]` otherwise. `GET /api/sessions/{id}/coverage` answers for Code sessions (the
   session detail's `coverage` stays null). The graph names a Code session's source `Code · {folder name}`
   (snapshot titles, cluster labels, the session index, costs); the editable directory label stays the plain
   title. The snapshot counts `code_sessions` for the Graph-rendering-off summary.
+- **A deleted session is never written.** `merge_findings` checks inside the graph transaction that a session
+  source still exists (sync can delete it between audit and merge) and drops the write otherwise, for teaching
+  and Code alike.
 - **Pipeline.** For each batch: the extractor proposes propositions and chains; the auditor reviews
   them against BM25 candidates; the merge applies the verdicts deterministically and commits with
   the coverage or checkpoint. Audit and merge are serialized app-wide (FIFO).

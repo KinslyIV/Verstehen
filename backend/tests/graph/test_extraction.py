@@ -403,6 +403,62 @@ def test_pipeline_links_aliases_and_saves_coverage_and_usage(tmp_path):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("kind", ["teach", "code"])
+def test_a_session_deleted_just_before_the_merge_writes_nothing_to_the_graph(
+    tmp_path, kind
+):
+    async def scenario():
+        async def respond(messages, info):
+            if script_role.get() == "auditor":
+                return tool_response("submit_review", {"links": []})
+            prompt = str(messages[0].parts[-1].content)
+            label = "AGENT" if kind == "code" else "TEACHER"
+            return tool_response(
+                "submit_findings",
+                {
+                    "propositions": [
+                        {
+                            "id": "p1",
+                            "name": "Claim",
+                            "statement": "A true claim.",
+                            "messageId": prompt.split(f"{label} [")[1].split("]")[0],
+                        }
+                    ],
+                    "chains": [],
+                },
+            )
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson", kind=kind)
+            if kind == "code":
+                transcript = copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl")
+                await record_conversation(
+                    service, session.id, "p1", "claude", "conv-1", transcript
+                )
+            else:
+                await service.entries_store.append(
+                    session.id, [AssistantEntry(parts=[TextPart(text="Teaching")])]
+                )
+            real = service.graph_store.transaction_with_session_ids
+
+            @asynccontextmanager
+            async def deleted_first():
+                await service.sessions_store.delete(session.id)
+                async with real() as opened:
+                    yield opened
+
+            service.graph_store.transaction_with_session_ids = deleted_first
+
+            task = await service.start(session.id)
+            await asyncio.gather(task, return_exceptions=True)
+
+            ledger = await service.graph_store.read()
+            assert ledger.nodes == []
+            assert ledger.coverage == []
+
+    asyncio.run(scenario())
+
+
 def test_failed_batch_stays_uncovered_and_later_batches_continue_with_digest(tmp_path):
     async def scenario():
         prompts = []
@@ -1470,9 +1526,11 @@ def test_an_unreadable_transcript_is_reported_and_the_others_are_still_extracted
             await (await service.start(session.id))
 
             assert len(prompts) == 1 and "LEARNER [msg_u1]" in prompts[0]
-            reason = (await service.code_coverage(session.id)).failure_reason
+            coverage = await service.code_coverage(session.id)
+            assert coverage.failure_reason is None
             assert (
-                reason == "A claude conversation could not be read: Line 2 is not JSON"
+                coverage.unreadable_reason
+                == "A claude conversation could not be read: Line 2 is not JSON"
             )
 
     asyncio.run(scenario())
@@ -1498,11 +1556,12 @@ def test_code_coverage_reports_an_unreadable_transcript_without_any_run(tmp_path
             await (await service.start(session.id))
             covered = await service.code_coverage(session.id)
             assert covered.uncovered_count == 0
-            assert covered.failure_reason is not None
-            assert "Line 2 is not JSON" in covered.failure_reason
+            assert covered.unreadable_reason is not None
+            assert "Line 2 is not JSON" in covered.unreadable_reason
+            assert covered.failure_reason is None
 
             broken.write_text("")
-            assert (await service.code_coverage(session.id)).failure_reason is None
+            assert (await service.code_coverage(session.id)).unreadable_reason is None
 
     asyncio.run(scenario())
 
