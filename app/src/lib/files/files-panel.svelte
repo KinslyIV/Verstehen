@@ -145,6 +145,7 @@
 								zoom={active.zoom}
 								jumpToken={files.jump?.path === active.path ? files.jump.token : 0}
 								onstatechange={update}
+								onclose={close}
 							/>
 						{:else}
 							<p

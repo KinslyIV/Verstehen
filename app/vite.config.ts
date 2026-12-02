@@ -1,5 +1,8 @@
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { playwright } from '@vitest/browser-playwright';
 import tailwindcss from '@tailwindcss/vite';
+import type { Connect } from 'vite';
 import { defineConfig, type Plugin } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -20,6 +23,57 @@ const fontLigaturesWithoutNode: Plugin = {
 	load: (id) => (id === '\0empty-module' ? 'module.exports = {};' : undefined)
 };
 
+const pdfjsRoot = path.resolve(import.meta.dirname, 'node_modules/pdfjs-dist');
+const pdfjsFolders = ['cmaps', 'standard_fonts', 'iccs'];
+const pdfjsWasmFallbacks = ['openjpeg_nowasm_fallback.js', 'jbig2_nowasm_fallback.js'];
+const pdfjsContentTypes: Record<string, string> = {
+	'.js': 'text/javascript',
+	'.ttf': 'font/ttf',
+	'.icc': 'application/octet-stream'
+};
+
+/** Serves PDF.js CMaps, fonts, ICC profiles and JS decoders at /pdfjs/ and emits them into the build. */
+function pdfjsAssets(): Plugin {
+	const isServed = (relative: string) =>
+		pdfjsFolders.includes(relative.split('/')[0]) ||
+		(relative.startsWith('wasm/') && pdfjsWasmFallbacks.includes(relative.slice(5)));
+	const serve: Connect.NextHandleFunction = (request, response, next) => {
+		const url = new URL(request.url ?? '', 'http://localhost');
+		const match = /^\/pdfjs\/(.+)$/.exec(decodeURIComponent(url.pathname));
+		const file = match && path.resolve(pdfjsRoot, match[1]);
+		if (
+			!match ||
+			!file?.startsWith(pdfjsRoot + path.sep) ||
+			!isServed(match[1]) ||
+			!existsSync(file) ||
+			!statSync(file).isFile()
+		)
+			return next();
+		response.setHeader(
+			'Content-Type',
+			pdfjsContentTypes[path.extname(file)] ?? 'application/octet-stream'
+		);
+		createReadStream(file).pipe(response);
+	};
+	return {
+		name: 'pdfjs-assets',
+		configureServer: (server) => void server.middlewares.use(serve),
+		configurePreviewServer: (server) => void server.middlewares.use(serve),
+		generateBundle() {
+			if (this.environment.name !== 'client') return;
+			const emit = (relative: string) =>
+				this.emitFile({
+					type: 'asset',
+					fileName: `pdfjs/${relative}`,
+					source: readFileSync(path.join(pdfjsRoot, relative))
+				});
+			for (const folder of pdfjsFolders)
+				for (const file of readdirSync(path.join(pdfjsRoot, folder))) emit(`${folder}/${file}`);
+			for (const name of pdfjsWasmFallbacks) emit(`wasm/${name}`);
+		}
+	};
+}
+
 export default defineConfig({
 	define: {
 		__VERSTEHEN_CLIENT__: JSON.stringify(client),
@@ -28,6 +82,7 @@ export default defineConfig({
 	plugins: [
 		fontLigaturesWithoutNode,
 		tailwindcss(),
+		pdfjsAssets(),
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
