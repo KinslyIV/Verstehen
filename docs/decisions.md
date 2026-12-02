@@ -494,6 +494,31 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
+**Session files & document viewer (Step 1; [plan](plans/session-files.md)):**
+
+- **Files tab in the right panel (desktop only):** Teaching, Practice, and Chat sessions gain a
+  `Files` tab beside `Plan`, `Jobs`, `Side chat`, and `Activity`, widening the right panel max
+  width to 65% on desktop; `Code` stays terminal-only, and remote/phone clients hide `Files`.
+- **Live laptop-only attachments & persisted tabs:** users attach one or more local folders and/or
+  individual files via native Qt dialogs (also optionally on `/session/new`). Paths, open file
+  tabs (max 12), active tab, and reading position (PDF page + zoom, Markdown/text scroll) persist
+  in local SQLite (`session_files`) and are never synced; single attached files never expose their
+  parent folder.
+- **Embedded read-only viewers:** PDF.js (continuous lazy-rendered pages, text layer, **Ask p. N**,
+  zoom, page jump, `Ctrl+F` search, TOC/outline, optional dark invert, offline same-origin worker),
+  Markdown (KaTeX + Shiki + Pele Mermaid + viewer-only relative images), plain text/code (Shiki),
+  and images; PDF.js lazy-loads only when `Files` is visible.
+- **Select & Ask + structured citations:** text selection pops up **Ask** (removable quote chips
+  above the main composer) and **Side chat**; sent `UserEntry.references` render as clickable
+  jump-to-page cards on desktop (only inside currently attached roots) and read-only cards on
+  phone/remote, behind a sync schema bump.
+- **Session-scoped agent access:** attached folders and files grant read access to that session's
+  agent and `pdf`/`visual` workers even when global `file_access` is restricted, while
+  `SourceAccess.denied()` sensitive-path blocks always apply. Turn instructions list attached
+  paths; live page numbers stay out of the system prompt to preserve prompt caching.
+- **Step 2 deferred:** visual drag-box PDF region snipping and general learner image attachments on
+  `UserEntry`.
+
 **Code sessions, step 2 (the Code agent; [plan](plans/code-sessions.md)):**
 
 - **A separate Code agent**, not the teacher: no quizzes while coding, Verstehen's teaching
@@ -657,6 +682,18 @@ alternative, and the consequence, until the user reviews them at the end of the 
   is gone. Coding conversations are extracted (2b) with no mastery levels: only what was explained
   to or by the learner. Code is treated like Teaching in the graph; the Code session row syncs as a
   stub (id, title, kind) behind a schema bump, everything else stays on the laptop.
+
+### Session files & document viewer
+
+- **In-app document tree & viewer (Step 1, planned; [plan](plans/session-files.md)):** Verstehen-only
+  (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with no attached
+  file tree or in-app document viewer). Teaching, Practice, and Chat sessions gain a desktop-only
+  `Files` tab in the right panel (widened to max 65%), live laptop-only attached folders and
+  individual files stored in local SQLite (`session_files`, never synced) with persisted open tabs
+  and reading position, session-scoped `SourceAccess` and path awareness, embedded PDF.js /
+  Markdown / code / image viewers, **Ask** + **Side chat** selection actions, and structured
+  `UserEntry.references` rendered as clickable citation cards on desktop and read-only cards on
+  remote/phone clients. Visual PDF snipping and learner image attachments wait for Step 2.
 
 ### Providers and models
 

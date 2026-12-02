@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-02 (Code sessions step 1 merged; step 2, the Code agent, planned).
+> PRs. Last update: 2026-12-02 (Code sessions step 1 merged; step 2, the Code agent, planned; Session files & document viewer Step 1 planned).
 
 ## Where we are
 
@@ -112,6 +112,13 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   [plan](plans/code-agent.md)): every Claude Code or Codex pane becomes a Code agent with the Code
   prompt, a read-only knowledge-base MCP server, end-of-turn hooks, and resumed conversations (2a);
   then extraction of coding conversations into the graph (2b).
+- **Session files & document viewer (Step 1)** (planned and approved 2026-12-02;
+  [plan](plans/session-files.md)): attach local folders and individual files to Teaching, Practice,
+  and Chat sessions, browse and read PDFs (PDF.js), Markdown, plain text/code, and images in a
+  desktop-only `Files` right-panel tab with persisted open tabs and reading positions, select text
+  or click **Ask p. N** to quote into the composer (`UserEntry.references`, clickable citation cards)
+  or Side chat, and grant session-scoped read access to the tutor. Visual PDF snipping and general
+  learner image attachments wait for Step 2.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).
@@ -163,6 +170,8 @@ saves annotated pictures only when a job succeeds.
    Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
    shell or agent process. Review and merge Code agent 2a ([plan](plans/code-agent.md)), hand-check it in
    the installed app, then build 2b (extraction).
+7. Implement **Session files & document viewer (Step 1)** ([plan](plans/session-files.md)), starting
+   with the Task 1 PDF.js offline/CSP spike.
 
 ## Open questions
 
