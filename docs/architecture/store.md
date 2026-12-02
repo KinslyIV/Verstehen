@@ -53,9 +53,13 @@ sync metadata (cursors, `sync_versions`, baselines, `sync_prompt_state` so promp
 the URL, SSH meta and `server_device_id`). Local data stays and is pushed to the next server;
 `sync_tombstones` are kept.
 
-**Code sessions never sync:** `append_sync_log` skips them (`is_code_session`), snapshot and
-tombstone queries filter `kind = 'code'` (and their entries, side threads, jobs, usage, and
-placements), and an incoming `code` session payload is rejected. Terminal settings stay local.
+**A Code session syncs only its session row, a stub (id, title, kind, timestamps).** `append_sync_log` logs
+the `session` entity of a code session (upserts, renames, the delete and its tombstone) and skips every other
+entity keyed to it (`is_code_session`: entries, side threads, jobs, usage, placements); the initial snapshot
+sends the row and the other snapshot queries filter `kind = 'code'`. An incoming `code` session is applied as a
+row with no `code_sessions` row, so the project folder, layout, terminals, conversation records, and transcripts
+stay on the laptop that made it. Migration `0015` raised the schema version, so a peer without it is refused at
+the handshake. Terminal settings stay local.
 
 Files outside SQLite: learner images at `<data dir>/images/<sha256>.<ext>` (`show_image` stores PNG
 or JPEG; a `read` attachment can also be GIF or WebP), credentials in

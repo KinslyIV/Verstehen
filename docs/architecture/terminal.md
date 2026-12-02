@@ -35,8 +35,9 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   folders are a query over `code_sessions` (newest session first, distinct).
 - The session row and its `code_sessions` row are inserted in one transaction (optionally with a
   folder placement). The title is the folder name.
-- **Never synced.** Outgoing changes, snapshots, and tombstones skip code sessions, `append_sync_log`
-  returns nothing for them, and an incoming `code` row is rejected ([store](store.md)).
+- **Only a stub syncs.** The session row (id, title, kind, timestamps) syncs, so the graph can name a
+  Code source on other devices; the folder, layout, terminals, conversation records, entries, and usage never
+  do ([store](store.md)).
 - Terminal appearance (`font_family`, `font_size` 8 to 32, `ligatures`, `gpu_rendering`, `colors`)
   is the typed `terminal` setting; it stays local too. `colors` is `None` (Verstehen's theme) or a
   `TerminalColors`: `background`, `foreground`, `cursor`, `selection_background`, and a `palette` of
