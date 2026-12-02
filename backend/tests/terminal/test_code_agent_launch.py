@@ -18,7 +18,11 @@ from verstehen.store.code_sessions import (
 from verstehen.store.database import Database, open_database
 from verstehen.store.migrate import migrate
 from verstehen.store.sessions import SessionsStore
-from verstehen.terminal.code_agent import MISSING_CONVERSATION_NOTICE, CodeAgentLauncher
+from verstehen.terminal.code_agent import (
+    MISSING_CONVERSATION_NOTICE,
+    CodeAgentLauncher,
+    add_local_no_proxy,
+)
 from verstehen.terminal.service import TerminalService, build_terminal_env
 
 FAKE_AGENTS = Path(__file__).parent.parent / "fixtures" / "fake_code_agents"
@@ -491,3 +495,25 @@ def test_terminals_do_not_inherit_the_session_markers_of_a_claude_code_that_star
         "CLAUDECODE",
     }.isdisjoint(env)
     assert env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "4096"
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ({"NO_PROXY": "internal.example"}, "internal.example,127.0.0.1,localhost"),
+        (
+            {"no_proxy": "a.example, b.example"},
+            "a.example,b.example,127.0.0.1,localhost",
+        ),
+        ({"NO_PROXY": "*"}, "*"),
+        ({}, "127.0.0.1,localhost"),
+    ],
+)
+def test_both_no_proxy_spellings_keep_the_learners_exclusions(
+    given: dict[str, str], expected: str
+):
+    env = dict(given)
+
+    add_local_no_proxy(env)
+
+    assert env["NO_PROXY"] == env["no_proxy"] == expected
