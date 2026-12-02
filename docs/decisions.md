@@ -675,11 +675,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
   (`CODE_EXTRACTOR_INSTRUCTIONS`, not in Settings → Prompts) keeps only ideas explained to or by
   the learner; all three extractor prompts are built from shared pieces, teaching and notes
   byte-identical to LH.
-
 - **Session terminal (planned, not yet implemented; [plan](plans/session-terminal.md)):**
   Teaching, Practice, and Chat sessions get one plain shell in a desktop-only Terminal tab of the
   right panel, its folder picked once and remembered on the laptop, running until the app quits.
   LearnHarness has no terminals.
+
 ### Providers and models
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
