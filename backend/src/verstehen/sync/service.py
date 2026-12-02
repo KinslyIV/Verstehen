@@ -83,6 +83,7 @@ class SyncService:
         self._backoff_schedule = backoff_schedule
         self._release_code_sessions = release_code_sessions
         self._releases: set[asyncio.Task[None]] = set()
+        self._applies: set[asyncio.Future[ApplySummary]] = set()
 
         self.lifecycle_lock = asyncio.Lock()
         self.connection_generation = 0
@@ -381,7 +382,17 @@ class SyncService:
     async def _apply_pulled(
         self, changes: list[SyncChange], **options: Any
     ) -> ApplySummary:
-        """Apply pulled changes; the cleanup of Code sessions they deleted starts as its own task at once."""
+        """Apply pulled changes as one task the caller only waits on, so a cancel cannot split the commit
+        from what must follow it: starting the release of deleted Code sessions and the notifications.
+        """
+        work = asyncio.ensure_future(self._apply_and_follow_up(changes, options))
+        self._applies.add(work)
+        work.add_done_callback(self._applies.discard)
+        return await asyncio.shield(work)
+
+    async def _apply_and_follow_up(
+        self, changes: list[SyncChange], options: dict[str, Any]
+    ) -> ApplySummary:
         summary = await self.sync_store.apply_pulled_changes(changes, **options)
         if summary.deleted_code_sessions and self._release_code_sessions is not None:
             release = asyncio.create_task(
@@ -389,6 +400,7 @@ class SyncService:
             )
             self._releases.add(release)
             release.add_done_callback(self._releases.discard)
+        self._emit_summary_notifications(summary)
         return summary
 
     async def _release_deleted(self, session_ids: set[str]) -> None:
@@ -398,11 +410,10 @@ class SyncService:
         except Exception:
             logger.exception("Releasing deleted Code sessions failed")
 
-    async def _finish_pulled(self, summary: ApplySummary) -> None:
-        """Wait for the release tasks (a cancel here leaves them running), then notify."""
+    async def _wait_for_releases(self) -> None:
+        """Wait for the release tasks; a cancel here leaves them running."""
         if self._releases:
             await asyncio.wait(set(self._releases))
-        self._emit_summary_notifications(summary)
 
     def _emit_summary_notifications(self, summary: ApplySummary) -> None:
         for sid in sorted(summary.chats_changed):
@@ -458,7 +469,7 @@ class SyncService:
                         on_prompt_rollback=rollback_winners,
                     )
                 self._deferred.pop(session_id, None)
-        await self._finish_pulled(summary)
+        await self._wait_for_releases()
         return summary.applied
 
     async def flush_deferred(self, session_id: str) -> int:
@@ -649,7 +660,7 @@ class SyncService:
                     )
 
                     async with self._edit_lock:
-                        summary = await self._apply_pulled(
+                        await self._apply_pulled(
                             ready,
                             advance_pulled_seq=db_cursor,
                             on_prompt_winners=write_winners,
@@ -658,7 +669,7 @@ class SyncService:
                     self._seen_seq = provisional_seen
                     self._deferred = provisional_deferred
 
-            await self._finish_pulled(summary)
+            await self._wait_for_releases()
             if not has_more:
                 return True
 
@@ -743,5 +754,6 @@ class SyncService:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
-        if self._releases:
-            await asyncio.wait(set(self._releases))
+        if self._applies:
+            await asyncio.wait(set(self._applies))
+        await self._wait_for_releases()

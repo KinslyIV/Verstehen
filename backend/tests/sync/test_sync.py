@@ -1840,3 +1840,63 @@ def test_an_incoming_delete_of_a_code_session_removes_its_local_placement_like_a
             assert await logged_entities(database, code.id) == set()
 
     asyncio.run(run())
+
+
+def test_cancelling_a_sync_during_the_commit_of_a_code_session_delete_still_releases_it(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            database = laptop_app.state.database
+            sessions_store = SessionsStore(database)
+            code = sessions_store.new_session("app", kind="code")
+            async with database.transaction() as connection:
+                await sessions_store.insert(connection, code)
+                await CodeSessionsStore(database).create(
+                    connection, code.id, "/work/app"
+                )
+            await laptop_app.state.sync_service.sync_now()
+
+            committing, proceed = asyncio.Event(), asyncio.Event()
+            real_commit = database._connection.commit
+
+            async def slow_commit() -> None:
+                async with database._connection.execute(
+                    "SELECT 1 FROM sessions WHERE id = ?", (code.id,)
+                ) as cursor:
+                    deleting = await cursor.fetchone() is None
+                if deleting:
+                    committing.set()
+                    await proceed.wait()
+                await real_commit()
+
+            closed: list[str] = []
+
+            async def close_session(session_id: str) -> None:
+                closed.append(session_id)
+
+            published: list[str] = []
+            real_publish = laptop_app.state.notifications.publish
+
+            def publish(notification) -> None:
+                published.append(notification.type)
+                real_publish(notification)
+
+            laptop_app.state.terminal_service.close_session = close_session
+            laptop_app.state.notifications.publish = publish
+            assert await SessionsStore(server_app.state.database).delete(code.id)
+            database._connection.commit = slow_commit
+            syncing = asyncio.create_task(laptop_app.state.sync_service.sync_now())
+            await committing.wait()
+            syncing.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await syncing
+            proceed.set()
+            await laptop_app.state.sync_service.close()
+
+            assert await sessions_store.get(code.id) is None
+            assert closed == [code.id]
+            assert "chats-changed" in published
+
+    asyncio.run(asyncio.wait_for(run(), 30))
