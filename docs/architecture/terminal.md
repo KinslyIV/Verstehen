@@ -91,6 +91,13 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   conversation starts, the row is dropped, and the reconcile or restore answer carries the pane's `notice`
   ("Previous conversation not found, started a new one"), shown above the terminal until dismissed. The app's own port
   reaches the launcher when the server starts listening (`VerstehenServer.startup`).
+- **Environment.** Every pane drops `VERSTEHEN_*` and the per-session markers of a Claude Code that
+  started the app (`CLAUDE_CODE_SESSION_MARKERS` in `service.py`); an inherited
+  `CLAUDE_CODE_CHILD_SESSION` turns off an agent's transcript, so resume and extraction would break.
+- **Seen with the real agents** ([spike](../spikes/code-agent-cli.md)): the first launch in a new folder
+  shows the agent's own trust dialog, Codex may show its update prompt at each launch, and Codex warns
+  that `-c` overrides run it without its shared background server (embedded mode); none blocks a
+  pane.
 
 ## Routes and access
 

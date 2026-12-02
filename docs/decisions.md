@@ -14,6 +14,18 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Code sessions, step 2a (implementation):**
+
+- **Claude's conversation is recorded by its first `Stop` hook, not at launch.** Alternative: record the `--session-id` at launch; consequence: a pane closed before its first turn ends starts fresh without a false "not found" notice.
+- **Launch directories get a random name, not the pane id** (pane ids come from the page). Alternative: name by pane id; consequence: no path characters from the page reach the file system.
+- **`resolve_pane_argv` stays** as the shell argv and bare agent executable; `CodeAgentLaunch` builds on it. Alternative: delete it; consequence: one less rename, existing tests unchanged.
+- **Codex's launch directory holds only `auth-header`**; its prompt is inline in `-c developer_instructions`. Alternative: a prompt file; consequence: the prompt text is visible in `ps` (it is not secret).
+- **`/api/code/mcp` answers GET and DELETE with 405** (stateless MCP needs no server stream; the SDK's GET stream would hang shutdown). Alternative: allow the stream; consequence: both real agents work without it (checked with real Claude Code and Codex).
+- **`agent-turn` reads the raw body and requires an absolute `.jsonl` `transcript_path` when one is given**, since 2b reads it. Alternative: trust any path; consequence: a malformed hook payload is 400.
+- **A pane's notice comes back on reload while that terminal runs**; dismissing it is not saved. Alternative: persist the dismissal; consequence: no new state for a one-line notice.
+- **Terminal environments drop the session markers of a Claude Code that started the app** (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_MESSAGING_TOKEN`, and the other per-session variables; config variables like `CLAUDE_CODE_MAX_OUTPUT_TOKENS` stay). Found in the real-agent check: an inherited child marker turned off the agent pane's transcript. Alternative: drop every `CLAUDE_*` variable; consequence: the user's own Claude Code configuration variables keep working.
+- **Codex's update prompt and both agents' first-launch folder trust dialogs are left as the agents show them.** Alternative: `-c check_for_update_on_startup=false`; consequence: Codex asks about updates at each launch until updated or skipped for that version.
+
 **Code sessions, step 1 (implementation):**
 
 - **`websockets` is a plain dependency** (uvicorn's WebSocket transport). Alternative: `uvicorn[standard]`; consequence: one small package, no extras.

@@ -218,8 +218,13 @@ In `docs/spikes/code-agent-cli.md`, with `claude` 2.1.330 and `codex` 0.171.0, a
 
 ### 2a.6 Docs, review rounds, full verification, PR 2a into `dev`
 - `docs/architecture/terminal.md`, `teaching.md` (Code prompt), `decisions.md`, `status.md`,
-  feature map. Hand check on the laptop: real Claude Code and Codex panes see the tools, the
-  prompt, and resume.
+  feature map.
+- **Real-agent check (orchestrator, before review):** the backend from the branch in verification
+  mode with a throwaway data dir, a Code session, and real Claude Code and Codex panes driven through
+  the API and WebSocket: each follows the Code prompt, calls `list_graph_nodes` without a prompt, its
+  hook records the conversation; after a restart both resume; a deleted transcript gives the notice.
+  Done 2026-12-02, all passed after the environment fix; test transcripts deleted afterwards.
+- Hand check on the laptop: the same in the installed desktop app.
 
 ### 2b.1 Transcript readers
 - `terminal/transcripts.py` (or `graph/code_transcripts.py`): `read_claude_transcript(path)`,
