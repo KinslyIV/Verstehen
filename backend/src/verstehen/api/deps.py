@@ -6,7 +6,10 @@ from verstehen.session.sessions import SessionService
 from verstehen.session.stats import StatsService
 from verstehen.session.turns import TurnService
 from verstehen.sidechat.service import SideChatService
-from verstehen.store.code_sessions import CodeSessionsStore
+from verstehen.store.code_sessions import (
+    CodeAgentConversationsStore,
+    CodeSessionsStore,
+)
 from verstehen.store.database import Database
 from verstehen.terminal.folder_picker import FolderPicker
 from verstehen.terminal.service import TerminalService
@@ -18,6 +21,10 @@ def get_database(request: Request) -> Database:
 
 def get_code_sessions_store(request: Request) -> CodeSessionsStore:
     return request.app.state.code_sessions_store
+
+
+def get_code_agent_conversations_store(request: Request) -> CodeAgentConversationsStore:
+    return request.app.state.code_agent_conversations_store
 
 
 def get_folder_picker(request: HTTPConnection) -> FolderPicker | None:

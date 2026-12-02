@@ -10,11 +10,14 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
 from starlette.types import Scope
 
 from verstehen.api.access import (
+    CODE_UNAVAILABLE,
     authenticate_server_request,
     code_request_refusal,
+    is_agent_path,
     is_code_path,
     request_refusal,
 )
@@ -23,6 +26,8 @@ from verstehen.api.auth import router as auth_router
 from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
 from verstehen.api.code import router as code_router
+from verstehen.api.code_agent import router as code_agent_router
+from verstehen.api.code_mcp import CODE_MCP_PATH, CodeMcpEndpoint
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
@@ -39,9 +44,10 @@ from verstehen.api.sync import router as sync_router
 from verstehen.api.sync_status import router as sync_status_router
 from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
-from verstehen.config import Settings
+from verstehen.config import Settings, code_token
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
+from verstehen.graph.model import nodes_and_chains
 from verstehen.graph.service import GraphService
 from verstehen.jobs.runner import JobRunner
 from verstehen.jobs.workers.admission import WorkerAdmission
@@ -74,7 +80,10 @@ from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
-from verstehen.store.code_sessions import CodeSessionsStore
+from verstehen.store.code_sessions import (
+    CodeAgentConversationsStore,
+    CodeSessionsStore,
+)
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.entries import EntriesStore
@@ -100,6 +109,7 @@ from verstehen.teaching.chat import (
     ChatCatalogModel,
     ChatSearchKeysStatus,
 )
+from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
 from verstehen.terminal.folder_picker import FolderPicker, StaticFolderPicker
 from verstehen.terminal.service import TerminalService
 
@@ -151,6 +161,9 @@ def create_app(
             app.state.runtimes = runtimes
             sessions_store = SessionsStore(database)
             app.state.code_sessions_store = CodeSessionsStore(database)
+            app.state.code_agent_conversations_store = CodeAgentConversationsStore(
+                database
+            )
             entries_store = EntriesStore(database)
             settings_store = SettingsStore(database)
             notifications = Notifications()
@@ -486,9 +499,19 @@ def create_app(
 
             turn_service.delivery_service.start_watching()
             settled_watcher = asyncio.create_task(watch_settled_turns())
+            code_mcp = knowledge_mcp_app(
+                path=CODE_MCP_PATH,
+                read_sessions=sessions_store.list,
+                read_session_by_id=sessions_store.get,
+                read_entries=entries_store.list,
+                read_ledger=graph_store.read,
+                derive_graph=nodes_and_chains,
+            )
+            app.state.code_mcp = code_mcp
             try:
                 await plugin_service.discover()
-                yield
+                async with code_mcp.router.lifespan_context(code_mcp):
+                    yield
             finally:
                 settled_watcher.cancel()
                 await terminal_service.close_all()
@@ -540,6 +563,10 @@ def create_app(
         """Reject API requests that fail the launch mode’s access policy."""
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
+            if is_agent_path(path):
+                if code_token(settings) is None:
+                    return JSONResponse({"error": CODE_UNAVAILABLE}, status_code=404)
+                return await call_next(request)
             code_refusal = (
                 code_request_refusal(request, settings) if is_code_path(path) else None
             )
@@ -603,6 +630,8 @@ def create_app(
     app.include_router(router)
     app.include_router(sessions_router)
     app.include_router(code_router)
+    app.include_router(code_agent_router)
+    app.router.routes.append(Route(CODE_MCP_PATH, endpoint=CodeMcpEndpoint()))
     app.include_router(terminal_ws_router)
     app.include_router(settings_proposals_router)
     app.include_router(images_router)

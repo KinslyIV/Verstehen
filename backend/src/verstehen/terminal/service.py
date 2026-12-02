@@ -62,6 +62,7 @@ class TerminalService:
         self._max_scrollback_bytes = max_scrollback_bytes
         self._max_subscriber_bytes = max_subscriber_bytes
         self._terminals: dict[str, PtyProcess] = {}
+        self._pane_tokens: dict[str, str] = {}
 
     def available_agents(self) -> list[TerminalAgent]:
         return available_agents(which=self._which)
@@ -74,8 +75,11 @@ class TerminalService:
         cols: int = 80,
         rows: int = 24,
         pane_id: str | None = None,
+        pane_token: str | None = None,
     ) -> PtyProcess:
-        """Validate pane kind, folder, and size, then spawn and register a PTY process."""
+        """Validate pane kind, folder, and size, then spawn and register a PTY process.
+        A `pane_token` identifies the pane to the app's agent routes until its terminal ends.
+        """
         validate_dimensions(rows, cols)
         cwd_path = Path(cwd)
         if not cwd_path.is_dir():
@@ -97,9 +101,24 @@ class TerminalService:
             max_scrollback_lines=self._max_scrollback_lines,
             max_scrollback_bytes=self._max_scrollback_bytes,
             max_subscriber_bytes=self._max_subscriber_bytes,
+            on_exit=self._revoke_pane_token,
         )
         self._terminals[terminal.id] = terminal
+        if pane_token is not None:
+            self._pane_tokens[pane_token] = terminal.id
         return terminal
+
+    def pane_for_token(self, token: str) -> PtyProcess | None:
+        """The running terminal a pane token was issued for; None once it ended or for an unknown token."""
+        terminal = self._terminals.get(self._pane_tokens.get(token, ""))
+        return None if terminal is None or terminal.exited else terminal
+
+    def _revoke_pane_token(self, terminal: PtyProcess) -> None:
+        self._pane_tokens = {
+            token: terminal_id
+            for token, terminal_id in self._pane_tokens.items()
+            if terminal_id != terminal.id
+        }
 
     async def reconcile(
         self,
