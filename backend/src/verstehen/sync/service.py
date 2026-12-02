@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from pathlib import Path
@@ -67,6 +67,7 @@ class SyncService:
         debounce_seconds: float = DEFAULT_DEBOUNCE_SECONDS,
         fallback_seconds: float = DEFAULT_FALLBACK_SECONDS,
         backoff_schedule: tuple[float, ...] = DEFAULT_BACKOFF_SCHEDULE,
+        release_code_sessions: Callable[[set[str]], Awaitable[None]] | None = None,
     ):
         self.sync_store = sync_store
         self.credentials_store = credentials_store
@@ -79,6 +80,7 @@ class SyncService:
         self._debounce_seconds = debounce_seconds
         self._fallback_seconds = fallback_seconds
         self._backoff_schedule = backoff_schedule
+        self._release_code_sessions = release_code_sessions
 
         self.lifecycle_lock = asyncio.Lock()
         self.connection_generation = 0
@@ -374,6 +376,12 @@ class SyncService:
         async with self._prompt_lock:
             await record_prompt_snapshot(self.sync_store, self.data_dir)
 
+    async def _finish_pulled(self, summary: ApplySummary) -> None:
+        """After a pulled batch commits: release deleted Code sessions' terminals, then notify."""
+        if summary.deleted_code_sessions and self._release_code_sessions is not None:
+            await self._release_code_sessions(summary.deleted_code_sessions)
+        self._emit_summary_notifications(summary)
+
     def _emit_summary_notifications(self, summary: ApplySummary) -> None:
         for sid in sorted(summary.chats_changed):
             self.notifications.publish(
@@ -428,7 +436,7 @@ class SyncService:
                         on_prompt_rollback=rollback_winners,
                     )
                 self._deferred.pop(session_id, None)
-        self._emit_summary_notifications(summary)
+        await self._finish_pulled(summary)
         return summary.applied
 
     async def flush_deferred(self, session_id: str) -> int:
@@ -628,7 +636,7 @@ class SyncService:
                     self._seen_seq = provisional_seen
                     self._deferred = provisional_deferred
 
-            self._emit_summary_notifications(summary)
+            await self._finish_pulled(summary)
             if not has_more:
                 return True
 

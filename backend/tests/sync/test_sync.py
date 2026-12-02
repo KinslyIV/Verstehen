@@ -9,6 +9,7 @@ import pytest
 
 from verstehen.app import create_app
 from verstehen.config import Settings
+from verstehen.graph.merge import EmissionStats
 from verstehen.session.events import Notification
 from verstehen.session.runtime import TurnRun
 from verstehen.store.artifact_views import ArtifactViewsStore
@@ -1717,5 +1718,47 @@ def test_an_incoming_code_session_is_kept_as_a_stub_and_its_entries_are_refused(
                 stub = await SessionsStore(app.state.database).get("code-1")
                 assert stub is not None and stub.kind == "code"
                 assert await CodeSessionsStore(app.state.database).get("code-1") is None
+
+    asyncio.run(run())
+
+
+async def run_until_cancelled() -> EmissionStats:
+    await asyncio.sleep(60)
+    return EmissionStats()
+
+
+def test_a_code_session_deleted_elsewhere_closes_its_terminals_and_extraction_here(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            database = laptop_app.state.database
+            sessions_store = SessionsStore(database)
+            code = sessions_store.new_session("app", kind="code")
+            async with database.transaction() as connection:
+                await sessions_store.insert(connection, code)
+                await CodeSessionsStore(database).create(
+                    connection, code.id, "/work/app"
+                )
+            await laptop_app.state.sync_service.sync_now()
+
+            closed: list[str] = []
+
+            async def close_session(session_id: str) -> None:
+                closed.append(session_id)
+
+            laptop_app.state.terminal_service.close_session = close_session
+            extraction = laptop_app.state.extraction_service
+            running = asyncio.create_task(run_until_cancelled())
+            extraction.tasks[code.id] = running
+
+            assert await SessionsStore(server_app.state.database).delete(code.id)
+            await laptop_app.state.sync_service.sync_now()
+
+            assert await sessions_store.get(code.id) is None
+            assert closed == [code.id]
+            assert running.cancelled() or running.cancelling()
+            assert laptop_app.state.session_service.runtimes.get(code.id).deleted
 
     asyncio.run(run())

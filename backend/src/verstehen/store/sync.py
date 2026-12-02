@@ -21,6 +21,7 @@ from verstehen.store.sync_log import (
     SYNCED_SETTINGS_KEYS,
     SyncOp,
     append_sync_log,
+    is_code_session,
     is_tombstoned,
     local_device_id,
     record_tombstone,
@@ -106,6 +107,7 @@ class ApplySummary(BaseModel):
     folder_deleted: bool = False
     forked_sessions: list[str] = Field(default_factory=list)
     deferred_session_ids: list[str] = Field(default_factory=list)
+    deleted_code_sessions: set[str] = Field(default_factory=set)
     accepted_changes: list[AcceptedChange] = Field(default_factory=list)
     prompt_changes: list[SyncChange] = Field(default_factory=list)
 
@@ -438,6 +440,8 @@ async def _apply_one(
                 origin_device_id=change.origin_device_id,
                 deleted_at=change.created_at,
             )
+            if await is_code_session(connection, sid):
+                summary.deleted_code_sessions.add(sid)
             await connection.execute("DELETE FROM sessions WHERE id = ?", (sid,))
             summary.chats_changed.add(sid)
             return True

@@ -479,6 +479,7 @@ def create_app(
                 settings.data_dir,
                 prompt_lock=prompt_lock,
                 prompt_edit_lock=prompt_edit_lock,
+                release_code_sessions=app.state.session_service.release_deleted_code_sessions,
             )
             app.state.sync_service = sync_service
             server_proxy = ServerProxy(sync_service)
