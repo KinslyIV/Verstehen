@@ -50,7 +50,9 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   message is fingerprinted like a teacher message, so no coverage migration; a deleted transcript leaves its coverage
   rows and shrinks the session's message counts, and an unreadable one is named in the coverage's `unreadable_reason`
   (not `failure_reason`, which stays a run's failure) whenever coverage is read. A recognised prose record that
-  lacks a required field (Claude `uuid`, Codex message role or content) makes the transcript unreadable; a
+  lacks a required field (Claude `uuid` or message content, a Codex message's role or content, a prose block's
+  `text`) makes the transcript unreadable, while Claude compaction summaries (`isCompactSummary`), metadata, and
+  non-prose blocks are skipped; a
   partial last record, even mid-character, is ignored. A Code `trigger` that arrives during a run is remembered and rechecked once when
   the run ends (teaching keeps LearnHarness's skip). The extractor tool's `messageId` description and retry
   messages name `LEARNER [id]` or `AGENT [id]` for Code runs (`CodeFindings`), `TEACHER [id]` otherwise. `GET /api/sessions/{id}/coverage` answers for Code sessions (the

@@ -197,3 +197,57 @@ def test_a_partial_character_in_the_last_record_is_ignored_but_elsewhere_is_unre
     path.write_bytes(b'{"type": "summary", "text": "\xe2\x82"}\n{"type": "summary"}\n')
     with pytest.raises(TranscriptUnreadable, match="Line 1 is not valid UTF-8"):
         reader(path)
+
+
+def test_a_claude_compaction_summary_is_not_a_learner_message():
+    messages = read_claude_transcript(FIXTURES / "claude.jsonl")
+    assert all("SUMMARY_TEXT" not in message.text for message in messages)
+    assert [m.id for m in messages] == ["c-u1", "c-a1", "c-u2", "c-a3"]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"role": "assistant"},
+        {"role": "assistant", "content": None},
+        {"role": "assistant", "content": {"type": "text", "text": "Hi"}},
+        {"role": "assistant", "content": [{"type": "text"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": 3}]},
+    ],
+)
+def test_a_claude_prose_record_missing_its_content_or_text_is_unreadable(
+    tmp_path: Path, message
+):
+    path = tmp_path / "t.jsonl"
+    path.write_text(
+        json.dumps({"type": "assistant", "uuid": "a", "message": message}) + "\n"
+    )
+    with pytest.raises(TranscriptUnreadable, match="Line 1"):
+        read_claude_transcript(path)
+
+
+def test_claude_blocks_that_are_not_prose_need_no_text(tmp_path: Path):
+    path = tmp_path / "t.jsonl"
+    blocks = [{"type": "thinking"}, {"type": "tool_use", "name": "Bash"}, "stray"]
+    path.write_text(
+        json.dumps({"type": "assistant", "uuid": "a", "message": {"content": blocks}})
+        + "\n"
+    )
+    assert read_claude_transcript(path) == []
+
+
+@pytest.mark.parametrize("block_type", ["input_text", "output_text"])
+def test_a_codex_prose_block_without_text_is_unreadable_but_other_blocks_are_skipped(
+    tmp_path: Path, block_type
+):
+    def record(blocks):
+        payload = {"type": "message", "role": "assistant", "content": blocks}
+        return json.dumps({"type": "response_item", "payload": payload}) + "\n"
+
+    path = tmp_path / "t.jsonl"
+    path.write_text(record([{"type": "input_image"}, {"type": "refusal"}]))
+    assert read_codex_transcript(path, "thread-1") == []
+
+    path.write_text(record([{"type": block_type}]))
+    with pytest.raises(TranscriptUnreadable, match="Line 1 has a text block"):
+        read_codex_transcript(path, "thread-1")

@@ -7,5 +7,6 @@
 {"type": "user", "uuid": "c-m1", "isMeta": true, "message": {"role": "user", "content": "<local-command-caveat>ignore</local-command-caveat>"}}
 {"type": "assistant", "uuid": "c-s1", "isSidechain": true, "message": {"id": "msg_3", "role": "assistant", "content": [{"type": "text", "text": "SIDECHAIN_TEXT"}]}}
 {"type": "system", "subtype": "stop_hook_summary", "uuid": "c-sys"}
+{"type": "user", "uuid": "c-cs", "isSidechain": false, "isCompactSummary": true, "message": {"role": "user", "content": "This session is being continued from a previous conversation. SUMMARY_TEXT"}}
 {"type": "user", "uuid": "c-u2", "isSidechain": false, "origin": {"kind": "human"}, "message": {"role": "user", "content": [{"type": "text", "text": "So next() is what starts it?"}]}}
 {"type": "assistant", "uuid": "c-a3", "isSidechain": false, "message": {"id": "msg_4", "role": "assistant", "content": [{"type": "text", "text": "Yes. Each next() runs the body up to the following yield."}, {"type": "text", "text": "A for loop calls next() for you."}]}}

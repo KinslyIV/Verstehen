@@ -33,6 +33,7 @@ def read_claude_transcript(path: Path) -> list[TranscriptMessage]:
             kind not in ("user", "assistant")
             or line.get("isSidechain")
             or line.get("isMeta")
+            or line.get("isCompactSummary")
         ):
             continue
         if kind == "user" and "toolUseResult" in line:
@@ -40,7 +41,7 @@ def read_claude_transcript(path: Path) -> list[TranscriptMessage]:
         message = line.get("message")
         if not isinstance(message, dict):
             raise TranscriptUnreadable("A message line has no message object")
-        text = claude_text(message.get("content"))
+        text = claude_text(message.get("content"), number)
         if not text:
             continue
         uuid = line.get("uuid")
@@ -52,17 +53,20 @@ def read_claude_transcript(path: Path) -> list[TranscriptMessage]:
     return messages
 
 
-def claude_text(content: Any) -> str:
+def claude_text(content: Any, number: int) -> str:
     if isinstance(content, str):
         return content.strip()
     if not isinstance(content, list):
-        return ""
-    blocks = (block for block in content if isinstance(block, dict))
-    return "\n\n".join(
-        block["text"].strip()
-        for block in blocks
-        if block.get("type") == "text" and isinstance(block.get("text"), str)
-    ).strip()
+        raise TranscriptUnreadable(f"Line {number} is a message without content")
+    parts = []
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "text":
+            if not isinstance(block.get("text"), str):
+                raise TranscriptUnreadable(
+                    f"Line {number} has a text block without text"
+                )
+            parts.append(block["text"].strip())
+    return "\n\n".join(parts).strip()
 
 
 def read_codex_transcript(path: Path, conversation_id: str) -> list[TranscriptMessage]:
@@ -82,7 +86,9 @@ def read_codex_transcript(path: Path, conversation_id: str) -> list[TranscriptMe
             raise TranscriptUnreadable(
                 f"Line {number} is a message without a role or content"
             )
-        text = codex_text(payload.get("content"))
+        if payload["role"] not in ("user", "assistant"):
+            continue
+        text = codex_text(payload["content"], number)
         role: Literal["learner", "agent"]
         match payload.get("role"):
             case "user" if text and typed_by_learner(payload, text):
@@ -101,16 +107,19 @@ def read_codex_transcript(path: Path, conversation_id: str) -> list[TranscriptMe
     return messages
 
 
-def codex_text(content: Any) -> str:
-    if not isinstance(content, list):
-        return ""
-    blocks = (block for block in content if isinstance(block, dict))
-    return "\n\n".join(
-        block["text"].strip()
-        for block in blocks
-        if block.get("type") in ("input_text", "output_text")
-        and isinstance(block.get("text"), str)
-    ).strip()
+def codex_text(content: list[Any], number: int) -> str:
+    parts = []
+    for block in content:
+        if isinstance(block, dict) and block.get("type") in (
+            "input_text",
+            "output_text",
+        ):
+            if not isinstance(block.get("text"), str):
+                raise TranscriptUnreadable(
+                    f"Line {number} has a text block without text"
+                )
+            parts.append(block["text"].strip())
+    return "\n\n".join(parts).strip()
 
 
 def typed_by_learner(payload: dict[str, Any], text: str) -> bool:
