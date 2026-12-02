@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for the claude and codex CLIs, run as `claude` or `codex` through a symlink.
-It records its arguments, calls the end-of-turn hook it was given, and exits on `q`."""
+It records its arguments, calls the end-of-turn hook it was given, and exits on `q` (code 0)
+or `crash` (code 3)."""
 
 import json
 import os
@@ -95,3 +96,5 @@ else:
 for line in sys.stdin:
     if line.strip() == "q":
         break
+    if line.strip() == "crash":
+        sys.exit(3)

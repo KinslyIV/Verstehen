@@ -50,9 +50,9 @@ test('code-agent', async ({ page, projectFolder, sidecarControl }) => {
 	});
 
 	await claude.click();
-	await page.keyboard.type('q');
+	await page.keyboard.type('crash');
 	await page.keyboard.press('Enter');
-	await expect(page.getByTestId('code-pane-exited')).toBeVisible();
+	await expect(page.getByTestId('code-pane-exited')).toHaveText('Exited (3)');
 	await page.reload();
 	await expect(agentPane(0)).toContainText('hook called');
 	const resumed = await record('claude');
@@ -65,9 +65,9 @@ test('code-agent', async ({ page, projectFolder, sidecarControl }) => {
 	});
 
 	await agentPane(0).click();
-	await page.keyboard.type('q');
+	await page.keyboard.type('crash');
 	await page.keyboard.press('Enter');
-	await expect(page.getByTestId('code-pane-exited')).toBeVisible();
+	await expect(page.getByTestId('code-pane-exited')).toHaveText('Exited (3)');
 	await rm(resolve(projectFolder, '.fake-agent', `${first.conversation_id}.jsonl`));
 	await page.reload();
 	await expect(page.getByTestId('code-pane-notice')).toHaveText(
@@ -81,8 +81,12 @@ test('code-agent', async ({ page, projectFolder, sidecarControl }) => {
 		path: test.info().outputPath('code-agent-notice.png'),
 		animations: 'disabled'
 	});
+	await page.getByTestId('code-split-right').click();
+	await expect(page.locator('[data-terminal-pane]')).toHaveCount(2);
+	await agentPane(0).hover();
 	await page.getByTestId('code-pane-notice-dismiss').click();
 	await expect(page.getByTestId('code-pane-notice')).toHaveCount(0);
+	await expect(page.locator('[data-terminal-pane]')).toHaveCount(2);
 
 	await page.getByTestId('code-add-tab').click();
 	await page.getByTestId('code-add-agent-codex').click();

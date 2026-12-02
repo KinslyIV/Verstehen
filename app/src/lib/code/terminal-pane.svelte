@@ -314,7 +314,7 @@
 		<div
 			role="status"
 			data-testid="code-pane-notice"
-			class="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/60 px-3 py-1 text-xs text-muted-foreground"
+			class="flex shrink-0 items-center justify-between gap-2 border-b bg-muted px-3 py-1 text-xs text-muted-foreground"
 		>
 			<span>{pane.notice}</span>
 			<button
@@ -378,7 +378,8 @@
 			data-testid="code-pane-close"
 			aria-label={`Close ${paneLabel(pane.kind)} pane`}
 			class={cn(
-				'absolute top-1.5 right-3 flex size-5 items-center justify-center rounded bg-muted/80 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100',
+				'absolute right-3 flex size-5 items-center justify-center rounded bg-muted/80 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100',
+				pane.notice ? 'top-8' : 'top-1.5',
 				pane.exited
 					? 'opacity-100'
 					: 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
