@@ -282,6 +282,7 @@ def create_app(
                 graph_store,
                 sessions_store,
                 entries_store,
+                app.state.code_agent_conversations_store,
                 settings_store,
                 resolver_service,
                 provider_policy,

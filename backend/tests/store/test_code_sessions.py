@@ -263,3 +263,86 @@ def test_deleting_the_session_deletes_its_agent_conversations(tmp_path: Path):
             assert await store.get(session.id, "pane-1") is None
 
     asyncio.run(run())
+
+
+def test_history_keeps_every_conversation_whatever_happens_to_the_pane(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            session = await create_code_session(database, "/work/app")
+            store = CodeAgentConversationsStore(database)
+            await store.record(conversation(session.id, "pane-1"))
+            await store.record(
+                conversation(
+                    session.id, "pane-1", conversation_id="conv-2", transcript_path=None
+                )
+            )
+            await store.record(
+                conversation(session.id, "pane-2", conversation_id="conv-3")
+            )
+            await store.record(conversation(session.id, "pane-1", transcript_path=None))
+            await store.delete_pane(session.id, "pane-1")
+            await store.delete_other_panes(session.id, [])
+
+            assert await store.get(session.id, "pane-1") is None
+            assert await store.get(session.id, "pane-2") is None
+            history = await store.history(session.id)
+            assert [(h.conversation_id, h.transcript_path) for h in history] == [
+                ("conv-1", "/home/me/.claude/projects/p/conv-1.jsonl"),
+                ("conv-2", None),
+                ("conv-3", "/home/me/.claude/projects/p/conv-1.jsonl"),
+            ]
+
+    asyncio.run(run())
+
+
+def test_deleting_the_session_deletes_its_history(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            session = await create_code_session(database, "/work/app")
+            store = CodeAgentConversationsStore(database)
+            await store.record(conversation(session.id))
+            async with database.transaction() as connection:
+                await connection.execute(
+                    "DELETE FROM sessions WHERE id = ?", (session.id,)
+                )
+            assert await store.history(session.id) == []
+
+    asyncio.run(run())
+
+
+def test_migration_0015_copies_the_saved_conversations_into_the_history(
+    tmp_path: Path,
+):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            older = tmp_path / "older"
+            older.mkdir()
+            for path in sorted(MIGRATIONS.glob("*.sql")):
+                if int(path.name[:4]) <= 14:
+                    (older / path.name).write_text(path.read_text())
+            await migrate(database, older)
+            async with database.transaction() as connection:
+                await connection.execute(
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
+                    "VALUES ('s1', 'app', 'code', 't', 't')"
+                )
+                await connection.execute(
+                    "INSERT INTO code_agent_conversations "
+                    "(session_id, pane_id, agent, conversation_id, transcript_path, updated_at) "
+                    "VALUES ('s1', 'p1', 'codex', 'thread-1', '/r.jsonl', '2026-12-01T00:00:00')"
+                )
+            await migrate(database, MIGRATIONS)
+
+            assert await CodeAgentConversationsStore(database).history("s1") == [
+                AgentConversation(
+                    session_id="s1",
+                    pane_id="p1",
+                    agent="codex",
+                    conversation_id="thread-1",
+                    transcript_path="/r.jsonl",
+                )
+            ]
+
+    asyncio.run(run())

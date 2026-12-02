@@ -12,10 +12,13 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from verstehen.graph.auditor import prepare_auditor_review, review_tool
+from verstehen.graph.code_transcripts import TranscriptMessage, read_history
 from verstehen.graph.coverage import (
+    Coverage,
     CoverageSlot,
     SessionCoverage,
     batch_runs,
+    code_coverage_of,
     coverage_of,
 )
 from verstehen.graph.errors import GraphRefused
@@ -29,12 +32,14 @@ from verstehen.graph.model import get_graph
 from verstehen.graph.organization import register_import
 from verstehen.graph.prompts import (
     AUDITOR_INSTRUCTIONS,
+    CODE_EXTRACTOR_INSTRUCTIONS,
     EXTRACTOR_INSTRUCTIONS,
     NOTES_EXTRACTOR_INSTRUCTIONS,
 )
 from verstehen.providers.policy import ProviderPolicy, RequestPurpose
 from verstehen.providers.resolve import ResolutionError, ResolverService
 from verstehen.providers.usage import UsageModel
+from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.entries import EntriesStore, Entry, EntryUsage
 from verstehen.store.graph import CoverageEntry, GraphStore, NotesSource, timestamp
 from verstehen.store.sessions import SessionsStore
@@ -109,6 +114,7 @@ class ExtractionService:
         graph_store: GraphStore,
         sessions_store: SessionsStore,
         entries_store: EntriesStore,
+        conversations_store: CodeAgentConversationsStore,
         settings_store: SettingsStore,
         resolver_service: ResolverService,
         provider_policy: ProviderPolicy,
@@ -122,6 +128,7 @@ class ExtractionService:
             sessions_store,
             entries_store,
         )
+        self.conversations_store = conversations_store
         self.settings_store, self.resolver_service, self.provider_policy = (
             settings_store,
             resolver_service,
@@ -154,6 +161,22 @@ class ExtractionService:
         else:
             total = len(messages)
         cov = coverage_of(messages, coverage_rows, session_id)
+        return self.session_coverage(session_id, cov, total, coverage_rows)
+
+    async def code_coverage(self, session_id: str) -> SessionCoverage:
+        """Coverage of the prose in the Code session's conversations whose transcripts can be read."""
+        coverage_rows = await self.graph_store.read_coverage(session_id)
+        messages, _ = await self.code_messages(session_id)
+        cov = code_coverage_of(messages, coverage_rows, session_id)
+        return self.session_coverage(session_id, cov, len(messages), coverage_rows)
+
+    def session_coverage(
+        self,
+        session_id: str,
+        cov: Coverage,
+        total: int,
+        coverage_rows: list[CoverageEntry],
+    ) -> SessionCoverage:
         return SessionCoverage(
             total_messages=total,
             covered_count=cov.covered_count,
@@ -167,6 +190,13 @@ class ExtractionService:
             ),
             failure_reason=self.failure_reasons.get(session_id),
         )
+
+    async def code_messages(
+        self, session_id: str
+    ) -> tuple[list[TranscriptMessage], list[str]]:
+        """The prose of every conversation of a Code session whose transcript exists, and why any other was unreadable."""
+        history = await self.conversations_store.history(session_id)
+        return await asyncio.to_thread(read_history, history)
 
     async def ready(self, purpose: RequestPurpose) -> None:
         for role in ("extractor", "auditor"):
@@ -218,7 +248,7 @@ class ExtractionService:
         session = await self.sessions_store.get(session_id)
         if session is None:
             raise GraphRefused("Not found", 404)
-        if session.kind != "teach":
+        if session.kind not in ("teach", "code"):
             raise GraphRefused(
                 f"{session.kind.capitalize()} sessions do not run graph extraction", 400
             )
@@ -237,11 +267,15 @@ class ExtractionService:
                 or self.graph_deletions
                 or self.running(session_id)
                 or session is None
-                or session.kind != "teach"
+                or session.kind not in ("teach", "code")
                 or not settings.graph.enabled
             ):
                 return
-            cov = await self.coverage(session_id)
+            cov = await (
+                self.code_coverage(session_id)
+                if session.kind == "code"
+                else self.coverage(session_id)
+            )
             if cov.uncovered_tokens >= settings.graph.extraction_chunk_tokens:
                 await self.start(session_id, "background")
         except ResolutionError, GraphRefused:
@@ -256,12 +290,22 @@ class ExtractionService:
         if session is None:
             return EmissionStats()
         ledger = await self.graph_store.read()
-        cov = coverage_of(
-            await self.entries_store.list(session_id), ledger.coverage, session_id
-        )
+        unreadable: list[str] = []
+        if session.kind == "code":
+            messages, unreadable = await self.code_messages(session_id)
+            cov = code_coverage_of(messages, ledger.coverage, session_id)
+            instructions = CODE_EXTRACTOR_INSTRUCTIONS
+        else:
+            cov = coverage_of(
+                await self.entries_store.list(session_id), ledger.coverage, session_id
+            )
+            instructions = EXTRACTOR_INSTRUCTIONS
         budget = (await self.settings_store.read()).graph.extraction_chunk_tokens
         batches = batch_runs(cov.slots, cov.uncovered, budget)
         stats = EmissionStats()
+        if unreadable:
+            self.failure_reasons[session_id] = "; ".join(unreadable)
+            self.changed()
         for i, batch in enumerate(batches):
             try:
                 merged = await self.run_batch(
@@ -272,6 +316,7 @@ class ExtractionService:
                     + "\n\n"
                     + "\n\n".join(line for s in batch for line in s.lines),
                     purpose,
+                    instructions,
                     part=ExtractionPart(i=i + 1, n=len(batches))
                     if len(batches) > 1
                     else None,
@@ -330,6 +375,7 @@ class ExtractionService:
                         file_path,
                         f"SOURCE (the author's personal notes): {file_path}{suffix}\n\n{chunk}",
                         "foreground",
+                        NOTES_EXTRACTOR_INSTRUCTIONS,
                         part=part,
                         folded_at=now,
                     )
@@ -356,6 +402,7 @@ class ExtractionService:
         title: str,
         view: str,
         purpose: RequestPurpose,
+        instructions: str,
         *,
         part: ExtractionPart | None = None,
         slots: list[CoverageSlot] | None = None,
@@ -389,11 +436,11 @@ class ExtractionService:
             findings = await self.call_stage(
                 run,
                 "extractor",
-                NOTES_EXTRACTOR_INSTRUCTIONS if notes else EXTRACTOR_INSTRUCTIONS,
+                instructions,
                 prompt,
                 findings_tool(
                     {n.id for n in graph.nodes},
-                    {s.message.entry_id for s in slots} if slots is not None else None,
+                    {s.message_id for s in slots} if slots is not None else None,
                 ),
                 purpose,
             )

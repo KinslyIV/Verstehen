@@ -1000,7 +1000,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Agent Turn
-		 * @description Record the conversation a Code agent pane just finished a turn of; the token names the pane.
+		 * @description Record the conversation a Code agent pane just finished a turn of, then offer it to extraction.
+		 *     The token names the pane.
 		 */
 		post: operations['agent_turn_api_code_agent_turn_post'];
 		delete?: never;

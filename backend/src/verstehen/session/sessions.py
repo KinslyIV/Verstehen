@@ -231,10 +231,12 @@ class SessionService:
             )
 
     async def coverage(self, session_id: str) -> SessionCoverage | None | Refused:
-        """Coverage alone, for refreshes that need no transcript; non-teaching sessions have none."""
+        """Coverage alone, for refreshes that need no transcript; Practice and Chat sessions have none."""
         session = await self.sessions_store.get(session_id)
         if session is None:
             return Refused(404, {"error": "Not found"})
+        if session.kind == "code":
+            return await self.extraction_service.code_coverage(session_id)
         if session.kind != "teach":
             return None
         return await self.extraction_service.coverage(session_id)

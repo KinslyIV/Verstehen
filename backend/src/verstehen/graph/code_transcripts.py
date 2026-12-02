@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from verstehen.store.code_sessions import AgentConversation
+
 
 class TranscriptUnreadable(Exception):
     """A coding agent's transcript file is missing or not in the format the reader knows."""
@@ -134,3 +136,31 @@ def jsonl_objects(path: Path) -> list[dict[str, Any]]:
             raise TranscriptUnreadable(f"Line {number} is not a JSON object")
         objects.append(value)
     return objects
+
+
+def read_history(
+    history: list[AgentConversation],
+) -> tuple[list[TranscriptMessage], list[str]]:
+    """The prose of each conversation whose transcript file exists, in history order.
+    A missing file is skipped silently; an unreadable one is skipped and its reason returned.
+    """
+    messages: list[TranscriptMessage] = []
+    unreadable: list[str] = []
+    for conversation in history:
+        if conversation.transcript_path is None:
+            continue
+        path = Path(conversation.transcript_path)
+        if not path.is_file():
+            continue
+        read = (
+            read_claude_transcript
+            if conversation.agent == "claude"
+            else read_codex_transcript
+        )
+        try:
+            messages.extend(read(path))
+        except TranscriptUnreadable as error:
+            unreadable.append(
+                f"A {conversation.agent} conversation could not be read: {error.reason}"
+            )
+    return messages, unreadable

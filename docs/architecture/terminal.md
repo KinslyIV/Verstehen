@@ -95,7 +95,12 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   its `thread-id`, searched under `$CODEX_HOME` or `~/.codex`, also for the resume check). The route records under
   the session's runtime lock and only while the pane's terminal runs and the pane is still in the saved layout
   (otherwise 401 for an ended terminal, 204 without writing), so a late hook cannot bring back a removed pane's
-  row. Removing a pane from the layout deletes its row, deleting the session cascades.
+  row. Removing a pane from the layout deletes its resume row, deleting the session cascades.
+- **History and extraction.** The same record also adds the conversation to `code_agent_conversation_history`
+  (migration `0015`, never synced), which closing a pane, a missing transcript, or a new id from `/clear` or `/new`
+  never changes. After recording, the route calls `ExtractionService.trigger` (outside the lock). Extraction and
+  coverage read every history conversation whose transcript file exists (a missing one is skipped, its coverage rows
+  are kept; an unreadable one is skipped and reported as the session's failure reason) ([graph](graph.md)).
 - **Resume** happens only for a recorded conversation whose transcript file still exists; otherwise a new
   conversation starts, the row is dropped, and the reconcile or restore answer carries the pane's `notice`
   ("Previous conversation not found, started a new one"), shown above the terminal until dismissed. The app's own port

@@ -11,10 +11,12 @@ from verstehen.api.code import CodeLayout, layout_panes
 from verstehen.api.deps import (
     get_code_agent_conversations_store,
     get_code_sessions_store,
+    get_extraction_service,
     get_session_service,
     get_terminal_service,
 )
 from verstehen.api.sessions import ApiError
+from verstehen.graph.extraction_service import ExtractionService
 from verstehen.session.sessions import SessionService
 from verstehen.store.code_sessions import (
     AgentConversation,
@@ -32,6 +34,9 @@ CodeSessionsStoreDependency = Annotated[
     CodeSessionsStore, Depends(get_code_sessions_store)
 ]
 TerminalServiceDependency = Annotated[TerminalService, Depends(get_terminal_service)]
+ExtractionServiceDependency = Annotated[
+    ExtractionService, Depends(get_extraction_service)
+]
 ConversationsStoreDependency = Annotated[
     CodeAgentConversationsStore, Depends(get_code_agent_conversations_store)
 ]
@@ -59,8 +64,11 @@ async def agent_turn(
     code_sessions_store: CodeSessionsStoreDependency,
     terminal_service: TerminalServiceDependency,
     conversations_store: ConversationsStoreDependency,
+    extraction_service: ExtractionServiceDependency,
 ):
-    """Record the conversation a Code agent pane just finished a turn of; the token names the pane."""
+    """Record the conversation a Code agent pane just finished a turn of, then offer it to extraction.
+    The token names the pane.
+    """
     token = extract_bearer_token(request)
     terminal = None if token is None else terminal_service.pane_for_token(token)
     if token is None or terminal is None or terminal.pane_id is None:
@@ -101,6 +109,7 @@ async def agent_turn(
                 transcript_path=transcript,
             )
         )
+    await extraction_service.trigger(terminal.session_id)
     return Response(status_code=204)
 
 

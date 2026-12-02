@@ -8,6 +8,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.responses import JSONResponse
 
+from verstehen.api.deps import get_extraction_service
 from verstehen.api.sessions import ApiError
 from verstehen.graph.costs import GraphCostSummary
 from verstehen.graph.errors import GraphRefused
@@ -185,10 +186,6 @@ async def put_render_settings(request: Request, graph_service: GraphServiceDepen
 @router.get("/costs", response_model=GraphCostSummary)
 async def get_costs(graph_service: GraphServiceDependency):
     return await graph_service.costs()
-
-
-def get_extraction_service(request: Request):
-    return request.app.state.extraction_service
 
 
 @router.get("/status", response_model=ExtractionStatus)

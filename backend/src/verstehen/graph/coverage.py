@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel
 
+from verstehen.graph.code_transcripts import TranscriptMessage
 from verstehen.store.entries import AssistantEntry, Entry
 from verstehen.store.graph import CoverageEntry
 from verstehen.teaching.prose import failed_output_call_ids, teacher_prose
@@ -19,9 +20,13 @@ def message_view_lines(entry: Entry, failed: set[str] | None = None) -> list[str
     ]
 
 
+def code_message_view_lines(message: TranscriptMessage) -> list[str]:
+    return [f"{message.role.upper()} [{message.id}] {message.text.strip()}"]
+
+
 @dataclass
 class CoverageSlot:
-    message: Entry
+    message_id: str
     fp: str
     tokens: int
     lines: list[str]
@@ -52,25 +57,53 @@ def coverage_of(
     messages: list[Entry], entries: list[CoverageEntry], session_id: str
 ) -> Coverage:
     failed = failed_output_call_ids(messages)
-    covered = {e.fp for e in entries if e.session_id == session_id}
-    slots = []
-    for message in messages:
-        lines = message_view_lines(message, failed)
-        role = {
-            "assistant": "assistant",
-            "user": "user",
-            "tool_result": "toolResult",
-            "marker": "custom",
-        }[message.kind]
-        payload = json.dumps([role, lines], ensure_ascii=False, separators=(",", ":"))
-        slots.append(
-            CoverageSlot(
-                message,
-                hashlib.sha256(payload.encode()).hexdigest(),
-                math.ceil(len("\n".join(lines).encode("utf-16-le")) / 8),
-                lines,
+    roles = {
+        "assistant": "assistant",
+        "user": "user",
+        "tool_result": "toolResult",
+        "marker": "custom",
+    }
+    return coverage_of_slots(
+        [
+            slot_of(
+                message.entry_id,
+                roles[message.kind],
+                message_view_lines(message, failed),
             )
-        )
+            for message in messages
+        ],
+        entries,
+        session_id,
+    )
+
+
+def code_coverage_of(
+    messages: list[TranscriptMessage], entries: list[CoverageEntry], session_id: str
+) -> Coverage:
+    return coverage_of_slots(
+        [
+            slot_of(message.id, message.role, code_message_view_lines(message))
+            for message in messages
+        ],
+        entries,
+        session_id,
+    )
+
+
+def slot_of(message_id: str, role: str, lines: list[str]) -> CoverageSlot:
+    payload = json.dumps([role, lines], ensure_ascii=False, separators=(",", ":"))
+    return CoverageSlot(
+        message_id,
+        hashlib.sha256(payload.encode()).hexdigest(),
+        math.ceil(len("\n".join(lines).encode("utf-16-le")) / 8),
+        lines,
+    )
+
+
+def coverage_of_slots(
+    slots: list[CoverageSlot], entries: list[CoverageEntry], session_id: str
+) -> Coverage:
+    covered = {e.fp for e in entries if e.session_id == session_id}
     uncovered = [i for i, s in enumerate(slots) if s.tokens and s.fp not in covered]
     return Coverage(
         slots,

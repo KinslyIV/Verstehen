@@ -45,11 +45,13 @@ from verstehen.graph.pdf_markdown import (
     Line,
     lines_to_markdown,
 )
+from verstehen.graph.prompts import CODE_EXTRACTOR_INSTRUCTIONS
 from verstehen.providers.accounts import Account, AccountUnavailable
 from verstehen.providers.fake import script_role
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import ResolutionError, ResolvedModel, ResolverService
 from verstehen.providers.usage import UsageModel
+from verstehen.store.code_sessions import AgentConversation, CodeAgentConversationsStore
 from verstehen.store.database import open_database
 from verstehen.store.entries import (
     AssistantEntry,
@@ -123,6 +125,7 @@ async def pipeline(tmp_path, respond):
             graph_store,
             sessions_store,
             entries_store,
+            CodeAgentConversationsStore(database),
             settings_store,
             cast(
                 ResolverService,
@@ -208,7 +211,7 @@ def test_failed_delivery_is_invisible_and_batches_never_split_a_message():
     )
     cov = coverage_of(messages, [], "session")
     runs = batch_runs(cov.slots, cov.uncovered, 30)
-    assert [[s.message.entry_id for s in batch] for batch in runs] == [
+    assert [[s.message_id for s in batch] for batch in runs] == [
         ["0", "1"],
         ["2"],
         ["3"],
@@ -1258,3 +1261,234 @@ def test_submit_agent_rejects_snake_case_wire_names_and_allows_retry(tmp_path):
             assert calls == 2
 
     asyncio.run(scenario())
+
+
+CODE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/code_transcripts"
+
+
+async def record_conversation(
+    service: ExtractionService,
+    session_id: str,
+    pane_id: str,
+    agent: str,
+    conversation_id: str,
+    transcript: Path,
+) -> None:
+    await service.conversations_store.record(
+        AgentConversation.model_validate(
+            {
+                "session_id": session_id,
+                "pane_id": pane_id,
+                "agent": agent,
+                "conversation_id": conversation_id,
+                "transcript_path": str(transcript),
+            }
+        )
+    )
+
+
+def copy_fixture(tmp_path: Path, name: str, to: str) -> Path:
+    path = tmp_path / to
+    path.write_text((CODE_FIXTURES / name).read_text())
+    return path
+
+
+def code_extractor(prompts: list[str], system: list[str]):
+    async def respond(messages, info):
+        if script_role.get() == "auditor":
+            return tool_response("submit_review", {"links": []})
+        system.append(str(messages[0].parts[0].content))
+        prompt = str(messages[0].parts[-1].content)
+        prompts.append(prompt)
+        anchor = prompt.split("AGENT [")[1].split("]")[0]
+        return tool_response(
+            "submit_findings",
+            {
+                "propositions": [
+                    {
+                        "id": "p1",
+                        "name": "Generators are lazy",
+                        "statement": "Calling a generator function builds the generator without running its body.",
+                        "messageId": anchor,
+                    }
+                ],
+                "chains": [],
+            },
+        )
+
+    return respond
+
+
+def test_code_session_extracts_conversation_prose_and_never_tool_output(tmp_path):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await record_conversation(
+                service,
+                session.id,
+                "p1",
+                "claude",
+                "conv-1",
+                copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl"),
+            )
+            before = await service.code_coverage(session.id)
+            assert (before.total_messages, before.uncovered_count) == (4, 4)
+
+            await (await service.start(session.id))
+
+            assert system == [CODE_EXTRACTOR_INSTRUCTIONS]
+            assert "LEARNER [c-u1] Why does a Python generator not run" in prompts[0]
+            assert "AGENT [c-a1] Calling a generator function" in prompts[0]
+            assert "SECRET_TOOL" not in prompts[0] and "SIDECHAIN" not in prompts[0]
+            graph = get_graph(await service.graph_store.read())
+            assert [n.name for n in graph.nodes] == ["Generators are lazy"]
+            assert graph.nodes[0].provenance[0].session_id == session.id
+            after = await service.code_coverage(session.id)
+            assert (after.covered_count, after.uncovered_count) == (4, 0)
+
+    asyncio.run(scenario())
+
+
+def test_a_deleted_transcript_is_skipped_and_its_coverage_rows_are_kept(tmp_path):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            transcript = copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl")
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            await (await service.start(session.id))
+            rows = (await service.graph_store.read()).coverage
+
+            transcript.unlink()
+            gone = await service.code_coverage(session.id)
+            await (await service.start(session.id))
+
+            assert (gone.total_messages, gone.uncovered_count) == (0, 0)
+            assert (await service.graph_store.read()).coverage == rows
+            assert len(prompts) == 1
+
+    asyncio.run(scenario())
+
+
+def test_the_tail_of_a_closed_pane_and_a_cleared_conversation_is_still_extracted(
+    tmp_path,
+):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await record_conversation(
+                service,
+                session.id,
+                "p1",
+                "claude",
+                "conv-1",
+                copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl"),
+            )
+            await record_conversation(
+                service,
+                session.id,
+                "p1",
+                "codex",
+                "conv-2",
+                copy_fixture(tmp_path, "codex.jsonl", "codex.jsonl"),
+            )
+            await service.conversations_store.delete_other_panes(session.id, ["p2"])
+            assert await service.conversations_store.get(session.id, "p1") is None
+
+            await (await service.start(session.id))
+
+            assert len(prompts) == 1
+            assert "LEARNER [c-u1]" in prompts[0] and "LEARNER [msg_u1]" in prompts[0]
+            assert "AGENT [msg_a1] Let me look" in prompts[0]
+            assert "DEVELOPER_INSTRUCTIONS" not in prompts[0]
+            assert (await service.code_coverage(session.id)).uncovered_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_an_unreadable_transcript_is_reported_and_the_others_are_still_extracted(
+    tmp_path,
+):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            broken = tmp_path / "broken.jsonl"
+            broken.write_text('{"type": "user"}\nnot json\n{"type": "user"}\n')
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", broken
+            )
+            await record_conversation(
+                service,
+                session.id,
+                "p2",
+                "codex",
+                "conv-2",
+                copy_fixture(tmp_path, "codex.jsonl", "codex.jsonl"),
+            )
+
+            await (await service.start(session.id))
+
+            assert len(prompts) == 1 and "LEARNER [msg_u1]" in prompts[0]
+            reason = (await service.code_coverage(session.id)).failure_reason
+            assert (
+                reason == "A claude conversation could not be read: Line 2 is not JSON"
+            )
+
+    asyncio.run(scenario())
+
+
+def test_trigger_extracts_a_code_session_at_the_chunk_budget(tmp_path):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text("")
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            await service.trigger(session.id)
+            assert not service.running()
+
+            transcript.write_text(
+                (CODE_FIXTURES / "claude.jsonl").read_text()
+                + json.dumps(
+                    {
+                        "type": "assistant",
+                        "uuid": "c-long",
+                        "message": {
+                            "role": "assistant",
+                            "content": [{"type": "text", "text": "x" * 2000}],
+                        },
+                    }
+                )
+            )
+            await service.trigger(session.id)
+            assert service.running(session.id)
+            await asyncio.gather(*service.tasks.values())
+            assert len(prompts) == 2
+            assert (await service.code_coverage(session.id)).uncovered_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_code_prompt_is_built_from_the_shared_pieces():
+    from verstehen.graph import prompts
+
+    for piece in prompts.EXTRACTION_CORE.values():
+        assert piece in prompts.CODE_EXTRACTOR_INSTRUCTIONS
+        assert piece in prompts.EXTRACTOR_INSTRUCTIONS
+    assert prompts.CODE_EXTRACTOR_INSTRUCTIONS.startswith(prompts.CODE_PREAMBLE)
+    assert prompts.CODE_EXTRACTOR_INSTRUCTIONS.endswith(prompts.SESSION_MESSAGE_ID_RULE)
+    assert "LEARNER and AGENT lines" in prompts.CODE_PREAMBLE
+    assert "THE GOAL: capture the knowledge that came up" in (
+        prompts.CODE_EXTRACTOR_INSTRUCTIONS
+    )
