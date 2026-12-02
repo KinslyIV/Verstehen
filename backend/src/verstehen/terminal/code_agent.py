@@ -46,13 +46,17 @@ class CodeAgentLaunch:
 
 
 def add_local_no_proxy(env: dict[str, str]) -> None:
-    """Keep the agents' own HTTP clients from proxying the app's local address. Both spellings get
-    the same list, so a client preferring either keeps the learner's exclusions; a lone `*` stays.
+    """Keep the agents' own HTTP clients from proxying the app's local address. Each spelling keeps
+    its own list (the other one fills a missing list), so either client keeps the learner's exclusions.
     """
-    existing = env.get("no_proxy") or env.get("NO_PROXY") or ""
-    hosts = [host.strip() for host in existing.split(",") if host.strip()]
-    merged = "*" if hosts == ["*"] else ",".join([*hosts, "127.0.0.1", "localhost"])
-    env["NO_PROXY"] = env["no_proxy"] = merged
+    upper, lower = env.get("NO_PROXY") or "", env.get("no_proxy") or ""
+    env["NO_PROXY"] = with_loopback(upper or lower)
+    env["no_proxy"] = with_loopback(lower or upper)
+
+
+def with_loopback(no_proxy: str) -> str:
+    hosts = [host.strip() for host in no_proxy.split(",") if host.strip()]
+    return "*" if hosts == ["*"] else ",".join([*hosts, "127.0.0.1", "localhost"])
 
 
 def toml_string(text: str) -> str:

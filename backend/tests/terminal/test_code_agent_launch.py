@@ -498,22 +498,32 @@ def test_terminals_do_not_inherit_the_session_markers_of_a_claude_code_that_star
 
 
 @pytest.mark.parametrize(
-    ("given", "expected"),
+    ("given", "upper", "lower"),
     [
-        ({"NO_PROXY": "internal.example"}, "internal.example,127.0.0.1,localhost"),
+        (
+            {"NO_PROXY": "internal.example"},
+            "internal.example,127.0.0.1,localhost",
+            "internal.example,127.0.0.1,localhost",
+        ),
         (
             {"no_proxy": "a.example, b.example"},
             "a.example,b.example,127.0.0.1,localhost",
+            "a.example,b.example,127.0.0.1,localhost",
         ),
-        ({"NO_PROXY": "*"}, "*"),
-        ({}, "127.0.0.1,localhost"),
+        (
+            {"NO_PROXY": "internal.example", "no_proxy": "localhost"},
+            "internal.example,127.0.0.1,localhost",
+            "localhost,127.0.0.1,localhost",
+        ),
+        ({"NO_PROXY": "*"}, "*", "*"),
+        ({}, "127.0.0.1,localhost", "127.0.0.1,localhost"),
     ],
 )
 def test_both_no_proxy_spellings_keep_the_learners_exclusions(
-    given: dict[str, str], expected: str
+    given: dict[str, str], upper: str, lower: str
 ):
     env = dict(given)
 
     add_local_no_proxy(env)
 
-    assert env["NO_PROXY"] == env["no_proxy"] == expected
+    assert (env["NO_PROXY"], env["no_proxy"]) == (upper, lower)
