@@ -14,6 +14,25 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Code sessions, step 1 (implementation):**
+
+- **`websockets` is a plain dependency** (uvicorn's WebSocket transport). Alternative: `uvicorn[standard]`; consequence: one small package, no extras.
+- **Font routes are restricted to desktop and verification mode**, like every Code route. Alternative: serve fonts in server mode; consequence: a server never lists or serves its host's fonts.
+- **Linux only** (`setsid --ctty`, `pidfd`). Alternative: a portable PTY library; consequence: terminals do not run on macOS or Windows.
+- **Verification uses `VERSTEHEN_VERIFY_TOKEN` and a cookie** (at least 64 characters, never in server mode). Alternative: open the routes in plain browser-only mode; consequence: `make dev` has no terminals, `make verify` sets the token.
+- **One server-side reconcile replaces the client queue:** `PUT /api/code/sessions/{id}/layout` saves the layout, then, under the session's lock, closes terminals whose pane is gone and opens panes that have none (a failed save opens and closes nothing); a reload calls `POST .../restore`, which reconciles the saved layout server-side: running shells keep their PIDs and reattach by pane id, and only exited panes are replaced. The page sends only the newest layout, one request in flight per session, and applies the returned terminal ids. Alternative: the earlier client-side ordered queue of saves, opens, and closes by pane id; consequence: a remount, retry, or racing split cannot orphan a shell or bring back a closed pane, and the open, list, and close routes are gone. A closed pane leaves the layout at once; a failed request shows an error with Retry, and the stored layout (and its shell) stay until a request succeeds.
+- **Reconcile is idempotent per pane, for running terminals only**; an exited terminal stays as it is while a page is open and is replaced when a page loads (`POST .../restore`, which reconciles the saved layout server-side with `restart_exited`). Alternative: always spawn; consequence: a repeated request never leaves a duplicate shell, and a shell the learner exited is not restarted by a tab switch.
+- **Code sessions assume one window per session:** no layout revisions or single-responder election. Alternative: revisions plus client acknowledgements; consequence: two browser tabs on one session (only possible in verification) can overwrite each other's layout.
+- **Layout limits:** at most 16 tabs, 1 to 2 panes per tab, unique nonempty ids, an existing active tab or null, a request body of at most 64 KiB (all 400 otherwise); terminal size 1 to 1000 columns and rows, on reconcile, restore, and WebSocket resize. Alternative: no caps; consequence: a runaway client cannot save an unbounded layout or open a huge PTY.
+- **Output counts as delivered only after its WebSocket send finished**, so a dropped or lagging connection leaves its unsent bytes live for the next attach. Alternative: mark at attach; consequence: a few bytes may replay (and get a query reply suppressed) never lost.
+- **Reconnect policy:** three retries at 0.5, 1, and 2 s, a never-opened socket shows Disconnected at once, and a lag close (4001) reattaches at most 3 times per pane life. Alternative: retry forever; consequence: a broken backend shows an error instead of a loop.
+- **Closing the last tab leaves an empty tab state** with only **+**. Alternative: reopen a shell tab; consequence: the learner decides whether any terminal runs.
+- **Font size is clamped to 8 to 32**, and the font picker is a native select. Alternative: free size and a searchable list; consequence: simple, but a long font list scrolls.
+- **Ligatures use one font fetch registered as a `FontFace`** (alias) with the real bold, italic, and bold-italic files, only for a font whose GSUB has `calt` lookup rules; a font without them gets no alias and no joiner and renders unchanged. A style is served only when `fc-query` shows the file itself is bold or italic (fontconfig's synthetic config can report an upright file as oblique); a missing style answers 204. Alternative: a probe string (it disabled valid ligatures outside its sample), `fc-match`'s weight and slant, or synthesized bold and italic; consequence: correct glyphs, up to four requests per ligature font, and one font-ligatures internal (`_lookupTrees`) read to know whether rules exist.
+- **Replayed scrollback is framed by `replay-start` and `replay-end` JSON messages**, and the page sends no input until xterm has parsed the replay; the pane shows **Connecting…** and `data-terminal-ready` stays unset until then. Output no client has ever received (for example a startup query before the first attach) is sent after `replay-end` as live output, so its reply reaches the child. Alternative: replay everything; consequence: a child waiting for a reply is never starved, and old queries still get none.
+- **Settings → Terminal sends only the `terminal` group** in its PATCH. Alternative: the whole settings snapshot; consequence: a setting synced since the page loaded is not overwritten.
+- **A generated ligature test font is in the repo** (`app/src/lib/code/fixtures/`, AGPL); its generator is not committed. Alternative: commit the generator or a third-party font; consequence: the font cannot be regenerated from the repo.
+
 **Chat settings proposals (implementation):**
 
 - **Plugin data is protected from file tools for every agent:** `<data dir>/plugins/*/data/` joins
@@ -467,6 +486,15 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
+**Code sessions, step 2 (the Code agent; [plan](plans/code-sessions.md)):**
+
+- **A separate Code agent**, not the teacher: no quizzes while coding, Verstehen's teaching
+  philosophy and the knowledge base injected at launch through per-launch flags (`claude
+  --append-system-prompt / --mcp-config / --session-id`, `codex -c …`), no hooks or MCP servers the
+  user installs by hand, and agent conversations resumable. Step 1 launches agents plainly.
+- **Extraction rule:** coding sessions add knowledge as **seen/used**; **mastered** only when the
+  learner explained it themselves.
+
 **Mobile app and two-way sync ([plan](plans/mobile-and-sync.md)):**
 
 - **Two-backend + thin mobile topology.** Laptop stays local-first (local SQLite, local files/PDFs,
@@ -608,6 +636,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
   clean Teaching or Practice session only when clicked. It never writes a setting:
   `propose_settings_change` shows an allowlisted set of changes that only the learner's **Apply**
   writes ([plan](plans/chat-settings-proposals.md)).
+
+### Code sessions
+
+- **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
+  counterpart). A project folder with embedded terminals running a shell or a coding agent's own TUI
+  (Claude Code, Codex); it uses no Verstehen model and skips extraction, coverage, and side chat.
 
 ### Providers and models
 

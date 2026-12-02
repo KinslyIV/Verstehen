@@ -64,7 +64,7 @@ class TitleInput(BaseModel):
 
 
 class SessionInput(TitleInput):
-    kind: SessionKind = "teach"
+    kind: Literal["teach", "practice", "chat"] = "teach"
     model: ModelPick | None = None
     graph_context: GraphContext | None = None
 

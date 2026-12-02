@@ -29,6 +29,7 @@ from verstehen.teaching.practice.schemas import (
 )
 from verstehen.teaching.practice.state import scan_problem
 from verstehen.teaching.questions.pending import dangling_question_of
+from verstehen.terminal.service import TerminalService
 
 
 @dataclass
@@ -71,6 +72,7 @@ class SessionService:
         graph_store: GraphStore,
         images_lock: asyncio.Lock,
         side_chat_service: SideChatService | None = None,
+        terminal_service: TerminalService | None = None,
     ):
         self.sessions_store = sessions_store
         self.entries_store = entries_store
@@ -81,6 +83,7 @@ class SessionService:
         self.artifact_views_store = artifact_views_store
         self.data_dir = data_dir
         self.side_chat_service = side_chat_service
+        self.terminal_service = terminal_service
         self.extraction_service = extraction_service
         self.graph_store = graph_store
         self.images_lock = images_lock
@@ -307,7 +310,8 @@ class SessionService:
     ) -> None | Refused:
         runtime = self.runtimes.get(session_id)
         async with runtime.lock:
-            if await self.sessions_store.get(session_id) is None:
+            session = await self.sessions_store.get(session_id)
+            if session is None:
                 return Refused(404, {"error": "Not found"})
             if runtime.applying_proposal:
                 return Refused(
@@ -357,6 +361,8 @@ class SessionService:
                     await asyncio.to_thread(remove_images, self.data_dir, orphaned)
                 if self.side_chat_service is not None:
                     self.side_chat_service.stop_all(session_id)
+                if session.kind == "code" and self.terminal_service is not None:
+                    await self.terminal_service.close_session(session_id)
                 self.extraction_service.forget_failure(session_id)
                 runtime.mark_deleted()
                 runtime.delivery.clear()

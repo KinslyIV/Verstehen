@@ -12,11 +12,17 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse, Response
 from starlette.types import Scope
 
-from verstehen.api.access import authenticate_server_request, request_refusal
+from verstehen.api.access import (
+    authenticate_server_request,
+    code_request_refusal,
+    is_code_path,
+    request_refusal,
+)
 from verstehen.api.auth import PairingCodeManager
 from verstehen.api.auth import router as auth_router
 from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
+from verstehen.api.code import router as code_router
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
@@ -31,6 +37,7 @@ from verstehen.api.settings_proposals import router as settings_proposals_router
 from verstehen.api.side_chats import router as side_chats_router
 from verstehen.api.sync import router as sync_router
 from verstehen.api.sync_status import router as sync_status_router
+from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
 from verstehen.config import Settings
 from verstehen.graph.errors import GraphRefused
@@ -67,6 +74,7 @@ from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
+from verstehen.store.code_sessions import CodeSessionsStore
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.entries import EntriesStore
@@ -92,13 +100,15 @@ from verstehen.teaching.chat import (
     ChatCatalogModel,
     ChatSearchKeysStatus,
 )
+from verstehen.terminal.folder_picker import FolderPicker, StaticFolderPicker
+from verstehen.terminal.service import TerminalService
 
 DESKTOP_CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-inline' https:; "
     "style-src 'self' 'unsafe-inline' https:; "
     "img-src 'self' data: blob: 'unsafe-inline' https:; "
     "font-src 'self' data: 'unsafe-inline' https:; "
-    "connect-src 'self' http://127.0.0.1:* 'unsafe-inline' https:"
+    "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* 'unsafe-inline' https:"
 )
 
 
@@ -120,7 +130,11 @@ class SinglePageFiles(StaticFiles):
         return response
 
 
-def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> FastAPI:
+def create_app(
+    settings: Settings,
+    demo_runner: DemoRunner | None = None,
+    folder_picker: FolderPicker | None = None,
+) -> FastAPI:
     """Build the API with database lifecycle and access checks; desktop mode also serves the app.
     The desktop shell injects its `demo_runner`; without one, demos run in Playwright's Chromium.
     """
@@ -136,6 +150,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
             runtimes = RuntimeRegistry()
             app.state.runtimes = runtimes
             sessions_store = SessionsStore(database)
+            app.state.code_sessions_store = CodeSessionsStore(database)
             entries_store = EntriesStore(database)
             settings_store = SettingsStore(database)
             notifications = Notifications()
@@ -262,6 +277,8 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
             )
             app.state.extraction_service = extraction_service
             app.state.side_chat_service = side_chat_service
+            terminal_service = TerminalService()
+            app.state.terminal_service = terminal_service
             app.state.session_service = SessionService(
                 sessions_store,
                 entries_store,
@@ -275,6 +292,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 graph_store,
                 job_runner.images_lock,
                 side_chat_service,
+                terminal_service=terminal_service,
             )
 
             app.state.stats_service = StatsService(
@@ -473,6 +491,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 yield
             finally:
                 settled_watcher.cancel()
+                await terminal_service.close_all()
                 await runtimes.close()
                 await plugin_service.close()
                 await server_oauth_service.close()
@@ -492,6 +511,17 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
     app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
     app.state.pairing_code_manager = PairingCodeManager()
+    app.state.folder_picker = (
+        folder_picker
+        if folder_picker is not None
+        else (
+            StaticFolderPicker(settings.fake_folder_picker or None)
+            if settings.fake_folder_picker is not None
+            and not settings.desktop
+            and not settings.server
+            else None
+        )
+    )
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
@@ -510,6 +540,15 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
         """Reject API requests that fail the launch mode’s access policy."""
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
+            code_refusal = (
+                code_request_refusal(request, settings) if is_code_path(path) else None
+            )
+            if code_refusal is not None:
+                return JSONResponse(
+                    {"error": code_refusal[1]},
+                    status_code=code_refusal[0],
+                    headers={"Cache-Control": "no-store"},
+                )
             if settings.server:
                 denied = await authenticate_server_request(
                     request, request.app.state.devices_store
@@ -563,6 +602,8 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
         app.include_router(demo_browser_router)
     app.include_router(router)
     app.include_router(sessions_router)
+    app.include_router(code_router)
+    app.include_router(terminal_ws_router)
     app.include_router(settings_proposals_router)
     app.include_router(images_router)
     app.include_router(jobs_router)

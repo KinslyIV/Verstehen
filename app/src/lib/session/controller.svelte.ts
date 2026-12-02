@@ -68,6 +68,7 @@ export class SessionController {
 	compacting = $derived(this.record?.compacting ?? false);
 	isPractice = $derived(this.record?.kind === 'practice');
 	isChat = $derived(this.record?.kind === 'chat');
+	isCode = $derived(this.record?.kind === 'code');
 	phases = $derived(phaseTimeline(this.entries));
 	phase = $derived(this.phases.timeline.at(-1) ?? 'probe');
 	/** The posed problem awaiting the learner; its dock replaces the composer. */
@@ -183,9 +184,9 @@ export class SessionController {
 	async synchronize(): Promise<void> {
 		if (this.loading || this.lifetime.signal.aborted) return;
 		try {
-			void this.jobs.refresh();
+			if (!this.isCode) void this.jobs.refresh();
 			const record = await this.refresh();
-			if (this.busy) return;
+			if (record.kind === 'code' || this.busy) return;
 			this.error = record.turn_error ?? this.savedFailure(record);
 			if (record.turn_in_flight) void this.attach();
 			else await this.sendAutomaticInput();
@@ -197,6 +198,7 @@ export class SessionController {
 	async load(): Promise<void> {
 		try {
 			const record = await this.refresh();
+			if (record.kind === 'code') return;
 			this.busy = record.turn_in_flight;
 			this.error = record.turn_error ?? this.savedFailure(record);
 			if (this.busy) void this.attach();
@@ -205,6 +207,7 @@ export class SessionController {
 		} finally {
 			this.loading = false;
 		}
+		if (this.isCode) return;
 		await this.sendAutomaticInput();
 	}
 

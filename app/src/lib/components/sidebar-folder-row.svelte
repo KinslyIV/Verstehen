@@ -2,11 +2,13 @@
 	import { ChevronRight, FolderIcon, FolderOpenIcon } from '@lucide/svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 	import type { SourceFolder } from '#lib/api/client.js';
+	import { clientMode } from '#lib/api/connection.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import EditableName from '#lib/graph/editable-name.svelte';
 	import SourceDragRow from '#lib/graph/source-drag-row.svelte';
 	import type { DraggedEntry } from '#lib/graph/source-organization.js';
 	import { cn } from '#lib/utils.js';
+	import type { NewSessionMode } from './new-session-query.js';
 	import { sidebarIndent } from './sidebar-indent.js';
 
 	let {
@@ -40,7 +42,7 @@
 		onrenamed: () => void;
 		onstartrename: () => void;
 		onnewsubfolder: () => void;
-		onnewsession: (mode: 'teach' | 'practice' | 'chat') => void;
+		onnewsession: (mode: NewSessionMode) => void;
 		ondelete: () => void;
 		ondragitem: (item: DraggedEntry | undefined) => void;
 	} = $props();
@@ -110,6 +112,11 @@
 				New practice here
 			</ContextMenu.Item>
 			<ContextMenu.Item onclick={() => onnewsession('chat')}>New chat here</ContextMenu.Item>
+			{#if clientMode() !== 'remote'}
+				<ContextMenu.Item onclick={() => onnewsession('code')}>
+					New code session here
+				</ContextMenu.Item>
+			{/if}
 			<ContextMenu.Item onclick={onnewsubfolder}>New subfolder</ContextMenu.Item>
 			<ContextMenu.Item
 				variant="destructive"

@@ -49,6 +49,7 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                 "extraction_chunk_tokens": 4096,
             },
             "agent": {"graph_tools": True},
+            "terminal": {"font_family": None, "font_size": 13, "ligatures": False},
             "models": {"strong": None, "cheap": None, "vision": None},
             "background": {"chatgpt": True, "claude_code": True},
             "quizzing": "choice",
@@ -151,6 +152,7 @@ def test_settings_writes_validate_catalog_vision_and_whole_fields(tmp_path: Path
                 "extraction_chunk_tokens": 4096,
             },
             "agent": {"graph_tools": True},
+            "terminal": {"font_family": None, "font_size": 13, "ligatures": False},
             "models": {"strong": None, "cheap": None, "vision": None},
             "background": {"chatgpt": True, "claude_code": True},
             "quizzing": "choice",
@@ -277,3 +279,37 @@ def test_background_and_slot_repairs_allow_unchanged_unavailable_pins(tmp_path: 
         assert client.put("/api/settings", json=settings).status_code == 200
         settings["models"]["cheap"] = {"account": "removed", "model": "fake"}
         assert client.put("/api/settings", json=settings).status_code == 503
+
+
+def test_patching_only_the_terminal_group_keeps_other_settings_changed_since(
+    tmp_path: Path,
+):
+    with configured_client(tmp_path) as client:
+        client.patch("/api/settings", json={"quizzing": "free"})
+        terminal = {"font_family": None, "font_size": 14, "ligatures": True}
+        assert (
+            client.patch("/api/settings", json={"terminal": terminal}).status_code
+            == 200
+        )
+        saved = client.get("/api/settings").json()
+        assert saved["quizzing"] == "free"
+        assert saved["terminal"] == terminal
+
+
+def test_terminal_settings_round_trip_validate_and_default_a_blank_font(tmp_path: Path):
+    with configured_client(tmp_path) as client:
+        terminal = {"font_family": " Fira Code ", "font_size": 16, "ligatures": True}
+        saved = client.patch("/api/settings", json={"terminal": terminal})
+        assert saved.status_code == 200
+        expected = {"font_family": "Fira Code", "font_size": 16, "ligatures": True}
+        assert saved.json()["terminal"] == expected
+        assert client.get("/api/settings").json()["terminal"] == expected
+        blank = {**expected, "font_family": "  "}
+        reset = client.patch("/api/settings", json={"terminal": blank})
+        assert reset.json()["terminal"]["font_family"] is None
+        for size in (7, 33):
+            bad = client.patch(
+                "/api/settings", json={"terminal": {**expected, "font_size": size}}
+            )
+            assert bad.status_code == 400
+        assert client.get("/api/settings").json()["terminal"]["font_size"] == 16

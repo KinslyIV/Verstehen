@@ -1,0 +1,178 @@
+import asyncio
+import shutil
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from pydantic import JsonValue
+
+from verstehen.store.code_sessions import CodeSessionsStore
+from verstehen.store.database import Database, open_database
+from verstehen.store.migrate import MIGRATIONS, migrate
+from verstehen.store.sessions import Session, SessionsStore
+
+NOW = "2026-11-26T00:00:00+00:00"
+
+
+async def create_code_session(
+    database: Database, folder: str, created_at: datetime | None = None
+) -> Session:
+    sessions_store = SessionsStore(database)
+    session = sessions_store.new_session(Path(folder).name, kind="code")
+    if created_at is not None:
+        session.created_at = created_at
+    async with database.transaction() as connection:
+        await sessions_store.insert(connection, session)
+        await CodeSessionsStore(database).create(connection, session.id, folder)
+    return session
+
+
+def test_migration_0013_widens_kind_to_code_and_keeps_every_existing_row(
+    tmp_path: Path,
+):
+    through_0011 = tmp_path / "migrations_0011"
+    through_0011.mkdir()
+    for path in sorted(MIGRATIONS.glob("*.sql")):
+        if int(path.name.split("_", 1)[0]) <= 11:
+            shutil.copy(path, through_0011 / path.name)
+
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database, through_0011)
+            async with database.transaction() as conn:
+                await conn.execute(
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at, model_account, model_id, thinking_level) "
+                    "VALUES ('s_teach', 'Teach', 'teach', ?, ?, 'acc_1', 'gpt-5', 'medium'), "
+                    "('s_chat', 'Chat', 'chat', ?, ?, NULL, NULL, NULL)",
+                    (NOW, NOW, NOW, NOW),
+                )
+                await conn.execute(
+                    "INSERT INTO entries (session_id, seq, entry_id, kind, payload, created_at) "
+                    "VALUES ('s_teach', 1, 'e1', 'user', '{}', ?)",
+                    (NOW,),
+                )
+                await conn.execute(
+                    "INSERT INTO usage (request_id, session_id, role, account, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at) "
+                    "VALUES ('req_t', 's_teach', 'teacher', 'acc_1', 'gpt-5', 10, 5, 0, 0, 0, ?)",
+                    (NOW,),
+                )
+                await conn.execute(
+                    "INSERT INTO session_create_requests (request_id, session_id) VALUES ('r1', 's_teach')"
+                )
+            with pytest.raises(Exception, match="CHECK constraint failed"):
+                async with database.transaction() as conn:
+                    await conn.execute(
+                        "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
+                        "VALUES ('s_code', 'Code', 'code', ?, ?)",
+                        (NOW, NOW),
+                    )
+
+            await migrate(database, MIGRATIONS)
+
+            async with database.read() as conn:
+                async with conn.execute(
+                    "SELECT id, title, kind, created_at, updated_at, model_account, model_id, thinking_level "
+                    "FROM sessions ORDER BY id"
+                ) as cur:
+                    assert await cur.fetchall() == [
+                        ("s_chat", "Chat", "chat", NOW, NOW, None, None, None),
+                        (
+                            "s_teach",
+                            "Teach",
+                            "teach",
+                            NOW,
+                            NOW,
+                            "acc_1",
+                            "gpt-5",
+                            "medium",
+                        ),
+                    ]
+                async with conn.execute("SELECT entry_id FROM entries") as cur:
+                    assert await cur.fetchall() == [("e1",)]
+                async with conn.execute(
+                    "SELECT request_id, session_id FROM session_create_requests"
+                ) as cur:
+                    assert await cur.fetchall() == [("r1", "s_teach")]
+            await create_code_session(database, "/work/app")
+            await SessionsStore(database).delete("s_teach")
+            async with database.read() as conn:
+                async with conn.execute("SELECT request_id FROM usage") as cur:
+                    assert await cur.fetchall() == []
+                async with conn.execute("SELECT entry_id FROM entries") as cur:
+                    assert await cur.fetchall() == []
+                async with conn.execute(
+                    "SELECT request_id FROM session_create_requests"
+                ) as cur:
+                    assert await cur.fetchall() == []
+
+    asyncio.run(run())
+
+
+def test_code_session_layout_round_trip(tmp_path: Path):
+    layout: JsonValue = {
+        "tabs": [{"id": "t1", "panes": [{"kind": "shell"}], "split": None}]
+    }
+
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            code_sessions_store = CodeSessionsStore(database)
+            session = await create_code_session(database, "/work/app")
+            created = await code_sessions_store.get(session.id)
+            assert created is not None
+            assert (created.folder, created.layout) == ("/work/app", None)
+
+            assert await code_sessions_store.save_layout(session.id, layout)
+            saved = await code_sessions_store.get(session.id)
+            assert saved is not None
+            assert saved.layout == layout
+
+            assert not await code_sessions_store.save_layout("missing", layout)
+            assert await code_sessions_store.get("missing") is None
+
+    asyncio.run(run())
+
+
+def test_recent_folders_are_newest_first_without_duplicates(tmp_path: Path):
+    start = datetime(2026, 11, 26, tzinfo=UTC)
+
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            code_sessions_store = CodeSessionsStore(database)
+            assert await code_sessions_store.recent_folders(10) == []
+            for hours, folder in enumerate(
+                ["/work/a", "/work/b", "/work/a", "/work/c"]
+            ):
+                await create_code_session(
+                    database, folder, start + timedelta(hours=hours)
+                )
+            assert await code_sessions_store.recent_folders(10) == [
+                "/work/c",
+                "/work/a",
+                "/work/b",
+            ]
+            assert await code_sessions_store.recent_folders(2) == [
+                "/work/c",
+                "/work/a",
+            ]
+
+    asyncio.run(run())
+
+
+def test_deleting_a_session_deletes_its_code_session_row(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            sessions_store = SessionsStore(database)
+            code_sessions_store = CodeSessionsStore(database)
+            kept = await create_code_session(database, "/work/kept")
+            deleted = await create_code_session(database, "/work/deleted")
+
+            assert await sessions_store.delete(deleted.id)
+
+            assert await code_sessions_store.get(deleted.id) is None
+            assert await code_sessions_store.get(kept.id) is not None
+            assert await code_sessions_store.recent_folders(10) == ["/work/kept"]
+
+    asyncio.run(run())

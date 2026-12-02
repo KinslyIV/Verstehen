@@ -20,6 +20,8 @@ export type ToolResult = components['schemas']['ToolResultEntry'];
 export type FileAccess = components['schemas']['FileAccessSettings'];
 export type ToolCallPart = components['schemas']['ToolCallPart'];
 export type QuestionAnswer = components['schemas']['QuestionAnswer'];
+export type ReconcileLayoutBody =
+	operations['reconcile_code_session_api_code_sessions__session_id__layout_put']['requestBody']['content']['application/json'];
 export type DismissInput = components['schemas']['DismissInput'];
 export type TurnInput = components['schemas']['TurnInput'];
 export type TurnEvent = components['schemas']['TurnEvent'];
@@ -70,6 +72,10 @@ export type PromptSegment = components['schemas']['PromptSegment'];
 export type PromptSegments = components['schemas']['PromptSegments'];
 export type PluginInfo = components['schemas']['PluginInfo'];
 export type PluginList = components['schemas']['PluginList'];
+export type CodeSessionDetail = components['schemas']['CodeSessionDetail'];
+export type TerminalAgent = components['schemas']['TerminalAgent'];
+export type PaneKind = TerminalAgent['kind'];
+export type ReconciledLayout = components['schemas']['ReconciledLayout'];
 export type ProposalOutcome = components['schemas']['ProposalOutcome'];
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
@@ -708,3 +714,69 @@ export async function callPlugin(
 }
 /** The same-origin URL of a plugin's own file (`main`, `styles`, or something under `assets/`). */
 export const pluginFileUrl = (id: string, path: string) => `${pluginPath(id)}/files/${path}`;
+
+const codeSessionPath = (id: string) => `/api/code/sessions/${encodeURIComponent(id)}`;
+export async function pickCodeFolder(): Promise<string | null> {
+	return (await (await request('/api/code/pick-folder', { method: 'POST' })).json()).folder;
+}
+export async function listRecentCodeFolders(signal?: AbortSignal): Promise<string[]> {
+	return (await (await request('/api/code/recent-folders', { signal })).json()).folders;
+}
+export async function createCodeSession(
+	folder: string,
+	folder_id?: string
+): Promise<CodeSessionDetail> {
+	return (
+		await request('/api/code/sessions', {
+			method: 'POST',
+			body: JSON.stringify(folder_id ? { folder, folder_id } : { folder })
+		})
+	).json();
+}
+export async function getCodeSession(id: string, signal?: AbortSignal): Promise<CodeSessionDetail> {
+	return (await request(codeSessionPath(id), { signal })).json();
+}
+/** Saves the layout, then the backend closes terminals of removed panes and opens missing ones. */
+export async function reconcileCodeSession(
+	id: string,
+	layout: ReconcileLayoutBody['layout']
+): Promise<ReconciledLayout> {
+	return (
+		await request(`${codeSessionPath(id)}/layout`, {
+			method: 'PUT',
+			body: JSON.stringify({ layout })
+		})
+	).json();
+}
+/** Reconciles the saved layout on the server, restarting exited terminals; `layout` is null if never saved. */
+export async function restoreCodeSession(
+	id: string,
+	signal?: AbortSignal
+): Promise<ReconciledLayout> {
+	return (
+		await request(`${codeSessionPath(id)}/restore`, {
+			method: 'POST',
+			body: JSON.stringify({}),
+			signal
+		})
+	).json();
+}
+export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
+	return (await (await request('/api/terminal/agents', { signal })).json()).agents;
+}
+export async function listTerminalFonts(signal?: AbortSignal): Promise<string[]> {
+	return (await (await request('/api/terminal/fonts', { signal })).json()).families;
+}
+export function terminalWebSocketUrl(terminalId: string): string {
+	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+	return `${protocol}//${window.location.host}/api/terminals/${encodeURIComponent(terminalId)}/ws`;
+}
+
+export async function getTerminalFontFile(
+	family: string,
+	style: 'bold' | 'italic' | 'bold-italic' | 'regular' = 'regular'
+): Promise<ArrayBuffer> {
+	const query = `family=${encodeURIComponent(family)}&style=${style}`;
+	const response = await request(`/api/terminal/font-file?${query}`);
+	return response.arrayBuffer();
+}

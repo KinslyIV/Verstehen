@@ -26,6 +26,7 @@
 	import SettingsAccounts from './settings-accounts.svelte';
 	import SettingsSync from './settings-sync.svelte';
 	import SettingsConnection from './settings-connection.svelte';
+	import SettingsTerminal from './settings-terminal.svelte';
 	import SettingsPlugins from './settings-plugins.svelte';
 
 	let {
@@ -46,7 +47,7 @@
 		'Prompts',
 		'Graph',
 		'Tools',
-		...(clientMode() === 'remote' ? [] : (['Plugins'] as const)),
+		...(clientMode() === 'remote' ? [] : (['Terminal', 'Plugins'] as const)),
 		clientMode() === 'remote' ? 'Connection' : 'Sync'
 	] as const;
 	type Section = (typeof sections)[number];
@@ -145,6 +146,8 @@
 		<SettingsGraph />
 	{:else if active === 'Tools'}
 		<SettingsTools />
+	{:else if active === 'Terminal'}
+		<SettingsTerminal />
 	{:else if active === 'Plugins'}
 		{#if mode === 'dialog'}
 			<SettingsPlugins

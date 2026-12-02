@@ -2,13 +2,26 @@ import hmac
 import ipaddress
 from urllib.parse import urlsplit
 
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import JSONResponse
+from starlette.websockets import WebSocket
 
-from verstehen.config import TOKEN_COOKIE, Settings
+from verstehen.config import TOKEN_COOKIE, Settings, code_token
 from verstehen.store.devices import DevicesStore
 
 SERVER_EXEMPT_PATHS = {"/api/health", "/api/auth/pair"}
+CODE_PATH_PREFIXES = ("/api/code", "/api/terminal", "/api/terminals")
+CODE_UNAVAILABLE = "Code sessions are only available in the desktop app."
+
+
+def is_code_path(path: str) -> bool:
+    return any(
+        path == prefix or path.startswith(f"{prefix}/") for prefix in CODE_PATH_PREFIXES
+    )
+
+
+def cookie_token_matches(cookie: str, token: str | None) -> bool:
+    return token is not None and hmac.compare_digest(cookie.encode(), token.encode())
 
 
 def extract_bearer_token(request: Request) -> str | None:
@@ -45,13 +58,16 @@ async def authenticate_server_request(
     return None
 
 
-def addressed_origin(request: Request) -> tuple[str, str] | None:
-    """Return the normalized Host hostname and origin, or None for an invalid Host."""
-    host = request.headers.get("host")
+def addressed_origin(connection: HTTPConnection) -> tuple[str, str] | None:
+    """Return the normalized Host hostname and HTTP origin, or None for an invalid Host."""
+    host = connection.headers.get("host")
     if not host:
         return None
+    scheme = {"ws": "http", "wss": "https"}.get(
+        connection.url.scheme, connection.url.scheme
+    )
     try:
-        url = urlsplit(f"{request.url.scheme}://{host}")
+        url = urlsplit(f"{scheme}://{host}")
         hostname = url.hostname
         port = url.port
         if (
@@ -65,9 +81,9 @@ def addressed_origin(request: Request) -> tuple[str, str] | None:
             return None
         hostname = hostname.lower()
         authority = f"[{hostname}]" if ":" in hostname else hostname
-        if port is not None and port != (443 if url.scheme == "https" else 80):
+        if port is not None and port != (443 if scheme == "https" else 80):
             authority += f":{port}"
-        return hostname, f"{url.scheme}://{authority}"
+        return hostname, f"{scheme}://{authority}"
     except ValueError:
         return None
 
@@ -81,6 +97,18 @@ def host_allowed(hostname: str, settings: Settings) -> bool:
         return True
     except ValueError:
         return hostname in settings.allowed_hosts
+
+
+def code_request_refusal(
+    request: Request, settings: Settings
+) -> tuple[int, str] | None:
+    """Return (status, reason) for a Code or terminal request the launch mode does not allow."""
+    token = code_token(settings)
+    if token is None:
+        return 404, CODE_UNAVAILABLE
+    if not cookie_token_matches(request.cookies.get(TOKEN_COOKIE, ""), token):
+        return 403, "Code sessions require the trusted Verstehen window."
+    return None
 
 
 def request_refusal(request: Request, settings: Settings) -> str | None:
@@ -111,3 +139,40 @@ def request_refusal(request: Request, settings: Settings) -> str | None:
     ):
         return "Cross-site requests to the Verstehen API are not allowed."
     return None
+
+
+def websocket_refusal(
+    websocket: WebSocket, settings: Settings
+) -> tuple[int, str] | None:
+    """Return (status, reason) for a rejected WebSocket upgrade, or None when allowed."""
+    token = code_token(settings)
+    if token is None:
+        return 404, CODE_UNAVAILABLE
+    if not cookie_token_matches(websocket.cookies.get(TOKEN_COOKIE, ""), token):
+        return 403, "Code sessions require the trusted Verstehen window."
+    addressed = addressed_origin(websocket)
+    if addressed is None or (
+        not settings.desktop and not host_allowed(addressed[0], settings)
+    ):
+        return (
+            403,
+            "This host name is not allowed. Use localhost or an IP address, "
+            "or add the name to VERSTEHEN_ALLOWED_HOSTS.",
+        )
+    origin = websocket.headers.get("origin")
+    if not origin or origin != addressed[1]:
+        return 403, "Cross-site requests to the Verstehen API are not allowed."
+    return None
+
+
+async def deny_websocket(websocket: WebSocket, status_code: int, message: str) -> None:
+    """Refuse a WebSocket before accept() via HTTP denial response or close fallback."""
+    response = JSONResponse(
+        {"error": message},
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+    if "websocket.http.response" in (websocket.scope.get("extensions") or {}):
+        await websocket.send_denial_response(response)
+    else:
+        await websocket.close(code=1008)

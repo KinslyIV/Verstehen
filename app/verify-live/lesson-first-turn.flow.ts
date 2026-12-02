@@ -42,7 +42,7 @@ test('lesson-first-turn', async ({ page, request }) => {
 		await option.click();
 		await expect(option).toHaveAttribute('aria-checked', 'true');
 		if (await dock.getByRole('slider', { name: 'Confidence' }).count()) {
-			await option.press('ArrowRight');
+			await option.press('ArrowLeft');
 			await expect(dock.getByTestId('confidence-value')).toHaveText('70%');
 		}
 		await dock.getByRole('textbox', { name: 'Your thinking' }).fill('I compared rise and run.');

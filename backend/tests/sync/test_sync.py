@@ -12,6 +12,8 @@ from verstehen.config import Settings
 from verstehen.session.events import Notification
 from verstehen.session.runtime import TurnRun
 from verstehen.store.artifact_views import ArtifactViewsStore
+from verstehen.store.code_sessions import CodeSessionsStore
+from verstehen.store.database import Database
 from verstehen.store.entries import (
     AssistantEntry,
     EntriesStore,
@@ -34,6 +36,7 @@ from verstehen.store.settings import (
     ModelPick,
     ModelSlots,
     SettingsStore,
+    TerminalSettings,
 )
 from verstehen.store.settings import (
     Settings as AppSettings,
@@ -44,7 +47,11 @@ from verstehen.store.side_chats import (
     SideExchange,
     SideThread,
 )
-from verstehen.store.sync import SyncChange
+from verstehen.store.sync import (
+    InvalidSyncPayloadError,
+    SyncChange,
+    validate_inbound_change,
+)
 from verstehen.store.usage import UsageRecord, UsageStore
 from verstehen.sync.images import save_verified_image
 from verstehen.sync.prompts import apply_prompt_change
@@ -172,6 +179,7 @@ def test_two_way_sync_all_entities_images_and_prompts(tmp_path: Path):
                         restricted=True, folders=["/home/secret/laptop-docs"]
                     ),
                     demo_browser="/usr/bin/local-chromium",
+                    terminal=TerminalSettings(font_family="Laptop Mono", font_size=20),
                 )
             )
             await l_settings.set("agent.prompts", {"system-prompt.md": True})
@@ -241,6 +249,7 @@ def test_two_way_sync_all_entities_images_and_prompts(tmp_path: Path):
             assert srv_cfg.models.strong is None
             assert srv_cfg.file_access.folders == []
             assert srv_cfg.demo_browser is None
+            assert srv_cfg.terminal == TerminalSettings()
 
             # 2. Reverse direction: server adds an assistant reply with a new image and renames session.
             srv_img_bytes = b"\xff\xd8\xff\xe0server-jpeg-bytes"
@@ -1464,5 +1473,166 @@ def test_paged_push_preserves_child_link_when_parent_arrives_on_later_page(
             dir_view = await server_app.state.graph_service.directory()
             folders = {entry.id: entry for entry in dir_view.organization.folders}
             assert folders["folder_child"].parent_id == "folder_parent"
+
+    asyncio.run(run())
+
+
+async def mentions_of(database: Database, session_id: str) -> list[str]:
+    """Every sync_log, tombstone, or placement row that names the session."""
+    found = []
+    async with database.read() as connection:
+        for table, column in (
+            ("sync_log", "session_id"),
+            ("sync_log", "entity_id"),
+            ("sync_log", "payload"),
+            ("sync_tombstones", "entity_id"),
+        ):
+            async with connection.execute(
+                f"SELECT entity FROM {table} WHERE {column} LIKE ?",
+                (f"%{session_id}%",),
+            ) as cursor:
+                found += [
+                    f"{table}.{column}: {row[0]}" for row in await cursor.fetchall()
+                ]
+    return found
+
+
+def test_code_session_never_appears_in_a_push_or_a_tombstone(tmp_path: Path):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            database = laptop_app.state.database
+            sessions_store = SessionsStore(database)
+            teach = await sessions_store.create("Algebra")
+
+            code = sessions_store.new_session("app", kind="code")
+            async with database.transaction() as connection:
+                await sessions_store.insert(connection, code)
+                await CodeSessionsStore(database).create(
+                    connection, code.id, "/work/app"
+                )
+            await sessions_store.rename(code.id, "app (renamed)")
+            await sessions_store.set_model(
+                code.id, ModelPick(account="chatgpt:acc-1", model="gpt-5")
+            )
+            await EntriesStore(database).append(
+                code.id, [UserEntry(text="hello from a Code session")]
+            )
+            await UsageStore(database).append(
+                UsageRecord(
+                    request_id="req-code",
+                    session_id=code.id,
+                    role="chat",
+                    account="chatgpt:acc-1",
+                    model="gpt-5",
+                    input_tokens=1,
+                    output_tokens=1,
+                    cache_read_tokens=0,
+                    cache_write_tokens=0,
+                    reasoning_tokens=0,
+                )
+            )
+            async with GraphStore(database).transaction() as ledger:
+                ledger.organization.placements[code.id] = SourcePlacement(name="Work")
+
+            pending = await laptop_app.state.sync_store.list_pending_push()
+            assert [c.entity_id for c in pending if c.entity == "session"] == [teach.id]
+            assert await mentions_of(database, code.id) == []
+
+            await laptop_app.state.sync_service.sync_now()
+            server_sessions = await SessionsStore(server_app.state.database).list()
+            assert [s.id for s in server_sessions] == [teach.id]
+            assert await mentions_of(server_app.state.database, code.id) == []
+
+            assert await sessions_store.delete(code.id)
+            await laptop_app.state.sync_service.sync_now()
+            assert await mentions_of(database, code.id) == []
+            assert await mentions_of(server_app.state.database, code.id) == []
+            assert await CodeSessionsStore(database).get(code.id) is None
+
+    asyncio.run(run())
+
+
+def test_initial_snapshot_skips_code_sessions_and_everything_hanging_off_them(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            database = laptop_app.state.database
+            stamp = "2026-01-01T00:00:00+00:00"
+            entry = UserEntry(entry_id="code-e1", text="typed in a Code session")
+            async with database.transaction() as conn:
+                await conn.execute(
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
+                    "VALUES ('teach-1', 'Algebra', 'teach', ?, ?), ('code-1', 'app', 'code', ?, ?)",
+                    (stamp, stamp, stamp, stamp),
+                )
+                await conn.execute(
+                    "INSERT INTO entries (session_id, seq, entry_id, kind, payload, created_at) "
+                    "VALUES ('code-1', 1, 'code-e1', 'user', ?, ?)",
+                    (entry.model_dump_json(), stamp),
+                )
+                await conn.execute(
+                    "INSERT INTO side_threads (id, session_id, anchor, created_at) "
+                    "VALUES ('code-thread', 'code-1', '{\"entry_id\": \"code-e1\"}', ?)",
+                    (stamp,),
+                )
+                await conn.execute(
+                    "INSERT INTO usage (request_id, session_id, role, account, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at) "
+                    "VALUES ('req-code', 'code-1', 'chat', 'acc', 'gpt-5', 1, 1, 0, 0, 0, ?)",
+                    (stamp,),
+                )
+                await conn.execute(
+                    "INSERT INTO graph_source_placements (id, payload, updated_at) "
+                    "VALUES ('code-1', '{\"folder_id\": null}', ?)",
+                    (stamp,),
+                )
+                await conn.execute(
+                    "INSERT INTO code_sessions (session_id, folder) VALUES ('code-1', '/work/app')"
+                )
+
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            logged = await laptop_app.state.sync_store.list_pending_push()
+            assert [c.entity_id for c in logged if c.entity == "session"] == ["teach-1"]
+            assert await mentions_of(database, "code-1") == []
+            assert await mentions_of(database, "code-e1") == []
+
+            await laptop_app.state.sync_service.sync_now()
+            server_sessions = await SessionsStore(server_app.state.database).list()
+            assert [s.id for s in server_sessions] == ["teach-1"]
+
+    asyncio.run(run())
+
+
+def test_incoming_code_sessions_are_rejected(tmp_path: Path):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            change = SyncChange(
+                change_seq=1,
+                entity="session",
+                op="upsert",
+                entity_id="code-1",
+                session_id="code-1",
+                payload={
+                    "id": "code-1",
+                    "title": "app",
+                    "kind": "code",
+                    "created_at": "2026-11-26T00:00:00+00:00",
+                    "updated_at": "2026-11-26T00:00:00+00:00",
+                },
+                origin_device_id="other-device",
+                origin_seq=1,
+                created_at="2026-11-26T00:00:00Z",
+            )
+            with pytest.raises(InvalidSyncPayloadError, match="Code sessions"):
+                validate_inbound_change(change)
+            with pytest.raises(InvalidSyncPayloadError, match="Code sessions"):
+                await server_app.state.sync_store.apply_server_push(
+                    [change], origin_device_id="other-device"
+                )
+            summary = await laptop_app.state.sync_store.apply_pulled_changes([change])
+            assert summary.applied == 0
+            for app in (server_app, laptop_app):
+                assert await SessionsStore(app.state.database).get("code-1") is None
 
     asyncio.run(run())

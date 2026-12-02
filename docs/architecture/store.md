@@ -21,6 +21,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
 | `side_chats.py` | `SideChatsStore`: threads and exchanges |
 | `graph.py` | `GraphStore`: the graph ledgers; every mutation advances the revision and notifies after commit |
+| `code_sessions.py` | `CodeSessionsStore`: a Code session's folder and layout, recent folders; never synced ([terminal](terminal.md)) |
 | `usage.py` | `UsageStore`: one row per billed call |
 | `devices.py` | `Device` and `DevicesStore`: paired devices, SHA-256-hashed bearer tokens, throttled `last_seen_at`, and revocation |
 | `sync_log.py`, `sync.py` | `SyncStore`, changelog helpers, tombstones, `server_seq` LWW tracking, initial snapshot seeding, and fork-on-conflict cloning |
@@ -41,6 +42,7 @@ over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_
 | `side_threads`, `side_exchanges` | 0005 | side-chat threads per segment and their exchanges |
 | `schema_migrations` | created by the runner | applied migration numbers |
 | `graph_nodes`, `graph_node_links`, `graph_chains`, `graph_coverage`, `graph_checkpoints`, `graph_sources`, `graph_source_folders`, `graph_source_placements`, `graph_positions`, `graph_revision` | 0006 | the graph ledgers, organization, positions, and the monotonic revision |
+| `code_sessions` | 0013 (`sessions.kind` widened to `code`) | project `folder` and terminal `layout` JSON per Code session, deleted with the session; never synced |
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
 
@@ -48,6 +50,10 @@ over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_
 sync metadata (cursors, `sync_versions`, baselines, `sync_prompt_state` so prompt overrides are re-emitted, `last_sync_at`, `pushed` flags; `clear_config` also
 the URL, SSH meta and `server_device_id`). Local data stays and is pushed to the next server;
 `sync_tombstones` are kept.
+
+**Code sessions never sync:** `append_sync_log` skips them (`is_code_session`), snapshot and
+tombstone queries filter `kind = 'code'` (and their entries, side threads, jobs, usage, and
+placements), and an incoming `code` session payload is rejected. Terminal settings stay local.
 
 Files outside SQLite: learner images at `<data dir>/images/<sha256>.<ext>` (`show_image` stores PNG
 or JPEG; a `read` attachment can also be GIF or WebP), credentials in
@@ -70,9 +76,10 @@ browsers in `<data dir>/browsers/`.
   `BEGIN`, runs `PRAGMA foreign_key_check` before commit, and always turns it back on. It keeps the
   lock through pragma changes and rollback, then propagates any cancellation. The rebuild
   recreates the `delete_session_usage` trigger.
-- **Sync requires matching schema versions.** After updating a paired laptop to schema `0012`,
-  use Settings → Sync to update the server before sync resumes. `0012` changes no tables: it marks
-  the `settings-proposal-outcome` marker type, which older peers can't read.
+- **Sync requires matching schema versions.** After updating a paired laptop to a new schema (now
+  `0013`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
+  it marks the `settings-proposal-outcome` marker type, which older peers can't read. `0013` widens
+  `sessions.kind` for laptop-only Code sessions.
 - **Applied migrations never change.** Add a new numbered file and run `make lock-migrations`.
 - **A setting is never stored as `null`;** a missing setting reads as its typed default.
 

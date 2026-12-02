@@ -1,7 +1,8 @@
 import { test as base, expect, type Frame, type Request } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -247,6 +248,15 @@ export const test = base.extend<{
 	plugins: string[];
 	pluginsEnabled: boolean;
 	dataDirectory: string;
+	/** What the fake native folder picker returns: the project folder, a cancel, or no fake. */
+	fakeFolderPicker: 'temp' | 'cancel' | 'none';
+	/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
+	ligatureTestFont: boolean;
+	/** A real folder inside the data directory for Code sessions. */
+	projectFolder: string;
+	/** The token the backend requires in the cookie before it serves Code sessions. */
+	verifyToken: string;
+	verifyCookie: void;
 	appendEntries: (sessionId: string, entries: Entry[]) => Promise<void>;
 	seedGraph: (seed: GraphSeed) => Promise<void>;
 	expectedStatuses: number[];
@@ -271,6 +281,8 @@ export const test = base.extend<{
 	plugins: [[], { option: true }],
 	pluginsEnabled: [false, { option: true }],
 	expectedStatuses: [[], { option: true }],
+	fakeFolderPicker: ['none', { option: true }],
+	ligatureTestFont: [false, { option: true }],
 	goesOffline: [false, { option: true }],
 	client: ['sidecar', { option: true }],
 	serverAdmin: async ({ client, dataDirectory }, use) => {
@@ -322,6 +334,19 @@ export const test = base.extend<{
 			await rm(directory, { recursive: true, force: true });
 		}
 	},
+	verifyToken: [randomBytes(32).toString('hex'), { option: true }],
+	verifyCookie: [
+		async ({ context, baseURL, verifyToken }, use) => {
+			await context.addCookies([{ name: 'verstehen_token', value: verifyToken, url: baseURL! }]);
+			await use();
+		},
+		{ auto: true }
+	],
+	projectFolder: async ({ dataDirectory }, use) => {
+		const folder = resolve(dataDirectory, 'project');
+		await mkdir(folder);
+		await use(folder);
+	},
 	appendEntries: async ({ dataDirectory }, use) => {
 		await use(async (sessionId, entries) => {
 			const file = resolve(dataDirectory, 'append-entries.json');
@@ -353,6 +378,10 @@ export const test = base.extend<{
 			goesOffline,
 			playwright,
 			dataDirectory,
+			fakeFolderPicker,
+			ligatureTestFont,
+			projectFolder,
+			verifyToken,
 			sidecarControl,
 			networkControl,
 			serverAdmin
@@ -365,9 +394,21 @@ export const test = base.extend<{
 		Object.assign(env, {
 			VERSTEHEN_DATA_DIR: dataDirectory,
 			VERSTEHEN_PORT: '0',
+			VERSTEHEN_VERIFY_TOKEN: verifyToken,
 			...(pluginsEnabled || plugins.length ? { VERSTEHEN_PLUGINS: '1' } : {}),
+			...(fakeFolderPicker === 'none'
+				? {}
+				: { VERSTEHEN_FAKE_FOLDER_PICKER: fakeFolderPicker === 'temp' ? projectFolder : '' }),
 			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) })
 		});
+		if (ligatureTestFont) {
+			const fontsConfig = resolve(dataDirectory, 'fonts.conf');
+			await writeFile(
+				fontsConfig,
+				`<?xml version="1.0"?><fontconfig><include>/etc/fonts/fonts.conf</include><dir>${resolve(appDirectory, 'src/lib/code/fixtures')}</dir><cachedir>${resolve(dataDirectory, 'fontconfig-cache')}</cachedir></fontconfig>`
+			);
+			env.FONTCONFIG_FILE = fontsConfig;
+		}
 		const remote = client === 'remote';
 		const sidecarArguments = remote ? ['--server', '--port', '0'] : [];
 		const children: ChildProcess[] = [];
@@ -541,7 +582,7 @@ export const test = base.extend<{
 					!(
 						request.failure()?.errorText.includes('ERR_ABORTED') &&
 						request.method() === 'GET' &&
-						/\/api\/(events|jobs|models|graph\/(?:sources|status)|prompts|sessions(?:\/[^/]+(?:\/stream|\/stats|\/side-chats(?:\/[^/]+\/stream)?)?)?)$/.test(
+						/\/api\/(events|jobs|models|graph\/(?:sources|status)|prompts|code\/(?:recent-folders|sessions\/[^/]+)|terminal\/agents|sessions(?:\/[^/]+(?:\/stream|\/stats|\/side-chats(?:\/[^/]+\/stream)?)?)?)$/.test(
 							new URL(request.url()).pathname
 						)
 					) &&

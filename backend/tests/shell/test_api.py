@@ -171,6 +171,7 @@ def test_desktop_mode_serves_the_app_with_the_csp(tmp_path: Path):
         assert client.get("/_app/app.js").text == "console.log(1)"
         policy = page.headers["content-security-policy"]
         assert "script-src 'self' 'unsafe-inline' https:" in policy
+        assert "ws://127.0.0.1:*" in policy
         assert "ipc" not in policy and "tauri" not in policy
 
 

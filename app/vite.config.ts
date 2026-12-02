@@ -1,11 +1,24 @@
 import { playwright } from '@vitest/browser-playwright';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vitest/config';
+import { defineConfig, type Plugin } from 'vitest/config';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 const client = process.env.PUBLIC_VERSTEHEN_CLIENT ?? 'sidecar';
 const outputSuffix = client === 'sidecar' ? '' : `-${client}`;
+
+/** font-ligatures lazily requires Node-only font lookup that `loadBuffer` never calls. */
+const fontLigaturesWithoutNode: Plugin = {
+	name: 'font-ligatures-without-node',
+	enforce: 'pre',
+	resolveId: {
+		filter: { id: /^(font-finder|util)$/ },
+		handler(_id, importer) {
+			if (importer?.includes('/node_modules/font-ligatures/')) return '\0empty-module';
+		}
+	},
+	load: (id) => (id === '\0empty-module' ? 'module.exports = {};' : undefined)
+};
 
 export default defineConfig({
 	define: {
@@ -13,6 +26,7 @@ export default defineConfig({
 		__VERSTEHEN_EXTRA_HOSTS__: JSON.stringify(process.env.PUBLIC_VERSTEHEN_EXTRA_HOSTS ?? '')
 	},
 	plugins: [
+		fontLigaturesWithoutNode,
 		tailwindcss(),
 		sveltekit({
 			compilerOptions: {
@@ -29,7 +43,8 @@ export default defineConfig({
 		proxy: {
 			'/api': {
 				target: `http://127.0.0.1:${process.env.VERSTEHEN_PORT ?? '8765'}`,
-				changeOrigin: false
+				changeOrigin: false,
+				ws: true
 			}
 		}
 	},
@@ -37,7 +52,8 @@ export default defineConfig({
 		proxy: {
 			'/api': {
 				target: `http://127.0.0.1:${process.env.VERSTEHEN_PORT ?? '8765'}`,
-				changeOrigin: false
+				changeOrigin: false,
+				ws: true
 			}
 		}
 	},
@@ -53,6 +69,10 @@ export default defineConfig({
 						'@lucide/svelte',
 						'@lucide/svelte/icons/panel-left',
 						'@lucide/svelte/icons/x',
+						'@xterm/xterm',
+						'@xterm/addon-fit',
+						'@xterm/addon-web-links',
+						'@xterm/addon-webgl',
 						'bits-ui',
 						'paneforge',
 						'tailwind-variants',

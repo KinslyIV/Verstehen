@@ -65,8 +65,10 @@ async def append_sync_log(
     origin_device_id: str | None = None,
     origin_seq: int | None = None,
     created_at: str | None = None,
-) -> int:
-    """Append one change to sync_log inside the caller's transaction."""
+) -> int | None:
+    """Append one change inside the caller's transaction; a Code session's changes are never logged."""
+    if session_id is not None and await is_code_session(connection, session_id):
+        return None
     device_id = origin_device_id or await local_device_id(connection)
     seq = (
         origin_seq
@@ -93,6 +95,13 @@ async def append_sync_log(
     await cursor.close()
     assert change_seq is not None
     return int(change_seq)
+
+
+async def is_code_session(connection: Connection, session_id: str) -> bool:
+    async with connection.execute(
+        "SELECT 1 FROM sessions WHERE id = ? AND kind = 'code'", (session_id,)
+    ) as cursor:
+        return await cursor.fetchone() is not None
 
 
 async def record_tombstone(

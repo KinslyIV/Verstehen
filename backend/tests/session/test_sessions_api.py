@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from verstehen.app import create_app
 from verstehen.config import Settings
 from verstehen.store.entries import AssistantEntry
+from verstehen.store.sessions import SessionsStore
 
 
 @contextmanager
@@ -150,3 +151,33 @@ def test_schema_includes_sse_payloads(tmp_path: Path):
         assert set(schema["paths"][path]["get"]["responses"]["200"]["content"]) == {
             "text/event-stream"
         }
+
+
+def test_code_sessions_cannot_be_created_through_the_session_route_or_run_turns(
+    tmp_path: Path,
+):
+    app = create_app(Settings(tmp_path, fake_model_script=None))
+    with TestClient(app, base_url="http://localhost") as client:
+        assert client.post("/api/sessions", json={"kind": "code"}).status_code == 400
+
+        async def seed():
+            sessions_store = SessionsStore(app.state.database)
+            session = sessions_store.new_session("app", kind="code")
+            async with app.state.database.transaction() as connection:
+                await sessions_store.insert(connection, session)
+            return session.id
+
+        assert client.portal is not None
+        session_id = client.portal.call(seed)
+
+        assert client.get("/api/sessions").json()["sessions"][0]["kind"] == "code"
+        assert client.get(f"/api/sessions/{session_id}").json()["coverage"] is None
+        response = client.post(
+            f"/api/sessions/{session_id}/input", json={"type": "text", "text": "hi"}
+        )
+        assert response.status_code == 400
+        assert response.json() == {"error": "Code sessions do not run turns"}
+        extraction = client.post(
+            "/api/graph/coverage/extract", json={"session_id": session_id}
+        )
+        assert extraction.json()["error"] == "Code sessions do not run graph extraction"

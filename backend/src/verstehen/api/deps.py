@@ -1,15 +1,31 @@
 from fastapi import Request
+from starlette.requests import HTTPConnection
 
 from verstehen.plugins.service import PluginService
 from verstehen.session.sessions import SessionService
 from verstehen.session.stats import StatsService
 from verstehen.session.turns import TurnService
 from verstehen.sidechat.service import SideChatService
+from verstehen.store.code_sessions import CodeSessionsStore
 from verstehen.store.database import Database
+from verstehen.terminal.folder_picker import FolderPicker
+from verstehen.terminal.service import TerminalService
 
 
 def get_database(request: Request) -> Database:
     return request.app.state.database
+
+
+def get_code_sessions_store(request: Request) -> CodeSessionsStore:
+    return request.app.state.code_sessions_store
+
+
+def get_folder_picker(request: HTTPConnection) -> FolderPicker | None:
+    return request.app.state.folder_picker
+
+
+def get_terminal_service(connection: HTTPConnection) -> TerminalService:
+    return connection.app.state.terminal_service
 
 
 def get_turn_service(request: Request) -> TurnService:

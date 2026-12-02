@@ -1,0 +1,322 @@
+<script lang="ts">
+	import '@xterm/xterm/css/xterm.css';
+	import { onMount } from 'svelte';
+	import { Terminal } from '@xterm/xterm';
+	import { FitAddon } from '@xterm/addon-fit';
+	import { WebLinksAddon } from '@xterm/addon-web-links';
+	import { WebglAddon } from '@xterm/addon-webgl';
+	import { X } from '@lucide/svelte';
+	import { terminalWebSocketUrl } from '#lib/api/client.js';
+	import { cn } from '#lib/utils.js';
+	import { paneLabel, type CodePaneState } from './layout.js';
+	import { joinLigatures, loadLigatureFont } from './ligatures.js';
+	import { decideReconnect } from './reconnect.js';
+	import { createReplayGate } from './replay-gate.js';
+	import { observeTerminalTheme, readTerminalTheme } from './theme.js';
+	import {
+		terminalFontStack,
+		terminalSettings,
+		watchTerminalSettings
+	} from './terminal-settings.svelte.js';
+
+	let {
+		pane,
+		split,
+		onclose,
+		onexited
+	}: {
+		pane: CodePaneState;
+		split: boolean;
+		onclose: () => void;
+		onexited?: (code: number | null) => void;
+	} = $props();
+
+	let paneElement = $state<HTMLDivElement | null>(null);
+	let host = $state<HTMLDivElement | null>(null);
+	let terminal = $state.raw<Terminal>();
+	let fitAddon = $state.raw<FitAddon>();
+	let ready = $state(false);
+	let socket = $state.raw<WebSocket>();
+	let disconnected = $state(false);
+	let reconnectRequests = $state(0);
+	let ligatureAlias = $state<string | null>(null);
+	let ligaturesJoined = $state(false);
+
+	function sendResize(term: Terminal, ws: WebSocket | undefined) {
+		if (!ws || ws.readyState !== WebSocket.OPEN) return;
+		ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+	}
+
+	function fitAndResize() {
+		if (!host || !terminal || !fitAddon) return;
+		if (host.clientWidth < 16 || host.clientHeight < 16) return;
+		try {
+			fitAddon.fit();
+			sendResize(terminal, socket);
+		} catch {
+			/* Ignore transient zero-size layout measurements. */
+		}
+	}
+
+	onMount(() => {
+		if (!host) return;
+		watchTerminalSettings();
+		const term = new Terminal({
+			scrollback: 10_000,
+			theme: readTerminalTheme(),
+			fontFamily: terminalFontStack(terminalSettings.fontFamily),
+			fontSize: terminalSettings.fontSize,
+			cursorBlink: true,
+			screenReaderMode: true,
+			allowProposedApi: true
+		});
+		const fit = new FitAddon();
+		term.loadAddon(fit);
+		term.loadAddon(new WebLinksAddon());
+		term.open(host);
+
+		let webgl: WebglAddon | null = null;
+		try {
+			webgl = new WebglAddon();
+			webgl.onContextLoss(() => {
+				webgl?.dispose();
+				webgl = null;
+			});
+			term.loadAddon(webgl);
+		} catch {
+			webgl?.dispose();
+			webgl = null;
+		}
+
+		terminal = term;
+		fitAddon = fit;
+		fitAndResize();
+
+		const resizeObserver = new ResizeObserver(() => fitAndResize());
+		resizeObserver.observe(host);
+		const keepKeys = (event: KeyboardEvent) => event.stopPropagation();
+		const focusOnPress = () => term.focus();
+		paneElement?.addEventListener('keydown', keepKeys);
+		paneElement?.addEventListener('pointerdown', focusOnPress);
+		const stopTheme = observeTerminalTheme((theme) => {
+			term.options.theme = theme;
+		});
+
+		return () => {
+			stopTheme();
+			paneElement?.removeEventListener('keydown', keepKeys);
+			paneElement?.removeEventListener('pointerdown', focusOnPress);
+			resizeObserver.disconnect();
+			webgl?.dispose();
+			term.dispose();
+			terminal = undefined;
+			fitAddon = undefined;
+		};
+	});
+
+	$effect(() => {
+		const term = terminal;
+		if (!term) return;
+		term.options.fontFamily = terminalFontStack(terminalSettings.fontFamily, ligatureAlias);
+		term.options.fontSize = terminalSettings.fontSize;
+		fitAndResize();
+	});
+
+	$effect(() => {
+		const term = terminal;
+		const family = terminalSettings.fontFamily;
+		if (!term?.element) return;
+		const on = terminalSettings.ligatures && family !== null;
+		term.element.style.fontVariantLigatures = on ? '' : 'none';
+		if (!on) return;
+		let cancelled = false;
+		let undo: (() => void) | undefined;
+		void loadLigatureFont(family!).then((font) => {
+			if (cancelled || !font) return;
+			ligatureAlias = font.alias;
+			undo = joinLigatures(term, font);
+			ligaturesJoined = true;
+		});
+		return () => {
+			cancelled = true;
+			undo?.();
+			ligatureAlias = null;
+			ligaturesJoined = false;
+		};
+	});
+
+	$effect(() => {
+		const term = terminal;
+		const terminalId = pane.terminalId;
+		void reconnectRequests;
+		ready = false;
+		disconnected = false;
+		if (!term || !terminalId) {
+			socket = undefined;
+			return;
+		}
+
+		const encoder = new TextEncoder();
+		let disposed = false;
+		let ws: WebSocket | undefined;
+		let retryTimer: ReturnType<typeof setTimeout> | undefined;
+		let attempt = 0;
+		let lagCloses = 0;
+		let everOpened = false;
+		let exited = false;
+		let gate = createReplayGate(term, () => undefined);
+
+		const connect = () => {
+			term.reset();
+			const next = new WebSocket(terminalWebSocketUrl(terminalId));
+			gate = createReplayGate(term, () => {
+				if (!disposed && ws === next) ready = true;
+			});
+			next.binaryType = 'arraybuffer';
+			ws = next;
+			socket = next;
+
+			let openedAt: number | null = null;
+
+			next.addEventListener('open', () => {
+				if (disposed || ws !== next) {
+					next.close();
+					return;
+				}
+				openedAt = Date.now();
+				everOpened = true;
+				fitAndResize();
+				sendResize(term, next);
+			});
+
+			next.addEventListener('message', (event) => {
+				if (disposed || ws !== next) return;
+				if (event.data instanceof ArrayBuffer) {
+					term.write(new Uint8Array(event.data));
+					return;
+				}
+				if (typeof event.data === 'string') {
+					try {
+						const payload = JSON.parse(event.data) as { type?: string; code?: unknown };
+						if (payload.type === 'replay-start') gate.start();
+						else if (payload.type === 'replay-end') gate.end();
+						else if (payload.type === 'exit') {
+							exited = true;
+							onexited?.(typeof payload.code === 'number' ? payload.code : null);
+						}
+					} catch {
+						/* Ignore malformed text control frames. */
+					}
+				}
+			});
+
+			next.addEventListener('close', (event) => {
+				if (disposed || ws !== next) return;
+				ready = false;
+				const decision = decideReconnect({
+					exited,
+					everOpened,
+					attempt,
+					openForMs: openedAt === null ? null : Date.now() - openedAt,
+					closeCode: event.code,
+					lagCloses
+				});
+				if (decision.kind === 'retry') {
+					attempt = decision.attempt;
+					lagCloses = decision.lagCloses;
+					retryTimer = setTimeout(connect, decision.delayMs);
+				} else if (decision.kind === 'disconnected') {
+					disconnected = true;
+				}
+			});
+		};
+
+		connect();
+
+		const onData = term.onData((data) => {
+			if (!disposed && gate.allowsInput && ws?.readyState === WebSocket.OPEN) {
+				ws.send(encoder.encode(data));
+			}
+		});
+		const onBinary = term.onBinary((data) => {
+			if (!disposed && gate.allowsInput && ws?.readyState === WebSocket.OPEN) {
+				ws.send(Uint8Array.from(data, (char) => char.charCodeAt(0)));
+			}
+		});
+
+		return () => {
+			disposed = true;
+			ready = false;
+			clearTimeout(retryTimer);
+			if (socket === ws) socket = undefined;
+			onData.dispose();
+			onBinary.dispose();
+			if (ws?.readyState === WebSocket.OPEN) ws.close();
+		};
+	});
+</script>
+
+<div
+	class="group relative h-full min-h-0 min-w-0 overflow-hidden bg-background"
+	data-testid="code-pane"
+>
+	<div
+		class="h-full min-h-0 overflow-hidden p-1.5"
+		bind:this={paneElement}
+		data-terminal-pane
+		data-pane-id={pane.id}
+		data-terminal-ready={ready ? 'true' : undefined}
+		data-terminal-ligatures={ligaturesJoined ? 'true' : undefined}
+		aria-label={`${paneLabel(pane.kind)} terminal`}
+	>
+		<div bind:this={host} class="h-full w-full"></div>
+	</div>
+	{#if pane.terminalId && !ready && !disconnected && !pane.exited}
+		<span
+			data-testid="code-pane-connecting"
+			class="pointer-events-none absolute right-3 bottom-1.5 rounded bg-muted/80 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+		>
+			Connecting…
+		</span>
+	{/if}
+	{#if disconnected && !pane.exited}
+		<div
+			data-testid="code-pane-disconnected"
+			class="absolute right-3 bottom-1.5 flex items-center gap-1.5 rounded bg-muted/90 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+		>
+			<span>Disconnected</span>
+			<button
+				type="button"
+				data-testid="code-pane-reconnect"
+				class="underline hover:text-foreground"
+				onclick={() => reconnectRequests++}
+			>
+				Reconnect
+			</button>
+		</div>
+	{/if}
+	{#if pane.exited}
+		<span
+			data-testid="code-pane-exited"
+			class="pointer-events-none absolute right-3 bottom-1.5 rounded bg-muted/80 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+		>
+			Exited{pane.exitCode !== null && pane.exitCode !== undefined ? ` (${pane.exitCode})` : ''}
+		</span>
+	{/if}
+	{#if split || pane.exited}
+		<button
+			type="button"
+			data-testid="code-pane-close"
+			aria-label={`Close ${paneLabel(pane.kind)} pane`}
+			class={cn(
+				'absolute top-1.5 right-3 flex size-5 items-center justify-center rounded bg-muted/80 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100',
+				pane.exited
+					? 'opacity-100'
+					: 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'
+			)}
+			onclick={onclose}
+		>
+			<X class="size-3.5" aria-hidden="true" />
+		</button>
+	{/if}
+</div>

@@ -1,3 +1,5 @@
+import { isTerminalFocused } from '#lib/code/focus.js';
+
 export function isTypingSurface(target: HTMLElement | null): boolean {
 	return (
 		!!target &&
@@ -14,7 +16,13 @@ export function questionShortcut(
 	quiz: boolean,
 	canSubmit: boolean
 ) {
-	if (event.defaultPrevented || event.isComposing || event.altKey) return;
+	if (
+		event.defaultPrevented ||
+		event.isComposing ||
+		event.altKey ||
+		isTerminalFocused(event.target)
+	)
+		return;
 	const target = event.target as HTMLElement | null;
 	const typing = isTypingSurface(target);
 	const modded = event.ctrlKey || event.metaKey;
@@ -62,6 +70,7 @@ export function isPlainEnterOutsideFields(event: KeyboardEvent): boolean {
 		!event.shiftKey &&
 		!event.ctrlKey &&
 		!event.metaKey &&
+		!isTerminalFocused(target) &&
 		!isTypingSurface(target) &&
 		!target?.closest('button, a') &&
 		!hasOpenOverlay()

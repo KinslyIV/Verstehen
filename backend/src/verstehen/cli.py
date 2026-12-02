@@ -16,6 +16,7 @@ from verstehen.jobs.workers.headless import DemoRunner
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.migrate import migrate
+from verstehen.terminal.folder_picker import FolderPicker
 
 
 def configure_logging(settings: Settings) -> None:
@@ -39,13 +40,17 @@ def configure_logging(settings: Settings) -> None:
 
 
 class VerstehenServer(uvicorn.Server):
-    """Close long-lived notification streams before uvicorn waits for connections to drain."""
+    """Close long-lived streams and terminals before uvicorn waits for connections to drain."""
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         app = self.config.app
-        notifications = getattr(getattr(app, "state", None), "notifications", None)
+        state = getattr(app, "state", None)
+        notifications = getattr(state, "notifications", None)
         if notifications is not None:
             notifications.close()
+        terminal_service = getattr(state, "terminal_service", None)
+        if terminal_service is not None:
+            await terminal_service.close_all()
         await super().shutdown(sockets=sockets)
 
 
@@ -73,13 +78,15 @@ def bind_listener(listener: socket.socket, host: str, port: int) -> None:
 
 
 def uvicorn_config(
-    settings: Settings, demo_runner: DemoRunner | None = None
+    settings: Settings,
+    demo_runner: DemoRunner | None = None,
+    folder_picker: FolderPicker | None = None,
 ) -> uvicorn.Config:
     """Configure uvicorn for the application; the caller supplies the listening socket."""
     from verstehen.app import create_app
 
     return uvicorn.Config(
-        create_app(settings, demo_runner),
+        create_app(settings, demo_runner, folder_picker),
         host=settings.host,
         port=settings.port,
         log_config=None,

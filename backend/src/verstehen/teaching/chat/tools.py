@@ -66,7 +66,7 @@ READ_SETTINGS_DESCRIPTION = (
 )
 LIST_SESSIONS_AND_FOLDERS_DESCRIPTION = (
     "List the folder hierarchy and sessions, optionally filtered by session kind "
-    "('teach', 'practice', 'chat') or folder_id (includes sessions in that folder subtree)."
+    "('teach', 'practice', 'chat', 'code') or folder_id (includes sessions in that folder subtree)."
 )
 LIST_GRAPH_NODES_DESCRIPTION = (
     "Search and list propositions in the learner's knowledge graph, optionally filtered by "
@@ -263,9 +263,9 @@ def chat_tools(
 
     async def list_sessions_and_folders(
         kind: Annotated[
-            Literal["teach", "practice", "chat"] | None,
+            Literal["teach", "practice", "chat", "code"] | None,
             Field(
-                description="Optional filter by session kind ('teach', 'practice', or 'chat')."
+                description="Optional filter by session kind ('teach', 'practice', 'chat', or 'code')."
             ),
         ] = None,
         folder_id: Annotated[

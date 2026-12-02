@@ -13,10 +13,11 @@ flowchart LR
     subgraph Main[Qt main thread]
       Shell[DesktopShell<br/>QWebEngineView<br/>desktop/]
       Runner[DesktopDemoRunner<br/>hidden QtWebEngine pages]
+      Picker[DesktopFolderPicker<br/>native folder dialog]
     end
     subgraph Server[Server thread: uvicorn]
       API[FastAPI routes + the built SPA<br/>api/]
-      Services[services and live runtimes<br/>session/ jobs/ sidechat/ graph/]
+      Services[services and live runtimes<br/>session/ jobs/ sidechat/ graph/ terminal/]
       Agents[Pydantic AI agents<br/>teaching/ providers/]
       Store[(SQLite, WAL<br/>store/)]
     end
@@ -26,6 +27,8 @@ flowchart LR
   Services --> Store
   Agents --> Models[Claude Code CLI<br/>ChatGPT accounts]
   Services -- demo checks --> Runner
+  Services -- pick folder --> Picker
+  Shell -- "WebSocket, terminals" --> API
 ```
 
 - **One process owns the data.** The desktop process is the only reader and writer of the SQLite
@@ -47,10 +50,10 @@ The backend is `backend/src/verstehen/`, one package per LearnHarness topic. The
 by import-linter (`backend/pyproject.toml`):
 
 ```
-desktop  →  api | lh_import  →  sync  →  session  →  jobs | sidechat | graph | plugins  →  teaching | providers  →  store
+desktop  →  api | lh_import  →  sync  →  session  →  jobs | sidechat | graph | plugins | terminal  →  teaching | providers  →  store
 ```
 
-`lh_import` is the one-off LearnHarness import ([store](architecture/store.md#importing-from-learnharness)),
+`terminal` owns the Code session PTYs and fonts. `lh_import` is the one-off LearnHarness import ([store](architecture/store.md#importing-from-learnharness)),
 run from the command line instead of the API. `desktop` is the Qt shell: the only package that
 imports PySide6 (a ruff rule enforces it), and it starts `api` through `create_app`.
 
@@ -127,6 +130,7 @@ settles. Details: [session and turns](architecture/session.md).
 | Side chat | [side chat](architecture/sidechat.md) | `sidechat/` | `lib/sidechat/` | [side chat](learnharness/side-chat.md) |
 | Knowledge graph | [graph](architecture/graph.md) | `graph/` | `lib/graph/`, `/graph` | [knowledge graph](learnharness/knowledge-graph.md) |
 | Plugins | [plugins](architecture/plugins.md) | `plugins/`, `store/plugins.py`, `api/plugins.py` | `lib/plugins/`, Settings → Plugins, `/plugin/{id}/{view}` | LH's plugin API v1 (`docs/plugin-authoring.md`, no Part A doc) |
+| Terminal (Code sessions) | [terminal](architecture/terminal.md) | `terminal/`, `store/code_sessions.py`, `api/code.py`, `api/terminal_ws.py`, `desktop/folder_picker.py` | `lib/code/`, Settings → Terminal, `/session/new?mode=code` | none (Verstehen-only; [plan](plans/code-sessions.md)) |
 | Providers and models | [providers](architecture/providers.md) | `providers/` | `lib/models/`, model menu, Accounts, setup | [providers](learnharness/providers.md) |
 | Storage | [store](architecture/store.md) | `store/`, migrations, `lh_import/` | — | [storage and events](learnharness/storage-and-events.md) |
 | API and events | [API and events](architecture/api-and-events.md) | `api/`, `session/events.py` | `lib/api/` | [storage and events](learnharness/storage-and-events.md#event-flow-to-the-ui) |
