@@ -141,6 +141,8 @@ class ExtractionService:
         self.failure_reasons: dict[str, str] = {}
         self.audit_lock = asyncio.Lock()
         self.deleting: set[str] = set()
+        self.skipped_triggers: set[str] = set()
+        self.rechecks: set[asyncio.Task[None]] = set()
         self.graph_deletions = 0
         self.closing = False
         self.last_started_at = 0
@@ -166,9 +168,13 @@ class ExtractionService:
     async def code_coverage(self, session_id: str) -> SessionCoverage:
         """Coverage of the prose in the Code session's conversations whose transcripts can be read."""
         coverage_rows = await self.graph_store.read_coverage(session_id)
-        messages, _ = await self.code_messages(session_id)
-        cov = code_coverage_of(messages, coverage_rows, session_id)
-        return self.session_coverage(session_id, cov, len(messages), coverage_rows)
+        messages, unreadable = await self.code_messages(session_id)
+        cov = await asyncio.to_thread(
+            code_coverage_of, messages, coverage_rows, session_id
+        )
+        return self.session_coverage(
+            session_id, cov, len(messages), coverage_rows, unreadable
+        )
 
     def session_coverage(
         self,
@@ -176,7 +182,10 @@ class ExtractionService:
         cov: Coverage,
         total: int,
         coverage_rows: list[CoverageEntry],
+        unreadable: tuple[str, ...] | list[str] = (),
     ) -> SessionCoverage:
+        run_failure = self.failure_reasons.get(session_id)
+        reasons = [*([run_failure] if run_failure else []), *unreadable]
         return SessionCoverage(
             total_messages=total,
             covered_count=cov.covered_count,
@@ -188,7 +197,7 @@ class ExtractionService:
                 (c.folded_at for c in coverage_rows),
                 default=None,
             ),
-            failure_reason=self.failure_reasons.get(session_id),
+            failure_reason="; ".join(reasons) or None,
         )
 
     async def code_messages(
@@ -256,12 +265,35 @@ class ExtractionService:
         task = self.launch(session_id, lambda: self.run_session(session_id, purpose))
         self.failure_reasons.pop(session_id, None)
         task.add_done_callback(log_failure)
+        task.add_done_callback(
+            lambda finished: self.recheck_skipped(session_id, finished)
+        )
         return task
+
+    def recheck_skipped(
+        self, session_id: str, finished: asyncio.Task[EmissionStats]
+    ) -> None:
+        """A Code turn that arrived during a run gets its threshold checked once when the run settles."""
+        if session_id not in self.skipped_triggers:
+            return
+        self.skipped_triggers.discard(session_id)
+        if finished.cancelled() or self.closing:
+            return
+        recheck = asyncio.create_task(self.trigger(session_id))
+        self.rechecks.add(recheck)
+        recheck.add_done_callback(self.rechecks.discard)
 
     async def trigger(self, session_id: str) -> None:
         try:
             settings = await self.settings_store.read()
             session = await self.sessions_store.get(session_id)
+            if (
+                session is not None
+                and session.kind == "code"
+                and self.running(session_id)
+            ):
+                self.skipped_triggers.add(session_id)
+                return
             if (
                 self.closing
                 or self.graph_deletions
@@ -290,10 +322,11 @@ class ExtractionService:
         if session is None:
             return EmissionStats()
         ledger = await self.graph_store.read()
-        unreadable: list[str] = []
         if session.kind == "code":
-            messages, unreadable = await self.code_messages(session_id)
-            cov = code_coverage_of(messages, ledger.coverage, session_id)
+            messages, _ = await self.code_messages(session_id)
+            cov = await asyncio.to_thread(
+                code_coverage_of, messages, ledger.coverage, session_id
+            )
             instructions = CODE_EXTRACTOR_INSTRUCTIONS
         else:
             cov = coverage_of(
@@ -303,9 +336,6 @@ class ExtractionService:
         budget = (await self.settings_store.read()).graph.extraction_chunk_tokens
         batches = batch_runs(cov.slots, cov.uncovered, budget)
         stats = EmissionStats()
-        if unreadable:
-            self.failure_reasons[session_id] = "; ".join(unreadable)
-            self.changed()
         for i, batch in enumerate(batches):
             try:
                 merged = await self.run_batch(
@@ -560,7 +590,7 @@ class ExtractionService:
 
     async def close(self) -> None:
         self.closing = True
-        tasks = list(self.tasks.values())
+        tasks = [*self.tasks.values(), *self.rechecks]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

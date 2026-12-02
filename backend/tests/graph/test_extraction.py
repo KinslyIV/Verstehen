@@ -1454,7 +1454,7 @@ def test_an_unreadable_transcript_is_reported_and_the_others_are_still_extracted
         async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
             session = await service.sessions_store.create("app", kind="code")
             broken = tmp_path / "broken.jsonl"
-            broken.write_text('{"type": "user"}\nnot json\n{"type": "user"}\n')
+            broken.write_text('{"type": "summary"}\nnot json\n')
             await record_conversation(
                 service, session.id, "p1", "claude", "conv-1", broken
             )
@@ -1474,6 +1474,35 @@ def test_an_unreadable_transcript_is_reported_and_the_others_are_still_extracted
             assert (
                 reason == "A claude conversation could not be read: Line 2 is not JSON"
             )
+
+    asyncio.run(scenario())
+
+
+def test_code_coverage_reports_an_unreadable_transcript_without_any_run(tmp_path):
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            broken = tmp_path / "broken.jsonl"
+            broken.write_text('{"type": "summary"}\nnot json\n')
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", broken
+            )
+            await record_conversation(
+                service,
+                session.id,
+                "p2",
+                "codex",
+                "conv-2",
+                copy_fixture(tmp_path, "codex.jsonl", "codex.jsonl"),
+            )
+            await (await service.start(session.id))
+            covered = await service.code_coverage(session.id)
+            assert covered.uncovered_count == 0
+            assert covered.failure_reason is not None
+            assert "Line 2 is not JSON" in covered.failure_reason
+
+            broken.write_text("")
+            assert (await service.code_coverage(session.id)).failure_reason is None
 
     asyncio.run(scenario())
 
@@ -1514,6 +1543,108 @@ def test_trigger_extracts_a_code_session_at_the_chunk_budget(tmp_path):
             assert (await service.code_coverage(session.id)).uncovered_count == 0
 
     asyncio.run(scenario())
+
+
+def long_agent_line(uuid: str) -> str:
+    return (
+        json.dumps(
+            {
+                "type": "assistant",
+                "uuid": uuid,
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "x" * 2000}],
+                },
+            }
+        )
+        + "\n"
+    )
+
+
+def test_a_code_turn_that_arrives_during_a_run_is_checked_when_the_run_settles(
+    tmp_path,
+):
+    async def scenario():
+        prompts, system = [], []
+        first_run_started, release = asyncio.Event(), asyncio.Event()
+        answer = code_extractor(prompts, system)
+
+        async def respond(messages, info):
+            if script_role.get() == "extractor" and not first_run_started.is_set():
+                first_run_started.set()
+                await release.wait()
+            return await answer(messages, info)
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text(long_agent_line("first"))
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            await service.trigger(session.id)
+            await first_run_started.wait()
+
+            transcript.write_text(long_agent_line("first") + long_agent_line("second"))
+            await service.trigger(session.id)
+            release.set()
+            while service.running() or service.rechecks:
+                await asyncio.sleep(0.01)
+
+            assert len(prompts) == 2
+            assert "AGENT [second]" in prompts[1]
+            assert (await service.code_coverage(session.id)).uncovered_count == 0
+
+    asyncio.run(scenario())
+
+
+async def idle_run() -> EmissionStats:
+    return EmissionStats()
+
+
+def test_a_teaching_turn_that_arrives_during_a_run_is_not_remembered(tmp_path):
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            session = await service.sessions_store.create("lesson")
+            service.tasks[session.id] = asyncio.create_task(idle_run())
+            await service.trigger(session.id)
+            assert service.skipped_triggers == set()
+
+    asyncio.run(scenario())
+
+
+def test_code_coverage_is_hashed_off_the_event_loop(tmp_path, monkeypatch):
+    import threading
+
+    from verstehen.graph import extraction_service
+
+    threads = []
+    real = extraction_service.code_coverage_of
+
+    def recording(*args):
+        threads.append(threading.current_thread())
+        return real(*args)
+
+    monkeypatch.setattr(extraction_service, "code_coverage_of", recording)
+
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await record_conversation(
+                service,
+                session.id,
+                "p1",
+                "claude",
+                "conv-1",
+                copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl"),
+            )
+            await service.code_coverage(session.id)
+
+    asyncio.run(scenario())
+    assert threads and all(t is not threading.main_thread() for t in threads)
 
 
 def test_code_prompt_is_built_from_the_shared_pieces():
