@@ -71,6 +71,13 @@ class Rig:
             await asyncio.sleep(0.05)
         raise AssertionError("the fake agent did not exit")
 
+    async def restart_app(self, pane_id: str) -> None:
+        """Like quitting and reopening the app: the agent ends and no terminal is left for the pane."""
+        terminal = self.service.find_pane(self.session_id, pane_id)
+        assert terminal is not None
+        await self.quit(pane_id)
+        await self.service.close(terminal.id)
+
     def forget_record(self, agent: str) -> None:
         (self.folder / f".fake-agent-{agent}.json").unlink(missing_ok=True)
 
@@ -242,7 +249,7 @@ def test_a_claude_pane_resumes_its_recorded_conversation_when_the_transcript_exi
                     transcript_path=str(transcript),
                 )
             )
-            await rig_.quit("p1")
+            await rig_.restart_app("p1")
             rig_.forget_record("claude")
             [pane] = await rig_.reconcile(("p1", "claude"), restart_exited=True)
             assert pane.notice is None
@@ -271,7 +278,7 @@ def test_a_claude_pane_whose_transcript_is_gone_starts_fresh_with_a_notice(
                     transcript_path=str(transcript),
                 )
             )
-            await rig_.quit("p1")
+            await rig_.restart_app("p1")
             transcript.unlink()
             rig_.forget_record("claude")
             [pane] = await rig_.reconcile(("p1", "claude"), restart_exited=True)
