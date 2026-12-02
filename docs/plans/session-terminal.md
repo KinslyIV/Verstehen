@@ -1,7 +1,7 @@
 # Session terminal: a shell in Teaching, Practice, and Chat sessions
 
 > Status: planned with the user and approved on 2026-12-02. Built on its own branch off `dev` after
-> Code agent 2b ([code-agent](code-agent.md)) merges. Terminals: [terminal](../architecture/terminal.md).
+> Code agent 2b (merged in PR #62) and its follow-up PR merge. Terminals: [terminal](../architecture/terminal.md).
 
 ## Overview
 

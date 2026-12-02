@@ -95,7 +95,7 @@ All of this is merged into `main`.
 5. **Code sessions** ([plan](plans/code-sessions.md), step 1 merged in PR #56–#58). A fourth session kind (`kind = "code"`, **Code**): a project folder
    with tabbed terminals (shell, Claude Code, Codex), one split per tab, running terminals that
    survive reloads, Settings → Terminal (font, size, ligatures), never synced. Verstehen-only; see
-   [terminal](architecture/terminal.md). **Step 2, the Code agent** ([plan](plans/code-agent.md); 2a merged in PR #61, 2b in its PR): the
+   [terminal](architecture/terminal.md). **Step 2, the Code agent** (2a merged in PR #61, 2b in PR #62): the
    teaching philosophy and knowledge base injected at launch, resumed agent conversations, and
    extraction into the graph (what was explained in the conversation; no mastery levels).
    Follow-ups: *suggest a lesson* (a Launch Card from coding), marking code-born ideas in the
