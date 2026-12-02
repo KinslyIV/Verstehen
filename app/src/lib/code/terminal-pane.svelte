@@ -23,12 +23,14 @@
 		pane,
 		split,
 		onclose,
-		onexited
+		onexited,
+		ondismissnotice
 	}: {
 		pane: CodePaneState;
 		split: boolean;
 		onclose: () => void;
 		onexited?: (code: number | null) => void;
+		ondismissnotice?: () => void;
 	} = $props();
 
 	let paneElement = $state<HTMLDivElement | null>(null);
@@ -269,11 +271,29 @@
 </script>
 
 <div
-	class="group relative h-full min-h-0 min-w-0 overflow-hidden bg-background"
+	class="group relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
 	data-testid="code-pane"
 >
+	{#if pane.notice}
+		<div
+			role="status"
+			data-testid="code-pane-notice"
+			class="flex shrink-0 items-center justify-between gap-2 border-b bg-muted/60 px-3 py-1 text-xs text-muted-foreground"
+		>
+			<span>{pane.notice}</span>
+			<button
+				type="button"
+				data-testid="code-pane-notice-dismiss"
+				aria-label="Dismiss notice"
+				class="hover:text-foreground"
+				onclick={ondismissnotice}
+			>
+				<X class="size-3.5" aria-hidden="true" />
+			</button>
+		</div>
+	{/if}
 	<div
-		class="h-full min-h-0 overflow-hidden p-1.5"
+		class="min-h-0 flex-1 overflow-hidden p-1.5"
 		bind:this={paneElement}
 		data-terminal-pane
 		data-pane-id={pane.id}

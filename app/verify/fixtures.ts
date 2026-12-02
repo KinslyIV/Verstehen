@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const runFile = promisify(execFile);
 const appDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const fakeAgentsDirectory = resolve(appDirectory, '../backend/tests/fixtures/fake_code_agents');
 
 async function start(
 	command: string,
@@ -250,6 +251,8 @@ export const test = base.extend<{
 	dataDirectory: string;
 	/** What the fake native folder picker returns: the project folder, a cancel, or no fake. */
 	fakeFolderPicker: 'temp' | 'cancel' | 'none';
+	/** Puts fake `claude` and `codex` programs first on the backend's PATH (see fake_code_agents). */
+	fakeAgents: boolean;
 	/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
 	ligatureTestFont: boolean;
 	/** A real folder inside the data directory for Code sessions. */
@@ -282,6 +285,7 @@ export const test = base.extend<{
 	pluginsEnabled: [false, { option: true }],
 	expectedStatuses: [[], { option: true }],
 	fakeFolderPicker: ['none', { option: true }],
+	fakeAgents: [false, { option: true }],
 	ligatureTestFont: [false, { option: true }],
 	goesOffline: [false, { option: true }],
 	client: ['sidecar', { option: true }],
@@ -379,6 +383,7 @@ export const test = base.extend<{
 			playwright,
 			dataDirectory,
 			fakeFolderPicker,
+			fakeAgents,
 			ligatureTestFont,
 			projectFolder,
 			verifyToken,
@@ -401,6 +406,7 @@ export const test = base.extend<{
 				: { VERSTEHEN_FAKE_FOLDER_PICKER: fakeFolderPicker === 'temp' ? projectFolder : '' }),
 			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) })
 		});
+		if (fakeAgents) env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;
 		if (ligatureTestFont) {
 			const fontsConfig = resolve(dataDirectory, 'fonts.conf');
 			await writeFile(

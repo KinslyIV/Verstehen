@@ -8,10 +8,11 @@ from starlette.websockets import WebSocket
 
 from verstehen.config import TOKEN_COOKIE, Settings, code_token
 from verstehen.store.devices import DevicesStore
+from verstehen.terminal.code_agent import AGENT_TURN_PATH, CODE_MCP_PATH
 
 SERVER_EXEMPT_PATHS = {"/api/health", "/api/auth/pair"}
 CODE_PATH_PREFIXES = ("/api/code", "/api/terminal", "/api/terminals")
-AGENT_PATHS = ("/api/code/mcp", "/api/code/agent-turn")
+AGENT_PATHS = (CODE_MCP_PATH, AGENT_TURN_PATH)
 CODE_UNAVAILABLE = "Code sessions are only available in the desktop app."
 
 

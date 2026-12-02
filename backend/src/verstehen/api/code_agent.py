@@ -10,6 +10,7 @@ from verstehen.api.access import extract_bearer_token
 from verstehen.api.deps import get_code_agent_conversations_store, get_terminal_service
 from verstehen.api.sessions import ApiError
 from verstehen.store.code_sessions import AgentConversation, CodeAgentConversationsStore
+from verstehen.terminal.code_agent import AGENT_TURN_PATH
 from verstehen.terminal.service import TerminalService
 from verstehen.terminal.transcript_files import find_codex_rollout
 
@@ -36,7 +37,7 @@ class CodexNotification(BaseModel):
     thread_id: str = Field(min_length=1, alias="thread-id")
 
 
-@router.post("/api/code/agent-turn", status_code=204, response_class=Response)
+@router.post(AGENT_TURN_PATH, status_code=204, response_class=Response)
 async def agent_turn(
     request: Request,
     terminal_service: TerminalServiceDependency,

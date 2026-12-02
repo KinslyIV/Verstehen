@@ -1075,7 +1075,13 @@ def test_reconcile_keeps_an_exited_terminal_and_restore_replaces_it(
 
         kept = _reconcile(client, session_id, _layout("pane-1"), COOKIE_HEADERS)
         assert kept.json()["panes"] == [
-            {"pane_id": "pane-1", "terminal_id": first, "exited": True, "error": None}
+            {
+                "pane_id": "pane-1",
+                "terminal_id": first,
+                "exited": True,
+                "error": None,
+                "notice": None,
+            }
         ]
         assert _detail(client, session_id)["terminals"] == [
             {"pane_id": "pane-1", "terminal_id": first, "exited": True}

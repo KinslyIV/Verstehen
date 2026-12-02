@@ -4,8 +4,6 @@ from starlette.types import Receive, Scope, Send
 
 from verstehen.api.access import extract_bearer_token
 
-CODE_MCP_PATH = "/api/code/mcp"
-
 
 class CodeMcpEndpoint:
     """Serve `app.state.code_mcp` to a request carrying the token of a running agent pane.

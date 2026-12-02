@@ -18,6 +18,7 @@
 		createTab,
 		emptyLayout,
 		MAX_LAYOUT_TABS,
+		dismissPaneNotice,
 		markPaneExited,
 		selectTab,
 		setSplitRatio,
@@ -323,6 +324,8 @@
 								onclose={() => removePane(activeTab.id, first.id)}
 								onexited={(code) =>
 									change((current) => markPaneExited(current, first.id, code), false)}
+								ondismissnotice={() =>
+									change((current) => dismissPaneNotice(current, first.id), false)}
 							/>
 						{/key}
 					</div>
@@ -351,6 +354,8 @@
 								onclose={() => removePane(activeTab.id, second.id)}
 								onexited={(code) =>
 									change((current) => markPaneExited(current, second.id, code), false)}
+								ondismissnotice={() =>
+									change((current) => dismissPaneNotice(current, second.id), false)}
 							/>
 						{/key}
 					</div>
@@ -364,6 +369,8 @@
 								onclose={() => removePane(activeTab.id, only.id)}
 								onexited={(code) =>
 									change((current) => markPaneExited(current, only.id, code), false)}
+								ondismissnotice={() =>
+									change((current) => dismissPaneNotice(current, only.id), false)}
 							/>
 						{/key}
 					</div>

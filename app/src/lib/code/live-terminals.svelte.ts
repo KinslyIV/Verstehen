@@ -72,7 +72,7 @@ function applyReconciled(sessionId: string, { panes }: ReconciledLayout): void {
 			const pane = findPane(next, result.pane_id);
 			if (!pane || result.terminal_id === null) continue;
 			if (pane.terminalId !== result.terminal_id) {
-				next = setPaneTerminal(next, result.pane_id, result.terminal_id);
+				next = setPaneTerminal(next, result.pane_id, result.terminal_id, result.notice ?? null);
 			}
 			if (result.exited && !findPane(next, result.pane_id)?.exited) {
 				next = markPaneExited(next, result.pane_id, null);

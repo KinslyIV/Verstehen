@@ -40,7 +40,17 @@ def configure_logging(settings: Settings) -> None:
 
 
 class VerstehenServer(uvicorn.Server):
-    """Close long-lived streams and terminals before uvicorn waits for connections to drain."""
+    """Close long-lived streams and terminals before uvicorn waits for connections to drain.
+    Once listening, it tells the terminals the port the Code agents call back on.
+    """
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=sockets)
+        terminal_service = getattr(
+            getattr(self.config.app, "state", None), "terminal_service", None
+        )
+        if self.started and sockets and terminal_service is not None:
+            terminal_service.set_api_port(sockets[0].getsockname()[1])
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         app = self.config.app

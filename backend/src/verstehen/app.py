@@ -27,7 +27,7 @@ from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
 from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
-from verstehen.api.code_mcp import CODE_MCP_PATH, CodeMcpEndpoint
+from verstehen.api.code_mcp import CodeMcpEndpoint
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
@@ -110,6 +110,8 @@ from verstehen.teaching.chat import (
     ChatSearchKeysStatus,
 )
 from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
+from verstehen.teaching.prompts import compose_instructions
+from verstehen.terminal.code_agent import CODE_MCP_PATH, CodeAgentLauncher
 from verstehen.terminal.folder_picker import FolderPicker, StaticFolderPicker
 from verstehen.terminal.service import TerminalService
 
@@ -290,7 +292,14 @@ def create_app(
             )
             app.state.extraction_service = extraction_service
             app.state.side_chat_service = side_chat_service
-            terminal_service = TerminalService()
+            terminal_service = TerminalService(
+                code_agents=CodeAgentLauncher(
+                    lambda: compose_instructions(
+                        settings_store, settings.data_dir, "code", prompt_edit_lock
+                    ),
+                    app.state.code_agent_conversations_store,
+                )
+            )
             app.state.terminal_service = terminal_service
             app.state.session_service = SessionService(
                 sessions_store,

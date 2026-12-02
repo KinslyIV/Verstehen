@@ -1,4 +1,5 @@
 import json
+from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -127,4 +128,14 @@ class CodeAgentConversationsStore:
                 "DELETE FROM code_agent_conversations "
                 "WHERE session_id = ? AND pane_id = ?",
                 (session_id, pane_id),
+            )
+
+    async def delete_other_panes(self, session_id: str, keep: Collection[str]) -> None:
+        """Delete the session's conversations of every pane not in `keep`."""
+        marks = ", ".join("?" for _ in keep)
+        async with self.database.transaction() as connection:
+            await connection.execute(
+                "DELETE FROM code_agent_conversations "
+                f"WHERE session_id = ? AND pane_id NOT IN ({marks})",
+                (session_id, *keep),
             )

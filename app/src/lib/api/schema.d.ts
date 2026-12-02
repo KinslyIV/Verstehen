@@ -2508,6 +2508,8 @@ export interface components {
 			exited: boolean;
 			/** Error */
 			error: string | null;
+			/** Notice */
+			notice?: string | null;
 		};
 		/** ParkedDismissal */
 		ParkedDismissal: {

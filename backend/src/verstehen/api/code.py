@@ -138,6 +138,7 @@ class PaneTerminalState(BaseModel):
     terminal_id: str | None
     exited: bool
     error: str | None
+    notice: str | None = None
 
 
 class ReconciledLayout(BaseModel):
@@ -263,6 +264,7 @@ def _pane_states(results: list[PaneTerminal]) -> list[PaneTerminalState]:
             terminal_id=result.terminal.id if result.terminal else None,
             exited=result.terminal.exited if result.terminal else False,
             error=result.error,
+            notice=result.notice,
         )
         for result in results
     ]

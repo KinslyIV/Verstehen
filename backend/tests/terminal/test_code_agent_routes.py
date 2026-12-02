@@ -12,6 +12,7 @@ from verstehen.app import create_app
 from verstehen.config import TOKEN_COOKIE, Settings
 from verstehen.store.code_sessions import AgentConversation
 from verstehen.store.graph import GraphNode
+from verstehen.terminal.code_agent import CodeAgentLaunch
 
 DESKTOP_TOKEN = "test-token-" * 8
 VERIFY_TOKEN = "verify-token-" * 8
@@ -71,8 +72,8 @@ def client(tmp_path: Path) -> Iterator[Backend]:
         yield Backend(app, http)
 
 
-def open_pane(client: Backend, tmp_path: Path, kind: str = "shell"):
-    """A session with one running pane that holds PANE_TOKEN."""
+def open_pane(client: Backend, tmp_path: Path, kind: str = "claude"):
+    """A session with one running agent pane that holds PANE_TOKEN."""
     project = tmp_path / "project"
     project.mkdir(exist_ok=True)
     created = client.post(
@@ -83,14 +84,12 @@ def open_pane(client: Backend, tmp_path: Path, kind: str = "shell"):
     session_id = created.json()["id"]
     terminals = client.app.state.terminal_service
 
+    launch = CodeAgentLaunch(["/bin/cat"], PANE_TOKEN, tmp_path / "launch")
+
     async def open_terminal():
-        return terminals.open(
-            session_id, "shell", project, pane_id="p1", pane_token=PANE_TOKEN
-        )
+        return terminals.open(session_id, kind, project, pane_id="p1", launch=launch)
 
     terminal = client.run(open_terminal)
-    if kind != "shell":
-        terminal.pane_kind = kind
     return session_id, terminal
 
 
@@ -209,7 +208,7 @@ def test_the_agent_routes_work_in_verification_mode_without_the_window_cookie(
 def test_a_claude_stop_hook_records_the_conversation_and_transcript(
     client: Backend, tmp_path: Path
 ):
-    session_id, _ = open_pane(client, tmp_path, kind="claude")
+    session_id, _ = open_pane(client, tmp_path)
     transcript = tmp_path / "claude" / "conv-1.jsonl"
     response = client.post(
         "/api/code/agent-turn",
@@ -264,7 +263,7 @@ def test_a_codex_notification_records_the_thread_and_finds_its_rollout_file(
 def test_a_hook_with_an_unknown_token_or_a_bad_payload_records_nothing(
     client: Backend, tmp_path: Path
 ):
-    session_id, _ = open_pane(client, tmp_path, kind="claude")
+    session_id, _ = open_pane(client, tmp_path)
     assert (
         client.post(
             "/api/code/agent-turn",
