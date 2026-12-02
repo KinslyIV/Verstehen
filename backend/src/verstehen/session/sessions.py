@@ -143,18 +143,15 @@ class SessionService:
         client_request_id: str | None = None,
         attached_paths: List[str] | None = None,
     ) -> Session | Refused:
-        attachments: List[AttachedPath] = []
-        if attached_paths:
-            if not self.files_available:
-                return Refused(404, {"error": FILES_UNAVAILABLE})
-            validated = validate_attached_paths(attached_paths, self.data_dir)
-            if isinstance(validated, Refused):
-                return validated
-            attachments = validated
         request_id = client_request_id.strip() if client_request_id else None
         if not request_id:
             return await self._create_once(
-                title, pick, graph_context, kind, folder_id, attachments=attachments
+                title,
+                pick,
+                graph_context,
+                kind,
+                folder_id,
+                attached_paths=attached_paths,
             )
         lock = self._create_locks.setdefault(request_id, asyncio.Lock())
         try:
@@ -169,7 +166,7 @@ class SessionService:
                     kind,
                     folder_id,
                     client_request_id=request_id,
-                    attachments=attachments,
+                    attached_paths=attached_paths,
                 )
         finally:
             if self._create_locks.get(request_id) is lock and not lock.locked():
@@ -183,8 +180,18 @@ class SessionService:
         kind: SessionKind = "teach",
         folder_id: str | None = None,
         client_request_id: str | None = None,
-        attachments: List[AttachedPath] | None = None,
+        attached_paths: List[str] | None = None,
     ) -> Session | Refused:
+        attachments: List[AttachedPath] = []
+        if attached_paths:
+            if not self.files_available:
+                return Refused(404, {"error": FILES_UNAVAILABLE})
+            validated = await asyncio.to_thread(
+                validate_attached_paths, attached_paths, self.data_dir
+            )
+            if isinstance(validated, Refused):
+                return validated
+            attachments = validated
         if pick is not None:
             try:
                 pick = await self.resolver_service.normalize(pick)

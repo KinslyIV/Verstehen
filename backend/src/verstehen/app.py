@@ -700,7 +700,7 @@ def create_app(
             request: Request, call_next: RequestResponseEndpoint
         ) -> Response:
             response = await call_next(request)
-            response.headers["Content-Security-Policy"] = DESKTOP_CSP
+            response.headers.setdefault("Content-Security-Policy", DESKTOP_CSP)
             return response
 
         app.mount("/", SinglePageFiles(directory=settings.spa_dir), name="spa")

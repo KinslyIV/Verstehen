@@ -54,7 +54,7 @@ beforeEach(() => {
 	document.querySelector('style[data-pdf-test]')?.remove();
 	document.head.insertAdjacentHTML(
 		'beforeend',
-		'<style data-pdf-test>body, body > div { height: 700px }</style>'
+		'<style data-pdf-test>body, body > div:not([style]) { height: 700px }</style>'
 	);
 	localStorage.removeItem('verstehen-pdf-invert');
 	vi.mocked(api.readSessionFileBytes).mockResolvedValue(buildPdf());
@@ -100,6 +100,19 @@ test('zoom_and_invert_update_the_view_and_invert_persists', async () => {
 	await screen.getByTestId('pdf-invert').click();
 	await expect.element(screen.getByTestId('pdf-invert')).toHaveAttribute('aria-pressed', 'true');
 	expect(localStorage.getItem('verstehen-pdf-invert')).toBe('1');
+});
+
+test('text_layer_geometry_scales_with_zoom', async () => {
+	const screen = await mount({ zoom: 1 });
+	const width = () =>
+		screen.container
+			.querySelector('[data-page-number="1"] .textLayer span')
+			?.getBoundingClientRect().width ?? 0;
+	await expect.poll(width, { timeout: 10_000 }).toBeGreaterThan(0);
+	const before = width();
+	await screen.getByRole('button', { name: 'Zoom in' }).click();
+	await expect.element(screen.getByTestId('pdf-zoom')).toHaveTextContent('125%');
+	await expect.poll(() => width() / before, { timeout: 10_000 }).toBeCloseTo(1.25, 1);
 });
 
 test('search_finds_matches_across_pages_and_jumps_between_them', async () => {

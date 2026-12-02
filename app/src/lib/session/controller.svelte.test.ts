@@ -772,6 +772,57 @@ test('a_mid_turn_steer_carries_references_and_a_failed_steer_restores_them', asy
 	expect(controller.pendingReferences).toEqual([]);
 });
 
+const other: api.FileReference = { path: '/n/b.pdf', name: 'b.pdf', page: 1, quote: 'Heat' };
+
+test('a_failed_send_keeps_what_was_typed_while_it_was_in_flight', async () => {
+	await controller.load();
+	controller.draft = 'Explain this';
+	controller.addReference(quote);
+	vi.mocked(api.postInput).mockImplementationOnce(async () => {
+		controller.draft = 'And this';
+		controller.addReference(other);
+		throw new api.ApiError(400, undefined, 'refused');
+	});
+	await controller.send();
+	expect(controller.draft).toBe('Explain this\n\nAnd this');
+	expect(controller.pendingReferences).toEqual([quote, other]);
+});
+
+test('a_failed_steer_keeps_what_was_typed_while_it_was_in_flight', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use this';
+	controller.addReference(quote);
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		controller.draft = 'Newer';
+		controller.addReference(other);
+		throw new api.ApiError(400, undefined, 'bad');
+	});
+	await controller.send();
+	expect(controller.draft).toBe('Use this\n\nNewer');
+	expect(controller.pendingReferences).toEqual([quote, other]);
+});
+
+test('a_steer_409_resend_leaves_a_newer_draft_untouched', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use this';
+	controller.addReference(quote);
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		controller.draft = 'Newer';
+		controller.addReference(other);
+		throw new api.ApiError(409, 'not_running', 'Ended');
+	});
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'text', text: 'Use this', references: [quote] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.draft).toBe('Newer');
+	expect(controller.pendingReferences).toEqual([other]);
+});
+
 test('references_cannot_be_added_while_a_question_owns_the_dock', async () => {
 	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
 	await controller.load();

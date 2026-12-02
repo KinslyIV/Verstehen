@@ -42,7 +42,9 @@
 		const found = viewport && fileSelection(window.getSelection(), viewport, kind);
 		if (!found) return;
 		const line =
-			Array.from(found.range.getClientRects()).at(-1) ?? found.range.getBoundingClientRect();
+			Array.from(found.range.getClientRects()).findLast(
+				(rect) => rect.width > 0 || rect.height > 0
+			) ?? found.range.getBoundingClientRect();
 		capture = {
 			...found,
 			x: Math.max(8, Math.min(line.right - 40, window.innerWidth - 240)),

@@ -21,6 +21,7 @@ const file = {
 	exists: true,
 	preview: 'pdf'
 } as const;
+const other = { path: '/lib', kind: 'folder', name: 'lib', exists: true } as const;
 const state = (
 	attachments: api.AttachedItem[] = [folder],
 	viewer_state: api.SessionViewerState = { tree_open: true }
@@ -99,6 +100,56 @@ test('directories_are_listed_once_and_cached_until_the_root_is_detached', async 
 	await files.detach('/notes');
 	expect(files.directories.size).toBe(0);
 	expect(files.attachments).toEqual([]);
+});
+
+test('tab_edits_made_while_detaching_are_kept_and_saved', async () => {
+	const files = await loaded(
+		state([folder, file, other], {
+			tabs: [{ path: '/notes/a.md' }, { path: '/books/a.pdf' }],
+			active_path: '/books/a.pdf',
+			tree_open: true
+		})
+	);
+	let finish!: (value: api.SessionFilesState) => void;
+	vi.mocked(api.detachSessionFile).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+	const detaching = files.detach('/notes');
+	await vi.advanceTimersByTimeAsync(0);
+	files.openTab('/lib/x.md');
+	vi.mocked(api.saveSessionViewerState).mockClear();
+	finish(
+		state([file, other], {
+			tabs: [{ path: '/books/a.pdf' }],
+			active_path: '/books/a.pdf',
+			tree_open: true
+		})
+	);
+	await detaching;
+	await vi.advanceTimersByTimeAsync(0);
+	expect(files.tabs.map((tab) => tab.path)).toEqual(['/books/a.pdf', '/lib/x.md']);
+	expect(files.activePath).toBe('/lib/x.md');
+	expect(api.saveSessionViewerState).toHaveBeenCalledWith(
+		's1',
+		expect.objectContaining({
+			active_path: '/lib/x.md'
+		})
+	);
+});
+
+test('overlapping_actions_keep_busy_until_the_last_one_finishes', async () => {
+	const files = await loaded(state([folder, file]));
+	const finish: Array<(value: api.SessionFilesState) => void> = [];
+	vi.mocked(api.detachSessionFile).mockImplementation(
+		() => new Promise((resolve) => finish.push(resolve))
+	);
+	const first = files.detach('/notes');
+	const second = files.detach('/books/a.pdf');
+	await vi.advanceTimersByTimeAsync(0);
+	finish[0](state([file]));
+	await first;
+	expect(files.busy).toBe(true);
+	finish[1](state([]));
+	await second;
+	expect(files.busy).toBe(false);
 });
 
 test('detaching_adopts_the_tabs_the_backend_kept', async () => {

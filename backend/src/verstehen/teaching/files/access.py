@@ -193,14 +193,22 @@ class SourceAccess:
         self.folders: list[Path] = []
         self.files: list[Path] = []
         self.unavailable = 0
-        folders = [*settings.folders, *extra_folders] if self.restricted else ()
-        for folder in folders:
+        folders = (
+            [(folder, False) for folder in settings.folders]
+            + [(folder, True) for folder in extra_folders]
+            if self.restricted
+            else ()
+        )
+        for folder, attached in folders:
             path = home_path(home, str(folder))
             try:
+                if attached:
+                    with open_directory(path):
+                        pass
                 real = path.resolve(strict=True)
                 if not real.is_dir() or not os.access(real, os.R_OK | os.X_OK):
                     raise OSError
-            except OSError:
+            except OSError, ValueError:
                 self.unavailable += 1
                 continue
             if not any(real.is_relative_to(root) for root in self.folders):
@@ -210,10 +218,13 @@ class SourceAccess:
                 self.folders.append(real)
         for file in extra_files if self.restricted else ():
             try:
-                real = home_path(home, str(file)).resolve(strict=True)
-                if not real.is_file() or not os.access(real, os.R_OK):
+                path = home_path(home, str(file))
+                with regular_file(path):
+                    pass
+                real = path.resolve(strict=True)
+                if not os.access(real, os.R_OK):
                     raise OSError
-            except OSError:
+            except OSError, ValueError:
                 self.unavailable += 1
                 continue
             if real not in self.files:
@@ -313,10 +324,70 @@ async def session_source_access(
     )
 
 
+DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+FILE_FLAGS = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def plain_parts(path: Path) -> tuple[str, ...]:
+    """The segments of an absolute path with no `.` or `..` parts."""
+    if not path.is_absolute() or {".", ".."} & set(path.parts):
+        raise ValueError(f"Not a plain absolute path: {path}")
+    return path.parts[1:]
+
+
+def plain_relative(relative: Path) -> tuple[str, ...]:
+    if relative.is_absolute() or {".", ".."} & set(relative.parts):
+        raise ValueError(f"Not a plain relative path: {relative}")
+    return relative.parts
+
+
 @contextmanager
-def regular_file(path: Path) -> Iterator[BinaryIO]:
-    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+def open_directory_at(root_fd: int, relative: Path) -> Iterator[int]:
+    """A descriptor for a directory below an open one, refusing symlinks on the way."""
+    opened: list[int] = []
+    try:
+        for part in plain_relative(relative):
+            opened.append(
+                os.open(part, DIRECTORY_FLAGS, dir_fd=(opened or [root_fd])[-1])
+            )
+        yield (opened or [root_fd])[-1]
+    finally:
+        for fd in opened:
+            os.close(fd)
+
+
+@contextmanager
+def open_directory(path: Path) -> Iterator[int]:
+    """A descriptor for an absolute directory, refusing a symlink at any segment."""
+    parts = plain_parts(path)
+    root_fd = os.open("/", DIRECTORY_FLAGS)
+    try:
+        with open_directory_at(root_fd, Path(*parts)) as fd:
+            yield fd
+    finally:
+        os.close(root_fd)
+
+
+@contextmanager
+def open_regular_file_at(root_fd: int, relative: Path) -> Iterator[BinaryIO]:
+    """A regular file below an open directory, refusing symlinks on the way."""
+    parts = plain_relative(relative)
+    if not parts:
+        raise ValueError("Missing file name")
+    with open_directory_at(root_fd, Path(*parts[:-1])) as parent_fd:
+        descriptor = os.open(parts[-1], FILE_FLAGS, dir_fd=parent_fd)
     with os.fdopen(descriptor, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise ValueError(f"Not a file: {path}")
+            raise ValueError(f"Not a file: {relative}")
         yield stream
+
+
+@contextmanager
+def regular_file(path: Path) -> Iterator[BinaryIO]:
+    """Open an absolute regular file, refusing symlinks in any segment."""
+    plain_parts(path)
+    if not path.name:
+        raise ValueError(f"Not a file: {path}")
+    with open_directory(path.parent) as parent_fd:
+        with open_regular_file_at(parent_fd, Path(path.name)) as stream:
+            yield stream

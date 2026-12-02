@@ -1,10 +1,11 @@
+import asyncio
 import os
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from verstehen.app import create_app
+from verstehen.app import DESKTOP_CSP, create_app
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.session.files import (
     MAX_ATTACHED_PATHS,
@@ -447,3 +448,114 @@ def test_desktop_injected_pickers_answer(tmp_path: Path, home: Path):
     ) as client:
         assert client.post("/api/files/pick-folder").json() == {"path": "/d"}
         assert client.post("/api/files/pick-files").json() == {"paths": ["/f"]}
+
+
+def test_desktop_files_keep_their_sandbox_while_the_app_gets_the_desktop_csp(
+    tmp_path: Path, home: Path, library: Path
+):
+    spa = tmp_path / "spa"
+    spa.mkdir()
+    (spa / "index.html").write_text("<html></html>")
+    (tmp_path / "data").mkdir()
+    token = "desktop-token-" * 6
+    app = create_app(
+        Settings(tmp_path / "data", desktop=True, token=token, spa_dir=spa)
+    )
+    with TestClient(
+        app, base_url="http://127.0.0.1:8765", cookies={TOKEN_COOKIE: token}
+    ) as client:
+        session = client.post("/api/sessions", json={}).json()["id"]
+        attach(client, session, library)
+        svg = content(client, session, library / "figure.svg")
+        assert svg.headers["content-security-policy"] == "sandbox"
+        assert client.get("/").headers["content-security-policy"] == DESKTOP_CSP
+
+
+def test_a_retargeted_attached_folder_is_missing_and_refuses_tree_and_content(
+    client: TestClient, session_id: str, library: Path, tmp_path: Path
+):
+    attach(client, session_id, library)
+    moved = tmp_path / "moved"
+    library.rename(moved)
+    library.symlink_to(moved)
+    item = client.get(f"/api/files/sessions/{session_id}").json()["attachments"][0]
+    assert item["exists"] is False
+    assert tree(client, session_id, library).status_code in (403, 404)
+    assert content(client, session_id, library / "code.py").status_code in (403, 404)
+
+
+def test_a_retargeted_attached_file_is_missing_and_refuses_content(
+    client: TestClient, session_id: str, library: Path, tmp_path: Path
+):
+    paper = library / "paper.pdf"
+    attach(client, session_id, paper)
+    secret = tmp_path / "secret.pdf"
+    secret.write_bytes(b"%PDF-1.4 secret")
+    paper.unlink()
+    paper.symlink_to(secret)
+    item = client.get(f"/api/files/sessions/{session_id}").json()["attachments"][0]
+    assert item["exists"] is False
+    assert content(client, session_id, paper).status_code == 403
+    assert content(client, session_id, secret).status_code == 403
+
+
+def test_tree_hides_links_back_to_ancestors_but_lists_valid_aliases(
+    client: TestClient, session_id: str, library: Path
+):
+    course = library / "course"
+    (course / "chapter1").mkdir(parents=True)
+    (course / "chapter1" / "a.md").write_text("# A")
+    (course / "sub").mkdir()
+    (course / "current").symlink_to(course)
+    (course / "sub" / "up").symlink_to(course)
+    (course / "alias").symlink_to(course / "chapter1")
+    (library / "a").mkdir()
+    (library / "b").mkdir()
+    (library / "a" / "to_b").symlink_to(library / "b")
+    (library / "b" / "to_a").symlink_to(library / "a")
+    attach(client, session_id, library)
+
+    def names(rel: str) -> list[str]:
+        return [
+            entry["name"] for entry in tree(client, session_id, library, rel).json()
+        ]
+
+    assert names("course") == ["alias", "chapter1", "sub"]
+    assert names("course/sub") == []
+    assert names("a") == ["to_b"]
+    assert names("a/to_b") == []
+    assert tree(client, session_id, library, "a/to_b/to_a").status_code == 403
+    aliased = tree(client, session_id, library, "course/alias").json()
+    assert aliased[0]["path"] == str(course / "alias" / "a.md")
+    assert content(client, session_id, aliased[0]["path"]).status_code == 200
+
+
+def test_concurrent_detaches_leave_neither_root_attached(
+    client: TestClient, session_id: str, library: Path, tmp_path: Path
+):
+    other = tmp_path / "other"
+    other.mkdir()
+    attach(client, session_id, library, other)
+    service = client.app.state.session_files_service
+
+    async def detach_both():
+        await asyncio.gather(
+            service.detach(session_id, str(library)),
+            service.detach(session_id, str(other)),
+        )
+
+    client.portal.call(detach_both)
+    assert client.get(f"/api/files/sessions/{session_id}").json()["attachments"] == []
+
+
+def test_retrying_a_create_request_succeeds_after_its_attached_file_moved(
+    client: TestClient, library: Path
+):
+    paper = library / "paper.pdf"
+    body = {"client_request_id": "retry-1", "attached_paths": [str(paper)]}
+    first = client.post("/api/sessions", json=body)
+    assert first.status_code == 200
+    paper.unlink()
+    retry = client.post("/api/sessions", json=body)
+    assert retry.status_code == 200
+    assert retry.json()["id"] == first.json()["id"]

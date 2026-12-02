@@ -1,8 +1,9 @@
 import asyncio
 import math
 import os
+from contextlib import ExitStack
 from pathlib import Path
-from typing import Literal
+from typing import BinaryIO, Literal
 
 from pydantic import BaseModel
 
@@ -14,7 +15,13 @@ from verstehen.store.session_files import (
 )
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import FileAccessSettings
-from verstehen.teaching.files.access import SourceAccess, regular_file
+from verstehen.teaching.files.access import (
+    SourceAccess,
+    open_directory,
+    open_directory_at,
+    open_regular_file_at,
+    regular_file,
+)
 
 MAX_ATTACHED_PATHS = 64
 MAX_OPEN_TABS = 12
@@ -170,26 +177,57 @@ def real_path(path: str | Path) -> Path:
     return Path(os.path.realpath(path))
 
 
+def attachment_exists(attachment: AttachedPath) -> bool:
+    """Whether the stored path still opens as itself: a retargeted symlink does not."""
+    path = Path(attachment.path)
+    try:
+        if attachment.kind == "folder":
+            with open_directory(path):
+                return os.access(path, os.R_OK | os.X_OK)
+        with regular_file(path):
+            return True
+    except OSError, ValueError:
+        return False
+
+
 def attached_item(attachment: AttachedPath) -> AttachedItem:
     path = Path(attachment.path)
     return AttachedItem(
         path=attachment.path,
         kind=attachment.kind,
         name=path.name or attachment.path,
-        exists=path.exists(),
+        exists=attachment_exists(attachment),
         preview=preview_kind(path) if attachment.kind == "file" else None,
     )
 
 
 def is_inside_roots(path: Path, roots: list[AttachedPath]) -> bool:
-    """Whether a real path is an attached file or lies inside an attached folder."""
-    for root in roots:
-        real_root = real_path(root.path)
-        if path == real_root or (
-            root.kind == "folder" and path.is_relative_to(real_root)
-        ):
-            return True
-    return False
+    """Whether a path is an attached file or lies inside an attached folder, by name only."""
+    return any(
+        path == Path(root.path)
+        or (root.kind == "folder" and path.is_relative_to(root.path))
+        for root in roots
+    )
+
+
+def open_attached_file(
+    stack: ExitStack, attachments: list[AttachedPath], real: Path
+) -> BinaryIO:
+    """Open a file through the first attached root that still opens as itself."""
+    error: Exception = ValueError("That file is not attached to this session.")
+    for item in attachments:
+        root = Path(item.path)
+        try:
+            if item.kind == "file" and root == real:
+                return stack.enter_context(regular_file(root))
+            if item.kind == "folder" and real != root and real.is_relative_to(root):
+                root_fd = stack.enter_context(open_directory(root))
+                return stack.enter_context(
+                    open_regular_file_at(root_fd, real.relative_to(root))
+                )
+        except (OSError, ValueError) as caught:
+            error = caught
+    raise error
 
 
 class SessionFilesService:
@@ -206,6 +244,10 @@ class SessionFilesService:
         self.session_files_store = session_files_store
         self.data_dir = data_dir
         self.home = home or Path.home()
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    def _session_lock(self, session_id: str) -> asyncio.Lock:
+        return self._locks.setdefault(session_id, asyncio.Lock())
 
     async def get(self, session_id: str) -> SessionFilesState | Refused:
         refused = await self._check_session(session_id)
@@ -224,50 +266,50 @@ class SessionFilesService:
         )
         if isinstance(validated, Refused):
             return validated
-        merged = {item.path: item for item in await self._attachments(session_id)}
-        merged.update({item.path: item for item in validated})
-        if len(merged) > MAX_ATTACHED_PATHS:
-            return Refused(
-                400, {"error": f"At most {MAX_ATTACHED_PATHS} paths can be attached."}
-            )
-        return await self._save_attachments(session_id, list(merged.values()))
+        async with self._session_lock(session_id):
+            merged = {item.path: item for item in await self._attachments(session_id)}
+            merged.update({item.path: item for item in validated})
+            if len(merged) > MAX_ATTACHED_PATHS:
+                return Refused(
+                    400,
+                    {"error": f"At most {MAX_ATTACHED_PATHS} paths can be attached."},
+                )
+            return await self._save_attachments(session_id, list(merged.values()))
 
     async def detach(self, session_id: str, path: str) -> SessionFilesState | Refused:
         """Unlink one root and close tabs that lose their root; the disk is never touched."""
         refused = await self._check_session(session_id)
         if refused:
             return refused
-        canonical = str(real_path(path))
-        kept = [
-            item
-            for item in await self._attachments(session_id)
-            if item.path not in (path, canonical)
-        ]
-        saved = await self._save_attachments(session_id, kept)
-        if isinstance(saved, Refused):
-            return saved
-        viewer_state = saved.viewer_state
-        tabs = await asyncio.to_thread(
-            lambda: [
+        async with self._session_lock(session_id):
+            kept = [
+                item
+                for item in await self._attachments(session_id)
+                if item.path != path
+            ]
+            saved = await self._save_attachments(session_id, kept)
+            if isinstance(saved, Refused):
+                return saved
+            viewer_state = saved.viewer_state
+            tabs = [
                 tab
                 for tab in viewer_state.tabs
-                if is_inside_roots(real_path(tab.path), kept)
+                if is_inside_roots(Path(tab.path), kept)
             ]
-        )
-        if len(tabs) == len(viewer_state.tabs):
-            return saved
-        paths = [tab.path for tab in tabs]
-        active = viewer_state.active_path
-        remaining = viewer_state.model_copy(
-            update={
-                "tabs": tabs,
-                "active_path": active
-                if active in paths
-                else (paths[0] if paths else None),
-            }
-        )
-        await self.session_files_store.save_viewer_state(session_id, remaining)
-        return await self._state(session_id)
+            if len(tabs) == len(viewer_state.tabs):
+                return saved
+            paths = [tab.path for tab in tabs]
+            active = viewer_state.active_path
+            remaining = viewer_state.model_copy(
+                update={
+                    "tabs": tabs,
+                    "active_path": active
+                    if active in paths
+                    else (paths[0] if paths else None),
+                }
+            )
+            await self.session_files_store.save_viewer_state(session_id, remaining)
+            return await self._state(session_id)
 
     async def list_tree(
         self, session_id: str, root: str, rel: str = ""
@@ -296,8 +338,9 @@ class SessionFilesService:
         invalid = invalid_viewer_state(state)
         if invalid:
             return Refused(400, {"error": invalid})
-        await self.session_files_store.save_viewer_state(session_id, state)
-        return await self._state(session_id)
+        async with self._session_lock(session_id):
+            await self.session_files_store.save_viewer_state(session_id, state)
+            return await self._state(session_id)
 
     def _access(self) -> SourceAccess:
         return SourceAccess(FileAccessSettings(), self.data_dir, self.home)
@@ -305,53 +348,74 @@ class SessionFilesService:
     def _list_tree(
         self, attachments: list[AttachedPath], root: str, rel: str
     ) -> list[TreeEntry] | Refused:
-        real_root = real_path(root)
-        if not any(
-            item.kind == "folder" and real_path(item.path) == real_root
-            for item in attachments
-        ):
+        if not any(item.kind == "folder" and item.path == root for item in attachments):
             return Refused(
                 403, {"error": "That folder is not attached to this session."}
             )
-        if Path(rel).is_absolute() or ".." in Path(rel).parts:
+        relative = Path(rel)
+        if relative.is_absolute() or ".." in relative.parts:
             return Refused(400, {"error": "The folder path must stay inside the root."})
+        root_path = Path(root)
+        logical = root_path / relative
         access = self._access()
-        target = real_path(real_root / rel)
-        if not target.is_relative_to(real_root) or access.denied(target):
+        if access.denied(root_path) or access.denied(logical):
             return Refused(403, {"error": "That folder is not available."})
-        if not target.is_dir():
-            return Refused(404, {"error": "That folder does not exist."})
         try:
-            children = list(target.iterdir())
-        except OSError:
+            with open_directory(root_path) as root_fd:
+                ancestors = [root_path]
+                for count in range(1, len(relative.parts) + 1):
+                    segment = real_path(root_path.joinpath(*relative.parts[:count]))
+                    if not segment.is_relative_to(root_path) or any(
+                        earlier.is_relative_to(segment) for earlier in ancestors
+                    ):
+                        return Refused(403, {"error": "That folder is not available."})
+                    ancestors.append(segment)
+                target = ancestors[-1]
+                if access.denied(target):
+                    return Refused(403, {"error": "That folder is not available."})
+                with open_directory_at(
+                    root_fd, target.relative_to(root_path)
+                ) as target_fd:
+                    with os.scandir(target_fd) as scanner:
+                        names = [item.name for item in scanner]
+        except FileNotFoundError, NotADirectoryError:
+            return Refused(404, {"error": "That folder does not exist."})
+        except OSError, ValueError:
             return Refused(403, {"error": "That folder cannot be read."})
         entries = [
             entry
-            for child in children
-            if (entry := self._tree_entry(access, real_root, target, child))
+            for name in names
+            if (entry := self._tree_entry(access, root_path, logical, name, ancestors))
         ]
         return sorted(
             entries, key=lambda entry: (entry.kind != "folder", entry.name.lower())
         )
 
     def _tree_entry(
-        self, access: SourceAccess, real_root: Path, parent: Path, child: Path
+        self,
+        access: SourceAccess,
+        root: Path,
+        parent: Path,
+        name: str,
+        ancestors: list[Path],
     ) -> TreeEntry | None:
+        child = parent / name
         real = real_path(child)
         if (
-            child.name in SKIPPED_TREE_DIRECTORIES
+            name in SKIPPED_TREE_DIRECTORIES
             or access.denied(child)
             or access.denied(real)
-            or not real.is_relative_to(real_root)
+            or not real.is_relative_to(root)
         ):
             return None
-        path = str(parent / child.name)
         if real.is_dir():
-            return TreeEntry(name=child.name, path=path, kind="folder")
+            if any(ancestor.is_relative_to(real) for ancestor in ancestors):
+                return None
+            return TreeEntry(name=name, path=str(child), kind="folder")
         if real.is_file():
             return TreeEntry(
-                name=child.name,
-                path=path,
+                name=name,
+                path=str(child),
                 kind="file",
                 preview=preview_kind(child),
                 size=real.stat().st_size,
@@ -374,7 +438,8 @@ class SessionFilesService:
             return Refused(415, {"error": "Preview not supported for this file type."})
         limit = PREVIEW_SIZE_LIMITS[kind]
         try:
-            with regular_file(real) as stream:
+            with ExitStack() as stack:
+                stream = open_attached_file(stack, attachments, real)
                 data = stream.read(limit + 1)
         except FileNotFoundError:
             return Refused(404, {"error": "That file no longer exists."})

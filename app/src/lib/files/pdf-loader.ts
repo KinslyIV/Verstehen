@@ -22,14 +22,31 @@ export function loadPdfJs(): Promise<PdfJs> {
 	return loading;
 }
 
-export async function openPdfDocument(data: Uint8Array): Promise<PDFDocumentProxy> {
+/** Opens a PDF; aborting the signal destroys the loading task, even while it is still pending. */
+export async function openPdfDocument(
+	data: Uint8Array,
+	signal?: AbortSignal
+): Promise<PDFDocumentProxy> {
 	const pdfjs = await loadPdfJs();
-	return pdfjs.getDocument({
+	signal?.throwIfAborted();
+	const task = pdfjs.getDocument({
 		data,
 		cMapUrl: '/pdfjs/cmaps/',
 		cMapPacked: true,
 		standardFontDataUrl: '/pdfjs/standard_fonts/',
 		iccUrl: '/pdfjs/iccs/',
 		wasmUrl: '/pdfjs/wasm/'
-	}).promise;
+	});
+	const destroy = () => void task.destroy();
+	signal?.addEventListener('abort', destroy, { once: true });
+	try {
+		const document = await task.promise;
+		signal?.throwIfAborted();
+		return document;
+	} catch (cause) {
+		destroy();
+		throw cause;
+	} finally {
+		signal?.removeEventListener('abort', destroy);
+	}
 }

@@ -37,6 +37,7 @@ function rewriteImageSources(rewrite?: (src: string) => string | null) {
 			if (node.tagName !== 'img' || typeof node.properties.src !== 'string') return;
 			const resolved = rewrite(node.properties.src);
 			if (resolved) node.properties.src = resolved;
+			else delete node.properties.src;
 		});
 	};
 }
@@ -87,13 +88,14 @@ export function parseMarkdown(source: string, streaming = true): Root {
 	return processor.runSync(processor.parse(content)) as Root;
 }
 
-/** Parses an attached Markdown file; `resolveImage` maps an image `src` to a session file URL or null. */
+/** Parses an attached Markdown file; `resolveImage` maps an image `src` to this session's file URL or null. */
 export function parseDocumentMarkdown(
 	source: string,
+	sessionId: string,
 	resolveImage: (src: string) => string | null
 ): Root {
 	const documentProcessor = createProcessor({
-		allowedImagePrefixes: ['/api/files/sessions/'],
+		allowedImagePrefixes: [`/api/files/sessions/${encodeURIComponent(sessionId)}/content?path=`],
 		allowDataImages: false,
 		rewriteImages: resolveImage
 	});

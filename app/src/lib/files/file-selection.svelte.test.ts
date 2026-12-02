@@ -26,13 +26,34 @@ function select(from: Text, to: Text = from) {
 
 test('a_pdf_selection_reports_the_page_it_starts_on', () => {
 	const viewport = mount(
-		'<div data-page-number="7"><span>Some  text </span></div><div data-page-number="8"><span>More</span></div>'
+		'<div data-page-number="7"><div class="textLayer"><span>Some  text </span></div></div><div data-page-number="8"><div class="textLayer"><span>More</span></div></div>'
 	);
 	const [first, second] = viewport.querySelectorAll('span');
 	select(first!.firstChild as Text, second!.firstChild as Text);
 	const found = fileSelection(window.getSelection(), viewport, 'pdf');
 	expect(found?.page).toBe(7);
 	expect(found?.text).toContain('Some');
+});
+
+test('a_pdf_selection_spilling_past_the_text_layer_is_clipped_to_its_text', () => {
+	const viewport = mount(
+		'<div data-page-number="2"><div class="textLayer"><span>First line</span><span>Second line</span></div><div class="endOfContent"></div></div><p>Footer</p>'
+	);
+	const [first] = viewport.querySelectorAll('.textLayer span');
+	const footer = viewport.querySelector('p')!.firstChild as Text;
+	window.getSelection()!.setBaseAndExtent(first!.firstChild!, 0, footer, 0);
+	const found = fileSelection(window.getSelection(), viewport, 'pdf');
+	expect(found?.text).toBe('First lineSecond line');
+	expect(found?.page).toBe(2);
+});
+
+test('a_pdf_selection_starting_outside_the_text_layer_is_ignored', () => {
+	const viewport = mount(
+		'<p>Footer</p><div data-page-number="1"><div class="textLayer"><span>Line</span></div></div>'
+	);
+	const line = viewport.querySelector('span')!.firstChild as Text;
+	window.getSelection()!.setBaseAndExtent(viewport.querySelector('p')!.firstChild!, 0, line, 4);
+	expect(fileSelection(window.getSelection(), viewport, 'pdf')).toBeUndefined();
 });
 
 test('a_markdown_selection_keeps_formulas_as_tex', () => {

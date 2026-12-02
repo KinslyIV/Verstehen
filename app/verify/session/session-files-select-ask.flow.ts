@@ -31,7 +31,17 @@ test('session-files-select-ask', async ({ page, projectFolder }, testInfo) => {
 	await page.getByTestId('pdf-page-input').press('Enter');
 	await expect(page.getByTestId('pdf-page-input')).toHaveValue('2');
 
-	await dragSelect(page, pdfTextSpan(page, 2, 'Definition passage'));
+	await page.getByRole('button', { name: 'Zoom in' }).click();
+	await expect(pdfTextSpan(page, 2, 'Definition passage')).toBeVisible();
+	const canvas = page.getByTestId('pdf-page').nth(1).locator('canvas');
+	await canvas.scrollIntoViewIfNeeded();
+	const box = (await canvas.boundingBox())!;
+	const scale = box.width / 400;
+	const lineY = box.y + 75 * scale;
+	await page.mouse.move(box.x + 42 * scale, lineY);
+	await page.mouse.down();
+	await page.mouse.move(box.x + 200 * scale, lineY, { steps: 6 });
+	await page.mouse.up();
 	const toolbar = page.getByTestId('file-selection-toolbar');
 	await expect(toolbar).toBeVisible();
 	await expect(page.getByTestId('file-selection-ask')).toBeEnabled();
@@ -75,6 +85,15 @@ test('session-files-select-ask', async ({ page, projectFolder }, testInfo) => {
 		path: testInfo.outputPath('files-citation-jump.png'),
 		animations: 'disabled'
 	});
+
+	const intro = pdfTextSpan(page, 1, 'Intro passage');
+	await intro.scrollIntoViewIfNeeded();
+	await intro.click({ clickCount: 3 });
+	await expect(page.getByTestId('file-selection-toolbar')).toBeVisible();
+	await page.getByTestId('file-selection-ask').click();
+	await expect(chips).toHaveCount(1);
+	await expect(chips.first()).toContainText('p. 1');
+	await expect(chips.first()).toContainText('Intro');
 
 	await fileTreeRow(page, 'notes.md').click();
 	const markdown = page.getByTestId('markdown-viewer');

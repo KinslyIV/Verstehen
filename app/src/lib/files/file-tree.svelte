@@ -17,7 +17,7 @@
 		'flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-accent';
 </script>
 
-{#snippet directoryRows(root: string, directory: string, depth: number)}
+{#snippet directoryRows(root: string, directory: string, depth: number, chain: string[])}
 	{@const state = files.directories.get(directory)}
 	{#if state?.status === 'loading'}
 		<p
@@ -32,7 +32,7 @@
 		</p>
 	{:else if state?.status === 'ready'}
 		{#each state.entries as entry (entry.path)}
-			{@render entryRow(root, entry, depth)}
+			{@render entryRow(root, entry, depth, [...chain, directory])}
 		{:else}
 			<p class="py-1 text-xs text-muted-foreground" style:padding-left="{depth * 12 + 8}px">
 				Empty
@@ -41,7 +41,7 @@
 	{/if}
 {/snippet}
 
-{#snippet entryRow(root: string, entry: TreeEntry, depth: number)}
+{#snippet entryRow(root: string, entry: TreeEntry, depth: number, chain: string[])}
 	{#if entry.kind === 'folder'}
 		<button
 			type="button"
@@ -57,7 +57,12 @@
 			<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 			<span class="truncate">{entry.name}</span>
 		</button>
-		{#if files.expanded.has(entry.path)}{@render directoryRows(root, entry.path, depth + 1)}{/if}
+		{#if files.expanded.has(entry.path) && !chain.includes(entry.path)}{@render directoryRows(
+				root,
+				entry.path,
+				depth + 1,
+				chain
+			)}{/if}
 	{:else}
 		{@render fileRow(entry.path, entry.name, entry.preview, depth)}
 	{/if}
@@ -123,7 +128,7 @@
 		</button>
 	</div>
 	{#if item.kind === 'folder' && files.expanded.has(item.path)}
-		{@render directoryRows(item.path, item.path, 1)}
+		{@render directoryRows(item.path, item.path, 1, [])}
 	{/if}
 {/snippet}
 

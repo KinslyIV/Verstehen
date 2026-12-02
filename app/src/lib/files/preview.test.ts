@@ -60,12 +60,23 @@ test('external_absolute_and_traversing_image_sources_are_blocked', () => {
 		'javascript:alert(1)',
 		'//evil.test/a.png',
 		'/etc/passwd',
-		'../secret.png',
-		'a/../../secret.png',
-		'%2e%2e/secret.png',
+		'a\\b.png',
+		'dir/',
+		'..',
+		'a%00.png',
+		'%E0%A4%A.png',
 		''
 	])
 		expect(resolveRelativeImagePath('/docs/notes/a.md', src), src).toBeNull();
+	expect(resolveRelativeImagePath('/a.md', '../secret.png')).toBeNull();
+});
+
+test('parent_directory_segments_resolve_against_the_markdown_directory', () => {
+	expect(resolveRelativeImagePath('/docs/notes/a.md', '../images/fig.png')).toBe(
+		'/docs/images/fig.png'
+	);
+	expect(resolveRelativeImagePath('/docs/notes/a.md', 'x/../../fig.png')).toBe('/docs/fig.png');
+	expect(resolveRelativeImagePath('/docs/notes/a.md', '%2e%2e/fig.png')).toBe('/docs/fig.png');
 });
 
 test('paths_inside_attached_folders_or_equal_to_attached_files_are_inside_roots', () => {

@@ -1,0 +1,41 @@
+import { expect, test } from 'vitest';
+import type { Element, Root } from 'hast';
+import { sessionFileContentUrl } from '#lib/api/client.js';
+import { resolveRelativeImagePath } from '#lib/files/preview.js';
+import { parseDocumentMarkdown } from './pipeline.js';
+
+function images(tree: Root): Element[] {
+	const found: Element[] = [];
+	const walk = (node: Root | Element) => {
+		for (const child of node.children) {
+			if (child.type !== 'element') continue;
+			if (child.tagName === 'img') found.push(child);
+			walk(child);
+		}
+	};
+	walk(tree);
+	return found;
+}
+
+const imageUrl = (src: string) => {
+	const resolved = resolveRelativeImagePath('/docs/notes/a.md', src);
+	return resolved && sessionFileContentUrl('this-session', resolved);
+};
+
+test('literal_session_file_urls_are_not_rendered_as_images', () => {
+	for (const session of ['other-session', 'this-session']) {
+		const tree = parseDocumentMarkdown(
+			`![x](/api/files/sessions/${session}/content?path=/x.png)`,
+			'this-session',
+			imageUrl
+		);
+		expect(images(tree).every((image) => !image.properties.src)).toBe(true);
+	}
+});
+
+test('parent_directory_images_render_with_the_current_session_url', () => {
+	const tree = parseDocumentMarkdown('![fig](../images/fig.png)', 'this-session', imageUrl);
+	expect(String(images(tree)[0].properties.src)).toBe(
+		sessionFileContentUrl('this-session', '/docs/images/fig.png')
+	);
+});

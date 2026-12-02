@@ -23,7 +23,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **`attached_paths` on `POST /api/sessions` are refused** when the session files service is unavailable (server mode) and when any path is relative, missing, protected, or beyond 64. Alternative: ignore them; consequence: the learner never believes material is attached when it is not.
 - **Quote size reuses the side chat limit** (4,000 characters); **Ask** and **Side chat** show **Shorten selection** beyond it. Alternative: truncate silently; consequence: the learner sees what is sent.
 - **Citations open only files inside currently attached roots that still exist**; otherwise an inline notice explains why. Alternative: open any saved path; consequence: a saved reference can never read an unattached file.
-- **Files verify flows use the fake pickers** (`VERSTEHEN_FAKE_FOLDER_PICKER` and `VERSTEHEN_FAKE_FILE_PICKER`, browser-only and verification modes). Selection in flows is a mouse drag, since a triple click in a PDF text layer extends beyond the viewer. The agent reading an attached file under restricted File access is covered by backend tests (`test_session_source_access.py`), not a flow, because a fake-model script cannot name the temporary folder.
+- **Files verify flows use the fake pickers** (`VERSTEHEN_FAKE_FOLDER_PICKER` and `VERSTEHEN_FAKE_FILE_PICKER`, browser-only and verification modes). Flows select PDF text with a canvas-relative mouse drag and a real triple click. The agent reading an attached file under restricted File access is covered by backend tests (`test_session_source_access.py`), not a flow, because a fake-model script cannot name the temporary folder.
 
 **Code sessions, step 2b (implementation):**
 

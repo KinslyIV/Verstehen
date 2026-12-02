@@ -85,16 +85,24 @@ export function languageForPath(path: string): string {
 /** The absolute path of a relative image beside a Markdown file, or null when it is not safe. */
 export function resolveRelativeImagePath(markdownPath: string, src: string): string | null {
 	if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/') || src.startsWith('\\')) return null;
+	const target = src.split(/[?#]/)[0];
 	let relative: string;
 	try {
-		relative = decodeURIComponent(src.split(/[?#]/)[0]);
+		relative = decodeURIComponent(target);
 	} catch {
 		return null;
 	}
-	const parts = relative.split('/').filter((part) => part !== '' && part !== '.');
-	if (!parts.length || parts.includes('..') || relative.includes('\0')) return null;
-	const directory = markdownPath.slice(0, markdownPath.lastIndexOf('/'));
-	return `${directory}/${parts.join('/')}`;
+	if (relative.includes('\0') || relative.includes('\\') || /(^|\/)\.{0,2}$/.test(relative)) {
+		return null;
+	}
+	const resolved = markdownPath.split('/').slice(0, -1);
+	for (const part of relative.split('/')) {
+		if (part === '' || part === '.') continue;
+		if (part !== '..') resolved.push(part);
+		else if (resolved.length > 1) resolved.pop();
+		else return null;
+	}
+	return resolved.join('/');
 }
 
 /** Whether a file path is an attached file or lies inside an attached folder. */

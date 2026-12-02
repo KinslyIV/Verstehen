@@ -13,23 +13,61 @@ export type FileSelection = {
 
 const elementOf = (node: Node) => (node instanceof Element ? node : node.parentElement);
 
-/** The selection when it is non-collapsed and entirely inside the document `viewport`. */
+const insideTextLayer = (element: Element | null, viewport: HTMLElement) =>
+	!!element &&
+	viewport.contains(element) &&
+	!!element.closest('.textLayer') &&
+	!element.closest(INTERACTIVE);
+
+/** The part of a PDF selection inside the text layers: a triple click can spill past the last line. */
+function clippedPdfRange(range: Range, viewport: HTMLElement): Range | undefined {
+	if (!insideTextLayer(elementOf(range.startContainer), viewport)) return;
+	if (insideTextLayer(elementOf(range.endContainer), viewport) && range.endOffset !== 0) {
+		return range;
+	}
+	let last: { node: Text; end: number } | undefined;
+	for (const layer of viewport.querySelectorAll('.textLayer')) {
+		const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+		for (
+			let node = walker.nextNode() as Text | null;
+			node;
+			node = walker.nextNode() as Text | null
+		) {
+			if (!range.intersectsNode(node)) continue;
+			const from = node === range.startContainer ? range.startOffset : 0;
+			const end = node === range.endContainer ? range.endOffset : node.length;
+			if (end > from) last = { node, end };
+		}
+	}
+	if (!last) return;
+	const clipped = range.cloneRange();
+	clipped.setEnd(last.node, last.end);
+	return clipped;
+}
+
+/** The selection when it is non-collapsed and inside the document `viewport` (PDFs: clipped to their text). */
 export function fileSelection(
 	selection: Selection | null,
 	viewport: HTMLElement,
 	kind: PreviewKind
 ): FileSelection | undefined {
 	if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
-	const range = selection.getRangeAt(0);
+	let range = selection.getRangeAt(0);
 	const start = elementOf(range.startContainer);
-	const end = elementOf(range.endContainer);
-	if (!start || !end || !viewport.contains(start) || !viewport.contains(end)) return;
-	if (start.closest(INTERACTIVE) || end.closest(INTERACTIVE)) return;
+	if (kind === 'pdf') {
+		const clipped = clippedPdfRange(range, viewport);
+		if (!clipped) return;
+		range = clipped;
+	} else {
+		const end = elementOf(range.endContainer);
+		if (!start || !end || !viewport.contains(start) || !viewport.contains(end)) return;
+		if (start.closest(INTERACTIVE) || end.closest(INTERACTIVE)) return;
+	}
 	const text = kind === 'markdown' ? selectedText(range) : range.toString().trim();
 	if (!text) return;
 	const page =
 		kind === 'pdf'
-			? Number(start.closest<HTMLElement>('[data-page-number]')?.dataset.pageNumber) || null
+			? Number(start?.closest<HTMLElement>('[data-page-number]')?.dataset.pageNumber) || null
 			: null;
 	return { text, page, range };
 }

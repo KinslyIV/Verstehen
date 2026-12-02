@@ -10,7 +10,11 @@ from backend.tests.session.test_turns import completed, start, turn_service_cont
 from verstehen.jobs.runner import JobRecord
 from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.settings import FileAccessSettings
-from verstehen.teaching.files.access import SourceAccess, session_source_access
+from verstehen.teaching.files.access import (
+    SourceAccess,
+    regular_file,
+    session_source_access,
+)
 from verstehen.teaching.files.search import find_sources, grep_sources, list_sources
 from verstehen.teaching.files.tools import file_tools
 from verstehen.teaching.images import show_image_tool
@@ -254,3 +258,35 @@ def test_turn_instructions_list_attached_paths_and_stay_unchanged_without_them(
     assert block.startswith("\n\n---\n\n## Attached session files\n")
     assert f"- Folder: {folder}" in block and f"- File: {paper}" in block
     assert "tab" not in block.lower() and "page" not in block.lower()
+
+
+def test_retargeted_attachments_are_unavailable_and_unreadable(
+    tmp_path: Path, home: Path
+):
+    real = home / "real"
+    real.mkdir()
+    (real / "notes.txt").write_text("hi")
+    secret = home / "secret.txt"
+    secret.write_text("no")
+    folder = home / "course"
+    file = home / "paper.txt"
+    folder.symlink_to(real)
+    file.symlink_to(secret)
+    access = restricted(
+        home, tmp_path, extra_folders=[str(folder)], extra_files=[str(file)]
+    )
+    assert access.unavailable == 2
+    for path in (folder / "notes.txt", file, secret):
+        with pytest.raises(ValueError, match="outside the allowed"):
+            access.resolve(str(path))
+
+
+def test_regular_file_refuses_a_symlinked_parent_directory(tmp_path: Path):
+    (tmp_path / "real" / "dir").mkdir(parents=True)
+    (tmp_path / "real" / "dir" / "f.txt").write_text("x")
+    (tmp_path / "link").symlink_to(tmp_path / "real")
+    with regular_file(tmp_path / "real" / "dir" / "f.txt") as stream:
+        assert stream.read() == b"x"
+    with pytest.raises(OSError):
+        with regular_file(tmp_path / "link" / "dir" / "f.txt"):
+            pass

@@ -36,6 +36,7 @@ export class SessionFilesController {
 	treeOpen = $state(true);
 	loaded = $state(false);
 	busy = $state(false);
+	private busyCount = 0;
 	error = $state<string | null>(null);
 	notice = $state<string | null>(null);
 	/** Bumped whenever a page jump is requested for `jump.path`. */
@@ -77,6 +78,7 @@ export class SessionFilesController {
 	}
 
 	private async guarded(action: () => Promise<void>): Promise<void> {
+		this.busyCount++;
 		this.busy = true;
 		this.error = null;
 		try {
@@ -84,7 +86,7 @@ export class SessionFilesController {
 		} catch (cause) {
 			this.error = messageOf(cause);
 		} finally {
-			this.busy = false;
+			this.busy = --this.busyCount > 0;
 		}
 	}
 
@@ -117,12 +119,25 @@ export class SessionFilesController {
 			await this.flush();
 			const state = await detachSessionFile(this.sessionId, path);
 			this.attachments = state.attachments;
-			this.adoptViewerState(state);
+			this.tabs = this.tabs.filter((tab) => isInsideRoots(tab.path, this.attachments));
+			if (!this.tabs.some((tab) => tab.path === this.activePath))
+				this.activePath = this.tabs[0]?.path ?? null;
+			if (this.differsFromSaved(state.viewer_state)) this.saveSoon(0);
 			for (const key of [...this.directories.keys()])
 				if (key === path || key.startsWith(path + '/')) this.directories.delete(key);
 			for (const key of [...this.expanded])
 				if (key === path || key.startsWith(path + '/')) this.expanded.delete(key);
 		});
+	}
+
+	/** Whether edits made while a request was in flight are missing from the server's viewer state. */
+	private differsFromSaved(saved: SessionFilesState['viewer_state']): boolean {
+		const paths = (tabs: OpenFileTab[]) => tabs.map((tab) => tab.path).join('\n');
+		return (
+			paths(this.tabs) !== paths(saved.tabs ?? []) ||
+			this.activePath !== (saved.active_path ?? null) ||
+			this.treeOpen !== saved.tree_open
+		);
 	}
 
 	async expandDir(root: string, directory: string): Promise<void> {

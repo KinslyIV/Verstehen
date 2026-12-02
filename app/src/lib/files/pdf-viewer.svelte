@@ -97,7 +97,7 @@
 			try {
 				const bytes = await readSessionFileBytes(sessionId, path, controller.signal);
 				try {
-					opened = await openPdfDocument(bytes);
+					opened = await openPdfDocument(bytes, controller.signal);
 				} catch (cause) {
 					if (controller.signal.aborted) return;
 					const locked = cause instanceof Error && cause.name === 'PasswordException';
@@ -107,6 +107,10 @@
 							: 'This PDF could not be read. It may be damaged.',
 						{ cause }
 					);
+				}
+				if (controller.signal.aborted) {
+					void opened.loadingTask.destroy();
+					return;
 				}
 				const pages = await Promise.all(
 					Array.from({ length: opened.numPages }, (_, index) => opened!.getPage(index + 1))
@@ -541,6 +545,27 @@
 		text-size-adjust: none;
 		forced-color-adjust: none;
 		transform-origin: 0 0;
+		--scale-round-x: 1px;
+		--scale-round-y: 1px;
+		--min-font-size: 1;
+		--text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+		--min-font-size-inv: calc(1 / var(--min-font-size));
+	}
+	.pdf-page :global(.textLayer > :not(.markedContent)),
+	.pdf-page :global(.textLayer .markedContent span:not(.markedContent)) {
+		z-index: 1;
+		--font-height: 0;
+		font-size: calc(var(--text-scale-factor) * var(--font-height));
+		--scale-x: 1;
+		--rotate: 0deg;
+		transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+	}
+	.pdf-page :global(.textLayer .markedContent) {
+		display: contents;
+	}
+	.pdf-page :global(.textLayer span[role='img']) {
+		user-select: none;
+		cursor: default;
 	}
 	.pdf-page :global(.textLayer :is(span, br)) {
 		position: absolute;

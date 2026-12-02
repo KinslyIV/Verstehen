@@ -30,7 +30,7 @@
 
 <FileText {sessionId} {path} {onclose}>
 	{#snippet children(text)}
-		{@const tree = parseDocumentMarkdown(text, imageUrl)}
+		{@const tree = parseDocumentMarkdown(text, sessionId, imageUrl)}
 		<div
 			class="h-full overflow-y-auto px-5 py-4"
 			data-testid="markdown-viewer"

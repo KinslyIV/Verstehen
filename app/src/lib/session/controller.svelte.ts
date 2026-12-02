@@ -382,12 +382,29 @@ export class SessionController {
 			await steerSession(this.id, steer.id, text, references);
 		} catch (error) {
 			this.steers = this.steers.filter((queued) => queued.id !== steer.id);
-			this.draft = text;
-			this.pendingReferences = references;
 			if (error instanceof ApiError && error.status === 409)
-				await this.submit({ type: 'text', text, ...(references.length > 0 && { references }) });
-			else this.fail(error);
+				await this.submit(
+					{ type: 'text', text, ...(references.length > 0 && { references }) },
+					false
+				);
+			else {
+				this.restoreSubmission(text, references);
+				this.fail(error);
+			}
 		}
+	}
+
+	/** Puts a failed message back in the composer without discarding what was typed since. */
+	private restoreSubmission(text: string, references: FileReference[]): void {
+		if (!this.draft) this.draft = text;
+		else if (this.draft !== text) this.draft = `${text}\n\n${this.draft}`;
+		const room = Math.max(0, MAX_REFERENCES - this.pendingReferences.length);
+		const restored = references
+			.filter(
+				(reference) => !this.pendingReferences.some((known) => sameReference(known, reference))
+			)
+			.slice(0, room);
+		this.pendingReferences = [...restored, ...this.pendingReferences];
 	}
 
 	addReference(reference: FileReference): void {
@@ -492,14 +509,14 @@ export class SessionController {
 		}
 	}
 
-	private async submit(input: TurnInput): Promise<void> {
+	private async submit(input: TurnInput, clearDraft = true): Promise<void> {
 		if (input.type !== 'continue' && input.type !== 'handoff')
 			this.automaticContinuationBlocked = false;
-		const text = this.draft;
+		const text = input.type === 'text' ? input.text : '';
 		const thinkingId = input.type === 'thinking' ? input.problem_call_id : undefined;
 		const thinking = thinkingId ? this.thinkingDrafts.get(thinkingId) : undefined;
 		const references = input.type === 'text' ? (input.references ?? []) : [];
-		if (input.type === 'text') {
+		if (clearDraft && input.type === 'text') {
 			this.draft = '';
 			this.pendingReferences = [];
 		}
@@ -544,10 +561,7 @@ export class SessionController {
 				this.busy = false;
 			}
 		} catch (error) {
-			if (!accepted && input.type === 'text') {
-				this.draft = text;
-				this.pendingReferences = references;
-			}
+			if (!accepted && input.type === 'text') this.restoreSubmission(text, references);
 			this.automaticContinuationBlocked = true;
 			if (error instanceof ApiError && error.code === 'models_not_configured') {
 				this.setupOpen = true;

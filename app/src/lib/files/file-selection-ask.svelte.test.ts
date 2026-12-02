@@ -21,7 +21,8 @@ function selectAll(element: Element) {
 	document.dispatchEvent(new Event('selectionchange'));
 }
 
-const pdfHtml = '<div data-page-number="12"><span>Entropy grows</span></div>';
+const pdfHtml =
+	'<div data-page-number="12"><div class="textLayer"><span>Entropy grows</span></div></div>';
 
 async function mount(viewport: HTMLElement, props: Record<string, unknown> = {}) {
 	const onask = vi.fn();
