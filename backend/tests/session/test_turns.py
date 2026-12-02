@@ -23,6 +23,7 @@ from verstehen.session.sessions import SessionService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import Continue, Refused, TurnInput, TurnService
 from verstehen.store.artifact_views import ArtifactViewsStore
+from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
 from verstehen.store.entries import AssistantEntry, EntriesStore, UserEntry
 from verstehen.store.graph import GraphStore
@@ -79,6 +80,7 @@ async def turn_service_context(tmp_path: Path, model=None):
             graph_store,
             sessions_store,
             EntriesStore(database),
+            CodeAgentConversationsStore(database),
             settings_store,
             resolver_service,
             policy,

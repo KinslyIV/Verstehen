@@ -18,6 +18,7 @@
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import CoverageMenuBlock from '#lib/graph/coverage-menu-block.svelte';
+	import { extractsToGraph } from '#lib/graph/session-kinds.js';
 	import DeleteSessionDialog from '#lib/graph/delete-session-dialog.svelte';
 	import { SourceDirectoryReader } from '#lib/graph/source-directory.svelte.js';
 	import SourceDragRow from '#lib/graph/source-drag-row.svelte';
@@ -275,7 +276,7 @@
 						</ContextMenu.SubContent>
 					</ContextMenu.Sub>
 				{/if}
-				{#if session.kind === 'teach'}
+				{#if extractsToGraph(session.kind)}
 					<ContextMenu.Separator />
 					<CoverageMenuBlock sessionId={session.id} />
 				{/if}

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from verstehen.store.database import Database
 from verstehen.store.graph import GraphLedger, GraphStore, read_ledger, write_ledger
 from verstehen.store.settings import ModelPick, ThinkingLevel
-from verstehen.store.sync_log import append_sync_log, is_code_session, record_tombstone
+from verstehen.store.sync_log import append_sync_log, record_tombstone
 
 SessionKind = Literal["teach", "practice", "chat", "code"]
 
@@ -195,12 +195,11 @@ class SessionsStore:
 
     async def delete(self, session_id: str) -> bool:
         async with self.database.transaction() as connection:
-            code = await is_code_session(connection, session_id)
             async with connection.execute(
                 "DELETE FROM sessions WHERE id = ?", (session_id,)
             ) as cursor:
                 deleted = cursor.rowcount > 0
-            if deleted and not code:
+            if deleted:
                 await record_tombstone(
                     connection, entity="session", entity_id=session_id
                 )
@@ -237,12 +236,11 @@ class SessionsStore:
                 changed = True
                 self.database.mark_sync_dirty()
             orphaned = await find_unreferenced_image_hashes(connection, session_id)
-            code = await is_code_session(connection, session_id)
             async with connection.execute(
                 "DELETE FROM sessions WHERE id = ?", (session_id,)
             ) as cursor:
                 deleted = cursor.rowcount > 0
-            if deleted and not code:
+            if deleted:
                 await record_tombstone(
                     connection, entity="session", entity_id=session_id
                 )

@@ -36,8 +36,11 @@ export function saveKindFilter(filter: KindFilter): void {
 	}
 }
 
-export const kindIncludes = (filter: KindFilter) => (session: SessionItem) =>
-	filter === 'all' || session.kind === filter;
+/** Whether the sidebar lists the session: a remote client never lists Code sessions. */
+export const kindIncludes =
+	(filter: KindFilter, remote = clientMode() === 'remote') =>
+	(session: SessionItem) =>
+		(!remote || session.kind !== 'code') && (filter === 'all' || session.kind === filter);
 
 const openFoldersKey = 'verstehen-sidebar-open-folders';
 

@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -14,6 +15,8 @@ from verstehen.desktop.shell import DesktopShell
 
 SCRIPT = "document.body.innerText"
 SAVE_DIR = Path(os.environ.get("PROBE_SAVE_DIR", "."))
+STARTING_TEXT = "Starting Verstehen"
+STARTUP_TIMEOUT_SECONDS = 30
 
 
 def main() -> int:
@@ -66,7 +69,18 @@ def main() -> int:
             shell.devtools is None or not shell.devtools.isVisible()
         )
 
-    QTimer.singleShot(int(sys.argv[1]) * 1000, probe)
+    deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
+
+    def probe_once_started(text: str) -> None:
+        if text.startswith(STARTING_TEXT) and time.monotonic() < deadline:
+            QTimer.singleShot(200, wait_until_started)
+        else:
+            probe()
+
+    def wait_until_started() -> None:
+        shell.page.runJavaScript(SCRIPT, probe_once_started)
+
+    QTimer.singleShot(int(sys.argv[1]) * 1000, wait_until_started)
     app.exec()
     shell.close()
     shell.dispose()

@@ -37,6 +37,7 @@ from verstehen.session.sessions import SessionService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import Continue, TurnInput, TurnService
 from verstehen.store.artifact_views import ArtifactViewsStore
+from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
 from verstehen.store.entries import (
     AssistantEntry,
@@ -212,6 +213,7 @@ async def stack(
             graph_store,
             sessions_store,
             EntriesStore(database),
+            CodeAgentConversationsStore(database),
             settings_store,
             resolver,
             policy,

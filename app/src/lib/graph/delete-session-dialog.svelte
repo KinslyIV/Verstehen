@@ -3,6 +3,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { TRACES_COPY } from './delete-copy.js';
+	import { extractsToGraph } from './session-kinds.js';
 
 	let {
 		session,
@@ -20,7 +21,8 @@
 	/** The mode follows the checkbox, so Try again is Delete pressed again. */
 	export async function run() {
 		if (busy) return;
-		const mode: DeleteMode = traces && session.kind === 'teach' ? 'delete-nodes' : 'preserve-graph';
+		const mode: DeleteMode =
+			traces && extractsToGraph(session.kind) ? 'delete-nodes' : 'preserve-graph';
 		busy = true;
 		failure = undefined;
 		try {
@@ -52,12 +54,17 @@
 				{session.title}
 			</Dialog.Description>
 		</Dialog.Header>
-		{#if session.kind !== 'teach'}<p class="text-sm text-muted-foreground">
+		{#if !extractsToGraph(session.kind)}<p class="text-sm text-muted-foreground">
 				This permanently removes the session and its background jobs. This cannot be undone.
 			</p>{:else}<p class="text-sm text-muted-foreground">
-				This permanently removes the session — its messages, background jobs, and extraction
-				records. Everything it added to the graph stays unless you check below. This cannot be
-				undone.
+				{#if session.kind === 'code'}
+					This permanently removes the session, its terminals, and its extraction records. Your
+					project folder and the agents' own conversation files are not touched.
+				{:else}
+					This permanently removes the session — its messages, background jobs, and extraction
+					records.
+				{/if}
+				Everything it added to the graph stays unless you check below. This cannot be undone.
 			</p>
 			<label
 				data-testid={TRACES_COPY.testid}

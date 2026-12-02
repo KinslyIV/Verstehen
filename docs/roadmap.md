@@ -95,9 +95,12 @@ All of this is merged into `main`.
 5. **Code sessions** ([plan](plans/code-sessions.md), step 1 merged in PR #56–#58). A fourth session kind (`kind = "code"`, **Code**): a project folder
    with tabbed terminals (shell, Claude Code, Codex), one split per tab, running terminals that
    survive reloads, Settings → Terminal (font, size, ligatures), never synced. Verstehen-only; see
-   [terminal](architecture/terminal.md). **Step 2, the Code agent, is next** ([plan](plans/code-agent.md)): the
+   [terminal](architecture/terminal.md). **Step 2, the Code agent** ([plan](plans/code-agent.md); 2a merged in PR #61, 2b in its PR): the
    teaching philosophy and knowledge base injected at launch, resumed agent conversations, and
    extraction into the graph (what was explained in the conversation; no mastery levels).
+   Follow-ups: *suggest a lesson* (a Launch Card from coding), marking code-born ideas in the
+   graph, and the [session terminal](plans/session-terminal.md) (a shell tab in Teaching,
+   Practice, and Chat sessions).
 
 6. **Session files & document viewer** ([plan](plans/session-files.md), Step 1 planned and approved
    2026-12-02). Attach local folders and individual files to Teaching, Practice, and Chat sessions,
@@ -170,10 +173,20 @@ merges.
 - **Code sessions hand checks pending on the laptop:** nvim and tmux keys, the Claude Code and
   Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
   shell or agent process. Terminals are Linux only (`setsid`, `pidfd`).
+- **Code extraction depends on each CLI's transcript format**, which is not a public contract:
+  fixture tests cover the observed records, and a changed format shows *unreadable transcript*
+  instead of passing silently. Claude Code deletes transcripts after 30 days
+  (`cleanupPeriodDays`); what was not extracted by then is lost.
 - **Node selection while the camera or physics is moving.** A click can be swallowed during
   post-drag settling, and camera movement can immediately close a newly opened node card.
   Both reproduce in the graph renderer inherited from LearnHarness.
 
+- **`test_the_window_shows_why_the_server_did_not_start` under full `make check` on Pixal.**
+  It failed in two full runs on `t3/code-agent-extraction` (2026-12-02): first the probe read the page at a
+  fixed 4 s while it still said *Starting Verstehen…*; the probe now waits for the starting page
+  to change (up to 30 s), and the second run then hit the 60 s subprocess timeout. It passes alone,
+  under a 6-process CPU load, and in the full backend suite alone (1827 passed). Pixal showed kernel
+  `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,

@@ -74,6 +74,24 @@ describe('chain table groups', () => {
 		}
 	});
 
+	it('keeps Code sessions and the chains born in them', () => {
+		const code = {
+			...directory,
+			sources: directory.sources.map((source) =>
+				source.id === 's1' ? { ...source, session_kind: 'code' as const } : source
+			)
+		};
+		const { chains: shown, groups } = buildGroups({
+			nodes,
+			storedChains: chains,
+			directory: code,
+			query: '',
+			sort: byName
+		});
+		expect(groups.map((group) => group.key)).toContain('s1');
+		expect(shown.map((chain) => chain.id)).toContain('arg_1');
+	});
+
 	it('shows a node in no chain as a chain of its own, and keeps sources without nodes', () => {
 		const { groups } = build();
 		expect(groups.find((group) => group.key === 's2')!.chains.map((chain) => chain.id)).toEqual([

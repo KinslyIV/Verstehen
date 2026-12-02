@@ -1,4 +1,5 @@
 import json
+import shutil
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -244,6 +245,72 @@ def test_a_claude_stop_hook_records_the_conversation_and_transcript(
         conversation_id="conv-1",
         transcript_path=str(transcript),
     )
+
+
+def test_the_hook_keeps_every_conversation_in_the_history_and_offers_the_turn_to_extraction(
+    client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    session_id, _ = open_pane(client, tmp_path)
+    triggered: list[str] = []
+
+    async def trigger(session: str) -> None:
+        triggered.append(session)
+
+    monkeypatch.setattr(client.app.state.extraction_service, "trigger", trigger)
+    published: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        client.app.state.notifications,
+        "publish",
+        lambda event: published.append((event.type, event.session_id)),
+    )
+    for conversation_id in ("conv-1", "conv-2"):
+        response = client.post(
+            "/api/code/agent-turn",
+            content=json.dumps(
+                {
+                    "session_id": conversation_id,
+                    "transcript_path": str(tmp_path / f"{conversation_id}.jsonl"),
+                }
+            ),
+            headers=pane_headers(),
+        )
+        assert response.status_code == 204
+
+    store = client.app.state.code_agent_conversations_store
+    resume = client.run(store.get, session_id, "p1")
+    history = client.run(store.history, session_id)
+    assert resume.conversation_id == "conv-2"
+    assert [item.conversation_id for item in history] == ["conv-1", "conv-2"]
+    assert triggered == [session_id, session_id]
+    assert published == [("chats-changed", session_id)] * 2
+
+
+def test_code_sessions_report_coverage_and_may_start_extraction(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path)
+    cookie = {"Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"}
+    transcript = tmp_path / "conv-1.jsonl"
+    shutil.copy(
+        Path(__file__).parents[1] / "fixtures/code_transcripts/claude.jsonl",
+        transcript,
+    )
+    hook = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps(
+            {"session_id": "conv-1", "transcript_path": str(transcript)}
+        ),
+        headers=pane_headers(),
+    )
+    assert hook.status_code == 204
+
+    coverage = client.get(f"/api/sessions/{session_id}/coverage", headers=cookie).json()
+    assert (coverage["total_messages"], coverage["uncovered_count"]) == (4, 4)
+    extract = client.post(
+        "/api/graph/coverage/extract", json={"session_id": session_id}, headers=cookie
+    )
+    assert extract.status_code == 503
+    assert extract.json()["code"] == "models_not_configured"
 
 
 def test_a_codex_notification_records_the_thread_and_finds_its_rollout_file(

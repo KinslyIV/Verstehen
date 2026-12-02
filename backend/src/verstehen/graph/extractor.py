@@ -16,7 +16,12 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.tools import ToolDefinition
 
-from verstehen.graph.merge import Findings, NotesFindings, SessionFindings
+from verstehen.graph.merge import (
+    CodeFindings,
+    Findings,
+    NotesFindings,
+    SessionFindings,
+)
 from verstehen.graph.model import DerivedGraph
 from verstehen.providers.fake import script_role
 from verstehen.providers.resolve import ResolvedModel
@@ -52,12 +57,16 @@ def validate_findings_chains(value: Findings, existing_ids: set[str]) -> str | N
     return None
 
 
-def validate_session_anchors(value: SessionFindings, batch_ids: set[str]) -> str | None:
+def validate_session_anchors(
+    value: SessionFindings | CodeFindings,
+    batch_ids: set[str],
+    label: str = "TEACHER [id]",
+) -> str | None:
     for p in value.propositions:
         if not p.message_id.strip():
-            return f'propositions: "{p.id}" is missing its messageId — copy the message id from the brackets of the passage (TEACHER [id]) that most directly states or explains it.'
+            return f'propositions: "{p.id}" is missing its messageId — copy the message id from the brackets of the passage ({label}) that most directly states or explains it.'
         if p.message_id not in batch_ids:
-            return f'propositions: "{p.id}" names messageId "{p.message_id}", which is not a passage of THIS stretch — copy the id from the brackets of one of this stretch\'s own TEACHER [id] passages.'
+            return f'propositions: "{p.id}" names messageId "{p.message_id}", which is not a passage of THIS stretch — copy the id from the brackets of one of this stretch\'s own {label} passages.'
     return None
 
 
@@ -182,11 +191,16 @@ async def run_submit_agent(
     )
 
 
-def findings_tool(existing_ids: set[str], batch_ids: set[str] | None) -> SubmitTool:
+def findings_tool(
+    existing_ids: set[str], batch_ids: set[str] | None, code: bool = False
+) -> SubmitTool:
+    label = "LEARNER [id] or AGENT [id]" if code else "TEACHER [id]"
+
     async def execute(findings: Findings) -> Findings:
         problem = (
-            validate_session_anchors(findings, batch_ids)
-            if batch_ids is not None and isinstance(findings, SessionFindings)
+            validate_session_anchors(findings, batch_ids, label)
+            if batch_ids is not None
+            and isinstance(findings, SessionFindings | CodeFindings)
             else None
         )
         problem = problem or validate_findings_chains(findings, existing_ids)
@@ -199,6 +213,10 @@ def findings_tool(existing_ids: set[str], batch_ids: set[str] | None) -> SubmitT
         "Submit the notes findings."
         if batch_ids is None
         else "Submit the session findings.",
-        NotesFindings if batch_ids is None else SessionFindings,
+        NotesFindings
+        if batch_ids is None
+        else CodeFindings
+        if code
+        else SessionFindings,
         execute,
     )

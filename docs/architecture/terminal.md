@@ -1,7 +1,7 @@
 # Terminal (Code sessions)
 
 Owns the **Code** session kind (`kind = "code"`): a project folder with tabbed terminals running a
-shell or a coding agent's own TUI (Claude Code, Codex). Agent panes are Code agents (injected prompt, knowledge tools, resumed conversations; see Code agents below); extraction is step 2b ([plan](../plans/code-agent.md)).
+shell or a coding agent's own TUI (Claude Code, Codex). Agent panes are Code agents (injected prompt, knowledge tools, resumed conversations; see Code agents below); their conversations are extracted into the graph ([graph](graph.md)).
 Verstehen-only, no LearnHarness counterpart ([decisions](../decisions.md#code-sessions)). Linux only
 (`setsid`, `pidfd`).
 
@@ -35,8 +35,9 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   folders are a query over `code_sessions` (newest session first, distinct).
 - The session row and its `code_sessions` row are inserted in one transaction (optionally with a
   folder placement). The title is the folder name.
-- **Never synced.** Outgoing changes, snapshots, and tombstones skip code sessions, `append_sync_log`
-  returns nothing for them, and an incoming `code` row is rejected ([store](store.md)).
+- **Only a stub syncs.** The session row (id, title, kind, timestamps) syncs, so the graph can name a
+  Code source on other devices; the folder, layout, terminals, conversation records, entries, and usage never
+  do ([store](store.md)).
 - Terminal appearance (`font_family`, `font_size` 8 to 32, `ligatures`, `gpu_rendering`, `colors`)
   is the typed `terminal` setting; it stays local too. `colors` is `None` (Verstehen's theme) or a
   `TerminalColors`: `background`, `foreground`, `cursor`, `selection_background`, and a `palette` of
@@ -95,7 +96,13 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   its `thread-id`, searched under `$CODEX_HOME` or `~/.codex`, also for the resume check). The route records under
   the session's runtime lock and only while the pane's terminal runs and the pane is still in the saved layout
   (otherwise 401 for an ended terminal, 204 without writing), so a late hook cannot bring back a removed pane's
-  row. Removing a pane from the layout deletes its row, deleting the session cascades.
+  row. Removing a pane from the layout deletes its resume row, deleting the session cascades.
+- **History and extraction.** The same record also adds the conversation to `code_agent_conversation_history`
+  (migration `0015`, never synced), which closing a pane, a missing transcript, or a new id from `/clear` or `/new`
+  never changes. After recording, the route publishes `chats-changed` (so the Code page's coverage ring rereads) and
+  calls `ExtractionService.trigger` (outside the lock). Extraction and
+  coverage read every history conversation whose transcript file exists (a missing one is skipped, its coverage rows
+  are kept; an unreadable one is skipped and reported as the session's failure reason) ([graph](graph.md)).
 - **Resume** happens only for a recorded conversation whose transcript file still exists; otherwise a new
   conversation starts, the row is dropped, and the reconcile or restore answer carries the pane's `notice`
   ("Previous conversation not found, started a new one"), shown above the terminal until dismissed. The app's own port

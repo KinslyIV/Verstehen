@@ -55,3 +55,19 @@ test('coverage_ring_updates_and_hides_when_settings_change_event_fires', async (
 	);
 	await expect.element(ring).not.toBeInTheDocument();
 });
+
+test('the_popover_shows_an_unreadable_transcript_warning_when_everything_readable_is_covered', async () => {
+	await render(CoverageRing, {
+		sessionId: 's-1',
+		coverage: {
+			...coverage,
+			uncovered_count: 0,
+			uncovered_tokens: 0,
+			unreadable_reason: 'A codex conversation could not be read: Line 3 is not JSON'
+		}
+	});
+	await page.getByTestId('coverage-ring').click();
+	await expect
+		.element(page.getByTestId('coverage-extract-error'))
+		.toHaveTextContent('A codex conversation could not be read: Line 3 is not JSON');
+});

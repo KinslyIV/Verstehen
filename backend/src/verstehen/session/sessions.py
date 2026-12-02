@@ -231,10 +231,12 @@ class SessionService:
             )
 
     async def coverage(self, session_id: str) -> SessionCoverage | None | Refused:
-        """Coverage alone, for refreshes that need no transcript; non-teaching sessions have none."""
+        """Coverage alone, for refreshes that need no transcript; Practice and Chat sessions have none."""
         session = await self.sessions_store.get(session_id)
         if session is None:
             return Refused(404, {"error": "Not found"})
+        if session.kind == "code":
+            return await self.extraction_service.code_coverage(session_id)
         if session.kind != "teach":
             return None
         return await self.extraction_service.coverage(session_id)
@@ -359,17 +361,28 @@ class SessionService:
                         session_id, self.graph_store, mutate_graph
                     )
                     await asyncio.to_thread(remove_images, self.data_dir, orphaned)
-                if self.side_chat_service is not None:
-                    self.side_chat_service.stop_all(session_id)
-                if session.kind == "code" and self.terminal_service is not None:
-                    await self.terminal_service.close_session(session_id)
-                self.extraction_service.forget_failure(session_id)
-                runtime.mark_deleted()
-                runtime.delivery.clear()
+                await self.release(session_id, session.kind)
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session_id)
         )
         return None
+
+    async def release(self, session_id: str, kind: str) -> None:
+        """Stop everything live that belonged to a session whose row is gone."""
+        runtime = self.runtimes.get(session_id)
+        if self.side_chat_service is not None:
+            self.side_chat_service.stop_all(session_id)
+        if kind == "code" and self.terminal_service is not None:
+            await self.terminal_service.close_session(session_id)
+        self.extraction_service.forget_failure(session_id)
+        runtime.mark_deleted()
+        runtime.delivery.clear()
+
+    async def release_deleted_code_sessions(self, session_ids: set[str]) -> None:
+        """Cleanup after sync deleted Code sessions here: wind down extraction, then release them."""
+        for session_id in sorted(session_ids):
+            async with self.extraction_service.deleting_source(session_id):
+                await self.release(session_id, "code")
 
     async def abort(self, session_id: str) -> None | Refused:
         if await self.sessions_store.get(session_id) is None:

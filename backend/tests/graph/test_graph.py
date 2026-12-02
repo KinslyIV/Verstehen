@@ -236,6 +236,12 @@ def test_merge_commits_nodes_chains_and_coverage_together_and_emits_after_commit
         async with open_database(tmp_path / "test.db") as database:
             await migrate(database)
             store = GraphStore(database, events.append)
+            async with database.transaction() as connection:
+                await connection.execute(
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
+                    "VALUES ('s1', 'Lesson', 'teach', ?, ?)",
+                    (NOW, NOW),
+                )
             coverage = CoverageEntry(session_id="s1", fp="fp", tokens=42, folded_at=NOW)
             stats = await merge_findings(
                 store,
@@ -264,6 +270,12 @@ def test_failed_coverage_write_rolls_back_every_graph_write_and_event(tmp_path: 
         async with open_database(tmp_path / "test.db") as database:
             await migrate(database)
             store = GraphStore(database, events.append)
+            async with database.transaction() as connection:
+                await connection.execute(
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
+                    "VALUES ('s1', 'Lesson', 'teach', ?, ?)",
+                    (NOW, NOW),
+                )
             async with database.transaction() as connection:
                 await connection.execute(
                     "CREATE TRIGGER fail_coverage BEFORE INSERT ON graph_coverage BEGIN SELECT RAISE(ABORT, 'coverage failed'); END"

@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import {
+	ApiError,
 	getCodeSession,
+	getSessionCoverage,
+	getSettings,
 	listTerminalAgents,
 	reconcileCodeSession,
 	restoreCodeSession,
@@ -10,8 +13,11 @@ import {
 import CodePageHost from './fixtures/code-page-host.svelte';
 import { forgetCodeSession } from './live-terminals.svelte.js';
 
-vi.mock('#lib/api/client.js', () => ({
+vi.mock('#lib/api/client.js', async (original) => ({
+	...(await original<typeof import('#lib/api/client.js')>()),
 	getCodeSession: vi.fn(),
+	getSessionCoverage: vi.fn(),
+	getSettings: vi.fn(),
 	listTerminalAgents: vi.fn(),
 	reconcileCodeSession: vi.fn(),
 	restoreCodeSession: vi.fn()
@@ -52,7 +58,24 @@ function holdReconciles() {
 	return releases;
 }
 
+const coverage = {
+	total_messages: 4,
+	covered_count: 0,
+	uncovered_count: 4,
+	uncovered_tokens: 1000,
+	covered_tokens: 0,
+	last_folded_at: null,
+	running: false,
+	failure_reason: null
+};
+
 beforeEach(() => {
+	vi.mocked(getSessionCoverage).mockReset().mockResolvedValue(coverage);
+	vi.mocked(getSettings)
+		.mockReset()
+		.mockResolvedValue({
+			graph: { enabled: true, rendering: true, extraction_chunk_tokens: 4000 }
+		} as never);
 	vi.mocked(getCodeSession)
 		.mockReset()
 		.mockResolvedValue({ id: 's1', folder: '/p', layout: savedLayout } as never);
@@ -224,6 +247,14 @@ test('a_failed_startup_restore_is_sent_again_by_retry', async () => {
 	expect(reconcileCodeSession).not.toHaveBeenCalled();
 });
 
+test('a_session_with_no_terminals_on_this_machine_says_to_open_it_on_the_laptop', async () => {
+	vi.mocked(getCodeSession).mockRejectedValue(new ApiError(404, undefined, 'Not found'));
+	const screen = await render(CodePageHost);
+	await expect.element(screen.getByTestId('code-open-on-laptop')).toBeVisible();
+	await expect.element(screen.getByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+	expect(restoreCodeSession).not.toHaveBeenCalled();
+});
+
 test('the_add_tab_button_is_disabled_at_the_tab_limit', async () => {
 	const full = {
 		tabs: Array.from({ length: 16 }, (_, n) => ({
@@ -267,4 +298,45 @@ test('a_non_zero_exit_keeps_the_pane_marked_exited_and_saves_nothing', async () 
 	await screen.getByRole('button', { name: 'Exit pane pane-1 with 3' }).click();
 	await expect.element(screen.getByTestId('stub-pane')).toHaveAttribute('data-exited', '3');
 	expect(reconcileCodeSession).not.toHaveBeenCalled();
+});
+
+test('the_top_bar_shows_the_coverage_ring_and_rereads_coverage_when_a_turn_settles', async () => {
+	const screen = await readyPage();
+	const ring = screen.getByTestId('coverage-ring');
+	await expect.element(ring).toHaveAttribute('data-fill', '0.25');
+
+	vi.mocked(getSessionCoverage).mockResolvedValue({
+		...coverage,
+		uncovered_tokens: 3000,
+		uncovered_count: 6
+	});
+	window.dispatchEvent(new CustomEvent('verstehen:sessions-changed', { detail: 'other-session' }));
+	window.dispatchEvent(new CustomEvent('verstehen:sessions-changed', { detail: 's1' }));
+	await expect.element(ring).toHaveAttribute('data-fill', '0.75');
+	expect(getSessionCoverage).toHaveBeenLastCalledWith('s1');
+});
+
+test('coverage_rereads_keep_one_request_in_flight_and_one_follow_up_with_the_newest_answer_last', async () => {
+	const screen = await readyPage();
+	const ring = screen.getByTestId('coverage-ring');
+	await expect.element(ring).toHaveAttribute('data-fill', '0.25');
+	vi.mocked(getSessionCoverage).mockClear();
+	const answers: ((value: typeof coverage) => void)[] = [];
+	vi.mocked(getSessionCoverage).mockImplementation(
+		() => new Promise((resolve) => answers.push(resolve))
+	);
+
+	window.dispatchEvent(new CustomEvent('verstehen:extractions-changed'));
+	await vi.waitFor(() => expect(answers).toHaveLength(1));
+	for (let i = 0; i < 5; i++)
+		window.dispatchEvent(new CustomEvent('verstehen:extractions-changed'));
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	expect(getSessionCoverage).toHaveBeenCalledTimes(1);
+
+	answers[0]!({ ...coverage, uncovered_tokens: 2000, uncovered_count: 3 });
+	await vi.waitFor(() => expect(answers).toHaveLength(2));
+	answers[1]!({ ...coverage, uncovered_tokens: 3000, uncovered_count: 6 });
+	await expect.element(ring).toHaveAttribute('data-fill', '0.75');
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	expect(getSessionCoverage).toHaveBeenCalledTimes(2);
 });

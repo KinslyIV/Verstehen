@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-02 (Code sessions step 1 merged; step 2, the Code agent, planned; Session files & document viewer Step 1 planned).
+> PRs. Last update: 2026-12-02 (Code agent 2b merged; Session files & document viewer Step 1 planned).
 
 ## Where we are
 
@@ -107,8 +107,8 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   glyphs as black boxes, so the DOM renderer is the default with a **GPU rendering** switch
   (PR #57). PR #58 fixes `exit` reconnecting in a loop and ligatures missing on scaled displays.
   Branch `t3/terminal-appearance` adds terminal colors (Settings → Terminal and a Chat `terminal_appearance` proposal), closes a pane when its shell exits 0, and fixes zsh's stray `%` row after a split or reload. The laptop hand checks are still open.
-- **Code sessions, step 2: the Code agent** (planned and approved 2026-12-02; 2a built on
-  `t3/continue-coding-agent-implementation` and checked with real Claude Code and Codex, in review;
+- **Code sessions, step 2: the Code agent** (planned and approved 2026-12-02; 2a merged in PR #61; 2b
+  (extraction) on `t3/code-agent-extraction`, four review rounds done, PR into `dev` open;
   [plan](plans/code-agent.md)): every Claude Code or Codex pane becomes a Code agent with the Code
   prompt, a read-only knowledge-base MCP server, end-of-turn hooks, and resumed conversations (2a);
   then extraction of coding conversations into the graph (2b).
@@ -168,8 +168,9 @@ saves annotated pictures only when a job succeeds.
    [plan](plans/chat-agent.md) on merge).
 6. Finish the Code sessions hand checks on the laptop: nvim and tmux keys, the Claude Code and
    Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
-   shell or agent process. Review and merge Code agent 2a ([plan](plans/code-agent.md)), hand-check it in
-   the installed app, then build 2b (extraction).
+   shell or agent process. Hand-check Code agent 2a in the installed app; review and merge the 2b PR
+   (extraction; [plan](plans/code-agent.md)), then hand-check a real coding conversation reaching
+   the graph. Then build the [session terminal](plans/session-terminal.md).
 7. Implement **Session files & document viewer (Step 1)** ([plan](plans/session-files.md)), starting
    with the Task 1 PDF.js offline/CSP spike.
 

@@ -9,6 +9,7 @@ import pytest
 
 from verstehen.app import create_app
 from verstehen.config import Settings
+from verstehen.graph.merge import EmissionStats
 from verstehen.session.events import Notification
 from verstehen.session.runtime import TurnRun
 from verstehen.store.artifact_views import ArtifactViewsStore
@@ -569,6 +570,32 @@ def test_job_recovery_and_delivery_ignore_other_device_jobs_and_from_sync_notifi
             )
             dumped = notif.model_dump(exclude={"type"}, exclude_none=True)
             assert "from_sync" not in dumped
+
+    asyncio.run(run())
+
+
+def test_a_peer_before_the_code_stub_schema_is_refused_at_the_handshake(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            assert await server_app.state.sync_store.schema_version() == 15
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=server_app),
+                base_url="http://127.0.0.1",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client:
+                pushed = await client.post(
+                    "/api/sync/push",
+                    json={"device_id": "old", "schema_version": 14, "changes": []},
+                )
+                pulled = await client.get(
+                    "/api/sync/pull", params={"since": 0, "schema_version": 14}
+                )
+            for refusal in (pushed, pulled):
+                assert refusal.status_code == 409
+                assert refusal.json()["code"] == "schema_mismatch"
+                assert refusal.json()["client_schema_version"] == 14
 
     asyncio.run(run())
 
@@ -1497,7 +1524,18 @@ async def mentions_of(database: Database, session_id: str) -> list[str]:
     return found
 
 
-def test_code_session_never_appears_in_a_push_or_a_tombstone(tmp_path: Path):
+async def logged_entities(database: Database, session_id: str) -> set[str]:
+    """The entities of every sync_log row that names the session."""
+    async with database.read() as connection:
+        async with connection.execute(
+            "SELECT DISTINCT entity FROM sync_log "
+            "WHERE session_id = ? OR entity_id = ? OR payload LIKE ?",
+            (session_id, session_id, f"%{session_id}%"),
+        ) as cursor:
+            return {row[0] for row in await cursor.fetchall()}
+
+
+def test_code_session_syncs_only_its_stub_row(tmp_path: Path):
     async def run() -> None:
         async with two_backends(tmp_path) as (server_app, laptop_app, token):
             await laptop_app.state.sync_service.configure("http://server.local", token)
@@ -1512,9 +1550,6 @@ def test_code_session_never_appears_in_a_push_or_a_tombstone(tmp_path: Path):
                     connection, code.id, "/work/app"
                 )
             await sessions_store.rename(code.id, "app (renamed)")
-            await sessions_store.set_model(
-                code.id, ModelPick(account="chatgpt:acc-1", model="gpt-5")
-            )
             await EntriesStore(database).append(
                 code.id, [UserEntry(text="hello from a Code session")]
             )
@@ -1536,24 +1571,36 @@ def test_code_session_never_appears_in_a_push_or_a_tombstone(tmp_path: Path):
                 ledger.organization.placements[code.id] = SourcePlacement(name="Work")
 
             pending = await laptop_app.state.sync_store.list_pending_push()
-            assert [c.entity_id for c in pending if c.entity == "session"] == [teach.id]
-            assert await mentions_of(database, code.id) == []
+            assert [c.entity_id for c in pending if c.entity == "session"] == [
+                teach.id,
+                code.id,
+                code.id,
+            ]
+            assert await logged_entities(database, code.id) == {"session"}
 
             await laptop_app.state.sync_service.sync_now()
-            server_sessions = await SessionsStore(server_app.state.database).list()
-            assert [s.id for s in server_sessions] == [teach.id]
-            assert await mentions_of(server_app.state.database, code.id) == []
+            server_store = SessionsStore(server_app.state.database)
+            stub = await server_store.get(code.id)
+            assert stub is not None
+            assert (stub.title, stub.kind) == ("app (renamed)", "code")
+            assert (
+                await CodeSessionsStore(server_app.state.database).get(code.id) is None
+            )
+            assert await EntriesStore(server_app.state.database).list(code.id) == []
+            assert await UsageStore(server_app.state.database).list(code.id) == []
+            assert await logged_entities(server_app.state.database, code.id) == {
+                "session"
+            }
 
             assert await sessions_store.delete(code.id)
             await laptop_app.state.sync_service.sync_now()
-            assert await mentions_of(database, code.id) == []
-            assert await mentions_of(server_app.state.database, code.id) == []
+            assert await server_store.get(code.id) is None
             assert await CodeSessionsStore(database).get(code.id) is None
 
     asyncio.run(run())
 
 
-def test_initial_snapshot_skips_code_sessions_and_everything_hanging_off_them(
+def test_initial_snapshot_sends_a_code_session_as_a_stub_and_nothing_hanging_off_it(
     tmp_path: Path,
 ):
     async def run() -> None:
@@ -1599,21 +1646,28 @@ def test_initial_snapshot_skips_code_sessions_and_everything_hanging_off_them(
 
             await laptop_app.state.sync_service.configure("http://server.local", token)
             logged = await laptop_app.state.sync_store.list_pending_push()
-            assert [c.entity_id for c in logged if c.entity == "session"] == ["teach-1"]
-            assert await mentions_of(database, "code-1") == []
+            assert sorted(c.entity_id for c in logged if c.entity == "session") == [
+                "code-1",
+                "teach-1",
+            ]
+            assert await logged_entities(database, "code-1") == {"session"}
             assert await mentions_of(database, "code-e1") == []
 
             await laptop_app.state.sync_service.sync_now()
             server_sessions = await SessionsStore(server_app.state.database).list()
-            assert [s.id for s in server_sessions] == ["teach-1"]
+            assert sorted(s.id for s in server_sessions) == ["code-1", "teach-1"]
+            assert await EntriesStore(server_app.state.database).list("code-1") == []
 
     asyncio.run(run())
 
 
-def test_incoming_code_sessions_are_rejected(tmp_path: Path):
+def test_an_incoming_code_session_is_kept_as_a_stub_and_its_entries_are_refused(
+    tmp_path: Path,
+):
     async def run() -> None:
         async with two_backends(tmp_path) as (server_app, laptop_app, token):
-            change = SyncChange(
+            stamp = "2026-11-26T00:00:00+00:00"
+            session = SyncChange(
                 change_seq=1,
                 entity="session",
                 op="upsert",
@@ -1623,22 +1677,238 @@ def test_incoming_code_sessions_are_rejected(tmp_path: Path):
                     "id": "code-1",
                     "title": "app",
                     "kind": "code",
-                    "created_at": "2026-11-26T00:00:00+00:00",
-                    "updated_at": "2026-11-26T00:00:00+00:00",
+                    "created_at": stamp,
+                    "updated_at": stamp,
                 },
                 origin_device_id="other-device",
                 origin_seq=1,
                 created_at="2026-11-26T00:00:00Z",
             )
-            with pytest.raises(InvalidSyncPayloadError, match="Code sessions"):
-                validate_inbound_change(change)
+            entry = SyncChange(
+                change_seq=2,
+                entity="entry",
+                op="upsert",
+                entity_id="code-e1",
+                session_id="code-1",
+                payload={
+                    "session_id": "code-1",
+                    "entry_id": "code-e1",
+                    "kind": "user",
+                    "payload": UserEntry(entry_id="code-e1", text="hi").model_dump(
+                        mode="json"
+                    ),
+                    "created_at": stamp,
+                },
+                origin_device_id="other-device",
+                origin_seq=2,
+                created_at="2026-11-26T00:00:00Z",
+            )
+            assert validate_inbound_change(session) == "code-1"
+            await server_app.state.sync_store.apply_server_push(
+                [session], origin_device_id="other-device"
+            )
             with pytest.raises(InvalidSyncPayloadError, match="Code sessions"):
                 await server_app.state.sync_store.apply_server_push(
-                    [change], origin_device_id="other-device"
+                    [entry], origin_device_id="other-device"
                 )
-            summary = await laptop_app.state.sync_store.apply_pulled_changes([change])
-            assert summary.applied == 0
+            summary = await laptop_app.state.sync_store.apply_pulled_changes([session])
+
+            assert summary.applied == 1
             for app in (server_app, laptop_app):
-                assert await SessionsStore(app.state.database).get("code-1") is None
+                stub = await SessionsStore(app.state.database).get("code-1")
+                assert stub is not None and stub.kind == "code"
+                assert await CodeSessionsStore(app.state.database).get("code-1") is None
 
     asyncio.run(run())
+
+
+async def run_until_cancelled() -> EmissionStats:
+    await asyncio.sleep(60)
+    return EmissionStats()
+
+
+def test_a_code_session_deleted_elsewhere_closes_its_terminals_and_extraction_here(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            database = laptop_app.state.database
+            sessions_store = SessionsStore(database)
+            code = sessions_store.new_session("app", kind="code")
+            async with database.transaction() as connection:
+                await sessions_store.insert(connection, code)
+                await CodeSessionsStore(database).create(
+                    connection, code.id, "/work/app"
+                )
+            await laptop_app.state.sync_service.sync_now()
+
+            closed: list[str] = []
+
+            async def close_session(session_id: str) -> None:
+                closed.append(session_id)
+
+            laptop_app.state.terminal_service.close_session = close_session
+            extraction = laptop_app.state.extraction_service
+            running = asyncio.create_task(run_until_cancelled())
+            extraction.tasks[code.id] = running
+
+            assert await SessionsStore(server_app.state.database).delete(code.id)
+            await laptop_app.state.sync_service.sync_now()
+
+            assert await sessions_store.get(code.id) is None
+            assert closed == [code.id]
+            assert running.cancelled() or running.cancelling()
+            assert laptop_app.state.session_service.runtimes.get(code.id).deleted
+
+    asyncio.run(run())
+
+
+def test_cancelling_a_sync_during_the_release_of_a_deleted_code_session_still_finishes_it(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            database = laptop_app.state.database
+            sessions_store = SessionsStore(database)
+            code = sessions_store.new_session("app", kind="code")
+            async with database.transaction() as connection:
+                await sessions_store.insert(connection, code)
+                await CodeSessionsStore(database).create(
+                    connection, code.id, "/work/app"
+                )
+            await laptop_app.state.sync_service.sync_now()
+
+            started, proceed = asyncio.Event(), asyncio.Event()
+            closed: list[str] = []
+
+            async def close_session(session_id: str) -> None:
+                started.set()
+                await proceed.wait()
+                closed.append(session_id)
+
+            laptop_app.state.terminal_service.close_session = close_session
+            assert await SessionsStore(server_app.state.database).delete(code.id)
+            syncing = asyncio.create_task(laptop_app.state.sync_service.sync_now())
+            await started.wait()
+            syncing.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await syncing
+            assert closed == []
+
+            proceed.set()
+            await laptop_app.state.sync_service.close()
+            assert closed == [code.id]
+            assert await sessions_store.get(code.id) is None
+
+    asyncio.run(run())
+
+
+def test_an_incoming_delete_of_a_code_session_removes_its_local_placement_like_a_local_delete(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            database = laptop_app.state.database
+            sessions_store = SessionsStore(database)
+            code = sessions_store.new_session("app", kind="code")
+            async with database.transaction() as connection:
+                await sessions_store.insert(connection, code)
+                await CodeSessionsStore(database).create(
+                    connection, code.id, "/work/app"
+                )
+            graph_store = GraphStore(database)
+            async with graph_store.transaction() as ledger:
+                ledger.organization.placements[code.id] = SourcePlacement(name="Work")
+            delete = SyncChange(
+                change_seq=1,
+                entity="session",
+                op="delete",
+                entity_id=code.id,
+                session_id=code.id,
+                payload={"id": code.id},
+                origin_device_id="other-device",
+                origin_seq=1,
+                created_at="2026-11-26T00:00:00Z",
+            )
+
+            summary = await laptop_app.state.sync_store.apply_pulled_changes([delete])
+
+            assert summary.deleted_code_sessions == {code.id}
+            assert code.id not in (await graph_store.read()).organization.placements
+            assert await logged_entities(database, code.id) == set()
+
+    asyncio.run(run())
+
+
+def test_a_cancelled_sync_keeps_its_locks_until_the_commit_settles_and_still_releases_a_deleted_code_session(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            database = laptop_app.state.database
+            sessions_store = SessionsStore(database)
+            code = sessions_store.new_session("app", kind="code")
+            async with database.transaction() as connection:
+                await sessions_store.insert(connection, code)
+                await CodeSessionsStore(database).create(
+                    connection, code.id, "/work/app"
+                )
+            await laptop_app.state.sync_service.sync_now()
+
+            committing, proceed = asyncio.Event(), asyncio.Event()
+            real_commit = database._connection.commit
+
+            async def slow_commit() -> None:
+                async with database._connection.execute(
+                    "SELECT 1 FROM sessions WHERE id = ?", (code.id,)
+                ) as cursor:
+                    deleting = await cursor.fetchone() is None
+                if deleting:
+                    committing.set()
+                    await proceed.wait()
+                await real_commit()
+
+            closed: list[str] = []
+
+            async def close_session(session_id: str) -> None:
+                closed.append(session_id)
+
+            published: list[str] = []
+            real_publish = laptop_app.state.notifications.publish
+
+            def publish(notification) -> None:
+                published.append(notification.type)
+                real_publish(notification)
+
+            laptop_app.state.terminal_service.close_session = close_session
+            laptop_app.state.notifications.publish = publish
+            assert await SessionsStore(server_app.state.database).delete(code.id)
+            database._connection.commit = slow_commit
+            sync_service = laptop_app.state.sync_service
+
+            async def take_edit_lock() -> None:
+                async with sync_service._edit_lock:
+                    pass
+
+            syncing = asyncio.create_task(sync_service.sync_now())
+            try:
+                await committing.wait()
+                syncing.cancel()
+                competing = asyncio.create_task(take_edit_lock())
+                settled, _ = await asyncio.wait({syncing, competing}, timeout=0.3)
+                assert settled == set()
+            finally:
+                proceed.set()
+            with pytest.raises(asyncio.CancelledError):
+                await syncing
+            await competing
+            await sync_service.close()
+
+            assert await sessions_store.get(code.id) is None
+            assert closed == [code.id]
+            assert "chats-changed" in published
+
+    asyncio.run(asyncio.wait_for(run(), 30))

@@ -38,6 +38,13 @@ test('the_kind_filter_keeps_all_sessions_or_only_one_kind', () => {
 	expect(sessions.filter(kindIncludes('chat')).map(({ id }) => id)).toEqual(['c']);
 });
 
+test('a_remote_client_never_lists_code_sessions_but_the_laptop_does', () => {
+	const sessions = [session({ id: 'a' }), session({ id: 'k', kind: 'code' })];
+	expect(sessions.filter(kindIncludes('all', true)).map(({ id }) => id)).toEqual(['a']);
+	expect(sessions.filter(kindIncludes('all', false)).map(({ id }) => id)).toEqual(['a', 'k']);
+	expect(sessions.filter(kindIncludes('code', true))).toEqual([]);
+});
+
 test('the_kind_filter_defaults_to_all_and_survives_reloads', () => {
 	expect(readKindFilter()).toBe('all');
 	saveKindFilter('practice');
