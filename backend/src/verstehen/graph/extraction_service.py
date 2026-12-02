@@ -184,8 +184,6 @@ class ExtractionService:
         coverage_rows: list[CoverageEntry],
         unreadable: tuple[str, ...] | list[str] = (),
     ) -> SessionCoverage:
-        run_failure = self.failure_reasons.get(session_id)
-        reasons = [*([run_failure] if run_failure else []), *unreadable]
         return SessionCoverage(
             total_messages=total,
             covered_count=cov.covered_count,
@@ -197,7 +195,8 @@ class ExtractionService:
                 (c.folded_at for c in coverage_rows),
                 default=None,
             ),
-            failure_reason="; ".join(reasons) or None,
+            failure_reason=self.failure_reasons.get(session_id),
+            unreadable_reason="; ".join(unreadable) or None,
         )
 
     async def code_messages(
@@ -493,8 +492,6 @@ class ExtractionService:
                     tools,
                 )
                 set_phase("merging")
-                if not notes and await self.sessions_store.get(source) is None:
-                    raise asyncio.CancelledError
                 now = timestamp()
                 coverage = (
                     [

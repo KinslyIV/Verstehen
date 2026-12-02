@@ -1,3 +1,4 @@
+import asyncio
 from secrets import token_hex
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -263,5 +264,8 @@ async def merge_findings(
     folded_at: str,
     coverage: list[CoverageEntry] | None = None,
 ) -> EmissionStats:
-    async with graph_store.transaction() as ledger:
+    """Write the merge; a session source deleted in the meantime (sync can do it) is dropped, not written."""
+    async with graph_store.transaction_with_session_ids() as (ledger, session_ids):
+        if coverage is not None and session_id not in session_ids:
+            raise asyncio.CancelledError
         return merge_into(ledger, session_id, findings, verdicts, folded_at, coverage)
