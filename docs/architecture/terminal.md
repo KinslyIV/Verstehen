@@ -36,8 +36,8 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   folder placement). The title is the folder name.
 - **Never synced.** Outgoing changes, snapshots, and tombstones skip code sessions, `append_sync_log`
   returns nothing for them, and an incoming `code` row is rejected ([store](store.md)).
-- Terminal appearance (`font_family`, `font_size` 8 to 32, `ligatures`) is the typed `terminal`
-  setting; it stays local too.
+- Terminal appearance (`font_family`, `font_size` 8 to 32, `ligatures`, `gpu_rendering`) is the
+  typed `terminal` setting; it stays local too.
 
 ## Processes
 
@@ -141,9 +141,13 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 - **Keys.** While a terminal has focus (`focus.ts`: `[data-terminal-pane], .xterm`), the global
   shortcuts (Ctrl+J, Esc ladder, search, question keys) do not fire; xterm gets every key.
 - **Theme.** `theme.ts` builds the xterm theme from the app's theme variables (plus light and dark
-  ANSI palettes) and follows theme changes. xterm uses `fit`, `web-links`, and `webgl` addons.
+  ANSI palettes) and follows theme changes. xterm uses the `fit` and `web-links` addons.
+- **Renderer.** xterm's DOM renderer by default. **GPU rendering** loads the `webgl` addon (back to
+  DOM on context loss); it is off by default because on some GPU drivers in Qt WebEngine its glyphs
+  draw as black boxes. The pane's `data-terminal-renderer` says which one runs.
 - **Settings → Terminal** (desktop only): a native select listing installed monospace fonts or the
-  system default, a size field clamped 8 to 32, and **Ligatures** (off by default); saves send only
+  system default, a size field clamped 8 to 32, **Ligatures**, and **GPU rendering** (both off by
+  default); saves send only
   the `terminal` group. Open terminals
   update at once through `terminal-settings.svelte.ts`.
 - **Ligatures** (`ligatures.ts`): the official xterm ligatures addon needs Node, so the page fetches

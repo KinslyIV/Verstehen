@@ -13,7 +13,7 @@ vi.mock('#lib/api/client.js', () => ({
 async function renderTerminal() {
 	const current: Settings = {
 		quizzing: 'free',
-		terminal: { font_family: null, font_size: 13, ligatures: false }
+		terminal: { font_family: null, font_size: 13, ligatures: false, gpu_rendering: false }
 	};
 	vi.mocked(getSettings).mockReset().mockResolvedValue(current);
 	vi.mocked(saveSettings)
@@ -30,7 +30,7 @@ test('terminal_font_picker_saves_only_the_terminal_group', async () => {
 	await screen.getByRole('combobox', { name: 'Font' }).selectOptions('Fira Code');
 	await vi.waitFor(() =>
 		expect(saveSettings).toHaveBeenCalledWith({
-			terminal: { font_family: 'Fira Code', font_size: 13, ligatures: false }
+			terminal: { font_family: 'Fira Code', font_size: 13, ligatures: false, gpu_rendering: false }
 		})
 	);
 });
@@ -42,13 +42,13 @@ test('terminal_font_size_is_clamped_and_saved_on_enter_and_ligatures_switch_save
 	await userEvent.keyboard('{Enter}');
 	await vi.waitFor(() =>
 		expect(saveSettings).toHaveBeenCalledWith({
-			terminal: { font_family: null, font_size: 32, ligatures: false }
+			terminal: { font_family: null, font_size: 32, ligatures: false, gpu_rendering: false }
 		})
 	);
 	await screen.getByRole('switch', { name: 'Ligatures' }).click();
 	await vi.waitFor(() =>
 		expect(saveSettings).toHaveBeenLastCalledWith({
-			terminal: { font_family: null, font_size: 13, ligatures: true }
+			terminal: { font_family: null, font_size: 13, ligatures: true, gpu_rendering: false }
 		})
 	);
 });
@@ -57,12 +57,12 @@ test('a_setting_changed_elsewhere_after_the_page_loaded_is_not_overwritten_by_a_
 	const { screen } = await renderTerminal();
 	vi.mocked(getSettings).mockResolvedValue({
 		quizzing: 'choice',
-		terminal: { font_family: null, font_size: 13, ligatures: false }
+		terminal: { font_family: null, font_size: 13, ligatures: false, gpu_rendering: false }
 	});
 	await screen.getByRole('switch', { name: 'Ligatures' }).click();
 	await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
 	expect(vi.mocked(saveSettings).mock.calls[0]![0]).toEqual({
-		terminal: { font_family: null, font_size: 13, ligatures: true }
+		terminal: { font_family: null, font_size: 13, ligatures: true, gpu_rendering: false }
 	});
 });
 
@@ -85,7 +85,7 @@ test('a_font_size_edit_made_during_another_save_is_saved_after_it', async () => 
 	await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2));
 	expect(saveSettings).toHaveBeenLastCalledWith(
 		expect.objectContaining({
-			terminal: { font_family: null, font_size: 20, ligatures: true }
+			terminal: { font_family: null, font_size: 20, ligatures: true, gpu_rendering: false }
 		})
 	);
 });
@@ -109,7 +109,9 @@ test('a_size_changed_back_while_the_first_save_is_pending_is_saved_and_wins', as
 	release();
 	await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(2));
 	expect(saveSettings).toHaveBeenLastCalledWith(
-		expect.objectContaining({ terminal: { font_family: null, font_size: 13, ligatures: false } })
+		expect.objectContaining({
+			terminal: { font_family: null, font_size: 13, ligatures: false, gpu_rendering: false }
+		})
 	);
 	await vi.waitFor(() => expect(stored.terminal?.font_size).toBe(13));
 	await expect.element(field).toHaveValue(13);
@@ -130,4 +132,16 @@ test('text_typed_after_a_size_save_started_is_kept_when_it_finishes', async () =
 	await vi.waitFor(() => expect(saveSettings).toHaveBeenCalledTimes(1));
 	await expect.element(screen.getByRole('switch', { name: 'Ligatures' })).toBeEnabled();
 	await expect.element(field).toHaveValue(15);
+});
+
+test('gpu_rendering_is_off_by_default_and_its_switch_saves_it', async () => {
+	const { screen } = await renderTerminal();
+	const gpu = screen.getByRole('switch', { name: 'GPU rendering' });
+	await expect.element(gpu).not.toBeChecked();
+	await gpu.click();
+	await vi.waitFor(() =>
+		expect(saveSettings).toHaveBeenLastCalledWith({
+			terminal: { font_family: null, font_size: 13, ligatures: false, gpu_rendering: true }
+		})
+	);
 });

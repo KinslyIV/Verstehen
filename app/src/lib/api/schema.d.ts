@@ -3504,6 +3504,11 @@ export interface components {
 			 * @default false
 			 */
 			ligatures: boolean;
+			/**
+			 * Gpu Rendering
+			 * @default false
+			 */
+			gpu_rendering: boolean;
 		};
 		/** TextPart */
 		TextPart: {
