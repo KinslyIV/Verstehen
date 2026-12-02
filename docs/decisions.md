@@ -23,6 +23,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **The hook publishes `chats-changed`** so the ring refreshes. Alternative: `turn-settled`; consequence: plugins and sync are not woken by coding turns.
 - **`Code · project` names Code sources** in graph titles, clusters, the index, and costs, but not the editable source label (it would be saved back as the title). Alternative: prefix everywhere; consequence: the chains table shows the plain project name.
 - **Code session sidebar placements are not synced** with the stub. Alternative: sync folder placement; consequence: a Code session sits at the top level on other devices (where it is hidden anyway).
+- **Code coverage rows sync like all graph data** (review round 1 asked to keep them local). Alternative: keep Code coverage on the laptop; consequence: other devices receive per-message hashes and token counts, no conversation content (user decision 9).
+- **Only Code sessions remember a `trigger` skipped during a run** and recheck the threshold once when it settles. Alternative: the same for teaching; consequence: teaching keeps LearnHarness's behaviour (a skipped trigger waits for the next turn).
+- **Unreadable transcripts show as the coverage `failure_reason`, computed on every coverage read** and joined with a run failure by "; ", even when everything readable is covered. Alternative: report only during a run; consequence: the warning stays visible until the file is readable or gone.
+- **Migration 0015 keeps one history row per conversation** (earliest time as `recorded_at`, latest as `updated_at`, the latest row's agent, pane, and non-null path) and queues one stub upsert per existing Code session on paired devices. Alternative: startup code; consequence: no extra code path, and unpaired devices rebuild the log anyway.
+- **A Code session without a local row shows *Open on the laptop*** on any client, from the Code detail endpoint's 404. Alternative: a list flag; consequence: no new field, one request before the message shows.
 
 **Code sessions, step 2a (implementation):**
 
