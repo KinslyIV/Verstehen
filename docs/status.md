@@ -124,7 +124,8 @@ exits cleanly. The `fix/plugin-timing-flakes` branch replaces the four wall-cloc
 assertions with explicit file gates. The `fix/check-reveal-fast-turn` branch fixes `questionArrival`
 so `wasQuestion` only applies to sibling questions in the same assistant message. The
 `t3/replace-mermaid-with-pele` branch renders Mermaid Markdown diagrams with Pele, caches SVGs by
-source, and updates their colors through the app theme. See the [plan](plans/pele-renderer.md).
+source, and updates their colors through the app theme. KaTeX renders formulas in diagram labels.
+See the [plan](plans/pele-renderer.md).
 The `option-letters` branch letters single-select options A–Z in the question dock, answered cards,
 side chat, and the model's answer result (LH `c3ff55ff`, `7fa9e1fc`); see the
 [plan](plans/letters-pdf-figures.md), which also covers the PyMuPDF switch and PDF figure annotation.

@@ -40,7 +40,8 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   saved in localStorage and applied before first paint.
 - Mermaid fences lazy-load Pele. Its SVGs are cached by source and receive
   unique fragment IDs. Diagram colors follow the app theme through CSS. Pele renders with links and
-  images disabled. The Svelte block owns source copy, expansion, and error recovery.
+  images disabled. KaTeX supplies measured MathML for `$$...$$` in supported diagram labels.
+  The Svelte block owns source copy, expansion, and error recovery.
 - **New sessions:** `/session/new` is the teaching screen, `/session/new?mode=practice` the
   practice one, and `/session/new?mode=chat` the general chat one; the `Teach | Practice | Chat`
   toggle navigates between them without remounting, so the draft and picked nodes stay (`NodePicker`

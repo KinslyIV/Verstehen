@@ -127,6 +127,30 @@ test('mermaid_renders_a_valid_graph', async () => {
 	expect(svg).toContain('pele-flowchart');
 });
 
+test('mermaid_typesets_math_in_node_and_edge_labels', async () => {
+	await render(Assistant, {
+		content:
+			'```mermaid\n' +
+			String.raw`flowchart LR
+A["Square $$x^2$$"] -->|"$$\frac{a}{b}$$"| B["Result"]
+B --> C["Invalid $$\notARealCommand$$"]
+B --> D["$$\href{https://example.com}{x}$$"]` +
+			'\n```'
+	});
+
+	const diagram = page.getByTestId('md-mermaid');
+	await expect.element(diagram.getByText('Square', { exact: true })).toBeVisible();
+	await expect.element(diagram.getByText('Result', { exact: true })).toBeVisible();
+	await expect.element(diagram.getByText(/Invalid.*notARealCommand/)).toBeVisible();
+	const svg = document.querySelector('[data-testid="md-mermaid"] svg')!;
+	for (const selector of ['math msup', 'math mfrac']) {
+		const bounds = svg.querySelector(selector)?.getBoundingClientRect();
+		expect(bounds?.width).toBeGreaterThan(0);
+		expect(bounds?.height).toBeGreaterThan(0);
+	}
+	expect(svg.querySelector('a, [href], [src]')).toBeNull();
+});
+
 test('mermaid_cache_returns_the_same_diagram_with_a_fresh_id', async () => {
 	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
 	const render = vi.mocked(renderWithPele);

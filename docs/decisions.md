@@ -683,6 +683,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Pele renders Mermaid fences.** LH uses Mermaid.js. Verstehen keeps the same fence syntax and
   uses Pele's layout and CSS theming. Layout and handling of some Mermaid syntax can differ.
+  Pele delegates formula labels to KaTeX and embeds the measured MathML in the SVG.
 - **`/session/new`** instead of LH's `/chat/new`.
 - **Touch on `/graph`:** a tap opens the card, a press and hold the menu, any drag pans, and a pinch
   zooms; touch never drags a node. Mouse input is LH's.

@@ -13,10 +13,26 @@ test(`markdown-rendering`, async ({ page }, testInfo) => {
 	await expect(page.locator('pre code')).toContainText('const rate');
 	const diagram = page.getByTestId('md-mermaid');
 	await expect(diagram.locator('svg.pele-flowchart')).toBeVisible();
+	const exponent = diagram.locator('math msup');
+	const fraction = diagram.locator('math mfrac');
+	await expect(exponent).toBeVisible();
+	await expect(fraction).toBeVisible();
 	await diagram.getByRole('button', { name: 'Expand diagram' }).click();
 	await expect(diagram).toHaveAttribute('data-mermaid-focus', '');
 	await page.keyboard.press('Escape');
 	await expect(diagram).not.toHaveAttribute('data-mermaid-focus');
-	await diagram.screenshot({ path: testInfo.outputPath('diagram.png') });
+	await expect(page.locator('html')).toHaveClass(/dark/);
+	await diagram.screenshot({ path: testInfo.outputPath('diagram-dark.png') });
+
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
+	const settings = page.getByTestId('settings-dialog');
+	await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+	await settings.getByRole('button', { name: 'Light', exact: true }).click();
+	await page.keyboard.press('Escape');
+	await expect(settings).toBeHidden();
+	await expect(page.locator('html')).not.toHaveClass(/dark/);
+	await expect(exponent).toBeVisible();
+	await expect(fraction).toBeVisible();
+	await diagram.screenshot({ path: testInfo.outputPath('diagram-light.png') });
 	await page.getByRole('heading', { name: 'Understanding change' }).scrollIntoViewIfNeeded();
 });
