@@ -49,10 +49,9 @@ FastAPI (/api/files/..., desktop & VERSTEHEN_VERIFY_TOKEN only; 404 elsewhere):
     after switching or restarting restores attached items, open tabs, active tab, and reading
     position (files moved/deleted on disk show a clean notice).
 - **What changes:**
-  - **Storage & sync:** migration `0015_session_files.sql` (next free migration number on `dev` at
-    merge time; renumber if Code agent 2b merges first) adds local-only `session_files` (never synced,
-    cascades on session delete) and bumps the sync schema version so older peers refuse sync until
-    updated for `UserEntry.references`.
+  - **Storage & sync:** migration `0016_session_files.sql` adds local-only `session_files` (never
+    synced, cascades on session delete) and bumps the sync schema version so older peers refuse sync
+    until updated for `UserEntry.references`.
   - **Backend:** `store/session_files.py` (`SessionFilesStore`), `FileReference` on `UserEntry`
     (`store/entries.py`) wired through projection/compaction/sidechat/Chat transcript/turns/delivery,
     `SourceAccess` session-scoped `extra_folders`/`extra_files` (`teaching/files/access.py`) passed
@@ -64,7 +63,7 @@ FastAPI (/api/files/..., desktop & VERSTEHEN_VERIFY_TOKEN only; 404 elsewhere):
     in `composer.svelte` / `session-thread.svelte` / `controller.svelte.ts`, clickable citation cards
     in `learner-message.svelte`, and `/session/new` attach controls.
 - **Non-obvious effects:**
-  - Migration `0015` (or next number at merge time) bumps the schema version, so paired desktop/server
+  - Migration `0016` bumps the schema version, so paired desktop/server
     setups update the server once via Settings → Sync before syncing resumes; `session_files` rows
     stay laptop-only while `UserEntry.references` sync cleanly with sessions (citation cards render
     read-only on remote/phone clients, and the **Files** tab is hidden there).
@@ -154,11 +153,11 @@ FastAPI (/api/files/..., desktop & VERSTEHEN_VERIFY_TOKEN only; 404 elsewhere):
 - **Stop and report to the user** if `DESKTOP_CSP` or QtWebEngine hits an issue with the worker or
   bundled assets.
 
-### 2. Storage & sync (`0015_session_files.sql`, `SessionFilesStore`, `UserEntry.references`)
-- `backend/src/verstehen/store/migrations/0015_session_files.sql` (renumber if Code agent `2b` merges
-  first) + `make lock-migrations`: creates `session_files(session_id TEXT PRIMARY KEY REFERENCES
-  sessions(id) ON DELETE CASCADE, attachments TEXT NOT NULL, viewer_state TEXT NOT NULL, updated_at
-  TEXT NOT NULL)` and bumps the schema version for `UserEntry.references`.
+### 2. Storage & sync (`0016_session_files.sql`, `SessionFilesStore`, `UserEntry.references`)
+- `backend/src/verstehen/store/migrations/0016_session_files.sql` + `make lock-migrations`: creates
+  `session_files(session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE, attachments
+  TEXT NOT NULL, viewer_state TEXT NOT NULL, updated_at TEXT NOT NULL)` and bumps the schema
+  version for `UserEntry.references`.
 - `backend/src/verstehen/store/session_files.py`: `AttachedPath`, `OpenFileTab`, `SessionViewerState`,
   `SessionFilesRecord`, and `SessionFilesStore` (`get`, `save_attachments`, `save_viewer_state`,
   `set_initial`); never included in `store/sync.py` push/pull/snapshot/tombstones.
