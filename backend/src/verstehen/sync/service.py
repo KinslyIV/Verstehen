@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.runtime import RuntimeRegistry
+from verstehen.store.database import wait_for_completion
 from verstehen.store.sync import (
     AcceptedChange,
     ApplySummary,
@@ -380,20 +381,32 @@ class SyncService:
             await record_prompt_snapshot(self.sync_store, self.data_dir)
 
     async def _apply_pulled(
-        self, changes: list[SyncChange], **options: Any
+        self,
+        changes: list[SyncChange],
+        bookkeeping: Callable[[], None],
+        **options: Any,
     ) -> ApplySummary:
-        """Apply pulled changes as one task the caller only waits on, so a cancel cannot split the commit
-        from what must follow it: starting the release of deleted Code sessions and the notifications.
+        """Apply pulled changes as one task: the commit, the caller's bookkeeping, the release of deleted
+        Code sessions, and the notifications. A cancelled caller keeps its locks until the task settles.
         """
-        work = asyncio.ensure_future(self._apply_and_follow_up(changes, options))
+        work = asyncio.ensure_future(
+            self._apply_and_follow_up(changes, bookkeeping, options)
+        )
         self._applies.add(work)
         work.add_done_callback(self._applies.discard)
-        return await asyncio.shield(work)
+        if await wait_for_completion(work):
+            work.exception()
+            raise asyncio.CancelledError
+        return work.result()
 
     async def _apply_and_follow_up(
-        self, changes: list[SyncChange], options: dict[str, Any]
+        self,
+        changes: list[SyncChange],
+        bookkeeping: Callable[[], None],
+        options: dict[str, Any],
     ) -> ApplySummary:
         summary = await self.sync_store.apply_pulled_changes(changes, **options)
+        bookkeeping()
         if summary.deleted_code_sessions and self._release_code_sessions is not None:
             release = asyncio.create_task(
                 self._release_deleted(summary.deleted_code_sessions)
@@ -461,14 +474,18 @@ class SyncService:
                     return 0
                 remaining = {k: v for k, v in self._deferred.items() if k != session_id}
                 cursor = self._compute_db_cursor(remaining, self._seen_seq)
+
+                def forget_deferred() -> None:
+                    self._deferred.pop(session_id, None)
+
                 async with self._edit_lock:
                     summary = await self._apply_pulled(
                         queued,
+                        forget_deferred,
                         advance_pulled_seq=cursor,
                         on_prompt_winners=write_winners,
                         on_prompt_rollback=rollback_winners,
                     )
-                self._deferred.pop(session_id, None)
         await self._wait_for_releases()
         return summary.applied
 
@@ -659,15 +676,18 @@ class SyncService:
                         provisional_deferred, provisional_seen
                     )
 
+                    def remember_pull() -> None:
+                        self._seen_seq = provisional_seen
+                        self._deferred = provisional_deferred
+
                     async with self._edit_lock:
                         await self._apply_pulled(
                             ready,
+                            remember_pull,
                             advance_pulled_seq=db_cursor,
                             on_prompt_winners=write_winners,
                             on_prompt_rollback=rollback_winners,
                         )
-                    self._seen_seq = provisional_seen
-                    self._deferred = provisional_deferred
 
             await self._wait_for_releases()
             if not has_more:

@@ -1842,7 +1842,7 @@ def test_an_incoming_delete_of_a_code_session_removes_its_local_placement_like_a
     asyncio.run(run())
 
 
-def test_cancelling_a_sync_during_the_commit_of_a_code_session_delete_still_releases_it(
+def test_a_cancelled_sync_keeps_its_locks_until_the_commit_settles_and_still_releases_a_deleted_code_session(
     tmp_path: Path,
 ):
     async def run() -> None:
@@ -1887,13 +1887,25 @@ def test_cancelling_a_sync_during_the_commit_of_a_code_session_delete_still_rele
             laptop_app.state.notifications.publish = publish
             assert await SessionsStore(server_app.state.database).delete(code.id)
             database._connection.commit = slow_commit
-            syncing = asyncio.create_task(laptop_app.state.sync_service.sync_now())
-            await committing.wait()
-            syncing.cancel()
+            sync_service = laptop_app.state.sync_service
+
+            async def take_edit_lock() -> None:
+                async with sync_service._edit_lock:
+                    pass
+
+            syncing = asyncio.create_task(sync_service.sync_now())
+            try:
+                await committing.wait()
+                syncing.cancel()
+                competing = asyncio.create_task(take_edit_lock())
+                settled, _ = await asyncio.wait({syncing, competing}, timeout=0.3)
+                assert settled == set()
+            finally:
+                proceed.set()
             with pytest.raises(asyncio.CancelledError):
                 await syncing
-            proceed.set()
-            await laptop_app.state.sync_service.close()
+            await competing
+            await sync_service.close()
 
             assert await sessions_store.get(code.id) is None
             assert closed == [code.id]
