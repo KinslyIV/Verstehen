@@ -88,3 +88,21 @@ test('a_new_focus_token_focuses_the_textarea', async () => {
 	await screen.rerender({ onsend: vi.fn(), focusToken: 1 });
 	await expect.element(screen.getByRole('textbox')).toHaveFocus();
 });
+
+test('more_than_five_quotes_show_a_limit_and_block_sending', async () => {
+	const send = vi.fn();
+	const references = Array.from({ length: 7 }, (_, page) => ({
+		path: '/n/a.pdf',
+		name: 'a.pdf',
+		page: page + 1,
+		quote: `Quote ${page}`
+	}));
+	const screen = await render(Composer, { onsend: send, references });
+	await screen.getByRole('textbox').fill('Explain');
+	await expect
+		.element(screen.getByTestId('composer-references-limit'))
+		.toHaveTextContent('At most 5 quotes per message — remove 2 to send.');
+	await userEvent.keyboard('{Enter}');
+	expect(send).not.toHaveBeenCalled();
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+});

@@ -290,3 +290,26 @@ def test_regular_file_refuses_a_symlinked_parent_directory(tmp_path: Path):
     with pytest.raises(OSError):
         with regular_file(tmp_path / "link" / "dir" / "f.txt"):
             pass
+
+
+def test_attached_roots_are_never_resolved_by_name_after_opening(
+    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
+):
+    folder = home / "course"
+    folder.mkdir()
+    file = home / "paper.txt"
+    file.write_text("hi")
+    resolved: list[Path] = []
+    original = Path.resolve
+
+    def spy(self: Path, strict: bool = False) -> Path:
+        resolved.append(self)
+        return original(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", spy)
+    access = restricted(
+        home, tmp_path, extra_folders=[str(folder)], extra_files=[str(file)]
+    )
+    assert access.unavailable == 0
+    assert folder not in resolved and file not in resolved
+    assert access.folders == [folder] and access.files == [file]

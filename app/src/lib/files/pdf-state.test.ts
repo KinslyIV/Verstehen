@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { normalizeText, countMatches, stepMatch } from './pdf-search.js';
+import { normalizeText, countMatches, matchLocation, stepMatch } from './pdf-search.js';
 import {
 	clampPage,
 	clampZoom,
@@ -60,4 +60,19 @@ test('the_invert_preference_persists', () => {
 	expect(loadInvert()).toBe(false);
 	saveInvert(true);
 	expect(loadInvert()).toBe(true);
+});
+
+test('a_match_number_maps_to_its_page_and_occurrence_on_that_page', () => {
+	const result = {
+		pages: [
+			{ page: 1, count: 2 },
+			{ page: 3, count: 1 }
+		],
+		total: 3
+	};
+	expect(matchLocation(result, 1)).toEqual({ page: 1, occurrence: 0 });
+	expect(matchLocation(result, 2)).toEqual({ page: 1, occurrence: 1 });
+	expect(matchLocation(result, 3)).toEqual({ page: 3, occurrence: 0 });
+	expect(matchLocation(result, 0)).toBeNull();
+	expect(matchLocation(result, 4)).toBeNull();
 });

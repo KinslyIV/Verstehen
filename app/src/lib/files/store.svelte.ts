@@ -122,7 +122,7 @@ export class SessionFilesController {
 			this.tabs = this.tabs.filter((tab) => isInsideRoots(tab.path, this.attachments));
 			if (!this.tabs.some((tab) => tab.path === this.activePath))
 				this.activePath = this.tabs[0]?.path ?? null;
-			if (this.differsFromSaved(state.viewer_state)) this.saveSoon(0);
+			if (this.dirty || this.differsFromSaved(state.viewer_state)) this.saveSoon(0);
 			for (const key of [...this.directories.keys()])
 				if (key === path || key.startsWith(path + '/')) this.directories.delete(key);
 			for (const key of [...this.expanded])

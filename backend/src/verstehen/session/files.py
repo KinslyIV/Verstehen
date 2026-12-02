@@ -16,6 +16,7 @@ from verstehen.store.session_files import (
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import FileAccessSettings
 from verstehen.teaching.files.access import (
+    DIRECTORY_FLAGS,
     SourceAccess,
     open_directory,
     open_directory_at,
@@ -182,8 +183,9 @@ def attachment_exists(attachment: AttachedPath) -> bool:
     path = Path(attachment.path)
     try:
         if attachment.kind == "folder":
-            with open_directory(path):
-                return os.access(path, os.R_OK | os.X_OK)
+            with open_directory(path) as fd:
+                os.close(os.open(".", DIRECTORY_FLAGS, dir_fd=fd))
+                return True
         with regular_file(path):
             return True
     except OSError, ValueError:
@@ -207,6 +209,21 @@ def is_inside_roots(path: Path, roots: list[AttachedPath]) -> bool:
         path == Path(root.path)
         or (root.kind == "folder" and path.is_relative_to(root.path))
         for root in roots
+    )
+
+
+def prune_viewer_state(
+    state: SessionViewerState, attachments: list[AttachedPath]
+) -> SessionViewerState:
+    """Drop tabs outside the attachments and repair the active tab."""
+    tabs = [tab for tab in state.tabs if is_inside_roots(Path(tab.path), attachments)]
+    paths = [tab.path for tab in tabs]
+    active = state.active_path
+    return state.model_copy(
+        update={
+            "tabs": tabs,
+            "active_path": active if active in paths else (paths[0] if paths else None),
+        }
     )
 
 
@@ -290,24 +307,9 @@ class SessionFilesService:
             saved = await self._save_attachments(session_id, kept)
             if isinstance(saved, Refused):
                 return saved
-            viewer_state = saved.viewer_state
-            tabs = [
-                tab
-                for tab in viewer_state.tabs
-                if is_inside_roots(Path(tab.path), kept)
-            ]
-            if len(tabs) == len(viewer_state.tabs):
+            remaining = prune_viewer_state(saved.viewer_state, kept)
+            if remaining == saved.viewer_state:
                 return saved
-            paths = [tab.path for tab in tabs]
-            active = viewer_state.active_path
-            remaining = viewer_state.model_copy(
-                update={
-                    "tabs": tabs,
-                    "active_path": active
-                    if active in paths
-                    else (paths[0] if paths else None),
-                }
-            )
             await self.session_files_store.save_viewer_state(session_id, remaining)
             return await self._state(session_id)
 
@@ -339,7 +341,10 @@ class SessionFilesService:
         if invalid:
             return Refused(400, {"error": invalid})
         async with self._session_lock(session_id):
-            await self.session_files_store.save_viewer_state(session_id, state)
+            attachments = await self._attachments(session_id)
+            await self.session_files_store.save_viewer_state(
+                session_id, prune_viewer_state(state, attachments)
+            )
             return await self._state(session_id)
 
     def _access(self) -> SourceAccess:

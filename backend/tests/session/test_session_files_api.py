@@ -1,8 +1,10 @@
 import asyncio
 import os
 from pathlib import Path
+from typing import cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from verstehen.app import DESKTOP_CSP, create_app
@@ -536,7 +538,7 @@ def test_concurrent_detaches_leave_neither_root_attached(
     other = tmp_path / "other"
     other.mkdir()
     attach(client, session_id, library, other)
-    service = client.app.state.session_files_service
+    service = cast(FastAPI, client.app).state.session_files_service
 
     async def detach_both():
         await asyncio.gather(
@@ -544,6 +546,7 @@ def test_concurrent_detaches_leave_neither_root_attached(
             service.detach(session_id, str(other)),
         )
 
+    assert client.portal is not None
     client.portal.call(detach_both)
     assert client.get(f"/api/files/sessions/{session_id}").json()["attachments"] == []
 
@@ -559,3 +562,24 @@ def test_retrying_a_create_request_succeeds_after_its_attached_file_moved(
     retry = client.post("/api/sessions", json=body)
     assert retry.status_code == 200
     assert retry.json()["id"] == first.json()["id"]
+
+
+def test_stale_viewer_state_save_cannot_resurrect_a_detached_tab(
+    client: TestClient, session_id: str, library: Path, tmp_path: Path
+):
+    other = tmp_path / "other.md"
+    other.write_text("x")
+    attach(client, session_id, library, other)
+    client.delete(
+        f"/api/files/sessions/{session_id}/attachments", params={"path": str(library)}
+    )
+    stale = {
+        "tabs": [{"path": str(library / "code.py")}, {"path": str(other)}],
+        "active_path": str(library / "code.py"),
+    }
+    saved = client.put(f"/api/files/sessions/{session_id}/state", json=stale)
+    expected = [{"path": str(other), "page": None, "zoom": None, "scroll_top": None}]
+    assert saved.json()["viewer_state"]["tabs"] == expected
+    assert saved.json()["viewer_state"]["active_path"] == str(other)
+    listed = client.get(f"/api/files/sessions/{session_id}").json()
+    assert listed["viewer_state"]["tabs"] == expected

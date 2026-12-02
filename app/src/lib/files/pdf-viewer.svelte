@@ -18,7 +18,13 @@
 	import FileError from './file-error.svelte';
 	import PdfOutline from './pdf-outline.svelte';
 	import { loadPdfJs, openPdfDocument, type OutlineItem } from './pdf-loader.js';
-	import { PdfTextIndex, stepMatch, type SearchResult } from './pdf-search.js';
+	import {
+		highlightPageMatches,
+		matchLocation,
+		PdfTextIndex,
+		stepMatch,
+		type SearchResult
+	} from './pdf-search.js';
 	import {
 		clampPage,
 		clampZoom,
@@ -58,6 +64,7 @@
 	type RenderedPage = {
 		scale: number;
 		cancelled: boolean;
+		ready?: boolean;
 		task?: { cancel: () => void };
 		textLayer?: { cancel: () => void };
 	};
@@ -76,6 +83,7 @@
 	let searchOpen = $state(false);
 	let query = $state('');
 	let result = $state.raw<SearchResult | null>(null);
+	let resultQuery = $state('');
 	let matchNumber = $state(0);
 	let root = $state<HTMLElement>();
 	let scroller = $state<HTMLElement>();
@@ -85,8 +93,12 @@
 	let textIndex: PdfTextIndex | undefined;
 	const visible = new SvelteSet<number>();
 	let observer: IntersectionObserver | undefined;
+	let pendingRevealPage: number | null = null;
 
 	const numPages = $derived(doc?.numPages ?? 0);
+	const activeMatch = $derived(
+		searchOpen && result?.total && matchNumber ? matchLocation(result, matchNumber) : null
+	);
 
 	$effect(() => {
 		void [sessionId, path, attempt];
@@ -204,7 +216,10 @@
 			canvas.style.height = `${Math.floor(viewport.height)}px`;
 			const textContainer = document.createElement('div');
 			textContainer.className = 'textLayer';
-			textContainer.style.setProperty('--total-scale-factor', String(entry.scale));
+			textContainer.style.setProperty(
+				'--total-scale-factor',
+				String(entry.scale * pdfPage.userUnit)
+			);
 			element.replaceChildren(canvas, textContainer);
 			const task = pdfPage.render({
 				canvas,
@@ -219,9 +234,47 @@
 			entry.task = task;
 			entry.textLayer = textLayer;
 			await Promise.all([task.promise, textLayer.render()]);
+			if (entry.cancelled) return;
+			entry.ready = true;
+			const mark = highlightPage(number);
+			if (pendingRevealPage === number) {
+				pendingRevealPage = null;
+				if (mark) scrollMarkIntoView(mark);
+			}
 		} catch {
 			if (!entry.cancelled) rendered.delete(number);
 		}
+	}
+
+	function highlightPage(number: number): HTMLElement | null {
+		const layer = pageEls[number - 1]?.querySelector<HTMLElement>('.textLayer');
+		if (!layer) return null;
+		const query = searchOpen && result?.total ? resultQuery : '';
+		const occurrence = activeMatch?.page === number ? activeMatch.occurrence : null;
+		return highlightPageMatches(layer, query, occurrence);
+	}
+
+	function scrollMarkIntoView(mark: HTMLElement) {
+		if (!scroller) return;
+		const offset = mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+		scroller.scrollTop += offset - scroller.clientHeight / 3;
+	}
+
+	$effect(() => {
+		void [searchOpen, result, resultQuery, activeMatch];
+		untrack(() => {
+			for (const [number, entry] of rendered) if (entry.ready) highlightPage(number);
+		});
+	});
+
+	async function revealActiveMatch() {
+		await tick();
+		const match = activeMatch;
+		if (!match) return;
+		const mark = pageEls[match.page - 1]?.querySelector<HTMLElement>('mark.pdf-match-active');
+		if (mark) return scrollMarkIntoView(mark);
+		pendingRevealPage = rendered.get(match.page)?.ready ? null : match.page;
+		jumpTo(match.page);
 	}
 
 	function unloadPage(number: number) {
@@ -317,8 +370,9 @@
 			const found = await index.search(needle);
 			if (stale || !found) return;
 			result = found;
+			resultQuery = needle;
 			matchNumber = found.total ? 1 : 0;
-			if (found.total) jumpTo(found.pages[0].page);
+			if (found.total) void revealActiveMatch();
 		}, SEARCH_DELAY_MS);
 		return () => {
 			stale = true;
@@ -328,9 +382,8 @@
 
 	function stepSearch(step: 1 | -1) {
 		if (!result?.total) return;
-		const [next, target] = stepMatch(result, matchNumber, step);
-		matchNumber = next;
-		jumpTo(target);
+		matchNumber = stepMatch(result, matchNumber, step)[0];
+		void revealActiveMatch();
 	}
 
 	function onkeydown(event: KeyboardEvent) {
@@ -576,6 +629,22 @@
 	}
 	.pdf-page :global(.textLayer ::selection) {
 		background: color-mix(in srgb, Highlight 40%, transparent);
+	}
+	.pdf-page :global(.textLayer[data-main-rotation='90']) {
+		transform: rotate(90deg) translateY(-100%);
+	}
+	.pdf-page :global(.textLayer[data-main-rotation='180']) {
+		transform: rotate(180deg) translate(-100%, -100%);
+	}
+	.pdf-page :global(.textLayer[data-main-rotation='270']) {
+		transform: rotate(270deg) translateX(-100%);
+	}
+	.pdf-page :global(.textLayer mark.pdf-match) {
+		color: transparent;
+		background: color-mix(in srgb, gold 45%, transparent);
+	}
+	.pdf-page :global(.textLayer mark.pdf-match-active) {
+		background: color-mix(in srgb, orange 65%, transparent);
 	}
 	.pdf-page :global(.textLayer .endOfContent) {
 		display: block;

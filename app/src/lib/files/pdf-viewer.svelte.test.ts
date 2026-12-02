@@ -10,10 +10,15 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	readSessionFileBytes: vi.fn()
 }));
 
-const pageTexts = ['Intro needle alpha', 'Second page text', 'Third page needle'];
+const defaultTexts = ['Intro needle alpha', 'Second page text', 'Third page needle'];
 
 /** A minimal valid PDF: one line of Helvetica text per page and a bookmark per page 1 and 3. */
-function buildPdf(): Uint8Array {
+function buildPdf(
+	texts: string[] = defaultTexts,
+	pageAttributes = '',
+	contentOf = (text: string) => `BT /F1 24 Tf 50 700 Td (${text}) Tj ET`
+): Uint8Array {
+	const pageTexts = texts;
 	const objects: string[] = [];
 	const add = (body: string) => objects.push(body) && objects.length;
 	const pageCount = pageTexts.length;
@@ -24,9 +29,9 @@ function buildPdf(): Uint8Array {
 		`<< /Type /Pages /Count ${pageCount} /Kids [${pageTexts.map((_, i) => `${3 + i * 2} 0 R`).join(' ')}] >>`
 	);
 	pageTexts.forEach((text, index) => {
-		const content = `BT /F1 24 Tf 50 700 Td (${text}) Tj ET`;
+		const content = contentOf(text);
 		add(
-			`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${4 + index * 2} 0 R >>`
+			`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${4 + index * 2} 0 R ${pageAttributes} >>`
 		);
 		add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
 	});
@@ -140,4 +145,61 @@ test('a_damaged_pdf_shows_an_error_with_retry_and_close', async () => {
 	await expect.element(screen.getByTestId('file-error')).toBeVisible();
 	await expect.element(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
 	await expect.element(screen.getByRole('button', { name: 'Close tab' })).toBeVisible();
+});
+
+const spanRect = (screen: { container: Element }, page = 1) =>
+	screen.container
+		.querySelector(`[data-page-number="${page}"] .textLayer span`)
+		?.getBoundingClientRect();
+
+test('a_rotated_page_keeps_its_text_layer_inside_the_rotated_page', async () => {
+	vi.mocked(api.readSessionFileBytes).mockResolvedValue(buildPdf(['Rotated words'], '/Rotate 90'));
+	const screen = await mount({ zoom: 1 });
+	const layer = () => screen.container.querySelector<HTMLElement>('.textLayer');
+	await expect.poll(() => layer()?.querySelector('span'), { timeout: 10_000 }).toBeTruthy();
+	expect(layer()?.dataset.mainRotation).toBe('90');
+	expect(getComputedStyle(layer()!).transform).not.toBe('none');
+	const page = screen.container.querySelector('[data-page-number="1"]')!.getBoundingClientRect();
+	expect(page.width).toBeGreaterThan(page.height);
+	const span = spanRect(screen)!;
+	expect(span.left).toBeGreaterThanOrEqual(page.left - 1);
+	expect(span.right).toBeLessThanOrEqual(page.right + 1);
+	expect(span.top).toBeGreaterThanOrEqual(page.top - 1);
+	expect(span.bottom).toBeLessThanOrEqual(page.bottom + 1);
+});
+
+test('a_user_unit_page_scales_its_text_layer_by_the_unit', async () => {
+	vi.mocked(api.readSessionFileBytes).mockResolvedValue(buildPdf(['Unit words'], '/UserUnit 2'));
+	const screen = await mount({ zoom: 1 });
+	await expect.poll(() => spanRect(screen)?.width ?? 0, { timeout: 10_000 }).toBeGreaterThan(0);
+	const layer = screen.container.querySelector<HTMLElement>('.textLayer')!;
+	expect(layer.style.getPropertyValue('--total-scale-factor')).toBe('2');
+	const page = screen.container.querySelector('[data-page-number="1"]')!.getBoundingClientRect();
+	const span = spanRect(screen)!;
+	expect(span.right).toBeLessThanOrEqual(page.right + 1);
+	expect(span.width / page.width).toBeCloseTo(0.4, 0);
+});
+
+test('search_highlights_every_match_and_steps_between_matches_on_one_page', async () => {
+	vi.mocked(api.readSessionFileBytes).mockResolvedValue(
+		buildPdf(
+			['x'],
+			'',
+			() =>
+				'BT /F1 24 Tf 50 700 Td (find me) Tj ET BT /F1 24 Tf 50 300 Td (then find me again) Tj ET'
+		)
+	);
+	const screen = await mount({ zoom: 1 });
+	await screen.getByTestId('pdf-search-toggle').click();
+	await screen.getByTestId('pdf-search-input').fill('find');
+	await expect.element(screen.getByTestId('pdf-search-count')).toHaveTextContent('1 / 2');
+	const active = () => screen.container.querySelector('[data-testid="pdf-search-active"]');
+	await expect.poll(() => screen.container.querySelectorAll('mark.pdf-match').length).toBe(2);
+	const first = active()!.getBoundingClientRect();
+	await screen.getByRole('button', { name: 'Next match' }).click();
+	await expect.element(screen.getByTestId('pdf-search-count')).toHaveTextContent('2 / 2');
+	await expect.poll(() => active()?.getBoundingClientRect().top).toBeGreaterThan(first.top);
+	expect(screen.container.querySelectorAll('mark.pdf-match-active')).toHaveLength(1);
+	await screen.getByRole('button', { name: 'Close search' }).click();
+	await expect.poll(() => screen.container.querySelectorAll('mark.pdf-match').length).toBe(0);
 });

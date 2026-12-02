@@ -66,3 +66,106 @@ export function stepMatch(result: SearchResult, current: number, step: 1 | -1): 
 	}
 	return [1, result.pages[0].page];
 }
+
+/** The 1-based page and 0-based occurrence on that page of the 1-based `matchNumber`. */
+export function matchLocation(
+	result: SearchResult,
+	matchNumber: number
+): { page: number; occurrence: number } | null {
+	let remaining = matchNumber - 1;
+	if (remaining < 0) return null;
+	for (const { page, count } of result.pages) {
+		if (remaining < count) return { page, occurrence: remaining };
+		remaining -= count;
+	}
+	return null;
+}
+
+type TextPosition = { node: Text; offset: number };
+
+/** The layer's text normalized like `PdfTextIndex`, with each character's source position (null for a break). */
+function layerText(layer: HTMLElement): { text: string; positions: (TextPosition | null)[] } {
+	const raw: (TextPosition | null)[] = [];
+	let source = '';
+	const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+		acceptNode: (node) =>
+			node instanceof Element && node.classList.contains('endOfContent')
+				? NodeFilter.FILTER_REJECT
+				: NodeFilter.FILTER_ACCEPT
+	});
+	for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+		if (node instanceof HTMLBRElement) {
+			source += ' ';
+			raw.push(null);
+		} else if (node instanceof Text) {
+			for (let offset = 0; offset < node.length; offset++) {
+				source += node.data[offset];
+				raw.push({ node, offset });
+			}
+		}
+	}
+	let text = '';
+	const positions: (TextPosition | null)[] = [];
+	for (let index = 0; index < source.length; index++) {
+		const isSpace = /\s/.test(source[index]);
+		if (isSpace && (text === '' || text.endsWith(' '))) continue;
+		for (const char of isSpace ? ' ' : source[index].toLowerCase()) {
+			text += char;
+			positions.push(raw[index]);
+		}
+	}
+	if (text.endsWith(' ')) {
+		text = text.slice(0, -1);
+		positions.pop();
+	}
+	return { text, positions };
+}
+
+function unwrapMatches(layer: HTMLElement) {
+	for (const mark of layer.querySelectorAll('mark.pdf-match')) mark.replaceWith(...mark.childNodes);
+	layer.normalize();
+}
+
+/** Wraps every match of `query` in a `mark.pdf-match`; returns the first mark of `activeOccurrence`. */
+export function highlightPageMatches(
+	layer: HTMLElement,
+	query: string,
+	activeOccurrence: number | null
+): HTMLElement | null {
+	unwrapMatches(layer);
+	const needle = normalizeText(query);
+	if (!needle) return null;
+	const { text, positions } = layerText(layer);
+	const starts: number[] = [];
+	for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length))
+		starts.push(at);
+	let active: HTMLElement | null = null;
+	for (let occurrence = starts.length - 1; occurrence >= 0; occurrence--) {
+		const spans = new Map<Text, { start: number; end: number }>();
+		for (const position of positions.slice(
+			starts[occurrence],
+			starts[occurrence] + needle.length
+		)) {
+			if (!position) continue;
+			const span = spans.get(position.node);
+			if (span) span.end = position.offset + 1;
+			else spans.set(position.node, { start: position.offset, end: position.offset + 1 });
+		}
+		let first: HTMLElement | null = null;
+		for (const [node, { start, end }] of [...spans].reverse()) {
+			const mark = document.createElement('mark');
+			mark.className = 'pdf-match';
+			if (occurrence === activeOccurrence) mark.classList.add('pdf-match-active');
+			const range = document.createRange();
+			range.setStart(node, start);
+			range.setEnd(node, end);
+			range.surroundContents(mark);
+			first = mark;
+		}
+		if (occurrence === activeOccurrence && first) {
+			first.dataset.testid = 'pdf-search-active';
+			active = first;
+		}
+	}
+	return active;
+}

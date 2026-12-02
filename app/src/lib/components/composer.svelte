@@ -2,6 +2,7 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { ArrowRight, ArrowUp, Square, X } from '@lucide/svelte';
 	import type { FileReference } from '#lib/api/client.js';
+	import { MAX_REFERENCES } from '#lib/files/file-selection.js';
 	import FileIcon from '#lib/files/file-icon.svelte';
 	import { previewKindFromPath } from '#lib/files/preview.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
@@ -37,7 +38,10 @@
 		onstop?: () => void;
 		models?: Snippet;
 	} = $props();
-	const canSend = $derived(!disabled && !compacting && draft.trim().length > 0);
+	const tooManyReferences = $derived(references.length > MAX_REFERENCES);
+	const canSend = $derived(
+		!disabled && !compacting && !tooManyReferences && draft.trim().length > 0
+	);
 	const offersNext = $derived(nextReady && !draft.trim());
 
 	let textarea = $state<HTMLTextAreaElement | null>(null);
@@ -105,6 +109,11 @@
 					</li>
 				{/each}
 			</ul>
+		{/if}
+		{#if tooManyReferences}
+			<p role="alert" class="px-2 text-xs text-destructive" data-testid="composer-references-limit">
+				At most {MAX_REFERENCES} quotes per message — remove {references.length - MAX_REFERENCES} to send.
+			</p>
 		{/if}
 		<InputGroup.Textarea
 			bind:ref={textarea}

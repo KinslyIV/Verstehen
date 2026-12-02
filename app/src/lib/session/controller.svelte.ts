@@ -29,6 +29,7 @@ import { activeProblemOf, hasProblemCall, type ActiveProblem } from '#lib/practi
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { clientMode } from '#lib/api/connection.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
+import { MAX_REFERENCES } from '#lib/files/file-selection.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
@@ -36,7 +37,6 @@ import { phaseTimeline } from '#lib/teaching/phases.js';
 import { planFromResult, type Plan } from '#lib/teaching/plan.js';
 import { dismissedAnswer, type QuestionDraft } from '#lib/questions/question-core.js';
 
-const MAX_REFERENCES = 5;
 const sameReference = (a: FileReference, b: FileReference) =>
 	a.path === b.path &&
 	(a.page ?? null) === (b.page ?? null) &&
@@ -355,6 +355,7 @@ export class SessionController {
 
 	async send(type: 'text' | 'retry' = 'text'): Promise<void> {
 		if (this.loading || this.compacting || (type === 'text' && !this.draft.trim())) return;
+		if (type === 'text' && this.pendingReferences.length > MAX_REFERENCES) return;
 		if (this.busy) {
 			if (type === 'text') await this.steer();
 			return;
@@ -398,12 +399,9 @@ export class SessionController {
 	private restoreSubmission(text: string, references: FileReference[]): void {
 		if (!this.draft) this.draft = text;
 		else if (this.draft !== text) this.draft = `${text}\n\n${this.draft}`;
-		const room = Math.max(0, MAX_REFERENCES - this.pendingReferences.length);
-		const restored = references
-			.filter(
-				(reference) => !this.pendingReferences.some((known) => sameReference(known, reference))
-			)
-			.slice(0, room);
+		const restored = references.filter(
+			(reference) => !this.pendingReferences.some((known) => sameReference(known, reference))
+		);
 		this.pendingReferences = [...restored, ...this.pendingReferences];
 	}
 
@@ -512,7 +510,7 @@ export class SessionController {
 	private async submit(input: TurnInput, clearDraft = true): Promise<void> {
 		if (input.type !== 'continue' && input.type !== 'handoff')
 			this.automaticContinuationBlocked = false;
-		const text = input.type === 'text' ? input.text : '';
+		const text = input.type === 'text' ? (input.text ?? '') : '';
 		const thinkingId = input.type === 'thinking' ? input.problem_call_id : undefined;
 		const thinking = thinkingId ? this.thinkingDrafts.get(thinkingId) : undefined;
 		const references = input.type === 'text' ? (input.references ?? []) : [];

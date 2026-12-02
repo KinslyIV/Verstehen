@@ -37,14 +37,41 @@ test('a_pdf_selection_reports_the_page_it_starts_on', () => {
 
 test('a_pdf_selection_spilling_past_the_text_layer_is_clipped_to_its_text', () => {
 	const viewport = mount(
-		'<div data-page-number="2"><div class="textLayer"><span>First line</span><span>Second line</span></div><div class="endOfContent"></div></div><p>Footer</p>'
+		'<div data-page-number="2"><div class="textLayer"><span>First line</span><br role="presentation"><span>Second line</span></div><div class="endOfContent"></div></div><p>Footer</p>'
 	);
 	const [first] = viewport.querySelectorAll('.textLayer span');
 	const footer = viewport.querySelector('p')!.firstChild as Text;
 	window.getSelection()!.setBaseAndExtent(first!.firstChild!, 0, footer, 0);
 	const found = fileSelection(window.getSelection(), viewport, 'pdf');
-	expect(found?.text).toBe('First lineSecond line');
+	expect(found?.text).toBe('First line\nSecond line');
 	expect(found?.page).toBe(2);
+});
+
+test('a_pdf_selection_across_pages_separates_the_pages_with_a_line_break', () => {
+	const viewport = mount(
+		'<div data-page-number="1"><div class="textLayer"><span>End of one</span></div></div><div data-page-number="2"><div class="textLayer"><span>Start of two</span></div></div>'
+	);
+	const [first, second] = viewport.querySelectorAll('span');
+	select(first!.firstChild as Text, second!.firstChild as Text);
+	expect(fileSelection(window.getSelection(), viewport, 'pdf')?.text).toBe(
+		'End of one\nStart of two'
+	);
+});
+
+test('stacked_pdf_spans_break_the_line_but_kerned_spans_on_one_line_stay_joined', () => {
+	const stacked = mount(
+		'<div data-page-number="1"><div class="textLayer"><span style="position:absolute;top:0;height:10px">upper</span><span style="position:absolute;top:30px;height:10px">lower</span></div></div>'
+	);
+	let [first, second] = stacked.querySelectorAll('span');
+	select(first!.firstChild as Text, second!.firstChild as Text);
+	expect(fileSelection(window.getSelection(), stacked, 'pdf')?.text).toBe('upper\nlower');
+	root.remove();
+	const kerned = mount(
+		'<div data-page-number="1"><div class="textLayer"><span style="position:absolute;top:0;left:0;height:10px">fi</span><span style="position:absolute;top:0;left:12px;height:10px">nd</span></div></div>'
+	);
+	[first, second] = kerned.querySelectorAll('span');
+	select(first!.firstChild as Text, second!.firstChild as Text);
+	expect(fileSelection(window.getSelection(), kerned, 'pdf')?.text).toBe('find');
 });
 
 test('a_pdf_selection_starting_outside_the_text_layer_is_ignored', () => {

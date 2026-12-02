@@ -203,11 +203,15 @@ class SourceAccess:
             path = home_path(home, str(folder))
             try:
                 if attached:
-                    with open_directory(path):
-                        pass
-                real = path.resolve(strict=True)
-                if not real.is_dir() or not os.access(real, os.R_OK | os.X_OK):
-                    raise OSError
+                    with open_directory(path) as fd:
+                        os.close(
+                            os.open(".", DIRECTORY_FLAGS, dir_fd=fd)
+                        )  # X_OK on the descriptor itself
+                    real = path
+                else:
+                    real = path.resolve(strict=True)
+                    if not real.is_dir() or not os.access(real, os.R_OK | os.X_OK):
+                        raise OSError
             except OSError, ValueError:
                 self.unavailable += 1
                 continue
@@ -221,9 +225,7 @@ class SourceAccess:
                 path = home_path(home, str(file))
                 with regular_file(path):
                     pass
-                real = path.resolve(strict=True)
-                if not os.access(real, os.R_OK):
-                    raise OSError
+                real = path
             except OSError, ValueError:
                 self.unavailable += 1
                 continue

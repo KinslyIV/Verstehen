@@ -2,6 +2,7 @@ import type { FileReference, PreviewKind } from '#lib/api/client.js';
 import { selectedText } from '#lib/sidechat/selection.js';
 import { SIDE_QUOTE_MAX_CHARS } from '#lib/sidechat/thread.js';
 
+export const MAX_REFERENCES = 5;
 export const MAX_REFERENCE_QUOTE_CHARS = SIDE_QUOTE_MAX_CHARS;
 const INTERACTIVE = 'button, input, textarea, select, [role="toolbar"]';
 
@@ -45,6 +46,46 @@ function clippedPdfRange(range: Range, viewport: HTMLElement): Range | undefined
 	return clipped;
 }
 
+/** The selected PDF text: line breaks and page breaks kept, kerned spans on one line joined. */
+function pdfSelectedText(range: Range, viewport: HTMLElement): string {
+	let text = '';
+	let previous: Element | null = null;
+	const newline = () => {
+		if (text && !text.endsWith('\n')) text += '\n';
+	};
+	for (const layer of viewport.querySelectorAll('.textLayer')) {
+		if (!range.intersectsNode(layer)) continue;
+		newline();
+		const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			if (!range.intersectsNode(node)) continue;
+			if (node instanceof HTMLBRElement) {
+				newline();
+			} else if (node instanceof Text) {
+				const from = node === range.startContainer ? range.startOffset : 0;
+				const end = node === range.endContainer ? range.endOffset : node.length;
+				if (end <= from) continue;
+				const parent = node.parentElement;
+				if (parent && previous && parent !== previous && !text.endsWith('\n')) {
+					const rect = parent.getBoundingClientRect();
+					const before = previous.getBoundingClientRect();
+					const lineGap = Math.abs(rect.top - before.top);
+					if (
+						rect.height &&
+						before.height &&
+						lineGap > Math.min(rect.height, before.height) * 0.5
+					) {
+						newline();
+					}
+				}
+				text += node.data.slice(from, end);
+				previous = parent;
+			}
+		}
+	}
+	return text.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /** The selection when it is non-collapsed and inside the document `viewport` (PDFs: clipped to their text). */
 export function fileSelection(
 	selection: Selection | null,
@@ -63,7 +104,12 @@ export function fileSelection(
 		if (!start || !end || !viewport.contains(start) || !viewport.contains(end)) return;
 		if (start.closest(INTERACTIVE) || end.closest(INTERACTIVE)) return;
 	}
-	const text = kind === 'markdown' ? selectedText(range) : range.toString().trim();
+	const text =
+		kind === 'pdf'
+			? pdfSelectedText(range, viewport)
+			: kind === 'markdown'
+				? selectedText(range)
+				: range.toString().trim();
 	if (!text) return;
 	const page =
 		kind === 'pdf'
