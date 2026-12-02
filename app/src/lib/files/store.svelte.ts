@@ -45,6 +45,7 @@ export class SessionFilesController {
 	readonly expanded = new SvelteSet<string>();
 	private loading: Promise<void> | undefined;
 	private dirty = false;
+	private lastSaveError: string | null = null;
 	private saveChain: Promise<void> = Promise.resolve();
 	private saveTimer: ReturnType<typeof setTimeout> | undefined;
 	private jumpToken = 0;
@@ -247,9 +248,11 @@ export class SessionFilesController {
 					active_path: this.activePath,
 					tree_open: this.treeOpen
 				});
+				if (this.lastSaveError && this.error === this.lastSaveError) this.error = null;
+				this.lastSaveError = null;
 			} catch (cause) {
 				this.dirty = true;
-				this.error = messageOf(cause);
+				this.error = this.lastSaveError = messageOf(cause);
 			}
 		});
 		return this.saveChain;

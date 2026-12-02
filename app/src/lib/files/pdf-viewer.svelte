@@ -258,9 +258,12 @@
 		if (!scroller) return;
 		const rect = mark.getBoundingClientRect();
 		const box = scroller.getBoundingClientRect();
-		scroller.scrollTop += rect.top - box.top - scroller.clientHeight / 3;
-		if (rect.left < box.left || rect.right > box.right) {
-			scroller.scrollLeft += rect.left - box.left - (scroller.clientWidth - rect.width) / 2;
+		const visibleTop = box.top + scroller.clientTop;
+		const visibleLeft = box.left + scroller.clientLeft;
+		const visibleRight = visibleLeft + scroller.clientWidth;
+		scroller.scrollTop += rect.top - visibleTop - scroller.clientHeight / 3;
+		if (rect.left < visibleLeft || rect.right > visibleRight) {
+			scroller.scrollLeft += rect.left - visibleLeft - (scroller.clientWidth - rect.width) / 2;
 		}
 	}
 

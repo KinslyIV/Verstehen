@@ -241,3 +241,14 @@ test('search_matches_text_whose_lowercase_depends_on_context_like_a_greek_final_
 	expect(layer.querySelector('mark.pdf-match')?.textContent).toBe('ΛΟΓΟΣ');
 	layer.remove();
 });
+
+test('search_highlights_correctly_when_lowercasing_expands_characters_like_turkish_i', () => {
+	const layer = document.createElement('div');
+	layer.innerHTML = `<span>${'İ '.repeat(5000)}İSTANBUL ΛΟΓΟΣ</span>`;
+	document.body.append(layer);
+	highlightPageMatches(layer, 'λογος', 0);
+	expect(layer.querySelector('mark.pdf-match')?.textContent).toBe('ΛΟΓΟΣ');
+	highlightPageMatches(layer, 'İSTANBUL', 0);
+	expect(layer.querySelector('mark.pdf-match')?.textContent).toBe('İSTANBUL');
+	layer.remove();
+});

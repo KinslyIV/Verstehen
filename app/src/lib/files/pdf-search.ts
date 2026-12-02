@@ -119,10 +119,9 @@ function layerText(layer: HTMLElement): { text: string; positions: (TextPosition
 	const text = collapsed.toLowerCase();
 	if (text.length === collapsed.length) return { text, positions: collapsedPositions };
 	const positions: (TextPosition | null)[] = [];
-	let previous = 0;
 	for (let index = 0; index < collapsed.length; index++) {
-		const next = collapsed.slice(0, index + 1).toLowerCase().length;
-		for (; previous < next; previous++) positions.push(collapsedPositions[index]);
+		const count = collapsed[index].toLowerCase().length;
+		for (let repeat = 0; repeat < count; repeat++) positions.push(collapsedPositions[index]);
 	}
 	return { text, positions };
 }

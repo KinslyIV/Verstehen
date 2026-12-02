@@ -258,6 +258,7 @@ test('detach_saves_the_reading_position_when_the_save_before_it_failed', async (
 	);
 	await files.detach('/notes');
 	await vi.advanceTimersByTimeAsync(0);
+	expect(files.error).toBeNull();
 	expect(api.saveSessionViewerState).toHaveBeenLastCalledWith(
 		's1',
 		expect.objectContaining({ tabs: [{ path: '/books/a.pdf', page: 4 }] })
