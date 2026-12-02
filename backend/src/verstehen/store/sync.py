@@ -442,6 +442,12 @@ async def _apply_one(
             )
             if await is_code_session(connection, sid):
                 summary.deleted_code_sessions.add(sid)
+                cursor = await connection.execute(
+                    "DELETE FROM graph_source_placements WHERE id = ?", (sid,)
+                )
+                if cursor.rowcount > 0:
+                    summary.graph_revision = 0
+                await cursor.close()
             await connection.execute("DELETE FROM sessions WHERE id = ?", (sid,))
             summary.chats_changed.add(sid)
             return True

@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import httpx2
 from pydantic import BaseModel, Field
@@ -81,6 +82,7 @@ class SyncService:
         self._fallback_seconds = fallback_seconds
         self._backoff_schedule = backoff_schedule
         self._release_code_sessions = release_code_sessions
+        self._releases: set[asyncio.Task[None]] = set()
 
         self.lifecycle_lock = asyncio.Lock()
         self.connection_generation = 0
@@ -376,10 +378,30 @@ class SyncService:
         async with self._prompt_lock:
             await record_prompt_snapshot(self.sync_store, self.data_dir)
 
-    async def _finish_pulled(self, summary: ApplySummary) -> None:
-        """After a pulled batch commits: release deleted Code sessions' terminals, then notify."""
+    async def _apply_pulled(
+        self, changes: list[SyncChange], **options: Any
+    ) -> ApplySummary:
+        """Apply pulled changes; the cleanup of Code sessions they deleted starts as its own task at once."""
+        summary = await self.sync_store.apply_pulled_changes(changes, **options)
         if summary.deleted_code_sessions and self._release_code_sessions is not None:
-            await self._release_code_sessions(summary.deleted_code_sessions)
+            release = asyncio.create_task(
+                self._release_deleted(summary.deleted_code_sessions)
+            )
+            self._releases.add(release)
+            release.add_done_callback(self._releases.discard)
+        return summary
+
+    async def _release_deleted(self, session_ids: set[str]) -> None:
+        assert self._release_code_sessions is not None
+        try:
+            await self._release_code_sessions(session_ids)
+        except Exception:
+            logger.exception("Releasing deleted Code sessions failed")
+
+    async def _finish_pulled(self, summary: ApplySummary) -> None:
+        """Wait for the release tasks (a cancel here leaves them running), then notify."""
+        if self._releases:
+            await asyncio.wait(set(self._releases))
         self._emit_summary_notifications(summary)
 
     def _emit_summary_notifications(self, summary: ApplySummary) -> None:
@@ -429,7 +451,7 @@ class SyncService:
                 remaining = {k: v for k, v in self._deferred.items() if k != session_id}
                 cursor = self._compute_db_cursor(remaining, self._seen_seq)
                 async with self._edit_lock:
-                    summary = await self.sync_store.apply_pulled_changes(
+                    summary = await self._apply_pulled(
                         queued,
                         advance_pulled_seq=cursor,
                         on_prompt_winners=write_winners,
@@ -627,7 +649,7 @@ class SyncService:
                     )
 
                     async with self._edit_lock:
-                        summary = await self.sync_store.apply_pulled_changes(
+                        summary = await self._apply_pulled(
                             ready,
                             advance_pulled_seq=db_cursor,
                             on_prompt_winners=write_winners,
@@ -721,3 +743,5 @@ class SyncService:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        if self._releases:
+            await asyncio.wait(set(self._releases))

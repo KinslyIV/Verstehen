@@ -1762,3 +1762,81 @@ def test_a_code_session_deleted_elsewhere_closes_its_terminals_and_extraction_he
             assert laptop_app.state.session_service.runtimes.get(code.id).deleted
 
     asyncio.run(run())
+
+
+def test_cancelling_a_sync_during_the_release_of_a_deleted_code_session_still_finishes_it(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            database = laptop_app.state.database
+            sessions_store = SessionsStore(database)
+            code = sessions_store.new_session("app", kind="code")
+            async with database.transaction() as connection:
+                await sessions_store.insert(connection, code)
+                await CodeSessionsStore(database).create(
+                    connection, code.id, "/work/app"
+                )
+            await laptop_app.state.sync_service.sync_now()
+
+            started, proceed = asyncio.Event(), asyncio.Event()
+            closed: list[str] = []
+
+            async def close_session(session_id: str) -> None:
+                started.set()
+                await proceed.wait()
+                closed.append(session_id)
+
+            laptop_app.state.terminal_service.close_session = close_session
+            assert await SessionsStore(server_app.state.database).delete(code.id)
+            syncing = asyncio.create_task(laptop_app.state.sync_service.sync_now())
+            await started.wait()
+            syncing.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await syncing
+            assert closed == []
+
+            proceed.set()
+            await laptop_app.state.sync_service.close()
+            assert closed == [code.id]
+            assert await sessions_store.get(code.id) is None
+
+    asyncio.run(run())
+
+
+def test_an_incoming_delete_of_a_code_session_removes_its_local_placement_like_a_local_delete(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            database = laptop_app.state.database
+            sessions_store = SessionsStore(database)
+            code = sessions_store.new_session("app", kind="code")
+            async with database.transaction() as connection:
+                await sessions_store.insert(connection, code)
+                await CodeSessionsStore(database).create(
+                    connection, code.id, "/work/app"
+                )
+            graph_store = GraphStore(database)
+            async with graph_store.transaction() as ledger:
+                ledger.organization.placements[code.id] = SourcePlacement(name="Work")
+            delete = SyncChange(
+                change_seq=1,
+                entity="session",
+                op="delete",
+                entity_id=code.id,
+                session_id=code.id,
+                payload={"id": code.id},
+                origin_device_id="other-device",
+                origin_seq=1,
+                created_at="2026-11-26T00:00:00Z",
+            )
+
+            summary = await laptop_app.state.sync_store.apply_pulled_changes([delete])
+
+            assert summary.deleted_code_sessions == {code.id}
+            assert code.id not in (await graph_store.read()).organization.placements
+            assert await logged_entities(database, code.id) == set()
+
+    asyncio.run(run())
