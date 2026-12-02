@@ -139,6 +139,7 @@ class PaneTerminalState(BaseModel):
     exited: bool
     exit_code: int | None = None
     error: str | None
+    notice: str | None = None
 
 
 class ReconciledLayout(BaseModel):
@@ -265,12 +266,13 @@ def _pane_states(results: list[PaneTerminal]) -> list[PaneTerminalState]:
             exited=result.terminal.exited if result.terminal else False,
             exit_code=result.terminal.exit_code if result.terminal else None,
             error=result.error,
+            notice=result.notice,
         )
         for result in results
     ]
 
 
-def _layout_panes(layout: CodeLayout) -> list[tuple[str, str]]:
+def layout_panes(layout: CodeLayout) -> list[tuple[str, str]]:
     return [(pane.id, pane.kind) for tab in layout.tabs for pane in tab.panes]
 
 
@@ -306,7 +308,7 @@ async def reconcile_code_session(
         results = await terminal_service.reconcile(
             session_id,
             code_session.folder,
-            _layout_panes(body.layout),
+            layout_panes(body.layout),
             cols=body.cols,
             rows=body.rows,
         )
@@ -338,7 +340,7 @@ async def restore_code_session(
         results = await terminal_service.reconcile(
             session_id,
             code_session.folder,
-            _layout_panes(layout),
+            layout_panes(layout),
             cols=body.cols,
             rows=body.rows,
             restart_exited=True,

@@ -1,10 +1,11 @@
 import type { PromptSegment, PromptSegments } from '#lib/api/client.js';
 
-const agents = [
+const allAgents = [
 	{ id: 'teacher', label: 'Teacher' },
 	{ id: 'prober', label: 'Prober' },
 	{ id: 'practice', label: 'Practice' },
-	{ id: 'chat', label: 'Chat' }
+	{ id: 'chat', label: 'Chat' },
+	{ id: 'code', label: 'Code' }
 ] as const;
 
 export type PromptSection = {
@@ -24,8 +25,9 @@ function joinNames(names: string[]): string {
 	return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
 }
 
-/** Teacher, Prober, Practice, Chat, then each shared fragment once with the agents that use it. */
-export function sectionedSegments(view: PromptSegments): PromptSection[] {
+/** Teacher, Prober, Practice, Chat, Code (desktop only), then each shared fragment once with the agents that use it. */
+export function sectionedSegments(view: PromptSegments, desktop: boolean): PromptSection[] {
+	const agents = allAgents.filter(({ id }) => id !== 'code' || desktop);
 	const shared = new Map<string, PromptSegment>();
 	for (const { id } of agents)
 		for (const segment of view[id])

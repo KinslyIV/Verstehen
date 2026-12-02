@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { reconcileCodeSession, type ReconciledLayout } from '#lib/api/client.js';
-import { closePane, createTab, emptyLayout, splitPane } from './layout.js';
+import { closePane, createTab, dismissPaneNotice, emptyLayout, splitPane } from './layout.js';
 import {
 	editLayout,
 	forgetCodeSession,
@@ -49,6 +49,27 @@ beforeEach(() => {
 		.mockImplementation(async (_id, layout) => answerAll(layout));
 });
 afterEach(() => forgetCodeSession('s1'));
+
+const paneNotices = () =>
+	getLiveCodeSession('s1')!.layout.tabs.flatMap((tab) => tab.panes.map((pane) => pane.notice));
+
+test('a_notice_in_the_answer_shows_on_its_pane_and_stays_dismissed_when_the_terminal_is_unchanged', async () => {
+	vi.mocked(reconcileCodeSession).mockImplementation(async (_id, layout) => {
+		const answer = answerAll(layout);
+		return {
+			...answer,
+			panes: answer.panes.map((pane) => ({ ...pane, notice: 'Previous conversation not found' }))
+		};
+	});
+	startLiveCodeSession('s1', '/p', createTab(emptyLayout(), 'claude'));
+	await syncLayout('s1');
+	expect(paneNotices()).toEqual(['Previous conversation not found']);
+	const paneId = getLiveCodeSession('s1')!.layout.tabs[0]!.panes[0]!.id;
+	editLayout('s1', (layout) => dismissPaneNotice(layout, paneId));
+	expect(paneNotices()).toEqual([null]);
+	await syncLayout('s1');
+	expect(paneNotices()).toEqual([null]);
+});
 
 test('the_answer_gives_each_pane_its_terminal_id', async () => {
 	startLiveCodeSession('s1', '/p', createTab(emptyLayout(), 'shell'));

@@ -80,7 +80,7 @@ function applyReconciled(sessionId: string, { panes }: ReconciledLayout): void {
 				continue;
 			}
 			if (pane.terminalId !== result.terminal_id) {
-				next = setPaneTerminal(next, result.pane_id, result.terminal_id);
+				next = setPaneTerminal(next, result.pane_id, result.terminal_id, result.notice ?? null);
 			}
 			if (result.exited && !findPane(next, result.pane_id)?.exited) {
 				next = markPaneExited(next, result.pane_id, result.exit_code ?? null);

@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from pydantic import JsonValue
 
-from verstehen.store.code_sessions import CodeSessionsStore
+from verstehen.store.code_sessions import (
+    AgentConversation,
+    CodeAgentConversationsStore,
+    CodeSessionsStore,
+)
 from verstehen.store.database import Database, open_database
 from verstehen.store.migrate import MIGRATIONS, migrate
 from verstehen.store.sessions import Session, SessionsStore
@@ -174,5 +178,88 @@ def test_deleting_a_session_deletes_its_code_session_row(tmp_path: Path):
             assert await code_sessions_store.get(deleted.id) is None
             assert await code_sessions_store.get(kept.id) is not None
             assert await code_sessions_store.recent_folders(10) == ["/work/kept"]
+
+    asyncio.run(run())
+
+
+def conversation(session_id: str, pane_id: str = "pane-1", **changes: str | None):
+    fields = {
+        "session_id": session_id,
+        "pane_id": pane_id,
+        "agent": "claude",
+        "conversation_id": "conv-1",
+        "transcript_path": "/home/me/.claude/projects/p/conv-1.jsonl",
+        **changes,
+    }
+    return AgentConversation.model_validate(fields)
+
+
+def test_agent_conversation_is_read_back_as_recorded(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            session = await create_code_session(database, "/work/app")
+            store = CodeAgentConversationsStore(database)
+            assert await store.get(session.id, "pane-1") is None
+            await store.record(conversation(session.id))
+            assert await store.get(session.id, "pane-1") == conversation(session.id)
+            assert await store.get(session.id, "pane-2") is None
+
+    asyncio.run(run())
+
+
+def test_recording_again_replaces_the_conversation_and_keeps_a_known_transcript_path(
+    tmp_path: Path,
+):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            session = await create_code_session(database, "/work/app")
+            store = CodeAgentConversationsStore(database)
+            await store.record(conversation(session.id))
+            await store.record(conversation(session.id, transcript_path=None))
+            kept = await store.get(session.id, "pane-1")
+            assert kept is not None
+            assert kept.transcript_path == "/home/me/.claude/projects/p/conv-1.jsonl"
+            await store.record(
+                conversation(session.id, conversation_id="conv-2", transcript_path=None)
+            )
+            replaced = await store.get(session.id, "pane-1")
+            assert replaced is not None
+            assert (replaced.conversation_id, replaced.transcript_path) == (
+                "conv-2",
+                None,
+            )
+
+    asyncio.run(run())
+
+
+def test_deleting_a_pane_removes_only_its_conversation(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            session = await create_code_session(database, "/work/app")
+            store = CodeAgentConversationsStore(database)
+            await store.record(conversation(session.id, "pane-1"))
+            await store.record(conversation(session.id, "pane-2"))
+            await store.delete_pane(session.id, "pane-1")
+            assert await store.get(session.id, "pane-1") is None
+            assert await store.get(session.id, "pane-2") is not None
+
+    asyncio.run(run())
+
+
+def test_deleting_the_session_deletes_its_agent_conversations(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            session = await create_code_session(database, "/work/app")
+            store = CodeAgentConversationsStore(database)
+            await store.record(conversation(session.id))
+            async with database.transaction() as connection:
+                await connection.execute(
+                    "DELETE FROM sessions WHERE id = ?", (session.id,)
+                )
+            assert await store.get(session.id, "pane-1") is None
 
     asyncio.run(run())

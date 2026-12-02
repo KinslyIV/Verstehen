@@ -1,4 +1,7 @@
 import json
+from collections.abc import Collection
+from datetime import UTC, datetime
+from typing import Literal
 
 from aiosqlite import Connection
 from pydantic import BaseModel, JsonValue
@@ -61,3 +64,78 @@ class CodeSessionsStore:
                 (limit,),
             ) as cursor:
                 return [row[0] for row in await cursor.fetchall()]
+
+
+class AgentConversation(BaseModel):
+    session_id: str
+    pane_id: str
+    agent: Literal["claude", "codex"]
+    conversation_id: str
+    transcript_path: str | None = None
+
+
+class CodeAgentConversationsStore:
+    """Remember which agent conversation each Code agent pane runs. Never synced."""
+
+    def __init__(self, database: Database):
+        self.database = database
+
+    async def get(self, session_id: str, pane_id: str) -> AgentConversation | None:
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT agent, conversation_id, transcript_path "
+                "FROM code_agent_conversations WHERE session_id = ? AND pane_id = ?",
+                (session_id, pane_id),
+            ) as cursor:
+                row = await cursor.fetchone()
+        if row is None:
+            return None
+        return AgentConversation(
+            session_id=session_id,
+            pane_id=pane_id,
+            agent=row[0],
+            conversation_id=row[1],
+            transcript_path=row[2],
+        )
+
+    async def record(self, conversation: AgentConversation) -> None:
+        """Save the pane's conversation id, replacing an earlier one; a missing path keeps the old path."""
+        async with self.database.transaction() as connection:
+            await connection.execute(
+                "INSERT INTO code_agent_conversations "
+                "(session_id, pane_id, agent, conversation_id, transcript_path, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (session_id, pane_id) DO UPDATE SET "
+                "agent = excluded.agent, "
+                "transcript_path = CASE WHEN excluded.conversation_id = conversation_id "
+                "THEN COALESCE(excluded.transcript_path, transcript_path) "
+                "ELSE excluded.transcript_path END, "
+                "conversation_id = excluded.conversation_id, "
+                "updated_at = excluded.updated_at",
+                (
+                    conversation.session_id,
+                    conversation.pane_id,
+                    conversation.agent,
+                    conversation.conversation_id,
+                    conversation.transcript_path,
+                    datetime.now(UTC).isoformat(),
+                ),
+            )
+
+    async def delete_pane(self, session_id: str, pane_id: str) -> None:
+        async with self.database.transaction() as connection:
+            await connection.execute(
+                "DELETE FROM code_agent_conversations "
+                "WHERE session_id = ? AND pane_id = ?",
+                (session_id, pane_id),
+            )
+
+    async def delete_other_panes(self, session_id: str, keep: Collection[str]) -> None:
+        """Delete the session's conversations of every pane not in `keep`."""
+        marks = ", ".join("?" for _ in keep)
+        async with self.database.transaction() as connection:
+            await connection.execute(
+                "DELETE FROM code_agent_conversations "
+                f"WHERE session_id = ? AND pane_id NOT IN ({marks})",
+                (session_id, *keep),
+            )

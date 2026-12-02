@@ -989,6 +989,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/code/agent-turn': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Agent Turn
+		 * @description Record the conversation a Code agent pane just finished a turn of; the token names the pane.
+		 */
+		post: operations['agent_turn_api_code_agent_turn_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/sessions/{session_id}/settings-proposals/{tool_call_id}/apply': {
 		parameters: {
 			query?: never;
@@ -2490,6 +2510,8 @@ export interface components {
 			exit_code?: number | null;
 			/** Error */
 			error: string | null;
+			/** Notice */
+			notice?: string | null;
 		};
 		/** ParkedDismissal */
 		ParkedDismissal: {
@@ -2645,6 +2667,8 @@ export interface components {
 			practice: components['schemas']['PromptSegment'][];
 			/** Chat */
 			chat: components['schemas']['PromptSegment'][];
+			/** Code */
+			code: components['schemas']['PromptSegment'][];
 		};
 		/** PromptSwitched */
 		PromptSwitched: {
@@ -7286,6 +7310,42 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	agent_turn_api_code_agent_turn_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
 				};
 			};
 		};

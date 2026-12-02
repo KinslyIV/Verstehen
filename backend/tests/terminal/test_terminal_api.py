@@ -376,8 +376,11 @@ def test_websocket_frames_the_scrollback_replay_between_start_and_end_markers(
         with client.websocket_connect(
             f"/api/terminals/{terminal_id}/ws", headers=ws_headers
         ) as ws:
-            receive_replay_start(ws)
+            start = receive_replay_start(ws)
             assert ws.receive_json() == {"type": "replay-end"}
+            if start["undelivered"]:
+                ws.receive_bytes()
+                assert ws.receive_json() == {"type": "replay-settled"}
             ws.send_bytes(b"echo __LIVE_OUTPUT__\n")
             received = bytearray()
             while b"__LIVE_OUTPUT__" not in received:
@@ -1089,6 +1092,7 @@ def test_reconcile_keeps_a_failed_terminal_and_restore_replaces_it(
                 "exited": True,
                 "exit_code": 3,
                 "error": None,
+                "notice": None,
             }
         ]
         assert _detail(client, session_id)["terminals"] == [

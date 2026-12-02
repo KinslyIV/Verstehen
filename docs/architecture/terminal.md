@@ -1,8 +1,7 @@
 # Terminal (Code sessions)
 
 Owns the **Code** session kind (`kind = "code"`): a project folder with tabbed terminals running a
-shell or a coding agent's own TUI (Claude Code, Codex). Step 1 only hosts terminals; the Code agent
-(injected prompt, knowledge tools, resumed conversations, extraction) is step 2 ([plan](../plans/code-sessions.md)).
+shell or a coding agent's own TUI (Claude Code, Codex). Agent panes are Code agents (injected prompt, knowledge tools, resumed conversations; see Code agents below); extraction is step 2b ([plan](../plans/code-agent.md)).
 Verstehen-only, no LearnHarness counterpart ([decisions](../decisions.md#code-sessions)). Linux only
 (`setsid`, `pidfd`).
 
@@ -15,10 +14,12 @@ Backend, `backend/src/verstehen/`:
 | [`terminal/pty_process.py`](../../backend/src/verstehen/terminal/pty_process.py) | `PtyProcess`, `ScrollbackBuffer`, `TerminalSubscription` and its events |
 | [`terminal/service.py`](../../backend/src/verstehen/terminal/service.py) | `TerminalService`: every live terminal by id and session; `build_terminal_env` |
 | [`terminal/agents.py`](../../backend/src/verstehen/terminal/agents.py) | pane kinds (`shell`, `claude`, `codex`), `available_agents`, `resolve_pane_argv`, `TerminalRefused` |
+| [`terminal/code_agent.py`](../../backend/src/verstehen/terminal/code_agent.py), [`terminal/transcript_files.py`](../../backend/src/verstehen/terminal/transcript_files.py) | `CodeAgentLauncher` and `CodeAgentLaunch`: per-pane token, private launch directory, the Claude Code and Codex flags, the resume check; where each agent keeps its transcripts |
 | [`terminal/fonts.py`](../../backend/src/verstehen/terminal/fonts.py) | monospace font listing and font-file resolution through fontconfig |
 | [`terminal/folder_picker.py`](../../backend/src/verstehen/terminal/folder_picker.py), [`desktop/folder_picker.py`](../../backend/src/verstehen/desktop/folder_picker.py) | the `FolderPicker` protocol and a fixed-answer picker; the Qt dialog bridge |
 | [`api/code.py`](../../backend/src/verstehen/api/code.py), [`api/terminal_ws.py`](../../backend/src/verstehen/api/terminal_ws.py) | Code and terminal routes; the WebSocket |
-| [`store/code_sessions.py`](../../backend/src/verstehen/store/code_sessions.py) | `CodeSessionsStore` |
+| [`api/code_mcp.py`](../../backend/src/verstehen/api/code_mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP, tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py)) and `POST /api/code/agent-turn` (the end-of-turn hook); both take the pane's bearer token instead of the window cookie |
+| [`store/code_sessions.py`](../../backend/src/verstehen/store/code_sessions.py) | `CodeSessionsStore`, `CodeAgentConversationsStore` |
 
 Frontend, `app/src/lib/code/`: `code-page.svelte` (tabs, split, one top bar), `terminal-pane.svelte`
 (xterm.js and its socket), `layout.ts` (tab and pane reducer), `live-terminals.svelte.ts` (the
@@ -73,6 +74,40 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   with `restart_exited`. A pane that cannot start (a missing agent) comes back with an error and no
   terminal. Reattach after a reload matches terminals by pane id.
 
+## Code agents
+
+- Every Claude Code or Codex pane started from **+** gets a `CodeAgentLaunch` from `CodeAgentLauncher` (shell panes
+  are unchanged): the composed Code prompt, the MCP config, the end-of-turn hook, and a random per-pane
+  token. Files (`prompt.md`, `mcp.json`, `settings.json` for Claude; `auth-header` for both) are `0600` in a
+  `0700` directory under `$XDG_RUNTIME_DIR/verstehen/code`, or a private temp directory without it. They are removed
+  when the terminal ends or in `close_all`, and the token stops working then. The token is in `VERSTEHEN_CODE_TOKEN`
+  in that pane's environment only, never in `argv`. A failed start of any kind removes the launch files and never
+  registers the token. Tokens are compared as bytes, so a non-ASCII bearer is a plain 401.
+- The hooks' `curl` runs with `-q` and `--noproxy '*'`, and agent panes (not shells) get `127.0.0.1,localhost`
+  appended to `NO_PROXY` and `no_proxy` (an existing value is kept), so neither `~/.curlrc` nor a proxy setting
+  reaches the app's local address.
+- Claude Code gets `--append-system-prompt-file`, `--mcp-config`, `--settings` (a `Stop` hook running `curl`),
+  `--allowedTools 'mcp__verstehen__*'`, and `--session-id <new uuid>` or `--resume <id>`. Codex gets `-c` overrides
+  (`developer_instructions`, `mcp_servers.verstehen.*` with `bearer_token_env_var` and
+  `default_tools_approval_mode="approve"`, `notify`) and `resume <id>` after the subcommand.
+- The hook posts to `POST /api/code/agent-turn`; the token names the pane and the route records the conversation id
+  and transcript path in `code_agent_conversations` (migration `0014`, never synced; Codex's rollout file is found from
+  its `thread-id`, searched under `$CODEX_HOME` or `~/.codex`, also for the resume check). The route records under
+  the session's runtime lock and only while the pane's terminal runs and the pane is still in the saved layout
+  (otherwise 401 for an ended terminal, 204 without writing), so a late hook cannot bring back a removed pane's
+  row. Removing a pane from the layout deletes its row, deleting the session cascades.
+- **Resume** happens only for a recorded conversation whose transcript file still exists; otherwise a new
+  conversation starts, the row is dropped, and the reconcile or restore answer carries the pane's `notice`
+  ("Previous conversation not found, started a new one"), shown above the terminal until dismissed. The app's own port
+  reaches the launcher when the server starts listening (`VerstehenServer.startup`).
+- **Environment.** Every pane drops `VERSTEHEN_*` and the per-session markers of a Claude Code that
+  started the app (`CLAUDE_CODE_SESSION_MARKERS` in `service.py`); an inherited
+  `CLAUDE_CODE_CHILD_SESSION` turns off an agent's transcript, so resume and extraction would break.
+- **Seen with the real agents** ([spike](../spikes/code-agent-cli.md)): the first launch in a new folder
+  shows the agent's own trust dialog, Codex may show its update prompt at each launch, and Codex warns
+  that `-c` overrides run it without its shared background server (embedded mode); none blocks a
+  pane.
+
 ## Routes and access
 
 All under `/api/code`, `/api/terminal`, `/api/terminals`:
@@ -80,16 +115,17 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 | Route | Does |
 |---|---|
 | `POST /api/code/sessions`, `GET …/{id}` | create (folder must be an existing directory; optional `folder_id`), read with folder, layout, and `terminals: [{pane_id, terminal_id, exited}]` (read-only) |
-| `PUT /api/code/sessions/{id}/layout` | **reconcile**: under the session's runtime lock, save the layout (tabs, panes with ids and kinds, direction, ratio, active tab), then close terminals of removed panes and open missing ones (optional `cols`, `rows`, each 1 to 1000). A body over 64 KiB, more than 16 tabs, a tab without 1 or 2 panes, a duplicate or empty tab or pane id, an unknown active tab, or bad dimensions is 400 and saves nothing. Answers the layout and `panes: [{pane_id, terminal_id \| null, exited, error \| null}]`. A failed save opens and closes nothing. |
+| `PUT /api/code/sessions/{id}/layout` | **reconcile**: under the session's runtime lock, save the layout (tabs, panes with ids and kinds, direction, ratio, active tab), then close terminals of removed panes and open missing ones (optional `cols`, `rows`, each 1 to 1000). A body over 64 KiB, more than 16 tabs, a tab without 1 or 2 panes, a duplicate or empty tab or pane id, an unknown active tab, or bad dimensions is 400 and saves nothing. Answers the layout and `panes: [{pane_id, terminal_id \| null, exited, error \| null, notice \| null}]`. A failed save opens and closes nothing. |
 | `POST /api/code/sessions/{id}/restore` | **restore**: under the same lock, reconcile the *currently saved* layout with `restart_exited` (running terminals are kept, exited ones replaced); it never writes the layout. Answers like the reconcile, with `layout: null` and no panes for a session never saved. |
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
+| `POST /api/code/mcp`, `POST /api/code/agent-turn` | agent routes: a running agent pane's bearer token (401 otherwise) instead of the cookie; other methods on the MCP route are 405 |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
 | `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the widest the PTY has been, its current rows, and whether never-delivered output follows), the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
 
 - **Available only in desktop mode, or in verification mode** (`VERSTEHEN_VERIFY_TOKEN`, at least 64
   characters, never in server mode). Elsewhere every such path is 404. The `verstehen_token` cookie is
-  required (403), checked by `code_request_refusal` in [`api/access.py`](../../backend/src/verstehen/api/access.py)
+  required (403), except on the two agent routes, which take the pane's token, checked by `code_request_refusal` in [`api/access.py`](../../backend/src/verstehen/api/access.py)
   from `app.py`'s middleware; `code_token(settings)` picks the desktop or verification token. The
   desktop CSP allows `ws://127.0.0.1:*`.
 - **The WebSocket** also needs an `Origin` equal to the addressed origin (`websocket_refusal`), is

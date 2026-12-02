@@ -1,4 +1,5 @@
 import asyncio
+import hmac
 import os
 import shutil
 from collections.abc import Callable, Sequence
@@ -15,6 +16,12 @@ from verstehen.terminal.agents import (
     available_agents,
     resolve_pane_argv,
 )
+from verstehen.terminal.code_agent import (
+    AgentKind,
+    CodeAgentLaunch,
+    CodeAgentLauncher,
+    add_local_no_proxy,
+)
 from verstehen.terminal.pty_process import (
     DEFAULT_SCROLLBACK_BYTES,
     DEFAULT_SCROLLBACK_LINES,
@@ -24,13 +31,32 @@ from verstehen.terminal.pty_process import (
     validate_dimensions,
 )
 
+CLAUDE_CODE_SESSION_MARKERS = frozenset(
+    {
+        "CLAUDECODE",
+        "CLAUDE_PID",
+        "CLAUDE_EFFORT",
+        "CLAUDE_AGENT_SDK_VERSION",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_CHILD_NOTES_DIR",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+    }
+)
+
 
 def build_terminal_env() -> dict[str, str]:
-    """Copy the host environment without VERSTEHEN_* internals and set xterm color vars."""
+    """Copy the host environment without VERSTEHEN_* internals or the markers of a Claude Code
+    session that started the app (a child marker turns off an agent pane's transcript).
+    """
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith("VERSTEHEN_")
+        if not key.startswith("VERSTEHEN_") and key not in CLAUDE_CODE_SESSION_MARKERS
     }
     env["TERM"] = "xterm-256color"
     env["COLORTERM"] = "truecolor"
@@ -44,6 +70,7 @@ class PaneTerminal:
     pane_id: str
     terminal: PtyProcess | None
     error: str | None = None
+    notice: str | None = None
 
 
 class TerminalService:
@@ -56,12 +83,20 @@ class TerminalService:
         max_scrollback_lines: int = DEFAULT_SCROLLBACK_LINES,
         max_scrollback_bytes: int = DEFAULT_SCROLLBACK_BYTES,
         max_subscriber_bytes: int = DEFAULT_SUBSCRIBER_BYTES,
+        code_agents: CodeAgentLauncher | None = None,
     ) -> None:
         self._which = which
         self._max_scrollback_lines = max_scrollback_lines
         self._max_scrollback_bytes = max_scrollback_bytes
         self._max_subscriber_bytes = max_subscriber_bytes
+        self._code_agents = code_agents
         self._terminals: dict[str, PtyProcess] = {}
+        self._launches: dict[str, CodeAgentLaunch] = {}
+
+    def set_api_port(self, port: int) -> None:
+        """Tell the Code agents the port the app listens on, once it does."""
+        if self._code_agents is not None:
+            self._code_agents.api_port = port
 
     def available_agents(self) -> list[TerminalAgent]:
         return available_agents(which=self._which)
@@ -74,15 +109,26 @@ class TerminalService:
         cols: int = 80,
         rows: int = 24,
         pane_id: str | None = None,
+        launch: CodeAgentLaunch | None = None,
     ) -> PtyProcess:
-        """Validate pane kind, folder, and size, then spawn and register a PTY process."""
+        """Validate pane kind, folder, and size, then spawn and register a PTY process.
+        A Code agent `launch` supplies argv and environment; its token names the pane until it ends.
+        """
         validate_dimensions(rows, cols)
         cwd_path = Path(cwd)
         if not cwd_path.is_dir():
             raise TerminalRefused(f"Folder does not exist: {cwd}")
-        argv = resolve_pane_argv(pane_kind, which=self._which)
+        argv = (
+            launch.argv
+            if launch is not None
+            else resolve_pane_argv(pane_kind, which=self._which)
+        )
         if pane_kind not in PANE_KINDS:
             raise TerminalRefused(f"Unknown terminal pane kind: {pane_kind}")
+        env = build_terminal_env()
+        if launch is not None:
+            env.update(launch.env)
+            add_local_no_proxy(env)
         terminal_id = uuid4().hex
         terminal = PtyProcess.spawn(
             terminal_id=terminal_id,
@@ -91,15 +137,46 @@ class TerminalService:
             pane_id=pane_id,
             argv=argv,
             cwd=cwd_path,
-            env=build_terminal_env(),
+            env=env,
             rows=rows,
             cols=cols,
             max_scrollback_lines=self._max_scrollback_lines,
             max_scrollback_bytes=self._max_scrollback_bytes,
             max_subscriber_bytes=self._max_subscriber_bytes,
+            on_exit=self._release_launch,
         )
         self._terminals[terminal.id] = terminal
+        if launch is not None:
+            self._launches[terminal.id] = launch
         return terminal
+
+    def pane_for_token(self, token: str) -> PtyProcess | None:
+        """The running terminal a Code agent token was issued for; None once it ended or for an unknown token."""
+        for terminal_id, launch in self._launches.items():
+            if hmac.compare_digest(launch.token.encode(), token.encode()):
+                terminal = self._terminals.get(terminal_id)
+                return None if terminal is None or terminal.exited else terminal
+        return None
+
+    def _release_launch(self, terminal: PtyProcess) -> None:
+        """Invalidate the terminal's agent token and delete its launch files."""
+        launch = self._launches.pop(terminal.id, None)
+        if launch is not None:
+            launch.remove()
+
+    async def _launch_for(
+        self, session_id: str, pane_id: str, kind: str, folder: str | Path
+    ) -> CodeAgentLaunch | None:
+        if self._code_agents is None or kind not in ("claude", "codex"):
+            return None
+        executable = resolve_pane_argv(kind, which=self._which)[0]
+        return await self._code_agents.prepare(
+            session_id, pane_id, cast(AgentKind, kind), executable, folder
+        )
+
+    def _notice(self, terminal: PtyProcess) -> str | None:
+        launch = self._launches.get(terminal.id)
+        return None if launch is None else launch.notice
 
     async def reconcile(
         self,
@@ -115,6 +192,8 @@ class TerminalService:
         A terminal that exited 0 is never restarted: the page closes its pane.
         """
         wanted = {pane_id for pane_id, _ in panes}
+        if self._code_agents is not None:
+            await self._code_agents.forget_other_panes(session_id, wanted)
         extras = [t for t in self.list_session(session_id) if t.pane_id not in wanted]
         await asyncio.gather(*(self.close(terminal.id) for terminal in extras))
         results: list[PaneTerminal] = []
@@ -131,13 +210,27 @@ class TerminalService:
                 existing = None
             if existing is None:
                 try:
-                    existing = self.open(
-                        session_id, kind, folder, cols=cols, rows=rows, pane_id=pane_id
-                    )
+                    launch = await self._launch_for(session_id, pane_id, kind, folder)
+                    try:
+                        existing = self.open(
+                            session_id,
+                            kind,
+                            folder,
+                            cols=cols,
+                            rows=rows,
+                            pane_id=pane_id,
+                            launch=launch,
+                        )
+                    except BaseException:
+                        if launch is not None:
+                            launch.remove()
+                        raise
                 except TerminalRefused as error:
                     results.append(PaneTerminal(pane_id, None, error.message))
                     continue
-            results.append(PaneTerminal(pane_id, existing))
+            results.append(
+                PaneTerminal(pane_id, existing, notice=self._notice(existing))
+            )
         return results
 
     def get(self, terminal_id: str) -> PtyProcess | None:

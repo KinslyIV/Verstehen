@@ -1,0 +1,362 @@
+import json
+from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from verstehen.app import create_app
+from verstehen.config import TOKEN_COOKIE, Settings
+from verstehen.store.code_sessions import AgentConversation
+from verstehen.store.graph import GraphNode
+from verstehen.terminal.code_agent import CodeAgentLaunch
+
+DESKTOP_TOKEN = "test-token-" * 8
+VERIFY_TOKEN = "verify-token-" * 8
+PANE_TOKEN = "pane-token"
+BASE_URL = "http://127.0.0.1:8765"
+MCP_HEADERS = {
+    "Accept": "application/json, text/event-stream",
+    "Content-Type": "application/json",
+}
+MCP_TOOLS = {
+    "list_graph_nodes",
+    "read_graph_node",
+    "list_sessions_and_folders",
+    "read_session",
+}
+
+
+def pane_headers(token: str = PANE_TOKEN) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def rpc(method: str, params: dict[str, object] | None = None) -> str:
+    return json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+
+
+def rpc_result(response) -> dict[str, Any]:
+    """The JSON-RPC result of an event-stream answer with one message."""
+    data = next(
+        line for line in response.text.splitlines() if line.startswith("data: ")
+    )
+    return json.loads(data.removeprefix("data: "))["result"]
+
+
+@dataclass
+class Backend:
+    """A running app, its HTTP client, and a way to run store and service calls on its loop."""
+
+    app: FastAPI
+    http: TestClient
+
+    def run[T](self, call: Callable[..., Awaitable[T]], *args: Any) -> T:
+        assert self.http.portal is not None
+        return self.http.portal.call(call, *args)
+
+    def post(self, path: str, **request: Any):
+        return self.http.post(path, **request)
+
+    def get(self, path: str, **request: Any):
+        return self.http.get(path, **request)
+
+
+@pytest.fixture
+def client(tmp_path: Path) -> Iterator[Backend]:
+    (tmp_path / "data").mkdir()
+    app = create_app(Settings(tmp_path / "data", desktop=True, token=DESKTOP_TOKEN))
+    with TestClient(app, base_url=BASE_URL) as http:
+        yield Backend(app, http)
+
+
+def open_pane(client: Backend, tmp_path: Path, kind: str = "claude"):
+    """A session with one running agent pane that holds PANE_TOKEN."""
+    project = tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    created = client.post(
+        "/api/code/sessions",
+        json={"folder": str(project)},
+        headers={"Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"},
+    )
+    session_id = created.json()["id"]
+    terminals = client.app.state.terminal_service
+
+    launch = CodeAgentLaunch(["/bin/cat"], PANE_TOKEN, tmp_path / "launch")
+    layout = {
+        "tabs": [
+            {
+                "id": "t1",
+                "direction": None,
+                "ratio": 0.5,
+                "panes": [{"id": "p1", "kind": kind}],
+            }
+        ],
+        "activeTabId": "t1",
+    }
+    client.run(client.app.state.code_sessions_store.save_layout, session_id, layout)
+
+    async def open_terminal():
+        return terminals.open(session_id, kind, project, pane_id="p1", launch=launch)
+
+    terminal = client.run(open_terminal)
+    return session_id, terminal
+
+
+def test_the_mcp_endpoint_lists_the_four_knowledge_tools_for_a_pane_token(
+    client: Backend, tmp_path: Path
+):
+    open_pane(client, tmp_path)
+    response = client.post(
+        "/api/code/mcp",
+        content=rpc("tools/list"),
+        headers={**MCP_HEADERS, **pane_headers()},
+    )
+    assert response.status_code == 200
+    tools = rpc_result(response)["tools"]
+    assert {tool["name"] for tool in tools} == MCP_TOOLS
+
+
+def test_an_mcp_tool_call_reads_the_knowledge_graph(client: Backend, tmp_path: Path):
+    open_pane(client, tmp_path)
+    graph_store = client.app.state.session_service.graph_store
+
+    async def add_node():
+        async with graph_store.transaction() as ledger:
+            ledger.nodes.append(
+                GraphNode(
+                    id="n1", name="Recursion", statement="A function can call itself."
+                )
+            )
+
+    client.run(add_node)
+    response = client.post(
+        "/api/code/mcp",
+        content=rpc(
+            "tools/call", {"name": "list_graph_nodes", "arguments": {"query": "recur"}}
+        ),
+        headers={**MCP_HEADERS, **pane_headers()},
+    )
+    result = rpc_result(response)
+    assert result["isError"] is False
+    listing = json.loads(result["content"][0]["text"])
+    assert [node["name"] for node in listing["nodes"]] == ["Recursion"]
+
+
+def test_the_mcp_endpoint_also_answers_a_client_that_initializes_first(
+    client: Backend, tmp_path: Path
+):
+    open_pane(client, tmp_path)
+    initialize = client.post(
+        "/api/code/mcp",
+        content=rpc(
+            "initialize",
+            {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "codex-mcp-client", "version": "0"},
+            },
+        ),
+        headers={**MCP_HEADERS, **pane_headers()},
+    )
+    assert initialize.status_code == 200
+    assert rpc_result(initialize)["serverInfo"] == {"name": "verstehen", "version": ""}
+
+
+def test_mcp_calls_without_a_running_panes_token_are_unauthorized(
+    client: Backend, tmp_path: Path
+):
+    open_pane(client, tmp_path)
+    for headers in ({}, pane_headers("another-token")):
+        response = client.post(
+            "/api/code/mcp",
+            content=rpc("tools/list"),
+            headers={**MCP_HEADERS, **headers},
+        )
+        assert response.status_code == 401
+    assert client.get("/api/code/mcp", headers=pane_headers()).status_code == 405
+
+
+def test_a_pane_token_stops_working_when_its_terminal_is_closed(
+    client: Backend, tmp_path: Path
+):
+    _, terminal = open_pane(client, tmp_path)
+    request = {
+        "content": rpc("tools/list"),
+        "headers": {**MCP_HEADERS, **pane_headers()},
+    }
+    assert client.post("/api/code/mcp", **request).status_code == 200
+    client.run(client.app.state.terminal_service.close, terminal.id)
+    assert client.post("/api/code/mcp", **request).status_code == 401
+
+
+def test_the_agent_routes_do_not_exist_in_server_mode(tmp_path: Path):
+    (tmp_path / "data").mkdir()
+    app = create_app(Settings(tmp_path / "data", server=True))
+    with TestClient(app, base_url=BASE_URL) as client:
+        for path in ("/api/code/mcp", "/api/code/agent-turn"):
+            response = client.post(path, headers=pane_headers())
+            assert response.status_code == 404
+
+
+def test_the_agent_routes_work_in_verification_mode_without_the_window_cookie(
+    tmp_path: Path,
+):
+    (tmp_path / "data").mkdir()
+    app = create_app(Settings(tmp_path / "data", verify_token=VERIFY_TOKEN))
+    with TestClient(app, base_url=BASE_URL) as client:
+        response = client.post(
+            "/api/code/mcp", content=rpc("tools/list"), headers=MCP_HEADERS
+        )
+        assert response.status_code == 401
+        assert (
+            client.post("/api/code/agent-turn", headers=pane_headers()).status_code
+            == 401
+        )
+
+
+def test_a_claude_stop_hook_records_the_conversation_and_transcript(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path)
+    transcript = tmp_path / "claude" / "conv-1.jsonl"
+    response = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps(
+            {
+                "session_id": "conv-1",
+                "transcript_path": str(transcript),
+                "hook_event_name": "Stop",
+            }
+        ),
+        headers=pane_headers(),
+    )
+    assert response.status_code == 204
+    saved = client.run(
+        client.app.state.code_agent_conversations_store.get, session_id, "p1"
+    )
+    assert saved == AgentConversation(
+        session_id=session_id,
+        pane_id="p1",
+        agent="claude",
+        conversation_id="conv-1",
+        transcript_path=str(transcript),
+    )
+
+
+def test_a_codex_notification_records_the_thread_and_finds_its_rollout_file(
+    client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    rollout = (
+        tmp_path
+        / "home/.codex/sessions/2026/12/02/rollout-2026-12-02T10-00-00-thread-9.jsonl"
+    )
+    rollout.parent.mkdir(parents=True)
+    rollout.write_text("{}\n")
+    session_id, _ = open_pane(client, tmp_path, kind="codex")
+    response = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps(
+            {"type": "agent-turn-complete", "thread-id": "thread-9", "cwd": "/x"}
+        ),
+        headers=pane_headers(),
+    )
+    assert response.status_code == 204
+    saved = client.run(
+        client.app.state.code_agent_conversations_store.get, session_id, "p1"
+    )
+    assert saved is not None
+    assert (saved.conversation_id, saved.transcript_path) == ("thread-9", str(rollout))
+
+
+def test_a_hook_with_an_unknown_token_or_a_bad_payload_records_nothing(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path)
+    assert (
+        client.post(
+            "/api/code/agent-turn",
+            content=json.dumps({"session_id": "c"}),
+            headers=pane_headers("another-token"),
+        ).status_code
+        == 401
+    )
+    for body in ("not json", json.dumps({"transcript_path": "/x/y.jsonl"})):
+        bad = client.post("/api/code/agent-turn", content=body, headers=pane_headers())
+        assert bad.status_code == 400
+    relative = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps({"session_id": "c", "transcript_path": "relative.txt"}),
+        headers=pane_headers(),
+    )
+    assert relative.status_code == 400
+    assert (
+        client.run(
+            client.app.state.code_agent_conversations_store.get, session_id, "p1"
+        )
+        is None
+    )
+
+
+def test_a_codex_notification_finds_its_rollout_in_codex_home(
+    client: Backend, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
+    rollout = (
+        tmp_path / "codex-home/sessions/rollout-2026-12-02T10-00-00-thread-9.jsonl"
+    )
+    rollout.parent.mkdir(parents=True)
+    rollout.write_text("{}\n")
+    session_id, _ = open_pane(client, tmp_path, kind="codex")
+    response = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps({"type": "agent-turn-complete", "thread-id": "thread-9"}),
+        headers=pane_headers(),
+    )
+    assert response.status_code == 204
+    saved = client.run(
+        client.app.state.code_agent_conversations_store.get, session_id, "p1"
+    )
+    assert saved is not None and saved.transcript_path == str(rollout)
+
+
+def test_a_hook_whose_pane_is_removed_while_it_is_pending_writes_nothing(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path)
+    original = client.app.state.code_sessions_store.get
+
+    async def remove_pane_before_reading(session: str):
+        await client.app.state.code_sessions_store.save_layout(
+            session, {"tabs": [], "activeTabId": None}
+        )
+        return await original(session)
+
+    client.app.state.code_sessions_store.get = remove_pane_before_reading
+    response = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps({"session_id": "late", "transcript_path": "/x/y.jsonl"}),
+        headers=pane_headers(),
+    )
+    assert response.status_code == 204
+    saved = client.run(
+        client.app.state.code_agent_conversations_store.get, session_id, "p1"
+    )
+    assert saved is None
+
+
+def test_a_non_ascii_bearer_is_unauthorized_while_a_pane_runs(
+    client: Backend, tmp_path: Path
+):
+    open_pane(client, tmp_path)
+    for path in ("/api/code/agent-turn", "/api/code/mcp"):
+        response = client.http.post(
+            path,
+            content=b"{}",
+            headers={b"Authorization": "Bearer t\u00f6k\u00e9n".encode("latin-1")},
+        )
+        assert response.status_code == 401

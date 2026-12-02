@@ -56,6 +56,11 @@ def get_graph(ledger: GraphLedger) -> DerivedGraph:
     return DerivedGraph(nodes=list(nodes.values()), chains=list(chains.values()))
 
 
+def nodes_and_chains(ledger: GraphLedger) -> tuple[list[GraphNode], list[GraphChain]]:
+    derived = get_graph(ledger)
+    return derived.nodes, derived.chains
+
+
 def derive_view(graph: DerivedGraph) -> GraphView:
     nodes = {node.id: node for node in graph.nodes}
     view = GraphView(nodes=list(graph.nodes))

@@ -15,7 +15,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | File | What it holds |
 |---|---|
 | `prober.py`, `teacher.py` | `build_prober` (with `probe_done` and its assessment) and `build_teacher`; both use `build_question_agent` |
-| `prompts.py`, `prompts/` | `segment_keys` (an agent's fragments in order), `compose_instructions`, `side_chat_segment_keys`, `all_segment_agents`, and shipped/override reading (`source_text`, `read_override`, `fragment_text`, `join_fragments`); LH's prompt tree plus `chat/` (`00-base.md`, `10-tools.md`, and unnumbered bundled `guide.md`) |
+| `prompts.py`, `prompts/` | `segment_keys` (an agent's fragments in order), `compose_instructions`, `side_chat_segment_keys`, `all_segment_agents`, and shipped/override reading (`source_text`, `read_override`, `fragment_text`, `join_fragments`); LH's prompt tree plus `chat/` (`00-base.md`, `10-tools.md`, and unnumbered bundled `guide.md`) and `code/` (`00-base.md`, `10-tools.md`) |
 | `questions/` | `tools.py` (`QuestionTools`: validation and the retry limit, `defer_question`), `schemas.py`, `validation.py`, `pending.py` (pending detection, dismissal and recovery tails, `needs_continuation`), `inputs.py` (answers, dismissals, recovery, the model-facing compact answer) |
 | `prompts/` | `segments.ts` (segment names, the Teacher/Prober/Practice/Chat/Shared sections) and `segment-dialog.svelte` (view default, edit with Markdown or Preview, save and activate, delete, discard confirmation); `components/settings-prompts.svelte` is the Settings section that lists them |
 | `practice/` | the practitioner: `schemas.py` (`problem` and `conclude` inputs, ack texts), `healing.py` (weak-model argument healing, target id resolution against the whole graph), `state.py` (derived folds: active problem, pending dismissal, model solution), `tools.py` (`PracticeGate`, both tools, `build_practitioner`) |
@@ -72,6 +72,13 @@ Frontend, `app/src/lib/`:
   fragments are unavailable in the editor. Each file change is recorded with sync before returning.
   An older push acknowledgement cannot overwrite a pending local edit. Pulls apply in server
   sequence order, and a subsequent push reconciles the recorded local edit against that order.
+- **Code agents** (Claude Code and Codex panes in a Code session, [terminal](terminal.md#code-agents))
+  get the `code` prompt kind appended to their own system prompt: `code/00-base.md`, `code/10-tools.md`
+  plus `CODE_SHARED_FRAGMENTS` (voice, accuracy), composed with `compose_instructions(..., "code")` at
+  each launch and listed as **Code** in Settings → Prompts on the desktop app. Their four read-only
+  knowledge tools (`list_graph_nodes`, `read_graph_node`, `list_sessions_and_folders`,
+  `read_session`) live in `chat/knowledge_tools.py`, shared with the Chat agent and served over MCP at
+  `/api/code/mcp`.
 - **Chat sessions** (`kind = "chat"`) skip probing, planning, extraction, and plugin `turn-settled`
   observers (plugin agent hooks that target `chat` apply) and run the
   general chat agent (`teaching/chat/agent.py`): `chat/*.md` plus `CHAT_SHARED_FRAGMENTS` (voice,

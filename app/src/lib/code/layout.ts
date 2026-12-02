@@ -27,6 +27,7 @@ export interface CodePaneState extends PersistedCodePane {
 	terminalId: string | null;
 	exited?: boolean;
 	exitCode?: number | null;
+	notice?: string | null;
 }
 
 export interface CodeTabState extends Omit<PersistedCodeTab, 'panes'> {
@@ -179,14 +180,20 @@ export function closePaneById(state: CodeLayoutState, paneId: string): CodeLayou
 export function setPaneTerminal(
 	state: CodeLayoutState,
 	paneId: string,
-	terminalId: string | null
+	terminalId: string | null,
+	notice: string | null = null
 ): CodeLayoutState {
 	return mapPane(state, paneId, (pane) => ({
 		...pane,
 		terminalId,
 		exited: false,
-		exitCode: null
+		exitCode: null,
+		notice
 	}));
+}
+
+export function dismissPaneNotice(state: CodeLayoutState, paneId: string): CodeLayoutState {
+	return mapPane(state, paneId, (pane) => ({ ...pane, notice: null }));
 }
 
 export function markPaneExited(

@@ -1590,6 +1590,12 @@ def test_initial_snapshot_skips_code_sessions_and_everything_hanging_off_them(
                 await conn.execute(
                     "INSERT INTO code_sessions (session_id, folder) VALUES ('code-1', '/work/app')"
                 )
+                await conn.execute(
+                    "INSERT INTO code_agent_conversations "
+                    "(session_id, pane_id, agent, conversation_id, updated_at) "
+                    "VALUES ('code-1', 'pane-1', 'claude', 'conv-1', ?)",
+                    (stamp,),
+                )
 
             await laptop_app.state.sync_service.configure("http://server.local", token)
             logged = await laptop_app.state.sync_store.list_pending_push()
