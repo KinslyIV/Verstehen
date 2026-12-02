@@ -18,6 +18,7 @@ from verstehen.store.database import Database
 from verstehen.store.entries import (
     AssistantEntry,
     EntriesStore,
+    FileReference,
     MarkerEntry,
     TextPart,
     ToolResultEntry,
@@ -31,6 +32,7 @@ from verstehen.store.graph import (
     SourcePlacement,
 )
 from verstehen.store.jobs import JobDelivery, JobPatch, JobsStore
+from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import (
     FileAccessSettings,
@@ -579,7 +581,7 @@ def test_a_peer_before_the_code_stub_schema_is_refused_at_the_handshake(
 ):
     async def run() -> None:
         async with two_backends(tmp_path) as (server_app, laptop_app, token):
-            assert await server_app.state.sync_store.schema_version() == 15
+            assert await server_app.state.sync_store.schema_version() == 16
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=server_app),
                 base_url="http://127.0.0.1",
@@ -596,6 +598,64 @@ def test_a_peer_before_the_code_stub_schema_is_refused_at_the_handshake(
                 assert refusal.status_code == 409
                 assert refusal.json()["code"] == "schema_mismatch"
                 assert refusal.json()["client_schema_version"] == 14
+
+    asyncio.run(run())
+
+
+def test_a_peer_before_session_files_is_refused_at_the_handshake(tmp_path: Path):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=server_app),
+                base_url="http://127.0.0.1",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client:
+                pushed = await client.post(
+                    "/api/sync/push",
+                    json={"device_id": "old", "schema_version": 15, "changes": []},
+                )
+            assert pushed.status_code == 409
+            assert pushed.json()["code"] == "schema_mismatch"
+
+    asyncio.run(run())
+
+
+def test_references_sync_with_entries_and_session_files_stay_on_the_laptop(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            database = laptop_app.state.database
+            session = await SessionsStore(database).create("Reading")
+            files_store = SessionFilesStore(database)
+            await files_store.save_attachments(
+                session.id, [AttachedPath(path="/books", kind="folder")]
+            )
+            entry = UserEntry(
+                text="Why?",
+                references=[
+                    FileReference(path="/books/a.pdf", name="a.pdf", page=3, quote="q")
+                ],
+            )
+            await EntriesStore(database).append(session.id, [entry])
+            assert "session_files" not in await logged_entities(database, session.id)
+
+            await laptop_app.state.sync_service.sync_now()
+            synced = await EntriesStore(server_app.state.database).list(session.id)
+            assert synced == [entry]
+            assert (
+                await SessionFilesStore(server_app.state.database).get(session.id)
+                is None
+            )
+            assert await logged_entities(server_app.state.database, session.id) == {
+                "entry",
+                "session",
+            }
+
+            await SessionsStore(database).delete(session.id)
+            assert "session_files" not in await logged_entities(database, session.id)
+            assert await files_store.get(session.id) is None
 
     asyncio.run(run())
 

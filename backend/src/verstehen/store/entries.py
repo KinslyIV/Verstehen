@@ -5,7 +5,14 @@ from typing import Annotated, List, Literal
 from uuid import uuid4
 
 from aiosqlite import Connection
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    TypeAdapter,
+    field_validator,
+)
 
 from verstehen.store.database import Database
 from verstehen.store.jobs import mark_delivered
@@ -46,9 +53,56 @@ class EntryBase(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+MAX_USER_REFERENCES = 5
+MAX_REFERENCE_QUOTE_CHARS = 4_000
+
+
+class FileReference(BaseModel):
+    """A passage of an attached file the learner quoted into a message."""
+
+    model_config = ConfigDict(revalidate_instances="always")
+
+    path: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    page: int | None = Field(default=None, ge=1)
+    quote: str | None = None
+
+    @field_validator("quote")
+    @classmethod
+    def trimmed_quote(cls, quote: str | None) -> str | None:
+        quote = quote.strip() if quote else None
+        if not quote:
+            return None
+        units = len(quote.encode("utf-16-le", errors="surrogatepass")) // 2
+        if units > MAX_REFERENCE_QUOTE_CHARS:
+            raise ValueError(
+                f"quote must be at most {MAX_REFERENCE_QUOTE_CHARS} characters"
+            )
+        return quote
+
+
 class UserEntry(EntryBase):
     kind: Literal["user"] = "user"
     text: str
+    references: list[FileReference] = Field(
+        default_factory=list, max_length=MAX_USER_REFERENCES, exclude_if=lambda v: not v
+    )
+
+
+def format_user_entry_text(entry: UserEntry) -> str:
+    """The learner's text with each quoted file reference written above it for the model."""
+    if not entry.references:
+        return entry.text
+    blocks = []
+    for reference in entry.references:
+        label = f"[Referenced file: {reference.path}"
+        if reference.page is not None:
+            label += f", p. {reference.page}"
+        block = label + "]"
+        if reference.quote:
+            block += f'\n"{reference.quote}"'
+        blocks.append(block)
+    return "\n\n".join([*blocks, entry.text])
 
 
 class EntryUsage(BaseModel):

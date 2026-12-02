@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, JsonValue, TypeAdapter
+from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 from pydantic_ai import Agent
 from pydantic_ai.messages import FunctionToolResultEvent, ModelResponse, ToolReturnPart
 
@@ -41,9 +41,11 @@ from verstehen.sidechat.delivery import (
     side_conversation_entries,
 )
 from verstehen.store.entries import (
+    MAX_USER_REFERENCES,
     AssistantEntry,
     EntriesStore,
     Entry,
+    FileReference,
     MarkerEntry,
     TextPart,
     ThinkingPart,
@@ -136,6 +138,9 @@ class TurnInput(BaseModel):
         "next",
     ]
     text: str | None = None
+    references: list[FileReference] = Field(
+        default_factory=list, max_length=MAX_USER_REFERENCES
+    )
     tool_call_id: str | None = None
     answer: QuestionAnswer | None = None
     message_id: str | None = None
@@ -274,6 +279,8 @@ class TurnService:
     @staticmethod
     def input_appends(state: TurnState) -> list[Entry]:
         input = state.input
+        if input.references and input.type != "text":
+            raise ValueError("references are only accepted on text input")
         dismissed_id = pending_problem_dismissal_of(state.entries)
         dismissal: list[Entry] = []
         if dismissed_id:
@@ -282,7 +289,10 @@ class TurnService:
             case "text":
                 if not input.text or not input.text.strip():
                     raise ValueError("text input requires non-empty text")
-                return [*dismissal, UserEntry(text=input.text)]
+                return [
+                    *dismissal,
+                    UserEntry(text=input.text, references=input.references),
+                ]
             case "continue":
                 return dismissal
             case "thinking":

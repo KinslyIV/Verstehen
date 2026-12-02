@@ -20,6 +20,7 @@ from verstehen.store.entries import (
     MarkerEntry,
     ToolResultEntry,
     UserEntry,
+    format_user_entry_text,
 )
 from verstehen.store.entries import ThinkingPart as SavedThinkingPart
 from verstehen.store.model_identity import CHATGPT_PROVIDER, ModelIdentity
@@ -201,7 +202,9 @@ def tool_returns(
 
 
 def user_message(entry: UserEntry | MarkerEntry) -> ModelRequest:
-    text = entry.text if isinstance(entry, UserEntry) else entry.content
+    text = (
+        format_user_entry_text(entry) if isinstance(entry, UserEntry) else entry.content
+    )
     return ModelRequest(parts=[UserPromptPart(text, timestamp=entry.created_at)])
 
 

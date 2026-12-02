@@ -91,6 +91,7 @@ from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
 from verstehen.store.plugins import PluginsStore
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import SideChatsStore
@@ -163,6 +164,7 @@ def create_app(
             app.state.runtimes = runtimes
             sessions_store = SessionsStore(database)
             app.state.code_sessions_store = CodeSessionsStore(database)
+            app.state.session_files_store = SessionFilesStore(database)
             app.state.code_agent_conversations_store = CodeAgentConversationsStore(
                 database
             )
@@ -316,6 +318,8 @@ def create_app(
                 job_runner.images_lock,
                 side_chat_service,
                 terminal_service=terminal_service,
+                session_files_store=app.state.session_files_store,
+                files_available=code_token(settings) is not None,
             )
 
             app.state.stats_service = StatsService(

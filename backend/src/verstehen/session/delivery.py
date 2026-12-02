@@ -6,7 +6,7 @@ from verstehen.jobs.markers import delivery_marker
 from verstehen.session.events import Notifications
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry
-from verstehen.store.entries import EntriesStore, UserEntry
+from verstehen.store.entries import EntriesStore, FileReference, UserEntry
 from verstehen.store.jobs import JobsStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.sync import SyncStore
@@ -91,7 +91,13 @@ class DeliveryService:
             if job.delivery is not None:
                 await self.pump(job.session_id)
 
-    async def steer(self, session_id: str, steer_id: str, text: str) -> None | Refused:
+    async def steer(
+        self,
+        session_id: str,
+        steer_id: str,
+        text: str,
+        references: list[FileReference] | None = None,
+    ) -> None | Refused:
         runtime = self.runtimes.get(session_id)
         async with runtime.lock:
             if runtime.deleted or await self.sessions_store.get(session_id) is None:
@@ -103,7 +109,8 @@ class DeliveryService:
             if runtime.run is None or runtime.run.finishing:
                 return Refused(409, {"error": "no live turn to steer"})
             runtime.delivery.add(
-                "composer_steer", UserEntry(entry_id=steer_id, text=text)
+                "composer_steer",
+                UserEntry(entry_id=steer_id, text=text, references=references or []),
             )
         return None
 

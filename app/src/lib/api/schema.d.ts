@@ -1825,6 +1825,20 @@ export interface components {
 			/** Folders */
 			folders?: string[];
 		};
+		/**
+		 * FileReference
+		 * @description A passage of an attached file the learner quoted into a message.
+		 */
+		FileReference: {
+			/** Path */
+			path: string;
+			/** Name */
+			name: string;
+			/** Page */
+			page?: number | null;
+			/** Quote */
+			quote?: string | null;
+		};
 		/** GraphChain */
 		GraphChain: {
 			/** Id */
@@ -2364,6 +2378,8 @@ export interface components {
 			folder_id?: string | null;
 			/** Client Request Id */
 			client_request_id?: string | null;
+			/** Attached Paths */
+			attached_paths?: string[];
 		};
 		/** NodeDeleted */
 		NodeDeleted: {
@@ -3434,6 +3450,8 @@ export interface components {
 			id: string;
 			/** Text */
 			text: string;
+			/** References */
+			references?: components['schemas']['FileReference'][];
 		};
 		/** SyncChange */
 		SyncChange: {
@@ -3715,6 +3733,8 @@ export interface components {
 				| 'next';
 			/** Text */
 			text?: string | null;
+			/** References */
+			references?: components['schemas']['FileReference'][];
 			/** Tool Call Id */
 			tool_call_id?: string | null;
 			answer?: components['schemas']['QuestionAnswer'] | null;
@@ -3761,6 +3781,8 @@ export interface components {
 			kind: 'user';
 			/** Text */
 			text: string;
+			/** References */
+			references?: components['schemas']['FileReference'][];
 		};
 		/** ValidationError */
 		ValidationError: {

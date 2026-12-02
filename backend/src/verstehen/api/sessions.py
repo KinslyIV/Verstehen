@@ -17,7 +17,7 @@ from verstehen.session.sessions import ListedSession, SessionService
 from verstehen.session.stats import SessionStats, StatsService
 from verstehen.session.turns import TurnInput, TurnService
 from verstehen.sidechat.segments import SideSegments
-from verstehen.store.entries import Entry
+from verstehen.store.entries import MAX_USER_REFERENCES, Entry, FileReference
 from verstehen.store.sessions import Session, SessionKind
 from verstehen.store.settings import ModelPick, SlotName
 from verstehen.teaching.questions.inputs import DismissInput
@@ -72,6 +72,7 @@ class SessionInput(TitleInput):
 class NewSessionInput(SessionInput):
     folder_id: str | None = None
     client_request_id: str | None = None
+    attached_paths: list[str] = Field(default_factory=list)
 
 
 class SessionItem(BaseModel):
@@ -102,6 +103,9 @@ class SessionDetail(Session):
 class SteerInput(BaseModel):
     id: str
     text: str
+    references: list[FileReference] = Field(
+        default_factory=list, max_length=MAX_USER_REFERENCES
+    )
 
 
 class ArtifactViewInput(BaseModel):
@@ -184,6 +188,7 @@ async def create_session(
         kind=body.kind,
         folder_id=body.folder_id,
         client_request_id=body.client_request_id,
+        attached_paths=body.attached_paths,
     )
     if isinstance(session, Refused):
         return JSONResponse(session.reason, status_code=session.status)
@@ -274,7 +279,9 @@ async def input_session(
 async def steer_session(
     session_id: str, body: SteerInput, turn_service: TurnServiceDependency
 ):
-    result = await turn_service.delivery_service.steer(session_id, body.id, body.text)
+    result = await turn_service.delivery_service.steer(
+        session_id, body.id, body.text, body.references
+    )
     if isinstance(result, Refused):
         return JSONResponse(result.reason, status_code=result.status)
     return Ok()

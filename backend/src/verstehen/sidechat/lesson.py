@@ -3,7 +3,13 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
-from verstehen.store.entries import Entry, MarkerEntry, ToolCallPart, ToolResultEntry
+from verstehen.store.entries import (
+    Entry,
+    MarkerEntry,
+    ToolCallPart,
+    ToolResultEntry,
+    format_user_entry_text,
+)
 from verstehen.teaching.compaction import active_compaction, kept_index
 from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
@@ -307,7 +313,7 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
                 blocks.append(text)
     for entry in entries[start:]:
         if entry.kind == "user" and entry.text.strip():
-            blocks.append(f"### Learner\n\n{entry.text.strip()}")
+            blocks.append(f"### Learner\n\n{format_user_entry_text(entry).strip()}")
         elif entry.kind == "marker" and entry.marker_type == "practice-thinking":
             if text := practice_thinking_markdown(entry):
                 blocks.append(text)
