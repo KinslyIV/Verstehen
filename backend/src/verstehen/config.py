@@ -18,6 +18,7 @@ class Settings:
     allowed_hosts: tuple[str, ...] = ()
     fake_model_script: Path | None = None
     fake_folder_picker: str | None = None
+    fake_file_picker: list[str] | None = None
     provider_events: bool = False
     server_invocation_id: str | None = None
     server_deployment_id: str | None = None
@@ -29,6 +30,11 @@ def code_token(settings: Settings) -> str | None:
     if settings.server:
         return None
     return settings.token if settings.desktop else settings.verify_token
+
+
+def fake_file_picker_paths(value: str) -> list[str]:
+    """Split the `os.pathsep`-separated fake file picker answer; empty means cancelled."""
+    return [path for path in value.split(os.pathsep) if path]
 
 
 def resolve_data_dir(*, create: bool = True) -> Path:
@@ -114,6 +120,13 @@ def load_settings(
         fake_folder_picker=(
             os.environ.get("VERSTEHEN_FAKE_FOLDER_PICKER")
             if not desktop and not is_server
+            else None
+        ),
+        fake_file_picker=(
+            fake_file_picker_paths(os.environ["VERSTEHEN_FAKE_FILE_PICKER"])
+            if not desktop
+            and not is_server
+            and "VERSTEHEN_FAKE_FILE_PICKER" in os.environ
             else None
         ),
         provider_events=os.environ.get("VERSTEHEN_PROVIDER_EVENTS") == "1",

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 
 from verstehen.config import TOKEN_COOKIE, resolve_data_dir
 from verstehen.desktop.demo_runner import DesktopDemoRunner, register_demo_scheme
-from verstehen.desktop.folder_picker import DesktopFolderPicker
+from verstehen.desktop.folder_picker import DesktopFilePicker, DesktopFolderPicker
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.pages import failure_page, starting_page
 from verstehen.desktop.server import DesktopServer, ServerStartupError
@@ -132,10 +132,12 @@ class DesktopShell(QObject):
         self.profile.setCachePath(str(self._data_dir / "webengine-cache"))
         self.view = ShellView(self)
         self.folder_picker = DesktopFolderPicker(self.view)
+        self.file_picker = DesktopFilePicker(self.view)
         self.server = DesktopServer(
             on_exit=self.server_exited.emit,
             demo_runner=self.demo_runner,
             folder_picker=self.folder_picker,
+            file_picker=self.file_picker,
         )
         self.page = ShellPage(self.profile, self)
         self.view.setPage(self.page)
@@ -219,6 +221,7 @@ class DesktopShell(QObject):
         self._closing = True
         self.demo_runner.abort_all()
         self.folder_picker.abort_all()
+        self.file_picker.abort_all()
         self.server.stop()
 
     def dispose(self) -> None:
