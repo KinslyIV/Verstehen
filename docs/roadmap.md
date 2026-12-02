@@ -168,6 +168,11 @@ merges.
   fixture tests cover the observed records, and a changed format shows *unreadable transcript*
   instead of passing silently. Claude Code deletes transcripts after 30 days
   (`cleanupPeriodDays`); what was not extracted by then is lost.
+- **A synced session delete can lose a race with an extraction on another device.** If one device
+  deletes a session (Teaching or Code) with "remove graph traces" while another device is mid-extraction
+  of it, the second device's late propositions and coverage still push, and the server applies graph
+  rows by their own ids without checking the session's tombstone, so they survive as orphan provenance.
+  A rare timing window, the same for both kinds since before Code sessions existed.
 - **Node selection while the camera or physics is moving.** A click can be swallowed during
   post-drag settling, and camera movement can immediately close a newly opened node card.
   Both reproduce in the graph renderer inherited from LearnHarness.
