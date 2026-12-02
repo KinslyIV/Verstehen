@@ -92,13 +92,12 @@ All of this is merged into `main`.
    Launch Card (`prepare_session`) to start a clean Teaching (Prober) or Practice session.
    Verstehen-only (no LearnHarness counterpart).
 
-5. **Code sessions** (branch `t3/merge-dev-implement-plan`; [plan](plans/code-sessions.md), step 1
-   built and ready for review). A fourth session kind (`kind = "code"`, **Code**): a project folder
+5. **Code sessions** ([plan](plans/code-sessions.md), step 1 merged in PR #56–#58). A fourth session kind (`kind = "code"`, **Code**): a project folder
    with tabbed terminals (shell, Claude Code, Codex), one split per tab, running terminals that
    survive reloads, Settings → Terminal (font, size, ligatures), never synced. Verstehen-only; see
-   [terminal](architecture/terminal.md). **Step 2, the Code agent, is next** (a later plan): the
+   [terminal](architecture/terminal.md). **Step 2, the Code agent, is next** ([plan](plans/code-agent.md)): the
    teaching philosophy and knowledge base injected at launch, resumed agent conversations, and
-   extraction into the graph (seen/used; mastered only when the learner explained it).
+   extraction into the graph (what was explained in the conversation; no mastery levels).
 
 ## LH catch-up
 

@@ -642,6 +642,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
   counterpart). A project folder with embedded terminals running a shell or a coding agent's own TUI
   (Claude Code, Codex); it uses no Verstehen model and skips extraction, coverage, and side chat.
+- **Code agent (step 2, not yet implemented; [plan](plans/code-agent.md)):** every Claude Code or
+  Codex pane from **+** is launched with the appended `code/` prompt, a read-only knowledge-base
+  MCP server inside the app (four Chat tools, per-pane token), and end-of-turn hooks (Claude `Stop`,
+  Codex `notify`); it resumes its conversation, or starts fresh with a notice when the transcript
+  is gone. Coding conversations are extracted (2b) with no mastery levels: only what was explained
+  to or by the learner. Code is treated like Teaching in the graph; the Code session row syncs as a
+  stub (id, title, kind) behind a schema bump, everything else stays on the laptop.
 
 ### Providers and models
 

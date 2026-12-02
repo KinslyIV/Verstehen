@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-01 (Code sessions step 1 built; Chat settings proposals merged).
+> PRs. Last update: 2026-12-02 (Code sessions step 1 merged; step 2, the Code agent, planned).
 
 ## Where we are
 
@@ -105,8 +105,12 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   WebSocket with server-side layout reconcile, native folder dialog, tabs with one split, reattach
   after reload, Settings → Terminal with ligatures, never synced. On the laptop, WebGL drew some
   glyphs as black boxes, so the DOM renderer is the default with a **GPU rendering** switch
-  (PR #57). Branch `t3/terminal-exit-ligatures` fixes `exit` reconnecting in a loop and ligatures
-  missing on scaled displays. The laptop hand checks are still open.
+  (PR #57). PR #58 fixes `exit` reconnecting in a loop and ligatures missing on scaled displays.
+  The laptop hand checks are still open.
+- **Code sessions, step 2: the Code agent** (planned and approved 2026-12-02, 2a in progress;
+  [plan](plans/code-agent.md)): every Claude Code or Codex pane becomes a Code agent with the Code
+  prompt, a read-only knowledge-base MCP server, end-of-turn hooks, and resumed conversations (2a);
+  then extraction of coding conversations into the graph (2b).
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).
@@ -153,10 +157,10 @@ saves annotated pictures only when a job succeeds.
    later providers) and open [known gaps](roadmap.md#known-gaps).
 5. Review and merge the **General Chat agent** PR (`t3/general-chat-agent` → `dev`; delete
    [plan](plans/chat-agent.md) on merge).
-6. Merge the **terminal exit and ligatures** PR, then finish the Code sessions hand checks on the
-   laptop: nvim and tmux keys, the Claude Code and Codex TUIs, the folder dialog on Wayland,
-   ligatures with a real font, and that quitting leaves no shell or agent process. Then plan
-   **step 2, the Code agent**.
+6. Finish the Code sessions hand checks on the laptop: nvim and tmux keys, the Claude Code and
+   Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
+   shell or agent process. Code agent 2a ([plan](plans/code-agent.md)) is being implemented,
+   starting with the CLI spike.
 
 ## Open questions
 
