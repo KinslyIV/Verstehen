@@ -97,6 +97,31 @@ Agent turn ends ──hook (curl, token header file)──▶ POST /api/code/age
   the transcript's own message id, so propositions anchor to it and coverage fingerprints each
   message as teaching does (`graph/coverage.py`); no coverage migration.
 
+## Spike results applied (orchestrator decisions, [spike](../spikes/code-agent-cli.md))
+
+All nine checks passed with per-launch flags only. Applied to the tasks:
+
+- **Codex instructions** use `-c developer_instructions=…` (appends); never `model_instructions_file`
+  (replaces Codex's base instructions).
+- **No tool prompts for Verstehen's read-only tools:** `claude --allowedTools 'mcp__verstehen__*'`,
+  `codex -c mcp_servers.verstehen.default_tools_approval_mode="approve"`. Other tools keep the
+  agent's own approval behaviour.
+- **Codex `notify`** is `["curl", "-s", "-H", "@<dir>/auth-header", "<url>", "--data-binary"]`;
+  Codex appends the JSON as the last argument. Its payload has `thread-id` and `cwd` but no
+  transcript path: the hook route resolves `~/.codex/sessions/**/rollout-*-<thread-id>.jsonl`.
+  `transcript_path` is optional on the route.
+- **The MCP endpoint is stateless streamable HTTP:** Claude Code sends `tools/list` and
+  `tools/call` without `initialize` or a session id; Codex runs the stateful flow. Both must work.
+- **Resume check:** both CLIs exit with code 1 on an unknown id, so the transcript check before
+  launch (decision 8) is required; Claude's file is `~/.claude/projects/<cwd slug>/<id>.jsonl`.
+- **Not overridden:** Codex's update prompt at startup and Claude Code's per-folder workspace trust
+  dialog stay as the agents show them (first launch in a new project folder asks once).
+- **2b readers:** Claude uses each line's top-level `uuid`, learner lines are `user` lines without
+  `toolUseResult`; Codex uses `response_item` messages, learner lines have `provenance.type ==
+  "user"`. Whether Codex `commentary`-phase messages count as agent prose is decided in 2b.
+- Claude Code auto-updated from 2.1.330 to 2.1.334 during the spike: transcript readers need
+  fixture tests and the graceful failure in 2b.1.
+
 ## Draft Code prompt (for review)
 
 `code/00-base.md`:
