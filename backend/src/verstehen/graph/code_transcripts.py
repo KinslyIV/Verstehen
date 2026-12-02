@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -26,7 +27,7 @@ class TranscriptMessage:
 def read_claude_transcript(path: Path) -> list[TranscriptMessage]:
     """The learner's typed messages and the agent's text blocks, in file order."""
     messages = []
-    for line in jsonl_objects(path):
+    for _, line in jsonl_objects(path):
         kind = line.get("type")
         if (
             kind not in ("user", "assistant")
@@ -62,10 +63,12 @@ def claude_text(content: Any) -> str:
     ).strip()
 
 
-def read_codex_transcript(path: Path) -> list[TranscriptMessage]:
-    """The learner's messages and the agent's `commentary` and `final_answer` messages, in file order."""
+def read_codex_transcript(path: Path, conversation_id: str) -> list[TranscriptMessage]:
+    """The learner's messages and the agent's `commentary` and `final_answer` messages, in file order.
+    A message without an id is named after its line, within its conversation.
+    """
     messages = []
-    for number, line in enumerate(jsonl_objects(path), start=1):
+    for number, line in jsonl_objects(path):
         payload = line.get("payload")
         if line.get("type") != "response_item" or not isinstance(payload, dict):
             continue
@@ -81,7 +84,11 @@ def read_codex_transcript(path: Path) -> list[TranscriptMessage]:
             case _:
                 continue
         messages.append(
-            TranscriptMessage(str(payload.get("id") or f"line-{number}"), role, text)
+            TranscriptMessage(
+                str(payload.get("id") or f"{conversation_id}:line-{number}"),
+                role,
+                text,
+            )
         )
     return messages
 
@@ -116,26 +123,24 @@ def typed_by_learner(payload: dict[str, Any], text: str) -> bool:
     )
 
 
-def jsonl_objects(path: Path) -> list[dict[str, Any]]:
-    """Every JSON object line; a half-written last line is ignored, any other bad line is unreadable."""
+def jsonl_objects(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
+    """Each JSON object line with its number, read as a stream. Only a last line without its newline may be half written."""
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        with path.open(encoding="utf-8", newline="\n") as file:
+            for number, line in enumerate(file, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    value = json.loads(line)
+                except json.JSONDecodeError as error:
+                    if not line.endswith("\n"):
+                        return
+                    raise TranscriptUnreadable(f"Line {number} is not JSON") from error
+                if not isinstance(value, dict):
+                    raise TranscriptUnreadable(f"Line {number} is not a JSON object")
+                yield number, value
     except (OSError, UnicodeDecodeError) as error:
         raise TranscriptUnreadable(f"The transcript cannot be read: {error}") from error
-    objects = []
-    for number, line in enumerate(lines, start=1):
-        if not line.strip():
-            continue
-        try:
-            value = json.loads(line)
-        except json.JSONDecodeError as error:
-            if number == len(lines):
-                break
-            raise TranscriptUnreadable(f"Line {number} is not JSON") from error
-        if not isinstance(value, dict):
-            raise TranscriptUnreadable(f"Line {number} is not a JSON object")
-        objects.append(value)
-    return objects
 
 
 def read_history(
@@ -152,13 +157,12 @@ def read_history(
         path = Path(conversation.transcript_path)
         if not path.is_file():
             continue
-        read = (
-            read_claude_transcript
-            if conversation.agent == "claude"
-            else read_codex_transcript
-        )
         try:
-            messages.extend(read(path))
+            messages.extend(
+                read_claude_transcript(path)
+                if conversation.agent == "claude"
+                else read_codex_transcript(path, conversation.conversation_id)
+            )
         except TranscriptUnreadable as error:
             unreadable.append(
                 f"A {conversation.agent} conversation could not be read: {error.reason}"
