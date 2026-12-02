@@ -22,6 +22,7 @@ CHAT_SHARED_FRAGMENTS = (
     "35-side-conversations.md",
     "40-formatting.md",
 )
+CODE_SHARED_FRAGMENTS = ("10-voice.md", "15-accuracy.md")
 SIDE_CHAT_FRAGMENTS = (
     "side-chat/00-base.md",
     "shared/10-voice.md",
@@ -31,13 +32,18 @@ SIDE_CHAT_FRAGMENTS = (
 )
 
 
-PromptKind = Literal["prober", "teacher", "practice", "chat"]
-PROMPT_KINDS: tuple[PromptKind, ...] = ("prober", "teacher", "practice", "chat")
+PromptKind = Literal["prober", "teacher", "practice", "chat", "code"]
+PROMPT_KINDS: tuple[PromptKind, ...] = ("prober", "teacher", "practice", "chat", "code")
+SHARED_FRAGMENTS: dict[PromptKind, tuple[str, ...]] = {
+    "practice": PRACTICE_SHARED_FRAGMENTS,
+    "chat": CHAT_SHARED_FRAGMENTS,
+    "code": CODE_SHARED_FRAGMENTS,
+}
 
 
 def segment_keys(kind: PromptKind) -> list[str]:
     """The prompt fragment keys an agent composes, in order."""
-    keys = [] if kind in ("practice", "chat") else ["system-prompt.md"]
+    keys = ["system-prompt.md"] if kind in ("teacher", "prober") else []
     for folder in (kind, "shared"):
         keys.extend(
             f"{folder}/{path.name}"
@@ -45,11 +51,8 @@ def segment_keys(kind: PromptKind) -> list[str]:
             if FRAGMENT_RE.fullmatch(path.name)
             and (
                 folder != "shared"
-                or (
-                    kind not in ("practice", "chat")
-                    or (kind == "practice" and path.name in PRACTICE_SHARED_FRAGMENTS)
-                    or (kind == "chat" and path.name in CHAT_SHARED_FRAGMENTS)
-                )
+                or kind not in SHARED_FRAGMENTS
+                or path.name in SHARED_FRAGMENTS[kind]
             )
         )
     return keys
@@ -63,7 +66,7 @@ def side_chat_segment_keys() -> list[str]:
 def all_segment_agents() -> dict[str, list[str]]:
     """Every known prompt segment key mapped to the agents that compose it."""
     agents: dict[str, list[str]] = {}
-    for kind in ("teacher", "prober", "practice", "chat"):
+    for kind in ("teacher", "prober", "practice", "chat", "code"):
         for key in segment_keys(kind):
             agents.setdefault(key, []).append(kind)
     for key in side_chat_segment_keys():

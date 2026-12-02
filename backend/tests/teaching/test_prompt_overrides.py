@@ -24,6 +24,7 @@ from verstehen.sync.prompts import make_prompt_tx_hooks, write_prompt_file
 from verstehen.sync.service import SyncService
 from verstehen.teaching.prompts import (
     CHAT_SHARED_FRAGMENTS,
+    CODE_SHARED_FRAGMENTS,
     PRACTICE_SHARED_FRAGMENTS,
     PROMPTS_DIR,
     compose_instructions,
@@ -53,8 +54,13 @@ def write_override(data_dir: Path, path: str, text: str) -> None:
 def test_listing_shows_each_agents_fragments_with_shipped_defaults(tmp_path: Path):
     with desktop_client(tmp_path) as client:
         listing = client.get("/api/prompts", headers=HEADERS).json()
-    for kind in ("prober", "teacher", "practice", "chat"):
+    for kind in ("prober", "teacher", "practice", "chat", "code"):
         assert [segment["path"] for segment in listing[kind]] == segment_keys(kind)
+    assert [segment["path"] for segment in listing["code"]] == [
+        "code/00-base.md",
+        "code/10-tools.md",
+        *(f"shared/{name}" for name in CODE_SHARED_FRAGMENTS),
+    ]
     practice_shared = {s["path"] for s in listing["practice"] if s["shared"]}
     assert practice_shared == {f"shared/{name}" for name in PRACTICE_SHARED_FRAGMENTS}
     chat_shared = {s["path"] for s in listing["chat"] if s["shared"]}
@@ -134,6 +140,34 @@ def test_save_writes_the_file_and_activation_makes_the_agent_compose_it(
     assert "NEW" in teacher
     assert "NEW" not in prober
     assert "CUSTOM CHAT BASE" in chat
+
+
+def test_code_prompt_composes_its_fragments_with_the_shared_voice_and_accuracy_and_an_enabled_override(
+    tmp_path: Path,
+):
+    write_override(tmp_path, "code/10-tools.md", "CUSTOM CODE TOOLS")
+
+    async def composed() -> tuple[str, str]:
+        async with open_database(tmp_path / "verstehen.db") as database:
+            await migrate(database)
+            store = SettingsStore(database)
+            before = await compose_instructions(store, tmp_path, "code", asyncio.Lock())
+            await store.set("agent.prompts", {"code/10-tools.md": True})
+            after = await compose_instructions(store, tmp_path, "code", asyncio.Lock())
+            return before, after
+
+    before, after = asyncio.run(composed())
+    for fragment in (
+        "code/00-base.md",
+        "code/10-tools.md",
+        "shared/10-voice.md",
+        "shared/15-accuracy.md",
+    ):
+        assert (PROMPTS_DIR / fragment).read_text().strip() in before
+    assert "shared/40-formatting.md" not in segment_keys("code")
+    assert "CUSTOM CODE TOOLS" not in before
+    assert "CUSTOM CODE TOOLS" in after
+    assert (PROMPTS_DIR / "code/10-tools.md").read_text().strip() not in after
 
 
 def test_prompt_editor_does_not_read_or_activate_symlinked_overrides(tmp_path: Path):

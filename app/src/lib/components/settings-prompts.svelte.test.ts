@@ -6,6 +6,7 @@ import SettingsPrompts from './settings-prompts.svelte';
 
 vi.mock('#lib/api/client.js', () => ({
 	getPrompts: vi.fn(),
+	health: vi.fn(),
 	savePromptOverride: vi.fn(),
 	deletePromptOverride: vi.fn(),
 	setPromptEnabled: vi.fn()
@@ -35,8 +36,10 @@ beforeEach(() => {
 		teacher: [segment(TEACHING), segment(VOICE, true)],
 		prober: [segment('prober/10-probe-doctrine.md'), segment(VOICE, true)],
 		practice: [segment('practice/00-base.md')],
-		chat: [segment('chat/00-base.md')]
+		chat: [segment('chat/00-base.md')],
+		code: [segment('code/00-base.md')]
 	}));
+	vi.mocked(api.health).mockResolvedValue({ status: 'ok', desktop: true });
 	vi.mocked(api.savePromptOverride).mockImplementation(async (path, text) => {
 		overrides[path] = text;
 	});
@@ -56,6 +59,7 @@ test('prompts_group_teacher_prober_practice_then_shared_with_their_users', async
 	await expect.element(screen.getByTestId('prompt-section-prober')).toBeVisible();
 	await expect.element(screen.getByTestId('prompt-section-practice')).toBeVisible();
 	await expect.element(screen.getByTestId('prompt-section-chat')).toBeVisible();
+	await expect.element(screen.getByTestId('prompt-section-code')).toBeVisible();
 	const shared = screen.getByTestId('prompt-section-shared');
 	await expect.element(shared.getByText('Used by Teacher and Prober')).toBeVisible();
 	const row = screen.getByTestId(`prompt-row-${TEACHING}`);
@@ -63,6 +67,13 @@ test('prompts_group_teacher_prober_practice_then_shared_with_their_users', async
 	await expect
 		.element(screen.getByRole('switch', { name: 'Use your override for Teaching' }))
 		.toBeDisabled();
+});
+
+test('the_code_prompts_are_hidden_from_a_client_that_is_not_the_desktop_app', async () => {
+	vi.mocked(api.health).mockResolvedValue({ status: 'ok' });
+	const screen = await render(SettingsPrompts);
+	await expect.element(screen.getByTestId('prompt-section-chat')).toBeVisible();
+	await expect.element(screen.getByTestId('prompt-section-code')).not.toBeInTheDocument();
 });
 
 test('view_default_shows_the_shipped_text_read_only_and_renders_a_preview', async () => {
@@ -216,7 +227,8 @@ const prompts = (): api.PromptSegments => ({
 	teacher: [segment(TEACHING), segment(VOICE, true)],
 	prober: [segment('prober/10-probe-doctrine.md'), segment(VOICE, true)],
 	practice: [segment('practice/00-base.md')],
-	chat: [segment('chat/00-base.md')]
+	chat: [segment('chat/00-base.md')],
+	code: [segment('code/00-base.md')]
 });
 
 test('a_background_refresh_after_a_write_never_clears_or_dims_the_list', async () => {
@@ -281,7 +293,7 @@ test('an_out_of_date_read_is_aborted_and_cannot_overwrite_a_newer_one', async ()
 		.toBeChecked();
 	expect(signals[0]?.aborted).toBe(true);
 	expect(signals[1]?.aborted).toBe(false);
-	first.resolve({ teacher: [], prober: [], practice: [], chat: [] });
+	first.resolve({ teacher: [], prober: [], practice: [], chat: [], code: [] });
 	await new Promise((resolve) => setTimeout(resolve, 30));
 	await expect
 		.element(screen.getByRole('switch', { name: 'Use your override for Teaching' }))

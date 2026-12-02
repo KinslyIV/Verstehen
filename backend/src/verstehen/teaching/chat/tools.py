@@ -49,7 +49,7 @@ from verstehen.teaching.prompts import (
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
 LIST_PROMPTS_DESCRIPTION = (
-    "List every prompt segment across teacher, prober, practice, chat, shared, and side-chat, "
+    "List every prompt segment across teacher, prober, practice, chat, code, shared, and side-chat, "
     "showing its path, which agent(s) compose it, whether an override file exists on disk, and "
     "whether the override switch is currently active."
 )
@@ -197,8 +197,8 @@ def chat_tools(
                     )
                 return {
                     "note": (
-                        "Settings → Prompts in the UI edits Teacher, Prober, Practice, Chat, "
-                        "and Shared segments. side-chat/* segments are also listed here and "
+                        "Settings → Prompts in the UI edits Teacher, Prober, Practice, Chat, Code "
+                        "(desktop app only), and Shared segments. side-chat/* segments are also listed here and "
                         "can be overridden via files in <data_dir>/prompts/side-chat/."
                     ),
                     "segments": rows,

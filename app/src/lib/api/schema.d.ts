@@ -2643,6 +2643,8 @@ export interface components {
 			practice: components['schemas']['PromptSegment'][];
 			/** Chat */
 			chat: components['schemas']['PromptSegment'][];
+			/** Code */
+			code: components['schemas']['PromptSegment'][];
 		};
 		/** PromptSwitched */
 		PromptSwitched: {
