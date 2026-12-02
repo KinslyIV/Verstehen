@@ -104,19 +104,25 @@ function layerText(layer: HTMLElement): { text: string; positions: (TextPosition
 			}
 		}
 	}
-	let text = '';
-	const positions: (TextPosition | null)[] = [];
+	let collapsed = '';
+	const collapsedPositions: (TextPosition | null)[] = [];
 	for (let index = 0; index < source.length; index++) {
 		const isSpace = /\s/.test(source[index]);
-		if (isSpace && (text === '' || text.endsWith(' '))) continue;
-		for (const char of isSpace ? ' ' : source[index].toLowerCase()) {
-			text += char;
-			positions.push(raw[index]);
-		}
+		if (isSpace && (collapsed === '' || collapsed.endsWith(' '))) continue;
+		collapsed += isSpace ? ' ' : source[index];
+		collapsedPositions.push(raw[index]);
 	}
-	if (text.endsWith(' ')) {
-		text = text.slice(0, -1);
-		positions.pop();
+	if (collapsed.endsWith(' ')) {
+		collapsed = collapsed.slice(0, -1);
+		collapsedPositions.pop();
+	}
+	const text = collapsed.toLowerCase();
+	if (text.length === collapsed.length) return { text, positions: collapsedPositions };
+	const positions: (TextPosition | null)[] = [];
+	let previous = 0;
+	for (let index = 0; index < collapsed.length; index++) {
+		const next = collapsed.slice(0, index + 1).toLowerCase().length;
+		for (; previous < next; previous++) positions.push(collapsedPositions[index]);
 	}
 	return { text, positions };
 }

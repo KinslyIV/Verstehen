@@ -129,3 +129,31 @@ test('a_reference_carries_path_name_page_and_quote', () => {
 		quote: 'q'
 	});
 });
+
+test('a_rotated_pdf_page_breaks_lines_along_the_horizontal_axis', () => {
+	const span = (left: number, top: number, text: string) =>
+		`<span style="position:absolute;left:${left}px;top:${top}px;width:10px;height:30px">${text}</span>`;
+	const viewport = mount(
+		`<div data-page-number="1"><div class="textLayer" data-main-rotation="90">${span(40, 10, 'fi')}${span(40, 50, 'nd')}${span(80, 10, 'next')}</div></div>`
+	);
+	const spans = viewport.querySelectorAll('span');
+	select(spans[0]!.firstChild as Text, spans[2]!.firstChild as Text);
+	expect(fileSelection(window.getSelection(), viewport, 'pdf')?.text).toBe('find\nnext');
+});
+
+test('a_multiline_code_selection_keeps_lines_and_leaves_out_line_numbers', () => {
+	const line = (n: number, text: string) =>
+		`<span class="code-line"><span data-line-number>${n}</span><span>${text}</span></span>`;
+	const viewport = mount(
+		`<pre><code>${line(1, 'let a = 1;')}${line(2, 'let b = 2;')}${line(3, 'end')}</code></pre>`
+	);
+	const texts = [...viewport.querySelectorAll('.code-line > span:last-child')].map(
+		(node) => node.firstChild as Text
+	);
+	select(texts[0]!, texts[1]!);
+	expect(fileSelection(window.getSelection(), viewport, 'code')?.text).toBe(
+		'let a = 1;\nlet b = 2;'
+	);
+	select(texts[1]!);
+	expect(fileSelection(window.getSelection(), viewport, 'code')?.text).toBe('let b = 2;');
+});

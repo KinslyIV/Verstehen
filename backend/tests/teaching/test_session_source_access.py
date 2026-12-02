@@ -12,6 +12,7 @@ from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.settings import FileAccessSettings
 from verstehen.teaching.files.access import (
     SourceAccess,
+    open_directory,
     regular_file,
     session_source_access,
 )
@@ -290,6 +291,29 @@ def test_regular_file_refuses_a_symlinked_parent_directory(tmp_path: Path):
     with pytest.raises(OSError):
         with regular_file(tmp_path / "link" / "dir" / "f.txt"):
             pass
+
+
+def test_execute_only_ancestor_directories_can_be_traversed_but_symlinks_stay_refused(
+    tmp_path: Path,
+):
+    gate = tmp_path / "gate"
+    (gate / "dir").mkdir(parents=True)
+    (gate / "dir" / "f.txt").write_text("x")
+    (tmp_path / "link").symlink_to(gate)
+    gate.chmod(0o111)
+    try:
+        with regular_file(gate / "dir" / "f.txt") as stream:
+            assert stream.read() == b"x"
+        with open_directory(gate / "dir"):
+            pass
+        with pytest.raises(OSError):
+            with regular_file(tmp_path / "link" / "dir" / "f.txt"):
+                pass
+        with pytest.raises(OSError):
+            with open_directory(tmp_path / "link" / "dir"):
+                pass
+    finally:
+        gate.chmod(0o700)
 
 
 def test_attached_roots_are_never_resolved_by_name_after_opening(

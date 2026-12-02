@@ -237,3 +237,30 @@ test('a_citation_into_a_missing_root_explains_it_is_gone_from_disk', async () =>
 	expect(files.notice).toBe('notes is no longer on disk.');
 	expect(files.tabs).toEqual([]);
 });
+
+test('detach_saves_the_reading_position_when_the_save_before_it_failed', async () => {
+	const files = await loaded(
+		state([folder, file], {
+			tabs: [{ path: '/books/a.pdf' }],
+			active_path: '/books/a.pdf',
+			tree_open: true
+		})
+	);
+	files.updateTabPosition('/books/a.pdf', { page: 4 });
+	vi.mocked(api.saveSessionViewerState).mockClear();
+	vi.mocked(api.saveSessionViewerState).mockRejectedValueOnce(new Error('offline'));
+	vi.mocked(api.detachSessionFile).mockResolvedValue(
+		state([file], {
+			tabs: [{ path: '/books/a.pdf' }],
+			active_path: '/books/a.pdf',
+			tree_open: true
+		})
+	);
+	await files.detach('/notes');
+	await vi.advanceTimersByTimeAsync(0);
+	expect(api.saveSessionViewerState).toHaveBeenLastCalledWith(
+		's1',
+		expect.objectContaining({ tabs: [{ path: '/books/a.pdf', page: 4 }] })
+	);
+	expect(vi.mocked(api.saveSessionViewerState).mock.calls.length).toBeGreaterThanOrEqual(2);
+});

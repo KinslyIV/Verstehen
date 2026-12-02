@@ -256,8 +256,12 @@
 
 	function scrollMarkIntoView(mark: HTMLElement) {
 		if (!scroller) return;
-		const offset = mark.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-		scroller.scrollTop += offset - scroller.clientHeight / 3;
+		const rect = mark.getBoundingClientRect();
+		const box = scroller.getBoundingClientRect();
+		scroller.scrollTop += rect.top - box.top - scroller.clientHeight / 3;
+		if (rect.left < box.left || rect.right > box.right) {
+			scroller.scrollLeft += rect.left - box.left - (scroller.clientWidth - rect.width) / 2;
+		}
 	}
 
 	$effect(() => {

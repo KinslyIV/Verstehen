@@ -4,6 +4,7 @@ import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
 import PdfViewer from './pdf-viewer.svelte';
+import { highlightPageMatches } from './pdf-search.js';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
@@ -202,4 +203,41 @@ test('search_highlights_every_match_and_steps_between_matches_on_one_page', asyn
 	expect(screen.container.querySelectorAll('mark.pdf-match-active')).toHaveLength(1);
 	await screen.getByRole('button', { name: 'Close search' }).click();
 	await expect.poll(() => screen.container.querySelectorAll('mark.pdf-match').length).toBe(0);
+});
+
+test('stepping_to_a_match_in_the_far_column_scrolls_it_into_horizontal_view', async () => {
+	vi.mocked(api.readSessionFileBytes).mockResolvedValue(
+		buildPdf(
+			['x'],
+			'',
+			() => 'BT /F1 24 Tf 50 700 Td (find) Tj ET BT /F1 24 Tf 480 700 Td (find) Tj ET'
+		)
+	);
+	const screen = await mount({ zoom: 3 });
+	await screen.getByTestId('pdf-search-toggle').click();
+	await screen.getByTestId('pdf-search-input').fill('find');
+	await expect.element(screen.getByTestId('pdf-search-count')).toHaveTextContent('1 / 2');
+	const scroller =
+		screen.container.querySelector<HTMLElement>('[data-page-number="1"]')!.parentElement!
+			.parentElement!;
+	await screen.getByRole('button', { name: 'Next match' }).click();
+	await expect.element(screen.getByTestId('pdf-search-count')).toHaveTextContent('2 / 2');
+	await expect.poll(() => scroller.scrollLeft).toBeGreaterThan(0);
+	const mark = screen.container.querySelector('[data-testid="pdf-search-active"]')!;
+	await expect
+		.poll(() => {
+			const rect = mark.getBoundingClientRect();
+			const box = scroller.getBoundingClientRect();
+			return rect.left >= box.left && rect.right <= box.right;
+		})
+		.toBe(true);
+});
+
+test('search_matches_text_whose_lowercase_depends_on_context_like_a_greek_final_sigma', () => {
+	const layer = document.createElement('div');
+	layer.innerHTML = '<span>ΛΟΓΟΣ</span>';
+	document.body.append(layer);
+	highlightPageMatches(layer, 'λογος', 0);
+	expect(layer.querySelector('mark.pdf-match')?.textContent).toBe('ΛΟΓΟΣ');
+	layer.remove();
 });

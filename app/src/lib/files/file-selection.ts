@@ -46,6 +46,16 @@ function clippedPdfRange(range: Range, viewport: HTMLElement): Range | undefined
 	return clipped;
 }
 
+/** The selected code lines, joined by newlines and without the line-number gutter. */
+function codeSelectedText(range: Range): string {
+	const holder = document.createElement('div');
+	holder.append(range.cloneContents());
+	for (const number of holder.querySelectorAll('[data-line-number]')) number.remove();
+	const lines = [...holder.querySelectorAll('.code-line')];
+	for (const line of lines.slice(0, -1)) line.append('\n');
+	return (holder.textContent ?? '').trim();
+}
+
 /** The selected PDF text: line breaks and page breaks kept, kerned spans on one line joined. */
 function pdfSelectedText(range: Range, viewport: HTMLElement): string {
 	let text = '';
@@ -56,6 +66,8 @@ function pdfSelectedText(range: Range, viewport: HTMLElement): string {
 	for (const layer of viewport.querySelectorAll('.textLayer')) {
 		if (!range.intersectsNode(layer)) continue;
 		newline();
+		const rotation = layer.getAttribute('data-main-rotation');
+		const vertical = rotation === '90' || rotation === '270';
 		const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
 		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
 			if (!range.intersectsNode(node)) continue;
@@ -69,14 +81,13 @@ function pdfSelectedText(range: Range, viewport: HTMLElement): string {
 				if (parent && previous && parent !== previous && !text.endsWith('\n')) {
 					const rect = parent.getBoundingClientRect();
 					const before = previous.getBoundingClientRect();
-					const lineGap = Math.abs(rect.top - before.top);
-					if (
-						rect.height &&
-						before.height &&
-						lineGap > Math.min(rect.height, before.height) * 0.5
-					) {
-						newline();
-					}
+					const lineGap = vertical
+						? Math.abs(rect.left - before.left)
+						: Math.abs(rect.top - before.top);
+					const lineSize = vertical
+						? Math.min(rect.width, before.width)
+						: Math.min(rect.height, before.height);
+					if (rect.height && before.height && lineGap > lineSize * 0.5) newline();
 				}
 				text += node.data.slice(from, end);
 				previous = parent;
@@ -109,7 +120,9 @@ export function fileSelection(
 			? pdfSelectedText(range, viewport)
 			: kind === 'markdown'
 				? selectedText(range)
-				: range.toString().trim();
+				: kind === 'code'
+					? codeSelectedText(range)
+					: range.toString().trim();
 	if (!text) return;
 	const page =
 		kind === 'pdf'

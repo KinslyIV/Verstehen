@@ -132,9 +132,12 @@ export class SessionFilesController {
 
 	/** Whether edits made while a request was in flight are missing from the server's viewer state. */
 	private differsFromSaved(saved: SessionFilesState['viewer_state']): boolean {
-		const paths = (tabs: OpenFileTab[]) => tabs.map((tab) => tab.path).join('\n');
+		const tabsKey = (tabs: OpenFileTab[]) =>
+			JSON.stringify(
+				tabs.map((tab) => [tab.path, tab.page ?? null, tab.zoom ?? null, tab.scroll_top ?? null])
+			);
 		return (
-			paths(this.tabs) !== paths(saved.tabs ?? []) ||
+			tabsKey(this.tabs) !== tabsKey(saved.tabs ?? []) ||
 			this.activePath !== (saved.active_path ?? null) ||
 			this.treeOpen !== saved.tree_open
 		);
@@ -245,6 +248,7 @@ export class SessionFilesController {
 					tree_open: this.treeOpen
 				});
 			} catch (cause) {
+				this.dirty = true;
 				this.error = messageOf(cause);
 			}
 		});

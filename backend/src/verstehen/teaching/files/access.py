@@ -327,6 +327,7 @@ async def session_source_access(
 
 
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+TRAVERSE_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 FILE_FLAGS = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
@@ -344,14 +345,12 @@ def plain_relative(relative: Path) -> tuple[str, ...]:
 
 
 @contextmanager
-def open_directory_at(root_fd: int, relative: Path) -> Iterator[int]:
-    """A descriptor for a directory below an open one, refusing symlinks on the way."""
+def open_chain(root_fd: int, parts: Sequence[str], flags: int) -> Iterator[int]:
+    """Descriptors for `parts` below an open directory with `flags`, closed on exit."""
     opened: list[int] = []
     try:
-        for part in plain_relative(relative):
-            opened.append(
-                os.open(part, DIRECTORY_FLAGS, dir_fd=(opened or [root_fd])[-1])
-            )
+        for part in parts:
+            opened.append(os.open(part, flags, dir_fd=(opened or [root_fd])[-1]))
         yield (opened or [root_fd])[-1]
     finally:
         for fd in opened:
@@ -359,15 +358,56 @@ def open_directory_at(root_fd: int, relative: Path) -> Iterator[int]:
 
 
 @contextmanager
-def open_directory(path: Path) -> Iterator[int]:
-    """A descriptor for an absolute directory, refusing a symlink at any segment."""
+def open_traverse_at(root_fd: int, relative: Path) -> Iterator[int]:
+    """A search-only descriptor for a directory below an open one, so `--x` ancestors work."""
+    with open_chain(root_fd, plain_relative(relative), TRAVERSE_FLAGS) as fd:
+        yield fd
+
+
+@contextmanager
+def open_traverse(path: Path) -> Iterator[int]:
+    """A search-only descriptor for an absolute directory, refusing symlinks."""
     parts = plain_parts(path)
-    root_fd = os.open("/", DIRECTORY_FLAGS)
+    root_fd = os.open("/", TRAVERSE_FLAGS)
     try:
-        with open_directory_at(root_fd, Path(*parts)) as fd:
+        with open_traverse_at(root_fd, Path(*parts)) as fd:
             yield fd
     finally:
         os.close(root_fd)
+
+
+@contextmanager
+def open_directory_at(root_fd: int, relative: Path) -> Iterator[int]:
+    """A readable descriptor for a directory below an open one, refusing symlinks on the way."""
+    parts = plain_relative(relative)
+    if not parts:
+        yield root_fd
+        return
+    with open_traverse_at(root_fd, Path(*parts[:-1])) as parent_fd:
+        fd = os.open(parts[-1], DIRECTORY_FLAGS, dir_fd=parent_fd)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def open_directory(path: Path) -> Iterator[int]:
+    """A readable descriptor for an absolute directory, refusing a symlink at any segment."""
+    parts = plain_parts(path)
+    if not parts:
+        fd = os.open("/", DIRECTORY_FLAGS)
+        try:
+            yield fd
+        finally:
+            os.close(fd)
+        return
+    with open_traverse(Path("/", *parts[:-1])) as parent_fd:
+        fd = os.open(parts[-1], DIRECTORY_FLAGS, dir_fd=parent_fd)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
 
 
 @contextmanager
@@ -376,7 +416,7 @@ def open_regular_file_at(root_fd: int, relative: Path) -> Iterator[BinaryIO]:
     parts = plain_relative(relative)
     if not parts:
         raise ValueError("Missing file name")
-    with open_directory_at(root_fd, Path(*parts[:-1])) as parent_fd:
+    with open_traverse_at(root_fd, Path(*parts[:-1])) as parent_fd:
         descriptor = os.open(parts[-1], FILE_FLAGS, dir_fd=parent_fd)
     with os.fdopen(descriptor, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
@@ -390,6 +430,6 @@ def regular_file(path: Path) -> Iterator[BinaryIO]:
     plain_parts(path)
     if not path.name:
         raise ValueError(f"Not a file: {path}")
-    with open_directory(path.parent) as parent_fd:
+    with open_traverse(path.parent) as parent_fd:
         with open_regular_file_at(parent_fd, Path(path.name)) as stream:
             yield stream

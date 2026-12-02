@@ -41,9 +41,10 @@
 						>{#await highlight(text)}<span>{text}</span
 							>{:then result}{#each result.tokens as line, i (i)}<span class="code-line"
 									><span
-										class="mr-4 inline-block min-w-8 text-right text-muted-foreground select-none"
-										aria-hidden="true">{i + 1}</span
-									>{#each line as token, j (j)}<span
+										class="code-line-number mr-4 inline-block min-w-8 text-right text-muted-foreground select-none"
+										data-line={i + 1}
+										data-line-number
+										aria-hidden="true"></span>{#each line as token, j (j)}<span
 											style:color={token.color}
 											style:--shiki-dark={token.htmlStyle?.['--shiki-dark']}>{token.content}</span
 										>{/each}</span
@@ -58,6 +59,9 @@
 	.code-line {
 		display: block;
 		min-height: 1.5rem;
+	}
+	.code-line-number::before {
+		content: attr(data-line);
 	}
 	:global(.dark) .code-line span {
 		color: var(--shiki-dark, inherit) !important;
