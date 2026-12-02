@@ -44,7 +44,7 @@ over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_
 | `graph_nodes`, `graph_node_links`, `graph_chains`, `graph_coverage`, `graph_checkpoints`, `graph_sources`, `graph_source_folders`, `graph_source_placements`, `graph_positions`, `graph_revision` | 0006 | the graph ledgers, organization, positions, and the monotonic revision |
 | `code_sessions` | 0013 (`sessions.kind` widened to `code`) | project `folder` and terminal `layout` JSON per Code session, deleted with the session; never synced |
 | `code_agent_conversations` | 0014 | the conversation each Code agent pane resumes (`session_id`, `pane_id`, agent, conversation id, transcript path); deleted with the pane or session; never synced |
-| `code_agent_conversation_history` | 0015 | every conversation a Code session has had (`PRIMARY KEY (session_id, conversation_id)`), recorded by the same hook as the resume row and changed by neither closing a pane nor `/clear`; the migration copies the 0014 rows; extraction and coverage read it; deleted with the session; never synced |
+| `code_agent_conversation_history` | 0015 | every conversation a Code session has had (`PRIMARY KEY (session_id, conversation_id)`), recorded by the same hook as the resume row and changed by neither closing a pane nor `/clear`; the migration copies the 0014 rows, one per conversation (earliest timestamp, the latest pane's agent and pane, the latest non-null transcript path); extraction and coverage read it; deleted with the session; never synced |
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
 
@@ -59,7 +59,10 @@ entity keyed to it (`is_code_session`: entries, side threads, jobs, usage, place
 sends the row and the other snapshot queries filter `kind = 'code'`. An incoming `code` session is applied as a
 row with no `code_sessions` row, so the project folder, layout, terminals, conversation records, and transcripts
 stay on the laptop that made it. Migration `0015` raised the schema version, so a peer without it is refused at
-the handshake. Terminal settings stay local.
+the handshake, and queues one stub upsert per existing Code session so an already-paired laptop sends them.
+When sync deletes a Code session here, `ApplySummary.deleted_code_sessions` carries its id out of the
+transaction, and `SyncService` has `SessionService.release_deleted_code_sessions` close its terminals, wind down
+its extraction run, and forget it, as a local delete does. Terminal settings stay local.
 
 Files outside SQLite: learner images at `<data dir>/images/<sha256>.<ext>` (`show_image` stores PNG
 or JPEG; a `read` attachment can also be GIF or WebP), credentials in

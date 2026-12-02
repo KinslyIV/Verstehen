@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import {
+	ApiError,
 	getCodeSession,
 	getSessionCoverage,
 	getSettings,
@@ -12,7 +13,8 @@ import {
 import CodePageHost from './fixtures/code-page-host.svelte';
 import { forgetCodeSession } from './live-terminals.svelte.js';
 
-vi.mock('#lib/api/client.js', () => ({
+vi.mock('#lib/api/client.js', async (original) => ({
+	...(await original<typeof import('#lib/api/client.js')>()),
 	getCodeSession: vi.fn(),
 	getSessionCoverage: vi.fn(),
 	getSettings: vi.fn(),
@@ -243,6 +245,14 @@ test('a_failed_startup_restore_is_sent_again_by_retry', async () => {
 		.toHaveAttribute('data-terminal-id', 't-pane-1');
 	expect(restoreCodeSession).toHaveBeenCalledTimes(2);
 	expect(reconcileCodeSession).not.toHaveBeenCalled();
+});
+
+test('a_session_with_no_terminals_on_this_machine_says_to_open_it_on_the_laptop', async () => {
+	vi.mocked(getCodeSession).mockRejectedValue(new ApiError(404, undefined, 'Not found'));
+	const screen = await render(CodePageHost);
+	await expect.element(screen.getByTestId('code-open-on-laptop')).toBeVisible();
+	await expect.element(screen.getByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+	expect(restoreCodeSession).not.toHaveBeenCalled();
 });
 
 test('the_add_tab_button_is_disabled_at_the_tab_limit', async () => {

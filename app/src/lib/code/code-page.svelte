@@ -4,6 +4,7 @@
 	import { Columns2, Plus, Rows2, Terminal, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
+		ApiError,
 		getCodeSession,
 		getSessionCoverage,
 		listTerminalAgents,
@@ -13,6 +14,7 @@
 		type TerminalAgent
 	} from '#lib/api/client.js';
 	import CoverageRing from '#lib/graph/coverage-ring.svelte';
+	import OpenOnLaptop from './open-on-laptop.svelte';
 	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
 	import { cn } from '#lib/utils.js';
 	import {
@@ -46,6 +48,7 @@
 	let agents = $state<TerminalAgent[]>([{ kind: 'shell', label: 'Shell' }]);
 	let loading = $state(true);
 	let restoreError = $state<string | null>(null);
+	let hostedElsewhere = $state(false);
 	let addMenuOpen = $state(false);
 	let splitContainer = $state<HTMLDivElement | null>(null);
 	let dragging = $state(false);
@@ -195,6 +198,11 @@
 			loading = false;
 		} catch (cause) {
 			if (abort.signal.aborted || disposed) return;
+			if (cause instanceof ApiError && cause.status === 404) {
+				hostedElsewhere = true;
+				panel?.setCodeControls?.(null);
+				return;
+			}
 			restoreError = cause instanceof Error ? cause.message : 'Could not open Code session.';
 			loading = false;
 		}
@@ -334,103 +342,107 @@
 	</div>
 {/snippet}
 
-<section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Code workspace">
-	{#if error}
-		<div
-			role="alert"
-			class="flex shrink-0 items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
-		>
-			<span>{error}</span>
-			<button
-				type="button"
-				class="text-muted-foreground hover:text-foreground"
-				onclick={() => (restoreFailed ? void restore() : void syncLayout(id))}
-			>
-				Retry
-			</button>
-		</div>
-	{/if}
-
-	<div class="relative min-h-0 flex-1 overflow-hidden">
-		{#if loading}
-			<div class="flex h-full items-center justify-center text-xs text-muted-foreground">
-				Starting terminal…
-			</div>
-		{:else if restoreFailed}
-			<div class="h-full"></div>
-		{:else if activeTab}
-			{@const isSplit = activeTab.panes.length === 2}
-			{@const direction = activeTab.direction ?? 'right'}
+{#if hostedElsewhere}
+	<OpenOnLaptop />
+{:else}
+	<section class="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Code workspace">
+		{#if error}
 			<div
-				bind:this={splitContainer}
-				class={cn('flex h-full min-h-0 min-w-0', direction === 'down' ? 'flex-col' : 'flex-row')}
+				role="alert"
+				class="flex shrink-0 items-center justify-between gap-2 border-b bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
 			>
-				{#if isSplit}
-					{@const first = activeTab.panes[0]!}
-					{@const second = activeTab.panes[1]!}
-					<div class="min-h-0 min-w-0" style:flex={`${activeTab.ratio} 1 0px`}>
-						{#key first.id}
-							<TerminalPane
-								pane={first}
-								split={true}
-								onclose={() => removePane(activeTab.id, first.id)}
-								onexited={(code) => paneExited(first.id, code)}
-								ondismissnotice={() =>
-									change((current) => dismissPaneNotice(current, first.id), false)}
-							/>
-						{/key}
-					</div>
-					<button
-						type="button"
-						data-testid="code-split-divider"
-						aria-label="Resize split panes"
-						class={cn(
-							'shrink-0 bg-border/80 transition-colors select-none hover:bg-primary/40 focus-visible:bg-primary/50 focus-visible:outline-none',
-							direction === 'down'
-								? 'h-1.5 w-full cursor-row-resize'
-								: 'h-full w-1.5 cursor-col-resize',
-							dragging && 'bg-primary/60'
-						)}
-						onpointerdown={(event) => startDividerDrag(event, activeTab.id, direction)}
-						onpointermove={(event) => moveDividerDrag(event, activeTab.id, direction)}
-						onpointerup={(event) => endDividerDrag(event, activeTab.id, direction)}
-						onpointercancel={(event) => endDividerDrag(event, activeTab.id, direction)}
-						onkeydown={(event) => dividerKeydown(event, activeTab.id, direction)}
-					></button>
-					<div class="min-h-0 min-w-0" style:flex={`${1 - activeTab.ratio} 1 0px`}>
-						{#key second.id}
-							<TerminalPane
-								pane={second}
-								split={true}
-								onclose={() => removePane(activeTab.id, second.id)}
-								onexited={(code) => paneExited(second.id, code)}
-								ondismissnotice={() =>
-									change((current) => dismissPaneNotice(current, second.id), false)}
-							/>
-						{/key}
-					</div>
-				{:else if activeTab.panes[0]}
-					{@const only = activeTab.panes[0]}
-					<div class="h-full min-h-0 min-w-0 flex-1">
-						{#key only.id}
-							<TerminalPane
-								pane={only}
-								split={false}
-								onclose={() => removePane(activeTab.id, only.id)}
-								onexited={(code) => paneExited(only.id, code)}
-								ondismissnotice={() =>
-									change((current) => dismissPaneNotice(current, only.id), false)}
-							/>
-						{/key}
-					</div>
-				{/if}
-			</div>
-		{:else}
-			<div
-				class="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
-			>
-				<p data-testid="code-empty">No open terminals. Use + to start one.</p>
+				<span>{error}</span>
+				<button
+					type="button"
+					class="text-muted-foreground hover:text-foreground"
+					onclick={() => (restoreFailed ? void restore() : void syncLayout(id))}
+				>
+					Retry
+				</button>
 			</div>
 		{/if}
-	</div>
-</section>
+
+		<div class="relative min-h-0 flex-1 overflow-hidden">
+			{#if loading}
+				<div class="flex h-full items-center justify-center text-xs text-muted-foreground">
+					Starting terminal…
+				</div>
+			{:else if restoreFailed}
+				<div class="h-full"></div>
+			{:else if activeTab}
+				{@const isSplit = activeTab.panes.length === 2}
+				{@const direction = activeTab.direction ?? 'right'}
+				<div
+					bind:this={splitContainer}
+					class={cn('flex h-full min-h-0 min-w-0', direction === 'down' ? 'flex-col' : 'flex-row')}
+				>
+					{#if isSplit}
+						{@const first = activeTab.panes[0]!}
+						{@const second = activeTab.panes[1]!}
+						<div class="min-h-0 min-w-0" style:flex={`${activeTab.ratio} 1 0px`}>
+							{#key first.id}
+								<TerminalPane
+									pane={first}
+									split={true}
+									onclose={() => removePane(activeTab.id, first.id)}
+									onexited={(code) => paneExited(first.id, code)}
+									ondismissnotice={() =>
+										change((current) => dismissPaneNotice(current, first.id), false)}
+								/>
+							{/key}
+						</div>
+						<button
+							type="button"
+							data-testid="code-split-divider"
+							aria-label="Resize split panes"
+							class={cn(
+								'shrink-0 bg-border/80 transition-colors select-none hover:bg-primary/40 focus-visible:bg-primary/50 focus-visible:outline-none',
+								direction === 'down'
+									? 'h-1.5 w-full cursor-row-resize'
+									: 'h-full w-1.5 cursor-col-resize',
+								dragging && 'bg-primary/60'
+							)}
+							onpointerdown={(event) => startDividerDrag(event, activeTab.id, direction)}
+							onpointermove={(event) => moveDividerDrag(event, activeTab.id, direction)}
+							onpointerup={(event) => endDividerDrag(event, activeTab.id, direction)}
+							onpointercancel={(event) => endDividerDrag(event, activeTab.id, direction)}
+							onkeydown={(event) => dividerKeydown(event, activeTab.id, direction)}
+						></button>
+						<div class="min-h-0 min-w-0" style:flex={`${1 - activeTab.ratio} 1 0px`}>
+							{#key second.id}
+								<TerminalPane
+									pane={second}
+									split={true}
+									onclose={() => removePane(activeTab.id, second.id)}
+									onexited={(code) => paneExited(second.id, code)}
+									ondismissnotice={() =>
+										change((current) => dismissPaneNotice(current, second.id), false)}
+								/>
+							{/key}
+						</div>
+					{:else if activeTab.panes[0]}
+						{@const only = activeTab.panes[0]}
+						<div class="h-full min-h-0 min-w-0 flex-1">
+							{#key only.id}
+								<TerminalPane
+									pane={only}
+									split={false}
+									onclose={() => removePane(activeTab.id, only.id)}
+									onexited={(code) => paneExited(only.id, code)}
+									ondismissnotice={() =>
+										change((current) => dismissPaneNotice(current, only.id), false)}
+								/>
+							{/key}
+						</div>
+					{/if}
+				</div>
+			{:else}
+				<div
+					class="flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-foreground"
+				>
+					<p data-testid="code-empty">No open terminals. Use + to start one.</p>
+				</div>
+			{/if}
+		</div>
+	</section>
+{/if}
