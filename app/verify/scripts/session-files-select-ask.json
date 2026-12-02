@@ -1,0 +1,10 @@
+[
+	{
+		"role": "teacher",
+		"text": "First step: read the attached paper and tell me what stands out."
+	},
+	{
+		"role": "teacher",
+		"text": "Second step: that passage defines the derivative as a limit."
+	}
+]

@@ -25,7 +25,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `plan/` | `plan_init` (`tool.py`), the tree and statuses (`tree.py`), Mermaid parsing, `current_plan` and plan blocks (`history.py`) |
 | `delivery.py` | `send_to_user` and the `NarrationGuard`, used by both agents when prose delivery is on (Claude models) |
 | `prose.py` | `teacher_prose`: which text counts as teacher prose (shared by side chat and graph coverage) |
-| `files/` | the learner-file tools `read`, `ls`, `find`, `grep`, with protected locations (including plugin data, the app database, and `backups/`) and the File access policy |
+| `files/` | the learner-file tools `read`, `ls`, `find`, `grep`, with protected locations (including plugin data, the app database, and `backups/`) and the File access policy. `SourceAccess` takes the session's `extra_folders` and `extra_files` (attached paths): they are readable even when File access is restricted, a single attached file exposes only that file, and `denied()` still wins inside them. `session_source_access` builds it fresh per call, so a mid-session attach applies at once; the agent's file tools, `show_image`, and the `pdf` and `visual` workers (`jobs/runner.py`) all inherit the same session's paths and no other session's |
 | `images.py`, `image_dimensions.py` | `show_image` and learner-image loading and normalization |
 | `job_tools.py` | the `research`, `pdf`, `visual`, `demo` tools; they call an injected `start_job` |
 | `graph_tools.py` | the prober's `list_sessions` and `list_propositions` |

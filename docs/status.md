@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-02 (Code agent 2b merged; Session files & document viewer Step 1 planned).
+> PRs. Last update: 2026-12-02 (Code agent 2b merged; Session files & document viewer Step 1 built, in review).
 
 ## Where we are
 
@@ -112,8 +112,8 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   [plan](plans/code-agent.md)): every Claude Code or Codex pane becomes a Code agent with the Code
   prompt, a read-only knowledge-base MCP server, end-of-turn hooks, and resumed conversations (2a);
   then extraction of coding conversations into the graph (2b).
-- **Session files & document viewer (Step 1)** (planned and approved 2026-12-02;
-  [plan](plans/session-files.md)): attach local folders and individual files to Teaching, Practice,
+- **Session files & document viewer (Step 1)** (built on `t3/session-files`, verify flows and docs
+  done, in review; approved 2026-12-02; [plan](plans/session-files.md)): attach local folders and individual files to Teaching, Practice,
   and Chat sessions, browse and read PDFs (PDF.js), Markdown, plain text/code, and images in a
   desktop-only `Files` right-panel tab with persisted open tabs and reading positions, select text
   or click **Ask p. N** to quote into the composer (`UserEntry.references`, clickable citation cards)
@@ -171,8 +171,9 @@ saves annotated pictures only when a job succeeds.
    shell or agent process. Hand-check Code agent 2a in the installed app; review and merge the 2b PR
    (extraction; [plan](plans/code-agent.md)), then hand-check a real coding conversation reaching
    the graph. Then build the [session terminal](plans/session-terminal.md).
-7. Implement **Session files & document viewer (Step 1)** ([plan](plans/session-files.md)), starting
-   with the Task 1 PDF.js offline/CSP spike.
+7. Review and merge **Session files & document viewer (Step 1)** (`t3/session-files`,
+   [plan](plans/session-files.md); delete the plan on merge), then hand-check on the laptop:
+   Wayland file and folder dialogs, a large textbook PDF, dark invert, text selection, and **Ask**.
 
 ## Open questions
 

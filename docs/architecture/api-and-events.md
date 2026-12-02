@@ -36,6 +36,7 @@ types stay behind the client.
 | Tools | `GET /api/search-keys`; `PUT DELETE /api/search-keys/{engine}`; `GET /api/demo-browser`; `GET POST /api/demo-browser/download` |
 | Plugins | `GET /api/plugins`; `POST /api/plugins/refresh`; `PUT /api/plugins/{id}/enabled`; `POST /api/plugins/{id}/call/{name}` (JSON in and out); `GET /api/plugins/{id}/files/{path}` (the manifest's `main`, `styles`, and `assets/`). The list reports `error` for a plugins-level problem (an unreadable state file or folder). Plugins load only in the desktop app, or in browser-only mode with `VERSTEHEN_PLUGINS=1`; otherwise the list is empty ([plugins](plugins.md)). |
 | Code and terminals | `POST /api/code/sessions`; `GET /api/code/sessions/{id}` (folder, layout, running terminals); `PUT …/layout` (saves the layout and reconciles its terminals); `POST …/restore` (reconciles the saved layout, restarting exited panes); `GET /api/code/recent-folders`; `POST /api/code/pick-folder`; `GET /api/terminal/agents`; `GET /api/terminal/fonts`; `GET /api/terminal/font-file`; WebSocket `GET /api/terminals/{id}/ws` (desktop mode, or verification mode with `VERSTEHEN_VERIFY_TOKEN`; `404` elsewhere; cookie required; `Origin` must match; see [terminal](terminal.md)) |
+| Session files | `POST /api/files/pick-folder`; `POST /api/files/pick-files`; `GET /api/files/sessions/{id}` (attachments and viewer state); `POST DELETE /api/files/sessions/{id}/attachments`; `GET …/tree?root=&rel=` (one level); `GET …/content?path=` (an attached file, size-capped, `nosniff`); `PUT …/state` (viewer state, at most 64 KiB). Desktop mode or verification mode only; `404` elsewhere, `403` without the cookie, `400` for Code sessions. `POST /api/sessions` also takes `attached_paths` |
 | Other | `GET /api/images/{sha256}.{ext}`; `GET /api/health` |
 
 ## Events
@@ -87,7 +88,7 @@ In server mode under systemd, `GET /api/health` includes `X-Verstehen-Invocation
   (Capacitor with `androidScheme: 'http'`). The first device is bootstrapped with `verstehen mint-token <name>`,
   and additional devices pair with short-lived single-use codes via `/api/auth/pair`. The listener
   serves cleartext HTTP assuming a trusted Tailscale (WireGuard) network.
-- **Code and terminal paths** (`/api/code`, `/api/terminal`, `/api/terminals`) exist only in desktop
+- **Code and terminal paths** (`/api/code`, `/api/terminal`, `/api/terminals`) and **session files** (`/api/files`, both through `trusted_window_refusal` in `api/access.py`) exist only in desktop
   mode and in verification mode (`VERSTEHEN_VERIFY_TOKEN`, at least 64 characters, browser-only
   runs): 404 otherwise, 403 without the matching `verstehen_token` cookie. The WebSocket also
   checks `Origin`.
