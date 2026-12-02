@@ -37,8 +37,10 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   folder placement). The title is the folder name.
 - **Never synced.** Outgoing changes, snapshots, and tombstones skip code sessions, `append_sync_log`
   returns nothing for them, and an incoming `code` row is rejected ([store](store.md)).
-- Terminal appearance (`font_family`, `font_size` 8 to 32, `ligatures`, `gpu_rendering`) is the
-  typed `terminal` setting; it stays local too.
+- Terminal appearance (`font_family`, `font_size` 8 to 32, `ligatures`, `gpu_rendering`, `colors`)
+  is the typed `terminal` setting; it stays local too. `colors` is `None` (Verstehen's theme) or a
+  `TerminalColors`: `background`, `foreground`, `cursor`, `selection_background`, and a `palette` of
+  exactly 16 entries (ANSI 0 to 15), each a strict `#rrggbb` stored lowercase.
 
 ## Processes
 
@@ -118,7 +120,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `POST /api/code/mcp`, `POST /api/code/agent-turn` | agent routes: a running agent pane's bearer token (401 otherwise) instead of the cookie; other methods on the MCP route are 405 |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
-| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start"}`, the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output and live output and `{type: "exit", code}` out |
+| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the widest the PTY has been, its current rows, and whether never-delivered output follows), the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
 
 - **Available only in desktop mode, or in verification mode** (`VERSTEHEN_VERIFY_TOKEN`, at least 64
@@ -151,8 +153,11 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 - **Tabs and one split.** `layout.ts` holds the reducer: a tab has one or two panes (right or down,
   draggable ratio 0.15 to 0.85), closing a pane collapses the split, closing the last tab leaves an
   **empty tab state** with only **+** ("No open terminals"). A saved empty layout restores empty; a
-  session never saved starts with one shell tab. A pane shows a corner × only when split; an exited
-  pane shows "Exited" and a ×.
+  session never saved starts with one shell tab. A pane shows a corner × only when split. **Exit code
+  0 closes the pane exactly like its ×** (`closePaneById`: the terminal is deleted, a split
+  collapses, the only pane closes its tab, the last tab leaves the empty state, the layout is saved),
+  also when the exit frame arrives right after a replay, and in a tab that was not shown: restore keeps a terminal that exited 0 (`restart_exited` skips it), the pane result carries `exit_code`, and the page closes the pane and saves the layout. **Any other exit code** keeps the pane with
+  "Exited (n)" and a ×, and stops and hides the xterm cursor; a reload starts a fresh terminal there.
 - **Live-terminals store** (`live-terminals.svelte.ts`) holds each session's layout, terminal ids,
   and error, shared by every page mount; the page derives from it and keeps no copy. An edit changes
   the layout at once and calls `syncLayout`: one reconcile request in flight per session, edits made
@@ -168,7 +173,10 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   A failed restore shows **Retry**, which sends the restore again.
 - **Replay.** The replay sits between `replay-start` and `replay-end`; `replay-gate.ts` drops xterm's
   input (query replies) until xterm's write callback after the replay fires, so old queries get no
-  reply. Output after `replay-end` (including never-delivered output) keeps replies on. The pane shows
+  reply. Scrollback is raw output laid out for the width the shell had, so xterm first takes the
+  `replay-start` size (the widest the PTY has been), and the pane refits it after the replay's write
+  callback (after `replay-settled` when never-delivered output followed, since it was produced at the same width). Replaying into a narrower xterm wraps zsh's width-padded partial-line marker, which showed
+  a lone inverted `%` row after a split or reload. Output after `replay-end` (including never-delivered output) keeps replies on. The pane shows
   **Connecting…** and sets `data-terminal-ready` only after that callback.
 - **Socket and reconnect** (`reconnect.ts`, `terminal-pane.svelte`): a close after the socket had
   opened retries three times at 0.5, 1, and 2 s (a connection that stayed up 5 s resets the count);
@@ -177,15 +185,20 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 - **Keys.** While a terminal has focus (`focus.ts`: `[data-terminal-pane], .xterm`), the global
   shortcuts (Ctrl+J, Esc ladder, search, question keys) do not fire; xterm gets every key.
 - **Theme.** `theme.ts` builds the xterm theme from the app's theme variables (plus light and dark
-  ANSI palettes) and follows theme changes. xterm uses the `fit` and `web-links` addons.
+  ANSI palettes) and follows theme changes; when `colors` are set it uses them in both app themes
+  (`palette[0..15]` to xterm's `black` through `brightWhite`, `cursorAccent` = background). The
+  pane's own background (the padding around xterm) takes the terminal background. xterm uses the
+  `fit` and `web-links` addons.
 - **Renderer.** xterm's DOM renderer by default. **GPU rendering** loads the `webgl` addon (back to
   DOM on context loss); it is off by default because on some GPU drivers in Qt WebEngine its glyphs
   draw as black boxes. The pane's `data-terminal-renderer` says which one runs.
 - **Settings → Terminal** (desktop only): a native select listing installed monospace fonts or the
-  system default, a size field clamped 8 to 32, **Ligatures**, and **GPU rendering** (both off by
-  default); saves send only
-  the `terminal` group. Open terminals
-  update at once through `terminal-settings.svelte.ts`.
+  system default, a size field clamped 8 to 32, **Ligatures**, **GPU rendering** (both off by
+  default), and **Colors** ("Verstehen theme" or a swatch strip of the background, foreground, and 16
+  palette colors, with **Reset colors**, which saves `colors: null`; the hint says to ask Chat to port a
+  theme); saves send only the `terminal` group. Open terminals update at once through
+  `terminal-settings.svelte.ts`. The Chat agent can propose all four appearance fields
+  ([teaching](teaching.md)).
 - **Ligatures** (`ligatures.ts`): the official xterm ligatures addon needs Node, so the page fetches
   the font file once per family, parses it with `font-ligatures` (`loadBuffer`; `vite.config.ts` stubs
   its Node-only lookup), and registers xterm's character joiner with the found ranges (code points
@@ -203,7 +216,7 @@ lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts),
 `backend/tests/sync/test_sync.py`, `backend/tests/shell/folder_picker_probe.py` (offscreen Qt). The
 fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` is generated for this repo
 (AGPL); its generator is not committed. Flows: `code-session`, `code-shortcuts`,
-`code-terminal-settings` ([feature map](../feature-map.md#code-sessions)).
+`code-terminal-settings`, `chat-terminal-appearance` ([feature map](../feature-map.md#code-sessions)).
 
 ## Traps
 

@@ -19,6 +19,7 @@ from backend.tests.teaching.test_chat import (
     scripted_stream,
 )
 from backend.tests.teaching.test_chat_proposals import (
+    COLORS,
     PLUGIN_ID,
     SECRET,
     SERVER,
@@ -80,12 +81,18 @@ class Lesson:
 
 @asynccontextmanager
 async def proposed(
-    tmp_path: Path, *items: dict, mcp: bool = True, server: dict = SERVER
+    tmp_path: Path,
+    *items: dict,
+    mcp: bool = True,
+    server: dict = SERVER,
+    terminal: bool = True,
 ):
     model, requests = scripted_stream(
         calls((*proposal(*items), "p")), "Proposed.", "Noted."
     )
-    async with proposal_context(tmp_path, model, mcp=mcp, server=server) as turns:
+    async with proposal_context(
+        tmp_path, model, mcp=mcp, server=server, terminal=terminal
+    ) as turns:
         session_id = await chat_session(turns)
         await run_turn(turns, session_id, TurnInput(type="text", text="Change"))
         entries = await turns.entries_store.list(session_id)
@@ -116,6 +123,7 @@ async def proposed(
             turns.delivery_service,
             tmp_path,
             turns.prompt_edit_lock,
+            terminal_available=terminal,
         )
         yield Lesson(turns, service, prompts, session_id, requests, tmp_path)
 
@@ -127,9 +135,12 @@ def run(
     *,
     mcp: bool = True,
     server: dict = SERVER,
+    terminal: bool = True,
 ):
     async def scenario():
-        async with proposed(tmp_path, *items, mcp=mcp, server=server) as lesson:
+        async with proposed(
+            tmp_path, *items, mcp=mcp, server=server, terminal=terminal
+        ) as lesson:
             await check(lesson)
 
     asyncio.run(scenario())
@@ -371,6 +382,91 @@ def test_model_slot_applies_and_a_model_no_longer_offered_fails(tmp_path: Path):
         assert models.strong == ModelPick(account="fake", model="fake")
 
     run(tmp_path, [slot("cheap", "fake"), slot("vision", "eyes")], check)
+
+
+def test_terminal_appearance_changes_only_what_it_gives_and_keeps_the_rest(
+    tmp_path: Path,
+):
+    change = {"type": "terminal_appearance", "font_size": 17, "colors": COLORS}
+
+    async def check(lesson: Lesson):
+        store = lesson.turns.settings_store
+        before = await store.read()
+        before.terminal = before.terminal.model_copy(
+            update={"font_family": "Fira Code", "gpu_rendering": True}
+        )
+        await store.write(before, fields={"terminal"})
+        assert await lesson.statuses("item-1") == ["applied"]
+        terminal = (await store.read()).terminal
+        assert (terminal.font_family, terminal.gpu_rendering) == ("Fira Code", True)
+        assert terminal.font_size == 17 and terminal.ligatures is False
+        assert terminal.colors is not None and terminal.colors.background == "#1a1b26"
+        (marker,) = await lesson.markers()
+        assert "change the terminal appearance (font_size, colors)" in marker.content
+
+    run(tmp_path, [change], check)
+
+
+def test_dismissing_a_terminal_appearance_proposal_changes_nothing(tmp_path: Path):
+    async def check(lesson: Lesson):
+        outcome = await lesson.proposals.dismiss(lesson.session_id, "p")
+        assert isinstance(outcome, ProposalOutcome)
+        assert [item.status for item in outcome.items] == ["dismissed"]
+        assert (await lesson.turns.settings_store.read()).terminal.font_size == 13
+
+    run(tmp_path, [{"type": "terminal_appearance", "font_size": 17}], check)
+
+
+def test_only_the_terminal_fields_a_change_gives_can_make_it_stale(tmp_path: Path):
+    async def edit(lesson: Lesson, **fields: object):
+        store = lesson.turns.settings_store
+        later = await store.read()
+        later.terminal = later.terminal.model_copy(update=fields)
+        await store.write(later, fields={"terminal"})
+
+    async def unrelated(lesson: Lesson):
+        await edit(lesson, ligatures=True)
+        assert await lesson.statuses("item-1") == ["applied"]
+
+    async def given(lesson: Lesson):
+        await edit(lesson, font_size=20)
+        outcome = await lesson.apply("item-1")
+        assert isinstance(outcome, ProposalOutcome)
+        (item,) = outcome.items
+        assert (item.status, item.current) == ("stale", {"font_size": 20})
+        assert (await lesson.turns.settings_store.read()).terminal.font_size == 20
+
+    change = [{"type": "terminal_appearance", "font_size": 17}]
+    run(tmp_path / "unrelated", change, unrelated)
+    run(tmp_path / "given", change, given)
+
+
+def test_a_terminal_proposal_is_left_open_on_a_server_without_terminals(
+    tmp_path: Path,
+):
+    async def check(lesson: Lesson):
+        lesson.proposals.terminal_available = False
+        for decide in (
+            lesson.apply("item-1", "item-2"),
+            lesson.proposals.dismiss(lesson.session_id, "p"),
+        ):
+            refusal(await decide, 409)
+        assert await lesson.markers() == []
+        store = lesson.turns.settings_store
+        assert (await store.read()).terminal.font_size == 13
+        assert (await store.read()).quizzing == "choice"
+        lesson.proposals.terminal_available = True
+        assert await lesson.statuses("item-1", "item-2") == ["applied", "applied"]
+        assert (await store.read()).terminal.font_size == 17
+
+    run(
+        tmp_path,
+        [
+            {"type": "terminal_appearance", "font_size": 17},
+            setting("lesson", "quizzing", "free"),
+        ],
+        check,
+    )
 
 
 def test_prompt_text_is_saved_and_switched_on_and_a_switch_applies(tmp_path: Path):

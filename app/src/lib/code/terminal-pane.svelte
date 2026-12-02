@@ -11,7 +11,7 @@
 	import { paneLabel, type CodePaneState } from './layout.js';
 	import { joinLigatures, loadLigatureFont } from './ligatures.js';
 	import { decideReconnect } from './reconnect.js';
-	import { createReplayGate } from './replay-gate.js';
+	import { createReplayGate, type ReplaySize } from './replay-gate.js';
 	import { observeTerminalTheme, readTerminalTheme } from './theme.js';
 	import {
 		terminalFontStack,
@@ -44,6 +44,7 @@
 	let ligatureAlias = $state<string | null>(null);
 	let ligaturesJoined = $state(false);
 	let renderer = $state<'dom' | 'webgl'>('dom');
+	let replaying = false;
 	const terminalId = $derived(pane.terminalId);
 
 	function sendResize(term: Terminal, ws: WebSocket | undefined) {
@@ -51,9 +52,15 @@
 		ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
 	}
 
+	function replaySize(cols: unknown, rows: unknown): ReplaySize | undefined {
+		return Number.isInteger(cols) && Number.isInteger(rows)
+			? { cols: cols as number, rows: rows as number }
+			: undefined;
+	}
+
 	function fitAndResize() {
 		if (!host || !terminal || !fitAddon) return;
-		if (host.clientWidth < 16 || host.clientHeight < 16) return;
+		if (replaying || host.clientWidth < 16 || host.clientHeight < 16) return;
 		try {
 			fitAddon.fit();
 			sendResize(terminal, socket);
@@ -67,7 +74,7 @@
 		watchTerminalSettings();
 		const term = new Terminal({
 			scrollback: 10_000,
-			theme: readTerminalTheme(),
+			theme: readTerminalTheme(terminalSettings.colors),
 			fontFamily: terminalFontStack(terminalSettings.fontFamily),
 			fontSize: terminalSettings.fontSize,
 			cursorBlink: true,
@@ -89,8 +96,8 @@
 		const focusOnPress = () => term.focus();
 		paneElement?.addEventListener('keydown', keepKeys);
 		paneElement?.addEventListener('pointerdown', focusOnPress);
-		const stopTheme = observeTerminalTheme((theme) => {
-			term.options.theme = theme;
+		const stopTheme = observeTerminalTheme(() => {
+			term.options.theme = readTerminalTheme(terminalSettings.colors);
 		});
 
 		return () => {
@@ -102,6 +109,11 @@
 			terminal = undefined;
 			fitAddon = undefined;
 		};
+	});
+
+	$effect(() => {
+		const term = terminal;
+		if (term) term.options.theme = readTerminalTheme(terminalSettings.colors);
 	});
 
 	$effect(() => {
@@ -165,6 +177,7 @@
 		void reconnectRequests;
 		ready = false;
 		disconnected = false;
+		replaying = false;
 		if (!term || !id) {
 			socket = undefined;
 			return;
@@ -180,11 +193,20 @@
 		let exited = false;
 		let gate = createReplayGate(term, () => undefined);
 
+		const finishReplay = () => {
+			replaying = false;
+			fitAndResize();
+			ready = true;
+		};
+
 		const connect = () => {
+			replaying = false;
 			term.reset();
 			const next = new WebSocket(terminalWebSocketUrl(id));
+			let closed = false;
+			const current = () => !disposed && !closed && ws === next;
 			gate = createReplayGate(term, () => {
-				if (!disposed && ws === next) ready = true;
+				if (current()) finishReplay();
 			});
 			next.binaryType = 'arraybuffer';
 			ws = next;
@@ -211,11 +233,23 @@
 				}
 				if (typeof event.data === 'string') {
 					try {
-						const payload = JSON.parse(event.data) as { type?: string; code?: unknown };
-						if (payload.type === 'replay-start') gate.start();
-						else if (payload.type === 'replay-end') gate.end();
-						else if (payload.type === 'exit') {
+						const payload = JSON.parse(event.data) as {
+							type?: string;
+							code?: unknown;
+							cols?: unknown;
+							rows?: unknown;
+							undelivered?: unknown;
+						};
+						if (payload.type === 'replay-start') {
+							replaying = true;
+							gate.start(replaySize(payload.cols, payload.rows), payload.undelivered === true);
+						} else if (payload.type === 'replay-end') gate.end();
+						else if (payload.type === 'replay-settled') {
+							gate.settle();
+						} else if (payload.type === 'exit') {
 							exited = true;
+							term.options.cursorBlink = false;
+							term.write('\x1b[?25l');
 							onexited?.(typeof payload.code === 'number' ? payload.code : null);
 						}
 					} catch {
@@ -225,6 +259,7 @@
 			});
 
 			next.addEventListener('close', (event) => {
+				closed = true;
 				if (disposed || ws !== next) return;
 				ready = false;
 				const decision = decideReconnect({
@@ -272,6 +307,7 @@
 
 <div
 	class="group relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
+	style:background-color={terminalSettings.colors?.background}
 	data-testid="code-pane"
 >
 	{#if pane.notice}

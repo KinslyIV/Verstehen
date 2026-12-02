@@ -34,6 +34,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Verification uses `VERSTEHEN_VERIFY_TOKEN` and a cookie** (at least 64 characters, never in server mode). Alternative: open the routes in plain browser-only mode; consequence: `make dev` has no terminals, `make verify` sets the token.
 - **One server-side reconcile replaces the client queue:** `PUT /api/code/sessions/{id}/layout` saves the layout, then, under the session's lock, closes terminals whose pane is gone and opens panes that have none (a failed save opens and closes nothing); a reload calls `POST .../restore`, which reconciles the saved layout server-side: running shells keep their PIDs and reattach by pane id, and only exited panes are replaced. The page sends only the newest layout, one request in flight per session, and applies the returned terminal ids. Alternative: the earlier client-side ordered queue of saves, opens, and closes by pane id; consequence: a remount, retry, or racing split cannot orphan a shell or bring back a closed pane, and the open, list, and close routes are gone. A closed pane leaves the layout at once; a failed request shows an error with Retry, and the stored layout (and its shell) stay until a request succeeds.
 - **Reconcile is idempotent per pane, for running terminals only**; an exited terminal stays as it is while a page is open and is replaced when a page loads (`POST .../restore`, which reconciles the saved layout server-side with `restart_exited`). Alternative: always spawn; consequence: a repeated request never leaves a duplicate shell, and a shell the learner exited is not restarted by a tab switch.
+- **A shell that exits with code 0 closes its pane like the pane's ×**, in any tab (restore keeps a cleanly exited terminal and reports `exit_code`, and the page closes the pane and saves the layout); any other exit code keeps the pane with "Exited (n)", a ×, and a stopped, hidden cursor. This replaces the step-1 rule that every exited pane stays until a reload. Alternative: keep every exited pane; consequence: `exit` behaves like in other terminals, a failed or crashed shell stays readable, and an agent TUI that exits 0 also closes its pane.
+- **The Chat agent can propose terminal appearance (`terminal_appearance`) only where Code terminals exist** (desktop mode, or the verification token): elsewhere the proposal is refused when built. A proposal that holds a terminal item is also refused as a whole (Apply and Dismiss, 409, no outcome recorded) by a backend without terminals, and the card on a remote client disables its controls with "Apply on your laptop". Alternative: apply or dismiss per item; consequence: a phone can never consume a terminal proposal, but a mixed proposal's other items wait for the laptop too. A blank `font_family` is refused (a proposal cannot reset the font to the system default), and `colors` always replaces the whole scheme. Terminal settings themselves stay on the laptop, but the proposal's proposed values (and the current values of the fields it changes) are chat content, so they travel with the Chat session like any chat entry; a font-only proposal carries no palette.
+- **A WebSocket replay carries the widest PTY width** (`replay-start` has `cols`, `rows`, and whether undelivered output follows) and xterm replays at that width, and keeps it until the undelivered block is parsed too (`replay-settled`), before refitting. Alternative: replay at the pane's size, or record every resize in the scrollback; consequence: output laid out for a wider PTY (zsh's `%` padding) no longer wraps, and no resize history is stored.
 - **Code sessions assume one window per session:** no layout revisions or single-responder election. Alternative: revisions plus client acknowledgements; consequence: two browser tabs on one session (only possible in verification) can overwrite each other's layout.
 - **Layout limits:** at most 16 tabs, 1 to 2 panes per tab, unique nonempty ids, an existing active tab or null, a request body of at most 64 KiB (all 400 otherwise); terminal size 1 to 1000 columns and rows, on reconcile, restore, and WebSocket resize. Alternative: no caps; consequence: a runaway client cannot save an unbounded layout or open a huge PTY.
 - **Output counts as delivered only after its WebSocket send finished**, so a dropped or lagging connection leaves its unsent bytes live for the next attach. Alternative: mark at attach; consequence: a few bytes may replay (and get a query reply suppressed) never lost.
@@ -110,13 +113,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
   reading, which dropped those questions.
 - **Not fixed: side chat pairs answers with calls by ID**, so a reused call ID could mislabel an
   older answer. Pre-existing and the separate LH catch-up item `60b831d5`.
-
-**Mermaid speed-up (implementation):**
-
-- **Cached SVGs only get a fresh render id:** a cache hit rewrites the `verstehen-mermaid-…` id but
-  keeps Mermaid's unprefixed ids (sequence `actor0`, `root-0`), so a sequence diagram shown twice
-  repeats them. Mermaid only looks them up inside the diagram while it renders, and strict mode strips
-  the popup `onclick`, so nothing breaks. Alternative: rewrite every id and its references.
 
 **General Chat agent (implementation):**
 
@@ -704,6 +700,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Frontend
 
+- **Pele renders Mermaid fences.** LH uses Mermaid.js. Verstehen keeps the same fence syntax and
+  uses Pele's layout and CSS theming. Layout and handling of some Mermaid syntax can differ.
+  Pele delegates formula labels to KaTeX and embeds the measured MathML in the SVG.
 - **`/session/new`** instead of LH's `/chat/new`.
 - **Touch on `/graph`:** a tap opens the card, a press and hold the menu, any drag pans, and a pinch
   zooms; touch never drags a node. Mouse input is LH's.

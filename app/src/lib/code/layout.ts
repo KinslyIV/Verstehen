@@ -171,6 +171,12 @@ export function closePane(state: CodeLayoutState, tabId: string, paneId: string)
 	};
 }
 
+/** Close a pane whichever tab holds it, exactly as its close button does. */
+export function closePaneById(state: CodeLayoutState, paneId: string): CodeLayoutState {
+	const tab = state.tabs.find((candidate) => candidate.panes.some((pane) => pane.id === paneId));
+	return tab ? closePane(state, tab.id, paneId) : state;
+}
+
 export function setPaneTerminal(
 	state: CodeLayoutState,
 	paneId: string,

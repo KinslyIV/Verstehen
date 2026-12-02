@@ -137,6 +137,7 @@ class PaneTerminalState(BaseModel):
     pane_id: str
     terminal_id: str | None
     exited: bool
+    exit_code: int | None = None
     error: str | None
     notice: str | None = None
 
@@ -263,6 +264,7 @@ def _pane_states(results: list[PaneTerminal]) -> list[PaneTerminalState]:
             pane_id=result.pane_id,
             terminal_id=result.terminal.id if result.terminal else None,
             exited=result.terminal.exited if result.terminal else False,
+            exit_code=result.terminal.exit_code if result.terminal else None,
             error=result.error,
             notice=result.notice,
         )

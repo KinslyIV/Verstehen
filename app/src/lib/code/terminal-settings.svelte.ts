@@ -1,4 +1,5 @@
 import { getSettings, type Settings } from '#lib/api/client.js';
+import type { TerminalColors } from './theme.js';
 
 export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 32;
@@ -10,7 +11,8 @@ export const terminalSettings = $state({
 	fontFamily: null as string | null,
 	fontSize: 13,
 	ligatures: false,
-	gpuRendering: false
+	gpuRendering: false,
+	colors: null as TerminalColors | null
 });
 
 /** The CSS font stack; `ligatureAlias` is the loaded font file of `family`, tried first. */
@@ -28,6 +30,7 @@ function apply(settings: Settings) {
 	terminalSettings.fontSize = settings.terminal?.font_size ?? 13;
 	terminalSettings.ligatures = settings.terminal?.ligatures ?? false;
 	terminalSettings.gpuRendering = settings.terminal?.gpu_rendering ?? false;
+	terminalSettings.colors = settings.terminal?.colors ?? null;
 }
 
 let watching = false;

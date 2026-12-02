@@ -226,7 +226,9 @@ class TurnService:
         search_keys_status: Callable[[], Awaitable[ChatSearchKeysStatus]] | None = None,
         saved_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]]
         | None = None,
+        terminal_available: bool = False,
     ):
+        self.terminal_available = terminal_available
         self.saved_catalog = saved_catalog
         self.plugin_service = plugin_service
         self.accounts_status = accounts_status
@@ -629,6 +631,7 @@ class TurnService:
                         read_catalog=self.saved_catalog or default_catalog,
                         read_mcp_access=self.mcp_access,
                         mcp_running=mcp_running,
+                        terminal_available=self.terminal_available,
                         max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
                     ),
                     *files,

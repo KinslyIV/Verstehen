@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { mode } from 'mode-watcher';
 	import { renderMermaid } from './mermaid-render';
 	import CopyButton from './copy-button.svelte';
 	let { source }: { source: string } = $props();
@@ -12,7 +11,7 @@
 		const controller = new AbortController();
 		svg = null;
 		error = null;
-		renderMermaid(source, mode.current !== 'light', controller.signal)
+		renderMermaid(source, controller.signal)
 			.then((result) => {
 				if (!controller.signal.aborted) svg = result;
 			})
@@ -24,15 +23,6 @@
 			controller.abort();
 		};
 	});
-	function capDiagram(element: HTMLDivElement, svg: string) {
-		function update(svg: string) {
-			const width = /viewBox="[^"]*? ([\d.]+) [\d.]+"/.exec(svg)?.[1];
-			if (width)
-				element.style.maxWidth = `${(Number(width) * parseFloat(getComputedStyle(element).fontSize)) / 16}px`;
-		}
-		update(svg);
-		return { update };
-	}
 </script>
 
 <svelte:window
@@ -64,7 +54,7 @@
 			Rendering diagram…
 		</div>
 	{:else if svg !== null}
-		<div class="diagram overflow-auto" use:capDiagram={svg}>{@html svg}</div>
+		<div class="diagram overflow-auto">{@html svg}</div>
 		<div class="flex justify-end gap-2">
 			<CopyButton text={source} label="Copy diagram source" /><button
 				type="button"
@@ -88,10 +78,16 @@
 
 <style>
 	.diagram {
-		font-size: inherit;
-		margin: auto;
+		--pele-bg: var(--background);
+		--pele-fg: var(--foreground);
+		--pele-muted: var(--muted-foreground);
+		--pele-line: var(--muted-foreground);
+		--pele-surface: var(--muted);
+		--pele-surface-alt: var(--secondary);
+		--pele-border: var(--muted-foreground);
 	}
 	.diagram :global(svg) {
+		display: block;
 		max-width: 100%;
 		height: auto;
 		margin: auto;

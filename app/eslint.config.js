@@ -36,7 +36,7 @@ export default defineConfig(
 		}
 	},
 	{
-		// These HTML sinks receive sanitized KaTeX HAST or strict Mermaid SVG.
+		// These sinks receive sanitized KaTeX HAST or Pele SVG with links and images disabled.
 		files: ['src/lib/markdown/nodes.svelte', 'src/lib/markdown/mermaid-block.svelte'],
 		rules: { 'svelte/no-at-html-tags': 'off' }
 	},

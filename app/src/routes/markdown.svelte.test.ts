@@ -3,10 +3,13 @@ import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import { tick } from 'svelte';
 import { setMode } from 'mode-watcher';
+import { render as renderWithPele } from 'pele';
 import Assistant from '#lib/markdown/assistant-message.svelte';
 import Learner from '#lib/markdown/learner-message.svelte';
 import { completeFixture, streamingFixture } from '#lib/markdown/fixtures.js';
 import './layout.css';
+
+vi.mock('pele', { spy: true });
 
 function annotations() {
 	return [...document.querySelectorAll('annotation')].map((n) => n.textContent);
@@ -120,38 +123,83 @@ for (const theme of ['dark', 'light']) {
 
 test('mermaid_renders_a_valid_graph', async () => {
 	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
-	const svg = await renderMermaid('graph LR\n A --> B', true);
-	expect(svg).toContain('<svg');
+	const svg = await renderMermaid('graph LR\n A --> B');
+	expect(svg).toContain('pele-flowchart');
+});
+
+test('mermaid_typesets_math_in_node_and_edge_labels', async () => {
+	await render(Assistant, {
+		content:
+			'```mermaid\n' +
+			String.raw`flowchart LR
+A["Square $$x^2$$"] -->|"$$\frac{a}{b}$$"| B["Result"]
+B --> C["Invalid $$\notARealCommand$$"]
+B --> D["$$\href{https://example.com}{x}$$"]` +
+			'\n```'
+	});
+
+	const diagram = page.getByTestId('md-mermaid');
+	await expect.element(diagram.getByText('Square', { exact: true })).toBeVisible();
+	await expect.element(diagram.getByText('Result', { exact: true })).toBeVisible();
+	await expect.element(diagram.getByText(/Invalid.*notARealCommand/)).toBeVisible();
+	const svg = document.querySelector('[data-testid="md-mermaid"] svg')!;
+	for (const selector of ['math msup', 'math mfrac']) {
+		const bounds = svg.querySelector(selector)?.getBoundingClientRect();
+		expect(bounds?.width).toBeGreaterThan(0);
+		expect(bounds?.height).toBeGreaterThan(0);
+	}
+	expect(svg.querySelector('a, [href], [src]')).toBeNull();
 });
 
 test('mermaid_cache_returns_the_same_diagram_with_a_fresh_id', async () => {
-	const { default: mermaid } = await import('mermaid');
 	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
-	const render = vi.spyOn(mermaid, 'render');
-	const idPattern = /verstehen-mermaid-[0-9a-f-]+/;
-	const first = await renderMermaid('graph LR\n Cache --> Hit', false);
-	const second = await renderMermaid('graph LR\n Cache --> Hit', false);
+	const render = vi.mocked(renderWithPele);
+	render.mockClear();
+	const idPattern = /verstehen-mermaid-[0-9a-f-]{36}/;
+	const chart = 'sankey-beta\nSource,Target,5';
+	const [first, second] = await Promise.all([renderMermaid(chart), renderMermaid(chart)]);
 	expect(render).toHaveBeenCalledTimes(1);
-	render.mockRestore();
 	const firstId = idPattern.exec(first)![0];
 	const secondId = idPattern.exec(second)![0];
+	expect(first).toContain(`url(#${firstId}-sankey-`);
 	expect(secondId).not.toBe(firstId);
 	expect(second).not.toContain(firstId);
 	expect(second.replaceAll(secondId, firstId)).toBe(first);
 });
 
-test('mermaid_skips_renders_aborted_while_queued', async () => {
-	const { default: mermaid } = await import('mermaid');
+test('mermaid_skips_renders_aborted_before_layout', async () => {
 	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
-	const render = vi.spyOn(mermaid, 'render');
-	const running = renderMermaid('graph LR\n Running --> Job', true);
+	const render = vi.mocked(renderWithPele);
+	render.mockClear();
 	const controller = new AbortController();
-	const stale = renderMermaid('graph LR\n Stale --> Job', true, controller.signal);
+	const stale = renderMermaid('graph LR\n Stale --> Job', controller.signal);
 	controller.abort(new Error('stale'));
 	await expect(stale).rejects.toThrow('stale');
-	await running;
-	expect(render.mock.calls.map(([, chart]) => chart)).not.toContain('graph LR\n Stale --> Job');
-	render.mockRestore();
+	expect(render).not.toHaveBeenCalled();
+});
+
+test('mermaid_renders_nodes_without_loading_images_or_enabling_links', async () => {
+	const { renderMermaid } = await import('#lib/markdown/mermaid-render.js');
+	const svg = await renderMermaid(
+		'flowchart LR\nA@{ img: "https://example.com/image.png", label: "Diagram node" } --> B\nclick B "https://example.com"'
+	);
+	expect(svg).toContain('Diagram node');
+	expect(svg).not.toMatch(/<(?:a|image)\b|https:\/\/example\.com/);
+});
+
+test('mermaid_updates_colors_in_place_when_the_theme_changes', async () => {
+	setMode('dark');
+	document.documentElement.classList.add('dark');
+	await render(Assistant, { content: '```mermaid\nsequenceDiagram\nAlice->>Bob: Hello\n```' });
+	const diagram = () => document.querySelector<SVGElement>('[data-testid="md-mermaid"] svg');
+	await expect.poll(diagram).toBeTruthy();
+	const svg = diagram()!;
+	const darkColor = getComputedStyle(svg).color;
+	setMode('light');
+	document.documentElement.classList.remove('dark');
+	await tick();
+	expect(diagram()).toBe(svg);
+	expect(getComputedStyle(svg).color).not.toBe(darkColor);
 });
 
 test('block_controls_copy_literal_code_tex_and_markdown_table', async () => {

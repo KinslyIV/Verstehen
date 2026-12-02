@@ -58,9 +58,16 @@ SERVER = {
 
 @asynccontextmanager
 async def proposal_context(
-    tmp_path: Path, model, *, mcp: bool = True, server: dict = SERVER
+    tmp_path: Path,
+    model,
+    *,
+    mcp: bool = True,
+    server: dict = SERVER,
+    terminal: bool = True,
 ):
-    """A chat turn service with a saved catalog and, when `mcp`, the running MCP plugin."""
+    """A chat turn service with a saved catalog, the running MCP plugin when `mcp`,
+    and Code terminals when `terminal`.
+    """
     data = tmp_path / "plugins" / PLUGIN_ID / "data"
     data.mkdir(parents=True)
     (data / "servers.json").write_text(json.dumps({"servers": {"zotero": server}}))
@@ -81,6 +88,7 @@ async def proposal_context(
         async with turn_service_context(tmp_path, model) as (service, _):
             service.plugin_service = plugin_service
             service.saved_catalog = lambda: asyncio.sleep(0, CATALOG)
+            service.terminal_available = terminal
             yield service
     finally:
         await plugin_service.close()
@@ -100,6 +108,7 @@ def run_calls(
     *tool_calls: tuple[str, dict],
     mcp: bool = True,
     server: dict = SERVER,
+    terminal: bool = True,
 ):
     """Run one chat turn making these calls; returns their results by position."""
 
@@ -113,7 +122,9 @@ def run_calls(
             ),
             "Done.",
         )
-        async with proposal_context(tmp_path, model, mcp=mcp, server=server) as service:
+        async with proposal_context(
+            tmp_path, model, mcp=mcp, server=server, terminal=terminal
+        ) as service:
             settings_before = await service.settings_store.read()
             switches_before = await service.settings_store.get("agent.prompts")
             files_before = files_of(tmp_path)
@@ -907,3 +918,94 @@ def test_a_relative_command_is_shown_as_an_absolute_unnormalized_path(
     found = find_executable("bin/../bin/my-server", {})
     assert found.path == str(tmp_path / "bin" / ".." / "bin" / "my-server")
     assert found.target == str(program.resolve())
+
+
+PALETTE = [f"#{n:02x}{n:02x}{n:02x}" for n in range(0, 256, 16)]
+COLORS = {
+    "background": "#1A1B26",
+    "foreground": "#C0CAF5",
+    "cursor": "#C0CAF5",
+    "selection_background": "#33467C",
+    "palette": PALETTE,
+}
+
+
+def terminal_change(**fields: object) -> dict:
+    return {"type": "terminal_appearance"} | fields
+
+
+def test_a_font_only_terminal_proposal_carries_no_palette(tmp_path: Path):
+    (result,) = run_calls(tmp_path, proposal(terminal_change(font_size=15)))
+    (item,) = items_of(result)
+    assert item["snapshot"]["look"] == {"font_size": 13}
+    assert item["preview"]["current"] == {"font_size": 13}
+    assert item["preview"]["proposed"] == {"font_size": 15}
+    assert "colors" not in result.text and "palette" not in str(result.details)
+
+
+def test_terminal_appearance_snapshots_current_look_and_previews_the_merge(
+    tmp_path: Path,
+):
+    (result,) = run_calls(
+        tmp_path,
+        proposal(
+            terminal_change(font_family=" Fira Code ", font_size=15, colors=COLORS)
+        ),
+    )
+    (item,) = items_of(result)
+    current = {"font_family": None, "font_size": 13, "colors": None}
+    proposed = {
+        "font_family": "Fira Code",
+        "font_size": 15,
+        "colors": COLORS
+        | {"background": "#1a1b26", "foreground": "#c0caf5"}
+        | {"cursor": "#c0caf5", "selection_background": "#33467c"},
+    }
+    assert item["snapshot"] == {"kind": "terminal", "look": current}
+    assert item["preview"] == {
+        "kind": "terminal_appearance",
+        "current": current,
+        "proposed": proposed,
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (terminal_change(), "Give at least one"),
+        (terminal_change(font_family="  "), "font_family cannot be blank"),
+        (terminal_change(font_size=13), "already look like this"),
+        (terminal_change(ligatures=False), "already look like this"),
+    ],
+)
+def test_terminal_appearance_refuses_empty_blank_and_no_op_changes(
+    tmp_path: Path, change: dict, message: str
+):
+    (result,) = run_calls(tmp_path, proposal(change))
+    refused(result, message)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        terminal_change(font_size=7),
+        terminal_change(font_size=33),
+        terminal_change(colors=COLORS | {"cursor": "#fff"}),
+        terminal_change(colors=COLORS | {"background": "red"}),
+        terminal_change(colors=COLORS | {"palette": PALETTE[:15]}),
+        terminal_change(colors=COLORS | {"palette": [*PALETTE, "#000000"]}),
+        terminal_change(colors=COLORS | {"extra": "#000000"}),
+    ],
+)
+def test_terminal_appearance_refuses_values_the_settings_would_reject(
+    tmp_path: Path, change: dict
+):
+    (result,) = run_calls(tmp_path, proposal(change))
+    assert result.is_error
+
+
+def test_terminal_appearance_is_refused_where_terminals_do_not_exist(tmp_path: Path):
+    (result,) = run_calls(
+        tmp_path, proposal(terminal_change(font_size=15)), terminal=False
+    )
+    refused(result, "Terminal settings aren't available here (desktop app only).")

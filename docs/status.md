@@ -106,7 +106,7 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   after reload, Settings → Terminal with ligatures, never synced. On the laptop, WebGL drew some
   glyphs as black boxes, so the DOM renderer is the default with a **GPU rendering** switch
   (PR #57). PR #58 fixes `exit` reconnecting in a loop and ligatures missing on scaled displays.
-  The laptop hand checks are still open.
+  Branch `t3/terminal-appearance` adds terminal colors (Settings → Terminal and a Chat `terminal_appearance` proposal), closes a pane when its shell exits 0, and fixes zsh's stray `%` row after a split or reload. The laptop hand checks are still open.
 - **Code sessions, step 2: the Code agent** (planned and approved 2026-12-02; 2a built on
   `t3/continue-coding-agent-implementation` and checked with real Claude Code and Codex, in review;
   [plan](plans/code-agent.md)): every Claude Code or Codex pane becomes a Code agent with the Code
@@ -128,8 +128,9 @@ failures from the shielded ChatGPT model fetch task instead of raising out of it
 exits cleanly. The `fix/plugin-timing-flakes` branch replaces the four wall-clock plugin test
 assertions with explicit file gates. The `fix/check-reveal-fast-turn` branch fixes `questionArrival`
 so `wasQuestion` only applies to sibling questions in the same assistant message. The
-`t3/speed-up-mermaid-rendering` branch lazy-loads Mermaid, caches rendered SVGs by theme and source,
-and skips queued renders that were aborted (streaming no longer renders every stale token).
+`t3/replace-mermaid-with-pele` branch renders Mermaid Markdown diagrams with Pele, caches SVGs by
+source, and updates their colors through the app theme. KaTeX renders formulas in diagram labels.
+See the [plan](plans/pele-renderer.md).
 The `option-letters` branch letters single-select options A–Z in the question dock, answered cards,
 side chat, and the model's answer result (LH `c3ff55ff`, `7fa9e1fc`); see the
 [plan](plans/letters-pdf-figures.md), which also covers the PyMuPDF switch and PDF figure annotation.

@@ -3,6 +3,7 @@ import { reconcileCodeSession, type ReconciledLayout } from '#lib/api/client.js'
 import {
 	createTab,
 	emptyLayout,
+	closePaneById,
 	findPane,
 	fromPersistedLayout,
 	hasSavedLayout,
@@ -65,17 +66,24 @@ export function editLayout(
 	if (layout !== live.layout) liveSessions.set(sessionId, { ...live, layout });
 }
 
+/** Apply the answer; panes whose shell exited 0 are closed and the shorter layout is sent. */
 function applyReconciled(sessionId: string, { panes }: ReconciledLayout): void {
+	let closedAny = false;
 	editLayout(sessionId, (layout) => {
 		let next = layout;
 		for (const result of panes) {
 			const pane = findPane(next, result.pane_id);
 			if (!pane || result.terminal_id === null) continue;
+			if (result.exited && result.exit_code === 0) {
+				next = closePaneById(next, result.pane_id);
+				closedAny = true;
+				continue;
+			}
 			if (pane.terminalId !== result.terminal_id) {
 				next = setPaneTerminal(next, result.pane_id, result.terminal_id, result.notice ?? null);
 			}
 			if (result.exited && !findPane(next, result.pane_id)?.exited) {
-				next = markPaneExited(next, result.pane_id, null);
+				next = markPaneExited(next, result.pane_id, result.exit_code ?? null);
 			}
 		}
 		return next;
@@ -83,6 +91,7 @@ function applyReconciled(sessionId: string, { panes }: ReconciledLayout): void {
 	const live = liveSessions.get(sessionId);
 	const failed = panes.find((pane) => pane.error !== null);
 	if (live) liveSessions.set(sessionId, { ...live, error: failed?.error ?? null });
+	if (closedAny) void syncLayout(sessionId);
 }
 
 /** Send the session's layout once; the error message on failure. */
