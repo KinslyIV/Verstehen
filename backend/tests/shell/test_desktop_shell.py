@@ -13,6 +13,7 @@ from verstehen.desktop.server import DesktopServer, ServerStartupError
 ORIGIN = "http://127.0.0.1:28420"
 PROBE = Path(__file__).with_name("desktop_probe.py")
 FOLDER_PICKER_PROBE = Path(__file__).with_name("folder_picker_probe.py")
+FILE_PICKER_PROBE = Path(__file__).with_name("file_picker_probe.py")
 
 
 @pytest.mark.parametrize(
@@ -196,9 +197,11 @@ def test_stop_before_or_during_start_leaves_no_server_running(
     racing = DesktopServer(on_exit=lambda: None)
     original_config = desktop_server.uvicorn_config
 
-    def stop_during_start(settings, demo_runner=None, folder_picker=None):
+    def stop_during_start(
+        settings, demo_runner=None, folder_picker=None, file_picker=None
+    ):
         racing.stop()
-        return original_config(settings, demo_runner, folder_picker)
+        return original_config(settings, demo_runner, folder_picker, file_picker)
 
     monkeypatch.setattr(desktop_server, "uvicorn_config", stop_during_start)
     racing.start()
@@ -266,4 +269,29 @@ def test_desktop_folder_picker_runs_on_qt_thread_and_cancels_on_abort(tmp_path: 
             }
         ]
         * 5,
+    }
+
+
+@pytest.mark.slow
+def test_desktop_file_picker_returns_paths_and_empty_list_on_cancel(tmp_path: Path):
+    done = subprocess.run(
+        [sys.executable, str(FILE_PICKER_PROBE)],
+        env={
+            **os.environ,
+            "VERSTEHEN_DATA_DIR": str(tmp_path / "data"),
+            "QT_QPA_PLATFORM": "offscreen",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout.splitlines()[-1]) == {
+        "chosen": ["/tmp/a.pdf", "/tmp/b.md"],
+        "cancelled": [],
+        "on_qt_thread": True,
+        "parent_matches": True,
+        "start_dir_is_home": True,
+        "post_abort_cancelled": True,
     }

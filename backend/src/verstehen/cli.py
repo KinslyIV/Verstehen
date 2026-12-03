@@ -16,7 +16,7 @@ from verstehen.jobs.workers.headless import DemoRunner
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.migrate import migrate
-from verstehen.terminal.folder_picker import FolderPicker
+from verstehen.terminal.folder_picker import FilePicker, FolderPicker
 
 
 def configure_logging(settings: Settings) -> None:
@@ -91,12 +91,13 @@ def uvicorn_config(
     settings: Settings,
     demo_runner: DemoRunner | None = None,
     folder_picker: FolderPicker | None = None,
+    file_picker: FilePicker | None = None,
 ) -> uvicorn.Config:
     """Configure uvicorn for the application; the caller supplies the listening socket."""
     from verstehen.app import create_app
 
     return uvicorn.Config(
-        create_app(settings, demo_runner, folder_picker),
+        create_app(settings, demo_runner, folder_picker, file_picker),
         host=settings.host,
         port=settings.port,
         log_config=None,

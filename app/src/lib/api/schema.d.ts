@@ -830,6 +830,126 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/files/pick-folder': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Pick Attached Folder */
+		post: operations['pick_attached_folder_api_files_pick_folder_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/pick-files': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Pick Attached Files */
+		post: operations['pick_attached_files_api_files_pick_files_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/sessions/{session_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Session Files */
+		get: operations['get_session_files_api_files_sessions__session_id__get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/sessions/{session_id}/attachments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Attach Session Files */
+		post: operations['attach_session_files_api_files_sessions__session_id__attachments_post'];
+		/** Detach Session File */
+		delete: operations['detach_session_file_api_files_sessions__session_id__attachments_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/sessions/{session_id}/tree': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Session File Tree */
+		get: operations['list_session_file_tree_api_files_sessions__session_id__tree_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/sessions/{session_id}/content': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Session File Content */
+		get: operations['get_session_file_content_api_files_sessions__session_id__content_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/sessions/{session_id}/state': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Save Session Viewer State */
+		put: operations['save_session_viewer_state_api_files_sessions__session_id__state_put'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/code/sessions': {
 		parameters: {
 			query?: never;
@@ -1563,6 +1683,27 @@ export interface components {
 			model?: string | null;
 			usage?: components['schemas']['EntryUsage'] | null;
 		};
+		/** AttachInput */
+		AttachInput: {
+			/** Paths */
+			paths: string[];
+		};
+		/** AttachedItem */
+		AttachedItem: {
+			/** Path */
+			path: string;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'folder' | 'file';
+			/** Name */
+			name: string;
+			/** Exists */
+			exists: boolean;
+			/** Preview */
+			preview?: ('pdf' | 'markdown' | 'code' | 'image' | 'unsupported') | null;
+		};
 		/** BackgroundSettings */
 		BackgroundSettings: {
 			/**
@@ -1824,6 +1965,20 @@ export interface components {
 			restricted: boolean;
 			/** Folders */
 			folders?: string[];
+		};
+		/**
+		 * FileReference
+		 * @description A passage of an attached file the learner quoted into a message.
+		 */
+		FileReference: {
+			/** Path */
+			path: string;
+			/** Name */
+			name: string;
+			/** Page */
+			page?: number | null;
+			/** Quote */
+			quote?: string | null;
 		};
 		/** GraphChain */
 		GraphChain: {
@@ -2364,6 +2519,8 @@ export interface components {
 			folder_id?: string | null;
 			/** Client Request Id */
 			client_request_id?: string | null;
+			/** Attached Paths */
+			attached_paths?: string[];
 		};
 		/** NodeDeleted */
 		NodeDeleted: {
@@ -2434,6 +2591,17 @@ export interface components {
 			 * @default true
 			 */
 			ok: boolean;
+		};
+		/** OpenFileTab */
+		OpenFileTab: {
+			/** Path */
+			path: string;
+			/** Page */
+			page?: number | null;
+			/** Zoom */
+			zoom?: number | null;
+			/** Scroll Top */
+			scroll_top?: number | null;
 		};
 		/** OptionAnswer */
 		OptionAnswer: {
@@ -2584,10 +2752,20 @@ export interface components {
 			 */
 			depth_base_radius: number;
 		};
+		/** PickedFilePaths */
+		PickedFilePaths: {
+			/** Paths */
+			paths: string[];
+		};
 		/** PickedFolder */
 		PickedFolder: {
 			/** Folder */
 			folder: string | null;
+		};
+		/** PickedFolderPath */
+		PickedFolderPath: {
+			/** Path */
+			path: string | null;
 		};
 		/** PluginInfo */
 		PluginInfo: {
@@ -3117,6 +3295,12 @@ export interface components {
 				[key: string]: boolean;
 			};
 		};
+		/** SessionFilesState */
+		SessionFilesState: {
+			/** Attachments */
+			attachments: components['schemas']['AttachedItem'][];
+			viewer_state: components['schemas']['SessionViewerState'];
+		};
 		/** SessionInput */
 		SessionInput: {
 			/**
@@ -3176,6 +3360,18 @@ export interface components {
 			totals: components['schemas']['CostTotals'];
 			/** Turns */
 			turns: components['schemas']['TurnStats'][];
+		};
+		/** SessionViewerState */
+		SessionViewerState: {
+			/** Tabs */
+			tabs?: components['schemas']['OpenFileTab'][];
+			/** Active Path */
+			active_path?: string | null;
+			/**
+			 * Tree Open
+			 * @default true
+			 */
+			tree_open: boolean;
 		};
 		/** Settings */
 		Settings: {
@@ -3434,6 +3630,8 @@ export interface components {
 			id: string;
 			/** Text */
 			text: string;
+			/** References */
+			references?: components['schemas']['FileReference'][];
 		};
 		/** SyncChange */
 		SyncChange: {
@@ -3650,6 +3848,22 @@ export interface components {
 			 */
 			pdf: boolean;
 		};
+		/** TreeEntry */
+		TreeEntry: {
+			/** Name */
+			name: string;
+			/** Path */
+			path: string;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'folder' | 'file';
+			/** Preview */
+			preview?: ('pdf' | 'markdown' | 'code' | 'image' | 'unsupported') | null;
+			/** Size */
+			size?: number | null;
+		};
 		/** TrustHostInput */
 		TrustHostInput: {
 			/** Host */
@@ -3715,6 +3929,8 @@ export interface components {
 				| 'next';
 			/** Text */
 			text?: string | null;
+			/** References */
+			references?: components['schemas']['FileReference'][];
 			/** Tool Call Id */
 			tool_call_id?: string | null;
 			answer?: components['schemas']['QuestionAnswer'] | null;
@@ -3761,6 +3977,8 @@ export interface components {
 			kind: 'user';
 			/** Text */
 			text: string;
+			/** References */
+			references?: components['schemas']['FileReference'][];
 		};
 		/** ValidationError */
 		ValidationError: {
@@ -6863,6 +7081,499 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	pick_attached_folder_api_files_pick_folder_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PickedFolderPath'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	pick_attached_files_api_files_pick_files_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PickedFilePaths'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_session_files_api_files_sessions__session_id__get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SessionFilesState'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	attach_session_files_api_files_sessions__session_id__attachments_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AttachInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SessionFilesState'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	detach_session_file_api_files_sessions__session_id__attachments_delete: {
+		parameters: {
+			query: {
+				path: string;
+			};
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SessionFilesState'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_session_file_tree_api_files_sessions__session_id__tree_get: {
+		parameters: {
+			query: {
+				root: string;
+				rel?: string;
+			};
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TreeEntry'][];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_session_file_content_api_files_sessions__session_id__content_get: {
+		parameters: {
+			query: {
+				path: string;
+			};
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/octet-stream': unknown;
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	save_session_viewer_state_api_files_sessions__session_id__state_put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SessionViewerState'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SessionFilesState'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

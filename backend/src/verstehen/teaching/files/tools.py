@@ -8,8 +8,9 @@ from pydantic_ai import Tool
 from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.tools import ToolReturn
 
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore
-from verstehen.teaching.files.access import SourceAccess
+from verstehen.teaching.files.access import SourceAccess, session_source_access
 from verstehen.teaching.files.read import read_source
 from verstehen.teaching.files.search import find_sources, grep_sources, list_sources
 from verstehen.teaching.tool_schema import TeachingToolSchema
@@ -21,16 +22,23 @@ GREP_DESCRIPTION = "Search file contents for a pattern. Returns matching lines w
 
 
 def file_tools(
-    settings_store: SettingsStore, data_dir: Path, *, accepts_images: bool
+    settings_store: SettingsStore,
+    data_dir: Path,
+    *,
+    accepts_images: bool,
+    session_files_store: SessionFilesStore | None = None,
+    session_id: str | None = None,
 ) -> tuple[Tool[None], ...]:
     async def run[Result](
         tool: str, operation: Callable[[SourceAccess], Result]
     ) -> Result:
         try:
-            settings = await settings_store.read_file_access()
+            access = await session_source_access(
+                settings_store, session_files_store, session_id, data_dir
+            )
 
             def execute() -> Result:
-                return operation(SourceAccess(settings, data_dir, Path.home()))
+                return operation(access)
 
             return await asyncio.wait_for(asyncio.to_thread(execute), timeout=30)
         except TimeoutError as error:

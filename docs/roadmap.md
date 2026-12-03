@@ -102,6 +102,15 @@ All of this is merged into `main`.
    graph, and the [session terminal](plans/session-terminal.md) (a shell tab in Teaching,
    Practice, and Chat sessions).
 
+6. **Session files & document viewer** ([plan](plans/session-files.md), Step 1 built on
+   `t3/session-files`, four review rounds done, PR into `dev`; approved 2026-12-02). Attach local folders and individual files to Teaching, Practice, and Chat sessions,
+   browse a collapsible file tree and open tabs in a desktop-only `Files` right-panel tab, view
+   PDFs (PDF.js with search, TOC, and **Ask p. N**), Markdown, plain text/code, and images with
+   persisted reading position, select text to **Ask** or **Side chat**, grant session-scoped read
+   access to the tutor, and jump back via clickable `UserEntry.references` citation cards.
+   Verstehen-only; **Step 2** adds visual drag-box PDF snipping and general learner image
+   attachments later.
+
 ## LH catch-up
 
 The specification moved from LearnHarness `cb25c8e` to `069a6a11` (2026-11-23). Every behavior

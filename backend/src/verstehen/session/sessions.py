@@ -11,6 +11,7 @@ from verstehen.graph.deletion import DeleteMode, delete_sources_traces
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.providers.resolve import ResolutionError, ResolverService
 from verstehen.session.events import Notification, Notifications, TurnEvent
+from verstehen.session.files import FILES_UNAVAILABLE, validate_attached_paths
 from verstehen.session.projection import failed_response_at_end
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry
@@ -21,6 +22,11 @@ from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.entries import EntriesStore, Entry, MarkerEntry
 from verstehen.store.graph import GraphLedger, GraphStore, SourcePlacement
 from verstehen.store.jobs import JobsStore
+from verstehen.store.session_files import (
+    AttachedPath,
+    SessionFilesStore,
+    insert_session_files,
+)
 from verstehen.store.sessions import Session, SessionKind, SessionsStore
 from verstehen.store.settings import ModelPick
 from verstehen.teaching.practice.schemas import (
@@ -73,6 +79,8 @@ class SessionService:
         images_lock: asyncio.Lock,
         side_chat_service: SideChatService | None = None,
         terminal_service: TerminalService | None = None,
+        session_files_store: SessionFilesStore | None = None,
+        files_available: bool = False,
     ):
         self.sessions_store = sessions_store
         self.entries_store = entries_store
@@ -84,6 +92,8 @@ class SessionService:
         self.data_dir = data_dir
         self.side_chat_service = side_chat_service
         self.terminal_service = terminal_service
+        self.session_files_store = session_files_store
+        self.files_available = files_available
         self.extraction_service = extraction_service
         self.graph_store = graph_store
         self.images_lock = images_lock
@@ -131,10 +141,18 @@ class SessionService:
         kind: SessionKind = "teach",
         folder_id: str | None = None,
         client_request_id: str | None = None,
+        attached_paths: List[str] | None = None,
     ) -> Session | Refused:
         request_id = client_request_id.strip() if client_request_id else None
         if not request_id:
-            return await self._create_once(title, pick, graph_context, kind, folder_id)
+            return await self._create_once(
+                title,
+                pick,
+                graph_context,
+                kind,
+                folder_id,
+                attached_paths=attached_paths,
+            )
         lock = self._create_locks.setdefault(request_id, asyncio.Lock())
         try:
             async with lock:
@@ -148,6 +166,7 @@ class SessionService:
                     kind,
                     folder_id,
                     client_request_id=request_id,
+                    attached_paths=attached_paths,
                 )
         finally:
             if self._create_locks.get(request_id) is lock and not lock.locked():
@@ -161,7 +180,18 @@ class SessionService:
         kind: SessionKind = "teach",
         folder_id: str | None = None,
         client_request_id: str | None = None,
+        attached_paths: List[str] | None = None,
     ) -> Session | Refused:
+        attachments: List[AttachedPath] = []
+        if attached_paths:
+            if not self.files_available:
+                return Refused(404, {"error": FILES_UNAVAILABLE})
+            validated = await asyncio.to_thread(
+                validate_attached_paths, attached_paths, self.data_dir
+            )
+            if isinstance(validated, Refused):
+                return validated
+            attachments = validated
         if pick is not None:
             try:
                 pick = await self.resolver_service.normalize(pick)
@@ -185,6 +215,8 @@ class SessionService:
                     await self.entries_store.append_in_transaction(
                         connection, session.id, [context_marker]
                     )
+                if attachments:
+                    await insert_session_files(connection, session.id, attachments)
         else:
             async with self.graph_store.transaction_with_connection() as (
                 connection,
@@ -202,6 +234,8 @@ class SessionService:
                     await self.entries_store.append_in_transaction(
                         connection, session.id, [context_marker]
                     )
+                if attachments:
+                    await insert_session_files(connection, session.id, attachments)
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session.id)
         )

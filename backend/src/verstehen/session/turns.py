@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, JsonValue, TypeAdapter
+from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 from pydantic_ai import Agent
 from pydantic_ai.messages import FunctionToolResultEvent, ModelResponse, ToolReturnPart
 
@@ -41,9 +41,11 @@ from verstehen.sidechat.delivery import (
     side_conversation_entries,
 )
 from verstehen.store.entries import (
+    MAX_USER_REFERENCES,
     AssistantEntry,
     EntriesStore,
     Entry,
+    FileReference,
     MarkerEntry,
     TextPart,
     ThinkingPart,
@@ -54,6 +56,7 @@ from verstehen.store.entries import (
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.model_identity import ModelIdentity
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.sessions import SessionKind, SessionsStore
 from verstehen.store.settings import Settings, SettingsStore, ToolSettings
 from verstehen.store.side_chats import SideThread
@@ -136,6 +139,9 @@ class TurnInput(BaseModel):
         "next",
     ]
     text: str | None = None
+    references: list[FileReference] = Field(
+        default_factory=list, max_length=MAX_USER_REFERENCES
+    )
     tool_call_id: str | None = None
     answer: QuestionAnswer | None = None
     message_id: str | None = None
@@ -227,7 +233,9 @@ class TurnService:
         saved_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]]
         | None = None,
         terminal_available: bool = False,
+        session_files_store: SessionFilesStore | None = None,
     ):
+        self.session_files_store = session_files_store
         self.terminal_available = terminal_available
         self.saved_catalog = saved_catalog
         self.plugin_service = plugin_service
@@ -274,6 +282,8 @@ class TurnService:
     @staticmethod
     def input_appends(state: TurnState) -> list[Entry]:
         input = state.input
+        if input.references and input.type != "text":
+            raise ValueError("references are only accepted on text input")
         dismissed_id = pending_problem_dismissal_of(state.entries)
         dismissal: list[Entry] = []
         if dismissed_id:
@@ -282,7 +292,10 @@ class TurnService:
             case "text":
                 if not input.text or not input.text.strip():
                     raise ValueError("text input requires non-empty text")
-                return [*dismissal, UserEntry(text=input.text)]
+                return [
+                    *dismissal,
+                    UserEntry(text=input.text, references=input.references),
+                ]
             case "continue":
                 return dismissal
             case "thinking":
@@ -543,6 +556,7 @@ class TurnService:
         instructions = await compose_instructions(
             self.settings_store, self.data_dir, role, self.prompt_edit_lock
         )
+        instructions += await self.attached_files_block(state.session_id)
         settings = await self.settings_store.read()
         model = UsageModel(
             state.resolved,
@@ -568,6 +582,24 @@ class TurnService:
         )
         return Continue(state)
 
+    async def attached_files_block(self, session_id: str) -> str:
+        """The session's attached paths for the agent; empty when none, so prompts stay cached."""
+        record = (
+            await self.session_files_store.get(session_id)
+            if self.session_files_store
+            else None
+        )
+        if not record or not record.attachments:
+            return ""
+        lines = [
+            f"- {item.kind.capitalize()}: {item.path}" for item in record.attachments
+        ]
+        return (
+            "\n\n---\n\n## Attached session files\n"
+            "These local paths are attached to this session. Inspect them read-only "
+            "with ls, read, find, grep, pdf and visual.\n" + "\n".join(lines)
+        )
+
     async def mcp_access(self) -> McpAccess | None:
         if self.plugin_service is None:
             return None
@@ -591,6 +623,8 @@ class TurnService:
             self.settings_store,
             self.data_dir,
             accepts_images=model.profile.get("supports_image_input", True),
+            session_files_store=self.session_files_store,
+            session_id=state.session_id,
         )
         dispatcher = JobDispatcher(
             state.session_id,
@@ -598,6 +632,7 @@ class TurnService:
             self.job_runner.start,
             self.settings_store,
             self.data_dir,
+            self.session_files_store,
         )
         updates = ContextUpdates(lambda: self.take_context_updates(state))
         if role == "chat":
@@ -725,7 +760,12 @@ class TurnService:
                 extra_tools=(
                     *files,
                     plan_tool(remember_plan),
-                    show_image_tool(self.settings_store, self.data_dir),
+                    show_image_tool(
+                        self.settings_store,
+                        self.data_dir,
+                        self.session_files_store,
+                        state.session_id,
+                    ),
                     *job_tools(dispatcher, settings.tools),
                 ),
                 extra_toolsets=(plugins,) if plugins is not None else (),

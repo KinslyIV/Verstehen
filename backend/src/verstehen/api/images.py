@@ -23,7 +23,7 @@ async def get_image(sha256: str, ext: str, request: Request) -> Response:
     data_dir = request.app.state.data_dir
 
     def read() -> bytes:
-        with regular_file(attachment.path(data_dir)) as stream:
+        with regular_file(attachment.path(data_dir.resolve())) as stream:
             return stream.read()
 
     try:

@@ -211,7 +211,7 @@ def load_attachment(details: object, data_dir: Path) -> BinaryContent | None:
         return None
     try:
         attachment = ImageAttachment.model_validate(details["image"])
-        with regular_file(attachment.path(data_dir)) as stream:
+        with regular_file(attachment.path(data_dir.resolve())) as stream:
             data = stream.read(MAX_IMAGE_BASE64)
         if not fits_inline(data) or sha256(data).hexdigest() != attachment.sha256:
             return None

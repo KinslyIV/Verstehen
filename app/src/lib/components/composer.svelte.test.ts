@@ -63,3 +63,46 @@ test('typing_turns_next_problem_back_into_send_and_enter_outside_the_field_moves
 	expect(send).toHaveBeenCalledOnce();
 	expect(next).toHaveBeenCalledOnce();
 });
+
+test('reference_chips_show_name_page_and_quote_and_can_be_removed', async () => {
+	const remove = vi.fn();
+	const screen = await render(Composer, {
+		onsend: vi.fn(),
+		references: [
+			{ path: '/n/lecture4.pdf', name: 'lecture4.pdf', page: 12, quote: 'Entropy grows' },
+			{ path: '/n/a.md', name: 'a.md', page: null, quote: null }
+		],
+		onremovereference: remove
+	});
+	const chips = screen.getByTestId('composer-references');
+	expect(chips.element().textContent).toContain('lecture4.pdf');
+	expect(chips.element().textContent).toContain('p. 12');
+	expect(chips.element().textContent).toContain('Entropy grows');
+	await screen.getByRole('button', { name: 'Remove reference a.md' }).click();
+	expect(remove).toHaveBeenCalledWith(1);
+});
+
+test('a_new_focus_token_focuses_the_textarea', async () => {
+	const screen = await render(Composer, { onsend: vi.fn(), focusToken: 0 });
+	await expect.element(screen.getByRole('textbox')).not.toHaveFocus();
+	await screen.rerender({ onsend: vi.fn(), focusToken: 1 });
+	await expect.element(screen.getByRole('textbox')).toHaveFocus();
+});
+
+test('more_than_five_quotes_show_a_limit_and_block_sending', async () => {
+	const send = vi.fn();
+	const references = Array.from({ length: 7 }, (_, page) => ({
+		path: '/n/a.pdf',
+		name: 'a.pdf',
+		page: page + 1,
+		quote: `Quote ${page}`
+	}));
+	const screen = await render(Composer, { onsend: send, references });
+	await screen.getByRole('textbox').fill('Explain');
+	await expect
+		.element(screen.getByTestId('composer-references-limit'))
+		.toHaveTextContent('At most 5 quotes per message — remove 2 to send.');
+	await userEvent.keyboard('{Enter}');
+	expect(send).not.toHaveBeenCalled();
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+});

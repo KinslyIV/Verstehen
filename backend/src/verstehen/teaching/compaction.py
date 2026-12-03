@@ -2,7 +2,13 @@ import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from verstehen.store.entries import AssistantEntry, Entry, MarkerEntry, ToolCallPart
+from verstehen.store.entries import (
+    AssistantEntry,
+    Entry,
+    MarkerEntry,
+    ToolCallPart,
+    format_user_entry_text,
+)
 from verstehen.store.model_identity import CHATGPT_PROVIDER, ModelIdentity
 from verstehen.teaching.plan.history import current_plan
 from verstehen.teaching.plan.tree import derive_plan_statuses
@@ -50,6 +56,8 @@ def estimate_entry_tokens(entry: Entry, model: ModelIdentity | None = None) -> i
                 chars += text_chars(part.thinking)
             else:
                 chars += text_chars(part.tool_name) + text_chars(argument_text(part))
+    elif entry.kind == "user":
+        chars = text_chars(format_user_entry_text(entry))
     else:
         chars = text_chars(entry.content if entry.kind == "marker" else entry.text)
     tokens = (chars + 3) // 4
@@ -192,7 +200,7 @@ def serialize_for_summary(entries: Sequence[Entry]) -> str:
     lines: list[str] = []
     for entry in entries:
         if entry.kind == "user":
-            lines.append(f"[LEARNER] {entry.text}")
+            lines.append(f"[LEARNER] {format_user_entry_text(entry)}")
         elif entry.kind == "assistant":
             blocks = []
             for part in entry.parts:

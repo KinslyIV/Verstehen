@@ -1,0 +1,666 @@
+<script lang="ts">
+	import {
+		ArrowDown,
+		ArrowUp,
+		ListTree,
+		MessageSquarePlus,
+		Minus,
+		Moon,
+		Plus,
+		Search,
+		X
+	} from '@lucide/svelte';
+	import type { PDFDocumentProxy } from 'pdfjs-dist';
+	import { tick, untrack } from 'svelte';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { readSessionFileBytes } from '#lib/api/client.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import FileError from './file-error.svelte';
+	import PdfOutline from './pdf-outline.svelte';
+	import { loadPdfJs, openPdfDocument, type OutlineItem } from './pdf-loader.js';
+	import {
+		highlightPageMatches,
+		matchLocation,
+		PdfTextIndex,
+		stepMatch,
+		type SearchResult
+	} from './pdf-search.js';
+	import {
+		clampPage,
+		clampZoom,
+		fitWidthScale,
+		loadInvert,
+		saveInvert,
+		zoomIn,
+		zoomOut
+	} from './pdf-state.js';
+
+	let {
+		sessionId,
+		path,
+		page = null,
+		zoom = null,
+		jumpToken = 0,
+		onstatechange,
+		onclose,
+		canAskPage = true,
+		onaskpage
+	}: {
+		sessionId: string;
+		path: string;
+		page?: number | null;
+		zoom?: number | null;
+		jumpToken?: number;
+		onstatechange: (position: { page?: number; zoom?: number }) => void;
+		onclose?: () => void;
+		canAskPage?: boolean;
+		onaskpage?: (page: number) => void;
+	} = $props();
+
+	const RENDER_BUFFER = 2;
+	const UNLOAD_DISTANCE = 4;
+	const SEARCH_DELAY_MS = 250;
+
+	type RenderedPage = {
+		scale: number;
+		cancelled: boolean;
+		ready?: boolean;
+		task?: { cancel: () => void };
+		textLayer?: { cancel: () => void };
+	};
+
+	let attempt = $state(0);
+	let status = $state<'loading' | 'ready' | 'error'>('loading');
+	let errorMessage = $state('');
+	let doc = $state.raw<PDFDocumentProxy | null>(null);
+	let sizes = $state.raw<{ width: number; height: number }[]>([]);
+	let outline = $state.raw<OutlineItem[]>([]);
+	let scale = $state(1);
+	let fitting = $state(true);
+	let currentPage = $state(1);
+	let invert = $state(loadInvert());
+	let outlineOpen = $state(false);
+	let searchOpen = $state(false);
+	let query = $state('');
+	let result = $state.raw<SearchResult | null>(null);
+	let resultQuery = $state('');
+	let matchNumber = $state(0);
+	let root = $state<HTMLElement>();
+	let scroller = $state<HTMLElement>();
+	let searchInput = $state<HTMLInputElement>();
+	let pageEls = $state.raw<HTMLElement[]>([]);
+	const rendered = new SvelteMap<number, RenderedPage>();
+	let textIndex: PdfTextIndex | undefined;
+	const visible = new SvelteSet<number>();
+	let observer: IntersectionObserver | undefined;
+	let pendingRevealPage: number | null = null;
+
+	const numPages = $derived(doc?.numPages ?? 0);
+	const activeMatch = $derived(
+		searchOpen && result?.total && matchNumber ? matchLocation(result, matchNumber) : null
+	);
+
+	$effect(() => {
+		void [sessionId, path, attempt];
+		const controller = new AbortController();
+		let opened: PDFDocumentProxy | undefined;
+		status = 'loading';
+		void (async () => {
+			try {
+				const bytes = await readSessionFileBytes(sessionId, path, controller.signal);
+				try {
+					opened = await openPdfDocument(bytes, controller.signal);
+				} catch (cause) {
+					if (controller.signal.aborted) return;
+					const locked = cause instanceof Error && cause.name === 'PasswordException';
+					throw new Error(
+						locked
+							? 'This PDF is password-protected and cannot be opened here.'
+							: 'This PDF could not be read. It may be damaged.',
+						{ cause }
+					);
+				}
+				if (controller.signal.aborted) {
+					void opened.loadingTask.destroy();
+					return;
+				}
+				const pages = await Promise.all(
+					Array.from({ length: opened.numPages }, (_, index) => opened!.getPage(index + 1))
+				);
+				const pageSizes = pages.map((pdfPage) => {
+					const { width, height } = pdfPage.getViewport({ scale: 1 });
+					return { width, height };
+				});
+				const bookmarks = (await opened.getOutline()) as OutlineItem[] | null;
+				if (controller.signal.aborted) return;
+				textIndex = new PdfTextIndex(opened);
+				sizes = pageSizes;
+				outline = bookmarks ?? [];
+				doc = opened;
+				const startPage = clampPage(untrack(() => page) ?? 1, opened.numPages);
+				const startZoom = untrack(() => zoom);
+				fitting = startZoom == null;
+				scale = startZoom == null ? 1 : clampZoom(startZoom);
+				currentPage = startPage;
+				status = 'ready';
+				await tick();
+				if (fitting) scale = fitScale();
+				await tick();
+				scrollToPage(startPage);
+				observePages();
+			} catch (cause) {
+				if (controller.signal.aborted) return;
+				errorMessage = cause instanceof Error ? cause.message : String(cause);
+				status = 'error';
+			}
+		})();
+		return () => {
+			controller.abort();
+			observer?.disconnect();
+			observer = undefined;
+			for (const number of [...rendered.keys()]) unloadPage(number);
+			visible.clear();
+			textIndex?.cancel();
+			textIndex = undefined;
+			void opened?.loadingTask.destroy();
+			doc = null;
+			sizes = [];
+			outline = [];
+			result = null;
+		};
+	});
+
+	const fitScale = () => fitWidthScale(scroller?.clientWidth ?? 0, sizes[0]?.width ?? 1);
+
+	function observePages() {
+		observer?.disconnect();
+		observer = new IntersectionObserver(
+			(entries) => {
+				for (const entry of entries) {
+					const number = Number((entry.target as HTMLElement).dataset.pageNumber);
+					if (entry.isIntersecting) visible.add(number);
+					else visible.delete(number);
+				}
+				syncRendering();
+			},
+			{ root: scroller, rootMargin: '50% 0px' }
+		);
+		for (const element of pageEls) if (element) observer.observe(element);
+	}
+
+	function syncRendering() {
+		if (!visible.size) return;
+		const first = Math.min(...visible);
+		const last = Math.max(...visible);
+		for (const number of [...rendered.keys()])
+			if (number < first - UNLOAD_DISTANCE || number > last + UNLOAD_DISTANCE) unloadPage(number);
+		const from = Math.max(1, first - RENDER_BUFFER);
+		const to = Math.min(numPages, last + RENDER_BUFFER);
+		for (let number = from; number <= to; number++) void renderPage(number);
+	}
+
+	async function renderPage(number: number) {
+		const element = pageEls[number - 1];
+		if (!doc || !element || rendered.has(number)) return;
+		const entry: RenderedPage = { scale, cancelled: false };
+		rendered.set(number, entry);
+		try {
+			const [pdfjs, pdfPage] = await Promise.all([loadPdfJs(), doc.getPage(number)]);
+			if (entry.cancelled) return;
+			const viewport = pdfPage.getViewport({ scale: entry.scale });
+			const ratio = window.devicePixelRatio || 1;
+			const canvas = document.createElement('canvas');
+			canvas.width = Math.floor(viewport.width * ratio);
+			canvas.height = Math.floor(viewport.height * ratio);
+			canvas.style.width = `${Math.floor(viewport.width)}px`;
+			canvas.style.height = `${Math.floor(viewport.height)}px`;
+			const textContainer = document.createElement('div');
+			textContainer.className = 'textLayer';
+			textContainer.style.setProperty(
+				'--total-scale-factor',
+				String(entry.scale * pdfPage.userUnit)
+			);
+			element.replaceChildren(canvas, textContainer);
+			const task = pdfPage.render({
+				canvas,
+				viewport,
+				transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0]
+			});
+			const textLayer = new pdfjs.TextLayer({
+				textContentSource: pdfPage.streamTextContent(),
+				container: textContainer,
+				viewport
+			});
+			entry.task = task;
+			entry.textLayer = textLayer;
+			await Promise.all([task.promise, textLayer.render()]);
+			if (entry.cancelled) return;
+			entry.ready = true;
+			const mark = highlightPage(number);
+			if (pendingRevealPage === number) {
+				pendingRevealPage = null;
+				if (mark) scrollMarkIntoView(mark);
+			}
+		} catch {
+			if (!entry.cancelled) rendered.delete(number);
+		}
+	}
+
+	function highlightPage(number: number): HTMLElement | null {
+		const layer = pageEls[number - 1]?.querySelector<HTMLElement>('.textLayer');
+		if (!layer) return null;
+		const query = searchOpen && result?.total ? resultQuery : '';
+		const occurrence = activeMatch?.page === number ? activeMatch.occurrence : null;
+		return highlightPageMatches(layer, query, occurrence);
+	}
+
+	function scrollMarkIntoView(mark: HTMLElement) {
+		if (!scroller) return;
+		const rect = mark.getBoundingClientRect();
+		const box = scroller.getBoundingClientRect();
+		const visibleTop = box.top + scroller.clientTop;
+		const visibleLeft = box.left + scroller.clientLeft;
+		const visibleRight = visibleLeft + scroller.clientWidth;
+		scroller.scrollTop += rect.top - visibleTop - scroller.clientHeight / 3;
+		if (rect.left < visibleLeft || rect.right > visibleRight) {
+			scroller.scrollLeft += rect.left - visibleLeft - (scroller.clientWidth - rect.width) / 2;
+		}
+	}
+
+	$effect(() => {
+		void [searchOpen, result, resultQuery, activeMatch];
+		untrack(() => {
+			for (const [number, entry] of rendered) if (entry.ready) highlightPage(number);
+		});
+	});
+
+	async function revealActiveMatch() {
+		await tick();
+		const match = activeMatch;
+		if (!match) return;
+		const mark = pageEls[match.page - 1]?.querySelector<HTMLElement>('mark.pdf-match-active');
+		if (mark) return scrollMarkIntoView(mark);
+		pendingRevealPage = rendered.get(match.page)?.ready ? null : match.page;
+		jumpTo(match.page);
+	}
+
+	function unloadPage(number: number) {
+		const entry = rendered.get(number);
+		if (!entry) return;
+		entry.cancelled = true;
+		entry.task?.cancel();
+		entry.textLayer?.cancel();
+		pageEls[number - 1]?.replaceChildren();
+		rendered.delete(number);
+	}
+
+	function scrollToPage(number: number) {
+		const element = pageEls[number - 1];
+		if (!scroller || !element) return;
+		scroller.scrollTop = element.offsetTop - 8;
+		currentPage = number;
+	}
+
+	function jumpTo(number: number) {
+		const target = clampPage(number, numPages);
+		scrollToPage(target);
+		onstatechange({ page: target });
+	}
+
+	let scrollFrame = 0;
+	function onscroll() {
+		if (scrollFrame) return;
+		scrollFrame = requestAnimationFrame(() => {
+			scrollFrame = 0;
+			if (!scroller) return;
+			const probe = scroller.scrollTop + scroller.clientHeight / 3;
+			let found = 1;
+			for (let index = 0; index < pageEls.length; index++) {
+				if ((pageEls[index]?.offsetTop ?? Infinity) > probe) break;
+				found = index + 1;
+			}
+			if (found !== currentPage) {
+				currentPage = found;
+				onstatechange({ page: found });
+			}
+		});
+	}
+
+	async function setScale(next: number, fit: boolean) {
+		if (!scroller) return;
+		const ratio = scroller.scrollTop / Math.max(scroller.scrollHeight, 1);
+		fitting = fit;
+		scale = clampZoom(next);
+		onstatechange({ zoom: fit ? undefined : scale });
+		for (const number of [...rendered.keys()]) unloadPage(number);
+		await tick();
+		scroller.scrollTop = ratio * scroller.scrollHeight;
+		syncRendering();
+	}
+
+	$effect(() => {
+		if (!scroller || status !== 'ready') return;
+		const resize = new ResizeObserver(() => {
+			if (untrack(() => fitting)) void setScale(fitScale(), true);
+		});
+		resize.observe(scroller);
+		return () => resize.disconnect();
+	});
+
+	$effect(() => {
+		if (jumpToken && status === 'ready') untrack(() => jumpTo(page ?? 1));
+	});
+
+	function toggleInvert() {
+		invert = !invert;
+		saveInvert(invert);
+	}
+
+	async function openSearch() {
+		searchOpen = true;
+		await tick();
+		searchInput?.focus();
+		searchInput?.select();
+	}
+
+	function closeSearch() {
+		searchOpen = false;
+		root?.focus();
+	}
+
+	$effect(() => {
+		const needle = query;
+		const index = textIndex;
+		if (!index || status !== 'ready') return;
+		let stale = false;
+		const timer = setTimeout(async () => {
+			const found = await index.search(needle);
+			if (stale || !found) return;
+			result = found;
+			resultQuery = needle;
+			matchNumber = found.total ? 1 : 0;
+			if (found.total) void revealActiveMatch();
+		}, SEARCH_DELAY_MS);
+		return () => {
+			stale = true;
+			clearTimeout(timer);
+		};
+	});
+
+	function stepSearch(step: 1 | -1) {
+		if (!result?.total) return;
+		matchNumber = stepMatch(result, matchNumber, step)[0];
+		void revealActiveMatch();
+	}
+
+	function onkeydown(event: KeyboardEvent) {
+		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+			event.preventDefault();
+			void openSearch();
+		} else if (event.key === 'Escape' && searchOpen) {
+			event.stopPropagation();
+			closeSearch();
+		}
+	}
+
+	function onsearchkeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter') return;
+		event.preventDefault();
+		stepSearch(event.shiftKey ? -1 : 1);
+	}
+
+	function commitPageInput(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		jumpTo(Number(input.value));
+		input.value = String(currentPage);
+	}
+</script>
+
+{#if status === 'error'}
+	<FileError message={errorMessage} onretry={() => attempt++} onclose={() => onclose?.()} />
+{:else if status === 'loading'}
+	<p
+		class="flex h-full items-center justify-center p-6 text-sm text-muted-foreground"
+		data-testid="pdf-loading"
+	>
+		Opening PDF…
+	</p>
+{:else}
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<div
+		bind:this={root}
+		class="flex h-full min-h-0 flex-col outline-none"
+		role="region"
+		aria-label="PDF viewer"
+		tabindex="-1"
+		data-testid="pdf-viewer"
+		data-page={currentPage}
+		{onkeydown}
+	>
+		<div class="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1 text-xs">
+			<input
+				class="h-6 w-10 rounded-sm border bg-transparent px-1 text-center"
+				aria-label="Page number"
+				data-testid="pdf-page-input"
+				inputmode="numeric"
+				value={currentPage}
+				onchange={commitPageInput}
+			/>
+			<span class="text-muted-foreground">/ {numPages}</span>
+			<span class="mx-1 h-4 w-px bg-border"></span>
+			<Button
+				variant={fitting ? 'secondary' : 'ghost'}
+				size="xs"
+				data-testid="pdf-fit-width"
+				onclick={() => void setScale(fitScale(), true)}
+			>
+				Fit width
+			</Button>
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				aria-label="Zoom out"
+				onclick={() => void setScale(zoomOut(scale), false)}
+			>
+				<Minus aria-hidden="true" />
+			</Button>
+			<span class="w-10 text-center tabular-nums" data-testid="pdf-zoom">
+				{Math.round(scale * 100)}%
+			</span>
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				aria-label="Zoom in"
+				onclick={() => void setScale(zoomIn(scale), false)}
+			>
+				<Plus aria-hidden="true" />
+			</Button>
+			<span class="mx-1 h-4 w-px bg-border"></span>
+			<Button
+				variant={outlineOpen ? 'secondary' : 'ghost'}
+				size="icon-xs"
+				aria-label="Outline"
+				aria-pressed={outlineOpen}
+				disabled={!outline.length}
+				data-testid="pdf-outline-toggle"
+				onclick={() => (outlineOpen = !outlineOpen)}
+			>
+				<ListTree aria-hidden="true" />
+			</Button>
+			<Button
+				variant={searchOpen ? 'secondary' : 'ghost'}
+				size="icon-xs"
+				aria-label="Search"
+				aria-pressed={searchOpen}
+				data-testid="pdf-search-toggle"
+				onclick={() => (searchOpen ? closeSearch() : void openSearch())}
+			>
+				<Search aria-hidden="true" />
+			</Button>
+			<Button
+				variant={invert ? 'secondary' : 'ghost'}
+				size="icon-xs"
+				aria-label="Invert colors"
+				aria-pressed={invert}
+				data-testid="pdf-invert"
+				onclick={toggleInvert}
+			>
+				<Moon aria-hidden="true" />
+			</Button>
+			<Button
+				class="ml-auto"
+				variant="outline"
+				size="xs"
+				data-testid="pdf-ask-page"
+				disabled={!canAskPage}
+				onclick={() => onaskpage?.(currentPage)}
+			>
+				<MessageSquarePlus aria-hidden="true" />Ask p. {currentPage}
+			</Button>
+		</div>
+		{#if searchOpen}
+			<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1 text-xs">
+				<input
+					bind:this={searchInput}
+					bind:value={query}
+					class="h-6 min-w-0 flex-1 rounded-sm border bg-transparent px-2"
+					aria-label="Search in PDF"
+					placeholder="Search in PDF"
+					data-testid="pdf-search-input"
+					onkeydown={onsearchkeydown}
+				/>
+				<span
+					class="w-14 text-center text-muted-foreground tabular-nums"
+					data-testid="pdf-search-count"
+				>
+					{#if result && query.trim()}{matchNumber} / {result.total}{/if}
+				</span>
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					aria-label="Previous match"
+					onclick={() => stepSearch(-1)}
+				>
+					<ArrowUp aria-hidden="true" />
+				</Button>
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					aria-label="Next match"
+					onclick={() => stepSearch(1)}
+				>
+					<ArrowDown aria-hidden="true" />
+				</Button>
+				<Button variant="ghost" size="icon-xs" aria-label="Close search" onclick={closeSearch}>
+					<X aria-hidden="true" />
+				</Button>
+			</div>
+		{/if}
+		<div class="flex min-h-0 flex-1">
+			{#if outlineOpen}
+				<aside
+					class="w-52 shrink-0 overflow-y-auto border-r p-2"
+					aria-label="Outline"
+					data-testid="pdf-outline"
+				>
+					{#if doc}<PdfOutline {doc} items={outline} onselectpage={jumpTo} />{/if}
+				</aside>
+			{/if}
+			<div
+				bind:this={scroller}
+				class="relative min-w-0 flex-1 overflow-auto bg-muted/30 py-2"
+				data-testid="pdf-scroller"
+				{onscroll}
+			>
+				<div
+					class="mx-auto flex w-max min-w-full flex-col items-center gap-2"
+					class:pdf-inverted={invert}
+				>
+					{#each sizes as size, index (index)}
+						<div
+							bind:this={pageEls[index]}
+							class="pdf-page relative shrink-0 bg-white shadow-sm"
+							data-testid="pdf-page"
+							data-page-number={index + 1}
+							style:width="{Math.floor(size.width * scale)}px"
+							style:height="{Math.floor(size.height * scale)}px"
+						></div>
+					{/each}
+				</div>
+			</div>
+		</div>
+	</div>
+{/if}
+
+<style>
+	.pdf-inverted :global(canvas) {
+		filter: invert(0.9) hue-rotate(180deg);
+	}
+	.pdf-page :global(.textLayer) {
+		position: absolute;
+		inset: 0;
+		overflow: clip;
+		line-height: 1;
+		text-align: initial;
+		text-size-adjust: none;
+		forced-color-adjust: none;
+		transform-origin: 0 0;
+		--scale-round-x: 1px;
+		--scale-round-y: 1px;
+		--min-font-size: 1;
+		--text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+		--min-font-size-inv: calc(1 / var(--min-font-size));
+	}
+	.pdf-page :global(.textLayer > :not(.markedContent)),
+	.pdf-page :global(.textLayer .markedContent span:not(.markedContent)) {
+		z-index: 1;
+		--font-height: 0;
+		font-size: calc(var(--text-scale-factor) * var(--font-height));
+		--scale-x: 1;
+		--rotate: 0deg;
+		transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+	}
+	.pdf-page :global(.textLayer .markedContent) {
+		display: contents;
+	}
+	.pdf-page :global(.textLayer span[role='img']) {
+		user-select: none;
+		cursor: default;
+	}
+	.pdf-page :global(.textLayer :is(span, br)) {
+		position: absolute;
+		color: transparent;
+		white-space: pre;
+		cursor: text;
+		transform-origin: 0% 0%;
+	}
+	.pdf-page :global(.textLayer ::selection) {
+		background: color-mix(in srgb, Highlight 40%, transparent);
+	}
+	.pdf-page :global(.textLayer[data-main-rotation='90']) {
+		transform: rotate(90deg) translateY(-100%);
+	}
+	.pdf-page :global(.textLayer[data-main-rotation='180']) {
+		transform: rotate(180deg) translate(-100%, -100%);
+	}
+	.pdf-page :global(.textLayer[data-main-rotation='270']) {
+		transform: rotate(270deg) translateX(-100%);
+	}
+	.pdf-page :global(.textLayer mark.pdf-match) {
+		color: transparent;
+		background: color-mix(in srgb, gold 45%, transparent);
+	}
+	.pdf-page :global(.textLayer mark.pdf-match-active) {
+		background: color-mix(in srgb, orange 65%, transparent);
+	}
+	.pdf-page :global(.textLayer .endOfContent) {
+		display: block;
+		position: absolute;
+		inset: 100% 0 0;
+		user-select: none;
+		cursor: default;
+	}
+	.pdf-page :global(.textLayer .endOfContent.active) {
+		top: 0;
+	}
+</style>

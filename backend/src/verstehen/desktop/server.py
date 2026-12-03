@@ -19,7 +19,7 @@ from verstehen.cli import (
 )
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.jobs.workers.headless import DemoRunner
-from verstehen.terminal.folder_picker import FolderPicker
+from verstehen.terminal.folder_picker import FilePicker, FolderPicker
 
 PREFERRED_PORT = 28420
 START_TIMEOUT_SECONDS = 30
@@ -58,6 +58,7 @@ class DesktopServer:
         on_exit: Callable[[], None],
         demo_runner: DemoRunner | None = None,
         folder_picker: FolderPicker | None = None,
+        file_picker: FilePicker | None = None,
     ) -> None:
         self.token = secrets.token_hex(32)
         self.port = 0
@@ -65,6 +66,7 @@ class DesktopServer:
         self._on_exit = on_exit
         self._demo_runner = demo_runner
         self._folder_picker = folder_picker
+        self._file_picker = file_picker
         self._lock = threading.Lock()
         self._stopped = False
         self._listener: socket.socket | None = None
@@ -94,7 +96,12 @@ class DesktopServer:
                 port,
             )
             server = VerstehenServer(
-                uvicorn_config(settings, self._demo_runner, self._folder_picker)
+                uvicorn_config(
+                    settings,
+                    self._demo_runner,
+                    self._folder_picker,
+                    self._file_picker,
+                )
             )
         except (ValueError, OSError, RuntimeError, ImportError) as error:
             if listener is not None:

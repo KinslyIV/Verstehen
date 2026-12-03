@@ -9,6 +9,7 @@ from verstehen.store.entries import (
     ToolCallPart,
     ToolResultEntry,
     UserEntry,
+    format_user_entry_text,
 )
 from verstehen.teaching.phases import probe_done_result_ids
 from verstehen.teaching.plan.history import result_tree
@@ -107,7 +108,8 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
     for entry in entries:
         if isinstance(entry, UserEntry):
             if entry.text.strip():
-                items.append(_strip_data_urls(f"[USER] {entry.text.strip()}"))
+                text = format_user_entry_text(entry).strip()
+                items.append(_strip_data_urls(f"[USER] {text}"))
         elif isinstance(entry, AssistantEntry):
             blocks = [
                 text.strip()

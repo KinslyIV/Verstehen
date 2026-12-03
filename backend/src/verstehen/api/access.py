@@ -7,12 +7,14 @@ from starlette.responses import JSONResponse
 from starlette.websockets import WebSocket
 
 from verstehen.config import TOKEN_COOKIE, Settings, code_token
+from verstehen.session.files import FILES_UNAVAILABLE
 from verstehen.store.devices import DevicesStore
 from verstehen.terminal.code_agent import AGENT_TURN_PATH, CODE_MCP_PATH
 
 SERVER_EXEMPT_PATHS = {"/api/health", "/api/auth/pair"}
 CODE_PATH_PREFIXES = ("/api/code", "/api/terminal", "/api/terminals")
 AGENT_PATHS = (CODE_MCP_PATH, AGENT_TURN_PATH)
+FILES_PATH_PREFIX = "/api/files"
 CODE_UNAVAILABLE = "Code sessions are only available in the desktop app."
 
 
@@ -20,6 +22,10 @@ def is_code_path(path: str) -> bool:
     return any(
         path == prefix or path.startswith(f"{prefix}/") for prefix in CODE_PATH_PREFIXES
     )
+
+
+def is_files_path(path: str) -> bool:
+    return path == FILES_PATH_PREFIX or path.startswith(f"{FILES_PATH_PREFIX}/")
 
 
 def is_agent_path(path: str) -> bool:
@@ -110,11 +116,34 @@ def code_request_refusal(
     request: Request, settings: Settings
 ) -> tuple[int, str] | None:
     """Return (status, reason) for a Code or terminal request the launch mode does not allow."""
+    return trusted_window_refusal(
+        request,
+        settings,
+        CODE_UNAVAILABLE,
+        "Code sessions require the trusted Verstehen window.",
+    )
+
+
+def files_request_refusal(
+    request: Request, settings: Settings
+) -> tuple[int, str] | None:
+    """Return (status, reason) for a session-files request the launch mode does not allow."""
+    return trusted_window_refusal(
+        request,
+        settings,
+        FILES_UNAVAILABLE,
+        "Session files require the trusted Verstehen window.",
+    )
+
+
+def trusted_window_refusal(
+    request: Request, settings: Settings, unavailable: str, forbidden: str
+) -> tuple[int, str] | None:
     token = code_token(settings)
     if token is None:
-        return 404, CODE_UNAVAILABLE
+        return 404, unavailable
     if not cookie_token_matches(request.cookies.get(TOKEN_COOKIE, ""), token):
-        return 403, "Code sessions require the trusted Verstehen window."
+        return 403, forbidden
     return None
 
 

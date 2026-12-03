@@ -480,7 +480,8 @@ test('text_steers_while_busy_and_sends_normally_when_idle', async () => {
 	expect(api.steerSession).toHaveBeenCalledWith(
 		'one',
 		expect.stringMatching(/^steer_/),
-		'Use a bike'
+		'Use a bike',
+		[]
 	);
 	expect(api.postInput).not.toHaveBeenCalled();
 	expect(controller.draft).toBe('');
@@ -718,4 +719,175 @@ test('a_sibling_question_in_the_same_message_marks_was_question_until_the_batch_
 	);
 	expect(controller.pendingQuestion).toBeUndefined();
 	expect(controller.questionArrival.wasQuestion).toBe(false);
+});
+
+const quote: api.FileReference = { path: '/n/a.pdf', name: 'a.pdf', page: 3, quote: 'Entropy' };
+
+test('references_are_capped_at_five_and_identical_ones_are_not_repeated', async () => {
+	await controller.load();
+	controller.addReference(quote);
+	controller.addReference({ ...quote });
+	expect(controller.pendingReferences).toEqual([quote]);
+	for (let page = 4; page < 9; page++) controller.addReference({ ...quote, page });
+	expect(controller.pendingReferences).toHaveLength(5);
+	expect(controller.canAddComposerReference).toBe(false);
+	controller.removeReference(0);
+	expect(controller.pendingReferences).toHaveLength(4);
+	controller.clearReferences();
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('a_send_carries_references_and_a_refused_send_restores_them', async () => {
+	await controller.load();
+	controller.draft = 'Explain this';
+	controller.addReference(quote);
+	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'text', text: 'Explain this', references: [quote] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.pendingReferences).toEqual([quote]);
+	await controller.send();
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('a_mid_turn_steer_carries_references_and_a_failed_steer_restores_them', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use this';
+	controller.addReference(quote);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(400, undefined, 'bad'));
+	await controller.send();
+	expect(api.steerSession).toHaveBeenCalledWith(
+		'one',
+		expect.stringMatching(/^steer_/),
+		'Use this',
+		[quote]
+	);
+	expect(controller.pendingReferences).toEqual([quote]);
+	expect(controller.draft).toBe('Use this');
+	await controller.send();
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+const other: api.FileReference = { path: '/n/b.pdf', name: 'b.pdf', page: 1, quote: 'Heat' };
+
+test('a_failed_send_keeps_what_was_typed_while_it_was_in_flight', async () => {
+	await controller.load();
+	controller.draft = 'Explain this';
+	controller.addReference(quote);
+	vi.mocked(api.postInput).mockImplementationOnce(async () => {
+		controller.draft = 'And this';
+		controller.addReference(other);
+		throw new api.ApiError(400, undefined, 'refused');
+	});
+	await controller.send();
+	expect(controller.draft).toBe('Explain this\n\nAnd this');
+	expect(controller.pendingReferences).toEqual([quote, other]);
+});
+
+test('a_failed_steer_keeps_what_was_typed_while_it_was_in_flight', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use this';
+	controller.addReference(quote);
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		controller.draft = 'Newer';
+		controller.addReference(other);
+		throw new api.ApiError(400, undefined, 'bad');
+	});
+	await controller.send();
+	expect(controller.draft).toBe('Use this\n\nNewer');
+	expect(controller.pendingReferences).toEqual([quote, other]);
+});
+
+test('a_steer_409_resend_leaves_a_newer_draft_untouched', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use this';
+	controller.addReference(quote);
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		controller.draft = 'Newer';
+		controller.addReference(other);
+		throw new api.ApiError(409, 'not_running', 'Ended');
+	});
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'text', text: 'Use this', references: [quote] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.draft).toBe('Newer');
+	expect(controller.pendingReferences).toEqual([other]);
+});
+
+const quotes = (count: number, offset = 0): api.FileReference[] =>
+	Array.from({ length: count }, (_, index) => ({ ...quote, page: offset + index + 1 }));
+
+async function expectOverflowKeptThenTrimmedAndSent(first: api.FileReference[]) {
+	expect(controller.pendingReferences).toHaveLength(10);
+	expect(controller.pendingReferences.slice(0, 5)).toEqual(first);
+	vi.mocked(api.postInput).mockClear();
+	vi.mocked(api.steerSession).mockClear();
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	expect(api.steerSession).not.toHaveBeenCalled();
+	while (controller.pendingReferences.length > 5) controller.removeReference(5);
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledTimes(1);
+	expect(controller.pendingReferences).toEqual([]);
+}
+
+test('a_failed_send_keeps_every_quote_and_blocks_sending_until_trimmed_to_five', async () => {
+	await controller.load();
+	controller.draft = 'Explain';
+	const first = quotes(5);
+	first.forEach((reference) => controller.addReference(reference));
+	vi.mocked(api.postInput).mockImplementationOnce(async () => {
+		quotes(5, 10).forEach((reference) => controller.addReference(reference));
+		throw new api.ApiError(400, undefined, 'refused');
+	});
+	await controller.send();
+	await expectOverflowKeptThenTrimmedAndSent(first);
+});
+
+test('a_failed_steer_keeps_every_quote_and_blocks_sending_until_trimmed_to_five', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use';
+	const first = quotes(5);
+	first.forEach((reference) => controller.addReference(reference));
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		quotes(5, 10).forEach((reference) => controller.addReference(reference));
+		throw new api.ApiError(400, undefined, 'bad');
+	});
+	await controller.send();
+	controller.busy = false;
+	await expectOverflowKeptThenTrimmedAndSent(first);
+});
+
+test('a_failed_409_steer_fallback_keeps_every_quote_and_blocks_sending_until_trimmed', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use';
+	const first = quotes(5);
+	first.forEach((reference) => controller.addReference(reference));
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		quotes(5, 10).forEach((reference) => controller.addReference(reference));
+		throw new api.ApiError(409, 'not_running', 'Ended');
+	});
+	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
+	await controller.send();
+	controller.busy = false;
+	await expectOverflowKeptThenTrimmedAndSent(first);
+});
+
+test('references_cannot_be_added_while_a_question_owns_the_dock', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
+	await controller.load();
+	expect(controller.pendingQuestion).toBeDefined();
+	controller.addReference(quote);
+	expect(controller.pendingReferences).toEqual([]);
 });

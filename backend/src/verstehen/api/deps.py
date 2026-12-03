@@ -3,6 +3,7 @@ from starlette.requests import HTTPConnection
 
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.plugins.service import PluginService
+from verstehen.session.files import SessionFilesService
 from verstehen.session.sessions import SessionService
 from verstehen.session.stats import StatsService
 from verstehen.session.turns import TurnService
@@ -12,7 +13,7 @@ from verstehen.store.code_sessions import (
     CodeSessionsStore,
 )
 from verstehen.store.database import Database
-from verstehen.terminal.folder_picker import FolderPicker
+from verstehen.terminal.folder_picker import FilePicker, FolderPicker
 from verstehen.terminal.service import TerminalService
 
 
@@ -34,6 +35,14 @@ def get_extraction_service(request: Request) -> ExtractionService:
 
 def get_folder_picker(request: HTTPConnection) -> FolderPicker | None:
     return request.app.state.folder_picker
+
+
+def get_file_picker(request: HTTPConnection) -> FilePicker | None:
+    return request.app.state.file_picker
+
+
+def get_session_files_service(request: Request) -> SessionFilesService:
+    return request.app.state.session_files_service
 
 
 def get_terminal_service(connection: HTTPConnection) -> TerminalService:

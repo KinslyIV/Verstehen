@@ -27,7 +27,9 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	getModels: vi.fn(),
 	refreshModels: vi.fn(),
 	getSettings: vi.fn(),
-	createSession: vi.fn()
+	createSession: vi.fn(),
+	pickSessionFolder: vi.fn(),
+	pickSessionFiles: vi.fn()
 }));
 
 beforeEach(() => {
@@ -53,4 +55,22 @@ test('a_deleted_destination_folder_is_reported_and_dropped_so_the_next_send_star
 	await expect.poll(() => vi.mocked(api.createSession).mock.calls.length).toBe(2);
 	expect(vi.mocked(api.createSession).mock.calls[0][4]).toBe('folder_gone');
 	expect(vi.mocked(api.createSession).mock.calls[1][4]).toBeUndefined();
+});
+
+test('chosen_files_and_folders_become_removable_chips_and_are_sent_with_the_new_session', async () => {
+	vi.mocked(api.pickSessionFolder).mockResolvedValue('/home/me/notes');
+	vi.mocked(api.pickSessionFiles).mockResolvedValue(['/home/me/lecture.pdf', '/home/me/a.md']);
+	vi.mocked(api.createSession).mockResolvedValue({ id: 'session_2' } as never);
+	const screen = await render(NewSession);
+	await screen.getByRole('button', { name: 'Attach folder' }).click();
+	await screen.getByRole('button', { name: 'Attach file' }).click();
+	await expect.element(screen.getByText('lecture.pdf')).toBeVisible();
+	await screen.getByRole('button', { name: 'Remove a.md' }).click();
+	await screen.getByRole('textbox').fill('Teach me');
+	await screen.getByRole('button', { name: 'Send', exact: true }).click();
+	await expect.poll(() => vi.mocked(api.createSession).mock.calls.length).toBe(1);
+	expect(vi.mocked(api.createSession).mock.calls[0][6]).toEqual([
+		'/home/me/notes',
+		'/home/me/lecture.pdf'
+	]);
 });

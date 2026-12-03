@@ -17,8 +17,10 @@ from verstehen.api.access import (
     CODE_UNAVAILABLE,
     authenticate_server_request,
     code_request_refusal,
+    files_request_refusal,
     is_agent_path,
     is_code_path,
+    is_files_path,
     request_refusal,
 )
 from verstehen.api.auth import PairingCodeManager
@@ -37,6 +39,7 @@ from verstehen.api.plugins import router as plugins_router
 from verstehen.api.prompts import router as prompts_router
 from verstehen.api.providers import router as providers_router
 from verstehen.api.server_setup import router as server_setup_router
+from verstehen.api.session_files import router as session_files_router
 from verstehen.api.sessions import router as sessions_router
 from verstehen.api.settings_proposals import router as settings_proposals_router
 from verstehen.api.side_chats import router as side_chats_router
@@ -71,6 +74,7 @@ from verstehen.providers.resolve import ResolverService
 from verstehen.providers.search_keys import SearchKeysService
 from verstehen.providers.service import ProviderService
 from verstehen.session.events import Notification, Notifications
+from verstehen.session.files import SessionFilesService
 from verstehen.session.jobs import JobService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService
@@ -91,6 +95,7 @@ from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
 from verstehen.store.plugins import PluginsStore
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import SideChatsStore
@@ -112,7 +117,12 @@ from verstehen.teaching.chat import (
 from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
 from verstehen.teaching.prompts import compose_instructions
 from verstehen.terminal.code_agent import CODE_MCP_PATH, CodeAgentLauncher
-from verstehen.terminal.folder_picker import FolderPicker, StaticFolderPicker
+from verstehen.terminal.folder_picker import (
+    FilePicker,
+    FolderPicker,
+    StaticFilePicker,
+    StaticFolderPicker,
+)
 from verstehen.terminal.service import TerminalService
 
 DESKTOP_CSP = (
@@ -146,6 +156,7 @@ def create_app(
     settings: Settings,
     demo_runner: DemoRunner | None = None,
     folder_picker: FolderPicker | None = None,
+    file_picker: FilePicker | None = None,
 ) -> FastAPI:
     """Build the API with database lifecycle and access checks; desktop mode also serves the app.
     The desktop shell injects its `demo_runner`; without one, demos run in Playwright's Chromium.
@@ -163,6 +174,12 @@ def create_app(
             app.state.runtimes = runtimes
             sessions_store = SessionsStore(database)
             app.state.code_sessions_store = CodeSessionsStore(database)
+            app.state.session_files_store = SessionFilesStore(database)
+            app.state.session_files_service = SessionFilesService(
+                sessions_store,
+                app.state.session_files_store,
+                settings.data_dir,
+            )
             app.state.code_agent_conversations_store = CodeAgentConversationsStore(
                 database
             )
@@ -242,6 +259,7 @@ def create_app(
                 wake_session,
                 jobs_changed,
                 settings.provider_events,
+                session_files_store=app.state.session_files_store,
             )
 
             async def before_side_ask(session_id: str) -> None:
@@ -316,6 +334,8 @@ def create_app(
                 job_runner.images_lock,
                 side_chat_service,
                 terminal_service=terminal_service,
+                session_files_store=app.state.session_files_store,
+                files_available=code_token(settings) is not None,
             )
 
             app.state.stats_service = StatsService(
@@ -440,6 +460,7 @@ def create_app(
                 search_keys_status=read_search_keys_status,
                 saved_catalog=read_saved_catalog,
                 terminal_available=code_token(settings) is not None,
+                session_files_store=app.state.session_files_store,
             )
 
             app.state.job_service = JobService(
@@ -559,6 +580,18 @@ def create_app(
         )
     )
 
+    app.state.file_picker = (
+        file_picker
+        if file_picker is not None
+        else (
+            StaticFilePicker(settings.fake_file_picker)
+            if settings.fake_file_picker is not None
+            and not settings.desktop
+            and not settings.server
+            else None
+        )
+    )
+
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
         message = next(
@@ -581,7 +614,11 @@ def create_app(
                     return JSONResponse({"error": CODE_UNAVAILABLE}, status_code=404)
                 return await call_next(request)
             code_refusal = (
-                code_request_refusal(request, settings) if is_code_path(path) else None
+                code_request_refusal(request, settings)
+                if is_code_path(path)
+                else files_request_refusal(request, settings)
+                if is_files_path(path)
+                else None
             )
             if code_refusal is not None:
                 return JSONResponse(
@@ -642,6 +679,7 @@ def create_app(
         app.include_router(demo_browser_router)
     app.include_router(router)
     app.include_router(sessions_router)
+    app.include_router(session_files_router)
     app.include_router(code_router)
     app.include_router(code_agent_router)
     app.router.routes.append(Route(CODE_MCP_PATH, endpoint=CodeMcpEndpoint()))
@@ -662,7 +700,7 @@ def create_app(
             request: Request, call_next: RequestResponseEndpoint
         ) -> Response:
             response = await call_next(request)
-            response.headers["Content-Security-Policy"] = DESKTOP_CSP
+            response.headers.setdefault("Content-Security-Policy", DESKTOP_CSP)
             return response
 
         app.mount("/", SinglePageFiles(directory=settings.spa_dir), name="spa")

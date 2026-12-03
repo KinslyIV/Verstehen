@@ -89,6 +89,7 @@
 		"mdast-util-math": "3.0.0",
 		"micromark-extension-math": "3.1.0",
 		"mode-watcher": "^1.1.0",
+		"pdfjs-dist": "6.5.438",
 		"pele": "1.13.0",
 		"rehype-harden": "1.1.8",
 		"rehype-katex": "7.0.1",

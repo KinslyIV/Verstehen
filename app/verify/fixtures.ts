@@ -251,12 +251,16 @@ export const test = base.extend<{
 	dataDirectory: string;
 	/** What the fake native folder picker returns: the project folder, a cancel, or no fake. */
 	fakeFolderPicker: 'temp' | 'cancel' | 'none';
+	/** What the fake native file picker returns: `pickedFile`, a cancel, or no fake. */
+	fakeFilePicker: 'temp' | 'cancel' | 'none';
 	/** Puts fake `claude` and `codex` programs first on the backend's PATH (see fake_code_agents). */
 	fakeAgents: boolean;
 	/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
 	ligatureTestFont: boolean;
 	/** A real folder inside the data directory for Code sessions. */
 	projectFolder: string;
+	/** A real file inside the data directory, outside `projectFolder`. */
+	pickedFile: string;
 	/** The token the backend requires in the cookie before it serves Code sessions. */
 	verifyToken: string;
 	verifyCookie: void;
@@ -285,6 +289,7 @@ export const test = base.extend<{
 	pluginsEnabled: [false, { option: true }],
 	expectedStatuses: [[], { option: true }],
 	fakeFolderPicker: ['none', { option: true }],
+	fakeFilePicker: ['none', { option: true }],
 	fakeAgents: [false, { option: true }],
 	ligatureTestFont: [false, { option: true }],
 	goesOffline: [false, { option: true }],
@@ -351,6 +356,9 @@ export const test = base.extend<{
 		await mkdir(folder);
 		await use(folder);
 	},
+	pickedFile: async ({ dataDirectory }, use) => {
+		await use(resolve(dataDirectory, 'standalone.md'));
+	},
 	appendEntries: async ({ dataDirectory }, use) => {
 		await use(async (sessionId, entries) => {
 			const file = resolve(dataDirectory, 'append-entries.json');
@@ -383,6 +391,8 @@ export const test = base.extend<{
 			playwright,
 			dataDirectory,
 			fakeFolderPicker,
+			fakeFilePicker,
+			pickedFile,
 			fakeAgents,
 			ligatureTestFont,
 			projectFolder,
@@ -404,6 +414,9 @@ export const test = base.extend<{
 			...(fakeFolderPicker === 'none'
 				? {}
 				: { VERSTEHEN_FAKE_FOLDER_PICKER: fakeFolderPicker === 'temp' ? projectFolder : '' }),
+			...(fakeFilePicker === 'none'
+				? {}
+				: { VERSTEHEN_FAKE_FILE_PICKER: fakeFilePicker === 'temp' ? pickedFile : '' }),
 			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) })
 		});
 		if (fakeAgents) {

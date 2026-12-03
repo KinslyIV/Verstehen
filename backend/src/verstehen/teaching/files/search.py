@@ -79,7 +79,19 @@ def list_sources(access: SourceAccess, path: str | None, limit: int) -> str:
     if not path and access.restricted:
         roots, notices, _ = access.search_roots(None)
         limit = max(0, limit)
-        body, truncated = capped(["Allowed folders:", *map(str, roots[:limit])])
+        shown = roots[:limit]
+        folders = [root for root in shown if root.is_dir()]
+        files = [root for root in shown if not root.is_dir()]
+        body, truncated = capped(
+            [
+                *(
+                    ["Allowed folders:", *map(str, folders)]
+                    if folders or not files
+                    else []
+                ),
+                *(["Allowed files:", *map(str, files)] if files else []),
+            ]
+        )
         if len(roots) > limit:
             notices.append(f"{limit} entries limit")
         if truncated:
@@ -116,15 +128,17 @@ def find_sources(
 ) -> str:
     roots, notices, multi_root = access.search_roots(path)
     for root in roots:
-        check_root(root, directory=True)
+        check_root(root, directory=not multi_root)
     matches: list[str] = []
     patterns = tuple(matching_glob(pattern))
     deadline = monotonic() + WALK_TIMEOUT
     limited = timed_out = False
     try:
         for root in roots:
-            for file in walk_files(access, root, deadline):
-                relative = file.relative_to(root).as_posix()
+            for file in walk_files(access, root, deadline) if root.is_dir() else [root]:
+                relative = (
+                    file.relative_to(root).as_posix() if root.is_dir() else root.name
+                )
                 if any(glob.fullmatch(relative) for glob in patterns):
                     if len(matches) >= limit:
                         limited = True

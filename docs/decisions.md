@@ -14,6 +14,17 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Session files & document viewer (Step 1, implementation):**
+
+- **PDF.js is the legacy build** with its worker and assets served from the app's own origin (the `pdfjsAssets` Vite plugin), and `DESKTOP_CSP` is unchanged. Alternative: the modern build with a CDN or a relaxed CSP; consequence: it runs on QtWebEngine 140 fully offline, at the cost of larger legacy code and JS decoders instead of wasm.
+- **Detaching a root closes the tabs inside it**, and a viewer-state save made before any attach stores an empty attachment list. Alternative: keep orphaned tabs until reload; consequence: the panel never shows a file the session can no longer read.
+- **`SourceAccess` is built fresh for every tool call and worker** from the session's current attachments. Alternative: capture it once per turn; consequence: attaching mid-turn works at once, at the cost of one small read per call.
+- **A single attached file is exposed alone**, never through its parent folder, in the viewer and for the agent. Alternative: expose the parent; consequence: attaching a file in `~/Downloads` never exposes the rest.
+- **`attached_paths` on `POST /api/sessions` are refused** when the session files service is unavailable (server mode) and when any path is relative, missing, protected, or beyond 64. Alternative: ignore them; consequence: the learner never believes material is attached when it is not.
+- **Quote size reuses the side chat limit** (4,000 characters); **Ask** and **Side chat** show **Shorten selection** beyond it. Alternative: truncate silently; consequence: the learner sees what is sent.
+- **Citations open only files inside currently attached roots that still exist**; otherwise an inline notice explains why. Alternative: open any saved path; consequence: a saved reference can never read an unattached file.
+- **Files verify flows use the fake pickers** (`VERSTEHEN_FAKE_FOLDER_PICKER` and `VERSTEHEN_FAKE_FILE_PICKER`, browser-only and verification modes). Flows select PDF text with a canvas-relative mouse drag and a real triple click. The agent reading an attached file under restricted File access is covered by backend tests (`test_session_source_access.py`), not a flow, because a fake-model script cannot name the temporary folder.
+
 **Code sessions, step 2b (implementation):**
 
 - **A history row without a transcript path is skipped**, not resolved from the folder. Alternative: recompute Claude's path; consequence: such a row (only possible if the hook gave no path) is never extracted.
@@ -508,6 +519,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
+**Session files & document viewer, Step 2 ([plan](plans/session-files.md)):**
+
+- **Deferred:** visual drag-box PDF region snipping and general learner image attachments on
+  `UserEntry`. Step 1 (attached files, viewers, **Ask** and citations) is built.
+
 **Code sessions, step 2 (the Code agent; [plan](plans/code-sessions.md)):**
 
 - **A separate Code agent**, not the teacher: no quizzes while coding, Verstehen's teaching
@@ -673,6 +689,18 @@ alternative, and the consequence, until the user reviews them at the end of the 
   Teaching, Practice, and Chat sessions get one plain shell in a desktop-only Terminal tab of the
   right panel, its folder picked once and remembered on the laptop, running until the app quits.
   LearnHarness has no terminals.
+
+### Session files & document viewer
+
+- **In-app document tree & viewer (Step 1, implemented; [plan](plans/session-files.md)):** Verstehen-only
+  (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with no attached
+  file tree or in-app document viewer). Teaching, Practice, and Chat sessions gain a desktop-only
+  `Files` tab in the right panel (widened to max 65%), live laptop-only attached folders and
+  individual files stored in local SQLite (`session_files`, never synced) with persisted open tabs
+  and reading position, session-scoped `SourceAccess` and path awareness, embedded PDF.js /
+  Markdown / code / image viewers, **Ask** + **Side chat** selection actions, and structured
+  `UserEntry.references` rendered as clickable citation cards on desktop and read-only cards on
+  remote/phone clients. Visual PDF snipping and learner image attachments wait for Step 2.
 
 ### Providers and models
 

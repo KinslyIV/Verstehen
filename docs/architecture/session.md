@@ -20,6 +20,7 @@ Backend, `backend/src/verstehen/session/`:
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
 | `delivery.py` | `DeliveryService`: restores saved deliveries and starts wake turns for idle sessions |
 | `compactions.py` | `CompactionService`: one summary task per runtime, the turn gate and the settle kick |
+| `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`), one-level lazy tree listing, content reads confined to attached roots (`O_NOFOLLOW`, regular files, size caps), and viewer-state saves; routes in `api/session_files.py` |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
 | `stats.py` | `StatsService` and `session_stats`: the stats route's numbers, folded from the saved entries and the session's usage rows |
@@ -38,6 +39,7 @@ Frontend, `app/src/`:
 | `lib/components/stats-bar.svelte`, `lib/session/session-stats.svelte.ts`, `stats-format.ts` | the usage row under the composer and its Session stats popover; `SessionStatsReader` reads one session's stats single-flight |
 | `lib/components/session-list.svelte`, `new-session.svelte`, `rename-session.svelte` | sidebar rows, the new-session screen, rename |
 | `lib/session/session-rows.svelte.ts` | `SessionRows`: the sidebar's rows; one full read to start or recover, then one row read per changed session, one round at a time |
+| `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree, tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar ([frontend shell](frontend-shell.md)); the composer's removable quote chips (`FileReference[]`) and `learner-message.svelte` citation cards (a button on desktop that opens the file and page, a read-only element on remote clients) belong to `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` |
 | `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
 
 ## How it works
@@ -209,6 +211,14 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   shells and built-in tool calls; completed assistant rows render `message-footer` (markdown Copy
   button, localized finish time, and folded `SideEntryButton`), and learner messages render a
   hover/focus/touch timestamp + Copy footer.
+
+- **Session files:** a Teaching, Practice, or Chat session can have attached folders and files
+  (`session_files`, laptop-only, never synced). `UserEntry.references` (up to 5 `FileReference`
+  items: `path`, `name`, optional `page`, optional `quote` of at most 4,000 characters) are saved
+  on the learner's entry by normal sends and mid-turn steers, formatted above the text by
+  projection, compaction, side chat, and the Chat transcript, and synced with the entry. Each turn's
+  instructions list the attached paths (`attached_files_block`, nothing when none, never the live
+  page, so prompt caching holds). Detaching never touches disk.
 
 ## Collaborators
 

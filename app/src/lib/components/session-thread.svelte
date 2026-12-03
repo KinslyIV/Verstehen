@@ -392,7 +392,15 @@
 									<Scroller.Item
 										messageId={tickIds.has(entry.entry_id!) ? entry.entry_id : undefined}
 									>
-										<LearnerMessage content={entry.text} createdAt={entry.created_at} />
+										<LearnerMessage
+											content={entry.text}
+											createdAt={entry.created_at}
+											references={entry.references}
+											onopenreference={clientMode() !== 'remote' && !controller.isCode
+												? (reference) =>
+														panel?.openFile?.(reference.path, reference.page ?? undefined)
+												: undefined}
+										/>
 									</Scroller.Item>
 								{:else if entry.kind === 'assistant'}
 									{@const thinking = entry.parts
@@ -742,6 +750,9 @@
 							? 'Ask anything, or press Enter for the next one.'
 							: 'Ask, answer, or steer the lesson…'}
 						queuedSteers={controller.queuedSteers}
+						references={controller.pendingReferences}
+						onremovereference={(index) => controller.removeReference(index)}
+						focusToken={controller.composerFocusToken}
 						onsend={() => void controller.send()}
 						onstop={() => void controller.stop()}
 						{models}
