@@ -1116,3 +1116,38 @@ def test_open_question_with_json_string_arguments_is_shown_and_lettered():
     )
     document = side_chat_lesson_document([call])
     assert "**Q:** Pick" in document and "- A. Mercury\n- B. Venus" in document
+
+
+def test_helper_streams_answers_with_a_25_ms_debounce(tmp_path: Path, monkeypatch):
+    from pydantic_ai.result import StreamedRunResult
+
+    debounces = []
+    original = StreamedRunResult.stream_text
+
+    def spy(self, *args, **kwargs):
+        debounces.append(kwargs.get("debounce_by"))
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(StreamedRunResult, "stream_text", spy)
+
+    async def scenario():
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            for chunk in ("Hel", "lo ", "there"):
+                yield chunk
+
+        async with side_context(tmp_path, FunctionModel(stream_function=stream)) as (
+            service,
+            _,
+            session_id,
+            _,
+        ):
+            finished = await finish(
+                service,
+                session_id,
+                await service.ask(session_id, ask_input()),
+            )
+            assert finished.messages[-1].error is None, finished.messages[-1].error
+            assert finished.messages[-1].text == "Hello there"
+
+    asyncio.run(scenario())
+    assert debounces == [0.025]

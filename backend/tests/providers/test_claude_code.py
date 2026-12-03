@@ -9,7 +9,8 @@ from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, StreamEvent
 from fastapi.testclient import TestClient
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UserError
-from pydantic_ai.messages import InstructionPart
+from pydantic_ai.messages import InstructionPart, ModelRequest
+from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.toolsets import AbstractToolset
 
 from verstehen.app import create_app
@@ -491,3 +492,85 @@ def test_seen_limits_cover_only_the_binary_already_inspected():
     assert adapter.seen_limits() == {}
     adapter.binary_status = BinaryStatus(state="not_installed")
     assert adapter.seen_limits() == {}
+
+
+def test_tool_use_deltas_stream_before_the_result_but_termination_waits_for_it(
+    tmp_path: Path, monkeypatch
+):
+    seen_live = asyncio.Event()
+    result_sent = False
+    streamed_before_result = False
+
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def query(prompt, options):
+        nonlocal result_sent, streamed_before_result
+        async for _ in prompt:
+            pass
+        start, *_, stop = [e for e in sdk_events() if isinstance(e, StreamEvent)]
+        yield start
+        for event in [
+            {
+                "type": "content_block_start",
+                "index": 0,
+                "content_block": {
+                    "type": "tool_use",
+                    "id": "tool-1",
+                    "name": "mcp__pydantic_ai__say",
+                    "input": {},
+                },
+            },
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "input_json_delta", "partial_json": '{"text": "Hi'},
+            },
+        ]:
+            yield StreamEvent(uuid="event", session_id="test", event=event)
+        try:
+            await asyncio.wait_for(seen_live.wait(), 5)
+            streamed_before_result = True
+        except TimeoutError:
+            pass
+        for event in [
+            {"type": "content_block_stop", "index": 0},
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+                "usage": {"output_tokens": 1},
+            },
+            {"type": "message_stop"},
+        ]:
+            yield StreamEvent(uuid="event", session_id="test", event=event)
+        result_sent = True
+        yield next(e for e in sdk_events() if isinstance(e, ResultMessage))
+
+    monkeypatch.setattr(_transport, "inspect_cli", info)
+    monkeypatch.setattr(_transport, "_query", query)
+
+    async def run():
+        model = ClaudeCodeModel(
+            "haiku",
+            sdk_options=lockdown_options(tmp_path / "claude", str(tmp_path), "low"),
+        )
+        agent = Agent(model)
+
+        @agent.tool_plain
+        def say(text: str) -> str:
+            return text
+
+        async with model.request_stream(
+            [ModelRequest.user_text_prompt("Hello")],
+            None,
+            ModelRequestParameters(
+                function_tools=[agent._function_toolset.tools["say"].tool_def]
+            ),
+        ) as stream:
+            async for _ in stream:
+                if not seen_live.is_set():
+                    seen_live.set()
+                    assert not result_sent
+        assert streamed_before_result and result_sent
+
+    asyncio.run(run())

@@ -111,7 +111,7 @@ async def stream_side_answer(
             model_settings=resolved.settings,
         )
         async with agent.run_stream(message_history=history) as result:
-            async for text in result.stream_text(debounce_by=0.1):
+            async for text in result.stream_text(debounce_by=0.025):
                 on_text(text)
     except asyncio.CancelledError:
         outcome = "aborted"

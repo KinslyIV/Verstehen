@@ -7,6 +7,8 @@ from verstehen.session.context_updates import SessionDelivery
 from verstehen.session.events import TurnEvent
 from verstehen.teaching.questions.inputs import DismissInput
 
+UPDATE_COOLDOWN_SECONDS = 0.025
+
 
 class TurnRun:
     """Own one turn's task, cancellation state, and replayable event stream.
@@ -44,7 +46,10 @@ class TurnRun:
                 self.log[self.update_slot] = event
             self.pending = event
             if self.timer is None:
-                self.timer = asyncio.get_running_loop().call_later(0.1, self.flush)
+                self.flush()
+                self.timer = asyncio.get_running_loop().call_later(
+                    UPDATE_COOLDOWN_SECONDS, self.flush
+                )
         else:
             self.flush()
             if event.type == "message_end":

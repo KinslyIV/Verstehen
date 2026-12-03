@@ -397,6 +397,48 @@ def test_immediate_abort_settles_and_saves_entry(tmp_path: Path):
     asyncio.run(scenario())
 
 
+def update_event() -> TurnEvent:
+    return TurnEvent(type="message_update", message=AssistantEntry(parts=[]))
+
+
+def test_first_update_is_live_at_once_and_later_updates_coalesce_at_25_ms():
+    async def scenario():
+        run = TurnRun()
+        queue: asyncio.Queue[TurnEvent | None] = asyncio.Queue()
+        run.subscribers.add(queue)
+        for _ in range(100):
+            run.publish(update_event())
+        assert len(run.log) == 1
+        assert queue.qsize() == 1
+        await asyncio.sleep(0.01)
+        assert queue.qsize() == 1
+        await asyncio.sleep(0.04)
+        assert queue.qsize() == 2
+        await asyncio.sleep(0.05)
+        assert queue.qsize() == 2
+        run.publish(update_event())
+        assert queue.qsize() == 3
+
+    asyncio.run(scenario())
+
+
+def test_close_flushes_the_trailing_update_and_cancels_the_cooldown_timer():
+    async def scenario():
+        run = TurnRun()
+        queue: asyncio.Queue[TurnEvent | None] = asyncio.Queue()
+        run.subscribers.add(queue)
+        run.publish(update_event())
+        run.publish(update_event())
+        assert queue.qsize() == 1 and run.timer is not None
+        run.close()
+        assert run.timer is None and run.pending is None
+        assert queue.qsize() == 3
+        assert queue.get_nowait() is not None and queue.get_nowait() is not None
+        assert queue.get_nowait() is None
+
+    asyncio.run(scenario())
+
+
 def test_updates_replace_slot_and_live_fanout_is_coalesced():
     async def scenario():
         run = TurnRun()
@@ -408,16 +450,17 @@ def test_updates_replace_slot_and_live_fanout_is_coalesced():
         consumer = asyncio.create_task(consume())
         await asyncio.sleep(0)
         for _ in range(100):
-            run.publish(
-                TurnEvent(type="message_update", message=AssistantEntry(parts=[]))
-            )
+            run.publish(update_event())
         assert len(run.log) == 1
-        assert events == []
-        await asyncio.sleep(0.12)
+        await asyncio.sleep(0.06)
         run.publish(TurnEvent(type="message_end", message=AssistantEntry(parts=[])))
         run.close()
         await consumer
-        assert [event.type for event in events] == ["message_update", "message_end"]
+        assert [event.type for event in events] == [
+            "message_update",
+            "message_update",
+            "message_end",
+        ]
 
     asyncio.run(scenario())
 
