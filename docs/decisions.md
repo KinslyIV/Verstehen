@@ -14,6 +14,24 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Composer images (implementation and review fixes):**
+
+- **Recently uploaded images survive another session's deletion for 24 hours**, tracked in memory
+  (`UploadPins`); the startup prune removes them later if nothing references them. Alternative: a
+  table of pins; consequence: after a restart, an unsent draft can still lose its image if a session
+  sharing that image is deleted, and a deleted session's images may stay on disk for up to a day.
+- **Sync rows of a deleted session stay stored and are hidden on read**, not deleted. Alternative:
+  delete them; consequence: origin sequence numbers never repeat, at the cost of a few dead rows.
+- **Images in a mid-turn steer follow the live run's model** (`running_accepts_images`), not the
+  model picker. Alternative: the picker; consequence: a steer never sends images to a text-only run.
+- **The new-session composer ignores attachment edits while the session starts.** Alternative:
+  allow them; consequence: the first turn sends exactly what was shown on Send.
+- **Animated PNG uploads are stored as a still PNG** (LearnHarness accepts them); the agent's file
+  tools still refuse animated PNG. Alternative: refuse them; consequence: the learner can attach one.
+- **Lock order is runtime lock, then prompt lock, then images lock** everywhere; a turn takes the
+  images lock only around its final blob check and write. Alternative: one wide lock; consequence:
+  a send and a sync can no longer deadlock.
+
 **Session files & document viewer (Step 1, implementation):**
 
 - **PDF.js is the legacy build** with its worker and assets served from the app's own origin (the `pdfjsAssets` Vite plugin), and `DESKTOP_CSP` is unchanged. Alternative: the modern build with a CDN or a relaxed CSP; consequence: it runs on QtWebEngine 140 fully offline, at the cost of larger legacy code and JS decoders instead of wasm.
