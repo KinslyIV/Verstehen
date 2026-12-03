@@ -133,7 +133,7 @@ def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
         "setTimeout(() => { location.href = 'https://example.com/' }, 500);"
         "</script></body>"
     )
-    result = run_probe(PROBE, tmp_path, spa, "6")
+    result = run_probe(PROBE, tmp_path, spa, "6", "health 200")
     assert result["backend_loaded_when_shown"] is False
     assert result["backend_loaded_after_start"] is True
     assert result["origin"].startswith("http://127.0.0.1:")
@@ -153,8 +153,8 @@ def test_f12_opens_devtools_only_when_enabled_and_they_close_with_the_window(
 ):
     spa = tmp_path / "spa"
     spa.mkdir()
-    (spa / "index.html").write_text("<body>app</body>")
-    result = run_probe(PROBE, tmp_path, spa, "6", VERSTEHEN_DEVTOOLS="1")
+    (spa / "index.html").write_text("<body>app loaded</body>")
+    result = run_probe(PROBE, tmp_path, spa, "6", "app loaded", VERSTEHEN_DEVTOOLS="1")
     assert result["devtools_shown"] is True
     assert result["devtools_url"].startswith("devtools://")
     assert result["devtools_closed_with_window"] is True
@@ -162,7 +162,9 @@ def test_f12_opens_devtools_only_when_enabled_and_they_close_with_the_window(
 
 @pytest.mark.slow
 def test_the_window_shows_why_the_server_did_not_start(tmp_path: Path):
-    result = run_probe(PROBE, tmp_path, tmp_path / "missing", "4")
+    result = run_probe(
+        PROBE, tmp_path, tmp_path / "missing", "4", "Verstehen couldn't start"
+    )
     assert "Verstehen couldn't start" in result["text"]
     assert "verstehen.log" in result["text"]
 
@@ -170,7 +172,9 @@ def test_the_window_shows_why_the_server_did_not_start(tmp_path: Path):
 @pytest.mark.slow
 def test_the_window_shows_the_failure_when_the_data_dir_is_a_file(tmp_path: Path):
     (tmp_path / "data").write_text("not a directory")
-    result = run_probe(PROBE, tmp_path, tmp_path / "spa", "4")
+    result = run_probe(
+        PROBE, tmp_path, tmp_path / "spa", "4", "Verstehen couldn't start"
+    )
     assert "Verstehen couldn't start" in result["text"]
     assert "data" in result["text"]
 

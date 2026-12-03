@@ -9,7 +9,9 @@ from verstehen.store.code_sessions import AgentConversation
 
 CLI_ENVELOPE = re.compile(
     r"\s*(?:<(command-name|command-message|command-args|local-command-stdout"
-    r"|local-command-stderr|local-command-caveat)>.*?</\1>\s*)+",
+    r"|local-command-stderr|local-command-caveat|session-start-hook|tick"
+    r"|system-reminder|task-notification|bash-input|bash-stdout|bash-stderr)>"
+    r".*?</\1>\s*)+",
     re.DOTALL,
 )
 INTERRUPTION_MARKERS = frozenset(
@@ -137,6 +139,13 @@ def codex_text(content: list[Any], number: int) -> str:
     return "\n\n".join(parts).strip()
 
 
+def is_injected_context(text: str) -> bool:
+    """Older rollouts mark nothing; Codex's own context and instructions are recognised by their envelope."""
+    return text.startswith(("<environment_context>", "# AGENTS.md instructions")) or (
+        text.startswith("<user_instructions>") and text.endswith("</user_instructions>")
+    )
+
+
 def typed_by_learner(payload: dict[str, Any], text: str) -> bool:
     """Codex also saves its own context (environment, instructions) as `user` messages."""
     passthrough = payload.get("internal_chat_message_metadata_passthrough")
@@ -146,7 +155,7 @@ def typed_by_learner(payload: dict[str, Any], text: str) -> bool:
         else None
     )
     if not isinstance(items, list):
-        return not text.startswith("<environment_context>")
+        return not is_injected_context(text)
     return any(
         isinstance(item, dict)
         and isinstance(item.get("provenance"), dict)

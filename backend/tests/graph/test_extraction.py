@@ -1660,17 +1660,59 @@ def test_a_code_turn_that_arrives_during_a_run_is_checked_when_the_run_settles(
     asyncio.run(scenario())
 
 
-async def idle_run() -> EmissionStats:
-    return EmissionStats()
-
-
-def test_a_teaching_turn_that_arrives_during_a_run_is_not_remembered(tmp_path):
+def test_a_teaching_turn_that_arrives_during_a_run_starts_no_second_extraction(
+    tmp_path,
+):
     async def scenario():
-        async with pipeline(tmp_path, code_extractor([], [])) as service:
-            session = await service.sessions_store.create("lesson")
-            service.tasks[session.id] = asyncio.create_task(idle_run())
+        extractor_calls = 0
+        first_run_started, release = asyncio.Event(), asyncio.Event()
+
+        async def respond(messages, info):
+            nonlocal extractor_calls
+            if script_role.get() == "auditor":
+                return tool_response("submit_review", {"links": []})
+            extractor_calls += 1
+            first_run_started.set()
+            await release.wait()
+            prompt = str(messages[0].parts[-1].content)
+            return tool_response(
+                "submit_findings",
+                {
+                    "propositions": [
+                        {
+                            "id": "p1",
+                            "name": "Claim",
+                            "statement": "A true claim.",
+                            "messageId": prompt.split("TEACHER [")[1].split("]")[0],
+                        }
+                    ],
+                    "chains": [],
+                },
+            )
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="x" * 2000)])]
+            )
             await service.trigger(session.id)
-            assert service.skipped_triggers == set()
+            await first_run_started.wait()
+
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="y" * 2000)])]
+            )
+            await service.trigger(session.id)
+            release.set()
+            while service.running():
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.2)
+
+            assert extractor_calls == 1
+            assert not service.running()
+            assert (await service.coverage(session.id)).uncovered_count == 1
 
     asyncio.run(scenario())
 
