@@ -442,3 +442,47 @@ def test_migration_0015_queues_one_stub_upsert_for_each_existing_code_session(
             assert (session.title, session.kind) == ("app", "code")
 
     asyncio.run(run())
+
+
+def test_migration_0018_keeps_saved_conversations_and_accepts_pi(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            older = tmp_path / "older"
+            older.mkdir()
+            for path in sorted(MIGRATIONS.glob("*.sql")):
+                if int(path.name[:4]) <= 17:
+                    (older / path.name).write_text(path.read_text())
+            await migrate(database, older)
+            async with database.transaction() as connection:
+                await connection.execute(
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
+                    "VALUES ('s1', 'app', 'code', 't', 't')"
+                )
+            store = CodeAgentConversationsStore(database)
+            claude = AgentConversation(
+                session_id="s1",
+                pane_id="p1",
+                agent="claude",
+                conversation_id="c1",
+                transcript_path="/c1.jsonl",
+            )
+            await store.record(claude)
+            await migrate(database, MIGRATIONS)
+
+            assert await store.get("s1", "p1") == claude
+            assert await store.history("s1") == [claude]
+            pi = AgentConversation(
+                session_id="s1",
+                pane_id="p2",
+                agent="pi",
+                conversation_id="pi-1",
+                transcript_path="/pi-1.jsonl",
+            )
+            await store.record(pi)
+            assert await store.get("s1", "p2") == pi
+            assert await store.history("s1") == [claude, pi]
+            async with database.transaction() as connection:
+                await connection.execute("DELETE FROM sessions WHERE id = 's1'")
+            assert await store.history("s1") == []
+
+    asyncio.run(run())

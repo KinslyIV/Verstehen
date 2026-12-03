@@ -5,8 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-PaneKind = Literal["shell", "claude", "codex"]
-PANE_KINDS: tuple[PaneKind, ...] = ("shell", "claude", "codex")
+PaneKind = Literal["shell", "claude", "codex", "pi"]
+PANE_KINDS: tuple[PaneKind, ...] = ("shell", "claude", "codex", "pi")
 
 
 class TerminalRefused(Exception):
@@ -35,6 +35,8 @@ def available_agents(
         agents.append(TerminalAgent(kind="claude", label="Claude Code"))
     if which("codex") is not None:
         agents.append(TerminalAgent(kind="codex", label="Codex"))
+    if which("pi") is not None:
+        agents.append(TerminalAgent(kind="pi", label="Pi"))
     return agents
 
 
@@ -46,7 +48,7 @@ def resolve_pane_argv(
     if pane_kind == "shell":
         shell = os.environ.get("SHELL") or "/bin/sh"
         return [shell, "-l"]
-    if pane_kind in ("claude", "codex"):
+    if pane_kind in ("claude", "codex", "pi"):
         path = which(pane_kind)
         if path is None:
             raise TerminalRefused(f"Agent '{pane_kind}' is not installed on PATH.")

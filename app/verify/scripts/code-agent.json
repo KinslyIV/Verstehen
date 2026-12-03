@@ -30,5 +30,30 @@
 			}
 		],
 		"delay_ms": 300
+	},
+	{
+		"role": "extractor",
+		"tool_calls": [
+			{
+				"name": "submit_findings",
+				"arguments": {
+					"propositions": [],
+					"chains": []
+				}
+			}
+		],
+		"delay_ms": 300
+	},
+	{
+		"role": "auditor",
+		"tool_calls": [
+			{
+				"name": "submit_review",
+				"arguments": {
+					"links": []
+				}
+			}
+		],
+		"delay_ms": 300
 	}
 ]

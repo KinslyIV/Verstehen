@@ -46,7 +46,8 @@ export const MAX_SPLIT_RATIO = 0.85;
 const PANE_LABELS: Record<PaneKind, string> = {
 	shell: 'Shell',
 	claude: 'Claude Code',
-	codex: 'Codex'
+	codex: 'Codex',
+	pi: 'Pi'
 };
 
 export function paneLabel(kind: PaneKind): string {
@@ -237,7 +238,7 @@ export function toPersistedLayout(state: CodeLayoutState): PersistedCodeLayout {
 }
 
 function isPaneKind(value: unknown): value is PaneKind {
-	return value === 'shell' || value === 'claude' || value === 'codex';
+	return value === 'shell' || value === 'claude' || value === 'codex' || value === 'pi';
 }
 
 function isSplitDirection(value: unknown): value is SplitDirection {

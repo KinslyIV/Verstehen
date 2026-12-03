@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-03 (Code agent 2b follow-up PR #63 merged; Session files & document viewer Step 1 PR #64 into `dev`).
+> PRs. Last update: 2026-12-03 (Code agent 2b follow-up PR #63 merged; Session files & document viewer Step 1 PR #64 into `dev`; pi Code agent on `t3/pi-agent`).
 
 ## Where we are
 
@@ -122,6 +122,10 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   Side chat (uploaded at once, normalized, synced, migration `0017`); sent citations are read-only cards;
   assistant text streams smoothly (live `send_to_user`, 25 ms SSE flush, Markdown/Shiki caches, 60 fps reveal);
   Code session split buttons open the agent/shell picker. Visual PDF snipping remains deferred.
+- **Pi as a Code agent** (branch `t3/pi-agent`; [plan](plans/pi-agent.md)): **Pi** joins Claude Code
+  and Codex in the **+** and split pickers when `pi` is on PATH, as a full Code agent (prompt, the
+  knowledge tools through a generated per-pane extension, end-of-turn record, resume by session file,
+  extraction of every branch; migration `0018`). One real pi turn is still to confirm with the user.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).

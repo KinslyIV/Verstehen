@@ -340,6 +340,47 @@ def test_a_codex_notification_records_the_thread_and_finds_its_rollout_file(
     assert (saved.conversation_id, saved.transcript_path) == ("thread-9", str(rollout))
 
 
+def test_a_pi_turn_records_the_session_and_its_session_file(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path, kind="pi")
+    session_file = tmp_path / "pi" / "2026-12-03T10-00-00-000Z_pi-1.jsonl"
+    response = client.post(
+        "/api/code/agent-turn",
+        content=json.dumps({"session_id": "pi-1", "session_file": str(session_file)}),
+        headers=pane_headers(),
+    )
+    assert response.status_code == 204
+    saved = client.run(
+        client.app.state.code_agent_conversations_store.get, session_id, "p1"
+    )
+    assert saved == AgentConversation(
+        session_id=session_id,
+        pane_id="p1",
+        agent="pi",
+        conversation_id="pi-1",
+        transcript_path=str(session_file),
+    )
+
+
+def test_a_pi_turn_with_a_relative_session_file_records_nothing(
+    client: Backend, tmp_path: Path
+):
+    session_id, _ = open_pane(client, tmp_path, kind="pi")
+    for body in (
+        {"session_id": "pi-1", "session_file": "relative.jsonl"},
+        {"session_file": "/x/y.jsonl"},
+    ):
+        response = client.post(
+            "/api/code/agent-turn", content=json.dumps(body), headers=pane_headers()
+        )
+        assert response.status_code == 400
+    saved = client.run(
+        client.app.state.code_agent_conversations_store.get, session_id, "p1"
+    )
+    assert saved is None
+
+
 def test_a_hook_with_an_unknown_token_or_a_bad_payload_records_nothing(
     client: Backend, tmp_path: Path
 ):

@@ -167,7 +167,7 @@ class TerminalService:
     async def _launch_for(
         self, session_id: str, pane_id: str, kind: str, folder: str | Path
     ) -> CodeAgentLaunch | None:
-        if self._code_agents is None or kind not in ("claude", "codex"):
+        if self._code_agents is None or kind == "shell":
             return None
         executable = resolve_pane_argv(kind, which=self._which)[0]
         return await self._code_agents.prepare(

@@ -10,10 +10,11 @@ type FakeAgentRecord = {
 	conversation_id: string;
 	token_in_environment: boolean;
 	mcp_overrides: Record<string, unknown>;
+	pi_mcp: Record<string, unknown> | null;
 };
 
 test('code-agent', async ({ page, request, projectFolder, sidecarControl }) => {
-	const record = async (agent: 'claude' | 'codex') =>
+	const record = async (agent: 'claude' | 'codex' | 'pi') =>
 		JSON.parse(
 			await readFile(resolve(projectFolder, `.fake-agent-${agent}.json`), 'utf8')
 		) as FakeAgentRecord;
@@ -113,6 +114,7 @@ test('code-agent', async ({ page, request, projectFolder, sidecarControl }) => {
 	await expect(page.getByTestId('code-split-right-agent-shell')).toBeVisible();
 	await expect(page.getByTestId('code-split-right-agent-claude')).toBeVisible();
 	await expect(page.getByTestId('code-split-right-agent-codex')).toBeVisible();
+	await expect(page.getByTestId('code-split-right-agent-pi')).toBeVisible();
 	await page.screenshot({
 		path: test.info().outputPath('code-agent-split-picker.png'),
 		animations: 'disabled'
@@ -155,6 +157,62 @@ test('code-agent', async ({ page, request, projectFolder, sidecarControl }) => {
 		path: test.info().outputPath('code-agent-codex-resumed.png'),
 		animations: 'disabled'
 	});
+
+	await page.getByTestId('code-add-tab').click();
+	await page.getByTestId('code-add-agent-pi').click();
+	await expect(page.getByTestId('code-tab')).toHaveCount(4);
+	await expect(page.getByTestId('code-tab').last()).toHaveText('Pi');
+	await expect(agentPane(0)).toContainText('hook called');
+	const pi = await record('pi');
+	expect(pi.token_in_environment).toBe(true);
+	expect(pi.argv).toEqual([
+		'-e',
+		expect.stringMatching(/\/verstehen\.ts$/),
+		'--append-system-prompt',
+		expect.stringMatching(/\/prompt\.md$/),
+		'--session-id',
+		pi.conversation_id
+	]);
+	expect(pi.pi_mcp).toEqual({
+		name: 'verstehen',
+		url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/api\/code\/mcp$/),
+		headers: { Authorization: 'pane token' },
+		exposure: 'direct'
+	});
+	await page.screenshot({
+		path: test.info().outputPath('code-agent-pi.png'),
+		animations: 'disabled'
+	});
+
+	await agentPane(0).click();
+	await page.keyboard.type('crash');
+	await page.keyboard.press('Enter');
+	await expect(page.getByTestId('code-pane-exited')).toHaveText('Exited (3)');
+	await page.reload();
+	await expect(agentPane(0)).toContainText('hook called');
+	const resumedPi = await record('pi');
+	expect(resumedPi.argv.slice(-2)).toEqual([
+		'--session',
+		resolve(projectFolder, '.fake-agent', `${pi.conversation_id}.jsonl`)
+	]);
+	expect(resumedPi.conversation_id).toBe(pi.conversation_id);
+	await expect(page.getByTestId('code-pane-notice')).toHaveCount(0);
+	await page.screenshot({
+		path: test.info().outputPath('code-agent-pi-resumed.png'),
+		animations: 'disabled'
+	});
+
+	// The pi conversation's prose joins the ring and is extracted like the others.
+	await ring.click();
+	await expect(popover).toContainText('6 / 8');
+	await popover.getByTestId('coverage-extract').click();
+	await expect(ring).toHaveAttribute('data-fill', '0.00', { timeout: 30_000 });
+	await expect(popover).toContainText('8 / 8');
+	await page.screenshot({
+		path: test.info().outputPath('code-agent-pi-extracted.png'),
+		animations: 'disabled'
+	});
+	await page.keyboard.press('Escape');
 
 	// The sidebar menu reports the same coverage, and deleting the session offers the graph choice.
 	await page.getByTestId('session-list').getByRole('link').first().click({ button: 'right' });

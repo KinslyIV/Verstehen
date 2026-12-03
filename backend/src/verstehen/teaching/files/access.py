@@ -14,6 +14,7 @@ from verstehen.store.settings import FileAccessSettings, SettingsStore
 SENSITIVE_HOME_PATHS = (
     ".claude",
     ".codex",
+    ".pi",
     ".cursor",
     ".gemini",
     ".ssh",

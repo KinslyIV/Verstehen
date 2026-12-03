@@ -1,7 +1,7 @@
 # Terminal (Code sessions)
 
 Owns the **Code** session kind (`kind = "code"`): a project folder with tabbed terminals running a
-shell or a coding agent's own TUI (Claude Code, Codex). Agent panes are Code agents (injected prompt, knowledge tools, resumed conversations; see Code agents below); their conversations are extracted into the graph ([graph](graph.md)).
+shell or a coding agent's own TUI (Claude Code, Codex, pi). Agent panes are Code agents (injected prompt, knowledge tools, resumed conversations; see Code agents below); their conversations are extracted into the graph ([graph](graph.md)).
 Verstehen-only, no LearnHarness counterpart ([decisions](../decisions.md#code-sessions)). Linux only
 (`setsid`, `pidfd`).
 
@@ -13,8 +13,8 @@ Backend, `backend/src/verstehen/`:
 |---|---|
 | [`terminal/pty_process.py`](../../backend/src/verstehen/terminal/pty_process.py) | `PtyProcess`, `ScrollbackBuffer`, `TerminalSubscription` and its events |
 | [`terminal/service.py`](../../backend/src/verstehen/terminal/service.py) | `TerminalService`: every live terminal by id and session; `build_terminal_env` |
-| [`terminal/agents.py`](../../backend/src/verstehen/terminal/agents.py) | pane kinds (`shell`, `claude`, `codex`), `available_agents`, `resolve_pane_argv`, `TerminalRefused` |
-| [`terminal/code_agent.py`](../../backend/src/verstehen/terminal/code_agent.py), [`terminal/transcript_files.py`](../../backend/src/verstehen/terminal/transcript_files.py) | `CodeAgentLauncher` and `CodeAgentLaunch`: per-pane token, private launch directory, the Claude Code and Codex flags, the resume check; where each agent keeps its transcripts |
+| [`terminal/agents.py`](../../backend/src/verstehen/terminal/agents.py) | pane kinds (`shell`, `claude`, `codex`, `pi`), `available_agents`, `resolve_pane_argv`, `TerminalRefused` |
+| [`terminal/code_agent.py`](../../backend/src/verstehen/terminal/code_agent.py), [`terminal/transcript_files.py`](../../backend/src/verstehen/terminal/transcript_files.py) | `CodeAgentLauncher` and `CodeAgentLaunch`: per-pane token, private launch directory, the Claude Code and Codex flags and pi's generated extension, the resume check; where each agent keeps its transcripts |
 | [`terminal/fonts.py`](../../backend/src/verstehen/terminal/fonts.py) | monospace font listing and font-file resolution through fontconfig |
 | [`terminal/folder_picker.py`](../../backend/src/verstehen/terminal/folder_picker.py), [`desktop/folder_picker.py`](../../backend/src/verstehen/desktop/folder_picker.py) | the `FolderPicker` protocol and a fixed-answer picker; the Qt dialog bridge |
 | [`api/code.py`](../../backend/src/verstehen/api/code.py), [`api/terminal_ws.py`](../../backend/src/verstehen/api/terminal_ws.py) | Code and terminal routes; the WebSocket |
@@ -77,7 +77,7 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
 
 ## Code agents
 
-- Every Claude Code or Codex pane started from **+** gets a `CodeAgentLaunch` from `CodeAgentLauncher` (shell panes
+- Every Claude Code, Codex, or pi pane started from **+** gets a `CodeAgentLaunch` from `CodeAgentLauncher` (shell panes
   are unchanged): the composed Code prompt, the MCP config, the end-of-turn hook, and a random per-pane
   token. Files (`prompt.md`, `mcp.json`, `settings.json` for Claude; `auth-header` for both) are `0600` in a
   `0700` directory under `$XDG_RUNTIME_DIR/verstehen/code`, or a private temp directory without it. They are removed
@@ -90,10 +90,15 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
 - Claude Code gets `--append-system-prompt-file`, `--mcp-config`, `--settings` (a `Stop` hook running `curl`),
   `--allowedTools 'mcp__verstehen__*'`, and `--session-id <new uuid>` or `--resume <id>`. Codex gets `-c` overrides
   (`developer_instructions`, `mcp_servers.verstehen.*` with `bearer_token_env_var` and
-  `default_tools_approval_mode="approve"`, `notify`) and `resume <id>` after the subcommand.
+  `default_tools_approval_mode="approve"`, `notify`) and `resume <id>` after the subcommand. Pi has no per-run MCP
+  or hook flags, so it gets `-e <launch dir>/verstehen.ts`, an extension written per pane that registers the `verstehen`
+  MCP server (`exposure: "direct"`, the bearer read from `VERSTEHEN_CODE_TOKEN` when pi loads it) and posts
+  `{session_id, session_file}` with `fetch` on `agent_settled`, plus `--append-system-prompt <launch dir>/prompt.md`
+  and `--session-id <new uuid>` or `--session <recorded session file>`. A pi row without a session file counts as
+  missing.
 - The hook posts to `POST /api/code/agent-turn`; the token names the pane and the route records the conversation id
   and transcript path in `code_agent_conversations` (migration `0014`, never synced; Codex's rollout file is found from
-  its `thread-id`, searched under `$CODEX_HOME` or `~/.codex`, also for the resume check). The route records under
+  its `thread-id`, searched under `$CODEX_HOME` or `~/.codex`, also for the resume check; widened to `pi` by `0018`). The route records under
   the session's runtime lock and only while the pane's terminal runs and the pane is still in the saved layout
   (otherwise 401 for an ended terminal, 204 without writing), so a late hook cannot bring back a removed pane's
   row. Removing a pane from the layout deletes its resume row, deleting the session cascades.
@@ -153,7 +158,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 ## Frontend
 
 - **One top bar.** `code-page.svelte` hands its controls to the app's top bar (`setCodeControls` on
-  the plan-panel context): folder badge (full path as tooltip), tabs, **+** (Shell, Claude Code, Codex
+  the plan-panel context): folder badge (full path as tooltip), tabs, **+** (Shell, Claude Code, Codex, Pi
   from `/api/terminal/agents`), and split buttons. A Code session has no composer, model controls,
   stats bar, or right panel. The sidebar has **Code** in the header, the filter, and a folder menu
   entry; all hidden for remote clients.

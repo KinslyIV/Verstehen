@@ -118,6 +118,7 @@ test('a_tab_is_labelled_by_its_pane_kinds_without_repeating_a_kind', () => {
 	expect(tabLabel(shell.tabs[0]!)).toBe('Shell');
 	expect(tabLabel(twoShells.tabs[0]!)).toBe('Shell');
 	expect(tabLabel(splitPane(shell, tabId, 'right', 'codex').tabs[0]!)).toBe('Shell + Codex');
+	expect(tabLabel(splitPane(shell, tabId, 'right', 'pi').tabs[0]!)).toBe('Shell + Pi');
 });
 
 test('an_explicitly_saved_empty_layout_is_distinct_from_a_never_saved_one', () => {

@@ -253,7 +253,7 @@ export const test = base.extend<{
 	fakeFolderPicker: 'temp' | 'cancel' | 'none';
 	/** What the fake native file picker returns: `pickedFile`, a cancel, or no fake. */
 	fakeFilePicker: 'temp' | 'cancel' | 'none';
-	/** Puts fake `claude` and `codex` programs first on the backend's PATH (see fake_code_agents). */
+	/** Puts fake `claude`, `codex`, and `pi` programs first on the backend's PATH (see fake_code_agents). */
 	fakeAgents: boolean;
 	/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
 	ligatureTestFont: boolean;

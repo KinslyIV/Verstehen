@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for the claude and codex CLIs, run as `claude` or `codex` through a symlink.
+"""A stand-in for the claude, codex, and pi CLIs, run through a symlink of that name.
 It saves a short conversation transcript, records its arguments, calls the end-of-turn hook it
 was given, and exits on `q` (code 0) or `crash` (code 3)."""
 
@@ -29,8 +29,13 @@ def codex_overrides() -> dict[str, object]:
 
 
 resume = value_after("--resume") if name == "claude" else None
+pi_session = value_after("--session") if name == "pi" else None
 if name == "claude":
     conversation_id = resume or value_after("--session-id") or str(uuid.uuid4())
+elif pi_session is not None:
+    conversation_id = json.loads(Path(pi_session).read_text().splitlines()[0])["id"]
+elif name == "pi":
+    conversation_id = value_after("--session-id") or str(uuid.uuid4())
 elif args[:1] == ["resume"]:
     conversation_id = args[-1]
 else:
@@ -83,14 +88,62 @@ def codex_lines() -> list[dict[str, object]]:
     ]
 
 
+def pi_lines() -> list[dict[str, object]]:
+    def message(
+        id: str, parent: str | None, message: dict[str, object]
+    ) -> dict[str, object]:
+        return {"type": "message", "id": id, "parentId": parent, "message": message}
+
+    return [
+        {"type": "session", "version": 3, "id": conversation_id, "cwd": str(cwd)},
+        message("a0000001", None, {"role": "user", "content": QUESTION}),
+        message(
+            "a0000002",
+            "a0000001",
+            {"role": "assistant", "content": [{"type": "text", "text": ANSWER}]},
+        ),
+        message(
+            "a0000003",
+            "a0000002",
+            {
+                "role": "toolResult",
+                "toolName": "bash",
+                "content": [{"type": "text", "text": "FAKE_TOOL_OUTPUT"}],
+            },
+        ),
+    ]
+
+
+def run_pi_extension() -> tuple[dict[str, object] | None, int | None]:
+    """Load the generated extension in Node and fire `agent_settled`, as pi would."""
+    host = Path(__file__).resolve().parent / "pi_extension_host.mjs"
+    extension = value_after("-e") or ""
+    result = subprocess.run(
+        ["node", str(host), extension, conversation_id, str(transcript)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        print(f"extension host failed: {result.stderr[-300:]}", flush=True)
+        return None, None
+    outcome = json.loads(result.stdout.strip().splitlines()[-1])
+    return outcome["mcp"], outcome["status"]
+
+
 def write_jsonl(path: Path, lines: list[dict[str, object]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(line) + "\n" for line in lines))
 
 
-transcript = cwd / ".fake-agent" / f"{conversation_id}.jsonl"
+transcript = (
+    Path(pi_session) if pi_session else cwd / ".fake-agent" / f"{conversation_id}.jsonl"
+)
+pi_mcp, pi_status = None, None
 if name == "claude":
     write_jsonl(transcript, claude_lines())
+elif name == "pi":
+    write_jsonl(transcript, pi_lines())
+    pi_mcp, pi_status = run_pi_extension()
 else:
     rollout = (
         Path(os.environ["CODEX_HOME"])
@@ -110,6 +163,7 @@ else:
                 for key, value in (codex_overrides() if name == "codex" else {}).items()
                 if key.startswith("mcp_servers.")
             },
+            "pi_mcp": pi_mcp,
         }
     )
 )
@@ -131,6 +185,8 @@ if name == "claude":
         input=json.dumps(payload).encode(),
         capture_output=True,
     )
+elif name == "pi":
+    hook = subprocess.CompletedProcess(args, 0, str(pi_status).encode())
 else:
     notify = codex_overrides()["notify"]
     assert isinstance(notify, list)

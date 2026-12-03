@@ -43,6 +43,23 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Citations open only files inside currently attached roots that still exist**; otherwise an inline notice explains why. Alternative: open any saved path; consequence: a saved reference can never read an unattached file.
 - **Files verify flows use the fake pickers** (`VERSTEHEN_FAKE_FOLDER_PICKER` and `VERSTEHEN_FAKE_FILE_PICKER`, browser-only and verification modes). Flows select PDF text with a canvas-relative mouse drag and a real triple click. The agent reading an attached file under restricted File access is covered by backend tests (`test_session_source_access.py`), not a flow, because a fake-model script cannot name the temporary folder.
 
+**Pi as a Code agent ([plan](plans/pi-agent.md)):**
+
+- **Pi gets a generated per-pane extension** (`-e verstehen.ts`) for the MCP server and the end-of-turn post, since pi
+  has no per-run MCP or hook flags. Alternative: write `~/.pi/agent/mcp.json`; consequence: the learner's pi config is
+  never touched, and an installed extension that replaces pi's built-in MCP support would leave the pane without the
+  knowledge tools (pi reports it as an extension error).
+- **The knowledge tools use `exposure: "direct"`** (user decision): declared to the model like built-in tools.
+  Alternative: pi's default `codemode`; consequence: four small schemas cost a little context on every request.
+- **The pi reader reads every message in file order, abandoned `/tree` branches included** (user decision), like the
+  Claude reader. Alternative: only the current branch; consequence: rejected explanations on an abandoned branch still
+  reach the graph.
+- **The extension posts with Node's `fetch`**, not `curl`; the token stays in the environment and the extension
+  reads it at load. Alternative: `curl` with the `auth-header` file; consequence: no child process, and Node's `fetch`
+  ignores proxy variables unless `NODE_USE_ENV_PROXY` is set (the loopback `NO_PROXY` covers that case).
+- **`~/.pi` is a sensitive home path** for every agent's file tools (it holds `agent/auth.json`).
+  Alternative: leave it readable; consequence: agents cannot read pi's skills or prompts either.
+
 **Code sessions, step 2b (implementation):**
 
 - **A history row without a transcript path is skipped**, not resolved from the folder. Alternative: recompute Claude's path; consequence: such a row (only possible if the hook gave no path) is never extracted.
@@ -696,7 +713,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
   counterpart). A project folder with embedded terminals running a shell or a coding agent; Claude
-  Code and Codex panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
+  Code, Codex, and pi panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
   server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
   Code extractor prompt (not editable in Settings → Prompts); Code is treated like Teaching in the
