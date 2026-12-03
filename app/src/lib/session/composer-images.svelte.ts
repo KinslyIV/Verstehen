@@ -54,6 +54,8 @@ export function dropFiles(event: DragEvent, attach: (files: File[]) => void): vo
 export class ComposerImages {
 	items = $state<PendingImage[]>([]);
 	notice = $state<string | null>(null);
+	/** Taken images still being sent: they keep their slots, since a failed send restores them. */
+	private inFlight = $state(0);
 	uploaded = $derived(this.items.flatMap((item) => (item.image ? [item.image] : [])));
 	uploading = $derived(this.items.some((item) => item.status === 'uploading'));
 	failed = $derived(this.items.some((item) => item.status === 'failed'));
@@ -69,7 +71,7 @@ export class ComposerImages {
 			const name = file.name || 'That file';
 			if (!isSupported(file)) this.notice = `${name} is not a PNG, JPEG, GIF, WebP or BMP image.`;
 			else if (file.size > MAX_IMAGE_BYTES) this.notice = `${name} is larger than 25 MB.`;
-			else if (this.items.length >= MAX_USER_IMAGES) {
+			else if (this.items.length + this.inFlight >= MAX_USER_IMAGES) {
 				this.notice = `At most ${MAX_USER_IMAGES} images per message.`;
 				return;
 			} else this.upload(file);
@@ -99,20 +101,24 @@ export class ComposerImages {
 	take(): ReadyImage[] {
 		const ready = this.items.filter((item): item is ReadyImage => item.image !== undefined);
 		this.items = this.items.filter((item) => item.image === undefined);
+		this.inFlight += ready.length;
 		return ready;
 	}
 
 	restore(taken: ReadyImage[]): void {
+		this.inFlight = Math.max(0, this.inFlight - taken.length);
 		this.items = [...taken, ...this.items];
 	}
 
 	release(taken: ReadyImage[]): void {
+		this.inFlight = Math.max(0, this.inFlight - taken.length);
 		for (const item of taken) this.discard(item);
 	}
 
 	clear(): void {
 		for (const item of this.items) this.discard(item);
 		this.items = [];
+		this.inFlight = 0;
 		this.notice = null;
 	}
 

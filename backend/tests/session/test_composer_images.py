@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from fastapi import FastAPI
 from PIL import Image
 from pydantic_ai.messages import (
     BinaryContent,
@@ -392,6 +393,44 @@ def test_a_steer_checks_its_images_while_holding_the_images_lock(
             assert service.runtimes.get(session_id).delivery.updates == []
 
     asyncio.run(scenario())
+
+
+def test_deleting_a_session_keeps_an_image_a_live_steer_in_another_session_holds(
+    tmp_path: Path,
+):
+    image = stored_image(tmp_path)
+    blob = tmp_path / "images" / f"{image.sha256}.png"
+    with client_for(tmp_path) as client:
+        deleted_id = client.post("/api/sessions", json={}).json()["id"]
+        live_id = client.post("/api/sessions", json={}).json()["id"]
+        state = cast(FastAPI, client.app).state
+        assert client.portal is not None
+        steer = UserEntry(text="", images=[image])
+
+        async def hold_image_only_in_the_deleted_session() -> None:
+            await state.turn_service.entries_store.append(
+                deleted_id, [UserEntry(text="", images=[image])]
+            )
+            state.runtimes.get(live_id).delivery.add("composer_steer", steer)
+
+        client.portal.call(hold_image_only_in_the_deleted_session)
+        assert client.delete(f"/api/sessions/{deleted_id}").status_code == 200
+        assert blob.is_file()
+
+        async def save_the_steer() -> None:
+            runtime = state.runtimes.get(live_id)
+            run = runtime.run = TurnRun()
+            turn = TurnState(live_id, TurnInput(type="text"), runtime, [], run=run)
+            run.finishing = True
+            await state.turn_service.settle(turn, [steer])
+
+        client.portal.call(save_the_steer)
+        saved = client.get(f"/api/sessions/{live_id}").json()["entries"]
+        assert [entry["images"] for entry in saved] == [[image.model_dump(mode="json")]]
+        assert state.runtimes.get(live_id).delivery.updates == []
+        assert blob.is_file()
+        assert client.delete(f"/api/sessions/{live_id}").status_code == 200
+        assert not blob.exists()
 
 
 def test_a_side_chat_image_that_vanishes_before_the_save_leaves_no_exchange(

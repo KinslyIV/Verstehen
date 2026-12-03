@@ -130,3 +130,13 @@ async def is_tombstoned(connection: Connection, entity: str, entity_id: str) -> 
         (entity, entity_id),
     ) as cursor:
         return await cursor.fetchone() is not None
+
+
+async def retire_session_sync_log(connection: Connection, session_id: str) -> None:
+    """Drop a deleted session's superseded changes; its delete row and usage stay for peers."""
+    await connection.execute(
+        "DELETE FROM sync_log WHERE session_id = ? "
+        "AND entity IN ('session', 'entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
+        "AND NOT (entity = 'session' AND op = 'delete')",
+        (session_id,),
+    )

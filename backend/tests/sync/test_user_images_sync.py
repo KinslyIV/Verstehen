@@ -21,6 +21,8 @@ from verstehen.store.sync import (
     SyncChange,
     validate_inbound_change,
 )
+from verstehen.store.sync_log import is_tombstoned
+from verstehen.store.usage import UsageRecord, UsageStore
 from verstehen.sync.images import extract_image_refs, save_verified_image
 
 SHA = "a" * 64
@@ -260,5 +262,90 @@ def test_the_initial_snapshot_carries_side_chat_images(tmp_path: Path):
             assert (
                 server_app.state.data_dir / "images" / f"{side_image_ref.sha256}.png"
             ).is_file()
+
+    asyncio.run(run())
+
+
+def drop_blob(data_dir: Path, image: UserImage) -> None:
+    (data_dir / "images" / f"{image.sha256}.{image.extension}").unlink()
+
+
+async def logged_changes(app) -> list[SyncChange]:
+    pages, since = [], 0
+    while True:
+        changes, since, more = await app.state.sync_store.list_changes_since(
+            since, limit=1
+        )
+        pages.extend(changes)
+        if not more:
+            return pages
+
+
+def test_deleting_an_unpushed_session_with_an_image_does_not_block_the_push(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            l_db = laptop_app.state.database
+            image = stored_image(laptop_app.state.data_dir, b"deleted-before-push")
+            session = await SessionsStore(l_db).create("Gone")
+            await EntriesStore(l_db).append(
+                session.id, [UserEntry(text="", images=[image])]
+            )
+            await SessionsStore(l_db).delete(session.id)
+            drop_blob(laptop_app.state.data_dir, image)
+
+            await laptop_app.state.sync_service.sync_now()
+
+            assert (
+                await SessionsStore(server_app.state.database).get(session.id) is None
+            )
+            async with server_app.state.database.read() as connection:
+                assert await is_tombstoned(connection, "session", session.id)
+
+    asyncio.run(run())
+
+
+def test_a_server_session_deleted_with_an_image_pulls_cleanly_across_pages(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            s_db = server_app.state.database
+            image = stored_image(server_app.state.data_dir, b"deleted-on-server")
+            session = await SessionsStore(s_db).create("Gone")
+            await EntriesStore(s_db).append(
+                session.id, [UserEntry(text="", images=[image])]
+            )
+            await EntriesStore(s_db).append(session.id, [UserEntry(text="more")])
+            await UsageStore(s_db).append(
+                UsageRecord(
+                    request_id="r1",
+                    session_id=session.id,
+                    role="tutor",
+                    account="a",
+                    model="m",
+                    input_tokens=1,
+                    output_tokens=1,
+                    cache_read_tokens=0,
+                    cache_write_tokens=0,
+                    reasoning_tokens=0,
+                )
+            )
+            await SessionsStore(s_db).delete(session.id)
+            drop_blob(server_app.state.data_dir, image)
+
+            kept = {(c.entity, c.op) for c in await logged_changes(server_app)}
+            assert ("entry", "upsert") not in kept
+            assert ("session", "upsert") not in kept
+            assert {("session", "delete"), ("usage", "upsert")} <= kept
+
+            await laptop_app.state.sync_service.sync_now()
+
+            assert (
+                await SessionsStore(laptop_app.state.database).get(session.id) is None
+            )
 
     asyncio.run(run())

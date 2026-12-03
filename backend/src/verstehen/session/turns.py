@@ -1046,8 +1046,15 @@ class TurnService:
 
     async def settle(self, state: TurnState, entries: list[Entry]) -> None:
         markers = plan_blocks_for(state.entries, entries)
-        await self.entries_store.append(state.session_id, [*entries, *markers])
-        state.runtime.delivery.discard(entry.entry_id for entry in entries)
+        images = [
+            image
+            for entry in entries
+            if isinstance(entry, UserEntry)
+            for image in entry.images
+        ]
+        async with self.images_guard(images):
+            await self.entries_store.append(state.session_id, [*entries, *markers])
+            state.runtime.delivery.discard(entry.entry_id for entry in entries)
         self.notify_changed(state.session_id)
         reserve_handoff = (
             not self.runtimes.closing

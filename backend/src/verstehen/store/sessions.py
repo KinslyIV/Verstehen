@@ -10,7 +10,11 @@ from pydantic import BaseModel, Field
 from verstehen.store.database import Database
 from verstehen.store.graph import GraphLedger, GraphStore, read_ledger, write_ledger
 from verstehen.store.settings import ModelPick, ThinkingLevel
-from verstehen.store.sync_log import append_sync_log, record_tombstone
+from verstehen.store.sync_log import (
+    append_sync_log,
+    record_tombstone,
+    retire_session_sync_log,
+)
 
 SessionKind = Literal["teach", "practice", "chat", "code"]
 
@@ -211,6 +215,7 @@ class SessionsStore:
                     session_id=session_id,
                     payload={"id": session_id},
                 )
+                await retire_session_sync_log(connection, session_id)
                 self.database.mark_sync_dirty()
             return deleted
 
@@ -252,6 +257,7 @@ class SessionsStore:
                     session_id=session_id,
                     payload={"id": session_id},
                 )
+                await retire_session_sync_log(connection, session_id)
                 self.database.mark_sync_dirty()
         if changed and graph_store.changed is not None:
             graph_store.changed(revision)

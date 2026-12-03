@@ -31,6 +31,7 @@ from verstehen.store.sync_log import (
     is_tombstoned,
     local_device_id,
     record_tombstone,
+    retire_session_sync_log,
     utc_now,
 )
 
@@ -472,6 +473,7 @@ async def _apply_one(
                     summary.graph_revision = 0
                 await cursor.close()
             await connection.execute("DELETE FROM sessions WHERE id = ?", (sid,))
+            await retire_session_sync_log(connection, sid)
             summary.chats_changed.add(sid)
             return True
         if await is_tombstoned(connection, "session", sid):

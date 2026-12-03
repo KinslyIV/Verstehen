@@ -395,6 +395,7 @@ class SessionService:
                     orphaned = await self.sessions_store.delete_with_graph(
                         session_id, self.graph_store, mutate_graph
                     )
+                    orphaned -= self.runtimes.live_image_hashes()
                     await asyncio.to_thread(remove_images, self.data_dir, orphaned)
                 await self.release(session_id, session.kind)
         self.notifications.publish(

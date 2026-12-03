@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from verstehen.session.context_updates import SessionDelivery
 from verstehen.session.events import TurnEvent
+from verstehen.store.entries import UserEntry
 from verstehen.teaching.questions.inputs import DismissInput
 
 UPDATE_COOLDOWN_SECONDS = 0.025
@@ -156,6 +157,16 @@ class RuntimeRegistry:
 
     def get(self, session_id: str) -> SessionRuntime:
         return self.runtimes.setdefault(session_id, SessionRuntime())
+
+    def live_image_hashes(self) -> set[str]:
+        """Image hashes of queued or in-flight steers, which no saved entry references yet."""
+        return {
+            image.sha256
+            for runtime in self.runtimes.values()
+            for update in runtime.delivery.updates
+            if isinstance(update.entry, UserEntry)
+            for image in update.entry.images
+        }
 
     async def close(self) -> None:
         self.closing = True

@@ -139,6 +139,24 @@ test('taken_images_come_back_on_failure_and_lose_their_preview_once_accepted', a
 	expect(revoke).toHaveBeenCalledOnce();
 });
 
+test('images_being_sent_keep_their_slots_so_a_failed_send_never_restores_past_the_limit', async () => {
+	vi.mocked(api.uploadImage).mockImplementation(async () => stored(3));
+	const images = new ComposerImages();
+	images.add([file(), file(), file()]);
+	await vi.waitFor(() => expect(images.uploaded).toHaveLength(3));
+	const taken = images.take();
+	images.add([file(), file(), file(), file()]);
+	expect(images.items).toHaveLength(2);
+	expect(images.notice).toBe(`At most ${MAX_USER_IMAGES} images per message.`);
+	images.restore(taken);
+	expect(images.items).toHaveLength(MAX_USER_IMAGES);
+	await vi.waitFor(() => expect(images.uploaded).toHaveLength(MAX_USER_IMAGES));
+	images.release(images.take());
+	images.add([file()]);
+	expect(images.items).toHaveLength(1);
+	expect(images.notice).toBeNull();
+});
+
 test('pasting_an_image_attaches_it_while_a_text_paste_is_left_to_the_browser', () => {
 	const attach = vi.fn();
 	const withImage = new DataTransfer();
