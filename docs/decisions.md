@@ -519,10 +519,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
-**Session files & document viewer, Step 2 ([plan](plans/session-files.md)):**
+**Session files & document viewer, Step 2 (visual PDF snipping):**
 
-- **Deferred:** visual drag-box PDF region snipping and general learner image attachments on
-  `UserEntry`. Step 1 (attached files, viewers, **Ask** and citations) is built.
+- **Deferred:** visual drag-box PDF region snipping remains deferred. Composer image attachments, read-only citation polish, smoother token rendering, and split terminal agent picker are planned in [composer-images](plans/composer-images.md).
 
 **Code sessions, step 2 (the Code agent; [plan](plans/code-sessions.md)):**
 
@@ -692,7 +691,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Session files & document viewer
 
-- **In-app document tree & viewer (Step 1, implemented; [plan](plans/session-files.md)):** Verstehen-only
+- **In-app document tree & viewer (Step 1, implemented, PR #64):** Verstehen-only
   (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with no attached
   file tree or in-app document viewer). Teaching, Practice, and Chat sessions gain a desktop-only
   `Files` tab in the right panel (widened to max 65%), live laptop-only attached folders and
