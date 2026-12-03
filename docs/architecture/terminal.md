@@ -202,8 +202,9 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   pane's own background (the padding around xterm) takes the terminal background. xterm uses the
   `fit` and `web-links` addons.
 - **Renderer.** xterm's DOM renderer by default. **GPU rendering** loads the `webgl` addon (back to
-  DOM on context loss); it is off by default because on some GPU drivers in Qt WebEngine its glyphs
-  draw as black boxes. The pane's `data-terminal-renderer` says which one runs.
+  DOM on context loss). Its glyphs drew as black boxes on Linux/Wayland (xterm.js #5986, mipmapped
+  glyph atlas), fixed only in `@xterm/addon-webgl` 0.20 betas, so every `@xterm` package is pinned to
+  an exact beta until 0.20 is stable. The pane's `data-terminal-renderer` says which one runs.
 - **Settings → Terminal** (desktop only): a native select listing installed monospace fonts or the
   system default, a size field clamped 8 to 32, **Ligatures**, **GPU rendering** (both off by
   default), and **Colors** ("Verstehen theme" or a swatch strip of the background, foreground, and 16
