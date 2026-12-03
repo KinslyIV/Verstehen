@@ -119,7 +119,13 @@ In a scratch folder with a temporary `PI_CODING_AGENT_DIR` and `PI_OFFLINE=1`:
   reading abandoned branches, `fetch` for the turn post, `.pi` as a sensitive path.
 - `docs/feature-map.md`: the pi pane entry; `docs/status.md`.
 
-## Open after merge
+## Checked with a real pi turn (2026-12-03, at the user's request)
 
-- One real pi turn (only when the user asks, it uses their subscription) to confirm the MCP tools
-  are called and the turn is recorded.
+Verstehen on a temporary data dir, one pi pane opened through the layout route and driven over its
+WebSocket, with the user's own pi config and extensions:
+- pi declared the four `mcp__verstehen__*` tools, called `list_sessions_and_folders`, and answered
+  from its result (one session, "project");
+- Verstehen's Code prompt was in pi's system prompt (`addendum`);
+- the extension's post recorded the turn, and coverage read the session file (2 messages, nothing
+  unreadable);
+- `pi --session <that file>` resumed the conversation and quoted the earlier question.

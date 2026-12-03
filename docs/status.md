@@ -125,7 +125,7 @@ Merged into `dev` and queued for `0.2.0` on `main`:
 - **Pi as a Code agent** (branch `t3/pi-agent`; [plan](plans/pi-agent.md)): **Pi** joins Claude Code
   and Codex in the **+** and split pickers when `pi` is on PATH, as a full Code agent (prompt, the
   knowledge tools through a generated per-pane extension, end-of-turn record, resume by session file,
-  extraction of every branch; migration `0018`). One real pi turn is still to confirm with the user.
+  extraction of every branch; migration `0018`), checked with a real pi turn.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).
