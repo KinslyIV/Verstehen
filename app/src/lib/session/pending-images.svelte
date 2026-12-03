@@ -6,11 +6,17 @@
 		$props();
 	const notice = $derived(
 		acceptsImages
-			? images.notice
+			? images.notice === TEXT_ONLY_NOTICE
+				? null
+				: images.notice
 			: images.items.length
 				? `${TEXT_ONLY_NOTICE}. Remove the attached images to send.`
 				: images.notice
 	);
+
+	$effect(() => {
+		if (acceptsImages && images.notice === TEXT_ONLY_NOTICE) images.notice = null;
+	});
 </script>
 
 {#if images.items.length}
@@ -51,13 +57,21 @@
 		{/each}
 	</ul>
 	{#each images.items.filter((item) => item.error) as item (item.id)}
-		<p role="alert" class="px-2 text-xs text-destructive" data-testid="composer-image-error">
+		<p
+			role="alert"
+			class="w-full px-2 text-left text-xs text-destructive"
+			data-testid="composer-image-error"
+		>
 			{item.name}: {item.error}
 		</p>
 	{/each}
 {/if}
 {#if notice}
-	<p role="alert" class="px-2 text-xs text-destructive" data-testid="composer-images-notice">
+	<p
+		role="alert"
+		class="w-full px-2 text-left text-xs text-destructive"
+		data-testid="composer-images-notice"
+	>
 		{notice}
 	</p>
 {/if}

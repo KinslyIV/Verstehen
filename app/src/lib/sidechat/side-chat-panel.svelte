@@ -101,16 +101,20 @@
 				{#if message.role === 'user'}
 					<div
 						data-testid="side-learner-message"
-						class="ml-auto flex w-fit max-w-[85%] flex-col gap-1.5 rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]"
+						class="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1.5"
 					>
-						{#each message.quotes ?? [] as quote, index (index)}<blockquote
-								class="line-clamp-3 border-l-2 border-border pl-2 text-xs text-muted-foreground italic"
-							>
-								{quote}
-							</blockquote>{/each}
 						<MessageImages images={message.images ?? []} />
-						{#if message.text.trim() || !message.images?.length}
-							<p class="font-medium whitespace-pre-wrap">{message.text}</p>
+						{#if (message.quotes?.length ?? 0) > 0 || message.text.trim() || !message.images?.length}
+							<div class="rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]">
+								{#each message.quotes ?? [] as quote, index (index)}<blockquote
+										class="line-clamp-3 border-l-2 border-border pl-2 text-xs text-muted-foreground italic"
+									>
+										{quote}
+									</blockquote>{/each}
+								{#if message.text.trim() || !message.images?.length}
+									<p class="font-medium whitespace-pre-wrap">{message.text}</p>
+								{/if}
+							</div>
 						{/if}
 					</div>
 				{:else}

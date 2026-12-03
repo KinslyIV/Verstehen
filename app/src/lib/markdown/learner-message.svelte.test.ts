@@ -77,3 +77,11 @@ test('a_message_with_text_and_images_keeps_its_bubble_and_copy_button', async ()
 	await expect.element(screen.getByText('Why is this?')).toBeVisible();
 	await expect.element(screen.getByRole('button', { name: 'Copy your message' })).toBeVisible();
 });
+
+test('rerendering_with_a_fresh_image_object_of_the_same_hash_does_not_refetch', async () => {
+	const screen = await render(LearnerMessage, { content: 'Look', images: [{ ...sent }] });
+	await expect.element(screen.getByTestId('message-image')).toBeVisible();
+	await screen.rerender({ content: 'Look again', images: [{ ...sent }] });
+	await expect.element(screen.getByText('Look again')).toBeVisible();
+	expect(api.getImage).toHaveBeenCalledTimes(1);
+});

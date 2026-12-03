@@ -300,3 +300,16 @@ test('attached_images_turn_next_problem_and_stop_into_send', async () => {
 		.element(screen.getByRole('button', { name: 'Stop', exact: true }))
 		.not.toBeInTheDocument();
 });
+
+test('switching_back_to_a_vision_model_clears_a_stale_text_only_notice', async () => {
+	const images = new ComposerImages();
+	const screen = await render(Composer, { onsend: vi.fn(), images, acceptsImages: false });
+	pickFiles(png());
+	await expect
+		.element(screen.getByTestId('composer-images-notice'))
+		.toHaveTextContent('Current model does not accept images');
+	await screen.rerender({ onsend: vi.fn(), images, acceptsImages: true });
+	await expect.element(screen.getByTestId('composer-images-notice')).not.toBeInTheDocument();
+	await screen.rerender({ onsend: vi.fn(), images, acceptsImages: false });
+	await expect.element(screen.getByTestId('composer-images-notice')).not.toBeInTheDocument();
+});

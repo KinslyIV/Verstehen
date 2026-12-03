@@ -4,17 +4,20 @@
 	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
 
 	let { image }: { image: UserImage } = $props();
+	const sha256 = $derived(image.sha256);
+	const extension = $derived(image.extension);
 	let url = $state<string>();
 	let failed = $state(false);
 	let zoom = $state<ZoomDialog>();
 
 	$effect(() => {
-		const { sha256, extension } = image;
+		const hash = sha256;
+		const ext = extension;
 		url = undefined;
 		failed = false;
 		const controller = new AbortController();
 		let objectUrl: string | undefined;
-		void getImage(sha256, extension, controller.signal)
+		void getImage(hash, ext, controller.signal)
 			.then((blob) => {
 				if (controller.signal.aborted) return;
 				objectUrl = URL.createObjectURL(blob);

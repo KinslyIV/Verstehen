@@ -144,6 +144,7 @@ test('composer-images', async ({ page }, testInfo) => {
 	await page.keyboard.press('Control+k');
 	await page.getByRole('button', { name: 'Scripted teacher', exact: true }).click();
 	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('composer-images-notice')).not.toBeAttached();
 	await learnerInput.fill('');
 
 	await page.getByTestId('side-conversation-button').last().click();
