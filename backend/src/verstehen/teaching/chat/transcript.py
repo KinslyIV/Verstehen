@@ -107,8 +107,8 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
     items: list[str] = []
     for entry in entries:
         if isinstance(entry, UserEntry):
-            if entry.text.strip():
-                text = format_user_entry_text(entry).strip()
+            if entry.text.strip() or entry.images:
+                text = format_user_entry_text(entry, include_image_note=True).strip()
                 items.append(_strip_data_urls(f"[USER] {text}"))
         elif isinstance(entry, AssistantEntry):
             blocks = [

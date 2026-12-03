@@ -1,7 +1,8 @@
 import re
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
+from verstehen.store.entries import MAX_USER_IMAGES, UserImage
 from verstehen.store.side_chats import SideAnchor
 from verstehen.teaching.compaction import text_chars
 
@@ -20,6 +21,7 @@ class SideAskInput(BaseModel):
     anchor: SideAnchor | None = None
     text: str = ""
     quotes: list[str] = Field(default_factory=list)
+    images: list[UserImage] = Field(default_factory=list, max_length=MAX_USER_IMAGES)
     retry: bool = False
     request_id: str | None = None
     working: str | None = None
@@ -36,6 +38,19 @@ def clip(text: str, maximum: int, *, ellipsis: bool = True) -> str:
         "utf-16-le", errors="ignore"
     )
     return prefix + ("…" if ellipsis else "")
+
+
+def parse_images(raw: object) -> list[UserImage]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
+        raise SideChatInputError("images must be an array of objects")
+    if len(raw) > MAX_USER_IMAGES:
+        raise SideChatInputError(f"at most {MAX_USER_IMAGES} images per question")
+    try:
+        return [UserImage.model_validate(item) for item in raw]
+    except ValidationError as error:
+        raise SideChatInputError("images contains an invalid image") from error
 
 
 def parse_side_ask_input(raw: object) -> SideAskInput:
@@ -55,7 +70,8 @@ def parse_side_ask_input(raw: object) -> SideAskInput:
         return SideAskInput(thread_id=raw["thread_id"], retry=True, **extra)
     text = raw.get("text")
     text = text.strip() if isinstance(text, str) else ""
-    if not text:
+    images = parse_images(raw.get("images"))
+    if not text and not images:
         raise SideChatInputError("text must be a non-empty string")
     if text_chars(text) > SIDE_QUESTION_MAX_CHARS:
         raise SideChatInputError("text exceeds 8000 characters")
@@ -67,7 +83,10 @@ def parse_side_ask_input(raw: object) -> SideAskInput:
     if len(quotes) > SIDE_QUOTES_MAX:
         raise SideChatInputError("at most 5 quotes per question")
     fields = dict(
-        text=text, quotes=[clip(q, SIDE_QUOTE_MAX_CHARS) for q in quotes], **extra
+        text=text,
+        quotes=[clip(q, SIDE_QUOTE_MAX_CHARS) for q in quotes],
+        images=images,
+        **extra,
     )
     if "thread_id" in raw:
         if not valid_id(raw["thread_id"]):

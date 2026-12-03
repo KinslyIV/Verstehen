@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.messages import (
+    BinaryContent,
     ModelMessage,
     ModelRequest,
     ModelResponse,
@@ -20,7 +21,9 @@ from pydantic_ai.settings import ModelSettings
 from verstehen.providers.fake import script_role
 from verstehen.providers.resolve import ResolvedModel
 from verstehen.sidechat.turns import SideModelTurn
+from verstehen.store.entries import omitted_images_note
 from verstehen.store.settings import SettingsStore
+from verstehen.teaching.files.read import load_user_images
 from verstehen.teaching.prompts import (
     fragment_text,
     join_fragments,
@@ -64,6 +67,49 @@ class SideAnswerModel(WrapperModel):
                 self.response = stream.get()
 
 
+def side_model_message(turn: SideModelTurn, data_dir: Path) -> ModelMessage:
+    """A user turn carries its images as bytes; missing files are named in its text."""
+    if turn.role == "assistant":
+        return ModelResponse(parts=[TextPart(turn.text)])
+    loaded = load_user_images(turn.images, data_dir)
+    images: list[BinaryContent] = [image for image in loaded if image is not None]
+    if not images:
+        missing = omitted_images_note(len(loaded), "file not found")
+        text = "\n\n".join(filter(None, [missing, turn.text]))
+        return ModelRequest(parts=[UserPromptPart(text)])
+    note = omitted_images_note(len(loaded) - len(images), "file not found")
+    text = "\n\n".join(filter(None, [note, turn.text]))
+    return ModelRequest(parts=[UserPromptPart([text, *images])])
+
+
+TEXT_COOLDOWN_SECONDS = 0.025
+
+
+class CoalescedText:
+    """Pass the first text on at once, then at most one update per cooldown, ending with the latest."""
+
+    def __init__(self, on_text: Callable[[str], None]):
+        self.on_text = on_text
+        self.pending: str | None = None
+        self.timer: asyncio.TimerHandle | None = None
+
+    def push(self, text: str) -> None:
+        self.pending = text
+        if self.timer is None:
+            self.flush()
+            self.timer = asyncio.get_running_loop().call_later(
+                TEXT_COOLDOWN_SECONDS, self.flush
+            )
+
+    def flush(self) -> None:
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
+        if self.pending is not None:
+            text, self.pending = self.pending, None
+            self.on_text(text)
+
+
 @dataclass
 class SideAnswerResult:
     text: str
@@ -77,17 +123,14 @@ async def stream_side_answer(
     instructions: str,
     turns: list[SideModelTurn],
     on_text: Callable[[str], None],
+    data_dir: Path,
 ) -> SideAnswerResult:
     model = SideAnswerModel(resolved)
-    history: list[ModelMessage] = [
-        ModelRequest(parts=[UserPromptPart(turn.text)])
-        if turn.role == "user"
-        else ModelResponse(parts=[TextPart(turn.text)])
-        for turn in turns
-    ]
+    history = [side_model_message(turn, data_dir) for turn in turns]
     text = ""
     outcome: Literal["done", "aborted", "error"] = "done"
     error = None
+    coalesced = CoalescedText(on_text)
     token = script_role.set("sideQuestion")
     try:
         agent = Agent(
@@ -97,14 +140,15 @@ async def stream_side_answer(
             model_settings=resolved.settings,
         )
         async with agent.run_stream(message_history=history) as result:
-            async for text in result.stream_text(debounce_by=0.1):
-                on_text(text)
+            async for text in result.stream_text(debounce_by=None):
+                coalesced.push(text)
     except asyncio.CancelledError:
         outcome = "aborted"
     except Exception as failure:
         outcome = "error"
         error = str(failure) or "The model call failed."
     finally:
+        coalesced.flush()
         script_role.reset(token)
     if model.response is not None:
         captured = "".join(

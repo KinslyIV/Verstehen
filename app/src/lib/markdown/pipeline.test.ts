@@ -1,8 +1,11 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import type { Element, Root } from 'hast';
 import { sessionFileContentUrl } from '#lib/api/client.js';
 import { resolveRelativeImagePath } from '#lib/files/preview.js';
-import { parseDocumentMarkdown } from './pipeline.js';
+import * as mathDelimiters from './math-delims.js';
+import { parseDocumentMarkdown, parseMarkdown } from './pipeline.js';
+
+vi.mock('./math-delims.js', { spy: true });
 
 function images(tree: Root): Element[] {
 	const found: Element[] = [];
@@ -38,4 +41,28 @@ test('parent_directory_images_render_with_the_current_session_url', () => {
 	expect(String(images(tree)[0].properties.src)).toBe(
 		sessionFileContentUrl('this-session', '/docs/images/fig.png')
 	);
+});
+
+test('parse_markdown_returns_the_cached_tree_for_repeated_text', () => {
+	expect(parseMarkdown('Same **text**', false)).toBe(parseMarkdown('Same **text**', false));
+	expect(parseMarkdown('Same **tail', true)).toBe(parseMarkdown('Same **tail', true));
+});
+
+test('parse_markdown_keeps_streaming_and_settled_trees_apart', () => {
+	const streaming = parseMarkdown('Open **bold', true);
+	const settled = parseMarkdown('Open **bold', false);
+	expect(streaming).not.toBe(settled);
+	expect(JSON.stringify(streaming)).toContain('"strong"');
+	expect(JSON.stringify(settled)).not.toContain('"strong"');
+});
+
+test('parse_markdown_transforms_math_delimiters_once_unless_already_transformed', () => {
+	const transform = vi.mocked(mathDelimiters.transformMathDelimiters);
+	transform.mockClear();
+	const raw = parseMarkdown(String.raw`Legacy \(x^2\) math`, false);
+	expect(transform).toHaveBeenCalledTimes(1);
+	transform.mockClear();
+	const done = parseMarkdown('Legacy $$x^2$$ math', false, { mathTransformed: true });
+	expect(transform).not.toHaveBeenCalled();
+	expect(JSON.stringify(done)).toBe(JSON.stringify(raw));
 });

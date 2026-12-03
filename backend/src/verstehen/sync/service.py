@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -63,6 +63,7 @@ class SyncService:
         *,
         prompt_lock: asyncio.Lock | None = None,
         prompt_edit_lock: asyncio.Lock,
+        images_lock: asyncio.Lock | None = None,
         client_factory: Callable[[], httpx2.AsyncClient] = lambda: httpx2.AsyncClient(
             trust_env=False
         ),
@@ -78,6 +79,7 @@ class SyncService:
         self.data_dir = data_dir
         self._prompt_lock = prompt_lock or asyncio.Lock()
         self._edit_lock = prompt_edit_lock
+        self._images_lock = images_lock or asyncio.Lock()
         self._client_factory = client_factory
         self._debounce_seconds = debounce_seconds
         self._fallback_seconds = fallback_seconds
@@ -90,6 +92,7 @@ class SyncService:
         self.connection_generation = 0
         self._sync_lock = asyncio.Lock()
         self._deferred: dict[str, list[SyncChange]] = {}
+        self._pinned_pull_hashes: set[str] = set()
         self._seen_seq: int = 0
         self._closed = False
         self._debounce_handle: asyncio.TimerHandle | None = None
@@ -97,6 +100,15 @@ class SyncService:
         self._local_watch_task: asyncio.Task[None] | None = None
         self._sse_task: asyncio.Task[None] | None = None
         self._fallback_task: asyncio.Task[None] | None = None
+
+    def live_image_hashes(self) -> set[str]:
+        """Blobs a pull is downloading or a deferred session still needs; deleting another session keeps them."""
+        deferred = {
+            sha256
+            for queue in self._deferred.values()
+            for sha256, _ in extract_image_refs(queue)
+        }
+        return set(self._pinned_pull_hashes) | deferred
 
     @property
     def deferred_sessions(self) -> list[str]:
@@ -462,6 +474,15 @@ class SyncService:
         )
         return max(0, earliest - 1)
 
+    @asynccontextmanager
+    async def _held_images_lock(self, changes: list[SyncChange]):
+        """Hold the images lock while committing changes that reference image blobs."""
+        if not extract_image_refs(changes):
+            yield
+            return
+        async with self._images_lock:
+            yield
+
     async def _flush_deferred_unlocked(self, session_id: str) -> int:
         queued = self._deferred.get(session_id)
         if not queued:
@@ -478,7 +499,7 @@ class SyncService:
                 def forget_deferred() -> None:
                     self._deferred.pop(session_id, None)
 
-                async with self._edit_lock:
+                async with self._edit_lock, self._held_images_lock(queued):
                     summary = await self._apply_pulled(
                         queued,
                         forget_deferred,
@@ -637,57 +658,67 @@ class SyncService:
             changes = [SyncChange.model_validate(item) for item in data["changes"]]
             latest_seq = int(data["latest_seq"])
             has_more = bool(data["has_more"])
+            pull_hashes = {sha256 for sha256, _ in extract_image_refs(changes)}
 
-            if changes:
-                await self._download_missing_images(
-                    client, server_url, headers, changes
-                )
-
-            session_ids = sorted(
-                {c.session_id for c in changes if c.session_id is not None}
-            )
-            async with self._prompt_lock:
-                write_winners, rollback_winners = self._make_prompt_hooks()
-                async with AsyncExitStack() as stack:
-                    for sid in session_ids:
-                        await stack.enter_async_context(self.runtimes.get(sid).lock)
-                    ready: list[SyncChange] = []
-                    new_deferred: dict[str, list[SyncChange]] = {}
-                    for change in changes:
-                        sid = change.session_id
-                        if sid is not None:
-                            runtime = self.runtimes.get(sid)
-                            is_busy = (
-                                runtime.run is not None
-                                or runtime.compaction is not None
-                                or sid in self._deferred
-                                or sid in new_deferred
-                            )
-                            if is_busy:
-                                new_deferred.setdefault(sid, []).append(change)
-                                continue
-                        ready.append(change)
-
-                    provisional_seen = max(self._seen_seq, latest_seq)
-                    provisional_deferred = {k: [*v] for k, v in self._deferred.items()}
-                    for sid, items in new_deferred.items():
-                        provisional_deferred.setdefault(sid, []).extend(items)
-                    db_cursor = self._compute_db_cursor(
-                        provisional_deferred, provisional_seen
+            try:
+                if pull_hashes:
+                    async with self._images_lock:
+                        self._pinned_pull_hashes |= pull_hashes
+                    await self._download_missing_images(
+                        client, server_url, headers, changes
                     )
+                session_ids = sorted(
+                    {c.session_id for c in changes if c.session_id is not None}
+                )
+                async with self._prompt_lock:
+                    write_winners, rollback_winners = self._make_prompt_hooks()
+                    async with AsyncExitStack() as stack:
+                        for sid in session_ids:
+                            await stack.enter_async_context(self.runtimes.get(sid).lock)
+                        ready: list[SyncChange] = []
+                        new_deferred: dict[str, list[SyncChange]] = {}
+                        for change in changes:
+                            sid = change.session_id
+                            if sid is not None:
+                                runtime = self.runtimes.get(sid)
+                                is_busy = (
+                                    runtime.run is not None
+                                    or runtime.compaction is not None
+                                    or sid in self._deferred
+                                    or sid in new_deferred
+                                )
+                                if is_busy:
+                                    new_deferred.setdefault(sid, []).append(change)
+                                    continue
+                            ready.append(change)
 
-                    def remember_pull() -> None:
-                        self._seen_seq = provisional_seen
-                        self._deferred = provisional_deferred
-
-                    async with self._edit_lock:
-                        await self._apply_pulled(
-                            ready,
-                            remember_pull,
-                            advance_pulled_seq=db_cursor,
-                            on_prompt_winners=write_winners,
-                            on_prompt_rollback=rollback_winners,
+                        provisional_seen = max(self._seen_seq, latest_seq)
+                        provisional_deferred = {
+                            k: [*v] for k, v in self._deferred.items()
+                        }
+                        for sid, items in new_deferred.items():
+                            provisional_deferred.setdefault(sid, []).extend(items)
+                        db_cursor = self._compute_db_cursor(
+                            provisional_deferred, provisional_seen
                         )
+
+                        def remember_pull() -> None:
+                            self._seen_seq = provisional_seen
+                            self._deferred = provisional_deferred
+
+                        async with (
+                            self._edit_lock,
+                            self._held_images_lock(changes),
+                        ):
+                            await self._apply_pulled(
+                                ready,
+                                remember_pull,
+                                advance_pulled_seq=db_cursor,
+                                on_prompt_winners=write_winners,
+                                on_prompt_rollback=rollback_winners,
+                            )
+            finally:
+                self._pinned_pull_hashes.clear()
 
             await self._wait_for_releases()
             if not has_more:

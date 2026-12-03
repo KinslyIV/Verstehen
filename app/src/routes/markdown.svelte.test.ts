@@ -78,11 +78,11 @@ for (const theme of ['dark', 'light'] as const)
 			'**bold TAIL'
 		]) {
 			await screen.rerender({ content: source });
-			await tick();
-			if (source.includes('TAIL')) expect(document.body.textContent).toContain('TAIL');
-			if (source.includes('<b')) expect(document.body.textContent).toContain('<b');
+			if (source.includes('TAIL'))
+				await expect.poll(() => document.body.textContent).toContain('TAIL');
+			if (source.includes('<b')) await expect.poll(() => document.body.textContent).toContain('<b');
 		}
-		expect(document.querySelector('strong')?.textContent).toBe('bold TAIL');
+		await expect.poll(() => document.querySelector('strong')?.textContent).toBe('bold TAIL');
 		for (let i = 0; i <= streamingFixture.length; i++) {
 			await screen.rerender({ content: streamingFixture.slice(0, i) });
 			await tick();
@@ -90,7 +90,7 @@ for (const theme of ['dark', 'light'] as const)
 				document.querySelectorAll('.markdown script, .markdown img, .katex-error')
 			).toHaveLength(0);
 		}
-		expect(annotations()).toEqual(['a<b']);
+		await expect.poll(annotations).toEqual(['a<b']);
 	});
 
 for (const theme of ['dark', 'light']) {
@@ -231,11 +231,11 @@ test('mermaid_streaming_updates_render_latest_source_and_recover_after_error', a
 	await expect
 		.poll(() => document.querySelector('[data-testid="md-mermaid"] svg')?.textContent)
 		.toContain('C');
-	await screen.rerender({ content: '```mermaid\nnot a diagram' });
+	await screen.rerender({ content: '```mermaid\nnot a diagram', streaming: false });
 	await expect.element(page.getByText('Diagram failed to render')).toBeVisible();
 	await page.getByRole('button', { name: 'Retry', exact: true }).click();
 	await expect.element(page.getByText('Diagram failed to render')).toBeVisible();
-	await screen.rerender({ content: '```mermaid\ngraph LR\n A --> D' });
+	await screen.rerender({ content: '```mermaid\ngraph LR\n A --> D', streaming: true });
 	await expect
 		.poll(() => document.querySelector('[data-testid="md-mermaid"] svg')?.textContent)
 		.toContain('D');
@@ -252,7 +252,7 @@ test('long_stream_keeps_finalized_dom_stable', async () => {
 		await screen.rerender({ content: prefix + streamingFixture.slice(0, i) });
 	expect(document.querySelector('.markdown p')).toBe(first);
 	expect(document.querySelectorAll('.katex-error')).toHaveLength(0);
-	expect(annotations()).toHaveLength(51);
+	await expect.poll(annotations).toHaveLength(51);
 });
 
 test('all_five_alert_markers_are_case_insensitive_and_require_a_marker_line', async () => {

@@ -2,6 +2,7 @@
 	import {
 		ArrowRight,
 		ArrowUp,
+		ImagePlus,
 		LoaderCircle,
 		MessageCircleQuestion,
 		Square,
@@ -10,11 +11,27 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
+	import { dragOverFiles, dropFiles, pasteImages } from '#lib/session/composer-images.svelte.js';
+	import MessageImages from '#lib/session/message-images.svelte';
+	import PendingImages from '#lib/session/pending-images.svelte';
 	import type { SideChatFeed } from './feed.svelte.js';
 	import { placeholder, SIDE_QUESTION_MAX_CHARS } from './thread.js';
 
-	let { feed }: { feed: SideChatFeed } = $props();
+	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
+	const images = $derived(feed.images);
 	let input = $state<HTMLTextAreaElement | null>(null);
+	let imageInput = $state<HTMLInputElement | null>(null);
+	const canSend = $derived(
+		(feed.draft.trim() !== '' || images.items.length > 0) &&
+			!images.uploading &&
+			!images.failed &&
+			(acceptsImages || images.items.length === 0)
+	);
+	const attach = (files: File[]) => images.add(files, acceptsImages);
+
+	async function send() {
+		if (canSend) await feed.send();
+	}
 	let scroller = $state<HTMLDivElement | null>(null);
 
 	$effect(() => {
@@ -33,7 +50,7 @@
 		if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
 			event.preventDefault();
 			event.stopPropagation();
-			void feed.send();
+			void send();
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			event.stopPropagation();
@@ -69,14 +86,21 @@
 				{#if message.role === 'user'}
 					<div
 						data-testid="side-learner-message"
-						class="ml-auto flex w-fit max-w-[85%] flex-col gap-1.5 rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]"
+						class="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1.5"
 					>
-						{#each message.quotes ?? [] as quote, index (index)}<blockquote
-								class="line-clamp-3 border-l-2 border-border pl-2 text-xs text-muted-foreground italic"
-							>
-								{quote}
-							</blockquote>{/each}
-						<p class="font-medium whitespace-pre-wrap">{message.text}</p>
+						<MessageImages images={message.images ?? []} />
+						{#if (message.quotes?.length ?? 0) > 0 || message.text.trim() || !message.images?.length}
+							<div class="rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]">
+								{#each message.quotes ?? [] as quote, index (index)}<blockquote
+										class="line-clamp-3 border-l-2 border-border pl-2 text-xs text-muted-foreground italic"
+									>
+										{quote}
+									</blockquote>{/each}
+								{#if message.text.trim() || !message.images?.length}
+									<p class="font-medium whitespace-pre-wrap">{message.text}</p>
+								{/if}
+							</div>
+						{/if}
 					</div>
 				{:else}
 					<div data-testid="side-helper-message" class="flex flex-col gap-1.5">
@@ -128,7 +152,13 @@
 				>
 					{feed.pendingQuote}
 				</blockquote>{/if}
-			<InputGroup.Root class="rounded-xl bg-card shadow-sm">
+			<InputGroup.Root
+				class="rounded-xl bg-card shadow-sm"
+				onpaste={(event) => pasteImages(event, attach)}
+				ondragover={dragOverFiles}
+				ondrop={(event) => dropFiles(event, attach)}
+			>
+				<PendingImages {images} {acceptsImages} />
 				<InputGroup.Textarea
 					bind:ref={input}
 					value={feed.draft}
@@ -142,6 +172,27 @@
 					class="min-h-10"
 				/>
 				<InputGroup.Addon align="block-end" class="justify-end">
+					<input
+						bind:this={imageInput}
+						type="file"
+						accept="image/*"
+						multiple
+						hidden
+						data-testid="side-chat-image-input"
+						onchange={(event) => {
+							attach([...(event.currentTarget.files ?? [])]);
+							event.currentTarget.value = '';
+						}}
+					/>
+					<InputGroup.Button
+						data-testid="side-chat-attach-image"
+						aria-label="Attach image"
+						size="icon-sm"
+						class="mr-auto"
+						onclick={() => (acceptsImages ? imageInput?.click() : images.add([], false))}
+					>
+						<ImagePlus class="size-4" />
+					</InputGroup.Button>
 					{#if feed.answering}<InputGroup.Button
 							aria-label="Stop side answer"
 							size="icon-sm"
@@ -153,8 +204,8 @@
 							aria-label="Send side question"
 							variant="default"
 							size="icon-sm"
-							disabled={!feed.draft.trim()}
-							onclick={() => void feed.send()}
+							disabled={!canSend}
+							onclick={() => void send()}
 						>
 							<ArrowUp class="size-4" />
 						</InputGroup.Button>{/if}

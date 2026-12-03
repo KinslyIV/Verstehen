@@ -1,7 +1,38 @@
-import { expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { userEvent } from 'vitest/browser';
+import * as api from '#lib/api/client.js';
+import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 import Composer from './composer.svelte';
+
+const connection = vi.hoisted(() => ({ mode: 'sidecar' as 'sidecar' | 'remote' }));
+vi.mock('#lib/api/connection.js', async (original) => ({
+	...(await original<typeof import('#lib/api/connection.js')>()),
+	clientMode: () => connection.mode
+}));
+vi.mock('#lib/api/client.js', async (original) => ({
+	...(await original<typeof api>()),
+	uploadImage: vi.fn()
+}));
+
+const stored: api.UserImage = { sha256: 'a'.repeat(64), extension: 'png', width: 8, height: 6 };
+const png = (name = 'a.png') => new File([new Uint8Array(4)], name, { type: 'image/png' });
+const transferOf = (...files: File[]) => {
+	const transfer = new DataTransfer();
+	files.forEach((file) => transfer.items.add(file));
+	return transfer;
+};
+const imageInput = () =>
+	document.querySelector<HTMLInputElement>('[data-testid="composer-image-input"]')!;
+function pickFiles(...files: File[]) {
+	imageInput().files = transferOf(...files).files;
+	imageInput().dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+beforeEach(() => {
+	connection.mode = 'sidecar';
+	vi.mocked(api.uploadImage).mockReset().mockResolvedValue(stored);
+});
 test('enter_sends_but_shift_enter_keeps_a_newline', async () => {
 	const send = vi.fn();
 	const screen = await render(Composer, { onsend: send });
@@ -105,4 +136,233 @@ test('more_than_five_quotes_show_a_limit_and_block_sending', async () => {
 	await userEvent.keyboard('{Enter}');
 	expect(send).not.toHaveBeenCalled();
 	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+});
+
+test('the_textarea_is_one_line_shorter', async () => {
+	const screen = await render(Composer, { onsend: vi.fn() });
+	const className = screen.getByRole('textbox').element().className;
+	expect(className).toContain('min-h-14');
+	expect(className).not.toContain('min-h-20');
+});
+
+test('desktop_attach_opens_a_menu_of_image_file_and_folder', async () => {
+	const file = vi.fn();
+	const folder = vi.fn();
+	const screen = await render(Composer, {
+		onsend: vi.fn(),
+		onattachfile: file,
+		onattachfolder: folder
+	});
+	await screen.getByTestId('composer-attach').click();
+	await expect.element(screen.getByTestId('composer-attach-image')).toBeVisible();
+	await screen.getByTestId('composer-attach-file').click();
+	expect(file).toHaveBeenCalledOnce();
+	await screen.getByTestId('composer-attach').click();
+	await screen.getByTestId('composer-attach-folder').click();
+	expect(folder).toHaveBeenCalledOnce();
+});
+
+test('the_menu_image_entry_opens_the_image_picker', async () => {
+	const screen = await render(Composer, { onsend: vi.fn(), onattachfile: vi.fn() });
+	const open = vi.spyOn(imageInput(), 'click').mockImplementation(() => {});
+	await screen.getByTestId('composer-attach').click();
+	await screen.getByTestId('composer-attach-image').click();
+	expect(open).toHaveBeenCalledOnce();
+});
+
+test('the_menu_image_entry_shows_the_text_only_notice_without_opening_the_picker', async () => {
+	const file = vi.fn();
+	const screen = await render(Composer, {
+		onsend: vi.fn(),
+		onattachfile: file,
+		acceptsImages: false
+	});
+	const open = vi.spyOn(imageInput(), 'click').mockImplementation(() => {});
+	await screen.getByTestId('composer-attach').click();
+	await screen.getByTestId('composer-attach-image').click();
+	expect(open).not.toHaveBeenCalled();
+	await expect
+		.element(screen.getByTestId('composer-images-notice'))
+		.toHaveTextContent('Current model does not accept images');
+	await expect.element(screen.getByTestId('composer-attach-image')).not.toBeInTheDocument();
+	await screen.getByTestId('composer-attach').click();
+	await screen.getByTestId('composer-attach-file').click();
+	expect(file).toHaveBeenCalledOnce();
+});
+
+test('a_remote_client_attach_opens_the_image_picker_without_a_menu', async () => {
+	connection.mode = 'remote';
+	const screen = await render(Composer, { onsend: vi.fn(), onattachfile: vi.fn() });
+	const open = vi.spyOn(imageInput(), 'click').mockImplementation(() => {});
+	await screen.getByTestId('composer-attach').click();
+	expect(open).toHaveBeenCalledOnce();
+	await expect.element(screen.getByTestId('composer-attach-image')).not.toBeInTheDocument();
+});
+
+test('picked_pasted_and_dropped_images_upload_and_can_be_removed', async () => {
+	const images = new ComposerImages();
+	const screen = await render(Composer, { onsend: vi.fn(), images });
+	pickFiles(png('picked.png'));
+	await expect.poll(() => images.uploaded).toEqual([stored]);
+	const pasted = new ClipboardEvent('paste', {
+		clipboardData: transferOf(png('pasted.png')),
+		bubbles: true,
+		cancelable: true
+	});
+	screen.getByRole('textbox').element().dispatchEvent(pasted);
+	expect(pasted.defaultPrevented).toBe(true);
+	const dropped = new DragEvent('drop', {
+		dataTransfer: transferOf(png('dropped.png')),
+		bubbles: true,
+		cancelable: true
+	});
+	screen.getByRole('textbox').element().dispatchEvent(dropped);
+	await expect.poll(() => images.uploaded.length).toBe(3);
+	await expect.element(screen.getByTestId('composer-image').nth(2)).toBeVisible();
+	await screen.getByRole('button', { name: 'Remove image picked.png' }).click();
+	expect(images.items.map((item) => item.name)).toEqual(['pasted.png', 'dropped.png']);
+});
+
+test('a_text_paste_is_left_to_the_textarea', async () => {
+	const images = new ComposerImages();
+	const screen = await render(Composer, { onsend: vi.fn(), images });
+	const transfer = new DataTransfer();
+	transfer.setData('text/plain', 'hello');
+	const paste = new ClipboardEvent('paste', {
+		clipboardData: transfer,
+		bubbles: true,
+		cancelable: true
+	});
+	screen.getByRole('textbox').element().dispatchEvent(paste);
+	expect(paste.defaultPrevented).toBe(false);
+	expect(images.items).toEqual([]);
+});
+
+test('a_sixth_image_is_refused_with_a_notice', async () => {
+	const images = new ComposerImages();
+	const screen = await render(Composer, { onsend: vi.fn(), images });
+	pickFiles(...Array.from({ length: 6 }, (_, index) => png(`${index}.png`)));
+	await expect
+		.element(screen.getByTestId('composer-images-notice'))
+		.toHaveTextContent('At most 5 images per message.');
+	expect(images.items).toHaveLength(5);
+	expect(api.uploadImage).toHaveBeenCalledTimes(5);
+});
+
+test('an_image_only_message_can_be_sent_with_send_or_enter', async () => {
+	const send = vi.fn();
+	const images = new ComposerImages();
+	const screen = await render(Composer, { onsend: send, images });
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+	images.addUploaded([stored]);
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+	await screen.getByRole('button', { name: 'Send', exact: true }).click();
+	await screen.getByRole('textbox').click();
+	await userEvent.keyboard('{Enter}');
+	expect(send).toHaveBeenCalledTimes(2);
+});
+
+test('send_waits_for_an_uploading_image', async () => {
+	let finish!: (image: api.UserImage) => void;
+	vi.mocked(api.uploadImage).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+	const send = vi.fn();
+	const images = new ComposerImages();
+	const screen = await render(Composer, { onsend: send, images });
+	await screen.getByRole('textbox').fill('Look at this');
+	pickFiles(png());
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+	await userEvent.keyboard('{Enter}');
+	expect(send).not.toHaveBeenCalled();
+	finish(stored);
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+});
+
+test('a_failed_upload_shows_its_error_and_blocks_sending_until_removed', async () => {
+	vi.mocked(api.uploadImage).mockRejectedValueOnce(new Error('Image is corrupt.'));
+	const images = new ComposerImages();
+	const screen = await render(Composer, { onsend: vi.fn(), images });
+	await screen.getByRole('textbox').fill('Look');
+	pickFiles(png('bad.png'));
+	await expect
+		.element(screen.getByTestId('composer-image-error'))
+		.toHaveTextContent('bad.png: Image is corrupt.');
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+	await screen.getByRole('button', { name: 'Remove image bad.png' }).click();
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+});
+
+test('a_text_only_model_blocks_attaching_and_sending_attached_images', async () => {
+	const images = new ComposerImages();
+	const screen = await render(Composer, { onsend: vi.fn(), images, acceptsImages: false });
+	pickFiles(png());
+	await expect
+		.element(screen.getByTestId('composer-images-notice'))
+		.toHaveTextContent('Current model does not accept images');
+	expect(images.items).toEqual([]);
+	expect(api.uploadImage).not.toHaveBeenCalled();
+	images.addUploaded([stored]);
+	await screen.getByRole('textbox').fill('Hello');
+	await expect
+		.element(screen.getByTestId('composer-images-notice'))
+		.toMatchTextContent(/Remove the attached images/);
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+});
+
+test('attached_images_turn_next_problem_and_stop_into_send', async () => {
+	const images = new ComposerImages();
+	images.addUploaded([stored]);
+	const screen = await render(Composer, { nextReady: true, onsend: vi.fn(), images });
+	await expect.element(screen.getByTestId('next-problem')).not.toBeInTheDocument();
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+	await screen.rerender({ nextReady: false, busy: true, onsend: vi.fn(), images });
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+	await expect
+		.element(screen.getByRole('button', { name: 'Stop', exact: true }))
+		.not.toBeInTheDocument();
+});
+
+test('switching_back_to_a_vision_model_clears_a_stale_text_only_notice', async () => {
+	const images = new ComposerImages();
+	const screen = await render(Composer, { onsend: vi.fn(), images, acceptsImages: false });
+	pickFiles(png());
+	await expect
+		.element(screen.getByTestId('composer-images-notice'))
+		.toHaveTextContent('Current model does not accept images');
+	await screen.rerender({ onsend: vi.fn(), images, acceptsImages: true });
+	await expect.element(screen.getByTestId('composer-images-notice')).not.toBeInTheDocument();
+	await screen.rerender({ onsend: vi.fn(), images, acceptsImages: false });
+	await expect.element(screen.getByTestId('composer-images-notice')).not.toBeInTheDocument();
+});
+
+test('a_disabled_composer_ignores_pasted_dropped_and_picked_images_and_keeps_its_own', async () => {
+	const images = new ComposerImages();
+	images.addUploaded([stored]);
+	const screen = await render(Composer, {
+		onsend: vi.fn(),
+		onattachfile: vi.fn(),
+		images,
+		disabled: true
+	});
+	const pasted = new ClipboardEvent('paste', {
+		clipboardData: transferOf(png('pasted.png')),
+		bubbles: true,
+		cancelable: true
+	});
+	screen.getByRole('textbox').element().dispatchEvent(pasted);
+	const dropped = new DragEvent('drop', {
+		dataTransfer: transferOf(png('dropped.png')),
+		bubbles: true,
+		cancelable: true
+	});
+	screen.getByRole('textbox').element().dispatchEvent(dropped);
+	pickFiles(png('picked.png'));
+	expect(pasted.defaultPrevented).toBe(true);
+	expect(dropped.defaultPrevented).toBe(true);
+	expect(imageInput().disabled).toBe(true);
+	await expect.element(screen.getByTestId('composer-attach')).toBeDisabled();
+	await expect
+		.element(screen.getByRole('button', { name: 'Remove image Attached image' }))
+		.toBeDisabled();
+	expect(api.uploadImage).not.toHaveBeenCalled();
+	expect(images.uploaded).toEqual([stored]);
 });

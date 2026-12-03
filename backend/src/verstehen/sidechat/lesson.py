@@ -312,8 +312,9 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
             if text := problem_markdown(calls.get(entry.tool_call_id), is_open=True):
                 blocks.append(text)
     for entry in entries[start:]:
-        if entry.kind == "user" and entry.text.strip():
-            blocks.append(f"### Learner\n\n{format_user_entry_text(entry).strip()}")
+        if entry.kind == "user" and (entry.text.strip() or entry.images):
+            text = format_user_entry_text(entry, include_image_note=True).strip()
+            blocks.append(f"### Learner\n\n{text}")
         elif entry.kind == "marker" and entry.marker_type == "practice-thinking":
             if text := practice_thinking_markdown(entry):
                 blocks.append(text)

@@ -47,6 +47,7 @@ over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_
 | `code_agent_conversations` | 0014 | the conversation each Code agent pane resumes (`session_id`, `pane_id`, agent, conversation id, transcript path); deleted with the pane or session; never synced |
 | `code_agent_conversation_history` | 0015 | every conversation a Code session has had (`PRIMARY KEY (session_id, conversation_id)`), recorded by the same hook as the resume row and changed by neither closing a pane nor `/clear`; the migration copies the 0014 rows, one per conversation (earliest timestamp, the latest pane's agent and pane, the latest non-null transcript path); extraction and coverage read it; deleted with the session; never synced |
 | `session_files` | 0016 | `session_id` (cascade delete), `attachments` and `viewer_state` JSON, `updated_at`; local only. The migration also raised the schema version because `UserEntry.references` now syncs inside entries, so older peers are refused at the handshake |
+| `side_exchanges.images` | 0017 | a JSON array of `UserImage` (`sha256`, `extension`, `width`, `height`) per side-chat exchange, `[]` by default. `UserEntry.images` lives in the entry's JSON payload, so entries need no column. The migration raised the schema version because both sync inside their rows: older peers are refused at the handshake |
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
 
@@ -70,11 +71,34 @@ with `wait_for_completion`: a cancelled sync keeps its locks until that task set
 That task starts the terminal release as a separate task, which runs outside the pull locks and which the sync
 awaits only after releasing them (a cancel there leaves it running). Terminal settings stay local.
 
-Files outside SQLite: learner images at `<data dir>/images/<sha256>.<ext>` (`show_image` stores PNG
-or JPEG; a `read` attachment can also be GIF or WebP), credentials in
+Files outside SQLite: images at `<data dir>/images/<sha256>.<ext>` (`show_image` stores PNG or JPEG;
+a `read` attachment can also be GIF or WebP; learner uploads are normalized PNG or JPEG, see
+*Learner message images* below), credentials in
 `<data dir>/credentials.json`, prompt overrides in `<data dir>/prompts/`, the log at
 `<data dir>/logs/verstehen.log` (up to 5 MiB, plus three rotated backups), and downloaded demo
 browsers in `<data dir>/browsers/`.
+
+## Learner message images
+
+A learner's image is a content-addressed file referenced by `UserImage` from `UserEntry.images` or a
+side-chat exchange's `images`.
+
+- **Upload:** `POST /api/images` normalizes the bytes (`normalize_image`: PNG, JPEG, GIF, WebP, BMP,
+  and animated PNG as a still, up to 25 MiB, shrunk to 1600 px and under 1 MiB as base64) and saves
+  `<sha256>.<ext>` atomically under `images_lock`. An unsent draft is just a blob nothing references.
+- **Send:** each of `POST /input`, `/steer`, and `/side-chats` re-checks that every blob exists and
+  saves the entry under `images_lock`, so a deletion cannot land between the check and the save.
+  Take `images_lock` last: sync holds the prompt lock before it.
+- **Pins:** deleting a session removes only blobs no other session, job, or side chat references and
+  that nothing live needs: queued or in-flight steers (`RuntimeRegistry.live_image_hashes`), blobs a
+  pull is downloading or a deferred session still needs (`SyncService.live_image_hashes`), and blobs
+  uploaded in the last 24 hours (`UploadPins`), which an unsent draft in another session may use.
+- **Orphans:** at startup, `prune_stale_unreferenced_images` deletes unreferenced blobs older than
+  24 hours, which also clears blobs a pin kept after their session was deleted.
+- **Sync:** image refs inside synced rows travel with them. Push uploads the blobs first
+  (`POST /api/sync/images/{sha256}.{ext}`, saved under `images_lock`); pull downloads missing ones
+  before applying. A deleted session's `sync_log` rows stay stored and are hidden on read
+  (`ACTIVE_SYNC_LOG_PREDICATE`), so origin sequences never repeat and a late push needs no blobs.
 
 ## Rules
 
@@ -92,7 +116,7 @@ browsers in `<data dir>/browsers/`.
   lock through pragma changes and rollback, then propagates any cancellation. The rebuild
   recreates the `delete_session_usage` trigger.
 - **Sync requires matching schema versions.** After updating a paired laptop to a new schema (now
-  `0013`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
+  `0017`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
   it marks the `settings-proposal-outcome` marker type, which older peers can't read. `0013` widens
   `sessions.kind` for laptop-only Code sessions.
 - **Applied migrations never change.** Add a new numbered file and run `make lock-migrations`.
@@ -172,8 +196,8 @@ not extracted again. `updated_at` is kept, so the sidebar order matches.
   folders and placements, and positions, written through `write_ledger`; the revision is 1. The
   summary counts propositions and chains as the graph derives them (`get_graph`), with the ledger
   line counts beside them.
-- **Warnings** also cover learner-message images (counted per session; Verstehen has no learner
-  attachments), a derived
+- **Warnings** also cover learner-message images (counted per session; the importer does not map
+  them to `UserEntry.images`), a derived
   plan that differs from LH's saved `tree`, jobs of sessions that were not imported, and graph
   rows that name sessions that were not imported.
 

@@ -137,6 +137,16 @@
 			openTab('files');
 			void sessionFiles.openCitation(path, page);
 		},
+		attachFiles() {
+			if (!sessionFiles) return;
+			openTab('files');
+			void sessionFiles.attachFiles();
+		},
+		attachFolder() {
+			if (!sessionFiles) return;
+			openTab('files');
+			void sessionFiles.attachFolder();
+		},
 		setCodeControls(controls) {
 			codeControls = controls;
 		}
@@ -230,7 +240,7 @@
 {/snippet}
 {#snippet sideChatBody()}
 	{#if watched}
-		<SideChatPanel feed={watched.side} />
+		<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
 	{:else}
 		<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
 	{/if}

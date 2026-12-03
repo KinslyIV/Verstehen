@@ -12,6 +12,7 @@ import { cjk } from '@streamdown/cjk';
 import remend from 'remend';
 import { visit } from 'unist-util-visit';
 import type { Root } from 'hast';
+import { LruCache } from './lru';
 import { transformMathDelimiters } from './math-delims';
 
 function codeMetadata() {
@@ -82,10 +83,23 @@ function createProcessor({
 
 const processor = createProcessor({ allowedImagePrefixes: [], allowDataImages: true });
 
-export function parseMarkdown(source: string, streaming = true): Root {
-	const transformed = transformMathDelimiters(source);
+const streamingTrees = new LruCache<string, Root>(32);
+const settledTrees = new LruCache<string, Root>(256);
+
+/** Cached, shared read-only HAST; `mathTransformed` says `source` already ran `transformMathDelimiters`. */
+export function parseMarkdown(
+	source: string,
+	streaming = true,
+	{ mathTransformed = false }: { mathTransformed?: boolean } = {}
+): Root {
+	const transformed = mathTransformed ? source : transformMathDelimiters(source);
+	const cache = streaming ? streamingTrees : settledTrees;
+	const cached = cache.get(transformed);
+	if (cached) return cached;
 	const content = streaming ? remend(transformed, { htmlTags: false }) : transformed;
-	return processor.runSync(processor.parse(content)) as Root;
+	const tree = processor.runSync(processor.parse(content)) as Root;
+	cache.set(transformed, tree);
+	return tree;
 }
 
 /** Parses an attached Markdown file; `resolveImage` maps an image `src` to this session's file URL or null. */

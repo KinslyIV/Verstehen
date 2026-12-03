@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SessionController } from './controller.svelte';
 import * as api from '#lib/api/client.js';
 import { live } from '#lib/api/live.svelte.js';
+import { models } from '#lib/models/catalog.svelte.js';
 import { questionBatch, questionResult } from '#lib/questions/question-fixtures.js';
 import {
 	ack,
@@ -481,6 +482,7 @@ test('text_steers_while_busy_and_sends_normally_when_idle', async () => {
 		'one',
 		expect.stringMatching(/^steer_/),
 		'Use a bike',
+		[],
 		[]
 	);
 	expect(api.postInput).not.toHaveBeenCalled();
@@ -764,7 +766,8 @@ test('a_mid_turn_steer_carries_references_and_a_failed_steer_restores_them', asy
 		'one',
 		expect.stringMatching(/^steer_/),
 		'Use this',
-		[quote]
+		[quote],
+		[]
 	);
 	expect(controller.pendingReferences).toEqual([quote]);
 	expect(controller.draft).toBe('Use this');
@@ -890,4 +893,160 @@ test('references_cannot_be_added_while_a_question_owns_the_dock', async () => {
 	expect(controller.pendingQuestion).toBeDefined();
 	controller.addReference(quote);
 	expect(controller.pendingReferences).toEqual([]);
+});
+
+const stored: api.UserImage = { sha256: 'f'.repeat(64), extension: 'png', width: 9, height: 9 };
+
+test('an_image_only_message_is_sent_with_its_images_and_leaves_the_composer', async () => {
+	await controller.load();
+	controller.images.addUploaded([stored]);
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'text', text: '', images: [stored] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.images.items).toEqual([]);
+});
+
+test('a_refused_send_puts_the_images_back_in_the_composer', async () => {
+	await controller.load();
+	controller.draft = 'Look';
+	controller.images.addUploaded([stored]);
+	vi.mocked(api.postInput).mockRejectedValue(new api.ApiError(400, undefined, 'refused'));
+	await controller.send();
+	expect(controller.images.uploaded).toEqual([stored]);
+	expect(controller.draft).toBe('Look');
+});
+
+test('nothing_is_sent_while_an_image_uploads_or_when_the_model_takes_no_images', async () => {
+	await controller.load();
+	controller.images.items.push({ id: 'x', name: 'x.png', status: 'uploading' });
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	controller.images.clear();
+	controller.images.addUploaded([stored]);
+	controller.record = {
+		...record(),
+		model_account: 'acct',
+		model_id: 'text-only',
+		thinking_level: null
+	};
+	models.catalog = {
+		accounts: [
+			{
+				account: { id: 'acct' },
+				models: [{ id: 'text-only', name: 'Text', accepts_images: false }]
+			}
+		],
+		slots: {}
+	} as never;
+	expect(controller.acceptsImages).toBe(false);
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	models.reset();
+});
+
+test('a_mid_turn_steer_carries_images_and_a_failed_steer_restores_them', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.images.addUploaded([stored]);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(400, undefined, 'bad'));
+	await controller.send();
+	expect(api.steerSession).toHaveBeenCalledWith(
+		'one',
+		expect.stringMatching(/^steer_/),
+		'',
+		[],
+		[stored]
+	);
+	expect(controller.images.uploaded).toEqual([stored]);
+	await controller.send();
+	expect(controller.images.items).toEqual([]);
+});
+
+test('a_raced_steer_409_sends_the_images_as_a_normal_message', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.images.addUploaded([stored]);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(409, 'not_running', 'Ended'));
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
+		'one',
+		{ type: 'text', text: '', images: [stored] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.images.items).toEqual([]);
+});
+
+function useModels(accepts: boolean) {
+	models.catalog = {
+		accounts: [
+			{
+				account: { id: 'acct' },
+				models: [{ id: 'picked', name: 'Picked', accepts_images: accepts }]
+			}
+		],
+		slots: {}
+	} as never;
+}
+const runningOn = (running: boolean | null): api.SessionDetail => ({
+	...record([], true),
+	model_account: 'acct',
+	model_id: 'picked',
+	thinking_level: null,
+	running_accepts_images: running
+});
+
+test('a_running_vision_turn_keeps_images_allowed_after_switching_to_a_text_only_model', async () => {
+	await controller.load();
+	useModels(false);
+	controller.busy = true;
+	controller.adoptRecord(runningOn(true));
+	expect(controller.acceptsImages).toBe(false);
+	expect(controller.composerAcceptsImages).toBe(true);
+	controller.images.addUploaded([stored]);
+	await controller.send();
+	expect(api.steerSession).toHaveBeenCalledWith(
+		'one',
+		expect.stringMatching(/^steer_/),
+		'',
+		[],
+		[stored]
+	);
+	controller.busy = false;
+	controller.adoptRecord({ ...runningOn(null), turn_in_flight: false });
+	expect(controller.composerAcceptsImages).toBe(false);
+	models.reset();
+});
+
+test('a_running_text_only_turn_refuses_images_after_switching_to_a_vision_model', async () => {
+	await controller.load();
+	useModels(true);
+	controller.busy = true;
+	controller.adoptRecord(runningOn(false));
+	expect(controller.acceptsImages).toBe(true);
+	expect(controller.composerAcceptsImages).toBe(false);
+	controller.images.addUploaded([stored]);
+	await controller.send();
+	expect(api.steerSession).not.toHaveBeenCalled();
+	expect(controller.images.uploaded).toEqual([stored]);
+	controller.busy = false;
+	controller.adoptRecord({ ...runningOn(null), turn_in_flight: false });
+	expect(controller.composerAcceptsImages).toBe(true);
+	models.reset();
+});
+
+test('a_raced_steer_409_keeps_images_in_the_composer_when_the_model_takes_none', async () => {
+	await controller.load();
+	useModels(false);
+	controller.busy = true;
+	controller.adoptRecord(runningOn(true));
+	controller.images.addUploaded([stored]);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(409, 'not_running', 'Ended'));
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	expect(controller.images.uploaded).toEqual([stored]);
+	expect(controller.queuedSteers).toEqual([]);
+	models.reset();
 });

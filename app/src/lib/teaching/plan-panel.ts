@@ -6,6 +6,9 @@ export interface PlanPanel {
 	open: (tab?: 'plan' | 'side-chat' | 'files') => void;
 	/** Shows a path in the Files tab, at a page when given (desktop only). */
 	openFile?: (path: string, page?: number) => void;
+	/** Picks files or a folder to attach to the session and shows them in the Files tab (desktop only). */
+	attachFiles?: () => void;
+	attachFolder?: () => void;
 	/** The Code page's folder badge, tabs, and buttons, shown in the app's top bar. */
 	setCodeControls?: (controls: Snippet | null) => void;
 }

@@ -83,6 +83,7 @@ export type TreeEntry = components['schemas']['TreeEntry'];
 export type OpenFileTab = components['schemas']['OpenFileTab'];
 export type SessionViewerState = components['schemas']['SessionViewerState'];
 export type FileReference = components['schemas']['FileReference'];
+export type UserImage = components['schemas']['UserImage'];
 export type PreviewKind = NonNullable<TreeEntry['preview']>;
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
@@ -129,7 +130,7 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
 		...init,
 		...(clientMode() === 'remote' ? { redirect: 'error' } : {}),
 		headers: {
-			...(init.body && !(init.body instanceof FormData)
+			...(init.body && !(init.body instanceof FormData) && !(init.body instanceof Blob)
 				? { 'content-type': 'application/json' }
 				: {}),
 			...init.headers,
@@ -553,6 +554,11 @@ export async function getImage(
 	).blob();
 }
 
+/** Uploads one image's raw bytes; the server normalizes it and returns the stored image. */
+export async function uploadImage(blob: Blob, signal?: AbortSignal): Promise<UserImage> {
+	return (await request('/api/images', { method: 'POST', body: blob, signal })).json();
+}
+
 export type JobRecord = components['schemas']['JobRecord'];
 export type JobList = components['schemas']['JobList'];
 export async function getJobs(session: string, signal?: AbortSignal): Promise<JobList> {
@@ -565,11 +571,17 @@ export async function steerSession(
 	id: string,
 	steerId: string,
 	text: string,
-	references: FileReference[] = []
+	references: FileReference[] = [],
+	images: UserImage[] = []
 ): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/steer`, {
 		method: 'POST',
-		body: JSON.stringify({ id: steerId, text, ...(references.length > 0 && { references }) })
+		body: JSON.stringify({
+			id: steerId,
+			text,
+			...(references.length > 0 && { references }),
+			...(images.length > 0 && { images })
+		})
 	});
 }
 export async function setArtifactView(

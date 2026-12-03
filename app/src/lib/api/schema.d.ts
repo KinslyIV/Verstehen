@@ -1164,6 +1164,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/images': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Upload Image
+		 * @description Normalize the raw image bytes in the request body and store them by SHA-256.
+		 */
+		post: operations['upload_image_api_images_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/images/{sha256}.{ext}': {
 		parameters: {
 			query?: never;
@@ -3294,6 +3314,8 @@ export interface components {
 			artifact_views?: {
 				[key: string]: boolean;
 			};
+			/** Running Accepts Images */
+			running_accepts_images?: boolean | null;
 		};
 		/** SessionFilesState */
 		SessionFilesState: {
@@ -3459,6 +3481,8 @@ export interface components {
 			text: string;
 			/** Quotes */
 			quotes?: string[];
+			/** Images */
+			images?: components['schemas']['UserImage'][];
 			/** Model */
 			model?: string | null;
 			/** Request Id */
@@ -3632,6 +3656,8 @@ export interface components {
 			text: string;
 			/** References */
 			references?: components['schemas']['FileReference'][];
+			/** Images */
+			images?: components['schemas']['UserImage'][];
 		};
 		/** SyncChange */
 		SyncChange: {
@@ -3931,6 +3957,8 @@ export interface components {
 			text?: string | null;
 			/** References */
 			references?: components['schemas']['FileReference'][];
+			/** Images */
+			images?: components['schemas']['UserImage'][];
 			/** Tool Call Id */
 			tool_call_id?: string | null;
 			answer?: components['schemas']['QuestionAnswer'] | null;
@@ -3979,6 +4007,25 @@ export interface components {
 			text: string;
 			/** References */
 			references?: components['schemas']['FileReference'][];
+			/** Images */
+			images?: components['schemas']['UserImage'][];
+		};
+		/**
+		 * UserImage
+		 * @description A normalized image the learner attached, stored as `<data_dir>/images/<sha256>.<extension>`.
+		 */
+		UserImage: {
+			/** Sha256 */
+			sha256: string;
+			/**
+			 * Extension
+			 * @enum {string}
+			 */
+			extension: 'png' | 'jpeg';
+			/** Width */
+			width: number;
+			/** Height */
+			height: number;
 		};
 		/** ValidationError */
 		ValidationError: {
@@ -8269,6 +8316,35 @@ export interface operations {
 			};
 		};
 	};
+	upload_image_api_images_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['UserImage'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_image_api_images__sha256___ext__get: {
 		parameters: {
 			query?: never;
@@ -8467,6 +8543,20 @@ export interface operations {
 					text?: string;
 					/** Quotes */
 					quotes?: string[];
+					/** Images */
+					images?: {
+						/** Sha256 */
+						sha256: string;
+						/**
+						 * Extension
+						 * @enum {string}
+						 */
+						extension: 'png' | 'jpeg';
+						/** Width */
+						width: number;
+						/** Height */
+						height: number;
+					}[];
 					/**
 					 * Retry
 					 * @default false

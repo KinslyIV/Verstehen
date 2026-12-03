@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import AsyncGenerator
+import time
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +28,7 @@ from verstehen.store.session_files import (
     SessionFilesStore,
     insert_session_files,
 )
-from verstehen.store.sessions import Session, SessionKind, SessionsStore
+from verstehen.store.sessions import IMAGE_HASH, Session, SessionKind, SessionsStore
 from verstehen.store.settings import ModelPick
 from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
@@ -57,6 +58,7 @@ class SessionSnapshot:
     artifact_views: dict[str, bool]
     side_segments: SideSegments
     coverage: SessionCoverage | None = None
+    running_accepts_images: bool | None = None
 
 
 class SessionService:
@@ -81,6 +83,7 @@ class SessionService:
         terminal_service: TerminalService | None = None,
         session_files_store: SessionFilesStore | None = None,
         files_available: bool = False,
+        pinned_image_hashes: Callable[[], set[str]] | None = None,
     ):
         self.sessions_store = sessions_store
         self.entries_store = entries_store
@@ -97,6 +100,7 @@ class SessionService:
         self.extraction_service = extraction_service
         self.graph_store = graph_store
         self.images_lock = images_lock
+        self.pinned_image_hashes = pinned_image_hashes
         self._create_locks: dict[str, asyncio.Lock] = {}
 
     async def list(self) -> List[ListedSession]:
@@ -199,7 +203,7 @@ class SessionService:
                 return Refused(503, error.envelope())
         else:
             pick = (await self.resolver_service.settings_store.read()).models.strong
-        title = title_from_prompt(title or "Untitled session")
+        title = title_from_prompt(title or "") or "Untitled session"
         context_marker = (
             await graph_context_message(graph_context, self.graph_store)
             if graph_context is not None and graph_context.propositions
@@ -262,6 +266,7 @@ class SessionService:
                 None
                 if session.kind != "teach"
                 else await self.extraction_service.coverage(session_id, entries),
+                runtime.run.accepts_images if runtime.run is not None else None,
             )
 
     async def coverage(self, session_id: str) -> SessionCoverage | None | Refused:
@@ -394,6 +399,9 @@ class SessionService:
                     orphaned = await self.sessions_store.delete_with_graph(
                         session_id, self.graph_store, mutate_graph
                     )
+                    orphaned -= self.runtimes.live_image_hashes()
+                    if self.pinned_image_hashes is not None:
+                        orphaned -= self.pinned_image_hashes()
                     await asyncio.to_thread(remove_images, self.data_dir, orphaned)
                 await self.release(session_id, session.kind)
         self.notifications.publish(
@@ -453,4 +461,20 @@ class SessionService:
 def remove_images(data_dir: Path, hashes: set[str]) -> None:
     for image_hash in hashes:
         for path in (data_dir / "images").glob(f"{image_hash}.*"):
+            path.unlink(missing_ok=True)
+
+
+def prune_stale_unreferenced_images(
+    data_dir: Path, referenced_hashes: set[str], max_age_seconds: float = 24 * 60 * 60
+) -> None:
+    """Delete image blobs nothing references and nobody touched for `max_age_seconds` (abandoned drafts)."""
+    cutoff = time.time() - max_age_seconds
+    for path in (data_dir / "images").glob("*.*"):
+        if (
+            IMAGE_HASH.fullmatch(path.stem)
+            and path.stem not in referenced_hashes
+            and path.is_file()
+            and not path.is_symlink()
+            and path.stat().st_mtime < cutoff
+        ):
             path.unlink(missing_ok=True)

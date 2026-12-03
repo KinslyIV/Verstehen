@@ -17,7 +17,13 @@ from verstehen.session.sessions import ListedSession, SessionService
 from verstehen.session.stats import SessionStats, StatsService
 from verstehen.session.turns import TurnInput, TurnService
 from verstehen.sidechat.segments import SideSegments
-from verstehen.store.entries import MAX_USER_REFERENCES, Entry, FileReference
+from verstehen.store.entries import (
+    MAX_USER_IMAGES,
+    MAX_USER_REFERENCES,
+    Entry,
+    FileReference,
+    UserImage,
+)
 from verstehen.store.sessions import Session, SessionKind
 from verstehen.store.settings import ModelPick, SlotName
 from verstehen.teaching.questions.inputs import DismissInput
@@ -98,6 +104,7 @@ class SessionDetail(Session):
     turn_error: str | None
     compacting: bool = Field(default_factory=lambda: False)
     artifact_views: dict[str, bool] = Field(default_factory=dict)
+    running_accepts_images: bool | None = None
 
 
 class SteerInput(BaseModel):
@@ -106,6 +113,7 @@ class SteerInput(BaseModel):
     references: list[FileReference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES
     )
+    images: list[UserImage] = Field(default_factory=list, max_length=MAX_USER_IMAGES)
 
 
 class ArtifactViewInput(BaseModel):
@@ -209,6 +217,7 @@ async def get_session(session_id: str, session_service: SessionServiceDependency
         turn_error=result.turn_error,
         compacting=result.compacting,
         artifact_views=result.artifact_views,
+        running_accepts_images=result.running_accepts_images,
     )
 
 
@@ -280,7 +289,7 @@ async def steer_session(
     session_id: str, body: SteerInput, turn_service: TurnServiceDependency
 ):
     result = await turn_service.delivery_service.steer(
-        session_id, body.id, body.text, body.references
+        session_id, body.id, body.text, body.references, body.images
     )
     if isinstance(result, Refused):
         return JSONResponse(result.reason, status_code=result.status)

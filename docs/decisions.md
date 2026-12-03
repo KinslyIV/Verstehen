@@ -14,6 +14,24 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Composer images (implementation and review fixes):**
+
+- **Recently uploaded images survive another session's deletion for 24 hours**, tracked in memory
+  (`UploadPins`); the startup prune removes them later if nothing references them. Alternative: a
+  table of pins; consequence: after a restart, an unsent draft can still lose its image if a session
+  sharing that image is deleted, and a deleted session's images may stay on disk for up to a day.
+- **Sync rows of a deleted session stay stored and are hidden on read**, not deleted. Alternative:
+  delete them; consequence: origin sequence numbers never repeat, at the cost of a few dead rows.
+- **Images in a mid-turn steer follow the live run's model** (`running_accepts_images`), not the
+  model picker. Alternative: the picker; consequence: a steer never sends images to a text-only run.
+- **The new-session composer ignores attachment edits while the session starts.** Alternative:
+  allow them; consequence: the first turn sends exactly what was shown on Send.
+- **Animated PNG uploads are stored as a still PNG** (LearnHarness accepts them); the agent's file
+  tools still refuse animated PNG. Alternative: refuse them; consequence: the learner can attach one.
+- **Lock order is runtime lock, then prompt lock, then images lock** everywhere; a turn takes the
+  images lock only around its final blob check and write. Alternative: one wide lock; consequence:
+  a send and a sync can no longer deadlock.
+
 **Session files & document viewer (Step 1, implementation):**
 
 - **PDF.js is the legacy build** with its worker and assets served from the app's own origin (the `pdfjsAssets` Vite plugin), and `DESKTOP_CSP` is unchanged. Alternative: the modern build with a CDN or a relaxed CSP; consequence: it runs on QtWebEngine 140 fully offline, at the cost of larger legacy code and JS decoders instead of wasm.
@@ -361,8 +379,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Replacement requires an unpaired local data directory.** Dry runs still work. Replacing a
   synced dataset would leave remote copies and the outbox inconsistent. The alternative needs an
   explicit distributed replace operation with its own confirmation and recovery rules.
-- **Learner-message images are dropped**, with one warning per session. `UserEntry` has no
-  attachments. Alternative: refuse the import. Consequence: such images are lost (the user's data has none).
+- **Learner-message images are dropped**, with one warning per session. The importer predates
+  `UserEntry.images` and does not map them. Alternative: refuse the import. Consequence: such images are lost (the user's data has none).
 - **Plan-block and probe-handoff details keep LH's camelCase keys.** Verstehen's consumers read them.
   Alternative: the plan's snake_case, which would break plan blocks.
 - **Job delivery:** a steer/abort marker settles delivery; a real LH `pending` stays pending; a
@@ -519,10 +537,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
-**Session files & document viewer, Step 2 ([plan](plans/session-files.md)):**
+**Session files & document viewer, Step 2 (visual PDF snipping):**
 
-- **Deferred:** visual drag-box PDF region snipping and general learner image attachments on
-  `UserEntry`. Step 1 (attached files, viewers, **Ask** and citations) is built.
+- **Deferred:** visual drag-box PDF region snipping remains deferred.
 
 **Code sessions, step 2 (the Code agent; [plan](plans/code-sessions.md)):**
 
@@ -692,15 +709,15 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Session files & document viewer
 
-- **In-app document tree & viewer (Step 1, implemented; [plan](plans/session-files.md)):** Verstehen-only
+- **In-app document tree & viewer (Step 1, implemented, PR #64):** Verstehen-only
   (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with no attached
   file tree or in-app document viewer). Teaching, Practice, and Chat sessions gain a desktop-only
   `Files` tab in the right panel (widened to max 65%), live laptop-only attached folders and
   individual files stored in local SQLite (`session_files`, never synced) with persisted open tabs
   and reading position, session-scoped `SourceAccess` and path awareness, embedded PDF.js /
   Markdown / code / image viewers, **Ask** + **Side chat** selection actions, and structured
-  `UserEntry.references` rendered as clickable citation cards on desktop and read-only cards on
-  remote/phone clients. Visual PDF snipping and learner image attachments wait for Step 2.
+  `UserEntry.references` rendered as read-only citation cards (they do not open the file).
+  Visual PDF snipping waits for Step 2.
 
 ### Providers and models
 

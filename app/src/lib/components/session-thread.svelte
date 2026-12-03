@@ -242,9 +242,10 @@
 			if (opening?.notice) folderNotice = opening.notice;
 			if (opening && controller.record && awaitsOpening(controller.entries) && !controller.busy) {
 				controller.draft = opening.text;
+				controller.images.addUploaded(opening.images ?? []);
 				if (!opening.attempted) {
 					try {
-						stashOpening(id, opening.text, true, opening.notice);
+						stashOpening(id, opening.text, true, opening.notice, opening.images);
 						await controller.send();
 					} catch {
 						controller.error = OPENING_FAILURE;
@@ -396,10 +397,7 @@
 											content={entry.text}
 											createdAt={entry.created_at}
 											references={entry.references}
-											onopenreference={clientMode() !== 'remote' && !controller.isCode
-												? (reference) =>
-														panel?.openFile?.(reference.path, reference.page ?? undefined)
-												: undefined}
+											images={entry.images}
 										/>
 									</Scroller.Item>
 								{:else if entry.kind === 'assistant'}
@@ -752,6 +750,10 @@
 						queuedSteers={controller.queuedSteers}
 						references={controller.pendingReferences}
 						onremovereference={(index) => controller.removeReference(index)}
+						images={controller.images}
+						acceptsImages={controller.composerAcceptsImages}
+						onattachfile={panel?.attachFiles}
+						onattachfolder={panel?.attachFolder}
 						focusToken={controller.composerFocusToken}
 						onsend={() => void controller.send()}
 						onstop={() => void controller.stop()}

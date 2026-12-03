@@ -581,7 +581,7 @@ def test_a_peer_before_the_code_stub_schema_is_refused_at_the_handshake(
 ):
     async def run() -> None:
         async with two_backends(tmp_path) as (server_app, laptop_app, token):
-            assert await server_app.state.sync_store.schema_version() == 16
+            assert await server_app.state.sync_store.schema_version() == 17
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=server_app),
                 base_url="http://127.0.0.1",
@@ -1897,7 +1897,8 @@ def test_an_incoming_delete_of_a_code_session_removes_its_local_placement_like_a
 
             assert summary.deleted_code_sessions == {code.id}
             assert code.id not in (await graph_store.read()).organization.placements
-            assert await logged_entities(database, code.id) == set()
+            assert await laptop_app.state.sync_store.list_pending_push() == []
+            assert await laptop_app.state.sync_store.count_pending_push() == 0
 
     asyncio.run(run())
 

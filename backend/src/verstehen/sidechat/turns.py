@@ -1,6 +1,7 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
+from verstehen.store.entries import UserImage, image_count_note, omitted_images_note
 from verstehen.store.side_chats import SideThread
 
 
@@ -8,11 +9,17 @@ from verstehen.store.side_chats import SideThread
 class SideModelTurn:
     role: Literal["user", "assistant"]
     text: str
+    images: list[UserImage] = field(default_factory=list)
 
 
 def side_chat_model_turns(
-    thread: SideThread, lesson_document: str, working: str | None = None
+    thread: SideThread,
+    lesson_document: str,
+    working: str | None = None,
+    *,
+    accepts_images: bool = True,
 ) -> list[SideModelTurn]:
+    """Model turns for a thread; images ride along only for models that accept them."""
     turns = []
     for index, message in enumerate(thread.messages):
         if message.role == "user":
@@ -29,8 +36,17 @@ def side_chat_model_turns(
             )
             if quotes:
                 parts.append(f"The learner highlighted:\n\n{quotes}")
-            parts.append(f"Side question: {message.text}")
-            turns.append(SideModelTurn("user", "\n\n".join(parts)))
+            if message.images and not accepts_images:
+                parts.append(omitted_images_note(len(message.images)))
+            question = message.text or image_count_note(len(message.images))
+            parts.append(f"Side question: {question}")
+            turns.append(
+                SideModelTurn(
+                    "user",
+                    "\n\n".join(parts),
+                    message.images if accepts_images else [],
+                )
+            )
         else:
             parts = [message.text.strip()]
             if message.stopped:

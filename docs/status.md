@@ -112,13 +112,16 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   every Claude Code or Codex pane is a Code agent with the Code prompt, a read-only knowledge-base
   MCP server, end-of-turn hooks, and resumed conversations, and its conversations are extracted
   into the graph.
-- **Session files & document viewer (Step 1)** (built on `t3/session-files`, four review rounds
-  done, PR #64 into `dev`; approved 2026-12-02; [plan](plans/session-files.md)): attach local folders and individual files to Teaching, Practice,
+- **Session files & document viewer (Step 1)** (PR #64, merged into `dev`; 2026-12-02): attach local folders and individual files to Teaching, Practice,
   and Chat sessions, browse and read PDFs (PDF.js), Markdown, plain text/code, and images in a
   desktop-only `Files` right-panel tab with persisted open tabs and reading positions, select text
-  or click **Ask p. N** to quote into the composer (`UserEntry.references`, clickable citation cards)
-  or Side chat, and grant session-scoped read access to the tutor. Visual PDF snipping and general
-  learner image attachments wait for Step 2.
+  or click **Ask p. N** to quote into the composer (`UserEntry.references`, citation cards)
+  or Side chat, and grant session-scoped read access to the tutor.
+- **Composer images, citation polish, smoother streaming & split terminal picker** (branch `t3/composer-images`,
+  in review; [plan](plans/composer-images.md)): paste, drop, or attach up to 5 images to messages, steers, and
+  Side chat (uploaded at once, normalized, synced, migration `0017`); sent citations are read-only cards;
+  assistant text streams smoothly (live `send_to_user`, 25 ms SSE flush, Markdown/Shiki caches, 60 fps reveal);
+  Code session split buttons open the agent/shell picker. Visual PDF snipping remains deferred.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).
@@ -170,8 +173,7 @@ saves annotated pictures only when a job succeeds.
    Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
    shell or agent process. Hand-check the Code agent in the installed app, including a real coding
    conversation reaching the graph. Then build the [session terminal](plans/session-terminal.md).
-7. Review and merge **Session files & document viewer (Step 1)** (`t3/session-files`, PR #64,
-   [plan](plans/session-files.md); delete the plan on merge), then hand-check on the laptop:
+7. Hand-check **Session files & document viewer (Step 1)** (merged in PR #64) on the laptop:
    Wayland file and folder dialogs, a large textbook PDF, dark invert, text selection, and **Ask**.
 
 ## Open questions

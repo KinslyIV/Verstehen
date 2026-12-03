@@ -39,7 +39,7 @@ Frontend, `app/src/`:
 | `lib/components/stats-bar.svelte`, `lib/session/session-stats.svelte.ts`, `stats-format.ts` | the usage row under the composer and its Session stats popover; `SessionStatsReader` reads one session's stats single-flight |
 | `lib/components/session-list.svelte`, `new-session.svelte`, `rename-session.svelte` | sidebar rows, the new-session screen, rename |
 | `lib/session/session-rows.svelte.ts` | `SessionRows`: the sidebar's rows; one full read to start or recover, then one row read per changed session, one round at a time |
-| `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree, tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar ([frontend shell](frontend-shell.md)); the composer's removable quote chips (`FileReference[]`) and `learner-message.svelte` citation cards (a button on desktop that opens the file and page, a read-only element on remote clients) belong to `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` |
+| `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree, tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar ([frontend shell](frontend-shell.md)); the composer's removable quote chips (`FileReference[]`) and `learner-message.svelte` citation cards (read-only everywhere; they do not open the file) belong to `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` |
 | `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
 
 ## How it works
@@ -193,6 +193,11 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   (`INTERRUPTED_TEXT`), so the model always sees a call with its result.
 - An image a `read` call attached is replayed from its saved content-hash file; `show_image`
   replays only its text confirmation.
+- A learner's `UserEntry.images` are sent as `BinaryContent` after the text; for a text-only model
+  they become the note `[Attached image omitted: current model does not support images.]`. Text-only
+  models refuse new images on `/input`, `/steer`, and `/side-chats` (400). Summaries, the lesson
+  document, and the minimap show `[Attached image]` or `[N attached images]`. Storage and lifecycle:
+  [store](store.md#learner-message-images).
 
 ## Data and events
 

@@ -1,19 +1,40 @@
 <script lang="ts">
-	import { codeToTokens, bundledLanguages } from 'shiki';
+	import { untrack } from 'svelte';
 	import CopyButton from './copy-button.svelte';
+	import { cachedHighlight, highlightCode } from './code-highlight';
+	import { displayLines, type HighlightedCode } from './code-lines';
 	let {
 		source,
 		language,
 		meta = ''
 	}: { source: string; language: string; meta?: string } = $props();
-	let highlighted = $derived(
-		codeToTokens(source, {
-			lang: language in bundledLanguages ? (language as keyof typeof bundledLanguages) : 'text',
-			themes: { light: 'github-light', dark: 'github-dark' }
-		})
-	);
+	let highlighted = $state.raw<HighlightedCode | null>(null);
+	let wanted: { source: string; language: string } | null = null;
+	let highlighting = false;
+	const lines = $derived(displayLines(source, language, highlighted));
 	let start = $derived(Math.max(1, Number(/startLine=(\d+)/.exec(meta)?.[1] ?? 1)));
 	let numbers = $derived(!/\bnoLineNumbers\b/.test(meta));
+
+	async function highlightWanted() {
+		if (highlighting) return;
+		highlighting = true;
+		try {
+			while (
+				wanted &&
+				(highlighted?.source !== wanted.source || highlighted.language !== wanted.language)
+			) {
+				const { source, language } = wanted;
+				highlighted = cachedHighlight(source, language) ?? (await highlightCode(source, language));
+			}
+		} finally {
+			highlighting = false;
+		}
+	}
+
+	$effect(() => {
+		wanted = { source, language };
+		untrack(highlightWanted);
+	});
 </script>
 
 <div
@@ -27,16 +48,15 @@
 		/>
 	</div>
 	<pre class="overflow-x-auto p-3 text-xs leading-6"><code
-			>{#await highlighted}<span>{source}</span
-				>{:then result}{#each result.tokens as line, i (i)}<span class="code-line"
-						>{#if numbers}<span
-								class="mr-4 inline-block min-w-5 text-right text-muted-foreground select-none"
-								aria-hidden="true">{start + i}</span
-							>{/if}{#each line as token, j (j)}<span
-								style:color={token.color}
-								style:--shiki-dark={token.htmlStyle?.['--shiki-dark']}>{token.content}</span
-							>{/each}</span
-					>{/each}{/await}</code
+			>{#each lines as line, i (i)}<span class="code-line"
+					>{#if numbers}<span
+							class="mr-4 inline-block min-w-5 text-right text-muted-foreground select-none"
+							aria-hidden="true">{start + i}</span
+						>{/if}{#each line as token, j (j)}<span
+							style:color={token.color}
+							style:--shiki-dark={token.htmlStyle?.['--shiki-dark']}>{token.content}</span
+						>{/each}</span
+				>{/each}</code
 		></pre>
 </div>
 

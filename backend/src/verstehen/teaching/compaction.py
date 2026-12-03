@@ -14,6 +14,7 @@ from verstehen.teaching.plan.history import current_plan
 from verstehen.teaching.plan.tree import derive_plan_statuses
 
 KEEP_RECENT_TOKENS = 20_000
+IMAGE_TOKEN_ESTIMATE = 1_200
 COMPACTION_RESERVE_TOKENS = 16_384
 DEFAULT_COMPACTION_LIMIT = 150_000
 SUMMARY_TOOL_RESULT_TRUNCATE = 2_000
@@ -61,6 +62,8 @@ def estimate_entry_tokens(entry: Entry, model: ModelIdentity | None = None) -> i
     else:
         chars = text_chars(entry.content if entry.kind == "marker" else entry.text)
     tokens = (chars + 3) // 4
+    if entry.kind == "user":
+        tokens += IMAGE_TOKEN_ESTIMATE * len(entry.images)
     if isinstance(entry, AssistantEntry) and has_output_floor(entry, model):
         assert entry.usage is not None
         return max(tokens, entry.usage.output_tokens)
@@ -200,7 +203,9 @@ def serialize_for_summary(entries: Sequence[Entry]) -> str:
     lines: list[str] = []
     for entry in entries:
         if entry.kind == "user":
-            lines.append(f"[LEARNER] {format_user_entry_text(entry)}")
+            lines.append(
+                f"[LEARNER] {format_user_entry_text(entry, include_image_note=True)}"
+            )
         elif entry.kind == "assistant":
             blocks = []
             for part in entry.parts:

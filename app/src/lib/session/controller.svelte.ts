@@ -28,6 +28,9 @@ import {
 import { activeProblemOf, hasProblemCall, type ActiveProblem } from '#lib/practice/state.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { clientMode } from '#lib/api/connection.js';
+import { models } from '#lib/models/catalog.svelte.js';
+import { acceptsImages } from '#lib/models/picks.js';
+import { ComposerImages, TEXT_ONLY_NOTICE, type ReadyImage } from './composer-images.svelte.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { MAX_REFERENCES } from '#lib/files/file-selection.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
@@ -51,8 +54,12 @@ export class SessionController {
 	draft = $state('');
 	/** Quoted file passages waiting in the composer, sent with the next message or steer. */
 	pendingReferences = $state<FileReference[]>([]);
+	/** Images attached in the composer, uploaded already and sent with the next message or steer. */
+	readonly images = new ComposerImages();
 	composerFocusToken = $state(0);
 	busy = $state(false);
+	/** Whether the model of the turn now running takes images; null when no turn is known to run. */
+	private runAcceptsImages = $state<boolean | null>(null);
 	loading = $state(true);
 	error = $state<string | null>(null);
 	notice = $state<string | null>(null);
@@ -78,6 +85,23 @@ export class SessionController {
 		return pending?.key === this.submittingQuestion ? undefined : pending;
 	});
 	compacting = $derived(this.record?.compacting ?? false);
+	/** Whether the session's model takes images; true until the catalog says otherwise. */
+	acceptsImages = $derived(
+		acceptsImages(
+			models.catalog,
+			this.record?.model_account && this.record.model_id
+				? {
+						account: this.record.model_account,
+						model: this.record.model_id,
+						thinking_level: this.record.thinking_level
+					}
+				: null
+		)
+	);
+	/** Whether the composer may attach images: a running turn keeps the model it started with. */
+	composerAcceptsImages = $derived(
+		this.busy ? (this.runAcceptsImages ?? this.acceptsImages) : this.acceptsImages
+	);
 	isPractice = $derived(this.record?.kind === 'practice');
 	isChat = $derived(this.record?.kind === 'chat');
 	isCode = $derived(this.record?.kind === 'code');
@@ -145,6 +169,9 @@ export class SessionController {
 		if (this.saved.some((entry) => !ids.has(entry.entry_id))) return;
 		const watched = this.record !== undefined;
 		this.record = record;
+		this.runAcceptsImages = record.turn_in_flight
+			? (record.running_accepts_images ?? this.runAcceptsImages)
+			: null;
 		if (!this.files && record.kind !== 'code' && clientMode() !== 'remote')
 			this.files = new SessionFilesController(this.id);
 		this.saved = record.entries;
@@ -219,6 +246,7 @@ export class SessionController {
 			const record = await this.refresh();
 			if (record.kind === 'code') return;
 			this.busy = record.turn_in_flight;
+			if (!this.busy) this.runAcceptsImages = null;
 			this.error = record.turn_error ?? this.savedFailure(record);
 			if (this.busy) void this.attach();
 		} catch (error) {
@@ -332,6 +360,7 @@ export class SessionController {
 				if (!record.turn_in_flight) {
 					this.error = record.turn_error ?? this.savedFailure(record);
 					this.busy = false;
+					this.runAcceptsImages = null;
 					return;
 				}
 				strikes = done ? 0 : strikes + 1;
@@ -340,6 +369,7 @@ export class SessionController {
 		} catch (error) {
 			this.fail(error);
 			this.busy = false;
+			this.runAcceptsImages = null;
 		} finally {
 			live.markDown(this, false);
 			this.streamingEntryId = undefined;
@@ -354,20 +384,31 @@ export class SessionController {
 	}
 
 	async send(type: 'text' | 'retry' = 'text'): Promise<void> {
-		if (this.loading || this.compacting || (type === 'text' && !this.draft.trim())) return;
-		if (type === 'text' && this.pendingReferences.length > MAX_REFERENCES) return;
+		if (this.loading || this.compacting) return;
+		if (type === 'text') {
+			if (!this.draft.trim() && this.images.items.length === 0) return;
+			if (this.pendingReferences.length > MAX_REFERENCES) return;
+			if (this.images.uploading || this.images.failed) return;
+			if (!this.composerAcceptsImages && this.images.items.length > 0) return;
+		}
 		if (this.busy) {
 			if (type === 'text') await this.steer();
 			return;
 		}
+		if (type !== 'text') {
+			await this.submit({ type });
+			return;
+		}
+		const sent = this.images.take();
 		await this.submit(
-			type === 'text'
-				? {
-						type,
-						text: this.draft,
-						...(this.pendingReferences.length > 0 && { references: [...this.pendingReferences] })
-					}
-				: { type }
+			{
+				type,
+				text: this.draft,
+				...(this.pendingReferences.length > 0 && { references: [...this.pendingReferences] }),
+				...(sent.length > 0 && { images: sent.map((item) => item.image) })
+			},
+			true,
+			sent
 		);
 	}
 
@@ -375,28 +416,51 @@ export class SessionController {
 	private async steer(): Promise<void> {
 		const text = this.draft;
 		const references = [...this.pendingReferences];
+		const sent = this.images.take();
+		const images = sent.map((item) => item.image);
 		const steer = { id: `steer_${crypto.randomUUID()}`, text };
 		this.draft = '';
 		this.pendingReferences = [];
 		this.steers.push(steer);
 		try {
-			await steerSession(this.id, steer.id, text, references);
+			await steerSession(this.id, steer.id, text, references, images);
+			this.images.release(sent);
 		} catch (error) {
 			this.steers = this.steers.filter((queued) => queued.id !== steer.id);
-			if (error instanceof ApiError && error.status === 409)
+			if (
+				error instanceof ApiError &&
+				error.status === 409 &&
+				images.length > 0 &&
+				!this.acceptsImages
+			) {
+				this.restoreSubmission(text, references, sent);
+				this.images.notice = TEXT_ONLY_NOTICE;
+				await this.refresh().catch(() => {});
+			} else if (error instanceof ApiError && error.status === 409)
 				await this.submit(
-					{ type: 'text', text, ...(references.length > 0 && { references }) },
-					false
+					{
+						type: 'text',
+						text,
+						...(references.length > 0 && { references }),
+						...(images.length > 0 && { images })
+					},
+					false,
+					sent
 				);
 			else {
-				this.restoreSubmission(text, references);
+				this.restoreSubmission(text, references, sent);
 				this.fail(error);
 			}
 		}
 	}
 
 	/** Puts a failed message back in the composer without discarding what was typed since. */
-	private restoreSubmission(text: string, references: FileReference[]): void {
+	private restoreSubmission(
+		text: string,
+		references: FileReference[],
+		sent: ReadyImage[] = []
+	): void {
+		this.images.restore(sent);
 		if (!this.draft) this.draft = text;
 		else if (this.draft !== text) this.draft = `${text}\n\n${this.draft}`;
 		const restored = references.filter(
@@ -487,6 +551,7 @@ export class SessionController {
 	private async dismiss(input: DismissInput): Promise<void> {
 		const wasBusy = this.busy;
 		this.busy = true;
+		this.runAcceptsImages ??= this.acceptsImages;
 		this.error = null;
 		try {
 			const parked = await dismissQuestion(this.id, input, this.lifetime.signal);
@@ -503,11 +568,18 @@ export class SessionController {
 		} catch (error) {
 			this.fail(error);
 		} finally {
-			if (!this.consuming && (!wasBusy || !this.record?.turn_in_flight)) this.busy = false;
+			if (!this.consuming && (!wasBusy || !this.record?.turn_in_flight)) {
+				this.busy = false;
+				this.runAcceptsImages = null;
+			}
 		}
 	}
 
-	private async submit(input: TurnInput, clearDraft = true): Promise<void> {
+	private async submit(
+		input: TurnInput,
+		clearDraft = true,
+		sent: ReadyImage[] = []
+	): Promise<void> {
 		if (input.type !== 'continue' && input.type !== 'handoff')
 			this.automaticContinuationBlocked = false;
 		const text = input.type === 'text' ? (input.text ?? '') : '';
@@ -522,6 +594,7 @@ export class SessionController {
 		this.error = null;
 		this.notice = null;
 		this.busy = true;
+		this.runAcceptsImages = this.acceptsImages;
 		let accepted = false;
 		try {
 			const deadline = Date.now() + this.waitMaxMs;
@@ -545,6 +618,7 @@ export class SessionController {
 				}
 			}
 			accepted = true;
+			this.images.release(sent);
 			if (thinkingId && this.thinkingDrafts.get(thinkingId) === thinking)
 				this.thinkingDrafts.delete(thinkingId);
 			try {
@@ -557,9 +631,10 @@ export class SessionController {
 			else {
 				this.error = record.turn_error ?? this.savedFailure(record);
 				this.busy = false;
+				this.runAcceptsImages = null;
 			}
 		} catch (error) {
-			if (!accepted && input.type === 'text') this.restoreSubmission(text, references);
+			if (!accepted && input.type === 'text') this.restoreSubmission(text, references, sent);
 			this.automaticContinuationBlocked = true;
 			if (error instanceof ApiError && error.code === 'models_not_configured') {
 				this.setupOpen = true;
@@ -574,7 +649,10 @@ export class SessionController {
 				await this.attach();
 			}
 		} finally {
-			if (!this.consuming && !accepted) this.busy = false;
+			if (!this.consuming && !accepted) {
+				this.busy = false;
+				this.runAcceptsImages = null;
+			}
 		}
 	}
 
@@ -604,6 +682,7 @@ export class SessionController {
 		this.jobs.dispose();
 		this.side.dispose();
 		this.files?.dispose();
+		this.images.clear();
 		this.lifetime.abort();
 	}
 }
