@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy } from 'svelte';
 	import {
 		ArrowRight,
 		ArrowUp,
@@ -24,7 +24,9 @@
 	import { placeholder, SIDE_QUESTION_MAX_CHARS } from './thread.js';
 
 	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
-	const images = new ComposerImages();
+	const drafts: Record<string, ComposerImages> = {};
+	const draftFor = (key: string) => (drafts[key] ??= new ComposerImages());
+	const images = $derived(draftFor(feed.threadId ?? ''));
 	let input = $state<HTMLTextAreaElement | null>(null);
 	let imageInput = $state<HTMLInputElement | null>(null);
 	const canSend = $derived(
@@ -35,17 +37,16 @@
 	);
 	const attach = (files: File[]) => images.add(files, acceptsImages);
 
-	onDestroy(() => images.clear());
-	$effect(() => {
-		void feed.threadId;
-		untrack(() => images.clear());
+	onDestroy(() => {
+		for (const draft of Object.values(drafts)) draft.clear();
 	});
 
 	async function send() {
 		if (!canSend) return;
-		const taken = images.take();
-		if (await feed.send(taken.map((item) => item.image))) images.release(taken);
-		else images.restore(taken);
+		const target = images;
+		const taken = target.take();
+		if (await feed.send(taken.map((item) => item.image))) target.release(taken);
+		else target.restore(taken);
 	}
 	let scroller = $state<HTMLDivElement | null>(null);
 

@@ -752,6 +752,8 @@
 						onremovereference={(index) => controller.removeReference(index)}
 						images={controller.images}
 						acceptsImages={controller.acceptsImages}
+						onattachfile={panel?.attachFiles}
+						onattachfolder={panel?.attachFolder}
 						focusToken={controller.composerFocusToken}
 						onsend={() => void controller.send()}
 						onstop={() => void controller.stop()}

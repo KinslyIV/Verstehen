@@ -170,6 +170,26 @@ test('the_menu_image_entry_opens_the_image_picker', async () => {
 	expect(open).toHaveBeenCalledOnce();
 });
 
+test('the_menu_image_entry_shows_the_text_only_notice_without_opening_the_picker', async () => {
+	const file = vi.fn();
+	const screen = await render(Composer, {
+		onsend: vi.fn(),
+		onattachfile: file,
+		acceptsImages: false
+	});
+	const open = vi.spyOn(imageInput(), 'click').mockImplementation(() => {});
+	await screen.getByTestId('composer-attach').click();
+	await screen.getByTestId('composer-attach-image').click();
+	expect(open).not.toHaveBeenCalled();
+	await expect
+		.element(screen.getByTestId('composer-images-notice'))
+		.toHaveTextContent('Current model does not accept images');
+	await expect.element(screen.getByTestId('composer-attach-image')).not.toBeInTheDocument();
+	await screen.getByTestId('composer-attach').click();
+	await screen.getByTestId('composer-attach-file').click();
+	expect(file).toHaveBeenCalledOnce();
+});
+
 test('a_remote_client_attach_opens_the_image_picker_without_a_menu', async () => {
 	connection.mode = 'remote';
 	const screen = await render(Composer, { onsend: vi.fn(), onattachfile: vi.fn() });

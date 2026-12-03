@@ -5,6 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
 import { stashOpening } from '#lib/session/opening.js';
 import SessionThread from './session-thread.svelte';
+import SessionThreadHost from './fixtures/session-thread-host.svelte';
 const backListeners = vi.hoisted(() => new Set<(event: { canGoBack: boolean }) => void>());
 vi.mock('@capacitor/core', async (original) => ({
 	...(await original<typeof import('@capacitor/core')>()),
@@ -647,4 +648,39 @@ test('a_stashed_image_only_opening_message_is_sent_with_its_images', async () =>
 			expect.any(AbortSignal)
 		)
 	);
+});
+
+test('the_desktop_session_composer_attaches_images_files_and_folders_through_the_plan_panel', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(teachSession([]));
+	const attachFiles = vi.fn();
+	const attachFolder = vi.fn();
+	const screen = await render(SessionThreadHost, {
+		id: 'one',
+		attach: { attachFiles, attachFolder }
+	});
+	await expect.element(screen.getByRole('textbox')).toBeVisible();
+	await screen.getByTestId('composer-attach').click();
+	await expect.element(screen.getByTestId('composer-attach-image')).toBeVisible();
+	await expect.element(screen.getByTestId('composer-attach-file')).toBeVisible();
+	await expect.element(screen.getByTestId('composer-attach-folder')).toBeVisible();
+	await screen.getByTestId('composer-attach-file').click();
+	expect(attachFiles).toHaveBeenCalledOnce();
+	await screen.getByTestId('composer-attach').click();
+	await screen.getByTestId('composer-attach-folder').click();
+	expect(attachFolder).toHaveBeenCalledOnce();
+});
+
+test('a_remote_session_composer_opens_the_image_picker_without_a_menu', async () => {
+	connection.mode = 'remote';
+	vi.mocked(api.getSession).mockResolvedValue(teachSession([]));
+	const screen = await render(SessionThreadHost, {
+		id: 'one',
+		attach: { attachFiles: vi.fn(), attachFolder: vi.fn() }
+	});
+	await expect.element(screen.getByRole('textbox')).toBeVisible();
+	const input = document.querySelector<HTMLInputElement>('[data-testid="composer-image-input"]')!;
+	const open = vi.spyOn(input, 'click').mockImplementation(() => {});
+	await screen.getByTestId('composer-attach').click();
+	expect(open).toHaveBeenCalledOnce();
+	await expect.element(screen.getByTestId('composer-attach-file')).not.toBeInTheDocument();
 });

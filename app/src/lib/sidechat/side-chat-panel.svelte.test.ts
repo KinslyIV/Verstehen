@@ -221,3 +221,26 @@ test('an_image_only_side_question_shows_no_empty_text', async () => {
 	await expect.element(screen.getByTestId('message-image')).toBeVisible();
 	expect(screen.getByTestId('side-learner-message').element().querySelector('p')).toBeNull();
 });
+
+test('a_failed_send_restores_images_to_its_own_thread_after_switching_threads', async () => {
+	const feed = feedFor([thread('a', [user('Earlier')]), thread('b')]);
+	let fail: (error: Error) => void = () => {};
+	vi.mocked(api.askSideChat).mockReturnValue(
+		new Promise((_resolve, reject) => {
+			fail = reject;
+		})
+	);
+	const screen = await render(SideChatPanel, { feed });
+	pickFile();
+	await expect
+		.element(screen.getByTestId('composer-image'))
+		.toHaveAttribute('data-status', 'ready');
+	await screen.getByRole('button', { name: 'Send side question' }).click();
+	feed.open('a');
+	await expect.element(screen.getByTestId('composer-image')).not.toBeInTheDocument();
+	fail(new Error('offline'));
+	await expect.poll(() => feed.errors['side_b']).toBeDefined();
+	await expect.element(screen.getByTestId('composer-image')).not.toBeInTheDocument();
+	feed.goToCurrentStep();
+	await expect.element(screen.getByTestId('composer-image')).toBeVisible();
+});

@@ -10,7 +10,7 @@
 	// svelte-ignore state_referenced_locally
 	const buffer = new StreamBuffer(content);
 	const splitter = new BlockSplitter();
-	const blocks = $derived(splitter.split(transformMathDelimiters(buffer.text)));
+	const blocks = $derived(splitter.split(transformMathDelimiters(buffer.text), streaming));
 	$effect(() => buffer.update(content, streaming));
 	$effect(() => () => buffer.destroy());
 </script>

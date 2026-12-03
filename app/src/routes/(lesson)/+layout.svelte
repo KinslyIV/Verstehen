@@ -137,6 +137,16 @@
 			openTab('files');
 			void sessionFiles.openCitation(path, page);
 		},
+		attachFiles() {
+			if (!sessionFiles) return;
+			openTab('files');
+			void sessionFiles.attachFiles();
+		},
+		attachFolder() {
+			if (!sessionFiles) return;
+			openTab('files');
+			void sessionFiles.attachFolder();
+		},
 		setCodeControls(controls) {
 			codeControls = controls;
 		}

@@ -166,7 +166,7 @@
 					kind,
 					folderId,
 					...(await createSession(
-						draft,
+						draft.trim(),
 						pick,
 						graphContext,
 						kind,

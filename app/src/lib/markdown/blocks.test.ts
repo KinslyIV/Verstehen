@@ -39,3 +39,16 @@ test('incremental_splitting_keeps_settled_blocks_and_relexes_a_replaced_text', (
 	expect(second.slice(0, 2)).toEqual(first.slice(0, 2));
 	expect(splitter.split('Other\n\nText')).toEqual(parseMarkdownIntoBlocks('Other\n\nText'));
 });
+
+test('a_block_that_changes_meaning_as_text_arrives_is_relexed_with_its_tail', () => {
+	for (const [partial, full] of [
+		['Use this tag:\n#', 'Use this tag:\n#geometry'],
+		['Intro paragraph.\n\nUse this tag:\n#', 'Intro paragraph.\n\nUse this tag:\n#geometry'],
+		['Title\n', 'Title\n---']
+	]) {
+		const splitter = new BlockSplitter();
+		splitter.split(partial);
+		expect(splitter.split(full)).toEqual(parseMarkdownIntoBlocks(full));
+		expect(splitter.split(full, false)).toEqual(parseMarkdownIntoBlocks(full));
+	}
+});

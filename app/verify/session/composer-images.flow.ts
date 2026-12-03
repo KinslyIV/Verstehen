@@ -46,6 +46,19 @@ async function chooseImage(
 	await chooser.setFiles(file);
 }
 
+async function showAttachMenu(page: Page, screenshotPath: string) {
+	await page.getByTestId('composer-attach').click();
+	await expect(page.getByTestId('composer-attach-image')).toContainText('Attach image…');
+	await expect(page.getByTestId('composer-attach-file')).toContainText('Attach file…');
+	await expect(page.getByTestId('composer-attach-folder')).toContainText('Attach folder…');
+	await page.screenshot({ path: screenshotPath, animations: 'disabled' });
+}
+
+async function attachFromMenu(page: Page, file: Awaited<ReturnType<typeof drawImage>>) {
+	await page.getByTestId('composer-attach').click();
+	await chooseImage(page, page.getByTestId('composer-attach-image'), file);
+}
+
 async function expectLoadedThumbnail(thumbnail: Locator) {
 	await expect(thumbnail).toBeVisible();
 	await expect
@@ -63,14 +76,7 @@ test('composer-images', async ({ page }, testInfo) => {
 	const learnerInput = page.getByRole('textbox', { name: 'What do you want to learn?' });
 	const sendButton = page.getByRole('button', { name: 'Send', exact: true });
 
-	await page.getByTestId('composer-attach').click();
-	await expect(page.getByTestId('composer-attach-image')).toContainText('Attach image…');
-	await expect(page.getByTestId('composer-attach-file')).toContainText('Attach file…');
-	await expect(page.getByTestId('composer-attach-folder')).toContainText('Attach folder…');
-	await page.screenshot({
-		path: testInfo.outputPath('unified-attach-menu.png'),
-		animations: 'disabled'
-	});
+	await showAttachMenu(page, testInfo.outputPath('unified-attach-menu.png'));
 	await chooseImage(page, page.getByTestId('composer-attach-image'), png);
 	const pending = page.getByTestId('composer-image');
 	await expect(pending).toHaveCount(1);
@@ -103,7 +109,8 @@ test('composer-images', async ({ page }, testInfo) => {
 
 	await expect(learnerInput).toBeVisible();
 	expect((await learnerInput.boundingBox())!.height).toBeLessThan(80);
-	await chooseImage(page, page.getByTestId('composer-attach'), jpeg);
+	await showAttachMenu(page, testInfo.outputPath('session-attach-menu.png'));
+	await chooseImage(page, page.getByTestId('composer-attach-image'), jpeg);
 	await expect(page.getByTestId('composer-image')).toHaveAttribute('data-status', 'ready');
 	await learnerInput.fill('Here is a second graph with two curves');
 	await sendButton.click();
@@ -120,7 +127,7 @@ test('composer-images', async ({ page }, testInfo) => {
 		animations: 'disabled'
 	});
 
-	await chooseImage(page, page.getByTestId('composer-attach'), png);
+	await attachFromMenu(page, png);
 	await expect(page.getByTestId('composer-image')).toHaveAttribute('data-status', 'ready');
 	await learnerInput.fill('Does this still work?');
 	await page.keyboard.press('Control+k');
@@ -138,6 +145,7 @@ test('composer-images', async ({ page }, testInfo) => {
 	await expect(page.getByTestId('composer-image')).toHaveCount(0);
 	await expect(sendButton).toBeEnabled();
 	await page.getByTestId('composer-attach').click();
+	await page.getByTestId('composer-attach-image').click();
 	await expect(page.getByTestId('composer-images-notice')).toContainText(
 		'Current model does not accept images'
 	);

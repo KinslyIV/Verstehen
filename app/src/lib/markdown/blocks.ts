@@ -61,12 +61,16 @@ export function parseMarkdownIntoBlocks(markdown: string): string[] {
 	return hasFootnotes(markdown) ? [markdown] : lexIntoBlocks(markdown);
 }
 
-/** Splits growing Markdown, re-lexing only from the last non-blank block of the previous split. */
+const endsAtBlankLine = (block: string) => block.trim() === '' || /\n[ \t]*\n$/.test(block);
+
+/** Splits growing Markdown, freezing only blocks that end at a blank line before the active one. */
 export class BlockSplitter {
 	#blocks: string[] = [];
 
-	split(markdown: string): string[] {
-		if (hasFootnotes(markdown)) return (this.#blocks = [markdown]);
+	/** A settled (non-streaming) split is always the canonical full parse. */
+	split(markdown: string, streaming = true): string[] {
+		if (!streaming || hasFootnotes(markdown))
+			return (this.#blocks = parseMarkdownIntoBlocks(markdown));
 		const settled = this.#settledPrefix(markdown);
 		const offset = settled.reduce((total, block) => total + block.length, 0);
 		this.#blocks = [...settled, ...lexIntoBlocks(markdown.slice(offset))];
@@ -74,8 +78,10 @@ export class BlockSplitter {
 	}
 
 	#settledPrefix(markdown: string): string[] {
-		const resume = this.#blocks.findLastIndex((block) => block.trim() !== '');
-		const settled = this.#blocks.slice(0, Math.max(resume, 0));
+		const boundary = this.#blocks.findLastIndex(
+			(block, index) => index < this.#blocks.length - 1 && endsAtBlankLine(block)
+		);
+		const settled = this.#blocks.slice(0, boundary + 1);
 		let offset = 0;
 		for (const block of settled) {
 			if (!markdown.startsWith(block, offset)) return [];
