@@ -1,15 +1,18 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 from verstehen.jobs.markers import delivery_marker
+from verstehen.providers.resolve import NO_IMAGES_ERROR
 from verstehen.session.events import Notifications
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry
-from verstehen.store.entries import EntriesStore, FileReference, UserEntry
+from verstehen.store.entries import EntriesStore, FileReference, UserEntry, UserImage
 from verstehen.store.jobs import JobsStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.sync import SyncStore
+from verstehen.teaching.files.read import image_blobs_exist
 from verstehen.teaching.phases import handoff_owed
 from verstehen.teaching.practice import pending_problem_dismissal_of
 from verstehen.teaching.questions.pending import (
@@ -34,6 +37,7 @@ class DeliveryService:
         runtimes: RuntimeRegistry,
         notifications: Notifications,
         start_wake: Callable[[str], Awaitable[object]],
+        data_dir: Path,
     ):
         self.sessions_store = sessions_store
         self.entries_store = entries_store
@@ -41,6 +45,7 @@ class DeliveryService:
         self.runtimes = runtimes
         self.notifications = notifications
         self.start_wake = start_wake
+        self.data_dir = data_dir
         self.watcher: asyncio.Task[None] | None = None
 
     async def _local_device_id(self) -> str:
@@ -97,20 +102,34 @@ class DeliveryService:
         steer_id: str,
         text: str,
         references: list[FileReference] | None = None,
+        images: list[UserImage] | None = None,
     ) -> None | Refused:
         runtime = self.runtimes.get(session_id)
         async with runtime.lock:
             if runtime.deleted or await self.sessions_store.get(session_id) is None:
                 return Refused(404, {"error": "unknown session"})
-            if not steer_id or not text.strip():
+            images = images or []
+            if not steer_id or not (text.strip() or images):
                 return Refused(
-                    400, {"error": "steer input requires an id and non-empty text"}
+                    400,
+                    {
+                        "error": "steer input requires an id and non-empty text or images"
+                    },
                 )
+            if images and not image_blobs_exist(images, self.data_dir):
+                return Refused(400, {"error": "An attached image was not found"})
             if runtime.run is None or runtime.run.finishing:
                 return Refused(409, {"error": "no live turn to steer"})
+            if images and not runtime.run.accepts_images:
+                return Refused(400, {"error": NO_IMAGES_ERROR})
             runtime.delivery.add(
                 "composer_steer",
-                UserEntry(entry_id=steer_id, text=text, references=references or []),
+                UserEntry(
+                    entry_id=steer_id,
+                    text=text,
+                    references=references or [],
+                    images=images,
+                ),
             )
         return None
 

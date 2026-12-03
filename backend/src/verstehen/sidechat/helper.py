@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.messages import (
+    BinaryContent,
     ModelMessage,
     ModelRequest,
     ModelResponse,
@@ -20,7 +21,9 @@ from pydantic_ai.settings import ModelSettings
 from verstehen.providers.fake import script_role
 from verstehen.providers.resolve import ResolvedModel
 from verstehen.sidechat.turns import SideModelTurn
+from verstehen.store.entries import omitted_images_note
 from verstehen.store.settings import SettingsStore
+from verstehen.teaching.files.read import load_user_images
 from verstehen.teaching.prompts import (
     fragment_text,
     join_fragments,
@@ -64,6 +67,21 @@ class SideAnswerModel(WrapperModel):
                 self.response = stream.get()
 
 
+def side_model_message(turn: SideModelTurn, data_dir: Path) -> ModelMessage:
+    """A user turn carries its images as bytes; missing files are named in its text."""
+    if turn.role == "assistant":
+        return ModelResponse(parts=[TextPart(turn.text)])
+    loaded = load_user_images(turn.images, data_dir)
+    images: list[BinaryContent] = [image for image in loaded if image is not None]
+    if not images:
+        missing = omitted_images_note(len(loaded), "file not found")
+        text = "\n\n".join(filter(None, [missing, turn.text]))
+        return ModelRequest(parts=[UserPromptPart(text)])
+    note = omitted_images_note(len(loaded) - len(images), "file not found")
+    text = "\n\n".join(filter(None, [note, turn.text]))
+    return ModelRequest(parts=[UserPromptPart([text, *images])])
+
+
 @dataclass
 class SideAnswerResult:
     text: str
@@ -77,14 +95,10 @@ async def stream_side_answer(
     instructions: str,
     turns: list[SideModelTurn],
     on_text: Callable[[str], None],
+    data_dir: Path,
 ) -> SideAnswerResult:
     model = SideAnswerModel(resolved)
-    history: list[ModelMessage] = [
-        ModelRequest(parts=[UserPromptPart(turn.text)])
-        if turn.role == "user"
-        else ModelResponse(parts=[TextPart(turn.text)])
-        for turn in turns
-    ]
+    history = [side_model_message(turn, data_dir) for turn in turns]
     text = ""
     outcome: Literal["done", "aborted", "error"] = "done"
     error = None

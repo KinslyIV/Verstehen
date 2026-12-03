@@ -1,0 +1,332 @@
+import asyncio
+from io import BytesIO
+from pathlib import Path
+from typing import cast
+
+import pytest
+from PIL import Image
+from pydantic_ai.messages import (
+    BinaryContent,
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from backend.tests.session.test_sessions_api import client_for
+from backend.tests.session.test_turns import completed, turn_service_context
+from verstehen.providers.fake import FakeAccountAdapter
+from verstehen.providers.resolve import NO_IMAGES_ERROR
+from verstehen.session.projection import to_llm_messages, tool_returns, user_message
+from verstehen.session.results import Refused
+from verstehen.session.runtime import SessionRuntime, TurnRun
+from verstehen.session.turns import Continue, TurnInput, TurnService, TurnState
+from verstehen.store.entries import MarkerEntry, ToolResultEntry, UserEntry, UserImage
+from verstehen.store.settings import Settings
+from verstehen.teaching.files.read import save_attachment
+
+NO_RUNTIME = cast(SessionRuntime, None)
+NOTE = "[Attached image omitted: current model does not support images.]"
+
+
+async def idle(messages: list[ModelMessage], info: AgentInfo):
+    yield "ok"
+
+
+def fake_adapter(service: TurnService) -> FakeAccountAdapter:
+    adapter = service.resolver_service.accounts_service.adapters[0]
+    assert isinstance(adapter, FakeAccountAdapter)
+    return adapter
+
+
+def stored_image(data_dir: Path, color: str = "red") -> UserImage:
+    buffer = BytesIO()
+    Image.new("RGB", (8, 6), color).save(buffer, format="PNG")
+    attachment = save_attachment(buffer.getvalue(), "png", data_dir)
+    return UserImage(sha256=attachment.sha256, extension="png", width=8, height=6)
+
+
+def parts_of(message: ModelMessage) -> list:
+    assert isinstance(message, ModelRequest)
+    part = message.parts[0]
+    assert isinstance(part, UserPromptPart)
+    return [part.content] if isinstance(part.content, str) else list(part.content)
+
+
+def test_the_model_sees_the_text_then_each_attached_image_as_bytes(tmp_path: Path):
+    first, second = stored_image(tmp_path, "red"), stored_image(tmp_path, "blue")
+    entry = UserEntry(text="What is this?", images=[first, second])
+    parts = parts_of(user_message(entry, tmp_path))
+    assert parts[0] == "What is this?"
+    assert [type(part) for part in parts[1:]] == [BinaryContent, BinaryContent]
+    assert all(part.media_type == "image/png" for part in parts[1:])
+
+
+def test_an_image_only_message_projects_just_its_images(tmp_path: Path):
+    entry = UserEntry(text="", images=[stored_image(tmp_path)])
+    (part,) = parts_of(user_message(entry, tmp_path))
+    assert isinstance(part, BinaryContent)
+
+
+def test_a_text_only_model_gets_a_note_in_place_of_the_image_bytes(tmp_path: Path):
+    entry = UserEntry(text="Look", images=[stored_image(tmp_path)])
+    assert parts_of(user_message(entry, tmp_path, accepts_images=False)) == [
+        f"{NOTE}\n\nLook"
+    ]
+    image_only = UserEntry(
+        text="", images=[stored_image(tmp_path), stored_image(tmp_path, "blue")]
+    )
+    assert parts_of(user_message(image_only, tmp_path, accepts_images=False)) == [
+        "[2 attached images omitted: current model does not support images.]"
+    ]
+
+
+def test_a_missing_image_file_is_named_instead_of_dropped_silently(tmp_path: Path):
+    gone = UserImage(sha256="a" * 64, extension="png", width=1, height=1)
+    entry = UserEntry(text="Look", images=[gone, stored_image(tmp_path)])
+    parts = parts_of(user_message(entry, tmp_path))
+    assert parts[0] == "[Attached image omitted: file not found.]\n\nLook"
+    assert isinstance(parts[1], BinaryContent) and len(parts) == 2
+
+
+def test_history_omits_user_images_when_the_model_changes_to_text_only(tmp_path: Path):
+    entries = [UserEntry(text="Look", images=[stored_image(tmp_path)])]
+    with_images = to_llm_messages(entries, data_dir=tmp_path)
+    without = to_llm_messages(entries, data_dir=tmp_path, accepts_images=False)
+    assert any(isinstance(part, BinaryContent) for part in parts_of(with_images[0]))
+    assert parts_of(without[0]) == [f"{NOTE}\n\nLook"]
+
+
+def read_returns(data_dir: Path, accepts_images: bool) -> ToolReturnPart:
+    image = stored_image(data_dir)
+    response = ModelResponse(parts=[ToolCallPart("read", {}, "call")])
+    result = ToolResultEntry(
+        tool_call_id="call",
+        tool_name="read",
+        text="Read image file [image/png]",
+        details={"image": image.model_dump(mode="json")},
+    )
+    (returned,) = tool_returns(
+        response, [result], data_dir, accepts_images=accepts_images
+    )
+    return returned
+
+
+def test_read_image_attachments_are_omitted_for_a_text_only_model(tmp_path: Path):
+    sent = read_returns(tmp_path, True)
+    assert isinstance(sent.content, list)
+    assert isinstance(sent.content[1], BinaryContent)
+    omitted = read_returns(tmp_path, False)
+    assert omitted.content == f"Read image file [image/png]\n{NOTE}"
+
+
+def test_a_marker_is_still_plain_text_and_ignores_images(tmp_path: Path):
+    marker = MarkerEntry(marker_type="side-question", content="note")
+    assert parts_of(user_message(marker, tmp_path, accepts_images=False)) == ["note"]
+
+
+def test_text_input_needs_text_or_images_and_keeps_the_images(tmp_path: Path):
+    image = stored_image(tmp_path)
+    for text in (None, "", "  "):
+        state = TurnState("s", TurnInput(type="text", text=text), NO_RUNTIME, [])
+        with pytest.raises(ValueError, match="non-empty text or images"):
+            TurnService.input_appends(state)
+    state = TurnState("s", TurnInput(type="text", images=[image]), NO_RUNTIME, [])
+    (entry,) = TurnService.input_appends(state)
+    assert isinstance(entry, UserEntry)
+    assert (entry.text, entry.images) == ("", [image])
+    other = TurnState("s", TurnInput(type="continue", images=[image]), NO_RUNTIME, [])
+    with pytest.raises(ValueError, match="images are only accepted on text input"):
+        TurnService.input_appends(other)
+
+
+def test_input_saves_images_and_an_image_only_session_stays_untitled(tmp_path: Path):
+    image = stored_image(tmp_path)
+    with client_for(
+        tmp_path, [{"role": "teacher", "text": "Seen", "title": "Title"}]
+    ) as client:
+        session_id = client.post("/api/sessions", json={}).json()["id"]
+        root = f"/api/sessions/{session_id}"
+        response = client.post(
+            root + "/input",
+            json={
+                "type": "text",
+                "text": "",
+                "images": [image.model_dump(mode="json")],
+            },
+        )
+        assert response.status_code == 200
+        assert "[DONE]" in client.get(root + "/stream").text
+        detail = client.get(root).json()
+        user = next(entry for entry in detail["entries"] if entry["kind"] == "user")
+        assert user["text"] == "" and user["images"] == [image.model_dump(mode="json")]
+        assert detail["title"] == "Untitled session"
+
+
+def test_input_refuses_missing_files_and_more_than_five_images(tmp_path: Path):
+    image = stored_image(tmp_path).model_dump(mode="json")
+    missing = {**image, "sha256": "b" * 64}
+    with client_for(tmp_path) as client:
+        session_id = client.post("/api/sessions", json={}).json()["id"]
+        url = f"/api/sessions/{session_id}/input"
+        gone = client.post(url, json={"type": "text", "images": [missing]})
+        assert gone.status_code == 400
+        assert gone.json() == {"error": "An attached image was not found"}
+        many = client.post(url, json={"type": "text", "images": [image] * 6})
+        assert many.status_code == 400
+        empty = client.post(url, json={"type": "text", "text": " "})
+        assert empty.status_code == 400
+        steer = client.post(
+            f"/api/sessions/{session_id}/steer",
+            json={"id": "s1", "text": "", "images": [image] * 6},
+        )
+        assert steer.status_code == 400
+        assert client.get(f"/api/sessions/{session_id}").json()["entries"] == []
+
+
+def test_text_only_models_refuse_images_on_input_and_save_nothing(tmp_path: Path):
+    image = stored_image(tmp_path).model_dump(mode="json")
+    with client_for(tmp_path, [{"role": "teacher", "text": "Hi"}]) as client:
+        models = {"strong": {"account": "fake", "model": "fake-title"}}
+        assert client.put("/api/settings", json={"models": models}).status_code == 200
+        session_id = client.post("/api/sessions", json={}).json()["id"]
+        refused = client.post(
+            f"/api/sessions/{session_id}/input",
+            json={"type": "text", "text": "Look", "images": [image]},
+        )
+        assert refused.status_code == 400
+        assert refused.json() == {"error": NO_IMAGES_ERROR}
+        assert client.get(f"/api/sessions/{session_id}").json()["entries"] == []
+
+
+def test_the_title_starts_for_a_text_opening_but_not_an_image_only_one(
+    tmp_path: Path,
+):
+    async def scenario():
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            yield "ok"
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (
+            service,
+            session_id,
+        ):
+            started: list[str] = []
+            service.title_service.start = lambda _, text: started.append(text)  # type: ignore[method-assign]
+            image = stored_image(tmp_path)
+            first = await service.start(
+                session_id, TurnInput(type="text", images=[image])
+            )
+            assert isinstance(first, Continue) and first.state.run is not None
+            await completed(first.state.run)
+            assert started == []
+            second_session = (await service.sessions_store.create("Two")).id
+            second = await service.start(
+                second_session, TurnInput(type="text", text="Hello", images=[image])
+            )
+            assert isinstance(second, Continue) and second.state.run is not None
+            await completed(second.state.run)
+            assert started == ["Hello"]
+
+    asyncio.run(scenario())
+
+
+def live_run(service: TurnService, session_id: str, accepts_images: bool) -> TurnRun:
+    runtime = service.runtimes.get(session_id)
+    runtime.run = TurnRun()
+    runtime.run.accepts_images = accepts_images
+    return runtime.run
+
+
+def test_steer_accepts_image_only_text_and_stores_the_images(tmp_path: Path):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=idle)
+        ) as (
+            service,
+            session_id,
+        ):
+            live_run(service, session_id, True)
+            image = stored_image(tmp_path)
+            steers = service.delivery_service
+            assert await steers.steer(session_id, "s1", "", None, [image]) is None
+            (update,) = service.runtimes.get(session_id).delivery.updates
+            assert isinstance(update.entry, UserEntry)
+            assert update.entry.images == [image] and update.entry.text == ""
+            nothing = await steers.steer(session_id, "s2", "  ", None, [])
+            assert isinstance(nothing, Refused) and nothing.status == 400
+
+    asyncio.run(scenario())
+
+
+def test_steer_refuses_missing_files_and_a_live_text_only_model(tmp_path: Path):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=idle)
+        ) as (
+            service,
+            session_id,
+        ):
+            run = live_run(service, session_id, False)
+            image = stored_image(tmp_path)
+            steers = service.delivery_service
+            refused = await steers.steer(session_id, "s1", "hi", None, [image])
+            assert isinstance(refused, Refused) and refused.status == 400
+            assert refused.reason == {"error": NO_IMAGES_ERROR}
+            run.accepts_images = True
+            gone = UserImage(sha256="c" * 64, extension="png", width=1, height=1)
+            missing = await steers.steer(session_id, "s2", "hi", None, [gone])
+            assert isinstance(missing, Refused) and missing.status == 400
+            assert service.runtimes.get(session_id).delivery.updates == []
+
+    asyncio.run(scenario())
+
+
+def test_a_steer_with_images_reaches_the_model_as_bytes_or_as_a_note(tmp_path: Path):
+    async def scenario(accepts_images: bool) -> list:
+        seen: list[ModelMessage] = []
+
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            seen.extend(messages)
+            yield "ok"
+
+        directory = tmp_path / ("vision" if accepts_images else "text")
+        directory.mkdir()
+        async with turn_service_context(
+            directory, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+            if not accepts_images:
+                adapter = fake_adapter(service)
+                adapter.models_by_id["fake-title"] = adapter.models_by_id["fake"]
+                await service.settings_store.write(
+                    Settings.model_validate(
+                        {
+                            "models": {
+                                "strong": {"account": "fake", "model": "fake-title"}
+                            }
+                        }
+                    )
+                )
+            image = stored_image(directory)
+            steer = UserEntry(entry_id="s1", text="See", images=[image])
+            service.runtimes.get(session_id).delivery.add("composer_steer", steer)
+            started = await service.start(session_id, TurnInput(type="text", text="Go"))
+            assert isinstance(started, Continue) and started.state.run is not None
+            await completed(started.state.run)
+        return [
+            part
+            for message in seen
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+            if isinstance(part, UserPromptPart) and "See" in str(part.content)
+        ]
+
+    (sent,) = asyncio.run(scenario(True))
+    assert isinstance(sent.content, list)
+    assert any(isinstance(item, BinaryContent) for item in sent.content)
+    (omitted,) = asyncio.run(scenario(False))
+    assert omitted.content == f"{NOTE}\n\nSee"

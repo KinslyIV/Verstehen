@@ -3654,6 +3654,8 @@ export interface components {
 			text: string;
 			/** References */
 			references?: components['schemas']['FileReference'][];
+			/** Images */
+			images?: components['schemas']['UserImage'][];
 		};
 		/** SyncChange */
 		SyncChange: {
@@ -3953,6 +3955,8 @@ export interface components {
 			text?: string | null;
 			/** References */
 			references?: components['schemas']['FileReference'][];
+			/** Images */
+			images?: components['schemas']['UserImage'][];
 			/** Tool Call Id */
 			tool_call_id?: string | null;
 			answer?: components['schemas']['QuestionAnswer'] | null;
@@ -8537,6 +8541,20 @@ export interface operations {
 					text?: string;
 					/** Quotes */
 					quotes?: string[];
+					/** Images */
+					images?: {
+						/** Sha256 */
+						sha256: string;
+						/**
+						 * Extension
+						 * @enum {string}
+						 */
+						extension: 'png' | 'jpeg';
+						/** Width */
+						width: number;
+						/** Height */
+						height: number;
+					}[];
 					/**
 					 * Retry
 					 * @default false

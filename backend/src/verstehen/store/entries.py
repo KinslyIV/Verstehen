@@ -111,6 +111,16 @@ def image_count_note(count: int) -> str:
     return "[Attached image]" if count == 1 else f"[{count} attached images]"
 
 
+def omitted_images_note(
+    count: int, reason: str = "current model does not support images"
+) -> str:
+    """Text standing in for attached images left out of a model request."""
+    if count <= 0:
+        return ""
+    subject = "Attached image" if count == 1 else f"{count} attached images"
+    return f"[{subject} omitted: {reason}.]"
+
+
 def format_user_entry_text(
     entry: UserEntry, *, include_image_note: bool = False
 ) -> str:

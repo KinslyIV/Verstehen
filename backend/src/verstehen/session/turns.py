@@ -20,7 +20,12 @@ from verstehen.plugins.service import PluginService
 from verstehen.plugins.toolsets import PluginToolsets
 from verstehen.providers.events import log_provider_event
 from verstehen.providers.policy import ProviderPolicy
-from verstehen.providers.resolve import ResolutionError, ResolvedModel, ResolverService
+from verstehen.providers.resolve import (
+    NO_IMAGES_ERROR,
+    ResolutionError,
+    ResolvedModel,
+    ResolverService,
+)
 from verstehen.providers.usage import UsageModel, response_usage
 from verstehen.session.cause import is_background_cause
 from verstehen.session.compactions import CompactionService
@@ -41,6 +46,7 @@ from verstehen.sidechat.delivery import (
     side_conversation_entries,
 )
 from verstehen.store.entries import (
+    MAX_USER_IMAGES,
     MAX_USER_REFERENCES,
     AssistantEntry,
     EntriesStore,
@@ -52,6 +58,7 @@ from verstehen.store.entries import (
     ToolCallPart,
     ToolResultEntry,
     UserEntry,
+    UserImage,
 )
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
@@ -72,6 +79,7 @@ from verstehen.teaching.chat import (
     chat_tools,
 )
 from verstehen.teaching.delivery import needs_send_to_user
+from verstehen.teaching.files.read import image_blobs_exist
 from verstehen.teaching.files.tools import file_tools
 from verstehen.teaching.graph_tools import prober_graph_tools
 from verstehen.teaching.handoff import HANDOFF_TEXT
@@ -142,6 +150,7 @@ class TurnInput(BaseModel):
     references: list[FileReference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES
     )
+    images: list[UserImage] = Field(default_factory=list, max_length=MAX_USER_IMAGES)
     tool_call_id: str | None = None
     answer: QuestionAnswer | None = None
     message_id: str | None = None
@@ -265,6 +274,7 @@ class TurnService:
             runtimes,
             notifications,
             lambda session_id: self.start(session_id, TurnInput(type="steers")),
+            data_dir,
         )
         self.compaction_service = CompactionService(
             sessions_store,
@@ -284,17 +294,23 @@ class TurnService:
         input = state.input
         if input.references and input.type != "text":
             raise ValueError("references are only accepted on text input")
+        if input.images and input.type != "text":
+            raise ValueError("images are only accepted on text input")
         dismissed_id = pending_problem_dismissal_of(state.entries)
         dismissal: list[Entry] = []
         if dismissed_id:
             dismissal.extend(concluded_by_dismissal_pair(dismissed_id))
         match input.type:
             case "text":
-                if not input.text or not input.text.strip():
-                    raise ValueError("text input requires non-empty text")
+                if not (input.text and input.text.strip()) and not input.images:
+                    raise ValueError("text input requires non-empty text or images")
                 return [
                     *dismissal,
-                    UserEntry(text=input.text, references=input.references),
+                    UserEntry(
+                        text=input.text or "",
+                        references=input.references,
+                        images=input.images,
+                    ),
                 ]
             case "continue":
                 return dismissal
@@ -387,6 +403,10 @@ class TurnService:
                 appends = self.input_appends(state)
             except ValueError as error:
                 return Refused(400, {"error": str(error)})
+            if state.input.images and not image_blobs_exist(
+                state.input.images, self.data_dir
+            ):
+                return Refused(400, {"error": "An attached image was not found"})
             if (
                 state.runtime.run is not None
                 or state.runtime.applying_proposal
@@ -414,6 +434,8 @@ class TurnService:
             state.resolved = await self.resolver_service.resolve(state.role, session)
         except ResolutionError as error:
             return Refused(503, error.envelope())
+        if state.input.images and not state.resolved.accepts_images:
+            return Refused(400, {"error": NO_IMAGES_ERROR})
         purpose = (
             "background"
             if state.input.type == "steers"
@@ -492,11 +514,13 @@ class TurnService:
         return appends
 
     async def claim(self, state: TurnState) -> Refused | Continue:
+        assert state.resolved is not None
         state.run = state.runtime.claim_turn(for_handoff=state.for_handoff)
         if state.run is None:
             if state.runtime.deleted:
                 return Refused(404, {"error": "Not found"})
             return Refused(409, {"error": "A turn is already running for this session"})
+        state.run.accepts_images = state.resolved.accepts_images
         self.notifications.publish(
             Notification(type="turn-started", session_id=state.session_id)
         )
@@ -505,10 +529,13 @@ class TurnService:
     async def write_ahead(self, state: TurnState, appends: list[Entry]) -> Continue:
         if appends:
             await self.entries_store.append(state.session_id, appends)
-            if not any(
-                isinstance(entry, UserEntry) for entry in state.entries
-            ) and isinstance(appends[0], UserEntry):
-                self.title_service.start(state.session_id, appends[0].text)
+            opening = appends[0]
+            if (
+                isinstance(opening, UserEntry)
+                and opening.text.strip()
+                and not any(isinstance(entry, UserEntry) for entry in state.entries)
+            ):
+                self.title_service.start(state.session_id, opening.text)
             state.entries.extend(appends)
             state.runtime.delivery.discard(entry.entry_id for entry in appends)
             self.notify_changed(state.session_id)
@@ -634,7 +661,11 @@ class TurnService:
             self.data_dir,
             self.session_files_store,
         )
-        updates = ContextUpdates(lambda: self.take_context_updates(state))
+        updates = ContextUpdates(
+            lambda: self.take_context_updates(state),
+            self.data_dir,
+            accepts_images=state.resolved.accepts_images,
+        )
         if role == "chat":
 
             async def default_accounts() -> Sequence[ChatAccountStatus]:
@@ -852,6 +883,7 @@ class TurnService:
                 model=model,
                 drops=state.dropped,
                 data_dir=self.data_dir,
+                accepts_images=state.resolved.accepts_images,
             )
             async with state.agent.iter(message_history=history) as agent_run:
                 async for node in agent_run:

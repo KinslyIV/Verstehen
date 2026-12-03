@@ -45,6 +45,9 @@ ROLE_SLOT: dict[ModelRole, SlotName] = {
 }
 
 
+NO_IMAGES_ERROR = "The current model does not accept images"
+
+
 class ResolutionError(Exception):
     def __init__(self, reason: str, missing: list[SlotName] | None = None):
         super().__init__(reason)
@@ -72,6 +75,7 @@ class ResolvedModel:
     pick: ModelPick
     priced: bool
     context_limit: int | None
+    accepts_images: bool = True
 
     @property
     def kind(self) -> str:
@@ -156,4 +160,5 @@ class ResolverService:
             pick,
             catalog.priced,
             context_limit(model, account.kind, limit),
+            catalog.accepts_images,
         )

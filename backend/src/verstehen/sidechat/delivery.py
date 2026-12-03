@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import ValidationError
 
-from verstehen.store.entries import Entry, MarkerEntry
+from verstehen.store.entries import Entry, MarkerEntry, image_count_note
 from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.side_chats import SideExchange, SideThread
 from verstehen.teaching.compaction import (
@@ -137,6 +137,8 @@ def side_conversation_entries(
                 f"Quoted tutor passage:\n{quote}" for quote in message.quotes
             )
         )
+        attached = image_count_note(len(message.images)) if previous is None else ""
+        body = "\n".join(filter(None, [text, attached]))
         label = "Learner" if message.role == "user" else "Helper"
         kind = update_kind(message, previous, extends)
         status = update_status(message, previous)
@@ -145,7 +147,7 @@ def side_conversation_entries(
             MarkerEntry(
                 entry_id=entry_id,
                 marker_type="side-question",
-                content=f"Recorded learner–helper conversation update\nConversation: {thread_id}\n\n{quoted + chr(10) * 2 if quoted else ''}{label}{kind}:\n{text}{status}\n\nEnd of recorded learner–helper conversation update.",
+                content=f"Recorded learner–helper conversation update\nConversation: {thread_id}\n\n{quoted + chr(10) * 2 if quoted else ''}{label}{kind}:\n{body}{status}\n\nEnd of recorded learner–helper conversation update.",
                 details={"thread_id": thread_id, "updates": [update]},
                 display=False,
                 created_at=message.created_at,

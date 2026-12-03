@@ -26,6 +26,7 @@ class TurnRun:
         self.subscribers: set[asyncio.Queue[TurnEvent | None]] = set()
         self.settled = False
         self.parked_dismissal: DismissInput | None = None
+        self.accepts_images = True
 
     def abort(self) -> None:
         if self.aborted or self.finishing:

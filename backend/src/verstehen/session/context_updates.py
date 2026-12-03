@@ -1,6 +1,7 @@
 import dataclasses
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from pydantic_ai import RunContext
@@ -76,8 +77,16 @@ class ContextUpdates(AbstractCapability[None]):
     Side-question updates are computed from the side-chat snapshot, never queued here.
     """
 
-    def __init__(self, take: Callable[[], Awaitable[list[ContextEntry]]]):
+    def __init__(
+        self,
+        take: Callable[[], Awaitable[list[ContextEntry]]],
+        data_dir: Path | None = None,
+        *,
+        accepts_images: bool = True,
+    ):
         self.take = take
+        self.data_dir = data_dir
+        self.accepts_images = accepts_images
 
     async def before_model_request(
         self, ctx: RunContext[None], request_context: ModelRequestContext
@@ -85,7 +94,10 @@ class ContextUpdates(AbstractCapability[None]):
         entries = await self.take()
         if not entries:
             return request_context
-        messages = [user_message(entry) for entry in entries]
+        messages = [
+            user_message(entry, self.data_dir, accepts_images=self.accepts_images)
+            for entry in entries
+        ]
         ctx.messages.extend(messages)
         return dataclasses.replace(
             request_context, messages=[*request_context.messages, *messages]

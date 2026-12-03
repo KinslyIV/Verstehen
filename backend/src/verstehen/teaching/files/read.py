@@ -1,4 +1,5 @@
 import os
+from collections.abc import Sequence
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field, ValidationError
 from pydantic_ai.messages import BinaryContent
 from pydantic_ai.tools import ToolReturn
 
+from verstehen.store.entries import UserImage
 from verstehen.teaching.files.access import regular_file
 from verstehen.teaching.files.search import MAX_OUTPUT, capped
 
@@ -218,3 +220,25 @@ def load_attachment(details: object, data_dir: Path) -> BinaryContent | None:
         return attachment.content(data)
     except ValidationError, OSError, ValueError:
         return None
+
+
+def image_blobs_exist(images: Sequence[UserImage], data_dir: Path) -> bool:
+    """Whether every referenced image is stored as a regular file under `data_dir`."""
+    try:
+        for image in images:
+            attachment = ImageAttachment(sha256=image.sha256, extension=image.extension)
+            with regular_file(attachment.path(data_dir.resolve())):
+                pass
+    except OSError, ValueError:
+        return False
+    return True
+
+
+def load_user_images(
+    images: Sequence[UserImage], data_dir: Path
+) -> list[BinaryContent | None]:
+    """One entry per image: its bytes, or None when the stored file is missing or unusable."""
+    return [
+        load_attachment({"image": image.model_dump(mode="json")}, data_dir)
+        for image in images
+    ]
