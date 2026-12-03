@@ -1,5 +1,5 @@
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from typing import List, Literal
 from uuid import uuid4
@@ -257,10 +257,26 @@ class SessionsStore:
             graph_store.changed(revision)
         return orphaned
 
+    async def list_referenced_image_hashes(self) -> set[str]:
+        """Every image hash any session's entries, jobs, or side chats mention."""
+        async with (
+            self.database.read() as connection,
+            connection.execute(
+                "SELECT payload FROM entries "
+                "UNION ALL SELECT result FROM jobs WHERE result IS NOT NULL "
+                "UNION ALL SELECT images FROM side_exchanges"
+            ) as cursor,
+        ):
+            return image_hashes_in(await cursor.fetchall())
+
     async def unreferenced_image_hashes(self, session_id: str) -> set[str]:
         """Image hashes this session's entries, jobs, or side chats mention that no other session does."""
         async with self.database.read() as connection:
             return await find_unreferenced_image_hashes(connection, session_id)
+
+
+def image_hashes_in(rows: Iterable[Sequence[str]]) -> set[str]:
+    return {found for row in rows for found in IMAGE_HASH.findall(row[0])}
 
 
 async def find_unreferenced_image_hashes(
@@ -273,11 +289,7 @@ async def find_unreferenced_image_hashes(
         "JOIN side_threads t ON t.id = e.thread_id WHERE t.session_id = ?",
         (session_id, session_id, session_id),
     ) as cursor:
-        mentioned = {
-            found
-            for row in await cursor.fetchall()
-            for found in IMAGE_HASH.findall(row[0])
-        }
+        mentioned = image_hashes_in(await cursor.fetchall())
     unreferenced = set()
     for image_hash in mentioned:
         async with connection.execute(

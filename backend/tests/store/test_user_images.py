@@ -1,11 +1,14 @@
 import asyncio
+import os
 import shutil
+import time
 from pathlib import Path
 from typing import Literal
 
 import pytest
 from pydantic import ValidationError
 
+from verstehen.session.sessions import prune_stale_unreferenced_images
 from verstehen.store.database import open_database
 from verstehen.store.entries import (
     ENTRY,
@@ -197,3 +200,47 @@ def test_orphaned_images_cover_entries_and_side_chats_and_skip_shared_hashes(
             assert await sessions.unreferenced_image_hashes(second.id) == set()
 
     asyncio.run(run())
+
+
+def test_startup_prunes_only_stale_unreferenced_image_blobs(tmp_path: Path):
+    images = tmp_path / "images"
+    images.mkdir()
+    day = 24 * 60 * 60
+
+    def blob(name: str, age_seconds: float) -> Path:
+        path = images / name
+        path.write_bytes(b"x")
+        old = time.time() - age_seconds
+        os.utime(path, (old, old))
+        return path
+
+    async def referenced() -> set[str]:
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            session = await SessionsStore(database).create("S")
+            await EntriesStore(database).append(
+                session.id, [UserEntry(text="a", images=[image("1")])]
+            )
+            thread = SideThread(id="t1", anchor=SideAnchor(entry_id="e1"))
+            await SideChatsStore(database).append(
+                session.id,
+                thread,
+                SideExchange(role="user", text="b", images=[image("2")]),
+            )
+            return await SessionsStore(database).list_referenced_image_hashes()
+
+    hashes = asyncio.run(referenced())
+    assert hashes == {"1" * 64, "2" * 64}
+    kept = [
+        blob(f"{'1' * 64}.png", 3 * day),
+        blob(f"{'2' * 64}.png", 3 * day),
+        blob(f"{'3' * 64}.png", day / 2),
+        blob("tmpabcdef", 3 * day),
+        blob(f"{'4' * 64}.txt.part", 3 * day),
+    ]
+    (images / ("5" * 64 + ".png")).mkdir()
+    stale = blob(f"{'6' * 64}.png", 2 * day)
+    prune_stale_unreferenced_images(tmp_path, hashes)
+    assert not stale.exists()
+    assert all(path.exists() for path in kept)
+    assert (images / ("5" * 64 + ".png")).is_dir()

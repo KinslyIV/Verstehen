@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -124,7 +125,9 @@ class SideChatService:
         session_lock: Callable[[str], asyncio.Lock],
         provider_events: bool = False,
         prompt_edit_lock: asyncio.Lock | None = None,
+        images_lock: asyncio.Lock | None = None,
     ):
+        self.images_lock = images_lock or asyncio.Lock()
         self.sessions_store = sessions_store
         self.entries_store = entries_store
         self.side_chats_store = side_chats_store
@@ -273,7 +276,12 @@ class SideChatService:
                 1, resolved.context_limit - COMPACTION_RESERVE_TOKENS
             ):
                 return SideChatRefused(400, {"error": SIZE_ERROR})
-            await self.side_chats_store.append(session_id, target, question)
+            async with self.images_lock if input.images else nullcontext():
+                if input.images and not image_blobs_exist(input.images, self.data_dir):
+                    return SideChatRefused(
+                        400, {"error": "An attached image was not found"}
+                    )
+                await self.side_chats_store.append(session_id, target, question)
             thread = (
                 target.model_copy(update={"messages": [*target.messages, question]})
                 if question

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from pathlib import Path
 
 from verstehen.jobs.markers import delivery_marker
@@ -38,7 +39,9 @@ class DeliveryService:
         notifications: Notifications,
         start_wake: Callable[[str], Awaitable[object]],
         data_dir: Path,
+        images_lock: asyncio.Lock | None = None,
     ):
+        self.images_lock = images_lock or asyncio.Lock()
         self.sessions_store = sessions_store
         self.entries_store = entries_store
         self.jobs_store = jobs_store
@@ -116,21 +119,22 @@ class DeliveryService:
                         "error": "steer input requires an id and non-empty text or images"
                     },
                 )
-            if images and not image_blobs_exist(images, self.data_dir):
-                return Refused(400, {"error": "An attached image was not found"})
             if runtime.run is None or runtime.run.finishing:
                 return Refused(409, {"error": "no live turn to steer"})
             if images and not runtime.run.accepts_images:
                 return Refused(400, {"error": NO_IMAGES_ERROR})
-            runtime.delivery.add(
-                "composer_steer",
-                UserEntry(
-                    entry_id=steer_id,
-                    text=text,
-                    references=references or [],
-                    images=images,
-                ),
-            )
+            async with self.images_lock if images else nullcontext():
+                if images and not image_blobs_exist(images, self.data_dir):
+                    return Refused(400, {"error": "An attached image was not found"})
+                runtime.delivery.add(
+                    "composer_steer",
+                    UserEntry(
+                        entry_id=steer_id,
+                        text=text,
+                        references=references or [],
+                        images=images,
+                    ),
+                )
         return None
 
     def start_watching(self) -> None:

@@ -255,11 +255,6 @@ _USER_IMAGE_LIST = TypeAdapter(list[UserImage])
 
 
 def _parse_user_images(value: Any, label: str) -> list[dict[str, Any]]:
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except json.JSONDecodeError as error:
-            raise InvalidSyncPayloadError(f"{label} must be valid JSON.") from error
     if not isinstance(value, list) or len(value) > MAX_USER_IMAGES:
         raise InvalidSyncPayloadError(
             f"{label} must be a list of at most {MAX_USER_IMAGES} images."

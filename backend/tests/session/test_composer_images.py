@@ -18,12 +18,14 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from backend.tests.session.test_sessions_api import client_for
 from backend.tests.session.test_turns import completed, turn_service_context
+from backend.tests.sidechat.test_side_chat import ask_input, side_context
 from verstehen.providers.fake import FakeAccountAdapter
 from verstehen.providers.resolve import NO_IMAGES_ERROR
 from verstehen.session.projection import to_llm_messages, tool_returns, user_message
 from verstehen.session.results import Refused
 from verstehen.session.runtime import SessionRuntime, TurnRun
 from verstehen.session.turns import Continue, TurnInput, TurnService, TurnState
+from verstehen.sidechat.service import SideChatRefused
 from verstehen.store.entries import MarkerEntry, ToolResultEntry, UserEntry, UserImage
 from verstehen.store.settings import Settings
 from verstehen.teaching.files.read import save_attachment
@@ -330,3 +332,133 @@ def test_a_steer_with_images_reaches_the_model_as_bytes_or_as_a_note(tmp_path: P
     assert any(isinstance(item, BinaryContent) for item in sent.content)
     (omitted,) = asyncio.run(scenario(False))
     assert omitted.content == f"{NOTE}\n\nSee"
+
+
+def test_an_image_that_vanishes_before_the_save_refuses_and_saves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=idle)
+        ) as (
+            service,
+            session_id,
+        ):
+            image = stored_image(tmp_path)
+            checks = iter([True, False])
+            held: list[bool] = []
+
+            def vanishing(images, data_dir):
+                held.append(service.images_lock.locked())
+                return next(checks)
+
+            monkeypatch.setattr("verstehen.session.turns.image_blobs_exist", vanishing)
+            refused = await service.start(
+                session_id, TurnInput(type="text", text="Look", images=[image])
+            )
+            assert isinstance(refused, Refused) and refused.status == 400
+            assert refused.reason == {"error": "An attached image was not found"}
+            assert held == [True, True]
+            assert await service.entries_store.list(session_id) == []
+            assert service.runtimes.get(session_id).run is None
+            assert not service.images_lock.locked()
+
+    asyncio.run(scenario())
+
+
+def test_a_steer_checks_its_images_while_holding_the_images_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=idle)
+        ) as (
+            service,
+            session_id,
+        ):
+            live_run(service, session_id, True)
+            held: list[bool] = []
+
+            def gone(images, data_dir):
+                held.append(service.images_lock.locked())
+                return False
+
+            monkeypatch.setattr("verstehen.session.delivery.image_blobs_exist", gone)
+            refused = await service.delivery_service.steer(
+                session_id, "s1", "hi", None, [stored_image(tmp_path)]
+            )
+            assert isinstance(refused, Refused) and refused.status == 400
+            assert held == [True]
+            assert service.runtimes.get(session_id).delivery.updates == []
+
+    asyncio.run(scenario())
+
+
+def test_a_side_chat_image_that_vanishes_before_the_save_leaves_no_exchange(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async with side_context(tmp_path, FunctionModel(stream_function=idle)) as (
+            service,
+            _,
+            session_id,
+            _,
+        ):
+            checks = iter([True, False])
+            held: list[bool] = []
+
+            def vanishing(images, data_dir):
+                held.append(service.images_lock.locked())
+                return next(checks)
+
+            monkeypatch.setattr(
+                "verstehen.sidechat.service.image_blobs_exist", vanishing
+            )
+            refused = await service.ask(
+                session_id, ask_input(images=[stored_image(tmp_path)])
+            )
+            assert isinstance(refused, SideChatRefused) and refused.status == 400
+            assert refused.reason == {"error": "An attached image was not found"}
+            assert held == [False, True]
+            assert await service.side_chats_store.list(session_id) == []
+
+    asyncio.run(scenario())
+
+
+def test_incoming_image_tokens_are_part_of_the_compaction_cargo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=idle)
+        ) as (
+            service,
+            session_id,
+        ):
+            cargos: list[list] = []
+            original = service.compaction_service.ensure_compacted
+
+            async def ensure(session_id, role, resolved, cargo, omitted):
+                cargos.append(cargo)
+                await original(session_id, role, resolved, cargo, omitted)
+
+            monkeypatch.setattr(service.compaction_service, "ensure_compacted", ensure)
+            images = [stored_image(tmp_path, color) for color in ("red", "blue")]
+            result = await service.start(
+                session_id, TurnInput(type="text", text="Look", images=images)
+            )
+            assert isinstance(result, Continue) and result.state.run is not None
+            await completed(result.state.run)
+            (cargo,) = cargos
+            (pending,) = cargo
+            assert isinstance(pending, UserEntry) and pending.images == images
+
+    asyncio.run(scenario())
+
+
+def test_a_whitespace_only_title_becomes_untitled_session(tmp_path: Path):
+    with client_for(tmp_path) as client:
+        created = client.post("/api/sessions", json={"title": "   "})
+        assert created.status_code == 200
+        detail = client.get(f"/api/sessions/{created.json()['id']}").json()
+        assert detail["title"] == "Untitled session"

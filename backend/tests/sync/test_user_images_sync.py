@@ -94,11 +94,11 @@ def test_user_entry_and_side_exchange_images_are_collected_as_blob_references():
 def test_inbound_side_exchange_images_must_be_valid_user_images():
     good = [user_image(SHA).model_dump(mode="json")]
     assert validate_inbound_change(exchange_change(good)) == "s1"
-    assert validate_inbound_change(exchange_change(json.dumps(good))) == "s1"
     assert validate_inbound_change(exchange_change([])) == "s1"
     too_many = good * 6
     for invalid in (
         "not json",
+        json.dumps(good),
         {"sha256": SHA},
         [{"sha256": "short", "extension": "png", "width": 1, "height": 1}],
         [{"sha256": SHA, "extension": "gif", "width": 1, "height": 1}],

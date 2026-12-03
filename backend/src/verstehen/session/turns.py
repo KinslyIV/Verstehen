@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -243,7 +244,9 @@ class TurnService:
         | None = None,
         terminal_available: bool = False,
         session_files_store: SessionFilesStore | None = None,
+        images_lock: asyncio.Lock | None = None,
     ):
+        self.images_lock = images_lock or asyncio.Lock()
         self.session_files_store = session_files_store
         self.terminal_available = terminal_available
         self.saved_catalog = saved_catalog
@@ -275,6 +278,7 @@ class TurnService:
             notifications,
             lambda session_id: self.start(session_id, TurnInput(type="steers")),
             data_dir,
+            self.images_lock,
         )
         self.compaction_service = CompactionService(
             sessions_store,
@@ -386,8 +390,14 @@ class TurnService:
         state.saved_without_turn = True
         return Continue(state)
 
+    def images_guard(
+        self, images: list[UserImage]
+    ) -> AbstractAsyncContextManager[None]:
+        """Hold `images_lock` while images are attached, so a blob check and its save are atomic."""
+        return self.images_lock if images else nullcontext()
+
     async def validate(self, state: TurnState) -> Refused | Continue:
-        async with state.runtime.lock:
+        async with state.runtime.lock, self.images_guard(state.input.images):
             session = await self.sessions_store.get(state.session_id)
             if session is None:
                 return Refused(404, {"error": "Unknown session"})
@@ -469,7 +479,10 @@ class TurnService:
         except ValueError:
             return [], set()
         updates = await self.side_updates([*state.entries, *appends], state)
-        if not updates and state.input.type != "steers":
+        has_images = any(
+            isinstance(entry, UserEntry) and entry.images for entry in appends
+        )
+        if not updates and state.input.type != "steers" and not has_images:
             return [], omitted
         return with_updates(state.input, appends, updates), omitted
 
@@ -543,7 +556,7 @@ class TurnService:
 
     async def claim_and_write_ahead(self, state: TurnState) -> Refused | Continue:
         threads = await self.side_threads(state.session_id)
-        async with state.runtime.lock:
+        async with state.runtime.lock, self.images_guard(state.input.images):
             if state.runtime.deleted:
                 return Refused(404, {"error": "Not found"})
             if (
@@ -561,6 +574,10 @@ class TurnService:
                 appends = self.input_appends(state)
             except ValueError as error:
                 return Refused(400, {"error": str(error)})
+            if state.input.images and not image_blobs_exist(
+                state.input.images, self.data_dir
+            ):
+                return Refused(400, {"error": "An attached image was not found"})
             if self.should_save_without_turn(state, appends):
                 return await self.save_without_turn(state, appends)
             if state.role != resolved_role:

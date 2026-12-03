@@ -82,6 +82,34 @@ def side_model_message(turn: SideModelTurn, data_dir: Path) -> ModelMessage:
     return ModelRequest(parts=[UserPromptPart([text, *images])])
 
 
+TEXT_COOLDOWN_SECONDS = 0.025
+
+
+class CoalescedText:
+    """Pass the first text on at once, then at most one update per cooldown, ending with the latest."""
+
+    def __init__(self, on_text: Callable[[str], None]):
+        self.on_text = on_text
+        self.pending: str | None = None
+        self.timer: asyncio.TimerHandle | None = None
+
+    def push(self, text: str) -> None:
+        self.pending = text
+        if self.timer is None:
+            self.flush()
+            self.timer = asyncio.get_running_loop().call_later(
+                TEXT_COOLDOWN_SECONDS, self.flush
+            )
+
+    def flush(self) -> None:
+        if self.timer is not None:
+            self.timer.cancel()
+            self.timer = None
+        if self.pending is not None:
+            text, self.pending = self.pending, None
+            self.on_text(text)
+
+
 @dataclass
 class SideAnswerResult:
     text: str
@@ -102,6 +130,7 @@ async def stream_side_answer(
     text = ""
     outcome: Literal["done", "aborted", "error"] = "done"
     error = None
+    coalesced = CoalescedText(on_text)
     token = script_role.set("sideQuestion")
     try:
         agent = Agent(
@@ -111,14 +140,15 @@ async def stream_side_answer(
             model_settings=resolved.settings,
         )
         async with agent.run_stream(message_history=history) as result:
-            async for text in result.stream_text(debounce_by=0.025):
-                on_text(text)
+            async for text in result.stream_text(debounce_by=None):
+                coalesced.push(text)
     except asyncio.CancelledError:
         outcome = "aborted"
     except Exception as failure:
         outcome = "error"
         error = str(failure) or "The model call failed."
     finally:
+        coalesced.flush()
         script_role.reset(token)
     if model.response is not None:
         captured = "".join(

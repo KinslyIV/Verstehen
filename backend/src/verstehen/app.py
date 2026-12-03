@@ -77,7 +77,7 @@ from verstehen.session.events import Notification, Notifications
 from verstehen.session.files import SessionFilesService
 from verstehen.session.jobs import JobService
 from verstehen.session.runtime import RuntimeRegistry
-from verstehen.session.sessions import SessionService
+from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
 from verstehen.session.settings_proposals import SettingsProposalService
 from verstehen.session.stats import StatsService
 from verstehen.session.titles import TitleService
@@ -284,6 +284,7 @@ def create_app(
                 lambda session_id: runtimes.get(session_id).lock,
                 settings.provider_events,
                 prompt_edit_lock,
+                job_runner.images_lock,
             )
 
             def graph_changed(revision: int) -> None:
@@ -321,6 +322,12 @@ def create_app(
             )
             app.state.terminal_service = terminal_service
             app.state.images_lock = job_runner.images_lock
+            async with job_runner.images_lock:
+                await asyncio.to_thread(
+                    prune_stale_unreferenced_images,
+                    settings.data_dir,
+                    await sessions_store.list_referenced_image_hashes(),
+                )
             app.state.session_service = SessionService(
                 sessions_store,
                 entries_store,
@@ -462,6 +469,7 @@ def create_app(
                 saved_catalog=read_saved_catalog,
                 terminal_available=code_token(settings) is not None,
                 session_files_store=app.state.session_files_store,
+                images_lock=job_runner.images_lock,
             )
 
             app.state.job_service = JobService(

@@ -13,7 +13,11 @@ from backend.tests.session.test_turns import (
     turn_service_context,
 )
 from verstehen.providers.fake import FakeAccountAdapter, script_role
-from verstehen.sidechat.helper import compose_side_chat_instructions
+from verstehen.sidechat.helper import (
+    TEXT_COOLDOWN_SECONDS,
+    CoalescedText,
+    compose_side_chat_instructions,
+)
 from verstehen.sidechat.inputs import (
     SideAskInput,
     SideChatInputError,
@@ -1118,18 +1122,9 @@ def test_open_question_with_json_string_arguments_is_shown_and_lettered():
     assert "**Q:** Pick" in document and "- A. Mercury\n- B. Venus" in document
 
 
-def test_helper_streams_answers_with_a_25_ms_debounce(tmp_path: Path, monkeypatch):
-    from pydantic_ai.result import StreamedRunResult
-
-    debounces = []
-    original = StreamedRunResult.stream_text
-
-    def spy(self, *args, **kwargs):
-        debounces.append(kwargs.get("debounce_by"))
-        return original(self, *args, **kwargs)
-
-    monkeypatch.setattr(StreamedRunResult, "stream_text", spy)
-
+def test_helper_sends_the_first_text_at_once_then_coalesces_every_25_ms(
+    tmp_path: Path,
+):
     async def scenario():
         async def stream(messages: list[ModelMessage], info: AgentInfo):
             for chunk in ("Hel", "lo ", "there"):
@@ -1150,4 +1145,25 @@ def test_helper_streams_answers_with_a_25_ms_debounce(tmp_path: Path, monkeypatc
             assert finished.messages[-1].text == "Hello there"
 
     asyncio.run(scenario())
-    assert debounces == [0.025]
+
+
+def test_coalesced_text_flushes_first_update_now_and_the_rest_after_the_cooldown():
+    async def scenario():
+        sent: list[str] = []
+        coalesced = CoalescedText(sent.append)
+        coalesced.push("a")
+        assert sent == ["a"]
+        coalesced.push("ab")
+        coalesced.push("abc")
+        assert sent == ["a"]
+        await asyncio.sleep(TEXT_COOLDOWN_SECONDS * 3)
+        assert sent == ["a", "abc"]
+        coalesced.push("abcd")
+        assert sent == ["a", "abc", "abcd"]
+        coalesced.push("abcde")
+        coalesced.flush()
+        assert sent[-1] == "abcde" and coalesced.timer is None
+        await asyncio.sleep(TEXT_COOLDOWN_SECONDS * 3)
+        assert sent == ["a", "abc", "abcd", "abcde"]
+
+    asyncio.run(scenario())

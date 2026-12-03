@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import dataclass
@@ -27,7 +28,7 @@ from verstehen.store.session_files import (
     SessionFilesStore,
     insert_session_files,
 )
-from verstehen.store.sessions import Session, SessionKind, SessionsStore
+from verstehen.store.sessions import IMAGE_HASH, Session, SessionKind, SessionsStore
 from verstehen.store.settings import ModelPick
 from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
@@ -199,7 +200,7 @@ class SessionService:
                 return Refused(503, error.envelope())
         else:
             pick = (await self.resolver_service.settings_store.read()).models.strong
-        title = title_from_prompt(title or "Untitled session")
+        title = title_from_prompt(title or "") or "Untitled session"
         context_marker = (
             await graph_context_message(graph_context, self.graph_store)
             if graph_context is not None and graph_context.propositions
@@ -453,4 +454,20 @@ class SessionService:
 def remove_images(data_dir: Path, hashes: set[str]) -> None:
     for image_hash in hashes:
         for path in (data_dir / "images").glob(f"{image_hash}.*"):
+            path.unlink(missing_ok=True)
+
+
+def prune_stale_unreferenced_images(
+    data_dir: Path, referenced_hashes: set[str], max_age_seconds: float = 24 * 60 * 60
+) -> None:
+    """Delete image blobs nothing references and nobody touched for `max_age_seconds` (abandoned drafts)."""
+    cutoff = time.time() - max_age_seconds
+    for path in (data_dir / "images").glob("*.*"):
+        if (
+            IMAGE_HASH.fullmatch(path.stem)
+            and path.stem not in referenced_hashes
+            and path.is_file()
+            and not path.is_symlink()
+            and path.stat().st_mtime < cutoff
+        ):
             path.unlink(missing_ok=True)
