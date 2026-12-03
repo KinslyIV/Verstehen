@@ -110,6 +110,14 @@ test('code-agent', async ({ page, request, projectFolder, sidecarControl }) => {
 		animations: 'disabled'
 	});
 	await page.getByTestId('code-split-right').click();
+	await expect(page.getByTestId('code-split-right-agent-shell')).toBeVisible();
+	await expect(page.getByTestId('code-split-right-agent-claude')).toBeVisible();
+	await expect(page.getByTestId('code-split-right-agent-codex')).toBeVisible();
+	await page.screenshot({
+		path: test.info().outputPath('code-agent-split-picker.png'),
+		animations: 'disabled'
+	});
+	await page.getByTestId('code-split-right-agent-claude').click();
 	await expect(page.locator('[data-terminal-pane]')).toHaveCount(2);
 	await agentPane(0).hover();
 	await page.getByTestId('code-pane-notice-dismiss').click();

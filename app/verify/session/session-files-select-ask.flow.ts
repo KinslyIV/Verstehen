@@ -75,16 +75,21 @@ test('session-files-select-ask', async ({ page, projectFolder }, testInfo) => {
 	await fileTreeRow(page, 'notes.md').click();
 	await expect(page.getByTestId('markdown-viewer')).toBeVisible();
 	await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
+	await expect(citations.first().evaluate((element) => element.tagName)).resolves.toBe('DIV');
+	await expect(page.locator('button[data-testid="message-reference"]')).toHaveCount(0);
 	await citations.first().click();
-	await expect(page.getByRole('tab', { name: 'paper.pdf' })).toHaveAttribute(
+	await expect(page.getByRole('tab', { name: 'notes.md' })).toHaveAttribute(
 		'aria-selected',
 		'true'
 	);
-	await expect(page.getByTestId('pdf-page-input')).toHaveValue('2');
+	await expect(page.getByTestId('markdown-viewer')).toBeVisible();
+	await expect(page.getByTestId('pdf-viewer')).toHaveCount(0);
 	await page.screenshot({
-		path: testInfo.outputPath('files-citation-jump.png'),
+		path: testInfo.outputPath('files-citation-read-only.png'),
 		animations: 'disabled'
 	});
+	await page.getByRole('tab', { name: 'paper.pdf' }).click();
+	await expect(page.getByTestId('pdf-page-input')).toHaveValue('1');
 
 	const intro = pdfTextSpan(page, 1, 'Intro passage');
 	await intro.scrollIntoViewIfNeeded();

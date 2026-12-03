@@ -41,6 +41,12 @@ test('code-session', async ({ page, projectFolder }) => {
 	});
 
 	await page.getByTestId('code-split-right').click();
+	await expect(page.getByTestId('code-split-right-agent-shell')).toBeVisible();
+	await page.screenshot({
+		path: test.info().outputPath('code-split-picker.png'),
+		animations: 'disabled'
+	});
+	await page.getByTestId('code-split-right-agent-shell').click();
 	await expect(panes).toHaveCount(2);
 	await expect(page.getByTestId('code-split-right')).toBeDisabled();
 	await expect(page.getByTestId('code-split-down')).toBeDisabled();
@@ -125,6 +131,7 @@ test('code-session', async ({ page, projectFolder }) => {
 	await expect(page.getByTestId('code-tab')).toHaveCount(2);
 
 	await page.getByTestId('code-split-right').click();
+	await page.getByTestId('code-split-right-agent-shell').click();
 	await expect(panes).toHaveCount(2);
 	await expect(panes.nth(1)).toHaveAttribute('data-terminal-ready', 'true');
 	await expect(panes.nth(1)).toContainText(basename(projectFolder));

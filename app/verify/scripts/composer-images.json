@@ -1,0 +1,15 @@
+[
+	{
+		"role": "teacher",
+		"title": "Reading a graph",
+		"text": "I can see your picture. It shows a rising line: what do you think its slope tells us?"
+	},
+	{
+		"role": "teacher",
+		"text": "Thanks for the second picture: both curves bend upward, so their slopes keep growing."
+	},
+	{
+		"role": "sideQuestion",
+		"text": "In the picture, the line rises steadily, so its slope is positive and constant."
+	}
+]
