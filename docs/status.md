@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-03 (Code agent 2b follow-up PR #63 merged; Session files & document viewer Step 1 PR #64 into `dev`).
+> PRs. Last update: 2026-12-03 (Code agent 2b follow-up PR #63 merged; Session files & document viewer Step 1 PR #64 into `dev`; `t3/xterm-gpu-fix` for WebGL black boxes).
 
 ## Where we are
 
@@ -105,7 +105,8 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   WebSocket with server-side layout reconcile, native folder dialog, tabs with one split, reattach
   after reload, Settings → Terminal with ligatures, never synced. On the laptop, WebGL drew some
   glyphs as black boxes, so the DOM renderer is the default with a **GPU rendering** switch
-  (PR #57). PR #58 fixes `exit` reconnecting in a loop and ligatures missing on scaled displays.
+  (PR #57). Branch `t3/xterm-gpu-fix` pins the `@xterm` betas that fix it (xterm.js #5986, checked
+  on the laptop); making GPU rendering the default waits on a few days of use. PR #58 fixes `exit` reconnecting in a loop and ligatures missing on scaled displays.
   Branch `t3/terminal-appearance` adds terminal colors (Settings → Terminal and a Chat `terminal_appearance` proposal), closes a pane when its shell exits 0, and fixes zsh's stray `%` row after a split or reload. The laptop hand checks are still open.
 - **Code sessions, step 2: the Code agent** (2a merged in PR #61, 2b in PR #62, full-review fixes
   in PR #63; [terminal](architecture/terminal.md), [graph](architecture/graph.md)):

@@ -466,6 +466,9 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
             scrollback = ws.receive_bytes()
             assert b"__WS_ECHO_35 110__" in scrollback
             assert ws.receive_json() == {"type": "replay-end"}
+            if start["undelivered"]:
+                ws.receive_bytes()
+                assert ws.receive_json() == {"type": "replay-settled"}
             ws.send_bytes(b"exit 0\n")
             exit_frame: dict[str, object] | None = None
             while True:
