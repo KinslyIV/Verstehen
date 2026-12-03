@@ -112,18 +112,20 @@ def enrich_legacy_image_refs(
 def extract_image_refs(
     changes: Iterable[SyncChange], data_dir: Path | None = None
 ) -> list[tuple[str, str]]:
-    """Collect sorted unique (sha256, ext) image references from typed entry/job fields."""
+    """Collect sorted unique (sha256, ext) image references from typed entry, side-chat, and job fields."""
     found: set[tuple[str, str]] = set()
     for change in changes:
         if change.op != "upsert":
             continue
         if change.entity == "entry":
             entry_payload = change.payload.get("payload")
-            if (
-                isinstance(entry_payload, dict)
-                and entry_payload.get("kind") == "tool_result"
-            ):
-                _walk_typed_payload(entry_payload.get("details"), found, data_dir)
+            if isinstance(entry_payload, dict):
+                if entry_payload.get("kind") == "tool_result":
+                    _walk_typed_payload(entry_payload.get("details"), found, data_dir)
+                elif entry_payload.get("kind") == "user":
+                    _walk_typed_payload(entry_payload.get("images"), found, data_dir)
+        elif change.entity == "side_exchange":
+            _walk_typed_payload(change.payload.get("images"), found, data_dir)
         elif change.entity == "job":
             _walk_typed_payload(change.payload.get("result"), found, data_dir)
     return sorted(found)

@@ -7,10 +7,16 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from aiosqlite import Connection, IntegrityError
-from pydantic import BaseModel, Field, JsonValue, ValidationError
+from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
 from verstehen.store.database import Database, wait_for_completion
-from verstehen.store.entries import ENTRY, MarkerEntry, delivered_job_id
+from verstehen.store.entries import (
+    ENTRY,
+    MAX_USER_IMAGES,
+    MarkerEntry,
+    UserImage,
+    delivered_job_id,
+)
 from verstehen.store.graph import SourcePlacement
 from verstehen.store.jobs import JobKind, JobUsage, mark_delivered
 from verstehen.store.settings import Settings as AppSettings
@@ -145,6 +151,7 @@ class _SideExchangeUpsertPayload(BaseModel):
     role: Literal["user", "assistant"]
     text: str
     quotes: list[str] | str = Field(default_factory=list)
+    images: list[dict[str, Any]] | str = Field(default_factory=list)
     model: str | None = None
     request_id: str | None = None
     stopped: bool = False
@@ -244,6 +251,26 @@ def _parse_string_list(value: Any, label: str) -> list[str]:
     return value
 
 
+_USER_IMAGE_LIST = TypeAdapter(list[UserImage])
+
+
+def _parse_user_images(value: Any, label: str) -> list[dict[str, Any]]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError as error:
+            raise InvalidSyncPayloadError(f"{label} must be valid JSON.") from error
+    if not isinstance(value, list) or len(value) > MAX_USER_IMAGES:
+        raise InvalidSyncPayloadError(
+            f"{label} must be a list of at most {MAX_USER_IMAGES} images."
+        )
+    try:
+        images = _USER_IMAGE_LIST.validate_python(value)
+    except ValidationError as error:
+        raise InvalidSyncPayloadError(f"{label} has an invalid image.") from error
+    return [image.model_dump(mode="json") for image in images]
+
+
 def validate_inbound_change(change: SyncChange) -> str | None:
     """Validate an inbound change strictly and return its derived session_id (or raise)."""
     entity = change.entity
@@ -278,6 +305,7 @@ def validate_inbound_change(change: SyncChange) -> str | None:
                 raise InvalidSyncPayloadError("side_exchange only supports upsert.")
             parsed_ex = _SideExchangeUpsertPayload.model_validate(payload)
             _parse_string_list(parsed_ex.quotes, "side_exchange.quotes")
+            _parse_user_images(parsed_ex.images, "side_exchange.images")
             return parsed_ex.session_id
         if entity == "job":
             if op != "upsert":
@@ -573,10 +601,11 @@ async def _apply_one(
                 )
             return False
         quotes = payload.get("quotes", [])
+        images = _parse_user_images(payload.get("images", []), "side_exchange.images")
         cursor = await connection.execute(
             "INSERT INTO side_exchanges "
-            "(id, thread_id, seq, role, text, quotes, model, request_id, stopped, error, created_at) "
-            "SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ? "
+            "(id, thread_id, seq, role, text, quotes, images, model, request_id, stopped, error, created_at) "
+            "SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ? "
             "FROM side_exchanges WHERE thread_id = ? ON CONFLICT(thread_id, id) DO NOTHING",
             (
                 payload["id"],
@@ -584,6 +613,7 @@ async def _apply_one(
                 payload["role"],
                 payload["text"],
                 json.dumps(quotes) if not isinstance(quotes, str) else quotes,
+                json.dumps(images),
                 payload.get("model"),
                 payload.get("request_id"),
                 int(bool(payload.get("stopped", False))),
@@ -1203,7 +1233,7 @@ async def _fork_session_in_transaction(
             origin_device_id=device_id,
         )
         async with connection.execute(
-            "SELECT id, role, text, quotes, model, request_id, stopped, error, created_at "
+            "SELECT id, role, text, quotes, model, request_id, stopped, error, created_at, images "
             "FROM side_exchanges WHERE thread_id = ? ORDER BY seq",
             (old_thread_id,),
         ) as ex_cursor:
@@ -1218,12 +1248,13 @@ async def _fork_session_in_transaction(
             stopped,
             error,
             ex_created,
+            images,
         ) in ex_rows:
             new_ex_id = uuid4().hex
             await connection.execute(
                 "INSERT INTO side_exchanges "
-                "(id, thread_id, seq, role, text, quotes, model, request_id, stopped, error, created_at) "
-                "SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ? "
+                "(id, thread_id, seq, role, text, quotes, images, model, request_id, stopped, error, created_at) "
+                "SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ? "
                 "FROM side_exchanges WHERE thread_id = ?",
                 (
                     new_ex_id,
@@ -1231,6 +1262,7 @@ async def _fork_session_in_transaction(
                     role,
                     text,
                     quotes,
+                    images,
                     model,
                     request_id,
                     stopped,
@@ -1252,6 +1284,7 @@ async def _fork_session_in_transaction(
                     "role": role,
                     "text": text,
                     "quotes": json.loads(quotes),
+                    "images": json.loads(images),
                     "model": model,
                     "request_id": request_id,
                     "stopped": bool(stopped),
@@ -1883,7 +1916,7 @@ class SyncStore:
                     )
 
             async with connection.execute(
-                "SELECT id, thread_id, role, text, quotes, model, request_id, stopped, error, created_at "
+                "SELECT id, thread_id, role, text, quotes, model, request_id, stopped, error, created_at, images "
                 "FROM side_exchanges WHERE thread_id IN "
                 f"(SELECT id FROM side_threads WHERE session_id {NOT_A_CODE_SESSION}) "
                 "ORDER BY thread_id, seq"
@@ -1899,6 +1932,7 @@ class SyncStore:
                     stopped,
                     error,
                     created_at,
+                    images,
                 ) in await cursor.fetchall():
                     sid = thread_sessions.get(str(tid))
                     await log_row(
@@ -1912,6 +1946,7 @@ class SyncStore:
                             "role": role,
                             "text": text,
                             "quotes": json.loads(quotes),
+                            "images": json.loads(images),
                             "model": model,
                             "request_id": request_id,
                             "stopped": bool(stopped),

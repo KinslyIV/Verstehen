@@ -320,6 +320,7 @@ def create_app(
                 )
             )
             app.state.terminal_service = terminal_service
+            app.state.images_lock = job_runner.images_lock
             app.state.session_service = SessionService(
                 sessions_store,
                 entries_store,

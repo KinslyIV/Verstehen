@@ -7,6 +7,7 @@ from aiosqlite import Connection
 from pydantic import BaseModel, Field
 
 from verstehen.store.database import Database
+from verstehen.store.entries import MAX_USER_IMAGES, UserImage
 from verstehen.store.sync_log import append_sync_log
 from verstehen.store.usage import UsageRecord, insert_usage
 
@@ -21,6 +22,7 @@ class SideExchange(BaseModel):
     role: Literal["user", "assistant"]
     text: str
     quotes: list[str] = Field(default_factory=list)
+    images: list[UserImage] = Field(default_factory=list, max_length=MAX_USER_IMAGES)
     model: str | None = None
     request_id: str | None = None
     stopped: bool = False
@@ -58,8 +60,8 @@ async def insert_side_exchange(
     connection: Connection, thread_id: str, exchange: SideExchange
 ) -> bool:
     cursor = await connection.execute(
-        "INSERT INTO side_exchanges (id, thread_id, seq, role, text, quotes, model, request_id, stopped, error, created_at) "
-        "SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ? "
+        "INSERT INTO side_exchanges (id, thread_id, seq, role, text, quotes, images, model, request_id, stopped, error, created_at) "
+        "SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ? "
         "FROM side_exchanges WHERE thread_id = ? ON CONFLICT(thread_id, id) DO NOTHING",
         (
             exchange.id,
@@ -67,6 +69,7 @@ async def insert_side_exchange(
             exchange.role,
             exchange.text,
             json.dumps(exchange.quotes),
+            json.dumps([image.model_dump(mode="json") for image in exchange.images]),
             exchange.model,
             exchange.request_id,
             exchange.stopped,
@@ -97,7 +100,7 @@ class SideChatsStore:
             threads = []
             for thread_id, anchor, created in rows:
                 async with connection.execute(
-                    "SELECT id, role, text, quotes, model, request_id, stopped, error, created_at "
+                    "SELECT id, role, text, quotes, model, request_id, stopped, error, created_at, images "
                     "FROM side_exchanges WHERE thread_id = ? ORDER BY seq",
                     (thread_id,),
                 ) as cursor:
@@ -112,6 +115,7 @@ class SideChatsStore:
                             stopped=bool(row[6]),
                             error=row[7],
                             created_at=row[8],
+                            images=json.loads(row[9]),
                         )
                         for row in await cursor.fetchall()
                     ]
@@ -168,6 +172,10 @@ class SideChatsStore:
                             "role": validated_exchange.role,
                             "text": validated_exchange.text,
                             "quotes": validated_exchange.quotes,
+                            "images": [
+                                image.model_dump(mode="json")
+                                for image in validated_exchange.images
+                            ],
                             "model": validated_exchange.model,
                             "request_id": validated_exchange.request_id,
                             "stopped": validated_exchange.stopped,

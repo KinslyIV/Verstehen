@@ -1,0 +1,264 @@
+import asyncio
+import hashlib
+import json
+from pathlib import Path
+from typing import Literal
+
+import httpx2
+import pytest
+
+from backend.tests.sync.test_sync import two_backends
+from verstehen.store.entries import EntriesStore, UserEntry, UserImage
+from verstehen.store.sessions import SessionsStore
+from verstehen.store.side_chats import (
+    SideAnchor,
+    SideChatsStore,
+    SideExchange,
+    SideThread,
+)
+from verstehen.store.sync import (
+    InvalidSyncPayloadError,
+    SyncChange,
+    validate_inbound_change,
+)
+from verstehen.sync.images import extract_image_refs, save_verified_image
+
+SHA = "a" * 64
+OTHER_SHA = "b" * 64
+
+
+def user_image(sha256: str, extension: Literal["png", "jpeg"] = "png") -> UserImage:
+    return UserImage(sha256=sha256, extension=extension, width=8, height=6)
+
+
+def stored_image(
+    data_dir: Path, content: bytes, extension: Literal["png", "jpeg"] = "png"
+) -> UserImage:
+    digest = hashlib.sha256(content).hexdigest()
+    save_verified_image(data_dir, digest, extension, content)
+    return user_image(digest, extension)
+
+
+def entry_change(entry: UserEntry, session_id: str = "s1") -> SyncChange:
+    return SyncChange(
+        change_seq=1,
+        entity="entry",
+        op="upsert",
+        entity_id=entry.entry_id,
+        session_id=session_id,
+        payload={
+            "session_id": session_id,
+            "entry_id": entry.entry_id,
+            "kind": "user",
+            "payload": json.loads(entry.model_dump_json()),
+            "created_at": entry.created_at.isoformat(),
+        },
+        origin_device_id="peer",
+        origin_seq=1,
+        created_at=entry.created_at.isoformat(),
+    )
+
+
+def exchange_change(images: object, session_id: str = "s1") -> SyncChange:
+    return SyncChange(
+        change_seq=1,
+        entity="side_exchange",
+        op="upsert",
+        entity_id="t1:x1",
+        session_id=session_id,
+        payload={
+            "id": "x1",
+            "thread_id": "t1",
+            "session_id": session_id,
+            "role": "user",
+            "text": "hi",
+            "images": images,
+            "created_at": "2026-12-03T00:00:00+00:00",
+        },
+        origin_device_id="peer",
+        origin_seq=1,
+        created_at="2026-12-03T00:00:00+00:00",
+    )
+
+
+def test_user_entry_and_side_exchange_images_are_collected_as_blob_references():
+    entry = UserEntry(text="", images=[user_image(SHA), user_image(OTHER_SHA, "jpeg")])
+    side = exchange_change([user_image(SHA).model_dump(mode="json")])
+    assert extract_image_refs([entry_change(entry), side]) == [
+        (SHA, "png"),
+        (OTHER_SHA, "jpeg"),
+    ]
+    assert extract_image_refs([entry_change(UserEntry(text="plain"))]) == []
+
+
+def test_inbound_side_exchange_images_must_be_valid_user_images():
+    good = [user_image(SHA).model_dump(mode="json")]
+    assert validate_inbound_change(exchange_change(good)) == "s1"
+    assert validate_inbound_change(exchange_change(json.dumps(good))) == "s1"
+    assert validate_inbound_change(exchange_change([])) == "s1"
+    too_many = good * 6
+    for invalid in (
+        "not json",
+        {"sha256": SHA},
+        [{"sha256": "short", "extension": "png", "width": 1, "height": 1}],
+        [{"sha256": SHA, "extension": "gif", "width": 1, "height": 1}],
+        too_many,
+    ):
+        with pytest.raises(InvalidSyncPayloadError):
+            validate_inbound_change(exchange_change(invalid))
+
+
+def test_user_and_side_chat_images_sync_with_their_blobs(tmp_path: Path):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            data_dir = laptop_app.state.data_dir
+            user_image_ref = stored_image(data_dir, b"laptop-user-image")
+            side_image_ref = stored_image(data_dir, b"laptop-side-image", "jpeg")
+            session = await SessionsStore(laptop_app.state.database).create("Images")
+            entry = UserEntry(text="", images=[user_image_ref])
+            await EntriesStore(laptop_app.state.database).append(session.id, [entry])
+            thread = SideThread(id="t1", anchor=SideAnchor(entry_id=entry.entry_id))
+            exchange = SideExchange(role="user", text="Hm", images=[side_image_ref])
+            await SideChatsStore(laptop_app.state.database).append(
+                session.id, thread, exchange
+            )
+
+            await laptop_app.state.sync_service.sync_now()
+
+            server_dir = server_app.state.data_dir
+            assert await EntriesStore(server_app.state.database).list(session.id) == [
+                entry
+            ]
+            synced = await SideChatsStore(server_app.state.database).list(session.id)
+            assert synced[0].messages[0].images == [side_image_ref]
+            assert (
+                server_dir / "images" / f"{user_image_ref.sha256}.png"
+            ).read_bytes() == b"laptop-user-image"
+            assert (
+                server_dir / "images" / f"{side_image_ref.sha256}.jpeg"
+            ).read_bytes() == b"laptop-side-image"
+
+    asyncio.run(run())
+
+
+def test_a_push_naming_a_missing_user_image_blob_is_refused(tmp_path: Path):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            session = await SessionsStore(server_app.state.database).create("S")
+            schema = await server_app.state.sync_store.schema_version()
+            entry = UserEntry(text="", images=[user_image(SHA)])
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=server_app),
+                base_url="http://127.0.0.1",
+            ) as client:
+                for change in (
+                    entry_change(entry, session.id),
+                    exchange_change([user_image(SHA).model_dump(mode="json")]),
+                ):
+                    pushed = await client.post(
+                        "/api/sync/push",
+                        headers={"Authorization": f"Bearer {token}"},
+                        json={
+                            "device_id": "laptop",
+                            "schema_version": schema,
+                            "changes": [change.model_dump(mode="json")],
+                        },
+                    )
+                    assert pushed.status_code == 409
+                    assert pushed.json()["code"] == "missing_images"
+
+    asyncio.run(run())
+
+
+def test_a_peer_before_user_images_is_refused_at_the_handshake(tmp_path: Path):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=server_app),
+                base_url="http://127.0.0.1",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client:
+                pushed = await client.post(
+                    "/api/sync/push",
+                    json={"device_id": "old", "schema_version": 16, "changes": []},
+                )
+            assert pushed.status_code == 409
+            assert pushed.json()["code"] == "schema_mismatch"
+
+    asyncio.run(run())
+
+
+def test_the_laptop_copy_made_on_divergence_keeps_user_and_side_chat_images(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            l_db = laptop_app.state.database
+            l_entries = EntriesStore(l_db)
+            session = await SessionsStore(l_db).create("Diagram")
+            user_image_ref = stored_image(laptop_app.state.data_dir, b"fork-user")
+            side_image_ref = stored_image(laptop_app.state.data_dir, b"fork-side")
+            base = UserEntry(text="", images=[user_image_ref])
+            await l_entries.append(session.id, [base])
+            thread = SideThread(id="t1", anchor=SideAnchor(entry_id=base.entry_id))
+            await SideChatsStore(l_db).append(
+                session.id,
+                thread,
+                SideExchange(role="user", text="Hm", images=[side_image_ref]),
+            )
+            await laptop_app.state.sync_service.sync_now()
+
+            await l_entries.append(session.id, [UserEntry(text="Laptop offline")])
+            await EntriesStore(server_app.state.database).append(
+                session.id, [UserEntry(text="Server offline")]
+            )
+            await laptop_app.state.sync_service.sync_now()
+
+            for app in (laptop_app, server_app):
+                sessions = await SessionsStore(app.state.database).list()
+                fork = next(s for s in sessions if s.title.endswith("(Laptop copy)"))
+                entries = await EntriesStore(app.state.database).list(fork.id)
+                assert isinstance(entries[0], UserEntry)
+                assert entries[0].images == [user_image_ref]
+                threads = await SideChatsStore(app.state.database).list(fork.id)
+                assert threads[0].messages[0].images == [side_image_ref]
+
+    asyncio.run(run())
+
+
+def test_the_initial_snapshot_carries_side_chat_images(tmp_path: Path):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            l_db = laptop_app.state.database
+            side_image_ref = stored_image(laptop_app.state.data_dir, b"snapshot-side")
+            created = "2026-01-01T00:00:00+00:00"
+            async with l_db.transaction() as conn:
+                await conn.execute(
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
+                    "VALUES ('pre-1', 'Pre', 'teach', ?, ?)",
+                    (created, created),
+                )
+                await conn.execute(
+                    "INSERT INTO side_threads (id, session_id, anchor, created_at) "
+                    'VALUES (\'pt\', \'pre-1\', \'{"entry_id":"e","block_text":""}\', ?)',
+                    (created,),
+                )
+                await conn.execute(
+                    "INSERT INTO side_exchanges (id, thread_id, seq, role, text, quotes, "
+                    "images, stopped, created_at) VALUES ('px', 'pt', 1, 'user', 'q', "
+                    "'[]', ?, 0, ?)",
+                    (json.dumps([side_image_ref.model_dump(mode="json")]), created),
+                )
+
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            await laptop_app.state.sync_service.sync_now()
+
+            synced = await SideChatsStore(server_app.state.database).list("pre-1")
+            assert synced[0].messages[0].images == [side_image_ref]
+            assert (
+                server_app.state.data_dir / "images" / f"{side_image_ref.sha256}.png"
+            ).is_file()
+
+    asyncio.run(run())

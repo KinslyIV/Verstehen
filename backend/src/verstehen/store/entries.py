@@ -54,6 +54,7 @@ class EntryBase(BaseModel):
 
 
 MAX_USER_REFERENCES = 5
+MAX_USER_IMAGES = 5
 MAX_REFERENCE_QUOTE_CHARS = 4_000
 
 
@@ -81,18 +82,39 @@ class FileReference(BaseModel):
         return quote
 
 
+class UserImage(BaseModel):
+    """A normalized image the learner attached, stored as `<data_dir>/images/<sha256>.<extension>`."""
+
+    model_config = ConfigDict(revalidate_instances="always")
+
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    extension: Literal["png", "jpeg"]
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+
+
 class UserEntry(EntryBase):
     kind: Literal["user"] = "user"
     text: str
     references: list[FileReference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES, exclude_if=lambda v: not v
     )
+    images: list[UserImage] = Field(
+        default_factory=list, max_length=MAX_USER_IMAGES, exclude_if=lambda v: not v
+    )
 
 
-def format_user_entry_text(entry: UserEntry) -> str:
-    """The learner's text with each quoted file reference written above it for the model."""
-    if not entry.references:
-        return entry.text
+def image_count_note(count: int) -> str:
+    """Text standing in for attached images where only text is shown."""
+    if count <= 0:
+        return ""
+    return "[Attached image]" if count == 1 else f"[{count} attached images]"
+
+
+def format_user_entry_text(
+    entry: UserEntry, *, include_image_note: bool = False
+) -> str:
+    """The learner's text with quoted file references (and optionally an image note) written above it."""
     blocks = []
     for reference in entry.references:
         label = f"[Referenced file: {reference.path}"
@@ -102,7 +124,13 @@ def format_user_entry_text(entry: UserEntry) -> str:
         if reference.quote:
             block += f'\n"{reference.quote}"'
         blocks.append(block)
-    return "\n\n".join([*blocks, entry.text])
+    if include_image_note and entry.images:
+        blocks.append(image_count_note(len(entry.images)))
+    if not blocks:
+        return entry.text
+    if entry.text:
+        blocks.append(entry.text)
+    return "\n\n".join(blocks)
 
 
 class EntryUsage(BaseModel):
