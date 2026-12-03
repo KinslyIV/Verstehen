@@ -1,6 +1,6 @@
 import asyncio
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,6 +58,7 @@ class SessionSnapshot:
     artifact_views: dict[str, bool]
     side_segments: SideSegments
     coverage: SessionCoverage | None = None
+    running_accepts_images: bool | None = None
 
 
 class SessionService:
@@ -82,6 +83,7 @@ class SessionService:
         terminal_service: TerminalService | None = None,
         session_files_store: SessionFilesStore | None = None,
         files_available: bool = False,
+        pinned_image_hashes: Callable[[], set[str]] | None = None,
     ):
         self.sessions_store = sessions_store
         self.entries_store = entries_store
@@ -98,6 +100,7 @@ class SessionService:
         self.extraction_service = extraction_service
         self.graph_store = graph_store
         self.images_lock = images_lock
+        self.pinned_image_hashes = pinned_image_hashes
         self._create_locks: dict[str, asyncio.Lock] = {}
 
     async def list(self) -> List[ListedSession]:
@@ -263,6 +266,7 @@ class SessionService:
                 None
                 if session.kind != "teach"
                 else await self.extraction_service.coverage(session_id, entries),
+                runtime.run.accepts_images if runtime.run is not None else None,
             )
 
     async def coverage(self, session_id: str) -> SessionCoverage | None | Refused:
@@ -396,6 +400,8 @@ class SessionService:
                         session_id, self.graph_store, mutate_graph
                     )
                     orphaned -= self.runtimes.live_image_hashes()
+                    if self.pinned_image_hashes is not None:
+                        orphaned -= self.pinned_image_hashes()
                     await asyncio.to_thread(remove_images, self.data_dir, orphaned)
                 await self.release(session_id, session.kind)
         self.notifications.publish(

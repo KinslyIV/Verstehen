@@ -104,6 +104,7 @@ class SessionDetail(Session):
     turn_error: str | None
     compacting: bool = Field(default_factory=lambda: False)
     artifact_views: dict[str, bool] = Field(default_factory=dict)
+    running_accepts_images: bool | None = None
 
 
 class SteerInput(BaseModel):
@@ -216,6 +217,7 @@ async def get_session(session_id: str, session_service: SessionServiceDependency
         turn_error=result.turn_error,
         compacting=result.compacting,
         artifact_views=result.artifact_views,
+        running_accepts_images=result.running_accepts_images,
     )
 
 

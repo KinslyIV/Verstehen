@@ -2,8 +2,11 @@
 	import { ImageIcon, LoaderCircle, X } from '@lucide/svelte';
 	import { TEXT_ONLY_NOTICE, type ComposerImages } from './composer-images.svelte.js';
 
-	let { images, acceptsImages = true }: { images: ComposerImages; acceptsImages?: boolean } =
-		$props();
+	let {
+		images,
+		acceptsImages = true,
+		disabled = false
+	}: { images: ComposerImages; acceptsImages?: boolean; disabled?: boolean } = $props();
 	const notice = $derived(
 		acceptsImages
 			? images.notice === TEXT_ONLY_NOTICE
@@ -48,7 +51,8 @@
 				<button
 					type="button"
 					aria-label="Remove image {item.name}"
-					class="absolute top-0.5 right-0.5 rounded-full bg-background/80 p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+					{disabled}
+					class="absolute top-0.5 right-0.5 rounded-full bg-background/80 p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
 					onclick={() => images.remove(item.id)}
 				>
 					<X class="size-3" aria-hidden="true" />

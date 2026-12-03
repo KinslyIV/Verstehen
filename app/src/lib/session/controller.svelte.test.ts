@@ -978,3 +978,75 @@ test('a_raced_steer_409_sends_the_images_as_a_normal_message', async () => {
 	);
 	expect(controller.images.items).toEqual([]);
 });
+
+function useModels(accepts: boolean) {
+	models.catalog = {
+		accounts: [
+			{
+				account: { id: 'acct' },
+				models: [{ id: 'picked', name: 'Picked', accepts_images: accepts }]
+			}
+		],
+		slots: {}
+	} as never;
+}
+const runningOn = (running: boolean | null): api.SessionDetail => ({
+	...record([], true),
+	model_account: 'acct',
+	model_id: 'picked',
+	thinking_level: null,
+	running_accepts_images: running
+});
+
+test('a_running_vision_turn_keeps_images_allowed_after_switching_to_a_text_only_model', async () => {
+	await controller.load();
+	useModels(false);
+	controller.busy = true;
+	controller.adoptRecord(runningOn(true));
+	expect(controller.acceptsImages).toBe(false);
+	expect(controller.composerAcceptsImages).toBe(true);
+	controller.images.addUploaded([stored]);
+	await controller.send();
+	expect(api.steerSession).toHaveBeenCalledWith(
+		'one',
+		expect.stringMatching(/^steer_/),
+		'',
+		[],
+		[stored]
+	);
+	controller.busy = false;
+	controller.adoptRecord({ ...runningOn(null), turn_in_flight: false });
+	expect(controller.composerAcceptsImages).toBe(false);
+	models.reset();
+});
+
+test('a_running_text_only_turn_refuses_images_after_switching_to_a_vision_model', async () => {
+	await controller.load();
+	useModels(true);
+	controller.busy = true;
+	controller.adoptRecord(runningOn(false));
+	expect(controller.acceptsImages).toBe(true);
+	expect(controller.composerAcceptsImages).toBe(false);
+	controller.images.addUploaded([stored]);
+	await controller.send();
+	expect(api.steerSession).not.toHaveBeenCalled();
+	expect(controller.images.uploaded).toEqual([stored]);
+	controller.busy = false;
+	controller.adoptRecord({ ...runningOn(null), turn_in_flight: false });
+	expect(controller.composerAcceptsImages).toBe(true);
+	models.reset();
+});
+
+test('a_raced_steer_409_keeps_images_in_the_composer_when_the_model_takes_none', async () => {
+	await controller.load();
+	useModels(false);
+	controller.busy = true;
+	controller.adoptRecord(runningOn(true));
+	controller.images.addUploaded([stored]);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(409, 'not_running', 'Ended'));
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	expect(controller.images.uploaded).toEqual([stored]);
+	expect(controller.queuedSteers).toEqual([]);
+	models.reset();
+});

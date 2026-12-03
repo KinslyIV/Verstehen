@@ -8,6 +8,7 @@ import httpx2
 import pytest
 
 from backend.tests.sync.test_sync import two_backends
+from verstehen.session.runtime import TurnRun
 from verstehen.store.entries import EntriesStore, UserEntry, UserImage
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.side_chats import (
@@ -347,5 +348,143 @@ def test_a_server_session_deleted_with_an_image_pulls_cleanly_across_pages(
             assert (
                 await SessionsStore(laptop_app.state.database).get(session.id) is None
             )
+
+    asyncio.run(run())
+
+
+async def push_changes(app, token: str, changes: list[SyncChange], device_id: str):
+    schema = await app.state.sync_store.schema_version()
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app),
+        base_url="http://127.0.0.1",
+        headers={"Authorization": f"Bearer {token}"},
+    ) as client:
+        return await client.post(
+            "/api/sync/push",
+            json={
+                "device_id": device_id,
+                "schema_version": schema,
+                "changes": [change.model_dump(mode="json") for change in changes],
+            },
+        )
+
+
+def test_a_late_push_of_an_image_entry_for_a_deleted_session_is_ignored(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            s_db = server_app.state.database
+            session = await SessionsStore(s_db).create("Gone")
+            await SessionsStore(s_db).delete(session.id)
+            entry = UserEntry(text="", images=[user_image(SHA)])
+
+            pushed = await push_changes(
+                server_app, token, [entry_change(entry, session.id)], "offline-laptop"
+            )
+
+            assert pushed.status_code == 200
+            assert pushed.json()["accepted"] == 0
+            assert pushed.json()["skipped"] == 1
+            kept = {(c.entity, c.op) for c in await logged_changes(server_app)}
+            assert ("entry", "upsert") not in kept
+            state = await laptop_app.state.sync_service.sync_now()
+            assert state.status == "idle"
+            assert await EntriesStore(laptop_app.state.database).list(session.id) == []
+
+    asyncio.run(run())
+
+
+def test_a_session_deleted_on_the_server_does_not_free_the_laptop_origin_sequence(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            l_db = laptop_app.state.database
+            first = await SessionsStore(l_db).create("First")
+            await EntriesStore(l_db).append(first.id, [UserEntry(text="one")])
+            await laptop_app.state.sync_service.sync_now()
+            await SessionsStore(server_app.state.database).delete(first.id)
+            await laptop_app.state.sync_service.sync_now()
+            assert await SessionsStore(l_db).get(first.id) is None
+
+            second = await SessionsStore(l_db).create("Second")
+            await EntriesStore(l_db).append(second.id, [UserEntry(text="two")])
+            await laptop_app.state.sync_service.sync_now()
+
+            synced = await EntriesStore(server_app.state.database).list(second.id)
+            assert [e.text for e in synced if isinstance(e, UserEntry)] == ["two"]
+
+    asyncio.run(run())
+
+
+def test_a_blob_removed_after_the_push_precheck_refuses_the_push(tmp_path: Path):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            s_db = server_app.state.database
+            image = stored_image(server_app.state.data_dir, b"shared-blob")
+            target = await SessionsStore(s_db).create("Target")
+            other = await SessionsStore(s_db).create("Other")
+            await EntriesStore(s_db).append(
+                other.id, [UserEntry(text="", images=[image])]
+            )
+            change = entry_change(UserEntry(text="", images=[image]), target.id)
+
+            async with server_app.state.runtimes.get(target.id).lock:
+                pushing = asyncio.create_task(
+                    push_changes(server_app, token, [change], "laptop")
+                )
+                await asyncio.sleep(0.1)
+                deleted = await server_app.state.session_service.delete(other.id)
+                assert deleted is None
+            pushed = await pushing
+
+            assert pushed.status_code == 409
+            assert pushed.json()["code"] == "missing_images"
+            assert await EntriesStore(s_db).list(target.id) == []
+
+    asyncio.run(run())
+
+
+def test_a_pulled_blob_for_a_busy_session_survives_deleting_another_session(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            l_db = laptop_app.state.database
+            busy = await SessionsStore(l_db).create("Busy")
+            doomed = await SessionsStore(l_db).create("Doomed")
+            await laptop_app.state.sync_service.sync_now()
+            image = stored_image(laptop_app.state.data_dir, b"pulled-shared")
+            save_verified_image(
+                server_app.state.data_dir,
+                image.sha256,
+                "png",
+                b"pulled-shared",
+            )
+            await EntriesStore(l_db).append(
+                doomed.id, [UserEntry(text="", images=[image])]
+            )
+            runtime = laptop_app.state.runtimes.get(busy.id)
+            runtime.run = TurnRun()
+            await EntriesStore(server_app.state.database).append(
+                busy.id, [UserEntry(text="remote", images=[image])]
+            )
+            await laptop_app.state.sync_service.sync_now()
+            assert laptop_app.state.sync_service.deferred_sessions == [busy.id]
+
+            deleted = await laptop_app.state.session_service.delete(doomed.id)
+            runtime.run = None
+            flushed = await laptop_app.state.sync_service.flush_deferred(busy.id)
+
+            assert deleted is None
+            assert flushed == 1
+            blob = laptop_app.state.data_dir / "images" / f"{image.sha256}.png"
+            assert blob.is_file()
+            entries = await EntriesStore(l_db).list(busy.id)
+            assert [e.images for e in entries if isinstance(e, UserEntry)] == [[image]]
 
     asyncio.run(run())

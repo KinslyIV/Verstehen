@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any, Literal
@@ -23,6 +23,7 @@ from verstehen.store.settings import Settings as AppSettings
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import SideAnchor
 from verstehen.store.sync_log import (
+    ACTIVE_SYNC_LOG_PREDICATE,
     GRAPH_LEDGER_TABLES,
     SYNCED_SETTINGS_KEYS,
     SyncOp,
@@ -31,7 +32,6 @@ from verstehen.store.sync_log import (
     is_tombstoned,
     local_device_id,
     record_tombstone,
-    retire_session_sync_log,
     utc_now,
 )
 
@@ -473,7 +473,6 @@ async def _apply_one(
                     summary.graph_revision = 0
                 await cursor.close()
             await connection.execute("DELETE FROM sessions WHERE id = ?", (sid,))
-            await retire_session_sync_log(connection, sid)
             summary.chats_changed.add(sid)
             return True
         if await is_tombstoned(connection, "session", sid):
@@ -1558,7 +1557,8 @@ class SyncStore:
                 "SELECT COUNT(*) FROM sync_log, sync_state "
                 "WHERE sync_state.id = 1 "
                 "AND sync_log.pushed = 0 "
-                "AND sync_log.origin_device_id = sync_state.device_id"
+                "AND sync_log.origin_device_id = sync_state.device_id "
+                f"AND {ACTIVE_SYNC_LOG_PREDICATE}"
             ) as cursor:
                 row = await cursor.fetchone()
                 assert row is not None
@@ -1580,6 +1580,7 @@ class SyncStore:
                     "origin_device_id, origin_seq, created_at FROM sync_log "
                     f"WHERE pushed = 0 AND origin_device_id = ? "
                     f"AND (session_id IS NULL OR session_id NOT IN ({placeholders})) "
+                    f"AND {ACTIVE_SYNC_LOG_PREDICATE} "
                     "ORDER BY change_seq ASC LIMIT ?"
                 )
                 params: tuple[object, ...] = (device_id, *excluded, limit)
@@ -1588,6 +1589,7 @@ class SyncStore:
                     "SELECT change_seq, entity, op, entity_id, session_id, payload, "
                     "origin_device_id, origin_seq, created_at FROM sync_log "
                     "WHERE pushed = 0 AND origin_device_id = ? "
+                    f"AND {ACTIVE_SYNC_LOG_PREDICATE} "
                     "ORDER BY change_seq ASC LIMIT ?"
                 )
                 params = (device_id, limit)
@@ -1633,7 +1635,8 @@ class SyncStore:
                 ):
                     summary.graph_revision = await _bump_graph_revision(connection)
                 async with connection.execute(
-                    "SELECT MIN(change_seq) FROM sync_log WHERE pushed = 0"
+                    "SELECT MIN(change_seq) FROM sync_log "
+                    f"WHERE pushed = 0 AND {ACTIVE_SYNC_LOG_PREDICATE}"
                 ) as cursor:
                     gap_row = await cursor.fetchone()
                 if gap_row is not None and gap_row[0] is not None:
@@ -1659,6 +1662,19 @@ class SyncStore:
             raise
         return summary
 
+    async def tombstoned_sessions(self, session_ids: Iterable[str]) -> set[str]:
+        ids = sorted(set(session_ids))
+        if not ids:
+            return set()
+        placeholders = ", ".join("?" for _ in ids)
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT entity_id FROM sync_tombstones "
+                f"WHERE entity = 'session' AND entity_id IN ({placeholders})",
+                tuple(ids),
+            ) as cursor:
+                return {str(row[0]) for row in await cursor.fetchall()}
+
     async def list_changes_since(
         self,
         since: int,
@@ -1678,6 +1694,7 @@ class SyncStore:
                     "SELECT change_seq, entity, op, entity_id, session_id, payload, "
                     "origin_device_id, origin_seq, created_at FROM sync_log "
                     "WHERE change_seq > ? AND origin_device_id != ? "
+                    f"AND {ACTIVE_SYNC_LOG_PREDICATE} "
                     "ORDER BY change_seq ASC LIMIT ?"
                 )
                 params: tuple[object, ...] = (since, exclude_device_id, limit + 1)
@@ -1685,7 +1702,8 @@ class SyncStore:
                 query = (
                     "SELECT change_seq, entity, op, entity_id, session_id, payload, "
                     "origin_device_id, origin_seq, created_at FROM sync_log "
-                    "WHERE change_seq > ? ORDER BY change_seq ASC LIMIT ?"
+                    f"WHERE change_seq > ? AND {ACTIVE_SYNC_LOG_PREDICATE} "
+                    "ORDER BY change_seq ASC LIMIT ?"
                 )
                 params = (since, limit + 1)
             async with connection.execute(query, params) as cursor:
@@ -2148,7 +2166,8 @@ class SyncStore:
                         async with connection.execute(
                             "SELECT 1 FROM sync_log "
                             "WHERE pushed = 0 AND session_id = ? AND entity = 'entry' "
-                            "AND origin_device_id = ? LIMIT 1",
+                            f"AND origin_device_id = ? AND {ACTIVE_SYNC_LOG_PREDICATE} "
+                            "LIMIT 1",
                             (sid, device_id),
                         ) as cursor:
                             has_unpushed = await cursor.fetchone() is not None
@@ -2164,7 +2183,7 @@ class SyncStore:
 
                 for sid in deleted_sessions:
                     await connection.execute(
-                        "DELETE FROM sync_log "
+                        "UPDATE sync_log SET pushed = 1 "
                         "WHERE pushed = 0 AND session_id = ? AND origin_device_id = ?",
                         (sid, device_id),
                     )

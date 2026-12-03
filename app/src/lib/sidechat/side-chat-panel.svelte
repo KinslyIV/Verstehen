@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
 	import {
 		ArrowRight,
 		ArrowUp,
@@ -12,21 +11,14 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
-	import {
-		ComposerImages,
-		dragOverFiles,
-		dropFiles,
-		pasteImages
-	} from '#lib/session/composer-images.svelte.js';
+	import { dragOverFiles, dropFiles, pasteImages } from '#lib/session/composer-images.svelte.js';
 	import MessageImages from '#lib/session/message-images.svelte';
 	import PendingImages from '#lib/session/pending-images.svelte';
 	import type { SideChatFeed } from './feed.svelte.js';
 	import { placeholder, SIDE_QUESTION_MAX_CHARS } from './thread.js';
 
 	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
-	const drafts: Record<string, ComposerImages> = {};
-	const draftFor = (key: string) => (drafts[key] ??= new ComposerImages());
-	const images = $derived(draftFor(feed.threadId ?? ''));
+	const images = $derived(feed.images);
 	let input = $state<HTMLTextAreaElement | null>(null);
 	let imageInput = $state<HTMLInputElement | null>(null);
 	const canSend = $derived(
@@ -37,16 +29,8 @@
 	);
 	const attach = (files: File[]) => images.add(files, acceptsImages);
 
-	onDestroy(() => {
-		for (const draft of Object.values(drafts)) draft.clear();
-	});
-
 	async function send() {
-		if (!canSend) return;
-		const target = images;
-		const taken = target.take();
-		if (await feed.send(taken.map((item) => item.image))) target.release(taken);
-		else target.restore(taken);
+		if (canSend) await feed.send();
 	}
 	let scroller = $state<HTMLDivElement | null>(null);
 

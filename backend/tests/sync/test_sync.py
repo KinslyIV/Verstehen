@@ -1897,7 +1897,8 @@ def test_an_incoming_delete_of_a_code_session_removes_its_local_placement_like_a
 
             assert summary.deleted_code_sessions == {code.id}
             assert code.id not in (await graph_store.read()).organization.placements
-            assert await logged_entities(database, code.id) == set()
+            assert await laptop_app.state.sync_store.list_pending_push() == []
+            assert await laptop_app.state.sync_store.count_pending_push() == 0
 
     asyncio.run(run())
 

@@ -3314,6 +3314,8 @@ export interface components {
 			artifact_views?: {
 				[key: string]: boolean;
 			};
+			/** Running Accepts Images */
+			running_accepts_images?: boolean | null;
 		};
 		/** SessionFilesState */
 		SessionFilesState: {

@@ -16,6 +16,7 @@ from verstehen.store.sync import (
     SyncStore,
     validate_inbound_change,
 )
+from verstehen.store.sync_log import SESSION_OWNED_ENTITIES
 from verstehen.sync.images import (
     MAX_IMAGE_BYTES,
     enrich_legacy_image_refs,
@@ -75,6 +76,36 @@ class PullResponse(BaseModel):
     has_more: bool
 
 
+def _missing_images_response(missing: list[str]) -> JSONResponse:
+    return JSONResponse(
+        MissingImagesError(
+            error="Referenced image blobs must be uploaded before pushing.",
+            missing=missing,
+        ).model_dump(),
+        status_code=409,
+    )
+
+
+def _applicable_changes(
+    changes: list[SyncChange],
+    change_sessions: list[str | None],
+    tombstoned: set[str],
+    busy_sessions: set[str],
+) -> list[SyncChange]:
+    """Changes the server will apply: not for a deleted session (its delete row itself still counts) or a busy one."""
+    return [
+        change
+        for change, sid in zip(changes, change_sessions, strict=True)
+        if sid is None
+        or sid not in busy_sessions
+        and not (
+            sid in tombstoned
+            and change.entity in SESSION_OWNED_ENTITIES
+            and not (change.entity == "session" and change.op == "delete")
+        )
+    ]
+
+
 def _schema_mismatch_response(server_version: int, client_version: int) -> JSONResponse:
     return JSONResponse(
         SchemaMismatchError(
@@ -104,9 +135,11 @@ async def sync_push(
         return _schema_mismatch_response(server_schema, body.schema_version)
 
     session_ids: set[str] = set()
+    change_sessions: list[str | None] = []
     try:
         for change in body.changes:
             derived_sid = validate_inbound_change(change)
+            change_sessions.append(derived_sid)
             if derived_sid is not None:
                 session_ids.add(derived_sid)
     except InvalidSyncPayloadError as error:
@@ -116,16 +149,14 @@ async def sync_push(
         )
 
     data_dir = request.app.state.data_dir
-    image_refs = extract_image_refs(body.changes, data_dir)
+    tombstoned = await sync_store.tombstoned_sessions(session_ids)
+    image_refs = extract_image_refs(
+        _applicable_changes(body.changes, change_sessions, tombstoned, set()),
+        data_dir,
+    )
     missing = await asyncio.to_thread(missing_local_images, data_dir, image_refs)
     if missing:
-        return JSONResponse(
-            MissingImagesError(
-                error="Referenced image blobs must be uploaded before pushing.",
-                missing=missing,
-            ).model_dump(),
-            status_code=409,
-        )
+        return _missing_images_response(missing)
 
     runtimes: RuntimeRegistry = request.app.state.runtimes
     prompt_lock: asyncio.Lock = request.app.state.prompt_lock
@@ -143,7 +174,30 @@ async def sync_push(
                     if runtimes.get(sid).run is not None
                     or runtimes.get(sid).compaction is not None
                 }
-                async with request.app.state.prompt_edit_lock:
+                async with (
+                    request.app.state.prompt_edit_lock,
+                    AsyncExitStack() as images_stack,
+                ):
+                    if image_refs:
+                        await images_stack.enter_async_context(
+                            request.app.state.images_lock
+                        )
+                        tombstoned = await sync_store.tombstoned_sessions(session_ids)
+                        missing = await asyncio.to_thread(
+                            missing_local_images,
+                            data_dir,
+                            extract_image_refs(
+                                _applicable_changes(
+                                    body.changes,
+                                    change_sessions,
+                                    tombstoned,
+                                    busy_sessions,
+                                ),
+                                data_dir,
+                            ),
+                        )
+                        if missing:
+                            return _missing_images_response(missing)
                     (
                         accepted,
                         skipped,
@@ -244,9 +298,10 @@ async def sync_upload_image(sha256: str, ext: str, request: Request):
     if len(data) > MAX_IMAGE_BYTES:
         return JSONResponse({"error": "Image exceeds 25 MiB."}, status_code=400)
     try:
-        await asyncio.to_thread(
-            save_verified_image, request.app.state.data_dir, sha256, ext, data
-        )
+        async with request.app.state.images_lock:
+            await asyncio.to_thread(
+                save_verified_image, request.app.state.data_dir, sha256, ext, data
+            )
     except ValueError as error:
         return JSONResponse({"error": str(error)}, status_code=400)
     return Ok()

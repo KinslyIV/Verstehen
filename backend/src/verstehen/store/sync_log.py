@@ -20,6 +20,20 @@ SYNCED_SETTINGS_KEYS = frozenset(
     }
 )
 
+SESSION_OWNED_ENTITIES = frozenset(
+    {"session", "entry", "side_thread", "side_exchange", "job", "artifact_view"}
+)
+
+ACTIVE_SYNC_LOG_PREDICATE = (
+    "NOT (sync_log.entity IN "
+    "('session', 'entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
+    "AND NOT (sync_log.entity = 'session' AND sync_log.op = 'delete') "
+    "AND sync_log.session_id IS NOT NULL "
+    "AND EXISTS (SELECT 1 FROM sync_tombstones t "
+    "WHERE t.entity = 'session' AND t.entity_id = sync_log.session_id))"
+)
+"""SQL that hides a tombstoned session's rows; they stay stored so origin sequences never repeat."""
+
 GRAPH_LEDGER_TABLES = (
     "graph_nodes",
     "graph_node_links",
@@ -130,13 +144,3 @@ async def is_tombstoned(connection: Connection, entity: str, entity_id: str) -> 
         (entity, entity_id),
     ) as cursor:
         return await cursor.fetchone() is not None
-
-
-async def retire_session_sync_log(connection: Connection, session_id: str) -> None:
-    """Drop a deleted session's superseded changes; its delete row and usage stay for peers."""
-    await connection.execute(
-        "DELETE FROM sync_log WHERE session_id = ? "
-        "AND entity IN ('session', 'entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
-        "AND NOT (entity = 'session' AND op = 'delete')",
-        (session_id,),
-    )

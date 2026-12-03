@@ -30,7 +30,7 @@ import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { clientMode } from '#lib/api/connection.js';
 import { models } from '#lib/models/catalog.svelte.js';
 import { acceptsImages } from '#lib/models/picks.js';
-import { ComposerImages, type ReadyImage } from './composer-images.svelte.js';
+import { ComposerImages, TEXT_ONLY_NOTICE, type ReadyImage } from './composer-images.svelte.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { MAX_REFERENCES } from '#lib/files/file-selection.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
@@ -58,6 +58,8 @@ export class SessionController {
 	readonly images = new ComposerImages();
 	composerFocusToken = $state(0);
 	busy = $state(false);
+	/** Whether the model of the turn now running takes images; null when no turn is known to run. */
+	private runAcceptsImages = $state<boolean | null>(null);
 	loading = $state(true);
 	error = $state<string | null>(null);
 	notice = $state<string | null>(null);
@@ -95,6 +97,10 @@ export class SessionController {
 					}
 				: null
 		)
+	);
+	/** Whether the composer may attach images: a running turn keeps the model it started with. */
+	composerAcceptsImages = $derived(
+		this.busy ? (this.runAcceptsImages ?? this.acceptsImages) : this.acceptsImages
 	);
 	isPractice = $derived(this.record?.kind === 'practice');
 	isChat = $derived(this.record?.kind === 'chat');
@@ -163,6 +169,9 @@ export class SessionController {
 		if (this.saved.some((entry) => !ids.has(entry.entry_id))) return;
 		const watched = this.record !== undefined;
 		this.record = record;
+		this.runAcceptsImages = record.turn_in_flight
+			? (record.running_accepts_images ?? this.runAcceptsImages)
+			: null;
 		if (!this.files && record.kind !== 'code' && clientMode() !== 'remote')
 			this.files = new SessionFilesController(this.id);
 		this.saved = record.entries;
@@ -237,6 +246,7 @@ export class SessionController {
 			const record = await this.refresh();
 			if (record.kind === 'code') return;
 			this.busy = record.turn_in_flight;
+			if (!this.busy) this.runAcceptsImages = null;
 			this.error = record.turn_error ?? this.savedFailure(record);
 			if (this.busy) void this.attach();
 		} catch (error) {
@@ -350,6 +360,7 @@ export class SessionController {
 				if (!record.turn_in_flight) {
 					this.error = record.turn_error ?? this.savedFailure(record);
 					this.busy = false;
+					this.runAcceptsImages = null;
 					return;
 				}
 				strikes = done ? 0 : strikes + 1;
@@ -358,6 +369,7 @@ export class SessionController {
 		} catch (error) {
 			this.fail(error);
 			this.busy = false;
+			this.runAcceptsImages = null;
 		} finally {
 			live.markDown(this, false);
 			this.streamingEntryId = undefined;
@@ -377,7 +389,7 @@ export class SessionController {
 			if (!this.draft.trim() && this.images.items.length === 0) return;
 			if (this.pendingReferences.length > MAX_REFERENCES) return;
 			if (this.images.uploading || this.images.failed) return;
-			if (!this.acceptsImages && this.images.items.length > 0) return;
+			if (!this.composerAcceptsImages && this.images.items.length > 0) return;
 		}
 		if (this.busy) {
 			if (type === 'text') await this.steer();
@@ -415,7 +427,16 @@ export class SessionController {
 			this.images.release(sent);
 		} catch (error) {
 			this.steers = this.steers.filter((queued) => queued.id !== steer.id);
-			if (error instanceof ApiError && error.status === 409)
+			if (
+				error instanceof ApiError &&
+				error.status === 409 &&
+				images.length > 0 &&
+				!this.acceptsImages
+			) {
+				this.restoreSubmission(text, references, sent);
+				this.images.notice = TEXT_ONLY_NOTICE;
+				await this.refresh().catch(() => {});
+			} else if (error instanceof ApiError && error.status === 409)
 				await this.submit(
 					{
 						type: 'text',
@@ -530,6 +551,7 @@ export class SessionController {
 	private async dismiss(input: DismissInput): Promise<void> {
 		const wasBusy = this.busy;
 		this.busy = true;
+		this.runAcceptsImages ??= this.acceptsImages;
 		this.error = null;
 		try {
 			const parked = await dismissQuestion(this.id, input, this.lifetime.signal);
@@ -546,7 +568,10 @@ export class SessionController {
 		} catch (error) {
 			this.fail(error);
 		} finally {
-			if (!this.consuming && (!wasBusy || !this.record?.turn_in_flight)) this.busy = false;
+			if (!this.consuming && (!wasBusy || !this.record?.turn_in_flight)) {
+				this.busy = false;
+				this.runAcceptsImages = null;
+			}
 		}
 	}
 
@@ -569,6 +594,7 @@ export class SessionController {
 		this.error = null;
 		this.notice = null;
 		this.busy = true;
+		this.runAcceptsImages = this.acceptsImages;
 		let accepted = false;
 		try {
 			const deadline = Date.now() + this.waitMaxMs;
@@ -605,6 +631,7 @@ export class SessionController {
 			else {
 				this.error = record.turn_error ?? this.savedFailure(record);
 				this.busy = false;
+				this.runAcceptsImages = null;
 			}
 		} catch (error) {
 			if (!accepted && input.type === 'text') this.restoreSubmission(text, references, sent);
@@ -622,7 +649,10 @@ export class SessionController {
 				await this.attach();
 			}
 		} finally {
-			if (!this.consuming && !accepted) this.busy = false;
+			if (!this.consuming && !accepted) {
+				this.busy = false;
+				this.runAcceptsImages = null;
+			}
 		}
 	}
 

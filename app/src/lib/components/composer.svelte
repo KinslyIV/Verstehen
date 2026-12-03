@@ -80,11 +80,17 @@
 	let attachMenuOpen = $state(false);
 
 	function pickImages() {
+		if (disabled) return;
 		if (acceptsImages) imageInput?.click();
 		else images.add([], false);
 	}
 
-	const attach = (files: File[]) => images.add(files, acceptsImages);
+	const attach = (files: File[]) => {
+		if (!disabled) images.add(files, acceptsImages);
+	};
+	$effect(() => {
+		if (disabled) attachMenuOpen = false;
+	});
 	$effect(() => {
 		if (focusToken > 0) textarea?.focus({ preventScroll: true });
 	});
@@ -108,7 +114,7 @@
 		class="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent"
 		onclick={() => {
 			attachMenuOpen = false;
-			run();
+			if (!disabled) run();
 		}}
 	>
 		<Icon class="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -134,7 +140,10 @@
 		class="rounded-xl bg-card p-2 shadow-sm"
 		onpaste={(event) => pasteImages(event, attach)}
 		ondragover={dragOverFiles}
-		ondrop={(event) => dropFiles(event, attach)}
+		ondrop={(event) => {
+			if (disabled) event.preventDefault();
+			else dropFiles(event, attach);
+		}}
 	>
 		{#if references.length}
 			<ul
@@ -175,7 +184,7 @@
 				At most {MAX_REFERENCES} quotes per message — remove {references.length - MAX_REFERENCES} to send.
 			</p>
 		{/if}
-		<PendingImages {images} {acceptsImages} />
+		<PendingImages {images} {acceptsImages} {disabled} />
 		<InputGroup.Textarea
 			bind:ref={textarea}
 			bind:value={draft}
@@ -199,6 +208,7 @@
 				multiple
 				hidden
 				data-testid="composer-image-input"
+				{disabled}
 				onchange={(event) => {
 					attach([...(event.currentTarget.files ?? [])]);
 					event.currentTarget.value = '';
@@ -212,6 +222,7 @@
 								data-testid="composer-attach"
 								aria-label="Attach"
 								size="icon-sm"
+								{disabled}
 							>
 								<Plus class="size-4" />
 							</InputGroup.Button>{/snippet}
@@ -244,6 +255,7 @@
 					data-testid="composer-attach"
 					aria-label="Attach image"
 					size="icon-sm"
+					{disabled}
 					onclick={pickImages}
 				>
 					<Plus class="size-4" />

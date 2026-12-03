@@ -333,3 +333,36 @@ test('switching_back_to_a_vision_model_clears_a_stale_text_only_notice', async (
 	await screen.rerender({ onsend: vi.fn(), images, acceptsImages: false });
 	await expect.element(screen.getByTestId('composer-images-notice')).not.toBeInTheDocument();
 });
+
+test('a_disabled_composer_ignores_pasted_dropped_and_picked_images_and_keeps_its_own', async () => {
+	const images = new ComposerImages();
+	images.addUploaded([stored]);
+	const screen = await render(Composer, {
+		onsend: vi.fn(),
+		onattachfile: vi.fn(),
+		images,
+		disabled: true
+	});
+	const pasted = new ClipboardEvent('paste', {
+		clipboardData: transferOf(png('pasted.png')),
+		bubbles: true,
+		cancelable: true
+	});
+	screen.getByRole('textbox').element().dispatchEvent(pasted);
+	const dropped = new DragEvent('drop', {
+		dataTransfer: transferOf(png('dropped.png')),
+		bubbles: true,
+		cancelable: true
+	});
+	screen.getByRole('textbox').element().dispatchEvent(dropped);
+	pickFiles(png('picked.png'));
+	expect(pasted.defaultPrevented).toBe(true);
+	expect(dropped.defaultPrevented).toBe(true);
+	expect(imageInput().disabled).toBe(true);
+	await expect.element(screen.getByTestId('composer-attach')).toBeDisabled();
+	await expect
+		.element(screen.getByRole('button', { name: 'Remove image Attached image' }))
+		.toBeDisabled();
+	expect(api.uploadImage).not.toHaveBeenCalled();
+	expect(images.uploaded).toEqual([stored]);
+});

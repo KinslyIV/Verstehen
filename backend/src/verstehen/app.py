@@ -328,6 +328,7 @@ def create_app(
                     settings.data_dir,
                     await sessions_store.list_referenced_image_hashes(),
                 )
+            sync_service: SyncService | None = None
             app.state.session_service = SessionService(
                 sessions_store,
                 entries_store,
@@ -344,6 +345,11 @@ def create_app(
                 terminal_service=terminal_service,
                 session_files_store=app.state.session_files_store,
                 files_available=code_token(settings) is not None,
+                pinned_image_hashes=lambda: (
+                    sync_service.live_image_hashes()
+                    if sync_service is not None
+                    else set()
+                ),
             )
 
             app.state.stats_service = StatsService(
@@ -509,6 +515,7 @@ def create_app(
                 settings.data_dir,
                 prompt_lock=prompt_lock,
                 prompt_edit_lock=prompt_edit_lock,
+                images_lock=job_runner.images_lock,
                 release_code_sessions=app.state.session_service.release_deleted_code_sessions,
             )
             app.state.sync_service = sync_service

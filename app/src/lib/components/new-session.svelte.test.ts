@@ -127,3 +127,47 @@ test('a_text_only_model_keeps_an_image_only_message_from_being_sent', async () =
 		.element(screen.getByTestId('composer-images-notice'))
 		.toHaveTextContent('Current model does not accept images');
 });
+
+test('a_pending_start_freezes_its_attachments_and_stashes_the_ones_it_started_with', async () => {
+	const image: api.UserImage = { sha256: 'c'.repeat(64), extension: 'png', width: 4, height: 4 };
+	vi.mocked(api.uploadImage).mockResolvedValue(image);
+	vi.mocked(api.pickSessionFiles).mockResolvedValue(['/home/me/lecture.pdf']);
+	let finish: (created: { id: string }) => void = () => {};
+	vi.mocked(api.createSession).mockReturnValue(
+		new Promise((resolve) => {
+			finish = resolve as typeof finish;
+		})
+	);
+	const screen = await render(NewSession);
+	await screen.getByTestId('composer-attach').click();
+	await screen.getByTestId('composer-attach-file').click();
+	await expect.element(screen.getByText('lecture.pdf')).toBeVisible();
+	const input = document.querySelector<HTMLInputElement>('[data-testid="composer-image-input"]')!;
+	const transfer = new DataTransfer();
+	transfer.items.add(new File([new Uint8Array(4)], 'a.png', { type: 'image/png' }));
+	input.files = transfer.files;
+	input.dispatchEvent(new Event('change', { bubbles: true }));
+	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+	await screen.getByRole('button', { name: 'Send', exact: true }).click();
+	await expect.poll(() => vi.mocked(api.createSession).mock.calls.length).toBe(1);
+
+	const pasted = new ClipboardEvent('paste', {
+		clipboardData: (() => {
+			const more = new DataTransfer();
+			more.items.add(new File([new Uint8Array(4)], 'b.png', { type: 'image/png' }));
+			return more;
+		})(),
+		bubbles: true,
+		cancelable: true
+	});
+	screen.getByRole('textbox').element().dispatchEvent(pasted);
+	await expect.element(screen.getByRole('button', { name: 'Remove lecture.pdf' })).toBeDisabled();
+	await expect.element(screen.getByRole('button', { name: 'Remove image a.png' })).toBeDisabled();
+	expect(api.uploadImage).toHaveBeenCalledTimes(1);
+	finish({ id: 'session_frozen' });
+
+	await expect
+		.poll(() => readOpening('session_frozen'))
+		.toEqual({ text: '', attempted: false, images: [image] });
+	expect(vi.mocked(api.createSession).mock.calls[0]![6]).toEqual(['/home/me/lecture.pdf']);
+});

@@ -83,6 +83,7 @@
 	}
 
 	function detach(path: string) {
+		if (busy) return;
 		attachedPaths = attachedPaths.filter((candidate) => candidate !== path);
 		created = undefined;
 	}
@@ -146,7 +147,10 @@
 	}
 
 	async function start() {
-		const hasMessage = draft.trim() !== '' || images.items.length > 0;
+		const text = draft;
+		const snapshotImages = [...images.uploaded];
+		const snapshotPaths = [...attachedPaths];
+		const hasMessage = text.trim() !== '' || images.items.length > 0;
 		if (kind === 'code' || !hasMessage || images.uploading || images.failed || busy) return;
 		if (!acceptsImages && images.items.length > 0) return;
 		busy = true;
@@ -158,25 +162,25 @@
 				setup = true;
 				return;
 			}
-			if (created?.text !== draft || created.kind !== kind || created.folderId !== folderId) {
+			if (created?.text !== text || created.kind !== kind || created.folderId !== folderId) {
 				const graphContext =
 					kind !== 'chat' && picks.items.length ? { propositions: picks.items } : undefined;
 				created = {
-					text: draft,
+					text,
 					kind,
 					folderId,
 					...(await createSession(
-						draft.trim(),
+						text.trim(),
 						pick,
 						graphContext,
 						kind,
 						folderId,
 						undefined,
-						attachedPaths
+						snapshotPaths
 					))
 				};
 			}
-			stashOpening(created.id, draft, false, null, images.uploaded);
+			stashOpening(created.id, text, false, null, snapshotImages);
 			if (kind !== 'chat') picks.clear();
 			await goto(resolve('/(lesson)/session/[id]', { id: created.id }));
 		} catch (cause) {
@@ -345,6 +349,7 @@
 							type="button"
 							class="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
 							aria-label="Remove {fileName(path)}"
+							disabled={busy}
 							onclick={() => detach(path)}
 						>
 							<X class="size-3" aria-hidden="true" />

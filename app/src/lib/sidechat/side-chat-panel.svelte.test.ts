@@ -244,3 +244,15 @@ test('a_failed_send_restores_images_to_its_own_thread_after_switching_threads', 
 	feed.goToCurrentStep();
 	await expect.element(screen.getByTestId('composer-image')).toBeVisible();
 });
+
+test('attached_images_survive_remounting_the_panel_and_clear_when_the_feed_is_disposed', async () => {
+	const feed = feedFor();
+	const first = await render(SideChatPanel, { feed });
+	pickFile();
+	await expect.element(first.getByTestId('composer-image')).toHaveAttribute('data-status', 'ready');
+	await first.unmount();
+	const second = await render(SideChatPanel, { feed });
+	await expect.element(second.getByTestId('composer-image')).toBeVisible();
+	feed.dispose();
+	await expect.element(second.getByTestId('composer-image')).not.toBeInTheDocument();
+});

@@ -433,6 +433,33 @@ def test_deleting_a_session_keeps_an_image_a_live_steer_in_another_session_holds
         assert not blob.exists()
 
 
+def test_the_session_reports_whether_the_live_run_accepts_images(tmp_path: Path):
+    with client_for(tmp_path, [{"role": "teacher", "text": "Hi"}]) as client:
+        session_id = client.post("/api/sessions", json={}).json()["id"]
+        state = cast(FastAPI, client.app).state
+        assert (
+            client.get(f"/api/sessions/{session_id}").json()["running_accepts_images"]
+            is None
+        )
+
+        run = state.runtimes.get(session_id).run = TurnRun()
+        run.accepts_images = False
+        picked = client.patch(
+            f"/api/sessions/{session_id}",
+            json={"model": {"account": "fake", "model": "fake"}},
+        )
+
+        assert picked.status_code == 200
+        detail = client.get(f"/api/sessions/{session_id}").json()
+        assert detail["turn_in_flight"] is True
+        assert detail["running_accepts_images"] is False
+        state.runtimes.get(session_id).run = None
+        assert (
+            client.get(f"/api/sessions/{session_id}").json()["running_accepts_images"]
+            is None
+        )
+
+
 def test_a_side_chat_image_that_vanishes_before_the_save_leaves_no_exchange(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
