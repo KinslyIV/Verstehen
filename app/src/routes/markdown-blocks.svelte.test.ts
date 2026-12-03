@@ -18,9 +18,11 @@ test('finished_blocks_are_not_reparsed_or_rerendered_while_the_tail_streams', as
 		attributes: true
 	});
 	await screen.rerender({ content: '**Finished**\n\nTail grows' });
-	await tick();
+	await expect.poll(() => document.body.textContent).toContain('Tail grows');
 	expect(document.querySelector('.markdown strong')).toBe(finished);
 	expect(mutations).toHaveLength(0);
-	expect(vi.mocked(parseMarkdown).mock.calls.map((call) => call[0])).toEqual(['Tail grows']);
+	const parsed = vi.mocked(parseMarkdown).mock.calls.map((call) => call[0]);
+	expect(parsed.length).toBeGreaterThan(0);
+	expect(parsed.every((source) => source.startsWith('Tail'))).toBe(true);
 	observer.disconnect();
 });

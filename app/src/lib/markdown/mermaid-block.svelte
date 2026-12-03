@@ -1,25 +1,44 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
 	import { renderMermaid } from './mermaid-render';
+	import { streamingContextKey } from './streaming-context';
 	import CopyButton from './copy-button.svelte';
+	const STREAMING_RENDER_INTERVAL_MS = 250;
 	let { source }: { source: string } = $props();
+	const isStreaming = getContext<(() => boolean) | undefined>(streamingContextKey);
 	let attempt = $state(0);
 	let expanded = $state(false);
 	let svg = $state<string | null>(null);
-	let error = $state<string | null>(null);
+	let failure = $state<{ source: string; message: string } | null>(null);
+	let lastRenderAt = 0;
+	const failed = $derived(failure?.source === source && !isStreaming?.());
 	$effect(() => {
 		void attempt;
+		const code = source;
+		const streaming = isStreaming?.() ?? false;
 		const controller = new AbortController();
-		svg = null;
-		error = null;
-		renderMermaid(source, controller.signal)
-			.then((result) => {
-				if (!controller.signal.aborted) svg = result;
-			})
-			.catch((reason) => {
-				if (!controller.signal.aborted)
-					error = reason instanceof Error ? reason.message : String(reason);
-			});
+		const render = () => {
+			lastRenderAt = performance.now();
+			renderMermaid(code, controller.signal)
+				.then((result) => {
+					if (controller.signal.aborted) return;
+					svg = result;
+					failure = null;
+				})
+				.catch((reason) => {
+					if (!controller.signal.aborted)
+						failure = {
+							source: code,
+							message: reason instanceof Error ? reason.message : String(reason)
+						};
+				});
+		};
+		const wait = streaming
+			? Math.max(0, STREAMING_RENDER_INTERVAL_MS - (performance.now() - lastRenderAt))
+			: 0;
+		const timer = setTimeout(render, wait);
 		return () => {
+			clearTimeout(timer);
 			controller.abort();
 		};
 	});
@@ -47,13 +66,10 @@
 	data-mermaid-focus={expanded ? '' : undefined}
 	data-testid="md-mermaid"
 >
-	{#if svg === null && error === null}<div
-			aria-busy="true"
-			class="p-4 text-sm text-muted-foreground"
-		>
+	{#if svg === null && !failed}<div aria-busy="true" class="p-4 text-sm text-muted-foreground">
 			Rendering diagram…
 		</div>
-	{:else if svg !== null}
+	{:else if svg !== null && !failed}
 		<div class="diagram overflow-auto">{@html svg}</div>
 		<div class="flex justify-end gap-2">
 			<CopyButton text={source} label="Copy diagram source" /><button
@@ -67,7 +83,7 @@
 		</div>
 	{:else}
 		<p>Diagram failed to render</p>
-		<p class="text-xs text-muted-foreground">{String(error)}</p>
+		<p class="text-xs text-muted-foreground">{failure?.message}</p>
 		<details>
 			<summary>Show diagram source</summary>
 			<pre class="overflow-auto text-xs">{source}</pre>

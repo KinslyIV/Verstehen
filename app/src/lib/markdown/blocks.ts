@@ -26,9 +26,10 @@ function openingCount(source: string, tag: string): number {
 function closingCount(source: string, tag: string): number {
 	return source.match(new RegExp(`</${tag}(?=[\\s>])[^>]*>`, 'gi'))?.length ?? 0;
 }
-export function parseMarkdownIntoBlocks(markdown: string): string[] {
-	if (/\[\^[\w-]{1,200}\](?!:)/.test(markdown) || /\[\^[\w-]{1,200}\]:/.test(markdown))
-		return [markdown];
+const hasFootnotes = (markdown: string) =>
+	/\[\^[\w-]{1,200}\](?!:)/.test(markdown) || /\[\^[\w-]{1,200}\]:/.test(markdown);
+
+function lexIntoBlocks(markdown: string): string[] {
 	const blocks: string[] = [];
 	const openTags: string[] = [];
 	let lastWasCode = false;
@@ -54,4 +55,32 @@ export function parseMarkdownIntoBlocks(markdown: string): string[] {
 		if (token.type !== 'space') lastWasCode = token.type === 'code';
 	}
 	return blocks;
+}
+
+export function parseMarkdownIntoBlocks(markdown: string): string[] {
+	return hasFootnotes(markdown) ? [markdown] : lexIntoBlocks(markdown);
+}
+
+/** Splits growing Markdown, re-lexing only from the last non-blank block of the previous split. */
+export class BlockSplitter {
+	#blocks: string[] = [];
+
+	split(markdown: string): string[] {
+		if (hasFootnotes(markdown)) return (this.#blocks = [markdown]);
+		const settled = this.#settledPrefix(markdown);
+		const offset = settled.reduce((total, block) => total + block.length, 0);
+		this.#blocks = [...settled, ...lexIntoBlocks(markdown.slice(offset))];
+		return this.#blocks;
+	}
+
+	#settledPrefix(markdown: string): string[] {
+		const resume = this.#blocks.findLastIndex((block) => block.trim() !== '');
+		const settled = this.#blocks.slice(0, Math.max(resume, 0));
+		let offset = 0;
+		for (const block of settled) {
+			if (!markdown.startsWith(block, offset)) return [];
+			offset += block.length;
+		}
+		return settled;
+	}
 }

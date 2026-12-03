@@ -104,8 +104,11 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   starts closed; toggling it remembers its visibility, and it remembers its width (default 25%,
   20–40%). Opening it from code (a new plan, a plan block, Ctrl+J) changes only the live state.
   The right panel is hidden on `/graph`.
-- **Markdown streaming:** finished blocks keep their parse and DOM while the tail changes, so long
-  replies stay responsive.
+- **Markdown streaming:** `StreamBuffer` reveals streamed text once per animation frame (starting at
+  the current text on mount, snapping when the stream ends or reduced motion is set); `BlockSplitter`
+  re-lexes only from the last non-blank block; finished blocks keep their cached HAST (`LruCache`)
+  and DOM while the tail changes. An open code fence keeps its last Shiki colors under the newly
+  typed text, and a Mermaid block keeps its last valid diagram until it settles (then shows any error).
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell
   (`desktop/shell.py`) owns the first and last screens: the window is visible at once with a quiet

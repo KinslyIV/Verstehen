@@ -1,8 +1,8 @@
 import katex from 'katex';
 import type { MathMarkup } from 'pele';
+import { LruCache } from './lru';
 
-const CACHE_LIMIT = 100;
-const cache = new Map<string, { idPrefix: string; svg: string }>();
+const cache = new LruCache<string, { idPrefix: string; svg: string }>(100);
 
 function newIdPrefix(): string {
 	return `verstehen-mermaid-${crypto.randomUUID()}`;
@@ -53,6 +53,5 @@ export async function renderMermaid(chart: string, signal?: AbortSignal): Promis
 		math: renderMath
 	});
 	cache.set(chart, { idPrefix, svg });
-	if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
 	return svg;
 }
