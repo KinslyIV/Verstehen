@@ -97,3 +97,35 @@ test('an_empty_draft_without_images_is_not_sent', async () => {
 	expect(await feed.send()).toBe(false);
 	expect(api.askSideChat).not.toHaveBeenCalled();
 });
+
+test('a_sent_draft_is_cleared_in_the_thread_it_was_sent_from_not_the_one_viewed_later', async () => {
+	const image = { sha256: 'e'.repeat(64), extension: 'png' as const, width: 2, height: 2 };
+	let resolveAsk!: (value: api.SideThread) => void;
+	vi.mocked(api.askSideChat).mockReturnValueOnce(
+		new Promise<api.SideThread>((resolve) => (resolveAsk = resolve))
+	);
+	vi.mocked(api.streamSideChat).mockResolvedValue(true);
+	feed.live = {};
+	feed.setDraft('question for b');
+	const sending = feed.send([image]);
+	feed.open('c');
+	feed.setDraft('draft for c');
+	resolveAsk(thread);
+	expect(await sending).toBe(true);
+	expect(feed.drafts).toEqual({ side_b: '', side_c: 'draft for c' });
+});
+
+test('a_draft_edited_while_its_question_is_sending_is_kept', async () => {
+	let resolveAsk!: (value: api.SideThread) => void;
+	vi.mocked(api.askSideChat).mockReturnValueOnce(
+		new Promise<api.SideThread>((resolve) => (resolveAsk = resolve))
+	);
+	vi.mocked(api.streamSideChat).mockResolvedValue(true);
+	feed.live = {};
+	feed.setDraft('first');
+	const sending = feed.send();
+	feed.setDraft('first, and more');
+	resolveAsk(thread);
+	expect(await sending).toBe(true);
+	expect(feed.drafts).toEqual({ side_b: 'first, and more' });
+});

@@ -554,9 +554,17 @@ class TurnService:
             self.notify_changed(state.session_id)
         return Continue(state)
 
+    def missing_images(self, state: TurnState) -> Refused | None:
+        if state.input.images and not image_blobs_exist(
+            state.input.images, self.data_dir
+        ):
+            return Refused(400, {"error": "An attached image was not found"})
+        return None
+
     async def claim_and_write_ahead(self, state: TurnState) -> Refused | Continue:
+        """Take `images_lock` last, only around the blob check and write: sync holds the prompt lock before it."""
         threads = await self.side_threads(state.session_id)
-        async with state.runtime.lock, self.images_guard(state.input.images):
+        async with state.runtime.lock:
             if state.runtime.deleted:
                 return Refused(404, {"error": "Not found"})
             if (
@@ -574,12 +582,12 @@ class TurnService:
                 appends = self.input_appends(state)
             except ValueError as error:
                 return Refused(400, {"error": str(error)})
-            if state.input.images and not image_blobs_exist(
-                state.input.images, self.data_dir
-            ):
-                return Refused(400, {"error": "An attached image was not found"})
             if self.should_save_without_turn(state, appends):
-                return await self.save_without_turn(state, appends)
+                async with self.images_guard(state.input.images):
+                    missing = self.missing_images(state)
+                    if missing is not None:
+                        return missing
+                    return await self.save_without_turn(state, appends)
             if state.role != resolved_role:
                 gated = await self.model_gate(state)
                 if isinstance(gated, Refused):
@@ -589,10 +597,14 @@ class TurnService:
             delivered = await self.side_appends(state, appends, threads)
             if isinstance(delivered, Refused):
                 return delivered
-            claimed = await self.claim(state)
-            if isinstance(claimed, Refused):
-                return claimed
-            return await self.write_ahead(state, delivered)
+            async with self.images_guard(state.input.images):
+                missing = self.missing_images(state)
+                if missing is not None:
+                    return missing
+                claimed = await self.claim(state)
+                if isinstance(claimed, Refused):
+                    return claimed
+                return await self.write_ahead(state, delivered)
 
     async def build_agent(self, state: TurnState) -> Refused | Continue:
         assert state.resolved is not None

@@ -361,8 +361,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Replacement requires an unpaired local data directory.** Dry runs still work. Replacing a
   synced dataset would leave remote copies and the outbox inconsistent. The alternative needs an
   explicit distributed replace operation with its own confirmation and recovery rules.
-- **Learner-message images are dropped**, with one warning per session. `UserEntry` has no
-  attachments. Alternative: refuse the import. Consequence: such images are lost (the user's data has none).
+- **Learner-message images are dropped**, with one warning per session. The importer predates
+  `UserEntry.images` and does not map them. Alternative: refuse the import. Consequence: such images are lost (the user's data has none).
 - **Plan-block and probe-handoff details keep LH's camelCase keys.** Verstehen's consumers read them.
   Alternative: the plan's snake_case, which would break plan blocks.
 - **Job delivery:** a steer/abort marker settles delivery; a real LH `pending` stays pending; a
@@ -521,7 +521,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 **Session files & document viewer, Step 2 (visual PDF snipping):**
 
-- **Deferred:** visual drag-box PDF region snipping remains deferred. Composer image attachments, read-only citation polish, smoother token rendering, and split terminal agent picker are planned in [composer-images](plans/composer-images.md).
+- **Deferred:** visual drag-box PDF region snipping remains deferred.
 
 **Code sessions, step 2 (the Code agent; [plan](plans/code-sessions.md)):**
 
@@ -698,8 +698,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
   individual files stored in local SQLite (`session_files`, never synced) with persisted open tabs
   and reading position, session-scoped `SourceAccess` and path awareness, embedded PDF.js /
   Markdown / code / image viewers, **Ask** + **Side chat** selection actions, and structured
-  `UserEntry.references` rendered as clickable citation cards on desktop and read-only cards on
-  remote/phone clients. Visual PDF snipping and learner image attachments wait for Step 2.
+  `UserEntry.references` rendered as read-only citation cards (they do not open the file).
+  Visual PDF snipping waits for Step 2.
 
 ### Providers and models
 

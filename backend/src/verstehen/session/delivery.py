@@ -119,11 +119,12 @@ class DeliveryService:
                         "error": "steer input requires an id and non-empty text or images"
                     },
                 )
-            if runtime.run is None or runtime.run.finishing:
-                return Refused(409, {"error": "no live turn to steer"})
-            if images and not runtime.run.accepts_images:
-                return Refused(400, {"error": NO_IMAGES_ERROR})
             async with self.images_lock if images else nullcontext():
+                run = runtime.run
+                if run is None or run.finishing:
+                    return Refused(409, {"error": "no live turn to steer"})
+                if images and not run.accepts_images:
+                    return Refused(400, {"error": NO_IMAGES_ERROR})
                 if images and not image_blobs_exist(images, self.data_dir):
                     return Refused(400, {"error": "An attached image was not found"})
                 runtime.delivery.add(

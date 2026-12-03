@@ -30,7 +30,7 @@ async def upload_image(request: Request) -> UserImage | JSONResponse:
     if not body:
         return rejected("Image upload body is empty")
     data = bytes(body)
-    if not supported_image(data):
+    if not supported_image(data, allow_animated_png=True):
         return rejected("Unsupported image format (use PNG, JPEG, GIF, WebP, or BMP)")
     try:
         stored, extension, width, height = await asyncio.to_thread(
@@ -42,6 +42,7 @@ async def upload_image(request: Request) -> UserImage | JSONResponse:
         attachment = await asyncio.to_thread(
             save_attachment, stored, extension, request.app.state.data_dir
         )
+        request.app.state.upload_pins.pin(attachment.sha256)
     return UserImage(
         sha256=attachment.sha256, extension=extension, width=width, height=height
     )

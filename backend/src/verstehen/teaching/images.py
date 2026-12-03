@@ -39,7 +39,8 @@ class LearnerImage(BaseModel):
     height: int
 
 
-def supported_image(data: bytes) -> bool:
+def supported_image(data: bytes, *, allow_animated_png: bool = False) -> bool:
+    """Whether the bytes look like a supported image; animated PNGs only when `allow_animated_png`."""
     if data.startswith(b"\xff\xd8\xff"):
         return data[3:4] != b"\xf7"
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -49,7 +50,7 @@ def supported_image(data: bytes) -> bool:
         while offset + 8 <= len(data):
             kind = data[offset + 4 : offset + 8]
             if kind == b"acTL":
-                return False
+                return allow_animated_png
             if kind == b"IDAT":
                 break
             offset += 12 + int.from_bytes(data[offset : offset + 4], "big")

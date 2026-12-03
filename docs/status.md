@@ -116,7 +116,12 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   and Chat sessions, browse and read PDFs (PDF.js), Markdown, plain text/code, and images in a
   desktop-only `Files` right-panel tab with persisted open tabs and reading positions, select text
   or click **Ask p. N** to quote into the composer (`UserEntry.references`, citation cards)
-  or Side chat, and grant session-scoped read access to the tutor. Composer image attachments, citation polish, smoother token rendering, and split terminal agent picker are planned in [composer-images](plans/composer-images.md); visual PDF snipping remains deferred.
+  or Side chat, and grant session-scoped read access to the tutor.
+- **Composer images, citation polish, smoother streaming & split terminal picker** (branch `t3/composer-images`,
+  in review; [plan](plans/composer-images.md)): paste, drop, or attach up to 5 images to messages, steers, and
+  Side chat (uploaded at once, normalized, synced, migration `0017`); sent citations are read-only cards;
+  assistant text streams smoothly (live `send_to_user`, 25 ms SSE flush, Markdown/Shiki caches, 60 fps reveal);
+  Code session split buttons open the agent/shell picker. Visual PDF snipping remains deferred.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).

@@ -42,6 +42,21 @@ def test_each_accepted_format_is_stored_as_png_or_jpeg_and_served_back(
         assert served.content == stored.read_bytes()
 
 
+def test_an_animated_png_is_stored_as_a_still_png(tmp_path: Path):
+    frames = [Image.new("RGB", (30, 20), color) for color in ("red", "blue")]
+    output = BytesIO()
+    frames[0].save(output, format="PNG", save_all=True, append_images=frames[1:])
+    animated = output.getvalue()
+    assert b"acTL" in animated
+    with desktop_client(tmp_path) as client:
+        response = upload(client, animated)
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["extension"], body["width"], body["height"]) == ("png", 30, 20)
+        stored = tmp_path / "images" / f"{body['sha256']}.png"
+        assert b"acTL" not in stored.read_bytes()
+
+
 def test_large_images_shrink_to_1600_pixels_on_the_long_side(tmp_path: Path):
     with desktop_client(tmp_path) as client:
         body = upload(client, encoded((3200, 1600), "PNG")).json()

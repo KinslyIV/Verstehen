@@ -26,6 +26,7 @@ from verstehen.session.projection import to_llm_messages, tool_returns, user_mes
 from verstehen.session.results import Refused
 from verstehen.session.runtime import SessionRuntime, TurnRun
 from verstehen.session.turns import Continue, TurnInput, TurnService, TurnState
+from verstehen.session.upload_pins import UPLOAD_PIN_SECONDS, UploadPins
 from verstehen.sidechat.service import SideChatRefused
 from verstehen.store.entries import MarkerEntry, ToolResultEntry, UserEntry, UserImage
 from verstehen.store.settings import Settings
@@ -367,6 +368,46 @@ def test_an_image_that_vanishes_before_the_save_refuses_and_saves_nothing(
     asyncio.run(scenario())
 
 
+def test_a_send_waiting_for_the_prompt_lock_leaves_the_images_lock_to_sync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=idle)
+        ) as (
+            service,
+            session_id,
+        ):
+            image = stored_image(tmp_path)
+            side_note = MarkerEntry(marker_type="side-question", content="note")
+
+            async def one_pending_side_update(entries, state, threads=None):
+                return [side_note]
+
+            async def without_compaction(state: TurnState) -> Continue:
+                return Continue(state)
+
+            monkeypatch.setattr(service, "side_updates", one_pending_side_update)
+            monkeypatch.setattr(service, "compaction_gate", without_compaction)
+            async with service.prompt_edit_lock:
+                sending = asyncio.create_task(
+                    service.start(
+                        session_id,
+                        TurnInput(type="text", text="Look", images=[image]),
+                    )
+                )
+                await asyncio.sleep(0.05)
+                assert not sending.done()
+                async with asyncio.timeout(2):
+                    async with service.images_lock:
+                        pass
+            started = await asyncio.wait_for(sending, 5)
+            assert isinstance(started, Continue) and started.state.run is not None
+            await completed(started.state.run)
+
+    asyncio.run(scenario())
+
+
 def test_a_steer_checks_its_images_while_holding_the_images_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -390,6 +431,34 @@ def test_a_steer_checks_its_images_while_holding_the_images_lock(
             )
             assert isinstance(refused, Refused) and refused.status == 400
             assert held == [True]
+            assert service.runtimes.get(session_id).delivery.updates == []
+
+    asyncio.run(scenario())
+
+
+def test_a_steer_is_refused_when_the_turn_finishes_while_it_waits_for_the_images_lock(
+    tmp_path: Path,
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=idle)
+        ) as (
+            service,
+            session_id,
+        ):
+            run = live_run(service, session_id, True)
+            image = stored_image(tmp_path)
+            async with service.images_lock:
+                steering = asyncio.create_task(
+                    service.delivery_service.steer(
+                        session_id, "s1", "hi", None, [image]
+                    )
+                )
+                await asyncio.sleep(0.05)
+                assert not steering.done()
+                run.finishing = True
+            refused = await asyncio.wait_for(steering, 5)
+            assert isinstance(refused, Refused) and refused.status == 409
             assert service.runtimes.get(session_id).delivery.updates == []
 
     asyncio.run(scenario())
@@ -528,3 +597,34 @@ def test_a_whitespace_only_title_becomes_untitled_session(tmp_path: Path):
         assert created.status_code == 200
         detail = client.get(f"/api/sessions/{created.json()['id']}").json()
         assert detail["title"] == "Untitled session"
+
+
+def test_deleting_a_session_keeps_a_recently_uploaded_draft_image_it_shared(
+    tmp_path: Path,
+):
+    buffer = BytesIO()
+    Image.new("RGB", (8, 6), "green").save(buffer, format="PNG")
+    with client_for(tmp_path) as client:
+        deleted_id = client.post("/api/sessions", json={}).json()["id"]
+        uploaded = client.post("/api/images", content=buffer.getvalue()).json()
+        image = UserImage.model_validate(uploaded)
+        blob = tmp_path / "images" / f"{image.sha256}.{image.extension}"
+        state = cast(FastAPI, client.app).state
+        assert client.portal is not None
+        client.portal.call(
+            state.turn_service.entries_store.append,
+            deleted_id,
+            [UserEntry(text="", images=[image])],
+        )
+
+        assert client.delete(f"/api/sessions/{deleted_id}").status_code == 200
+        assert blob.is_file()
+
+
+def test_an_upload_pin_expires_after_its_window():
+    now = 1000.0
+    pins = UploadPins(lambda: now)
+    pins.pin("a" * 64)
+    assert pins.live_hashes() == {"a" * 64}
+    now += UPLOAD_PIN_SECONDS + 1
+    assert pins.live_hashes() == set()

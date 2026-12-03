@@ -82,6 +82,7 @@ from verstehen.session.settings_proposals import SettingsProposalService
 from verstehen.session.stats import StatsService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
+from verstehen.session.upload_pins import UploadPins
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import (
@@ -322,6 +323,7 @@ def create_app(
             )
             app.state.terminal_service = terminal_service
             app.state.images_lock = job_runner.images_lock
+            app.state.upload_pins = UploadPins()
             async with job_runner.images_lock:
                 await asyncio.to_thread(
                     prune_stale_unreferenced_images,
@@ -346,9 +348,12 @@ def create_app(
                 session_files_store=app.state.session_files_store,
                 files_available=code_token(settings) is not None,
                 pinned_image_hashes=lambda: (
-                    sync_service.live_image_hashes()
-                    if sync_service is not None
-                    else set()
+                    app.state.upload_pins.live_hashes()
+                    | (
+                        sync_service.live_image_hashes()
+                        if sync_service is not None
+                        else set()
+                    )
                 ),
             )
 

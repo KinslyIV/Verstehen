@@ -104,6 +104,7 @@ export class SideChatFeed {
 	 * images are cleared only once the question is saved.
 	 */
 	async send(explicitImages?: UserImage[]): Promise<boolean> {
+		const sentFrom = this.threadId;
 		const text = this.draft;
 		const target = this.images;
 		const taken = explicitImages ? [] : target.take();
@@ -111,7 +112,9 @@ export class SideChatFeed {
 		const asked = !text.trim() && images.length === 0 ? false : await this.ask(text, false, images);
 		if (asked || this.lifetime.signal.aborted) target.release(taken);
 		else target.restore(taken);
-		if (asked && this.draft === text) this.setDraft('');
+		if (asked && sentFrom && this.drafts[sentFrom] === text) {
+			this.drafts = { ...this.drafts, [sentFrom]: '' };
+		}
 		return asked;
 	}
 
