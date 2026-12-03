@@ -28,6 +28,9 @@ import {
 import { activeProblemOf, hasProblemCall, type ActiveProblem } from '#lib/practice/state.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { clientMode } from '#lib/api/connection.js';
+import { models } from '#lib/models/catalog.svelte.js';
+import { acceptsImages } from '#lib/models/picks.js';
+import { ComposerImages, type ReadyImage } from './composer-images.svelte.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { MAX_REFERENCES } from '#lib/files/file-selection.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
@@ -51,6 +54,8 @@ export class SessionController {
 	draft = $state('');
 	/** Quoted file passages waiting in the composer, sent with the next message or steer. */
 	pendingReferences = $state<FileReference[]>([]);
+	/** Images attached in the composer, uploaded already and sent with the next message or steer. */
+	readonly images = new ComposerImages();
 	composerFocusToken = $state(0);
 	busy = $state(false);
 	loading = $state(true);
@@ -78,6 +83,19 @@ export class SessionController {
 		return pending?.key === this.submittingQuestion ? undefined : pending;
 	});
 	compacting = $derived(this.record?.compacting ?? false);
+	/** Whether the session's model takes images; true until the catalog says otherwise. */
+	acceptsImages = $derived(
+		acceptsImages(
+			models.catalog,
+			this.record?.model_account && this.record.model_id
+				? {
+						account: this.record.model_account,
+						model: this.record.model_id,
+						thinking_level: this.record.thinking_level
+					}
+				: null
+		)
+	);
 	isPractice = $derived(this.record?.kind === 'practice');
 	isChat = $derived(this.record?.kind === 'chat');
 	isCode = $derived(this.record?.kind === 'code');
@@ -354,20 +372,31 @@ export class SessionController {
 	}
 
 	async send(type: 'text' | 'retry' = 'text'): Promise<void> {
-		if (this.loading || this.compacting || (type === 'text' && !this.draft.trim())) return;
-		if (type === 'text' && this.pendingReferences.length > MAX_REFERENCES) return;
+		if (this.loading || this.compacting) return;
+		if (type === 'text') {
+			if (!this.draft.trim() && this.images.items.length === 0) return;
+			if (this.pendingReferences.length > MAX_REFERENCES) return;
+			if (this.images.uploading || this.images.failed) return;
+			if (!this.acceptsImages && this.images.items.length > 0) return;
+		}
 		if (this.busy) {
 			if (type === 'text') await this.steer();
 			return;
 		}
+		if (type !== 'text') {
+			await this.submit({ type });
+			return;
+		}
+		const sent = this.images.take();
 		await this.submit(
-			type === 'text'
-				? {
-						type,
-						text: this.draft,
-						...(this.pendingReferences.length > 0 && { references: [...this.pendingReferences] })
-					}
-				: { type }
+			{
+				type,
+				text: this.draft,
+				...(this.pendingReferences.length > 0 && { references: [...this.pendingReferences] }),
+				...(sent.length > 0 && { images: sent.map((item) => item.image) })
+			},
+			true,
+			sent
 		);
 	}
 
@@ -375,28 +404,42 @@ export class SessionController {
 	private async steer(): Promise<void> {
 		const text = this.draft;
 		const references = [...this.pendingReferences];
+		const sent = this.images.take();
+		const images = sent.map((item) => item.image);
 		const steer = { id: `steer_${crypto.randomUUID()}`, text };
 		this.draft = '';
 		this.pendingReferences = [];
 		this.steers.push(steer);
 		try {
-			await steerSession(this.id, steer.id, text, references);
+			await steerSession(this.id, steer.id, text, references, images);
+			this.images.release(sent);
 		} catch (error) {
 			this.steers = this.steers.filter((queued) => queued.id !== steer.id);
 			if (error instanceof ApiError && error.status === 409)
 				await this.submit(
-					{ type: 'text', text, ...(references.length > 0 && { references }) },
-					false
+					{
+						type: 'text',
+						text,
+						...(references.length > 0 && { references }),
+						...(images.length > 0 && { images })
+					},
+					false,
+					sent
 				);
 			else {
-				this.restoreSubmission(text, references);
+				this.restoreSubmission(text, references, sent);
 				this.fail(error);
 			}
 		}
 	}
 
 	/** Puts a failed message back in the composer without discarding what was typed since. */
-	private restoreSubmission(text: string, references: FileReference[]): void {
+	private restoreSubmission(
+		text: string,
+		references: FileReference[],
+		sent: ReadyImage[] = []
+	): void {
+		this.images.restore(sent);
 		if (!this.draft) this.draft = text;
 		else if (this.draft !== text) this.draft = `${text}\n\n${this.draft}`;
 		const restored = references.filter(
@@ -507,7 +550,11 @@ export class SessionController {
 		}
 	}
 
-	private async submit(input: TurnInput, clearDraft = true): Promise<void> {
+	private async submit(
+		input: TurnInput,
+		clearDraft = true,
+		sent: ReadyImage[] = []
+	): Promise<void> {
 		if (input.type !== 'continue' && input.type !== 'handoff')
 			this.automaticContinuationBlocked = false;
 		const text = input.type === 'text' ? (input.text ?? '') : '';
@@ -545,6 +592,7 @@ export class SessionController {
 				}
 			}
 			accepted = true;
+			this.images.release(sent);
 			if (thinkingId && this.thinkingDrafts.get(thinkingId) === thinking)
 				this.thinkingDrafts.delete(thinkingId);
 			try {
@@ -559,7 +607,7 @@ export class SessionController {
 				this.busy = false;
 			}
 		} catch (error) {
-			if (!accepted && input.type === 'text') this.restoreSubmission(text, references);
+			if (!accepted && input.type === 'text') this.restoreSubmission(text, references, sent);
 			this.automaticContinuationBlocked = true;
 			if (error instanceof ApiError && error.code === 'models_not_configured') {
 				this.setupOpen = true;
@@ -604,6 +652,7 @@ export class SessionController {
 		this.jobs.dispose();
 		this.side.dispose();
 		this.files?.dispose();
+		this.images.clear();
 		this.lifetime.abort();
 	}
 }

@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { onDestroy, untrack } from 'svelte';
 	import {
 		ArrowRight,
 		ArrowUp,
+		ImagePlus,
 		LoaderCircle,
 		MessageCircleQuestion,
 		Square,
@@ -10,11 +12,41 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
+	import {
+		ComposerImages,
+		dragOverFiles,
+		dropFiles,
+		pasteImages
+	} from '#lib/session/composer-images.svelte.js';
+	import MessageImages from '#lib/session/message-images.svelte';
+	import PendingImages from '#lib/session/pending-images.svelte';
 	import type { SideChatFeed } from './feed.svelte.js';
 	import { placeholder, SIDE_QUESTION_MAX_CHARS } from './thread.js';
 
-	let { feed }: { feed: SideChatFeed } = $props();
+	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
+	const images = new ComposerImages();
 	let input = $state<HTMLTextAreaElement | null>(null);
+	let imageInput = $state<HTMLInputElement | null>(null);
+	const canSend = $derived(
+		(feed.draft.trim() !== '' || images.items.length > 0) &&
+			!images.uploading &&
+			!images.failed &&
+			(acceptsImages || images.items.length === 0)
+	);
+	const attach = (files: File[]) => images.add(files, acceptsImages);
+
+	onDestroy(() => images.clear());
+	$effect(() => {
+		void feed.threadId;
+		untrack(() => images.clear());
+	});
+
+	async function send() {
+		if (!canSend) return;
+		const taken = images.take();
+		if (await feed.send(taken.map((item) => item.image))) images.release(taken);
+		else images.restore(taken);
+	}
 	let scroller = $state<HTMLDivElement | null>(null);
 
 	$effect(() => {
@@ -33,7 +65,7 @@
 		if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
 			event.preventDefault();
 			event.stopPropagation();
-			void feed.send();
+			void send();
 		} else if (event.key === 'Escape') {
 			event.preventDefault();
 			event.stopPropagation();
@@ -76,7 +108,10 @@
 							>
 								{quote}
 							</blockquote>{/each}
-						<p class="font-medium whitespace-pre-wrap">{message.text}</p>
+						<MessageImages images={message.images ?? []} />
+						{#if message.text.trim() || !message.images?.length}
+							<p class="font-medium whitespace-pre-wrap">{message.text}</p>
+						{/if}
 					</div>
 				{:else}
 					<div data-testid="side-helper-message" class="flex flex-col gap-1.5">
@@ -128,7 +163,13 @@
 				>
 					{feed.pendingQuote}
 				</blockquote>{/if}
-			<InputGroup.Root class="rounded-xl bg-card shadow-sm">
+			<InputGroup.Root
+				class="rounded-xl bg-card shadow-sm"
+				onpaste={(event) => pasteImages(event, attach)}
+				ondragover={dragOverFiles}
+				ondrop={(event) => dropFiles(event, attach)}
+			>
+				<PendingImages {images} {acceptsImages} />
 				<InputGroup.Textarea
 					bind:ref={input}
 					value={feed.draft}
@@ -142,6 +183,27 @@
 					class="min-h-10"
 				/>
 				<InputGroup.Addon align="block-end" class="justify-end">
+					<input
+						bind:this={imageInput}
+						type="file"
+						accept="image/*"
+						multiple
+						hidden
+						data-testid="side-chat-image-input"
+						onchange={(event) => {
+							attach([...(event.currentTarget.files ?? [])]);
+							event.currentTarget.value = '';
+						}}
+					/>
+					<InputGroup.Button
+						data-testid="side-chat-attach-image"
+						aria-label="Attach image"
+						size="icon-sm"
+						class="mr-auto"
+						onclick={() => (acceptsImages ? imageInput?.click() : images.add([], false))}
+					>
+						<ImagePlus class="size-4" />
+					</InputGroup.Button>
 					{#if feed.answering}<InputGroup.Button
 							aria-label="Stop side answer"
 							size="icon-sm"
@@ -153,8 +215,8 @@
 							aria-label="Send side question"
 							variant="default"
 							size="icon-sm"
-							disabled={!feed.draft.trim()}
-							onclick={() => void feed.send()}
+							disabled={!canSend}
+							onclick={() => void send()}
 						>
 							<ArrowUp class="size-4" />
 						</InputGroup.Button>{/if}

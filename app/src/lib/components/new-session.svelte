@@ -1,16 +1,9 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import {
-		Dumbbell,
-		Folder,
-		FilePlus,
-		FolderPlus,
-		MessageSquare,
-		Terminal,
-		X
-	} from '@lucide/svelte';
+	import { Dumbbell, Folder, MessageSquare, Terminal, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
 	import {
@@ -34,7 +27,8 @@
 	import Composer from './composer.svelte';
 	import ModelControls from './model-controls.svelte';
 	import SetupDialog from './setup-dialog.svelte';
-	import { slotsComplete } from '#lib/models/picks.js';
+	import { acceptsImages as modelAcceptsImages, slotsComplete } from '#lib/models/picks.js';
+	import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 	const toggleClass = (active: boolean) =>
 		cn(
 			'rounded-sm px-3',
@@ -64,11 +58,15 @@
 	let error = $state<string | null>(null);
 	let recentFolders = $state<string[]>([]);
 	let attachedPaths = $state<string[]>([]);
+	const images = new ComposerImages();
+	const acceptsImages = $derived(modelAcceptsImages(modelCatalog.catalog, pick));
+	onDestroy(() => images.clear());
 	let created:
 		| { text: string; id: string; kind: Exclude<NewSessionMode, 'code'>; folderId?: string }
 		| undefined;
 
 	async function attach(pick: () => Promise<string[]>) {
+		if (busy) return;
 		error = null;
 		try {
 			const chosen = await pick();
@@ -148,7 +146,9 @@
 	}
 
 	async function start() {
-		if (kind === 'code' || !draft.trim() || busy) return;
+		const hasMessage = draft.trim() !== '' || images.items.length > 0;
+		if (kind === 'code' || !hasMessage || images.uploading || images.failed || busy) return;
+		if (!acceptsImages && images.items.length > 0) return;
 		busy = true;
 		error = null;
 		try {
@@ -176,7 +176,7 @@
 					))
 				};
 			}
-			stashOpening(created.id, draft);
+			stashOpening(created.id, draft, false, null, images.uploaded);
 			if (kind !== 'chat') picks.clear();
 			await goto(resolve('/(lesson)/session/[id]', { id: created.id }));
 		} catch (cause) {
@@ -329,22 +329,11 @@
 				/>
 			</div>
 		{/if}
-		{#if desktopClient}
+		{#if desktopClient && attachedPaths.length}
 			<div
 				class="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-6 pb-1 max-md:px-4"
 				data-testid="new-session-attachments"
 			>
-				<Button variant="ghost" size="xs" disabled={busy} onclick={() => void attach(chooseFolder)}>
-					<FolderPlus aria-hidden="true" /> Attach folder
-				</Button>
-				<Button
-					variant="ghost"
-					size="xs"
-					disabled={busy}
-					onclick={() => void attach(pickSessionFiles)}
-				>
-					<FilePlus aria-hidden="true" /> Attach file
-				</Button>
 				{#each attachedPaths as path (path)}
 					<span
 						class="flex items-center gap-1 rounded-full border bg-card py-0.5 pr-1 pl-2.5 text-xs"
@@ -366,7 +355,11 @@
 		{/if}
 		<Composer
 			bind:draft
+			{images}
+			{acceptsImages}
 			disabled={busy}
+			onattachfile={desktopClient ? () => void attach(pickSessionFiles) : undefined}
+			onattachfolder={desktopClient ? () => void attach(chooseFolder) : undefined}
 			placeholder={kind === 'practice'
 				? 'What do you want to practice?'
 				: kind === 'chat'

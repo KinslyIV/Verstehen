@@ -230,7 +230,7 @@
 {/snippet}
 {#snippet sideChatBody()}
 	{#if watched}
-		<SideChatPanel feed={watched.side} />
+		<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
 	{:else}
 		<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
 	{/if}

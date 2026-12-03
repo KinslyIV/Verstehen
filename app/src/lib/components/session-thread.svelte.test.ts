@@ -3,6 +3,7 @@ import { userEvent } from 'vitest/browser';
 import { questionBatch } from '#lib/questions/question-fixtures.js';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
+import { stashOpening } from '#lib/session/opening.js';
 import SessionThread from './session-thread.svelte';
 const backListeners = vi.hoisted(() => new Set<(event: { canGoBack: boolean }) => void>());
 vi.mock('@capacitor/core', async (original) => ({
@@ -34,7 +35,9 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	getSideChats: async () => ({ threads: [], answering: {} }),
 	getSession: vi.fn(),
 	postInput: vi.fn(),
-	streamTurn: vi.fn()
+	streamTurn: vi.fn(),
+	uploadImage: vi.fn(),
+	getImage: vi.fn()
 }));
 beforeEach(() => {
 	connection.mode = 'sidecar';
@@ -44,6 +47,10 @@ beforeEach(() => {
 	vi.mocked(api.getSession).mockReset();
 	vi.mocked(api.postInput).mockReset();
 	vi.mocked(api.streamTurn).mockReset();
+	vi.mocked(api.uploadImage).mockReset();
+	vi.mocked(api.getImage)
+		.mockReset()
+		.mockResolvedValue(new Blob([new Uint8Array(4)], { type: 'image/png' }));
 });
 test('saved_thread_renders_plain_learner_text_markdown_and_collapsed_thinking', async () => {
 	vi.mocked(api.getSession).mockResolvedValue({
@@ -548,4 +555,96 @@ test('message_footer_renders_time_copy_and_side_button', async () => {
 	await copyButton.click();
 	expect(writeText).toHaveBeenCalledWith('**Slope** is rise over run.');
 	await expect.element(copyButton).toHaveAttribute('aria-label', 'Copied');
+});
+
+const stored: api.UserImage = { sha256: 'a'.repeat(64), extension: 'png', width: 30, height: 20 };
+const teachSession = (entries: api.Entry[]) =>
+	({
+		side_segments: { by_entry: {}, entry_points: {}, current: null },
+		id: 'one',
+		title: 'Algebra',
+		kind: 'teach',
+		turn_in_flight: false,
+		turn_error: null,
+		entries
+	}) as api.SessionDetail;
+function pickImage() {
+	const input = document.querySelector<HTMLInputElement>('[data-testid="composer-image-input"]')!;
+	const transfer = new DataTransfer();
+	transfer.items.add(new File([new Uint8Array(4)], 'a.png', { type: 'image/png' }));
+	input.files = transfer.files;
+	input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+test('sent_images_show_above_the_text_and_open_through_the_authenticated_client', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(
+		teachSession([{ kind: 'user', entry_id: 'u', text: 'What is this?', images: [stored] }])
+	);
+	const screen = await render(SessionThread, { id: 'one' });
+	await expect.element(screen.getByTestId('message-image')).toBeVisible();
+	expect(api.getImage).toHaveBeenCalledWith('a'.repeat(64), 'png', expect.any(AbortSignal));
+	await screen.getByTestId('message-image').click();
+	await expect.element(screen.getByAltText('Zoomed view')).toBeVisible();
+});
+
+test('an_image_only_learner_message_has_no_empty_bubble_or_copy_button', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(
+		teachSession([{ kind: 'user', entry_id: 'u', text: '', images: [stored] }])
+	);
+	const screen = await render(SessionThread, { id: 'one' });
+	await expect.element(screen.getByTestId('message-image')).toBeVisible();
+	await expect
+		.element(screen.getByRole('button', { name: 'Copy your message' }))
+		.not.toBeInTheDocument();
+});
+
+test('sent_citations_are_read_only_even_on_the_desktop', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(
+		teachSession([
+			{
+				kind: 'user',
+				entry_id: 'u',
+				text: 'Why?',
+				references: [{ path: '/n/a.pdf', name: 'a.pdf', page: 2, quote: 'Entropy' }]
+			}
+		])
+	);
+	const screen = await render(SessionThread, { id: 'one' });
+	await expect.element(screen.getByTestId('message-reference')).toBeVisible();
+	await expect.element(screen.getByRole('button', { name: /a\.pdf/ })).not.toBeInTheDocument();
+});
+
+test('an_attached_image_is_sent_without_text_and_leaves_the_composer', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(teachSession([]));
+	vi.mocked(api.uploadImage).mockResolvedValue(stored);
+	vi.mocked(api.postInput).mockResolvedValue();
+	const screen = await render(SessionThread, { id: 'one' });
+	await expect.element(screen.getByRole('textbox')).toBeVisible();
+	pickImage();
+	await expect
+		.element(screen.getByTestId('composer-image'))
+		.toHaveAttribute('data-status', 'ready');
+	await screen.getByRole('button', { name: 'Send', exact: true }).click();
+	await vi.waitFor(() =>
+		expect(api.postInput).toHaveBeenCalledWith(
+			'one',
+			{ type: 'text', text: '', images: [stored] },
+			expect.any(AbortSignal)
+		)
+	);
+	await expect.element(screen.getByTestId('composer-image')).not.toBeInTheDocument();
+});
+
+test('a_stashed_image_only_opening_message_is_sent_with_its_images', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(teachSession([]));
+	vi.mocked(api.postInput).mockResolvedValue();
+	stashOpening('one', '', false, null, [stored]);
+	await render(SessionThread, { id: 'one' });
+	await vi.waitFor(() =>
+		expect(api.postInput).toHaveBeenCalledWith(
+			'one',
+			{ type: 'text', text: '', images: [stored] },
+			expect.any(AbortSignal)
+		)
+	);
 });

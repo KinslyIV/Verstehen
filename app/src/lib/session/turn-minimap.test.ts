@@ -123,3 +123,13 @@ test('active_tick_is_the_last_visible_one', () => {
 	expect(activeTickId(ticks, ['a', 'b'])).toBe('b');
 	expect(activeTickId(ticks, ['x'])).toBeUndefined();
 });
+
+test('an_image_only_message_is_labelled_by_its_attached_images', () => {
+	const image = { sha256: 'a'.repeat(64), extension: 'png' as const, width: 1, height: 1 };
+	const excerpts = ticksOf([
+		{ kind: 'user', entry_id: 'one', text: '', images: [image] },
+		{ kind: 'user', entry_id: 'two', text: '  ', images: [image, image] },
+		{ kind: 'user', entry_id: 'three', text: 'Look at this', images: [image] }
+	] as Entry[]).map((tick) => tick.excerpt);
+	expect(excerpts).toEqual(['[Attached image]', '[2 attached images]', 'Look at this']);
+});

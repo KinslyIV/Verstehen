@@ -11,6 +11,10 @@ export function modelFor(catalog: ModelCatalog | undefined, pick: ModelPick | nu
 		.find((item) => item.account.id === pick?.account)
 		?.models.find((model) => model.id === pick?.model);
 }
+/** Whether the pick's model (default: the main slot) takes images; true until the catalog says no. */
+export function acceptsImages(catalog: ModelCatalog | undefined, pick?: ModelPick | null): boolean {
+	return modelFor(catalog, pick ?? catalog?.slots.strong)?.accepts_images ?? true;
+}
 export function pickModel(
 	account: string,
 	model: CatalogModel,

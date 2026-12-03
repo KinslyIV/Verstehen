@@ -5,7 +5,8 @@ import {
 	stopSideChat,
 	streamSideChat,
 	type SideStreamEvent,
-	type SideThread
+	type SideThread,
+	type UserImage
 } from '#lib/api/client.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { canRetry, hasHistory } from './thread.js';
@@ -43,7 +44,13 @@ export class SideChatFeed {
 	private lifetime = new AbortController();
 	private revision = 0;
 	private refreshNumber = 0;
-	private uncertain?: { segment: string; text: string; quote?: string; requestId: string };
+	private uncertain?: {
+		segment: string;
+		text: string;
+		quote?: string;
+		imageKey: string;
+		requestId: string;
+	};
 
 	constructor(
 		private sessionId: string,
@@ -89,27 +96,35 @@ export class SideChatFeed {
 		if (this.threadId) this.drafts = { ...this.drafts, [this.threadId]: text };
 	}
 
-	/** Send the draft; it is cleared only once the question is saved. */
-	async send(): Promise<void> {
+	/** Send the draft and its images; the draft is cleared only once the question is saved. */
+	async send(images: UserImage[] = []): Promise<boolean> {
 		const text = this.draft;
-		if (text.trim() && (await this.ask(text)) && this.draft === text) this.setDraft('');
+		if (!text.trim() && images.length === 0) return false;
+		const asked = await this.ask(text, false, images);
+		if (asked && this.draft === text) this.setDraft('');
+		return asked;
 	}
 
 	retry(): Promise<boolean> {
 		return this.ask('', true);
 	}
 
-	async ask(text: string, retry = false): Promise<boolean> {
+	async ask(text: string, retry = false, images: UserImage[] = []): Promise<boolean> {
 		const segment = this.segmentId;
 		const threadId = this.threadId;
-		if (!segment || !threadId || this.answering || (!text.trim() && !retry)) return false;
+		if (!segment || !threadId || this.answering) return false;
+		if (!text.trim() && !retry && images.length === 0) return false;
 		const quote = this.pendingQuote;
+		const imageKey = images.map((image) => image.sha256).join();
 		const previous = this.uncertain;
 		const requestId =
-			previous?.segment === segment && previous.text === text && previous.quote === quote
+			previous?.segment === segment &&
+			previous.text === text &&
+			previous.quote === quote &&
+			previous.imageKey === imageKey
 				? previous.requestId
 				: `ask_${crypto.randomUUID().replaceAll('-', '')}`;
-		this.uncertain = { segment, text, quote, requestId };
+		this.uncertain = { segment, text, quote, imageKey, requestId };
 		this.connection?.controller.abort();
 		this.connection = undefined;
 		this.revision++;
@@ -123,6 +138,7 @@ export class SideChatFeed {
 					...(this.thread ? { thread_id: threadId } : { anchor: { entry_id: segment } }),
 					text,
 					quotes: quote ? [quote] : [],
+					...(images.length > 0 && { images }),
 					request_id: requestId,
 					...(retry ? { retry: true, thread_id: threadId } : {}),
 					...(working ? { working } : {})

@@ -2,7 +2,6 @@
 	import { onMount } from 'svelte';
 	import { Popover } from 'bits-ui';
 	import { Columns2, Plus, Rows2, Terminal, X } from '@lucide/svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import {
 		ApiError,
 		getCodeSession,
@@ -50,6 +49,7 @@
 	let restoreError = $state<string | null>(null);
 	let hostedElsewhere = $state(false);
 	let addMenuOpen = $state(false);
+	let splitMenuOpen = $state<SplitDirection | null>(null);
 	let splitContainer = $state<HTMLDivElement | null>(null);
 	let dragging = $state(false);
 	let disposed = false;
@@ -80,10 +80,10 @@
 		change((current) => selectTab(current, tabId));
 	}
 
-	function splitActive(direction: SplitDirection) {
+	function splitActive(direction: SplitDirection, kind: PaneKind) {
 		const tab = activeTab;
 		if (!tab) return;
-		change((current) => splitPane(current, tab.id, direction, 'shell'));
+		change((current) => splitPane(current, tab.id, direction, kind));
 	}
 
 	function removePane(tabId: string, paneId: string) {
@@ -316,30 +316,50 @@
 		</Popover.Root>
 		<div class="ml-auto flex shrink-0 items-center gap-1">
 			<CoverageRing sessionId={id} {coverage} onextract={() => void loadCoverage()} />
-			<Button
-				variant="ghost"
-				size="icon-xs"
-				data-testid="code-split-right"
-				aria-label="Split right"
-				title="Split right"
-				disabled={loading || restoreFailed || !canSplit}
-				onclick={() => splitActive('right')}
-			>
-				<Columns2 class="size-3.5" aria-hidden="true" />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-xs"
-				data-testid="code-split-down"
-				aria-label="Split down"
-				title="Split down"
-				disabled={loading || restoreFailed || !canSplit}
-				onclick={() => splitActive('down')}
-			>
-				<Rows2 class="size-3.5" aria-hidden="true" />
-			</Button>
+			{@render splitMenu('right', 'Split right', Columns2)}
+			{@render splitMenu('down', 'Split down', Rows2)}
 		</div>
 	</div>
+{/snippet}
+
+{#snippet splitMenu(direction: SplitDirection, label: string, Icon: typeof Columns2)}
+	<Popover.Root
+		open={splitMenuOpen === direction}
+		onOpenChange={(open) => (splitMenuOpen = open ? direction : null)}
+	>
+		<Popover.Trigger
+			type="button"
+			data-testid={`code-split-${direction}`}
+			aria-label={label}
+			title={label}
+			disabled={loading || restoreFailed || !canSplit}
+			class="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+		>
+			<Icon class="size-3.5" aria-hidden="true" />
+		</Popover.Trigger>
+		<Popover.Portal>
+			<Popover.Content
+				align="end"
+				sideOffset={4}
+				aria-label={`${label} terminal type`}
+				class="z-50 min-w-36 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+			>
+				{#each agents as agent (agent.kind)}
+					<button
+						type="button"
+						data-testid={`code-split-${direction}-agent-${agent.kind}`}
+						class="block w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent"
+						onclick={() => {
+							splitMenuOpen = null;
+							splitActive(direction, agent.kind);
+						}}
+					>
+						{agent.label}
+					</button>
+				{/each}
+			</Popover.Content>
+		</Popover.Portal>
+	</Popover.Root>
 {/snippet}
 
 {#if hostedElsewhere}

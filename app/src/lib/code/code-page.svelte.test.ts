@@ -158,6 +158,7 @@ test('a_remount_during_a_request_shows_the_terminal_the_request_returns', async 
 	const first = await readyPage();
 	const releases = holdReconciles();
 	await first.getByTestId('code-split-right').click();
+	await first.getByTestId('code-split-right-agent-shell').click();
 	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
 	await first.unmount();
 	const second = await render(CodePageHost);
@@ -175,6 +176,7 @@ test('edits_made_during_a_request_are_sent_together_as_the_newest_layout_afterwa
 	const screen = await readyPage();
 	const releases = holdReconciles();
 	await screen.getByTestId('code-split-right').click();
+	await screen.getByTestId('code-split-right-agent-shell').click();
 	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
 	await screen.getByTestId('code-add-tab').click();
 	await screen.getByTestId('code-add-agent-shell').click();
@@ -191,6 +193,7 @@ test('a_failed_request_shows_an_error_and_retry_sends_the_latest_layout', async 
 	const screen = await readyPage();
 	vi.mocked(reconcileCodeSession).mockRejectedValueOnce(new Error('split offline'));
 	await screen.getByTestId('code-split-right').click();
+	await screen.getByTestId('code-split-right-agent-shell').click();
 	await expect.element(screen.getByText('split offline')).toBeVisible();
 	await screen.getByTestId('code-add-tab').click();
 	await screen.getByTestId('code-add-agent-shell').click();
@@ -216,6 +219,7 @@ test('a_pane_that_could_not_start_shows_its_error_with_a_retry', async () => {
 		]
 	}));
 	await screen.getByTestId('code-split-right').click();
+	await screen.getByTestId('code-split-right-agent-shell').click();
 	await expect.element(screen.getByText('claude is not installed')).toBeVisible();
 	await screen.getByRole('button', { name: 'Retry' }).click();
 	await expect.element(screen.getByText('claude is not installed')).not.toBeInTheDocument();
@@ -295,6 +299,7 @@ test('a_clean_exit_closes_the_pane_like_its_close_button_and_saves_the_layout', 
 test('a_clean_exit_in_a_split_collapses_it_and_leaves_the_other_pane', async () => {
 	const screen = await readyPage();
 	await screen.getByTestId('code-split-right').click();
+	await screen.getByTestId('code-split-right-agent-shell').click();
 	await expect.element(screen.getByTestId('stub-pane').nth(1)).toBeVisible();
 	vi.mocked(reconcileCodeSession).mockClear();
 	await screen.getByRole('button', { name: 'Exit pane pane-1 cleanly' }).click();
@@ -349,4 +354,20 @@ test('coverage_rereads_keep_one_request_in_flight_and_one_follow_up_with_the_new
 	await expect.element(ring).toHaveAttribute('data-fill', '0.75');
 	await new Promise((resolve) => setTimeout(resolve, 400));
 	expect(getSessionCoverage).toHaveBeenCalledTimes(2);
+});
+
+test('split_buttons_offer_shell_and_installed_agents_and_split_with_the_picked_kind', async () => {
+	vi.mocked(listTerminalAgents).mockResolvedValue([
+		{ kind: 'shell', label: 'Shell' },
+		{ kind: 'claude', label: 'Claude Code' }
+	]);
+	const screen = await readyPage();
+	await screen.getByTestId('code-split-down').click();
+	await expect.element(screen.getByTestId('code-split-down-agent-shell')).toBeVisible();
+	await screen.getByTestId('code-split-down-agent-claude').click();
+	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
+	const panes = (sentLayout(0) as unknown as { tabs: { panes: { kind: string }[] }[] }).tabs[0]!
+		.panes;
+	expect(panes.map((pane) => pane.kind)).toEqual(['shell', 'claude']);
+	await expect.element(screen.getByTestId('code-split-down-agent-claude')).not.toBeInTheDocument();
 });

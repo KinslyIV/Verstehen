@@ -1,4 +1,4 @@
-import type { Entry } from '#lib/api/client.js';
+import type { Entry, UserImage } from '#lib/api/client.js';
 
 export const OPENING_FAILURE =
 	'Couldn’t open the session. Your message is still here. Try sending again.';
@@ -7,21 +7,28 @@ export function stashOpening(
 	id: string,
 	text: string,
 	attempted = false,
-	notice?: string | null
+	notice?: string | null,
+	images: UserImage[] = []
 ): void {
-	const value = JSON.stringify({ text, attempted, ...(notice ? { notice } : {}) });
+	const value = JSON.stringify({
+		text,
+		attempted,
+		...(notice ? { notice } : {}),
+		...(images.length ? { images } : {})
+	});
 	sessionStorage.setItem(key(id), value);
 	if (sessionStorage.getItem(key(id)) !== value) throw new Error(OPENING_FAILURE);
 }
 export function readOpening(
 	id: string
-): { text: string; attempted: boolean; notice?: string } | undefined {
+): { text: string; attempted: boolean; notice?: string; images?: UserImage[] } | undefined {
 	try {
 		const value = JSON.parse(sessionStorage.getItem(key(id)) ?? 'null');
 		if (typeof value?.text === 'string' && typeof value?.attempted === 'boolean') {
 			return {
 				text: value.text,
 				attempted: value.attempted,
+				...(Array.isArray(value.images) && value.images.length ? { images: value.images } : {}),
 				...(typeof value.notice === 'string' && value.notice ? { notice: value.notice } : {})
 			};
 		}
@@ -34,7 +41,7 @@ export function clearOpeningNotice(id: string): void {
 	const current = readOpening(id);
 	if (!current?.notice) return;
 	try {
-		stashOpening(id, current.text, current.attempted);
+		stashOpening(id, current.text, current.attempted, null, current.images);
 	} catch {
 		return;
 	}

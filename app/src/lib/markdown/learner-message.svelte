@@ -2,23 +2,27 @@
 	import MessageCopyButton from '#lib/components/message-copy-button.svelte';
 	import * as Bubble from '#lib/components/ui/bubble/index.js';
 	import * as Message from '#lib/components/ui/message/index.js';
-	import type { FileReference } from '#lib/api/client.js';
+	import type { FileReference, UserImage } from '#lib/api/client.js';
 	import FileIcon from '#lib/files/file-icon.svelte';
 	import { previewKindFromPath } from '#lib/files/preview.js';
 	import { formatMessageTime } from '#lib/session/message-meta.js';
+	import MessageImages from '#lib/session/message-images.svelte';
 
 	let {
 		content,
 		createdAt,
 		references = [],
+		images = [],
 		onopenreference
 	}: {
 		content: string;
 		createdAt?: string;
 		references?: FileReference[];
+		images?: UserImage[];
 		onopenreference?: (reference: FileReference) => void;
 	} = $props();
 	const time = $derived(formatMessageTime(createdAt));
+	const imageOnly = $derived(!content.trim() && images.length > 0);
 </script>
 
 {#snippet citation(reference: FileReference)}
@@ -39,6 +43,7 @@
 
 <Message.Root align="end">
 	<div class="flex w-full min-w-0 flex-col items-end gap-1">
+		<MessageImages {images} />
 		{#each references as reference, index (index)}
 			{@const cardClass =
 				'flex max-w-full min-w-0 items-start gap-1.5 rounded-lg border bg-card px-2.5 py-1.5 text-xs'}
@@ -58,11 +63,13 @@
 				</div>
 			{/if}
 		{/each}
-		<Message.Content>
-			<Bubble.Root variant="muted" align="end">
-				<Bubble.Content class="whitespace-pre-wrap">{content}</Bubble.Content>
-			</Bubble.Root>
-		</Message.Content>
+		{#if !imageOnly}
+			<Message.Content>
+				<Bubble.Root variant="muted" align="end">
+					<Bubble.Content class="whitespace-pre-wrap">{content}</Bubble.Content>
+				</Bubble.Root>
+			</Message.Content>
+		{/if}
 		<div
 			data-testid="user-message-footer"
 			class="flex items-center justify-end gap-1.5 text-xs text-muted-foreground opacity-0 transition-opacity group-focus-within/message:opacity-100 group-hover/message:opacity-100 coarse:opacity-100"
@@ -77,7 +84,7 @@
 					{time.short}
 				</time>
 			{/if}
-			<MessageCopyButton text={content} label="Copy your message" />
+			{#if !imageOnly}<MessageCopyButton text={content} label="Copy your message" />{/if}
 		</div>
 	</div>
 </Message.Root>

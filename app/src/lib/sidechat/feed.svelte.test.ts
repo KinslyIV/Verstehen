@@ -76,3 +76,24 @@ test('disposing_stops_waiting_and_reattaching', async () => {
 	expect(api.streamSideChat).toHaveBeenCalledTimes(1);
 	expect(feed.error).toBeUndefined();
 });
+
+test('an_image_only_question_is_sent_with_its_images_and_clears_nothing_on_failure', async () => {
+	const image = { sha256: 'd'.repeat(64), extension: 'png' as const, width: 2, height: 2 };
+	vi.mocked(api.streamSideChat).mockResolvedValue(true);
+	feed.live = {};
+	vi.mocked(api.askSideChat).mockRejectedValueOnce(new Error('offline'));
+	expect(await feed.send([image])).toBe(false);
+	expect(feed.error).toBe('offline');
+	vi.mocked(api.askSideChat).mockResolvedValueOnce(thread);
+	expect(await feed.send([image])).toBe(true);
+	const [, first] = vi.mocked(api.askSideChat).mock.calls[0]!;
+	const [, second] = vi.mocked(api.askSideChat).mock.calls[1]!;
+	expect(first).toMatchObject({ text: '', images: [image] });
+	expect(second.request_id).toBe(first.request_id);
+});
+
+test('an_empty_draft_without_images_is_not_sent', async () => {
+	feed.live = {};
+	expect(await feed.send()).toBe(false);
+	expect(api.askSideChat).not.toHaveBeenCalled();
+});
