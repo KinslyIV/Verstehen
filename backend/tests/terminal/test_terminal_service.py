@@ -67,11 +67,12 @@ async def _read_until(
 
 def test_available_agents_and_argv_resolution(monkeypatch: pytest.MonkeyPatch):
     assert [agent.kind for agent in available_agents(which=lambda _: None)] == ["shell"]
-    both = available_agents(which=lambda name: f"/usr/bin/{name}")
-    assert [(agent.kind, agent.label) for agent in both] == [
+    every = available_agents(which=lambda name: f"/usr/bin/{name}")
+    assert [(agent.kind, agent.label) for agent in every] == [
         ("shell", "Shell"),
         ("claude", "Claude Code"),
         ("codex", "Codex"),
+        ("pi", "Pi"),
     ]
     only_claude = available_agents(
         which=lambda name: "/opt/bin/claude" if name == "claude" else None
@@ -88,6 +89,7 @@ def test_available_agents_and_argv_resolution(monkeypatch: pytest.MonkeyPatch):
     assert resolve_pane_argv("codex", which=lambda name: f"/bin/{name}") == [
         "/bin/codex"
     ]
+    assert resolve_pane_argv("pi", which=lambda name: f"/bin/{name}") == ["/bin/pi"]
 
 
 def test_missing_or_unknown_agent_and_missing_cwd_are_refused(tmp_path: Path):

@@ -124,6 +124,37 @@ def read_codex_transcript(path: Path, conversation_id: str) -> list[TranscriptMe
     return messages
 
 
+def read_pi_transcript(path: Path, conversation_id: str) -> list[TranscriptMessage]:
+    """The text of every user and assistant message in file order, abandoned `/tree` branches included.
+    Pi's entry ids are short and unique only within one file, so each is prefixed with the conversation.
+    """
+    messages = []
+    for number, line in jsonl_objects(path):
+        if number == 1:
+            if line.get("type") != "session" or line.get("version") != 3:
+                raise TranscriptUnreadable("The file is not a version 3 pi session")
+            continue
+        message = line.get("message")
+        if line.get("type") != "message" or not isinstance(message, dict):
+            continue
+        role = message.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        text = claude_text(message.get("content"), number)
+        entry_id = line.get("id")
+        if not isinstance(entry_id, str):
+            raise TranscriptUnreadable(f"Line {number} is a message without an id")
+        if text:
+            messages.append(
+                TranscriptMessage(
+                    f"{conversation_id}:{entry_id}",
+                    "learner" if role == "user" else "agent",
+                    text,
+                )
+            )
+    return messages
+
+
 def codex_text(content: list[Any], number: int) -> str:
     parts = []
     for block in content:
@@ -193,6 +224,18 @@ def jsonl_objects(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
         raise TranscriptUnreadable(f"The transcript cannot be read: {error}") from error
 
 
+def read_transcript(
+    agent: Literal["claude", "codex", "pi"], path: Path, conversation_id: str
+) -> list[TranscriptMessage]:
+    match agent:
+        case "claude":
+            return read_claude_transcript(path)
+        case "codex":
+            return read_codex_transcript(path, conversation_id)
+        case "pi":
+            return read_pi_transcript(path, conversation_id)
+
+
 def read_history(
     history: list[AgentConversation],
 ) -> tuple[list[TranscriptMessage], list[str]]:
@@ -209,9 +252,7 @@ def read_history(
             continue
         try:
             messages.extend(
-                read_claude_transcript(path)
-                if conversation.agent == "claude"
-                else read_codex_transcript(path, conversation.conversation_id)
+                read_transcript(conversation.agent, path, conversation.conversation_id)
             )
         except TranscriptUnreadable as error:
             unreadable.append(

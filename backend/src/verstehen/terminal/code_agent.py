@@ -22,7 +22,7 @@ CODE_MCP_PATH = "/api/code/mcp"
 AGENT_TURN_PATH = "/api/code/agent-turn"
 TOKEN_ENV = "VERSTEHEN_CODE_TOKEN"
 MISSING_CONVERSATION_NOTICE = "Previous conversation not found, started a new one"
-AgentKind = Literal["claude", "codex"]
+AgentKind = Literal["claude", "codex", "pi"]
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,26 @@ class CodeAgentLaunch:
 
     def remove(self) -> None:
         shutil.rmtree(self.directory, ignore_errors=True)
+
+
+PI_EXTENSION = """\
+export default function (pi: any) {{
+  const authorization = `Bearer ${{process.env.{token_env}}}`;
+  pi.registerMcpServer("verstehen", {{
+    url: {mcp_url},
+    headers: {{ Authorization: authorization }},
+    exposure: "direct",
+  }});
+  pi.on("agent_settled", (_event: any, ctx: any) => {{
+    const body = JSON.stringify({{
+      session_id: ctx.sessionManager.getSessionId(),
+      session_file: ctx.sessionManager.getSessionFile() ?? null,
+    }});
+    const headers = {{ Authorization: authorization, "Content-Type": "application/json" }};
+    fetch({turn_url}, {{ method: "POST", headers, body }}).catch(() => {{}});
+  }});
+}}
+"""
 
 
 def add_local_no_proxy(env: dict[str, str]) -> None:
@@ -83,7 +103,7 @@ def write_private(path: Path, text: str) -> None:
 
 
 class CodeAgentLauncher:
-    """Builds the `CodeAgentLaunch` of each Claude Code or Codex pane and decides what it resumes."""
+    """Builds the `CodeAgentLaunch` of each Claude Code, Codex, or pi pane and decides what it resumes."""
 
     def __init__(
         self,
@@ -107,17 +127,24 @@ class CodeAgentLauncher:
         resumed, notice = await self._conversation_to_resume(
             session_id, pane_id, agent, folder
         )
-        conversation_id = resumed or str(uuid4())
+        resumed_id = None if resumed is None else resumed.conversation_id
         token = secrets.token_urlsafe(32)
         directory = launch_directory()
         try:
             write_private(directory / "auth-header", f"Authorization: Bearer {token}\n")
             if agent == "claude":
                 argv = self._claude_argv(
-                    executable, directory, prompt, conversation_id, resumed is not None
+                    executable,
+                    directory,
+                    prompt,
+                    resumed_id or str(uuid4()),
+                    resumed is not None,
                 )
+            elif agent == "pi":
+                session_file = None if resumed is None else resumed.transcript_path
+                argv = self._pi_argv(executable, directory, prompt, session_file)
             else:
-                argv = self._codex_argv(executable, directory, prompt, resumed)
+                argv = self._codex_argv(executable, directory, prompt, resumed_id)
         except BaseException:
             shutil.rmtree(directory, ignore_errors=True)
             raise
@@ -129,14 +156,14 @@ class CodeAgentLauncher:
 
     async def _conversation_to_resume(
         self, session_id: str, pane_id: str, agent: AgentKind, folder: str | Path
-    ) -> tuple[str | None, str | None]:
+    ) -> tuple[AgentConversation | None, str | None]:
         saved = await self.conversations.get(session_id, pane_id)
         if saved is None:
             return None, None
         if saved.agent == agent and await asyncio.to_thread(
             transcript_exists, saved, folder
         ):
-            return saved.conversation_id, None
+            return saved, None
         await self.conversations.delete_pane(session_id, pane_id)
         return None, MISSING_CONVERSATION_NOTICE
 
@@ -220,6 +247,29 @@ class CodeAgentLauncher:
             return [executable, *flags]
         return [executable, "resume", *flags, resumed]
 
+    def _pi_argv(
+        self, executable: str, directory: Path, prompt: str, session_file: str | None
+    ) -> list[str]:
+        write_private(directory / "prompt.md", prompt)
+        extension = PI_EXTENSION.format(
+            mcp_url=json.dumps(f"{self._url}{CODE_MCP_PATH}"),
+            turn_url=json.dumps(f"{self._url}{AGENT_TURN_PATH}"),
+            token_env=TOKEN_ENV,
+        )
+        write_private(directory / "verstehen.ts", extension)
+        return [
+            executable,
+            "-e",
+            str(directory / "verstehen.ts"),
+            "--append-system-prompt",
+            str(directory / "prompt.md"),
+            *(
+                ["--session-id", str(uuid4())]
+                if session_file is None
+                else ["--session", session_file]
+            ),
+        ]
+
 
 def transcript_exists(saved: AgentConversation, folder: str | Path) -> bool:
     """Whether the saved conversation's transcript is still on disk, looked up when its path was never recorded."""
@@ -227,4 +277,6 @@ def transcript_exists(saved: AgentConversation, folder: str | Path) -> bool:
         return Path(saved.transcript_path).is_file()
     if saved.agent == "claude":
         return claude_transcript_path(folder, saved.conversation_id).is_file()
-    return find_codex_rollout(saved.conversation_id) is not None
+    if saved.agent == "codex":
+        return find_codex_rollout(saved.conversation_id) is not None
+    return False

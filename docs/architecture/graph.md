@@ -16,7 +16,7 @@ Backend, `backend/src/verstehen/graph/`:
 | `candidates.py` | BM25 candidate pages for the auditor |
 | `merge.py` | the canonical findings and audit-verdict models, deterministic merge, and chain simplification, committed with coverage or a notes checkpoint in one transaction |
 | `coverage.py` | which teacher prose (or, for a Code session, which conversation prose) is covered, fingerprints, batching |
-| `code_transcripts.py` | readers of Claude Code's and Codex's transcript files: `TranscriptMessage` (learner and agent prose only; Codex `commentary` and `final_answer` are both agent prose), `TranscriptUnreadable`, `read_history` (every history conversation whose file exists) |
+| `code_transcripts.py` | readers of Claude Code's, Codex's, and pi's transcript files: `TranscriptMessage` (learner and agent prose only; Codex `commentary` and `final_answer` are both agent prose; pi's ids are `<conversation>:<entry id>`, every branch in file order), `TranscriptUnreadable`, `read_history` (every history conversation whose file exists) |
 | `service.py` | `GraphService`: snapshot, node deletion, positions, render settings, source organization and deletion, costs |
 | `model.py`, `snapshot.py` | read-time merging (identity, aliases, chains), derived edges and implications, birth-session clusters, session index and birth-session formatters (`format_graph_sessions`, `format_graph_propositions`) |
 | `organization.py`, `deletion.py`, `positions.py` | folders and moves, deletion modes, position sanitization |
@@ -50,8 +50,8 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   message is fingerprinted like a teacher message, so no coverage migration; a deleted transcript leaves its coverage
   rows and shrinks the session's message counts, and an unreadable one is named in the coverage's `unreadable_reason`
   (not `failure_reason`, which stays a run's failure) whenever coverage is read. A recognised prose record that
-  lacks a required field (Claude `uuid` or message content, a Codex message's role or content, a prose block's
-  `text`) makes the transcript unreadable, while Claude compaction summaries (`isCompactSummary`), CLI envelopes (`<command-name>` and the other
+  lacks a required field (Claude `uuid` or message content, a Codex message's role or content, a pi message's `id`, a prose block's
+  `text`, or a pi file whose first line is not a version 3 session header) makes the transcript unreadable, while Claude compaction summaries (`isCompactSummary`), CLI envelopes (`<command-name>` and the other
   slash-command and local-command records, whole-record matches only), the two `[Request interrupted by user…]`
   markers, metadata, and non-prose blocks are skipped; a
   partial last record, even mid-character, is ignored. A Code `trigger` that arrives during a run is remembered and rechecked once when

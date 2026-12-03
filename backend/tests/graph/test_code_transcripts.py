@@ -9,6 +9,7 @@ from verstehen.graph.code_transcripts import (
     jsonl_objects,
     read_claude_transcript,
     read_codex_transcript,
+    read_pi_transcript,
 )
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "code_transcripts"
@@ -49,6 +50,47 @@ def test_codex_reader_keeps_both_agent_phases_and_only_the_learners_own_messages
             "A closure is a function together with the variables it captured from its defining scope.",
         ),
     ]
+
+
+def test_pi_reader_keeps_user_and_assistant_text_of_every_branch_in_file_order():
+    messages = read_pi_transcript(FIXTURES / "pi.jsonl", "pi-1")
+
+    assert messages == [
+        TranscriptMessage(
+            "pi-1:u1", "learner", "Why does a Python generator not run when I call it?"
+        ),
+        TranscriptMessage(
+            "pi-1:a1", "agent", "Calling it only builds the generator object."
+        ),
+        TranscriptMessage("pi-1:u2", "learner", "Show me with a for loop."),
+        TranscriptMessage(
+            "pi-1:a2", "agent", "A for loop calls next() until StopIteration."
+        ),
+        TranscriptMessage("pi-1:u3", "learner", "So next() is what starts it?"),
+        TranscriptMessage(
+            "pi-1:a3",
+            "agent",
+            "Yes. Each next() runs the body up to the following yield.",
+        ),
+    ]
+
+
+def test_a_pi_file_that_is_not_a_version_3_session_is_unreadable(tmp_path: Path):
+    path = tmp_path / "old.jsonl"
+    path.write_text(json.dumps({"type": "session", "version": 2, "id": "x"}) + "\n")
+    with pytest.raises(TranscriptUnreadable, match="version 3 pi session"):
+        read_pi_transcript(path, "x")
+
+
+def test_a_pi_message_without_an_id_is_unreadable(tmp_path: Path):
+    path = tmp_path / "pi.jsonl"
+    lines = [
+        {"type": "session", "version": 3, "id": "x"},
+        {"type": "message", "message": {"role": "user", "content": "Hi"}},
+    ]
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    with pytest.raises(TranscriptUnreadable, match="Line 2"):
+        read_pi_transcript(path, "x")
 
 
 def codex(path: Path):

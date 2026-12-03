@@ -69,7 +69,7 @@ class CodeSessionsStore:
 class AgentConversation(BaseModel):
     session_id: str
     pane_id: str
-    agent: Literal["claude", "codex"]
+    agent: Literal["claude", "codex", "pi"]
     conversation_id: str
     transcript_path: str | None = None
 

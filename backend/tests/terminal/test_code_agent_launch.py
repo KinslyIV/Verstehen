@@ -534,3 +534,88 @@ def test_both_no_proxy_spellings_keep_the_learners_exclusions(
     add_local_no_proxy(env)
 
     assert (env["NO_PROXY"], env["no_proxy"]) == (upper, lower)
+
+
+def test_a_new_pi_pane_starts_with_the_extension_the_prompt_and_a_session_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def run():
+        async with rig(tmp_path, monkeypatch) as rig_:
+            [pane] = await rig_.reconcile(("p1", "pi"))
+            assert pane.error is None and pane.notice is None
+            started = await rig_.started("pi")
+            argv = started["argv"]
+            [directory] = launch_directories(tmp_path)
+            assert argv[:-1] == [
+                "-e",
+                str(directory / "verstehen.ts"),
+                "--append-system-prompt",
+                str(directory / "prompt.md"),
+                "--session-id",
+            ]
+            assert started["conversation_id"] == argv[-1]
+            assert (directory / "prompt.md").read_text() == PROMPT
+            assert started["pi_mcp"] == {
+                "name": "verstehen",
+                "url": f"http://127.0.0.1:{HOOK_PORT}/api/code/mcp",
+                "headers": {"Authorization": "pane token"},
+                "exposure": "direct",
+            }
+            token = (directory / "auth-header").read_text().split("Bearer ")[1].strip()
+            assert started["token_in_environment"] is True
+            assert not any(token in argument for argument in argv)
+            for name in ("prompt.md", "verstehen.ts"):
+                assert token not in (directory / name).read_text()
+
+    asyncio.run(run())
+
+
+def test_a_pi_pane_resumes_its_recorded_session_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def run():
+        async with rig(tmp_path, monkeypatch) as rig_:
+            await rig_.reconcile(("p1", "pi"))
+            first = await rig_.started("pi")
+            session_file = (
+                rig_.folder / ".fake-agent" / f"{first['conversation_id']}.jsonl"
+            )
+            await rig_.conversations.record(
+                AgentConversation(
+                    session_id=rig_.session_id,
+                    pane_id="p1",
+                    agent="pi",
+                    conversation_id=first["conversation_id"],
+                    transcript_path=str(session_file),
+                )
+            )
+            await rig_.restart_app("p1")
+            rig_.forget_record("pi")
+            [pane] = await rig_.reconcile(("p1", "pi"), restart_exited=True)
+            assert pane.notice is None
+            second = await rig_.started("pi")
+            assert second["argv"][-2:] == ["--session", str(session_file)]
+            assert second["conversation_id"] == first["conversation_id"]
+
+    asyncio.run(run())
+
+
+def test_a_pi_pane_without_a_recorded_session_file_starts_fresh_with_a_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def run():
+        async with rig(tmp_path, monkeypatch) as rig_:
+            await rig_.conversations.record(
+                AgentConversation(
+                    session_id=rig_.session_id,
+                    pane_id="p1",
+                    agent="pi",
+                    conversation_id="pi-session-1",
+                )
+            )
+            [pane] = await rig_.reconcile(("p1", "pi"))
+            assert pane.notice == MISSING_CONVERSATION_NOTICE
+            started = await rig_.started("pi")
+            assert started["argv"][-2] == "--session-id"
+
+    asyncio.run(run())

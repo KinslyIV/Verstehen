@@ -3728,7 +3728,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'shell' | 'claude' | 'codex';
+			kind: 'shell' | 'claude' | 'codex' | 'pi';
 			/** Label */
 			label: string;
 		};
@@ -7775,7 +7775,7 @@ export interface operations {
 								 * Kind
 								 * @enum {string}
 								 */
-								kind: 'shell' | 'claude' | 'codex';
+								kind: 'shell' | 'claude' | 'codex' | 'pi';
 							}[];
 						}[];
 						/** Activetabid */

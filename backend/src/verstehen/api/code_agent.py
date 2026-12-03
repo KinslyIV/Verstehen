@@ -58,6 +58,13 @@ class CodexNotification(BaseModel):
     thread_id: str = Field(min_length=1, alias="thread-id")
 
 
+class PiTurn(BaseModel):
+    """What the generated pi extension posts when pi settles after a turn."""
+
+    session_id: str = Field(min_length=1)
+    session_file: str | None = None
+
+
 @router.post(AGENT_TURN_PATH, status_code=204, response_class=Response)
 async def agent_turn(
     request: Request,
@@ -82,11 +89,11 @@ async def agent_turn(
         if agent == "claude":
             hook = ClaudeStopHook.model_validate_json(body)
             conversation_id = hook.session_id
-            transcript = hook.transcript_path
-            if transcript is not None and not (
-                Path(transcript).is_absolute() and transcript.endswith(".jsonl")
-            ):
-                raise ValueError("transcript_path must be an absolute .jsonl path")
+            transcript = checked_transcript_path(hook.transcript_path)
+        elif agent == "pi":
+            turn = PiTurn.model_validate_json(body)
+            conversation_id = turn.session_id
+            transcript = checked_transcript_path(turn.session_file)
         else:
             conversation_id = CodexNotification.model_validate_json(body).thread_id
             rollout = await asyncio.to_thread(find_codex_rollout, conversation_id)
@@ -115,6 +122,12 @@ async def agent_turn(
     )
     await extraction_service.trigger(terminal.session_id)
     return Response(status_code=204)
+
+
+def checked_transcript_path(path: str | None) -> str | None:
+    if path is not None and not (Path(path).is_absolute() and path.endswith(".jsonl")):
+        raise ValueError("A transcript path must be an absolute .jsonl path")
+    return path
 
 
 def _unauthorized() -> JSONResponse:
