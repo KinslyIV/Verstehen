@@ -119,6 +119,18 @@ test('a_renamed_session_retitles_its_cluster_without_refetching_the_graph', asyn
 	expect(controller.graph?.snapshot.revision).toBe(5);
 });
 
+test('a_session_change_with_rendering_off_refreshes_the_summary_counts', async () => {
+	vi.mocked(api.getSettings).mockResolvedValue({
+		graph: { rendering: false }
+	} as unknown as api.SettingsStatus);
+	controller = new GraphController();
+	await vi.waitFor(() => expect(controller.graph?.snapshot.code_sessions).toBe(0));
+	vi.mocked(api.getGraph).mockResolvedValue(snapshot(5, { code_sessions: 1 }));
+	window.dispatchEvent(new CustomEvent('verstehen:sessions-changed'));
+	await vi.waitFor(() => expect(controller.graph?.snapshot.code_sessions).toBe(1));
+	expect(api.getGraphTitles).not.toHaveBeenCalled();
+});
+
 test('a_title_response_that_arrives_before_the_first_snapshot_is_applied_to_it', async () => {
 	const graph = deferred<api.GraphSnapshot>();
 	vi.mocked(api.getGraph).mockReturnValue(graph.promise);

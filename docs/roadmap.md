@@ -95,7 +95,7 @@ All of this is merged into `main`.
 5. **Code sessions** ([plan](plans/code-sessions.md), step 1 merged in PR #56–#58). A fourth session kind (`kind = "code"`, **Code**): a project folder
    with tabbed terminals (shell, Claude Code, Codex), one split per tab, running terminals that
    survive reloads, Settings → Terminal (font, size, ligatures), never synced. Verstehen-only; see
-   [terminal](architecture/terminal.md). **Step 2, the Code agent** ([plan](plans/code-agent.md); 2a merged in PR #61, 2b in its PR): the
+   [terminal](architecture/terminal.md). **Step 2, the Code agent** (2a merged in PR #61, 2b in PR #62): the
    teaching philosophy and knowledge base injected at launch, resumed agent conversations, and
    extraction into the graph (what was explained in the conversation; no mastery levels).
    Follow-ups: *suggest a lesson* (a Launch Card from coding), marking code-born ideas in the
@@ -181,12 +181,18 @@ merges.
   post-drag settling, and camera movement can immediately close a newly opened node card.
   Both reproduce in the graph renderer inherited from LearnHarness.
 
+- **`code-agent` and `code-session` flows under load on Pixal** (2026-12-02, `t3/code-agent-extraction`).
+  With another worktree's tests running (load average about 7), `code-agent` failed at the sidecar
+  restart ("did not print its port handshake within 15 seconds") and `code-session` at a new shell's
+  prompt within 5 s; both passed in the full suite before and on a quiet rerun. Neither flow nor the
+  fixture changed on that branch. The timing budgets are load-sensitive; not yet fixed.
 - **`test_the_window_shows_why_the_server_did_not_start` under full `make check` on Pixal.**
   It failed in two full runs on `t3/code-agent-extraction` (2026-12-02): first the probe read the page at a
   fixed 4 s while it still said *Starting Verstehen…*; the probe now waits for the starting page
   to change (up to 30 s), and the second run then hit the 60 s subprocess timeout. It passes alone,
   under a 6-process CPU load, and in the full backend suite alone (1827 passed). Pixal showed kernel
-  `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed.
+  `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
+  probe now waits for the text each test expects, and the next full `make check` passed (1829).
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,

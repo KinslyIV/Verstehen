@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { test, expect } from '../fixtures';
 
 const run = promisify(execFile);
-test.use({ script: 'none', expectedStatuses: [404] });
+test.use({ script: 'none', expectedStatuses: [409] });
 
 test('code-stub', async ({ page, dataDirectory, projectFolder }) => {
 	const created = await page.request.post('/api/code/sessions', {

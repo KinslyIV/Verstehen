@@ -102,7 +102,7 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
   never changes. After recording, the route publishes `chats-changed` (so the Code page's coverage ring rereads) and
   calls `ExtractionService.trigger` (outside the lock). Extraction and
   coverage read every history conversation whose transcript file exists (a missing one is skipped, its coverage rows
-  are kept; an unreadable one is skipped and reported as the session's failure reason) ([graph](graph.md)).
+  are kept; an unreadable one is skipped and reported in the coverage's `unreadable_reason`) ([graph](graph.md)).
 - **Resume** happens only for a recorded conversation whose transcript file still exists; otherwise a new
   conversation starts, the row is dropped, and the reconcile or restore answer carries the pane's `notice`
   ("Previous conversation not found, started a new one"), shown above the terminal until dismissed. The app's own port

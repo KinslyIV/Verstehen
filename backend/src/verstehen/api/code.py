@@ -38,10 +38,27 @@ CodeSessionsStoreDependency = Annotated[
 FolderPickerDependency = Annotated[FolderPicker | None, Depends(get_folder_picker)]
 TerminalServiceDependency = Annotated[TerminalService, Depends(get_terminal_service)]
 
-router = APIRouter(responses={400: {"model": ApiError}, 404: {"model": ApiError}})
+router = APIRouter(
+    responses={
+        400: {"model": ApiError},
+        404: {"model": ApiError},
+        409: {"model": ApiError},
+    }
+)
 
 MAX_LAYOUT_TABS = 16
 MAX_LAYOUT_BODY_BYTES = 64 * 1024
+
+
+def not_local() -> JSONResponse:
+    """A synced Code session whose folder and terminals are on another device."""
+    return JSONResponse(
+        {
+            "error": "This Code session's terminals run on another device",
+            "code": "code_session_not_local",
+        },
+        status_code=409,
+    )
 
 
 class NewCodeSessionInput(BaseModel):
@@ -227,8 +244,10 @@ async def get_code_session(
 ):
     session = await session_service.sessions_store.get(session_id)
     code_session = await code_sessions_store.get(session_id)
-    if session is None or session.kind != "code" or code_session is None:
+    if session is None or session.kind != "code":
         return JSONResponse({"error": "Not found"}, status_code=404)
+    if code_session is None:
+        return not_local()
     return CodeSessionDetail(
         id=session.id,
         title=session.title,
@@ -300,8 +319,10 @@ async def reconcile_code_session(
     async with session_service.runtimes.get(session_id).lock:
         session = await session_service.sessions_store.get(session_id)
         code_session = await code_sessions_store.get(session_id)
-        if session is None or session.kind != "code" or code_session is None:
+        if session is None or session.kind != "code":
             return JSONResponse({"error": "Not found"}, status_code=404)
+        if code_session is None:
+            return not_local()
         layout = body.layout.model_dump(mode="json", exclude_unset=True)
         if not await code_sessions_store.save_layout(session_id, layout):
             return JSONResponse({"error": "Not found"}, status_code=404)
@@ -327,8 +348,10 @@ async def restore_code_session(
     async with session_service.runtimes.get(session_id).lock:
         session = await session_service.sessions_store.get(session_id)
         code_session = await code_sessions_store.get(session_id)
-        if session is None or session.kind != "code" or code_session is None:
+        if session is None or session.kind != "code":
             return JSONResponse({"error": "Not found"}, status_code=404)
+        if code_session is None:
+            return not_local()
         if code_session.layout is None:
             return ReconciledLayout(layout=None, panes=[])
         try:

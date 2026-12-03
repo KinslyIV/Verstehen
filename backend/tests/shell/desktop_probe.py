@@ -15,7 +15,7 @@ from verstehen.desktop.shell import DesktopShell
 
 SCRIPT = "document.body.innerText"
 SAVE_DIR = Path(os.environ.get("PROBE_SAVE_DIR", "."))
-STARTING_TEXT = "Starting Verstehen"
+EXPECTED_TEXT = sys.argv[2]
 STARTUP_TIMEOUT_SECONDS = 30
 
 
@@ -43,7 +43,6 @@ def main() -> int:
         result["opened"] = opened
         result["has_icon"] = not shell.view.windowIcon().isNull()
         result["url"] = shell.page.url().toString()
-        shell.page.runJavaScript(SCRIPT, lambda text: result.update(text=text))
         shell.page.runJavaScript(
             "JSON.stringify(window.refusedLinks)",
             lambda links: result.update(refused_links=json.loads(links)),
@@ -71,16 +70,17 @@ def main() -> int:
 
     deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
 
-    def probe_once_started(text: str) -> None:
-        if text.startswith(STARTING_TEXT) and time.monotonic() < deadline:
-            QTimer.singleShot(200, wait_until_started)
+    def probe_once_shown(text: str) -> None:
+        if EXPECTED_TEXT not in text and time.monotonic() < deadline:
+            QTimer.singleShot(200, wait_until_shown)
         else:
+            result["text"] = text
             probe()
 
-    def wait_until_started() -> None:
-        shell.page.runJavaScript(SCRIPT, probe_once_started)
+    def wait_until_shown() -> None:
+        shell.page.runJavaScript(SCRIPT, probe_once_shown)
 
-    QTimer.singleShot(int(sys.argv[1]) * 1000, wait_until_started)
+    QTimer.singleShot(int(sys.argv[1]) * 1000, wait_until_shown)
     app.exec()
     shell.close()
     shell.dispose()

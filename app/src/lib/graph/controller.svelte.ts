@@ -213,10 +213,14 @@ export class GraphController {
 		}
 	}
 
-	/** A renamed session retitles its cluster without refetching or rebuilding the drawn graph. */
+	/** A renamed session retitles its cluster without rebuilding the drawn graph; with rendering off the
+	 * page shows only counts, so any session change refetches the snapshot that carries them. */
 	private scheduleTitles(): void {
 		clearTimeout(this.titlesTimer);
-		this.titlesTimer = setTimeout(() => void this.refreshTitles(), STATUS_DEBOUNCE_MS);
+		this.titlesTimer = setTimeout(
+			() => void (this.rendering === false ? this.refreshGraph() : this.refreshTitles()),
+			STATUS_DEBOUNCE_MS
+		);
 	}
 
 	private async refreshTitles(): Promise<void> {

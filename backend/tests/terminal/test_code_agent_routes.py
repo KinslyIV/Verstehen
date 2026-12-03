@@ -427,3 +427,28 @@ def test_a_non_ascii_bearer_is_unauthorized_while_a_pane_runs(
             headers={b"Authorization": "Bearer t\u00f6k\u00e9n".encode("latin-1")},
         )
         assert response.status_code == 401
+
+
+def test_a_code_session_with_no_local_row_answers_a_distinct_code_and_a_missing_one_a_plain_404(
+    client: Backend,
+):
+    cookie = {"Cookie": f"{TOKEN_COOKIE}={DESKTOP_TOKEN}"}
+    stub = client.run(
+        client.app.state.session_service.sessions_store.create, "app", None, "code"
+    )
+
+    answers = [
+        client.get(f"/api/code/sessions/{stub.id}", headers=cookie),
+        client.post(
+            f"/api/code/sessions/{stub.id}/restore",
+            json={"cols": 80, "rows": 24},
+            headers=cookie,
+        ),
+    ]
+    for response in answers:
+        assert response.status_code == 409
+        assert response.json()["code"] == "code_session_not_local"
+
+    missing = client.get("/api/code/sessions/nope", headers=cookie)
+    assert missing.status_code == 404
+    assert "code" not in missing.json()
