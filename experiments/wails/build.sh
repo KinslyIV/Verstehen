@@ -13,6 +13,13 @@ docker run --rm \
   -v "$ROOT:/src" \
   -w /src/experiments/wails \
   verstehen-wails-build \
-  bash -lc 'go mod tidy && CGO_ENABLED=1 go build -o /src/dist/verstehen-wails .'
+  bash -lc '
+    set -e
+    mkdir -p /src/dist/verstehen-webkit
+    gcc -Wall -Wextra -Werror -fPIC -shared webkit-probe/extension.c \
+      -o /src/dist/verstehen-webkit/diagnostics.so \
+      $(pkg-config --cflags --libs webkitgtk-web-process-extension-6.0)
+    CGO_ENABLED=1 go build -o /src/dist/verstehen-wails .
+  '
 
 ls -lh "$ROOT/dist/verstehen-wails"

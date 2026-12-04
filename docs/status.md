@@ -164,9 +164,8 @@ saves annotated pictures only when a job succeeds.
 - The Wails experiment carries the shared streaming and transcript changes from `t3/stream-reveal`.
   It now opens native file and folder dialogs. The Arch laptop check covers the dialogs, chat
   opening, and demo state when briefly scrolling away and back.
-- The [WebKitGTK demo verifier prototype](../experiments/wails/README.md#native-demo-verifier-prototype)
-  runs the shared verifier fixtures in the Arch build image. The Wails app still uses Chromium
-  for agent demo verification.
+- The [Wails demo verifier](../experiments/wails/README.md#native-demo-verifier) uses
+  WebKitGTK for agent demo checks. The Arch build includes the WebKit request guard.
 - Transcript images and photo annotations keep the same frame while loading and after decoding.
 0. Review and merge the `qt-shell` PR into `dev`. Then, on the laptop with `make app` installed:
    Task 8 (PSS for a demo-free lesson and the 2-demo session; five session switches plus a heap

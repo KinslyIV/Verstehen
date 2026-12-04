@@ -24,6 +24,7 @@ from verstehen.cli import (
 )
 from verstehen.config import TOKEN_COOKIE, load_settings
 from verstehen.desktop.server import PREFERRED_PORT, spa_directory
+from verstehen.jobs.workers.headless import DemoRunResult
 
 
 class PickerUnavailable(Exception):
@@ -58,6 +59,30 @@ class WailsPickers:
                 return _PATHS.validate_json(response.content)
         except (httpx2.HTTPError, ValueError) as error:
             raise PickerUnavailable from error
+
+
+class WailsDemoRunner:
+    """Ask the Wails shell to check a draft in WebKitGTK."""
+
+    def __init__(self, path: str | None) -> None:
+        self.path = path
+
+    async def __call__(self, html: str, probe: str | None = None) -> DemoRunResult:
+        if not self.path:
+            raise RuntimeError("The Wails demo checker connection is unavailable.")
+        try:
+            async with httpx2.AsyncClient(
+                transport=httpx2.AsyncHTTPTransport(uds=self.path),
+                timeout=httpx2.Timeout(5.0, read=35.0),
+                trust_env=False,
+            ) as client:
+                response = await client.post(
+                    "http://localhost/demo", json={"html": html, "probe": probe}
+                )
+                response.raise_for_status()
+                return DemoRunResult.model_validate_json(response.content)
+        except (httpx2.HTTPError, ValueError) as error:
+            raise RuntimeError("The WebKitGTK demo checker could not run.") from error
 
 
 async def picker_error(_request: Request, _error: Exception) -> JSONResponse:
@@ -107,6 +132,7 @@ async def _run() -> None:
         pickers = WailsPickers(socket_path) if socket_path else None
         app = create_app(
             settings,
+            demo_runner=WailsDemoRunner(socket_path),
             folder_picker=pickers.folder if pickers else None,
             file_picker=pickers.files if pickers else None,
         )

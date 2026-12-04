@@ -159,6 +159,9 @@ merges.
 - **Long transcript rendering.** Off-screen rows are `content-visibility` placeholders on the
   Chromium-based desktop, so layout and paint skip them, but every row's DOM nodes still mount on
   open. Confirm the open time of a long lesson on the laptop.
+- **`job-demo` timing on Pixal.** The Playwright flow passed on rerun and also hit its 30 s
+  deadline while painting and scrolling the long transcript. The Wails demo verifier is
+  covered separately by the native fixture harness.
 - **Native graph pinch on QtWebEngine is unverified.** The Chromium flows cover wheel and
   Ctrl+wheel graph zoom; a two-finger trackpad pinch in the installed app may still magnify the
   page instead of reaching the graph. Check it on the laptop.

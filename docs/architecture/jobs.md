@@ -81,8 +81,10 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   `backend/tests/fixtures/workers/demo_runs.json` (a clean demo, console and uncaught errors,
   blocked schemes, failed requests including fetch and XHR in any frame, HTTP error statuses, probe
   values, a demo over 2 MB, and more); `test_demo_runners.py` runs every fixture against both.
-  The [Wails WebKitGTK prototype](../../experiments/wails/README.md#native-demo-verifier-prototype)
-  runs those fixtures separately in the Arch build image.
+  The experimental [Wails shell](../../experiments/wails/README.md#native-demo-verifier)
+  supplies its own runner. Python sends the draft and probe to Go over the private shell
+  socket. Go uses a fresh WebKitGTK view behind the chat and loads the draft only after
+  its web-process request guard starts.
 - **The Qt demo runner** (`desktop/demo_runner.py`) runs on the Qt main thread while jobs run on
   the server thread: a queued signal starts the check, and an asyncio future carries the result
   back through `call_soon_threadsafe`. Cancelling the waiter aborts the check and deletes its page;

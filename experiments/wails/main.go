@@ -281,7 +281,10 @@ func run() error {
 		DevToolsEnabled:  os.Getenv("VERSTEHEN_DEVTOOLS") == "1",
 	})
 
-	pickerServer.Handler = nativePickers(app, window)
+	shellRoutes := http.NewServeMux()
+	shellRoutes.Handle("/", nativePickers(app, window))
+	shellRoutes.HandleFunc("POST /demo", demoHandler(nativeDemoRunner(window)))
+	pickerServer.Handler = shellRoutes
 	go func() {
 		if err := pickerServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("native picker service: %v", err)

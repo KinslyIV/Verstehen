@@ -9,7 +9,9 @@ npm run build --prefix app
 bash experiments/wails/build.sh
 ```
 
-This produces `dist/verstehen-wails` linked against Arch Linux's `gtk4` and `webkitgtk-6.0`.
+This produces `dist/verstehen-wails` linked against Arch Linux's `gtk4` and `webkitgtk-6.0`,
+with the demo request guard in `dist/verstehen-webkit/diagnostics.so`. Keep that directory
+next to the binary.
 
 ## Run on your Arch laptop
 
@@ -41,7 +43,12 @@ The Files panel and the Code session folder picker use Wails' native dialogs.
 FastAPI calls the shell over a private Unix socket, then handles the selected paths
 through the same attachment and Code APIs as the Qt edition.
 
-## Native demo verifier prototype
+## Native demo verifier
+
+The Wails launcher sends demo checks from FastAPI to Go over the private shell socket.
+Go runs each check in a separate WebKitGTK view behind the chat, with an ephemeral
+session and the native request guard. The result goes back to the agent through the
+same demo tool used by the Qt edition.
 
 Run the shared demo verifier fixtures against the WebKitGTK installed in the
 `verstehen-wails-build` image. The build command above creates the image. The
@@ -61,5 +68,13 @@ is omitted from the comparison. The verbose report shows the raw WebKit events.
 Use the harness only with the checked-in fixtures. It disables WebKit's process
 sandbox inside a disposable Docker container with external networking disabled,
 a read-only filesystem, a separate Xvfb display, and no app data. JavaScript
-reports from the page are diagnostics. The Wails app still uses the existing
-Chromium verifier.
+reports from the page are diagnostics. The Wails app uses WebKit's default sandbox.
+
+To run the same fixtures through a running Wails build in a test environment, pass
+its private socket path to the harness. Run the command on the same machine and
+network namespace as Wails so the temporary fixture server is reachable.
+
+```bash
+python3 experiments/wails/webkit-probe/check.py --socket "$wails_test_socket" \
+  backend/tests/fixtures/workers/demo_runs.json
+```
