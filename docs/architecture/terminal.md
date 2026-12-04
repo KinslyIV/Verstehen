@@ -154,6 +154,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   `QFileDialog.getExistingDirectory` (the portal on Wayland). The server thread awaits it through a
   queued signal and an asyncio future; calls are serialized, and `abort_all` cancels waiters when the
   window closes. It is the same bridge as `DesktopDemoRunner` ([jobs](jobs.md)).
+- **The Wails experiment** uses the same Code folder endpoint. Its FastAPI sidecar requests a native
+  dialog over the window's private Unix socket and passes the selected path to the endpoint.
 
 ## Frontend
 

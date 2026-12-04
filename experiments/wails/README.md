@@ -35,7 +35,13 @@ ps -eo pid,comm | grep -E 'verstehen-wails|WebKit|python' | while read pid comm;
 done
 ```
 
+## Native pickers
+
+The Files panel and the Code session folder picker use Wails' native dialogs.
+FastAPI calls the shell over a private Unix socket, then handles the selected paths
+through the same attachment and Code APIs as the Qt edition.
+
 ## Intentionally out of scope for this experiment
 
 - Demo runner (`DesktopDemoRunner` / Playwright) is unchanged.
-- Native folder/file pickers and external-link allowlist are not re-implemented here.
+- The external-link allowlist is not re-implemented here.

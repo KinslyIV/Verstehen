@@ -5,7 +5,6 @@
 	import {
 		demoLoadMargin,
 		INITIAL_DEMO_BRIDGE_STATE,
-		demoFrameMounted,
 		demoSrcDoc,
 		isDemoEscape,
 		reduceDemoBridgeState,
@@ -13,6 +12,8 @@
 		type DemoBridgeState,
 		type DemoResult
 	} from './jobs.js';
+
+	const DEMO_UNLOAD_DELAY_MS = 1500;
 
 	let {
 		result,
@@ -35,12 +36,13 @@
 	let area = $state<HTMLDivElement>();
 	let unloadedAreaHeight = $state(0);
 	let near = $state(false);
-	const mounted = $derived(demoFrameMounted(near, zoomed));
+	let mounted = $state(false);
 	const frameStyle = $derived(`height: ${bridge.height ?? 360}px`);
 
 	$effect(() => {
 		if (!card) return;
 		const root = card.closest<HTMLElement>('[data-slot="message-scroller-viewport"]');
+		const target = card.closest('[data-slot="message-scroller-item"]') ?? card;
 		const sized = root ?? document.documentElement;
 		let observer: IntersectionObserver | undefined;
 		let observedHeight = -1;
@@ -51,11 +53,10 @@
 			observer = new IntersectionObserver(
 				(entries) => {
 					near = entries[entries.length - 1].isIntersecting;
-					if (!near && area) unloadedAreaHeight = area.offsetHeight;
 				},
 				{ root, rootMargin: demoLoadMargin(observedHeight) }
 			);
-			observer.observe(card!);
+			observer.observe(target);
 		};
 		const resizeObserver = new ResizeObserver(watchNearness);
 		resizeObserver.observe(sized);
@@ -63,6 +64,19 @@
 			resizeObserver.disconnect();
 			observer?.disconnect();
 		};
+	});
+
+	$effect(() => {
+		if (near || zoomed) {
+			mounted = true;
+			return;
+		}
+		if (!mounted) return;
+		const timer = setTimeout(() => {
+			if (area) unloadedAreaHeight = area.offsetHeight;
+			mounted = false;
+		}, DEMO_UNLOAD_DELAY_MS);
+		return () => clearTimeout(timer);
 	});
 
 	function endFrameLife() {

@@ -8,8 +8,10 @@ import secrets
 import socket
 import sys
 
+import httpx2
 import uvicorn
 from fastapi import Request
+from pydantic import TypeAdapter
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
@@ -22,6 +24,44 @@ from verstehen.cli import (
 )
 from verstehen.config import TOKEN_COOKIE, load_settings
 from verstehen.desktop.server import PREFERRED_PORT, spa_directory
+
+
+class PickerUnavailable(Exception):
+    """The Wails native picker could not return a selection."""
+
+
+_PATHS = TypeAdapter(list[str])
+
+
+class WailsPickers:
+    """Call the window's native dialogs over its private Unix socket."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    async def files(self) -> list[str]:
+        return await self._pick("files")
+
+    async def folder(self) -> str | None:
+        paths = await self._pick("folder")
+        return paths[0] if paths else None
+
+    async def _pick(self, kind: str) -> list[str]:
+        try:
+            async with httpx2.AsyncClient(
+                transport=httpx2.AsyncHTTPTransport(uds=self.path),
+                timeout=httpx2.Timeout(5.0, read=None),
+                trust_env=False,
+            ) as client:
+                response = await client.post(f"http://localhost/{kind}")
+                response.raise_for_status()
+                return _PATHS.validate_json(response.content)
+        except (httpx2.HTTPError, ValueError) as error:
+            raise PickerUnavailable from error
+
+
+async def picker_error(_request: Request, _error: Exception) -> JSONResponse:
+    return JSONResponse({"error": "The native picker is unavailable."}, status_code=503)
 
 
 def _bind_loopback() -> socket.socket:
@@ -63,7 +103,14 @@ async def _run() -> None:
             settings.data_dir,
             port,
         )
-        app = create_app(settings)
+        socket_path = os.environ.get("VERSTEHEN_WAILS_PICKER_SOCKET")
+        pickers = WailsPickers(socket_path) if socket_path else None
+        app = create_app(
+            settings,
+            folder_picker=pickers.folder if pickers else None,
+            file_picker=pickers.files if pickers else None,
+        )
+        app.add_exception_handler(PickerUnavailable, picker_error)
         consumed = False
 
         async def wails_boot(request: Request) -> Response:

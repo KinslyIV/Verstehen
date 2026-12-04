@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -75,7 +76,7 @@ func findRepoRoot() (string, error) {
 	return "", errors.New("could not find Verstehen repo root; run from the repo or set VERSTEHEN_REPO_ROOT")
 }
 
-func (b *BackendService) Start(ctx context.Context) error {
+func (b *BackendService) Start(ctx context.Context, pickerSocket string) error {
 	desktopToken, err := randomHex(32)
 	if err != nil {
 		return err
@@ -104,6 +105,7 @@ func (b *BackendService) Start(ctx context.Context) error {
 		os.Environ(),
 		"VERSTEHEN_WAILS_TOKEN="+desktopToken,
 		"VERSTEHEN_WAILS_BOOT="+bootToken,
+		"VERSTEHEN_WAILS_PICKER_SOCKET="+pickerSocket,
 	)
 	cmd.Stderr = os.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
@@ -233,21 +235,43 @@ func (b *BackendService) Stop() {
 }
 
 func main() {
-	backend := newBackendService()
-	if err := backend.Start(context.Background()); err != nil {
+	if err := run(); err != nil {
 		log.Fatalf("wails-experiment: %v", err)
+	}
+}
+
+func run() error {
+	pickerDir, err := os.MkdirTemp("", "verstehen-picker-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(pickerDir)
+
+	pickerSocket := filepath.Join(pickerDir, "picker.sock")
+	listener, err := net.Listen("unix", pickerSocket)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+
+	backend := newBackendService()
+	if err := backend.Start(context.Background(), pickerSocket); err != nil {
+		return err
 	}
 	defer backend.Stop()
 
+	pickerServer := &http.Server{ReadHeaderTimeout: time.Second}
+	defer pickerServer.Close()
 	app := application.New(application.Options{
 		Name:        "Verstehen (Wails v3)",
 		Description: "Experimental Wails v3 + WebKitGTK 6.0 shell for Verstehen",
 		OnShutdown: func() {
+			_ = pickerServer.Close()
 			backend.Stop()
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
 		Title:            "Verstehen (Wails v3)",
 		Width:            1280,
@@ -257,7 +281,11 @@ func main() {
 		DevToolsEnabled:  os.Getenv("VERSTEHEN_DEVTOOLS") == "1",
 	})
 
-	if err := app.Run(); err != nil {
-		log.Fatalf("wails-experiment: %v", err)
-	}
+	pickerServer.Handler = nativePickers(app, window)
+	go func() {
+		if err := pickerServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("native picker service: %v", err)
+		}
+	}()
+	return app.Run()
 }

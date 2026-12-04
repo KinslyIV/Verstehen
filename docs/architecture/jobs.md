@@ -94,9 +94,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   without touching the page's globals; console errors and uncaught errors come from
   `javaScriptConsoleMessage`. The check waits 2 s after load, runs the probe (a function, an
   async function, or an expression, with BigInt results converted), and gives up after 30 s.
-- **Loading.** An `IntersectionObserver` on the card (root: the transcript viewport, margin
-  `demoLoadMargin`, twice the viewport's height, recomputed on resize) mounts the `<iframe srcdoc>` only when the card is near
-  and replaces it with a placeholder of the last measured height when it is far (`demoFrameMounted`).
+- **Loading.** An `IntersectionObserver` watches the transcript row so it can start the iframe
+  within four viewport heights even when the row's contents are skipped. After 1.5 s outside that
+  range, the iframe gives way to a placeholder. Returning before then keeps the iframe state.
   A zoomed demo is never unloaded; the error banner shows only while the frame is loaded, and a
   remounted frame starts without the previous frame's error (`resetDemoFrameError`).
 - **Zoom.** `demo-card.svelte` zooms in place: its own `<dialog>` is opened with `showModal()` and

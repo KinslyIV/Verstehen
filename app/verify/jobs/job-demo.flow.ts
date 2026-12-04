@@ -126,6 +126,16 @@ test('job-demo', async ({ page, request, appendEntries }, testInfo) => {
 	const loadedHeight = await iframe.evaluate((element) => element.style.height);
 	const placeholder = page.getByTestId('demo-placeholder');
 	const scrollHeight = () => viewport.evaluate((element) => element.scrollHeight);
+	await demo.locator('#x').fill('2');
+	await scrollTo('end');
+	await page.evaluate(
+		() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+	);
+	await expect(iframe).toHaveCount(1);
+	await scrollTo('start');
+	await expect(demo.locator('#out')).toHaveText('slope = 3.00');
+	await page.screenshot({ path: testInfo.outputPath('demo-return.png'), animations: 'disabled' });
+
 	const unloadedScrollHeights: number[] = [];
 	for (let round = 0; round < 2; round++) {
 		await scrollTo('end');
@@ -171,4 +181,15 @@ test('job-demo', async ({ page, request, appendEntries }, testInfo) => {
 	await expect(demo.locator('#out')).toHaveText('slope = 3.00');
 	await page.keyboard.press('Escape');
 	await expect(page.getByTestId('demo-iframe')).toHaveCount(0);
+
+	await farCard.evaluate((element) => {
+		const row = element.closest('[data-slot="message-scroller-item"]')!;
+		const scroller = row.closest('[data-slot="message-scroller-viewport"]')!;
+		scroller.scrollTop +=
+			row.getBoundingClientRect().bottom -
+			scroller.getBoundingClientRect().top +
+			3 * scroller.clientHeight;
+	});
+	await expect(farCard).not.toBeInViewport();
+	await expect(iframe).toHaveCount(1);
 });

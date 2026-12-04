@@ -136,6 +136,8 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 - **DevTools and icon:** DevTools exist only when the app starts with `VERSTEHEN_DEVTOOLS=1`; F12
   opens them in their own window, which closes with the app. The window icon comes from the
   package icons (`VERSTEHEN_ICONS_DIR`, else `packaging/icons`).
+- **Wails experiment:** the same Files and Code APIs open Wails' native file and folder dialogs over
+  a private Unix socket. The frontend receives selected paths through the existing desktop API.
 - **Off-screen rows:** each transcript row is a `content-visibility: auto` placeholder
   (`message-scroller-item.svelte`, intrinsic size 10 rem) so a long lesson mounts fast; LearnHarness
   renders every row ([decisions](../decisions.md)). Chromium anchors the scroll position as

@@ -826,9 +826,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   placeholder so the lesson opens pinned to the bottom without a jump. LH renders every row at once.
 - **Streamed text is revealed in whole words about 30 times a second**, faster as the backlog grows,
   and snaps when the stream ends or reduced motion is set; LH shows text as it arrives.
-- **Demo iframes load near the viewport and unload far off-screen** (about two viewport heights),
-  so a demo scrolled far away resets when it comes back; a zoomed demo is never unloaded. LH keeps
-  every demo alive.
+- **Demo iframes load within four viewport heights and unload after 1.5 s outside that range.**
+  Brief trips away preserve state. After unloading, returning starts a fresh frame, and zoomed
+  demos always stay mounted. LH keeps every demo alive.
 - **Settings opens as a modal overlay on desktop and tablet:** clicking Sidebar Settings, the
   Sync badge, or a plugin Settings trigger on desktop/tablet opens `SettingsDialog` (`settingsOverlay`)
   over the mounted lesson or graph so active views and unsent drafts survive (matching pinned
