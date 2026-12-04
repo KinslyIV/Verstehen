@@ -1,0 +1,3 @@
+FROM archlinux:latest
+RUN pacman -Syu --noconfirm --needed base-devel go pkgconf gtk4 webkitgtk-6.0 \
+    && pacman -Scc --noconfirm
