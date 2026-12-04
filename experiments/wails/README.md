@@ -41,7 +41,25 @@ The Files panel and the Code session folder picker use Wails' native dialogs.
 FastAPI calls the shell over a private Unix socket, then handles the selected paths
 through the same attachment and Code APIs as the Qt edition.
 
-## Intentionally out of scope for this experiment
+## Native demo verifier prototype
 
-- Demo runner (`DesktopDemoRunner` / Playwright) is unchanged.
-- The external-link allowlist is not re-implemented here.
+Run the shared demo verifier fixtures against the WebKitGTK installed in the
+`verstehen-wails-build` image. The build command above creates the image. The
+host also needs Docker and Xvfb.
+
+```bash
+bash experiments/wails/webkit-probe/run.sh
+bash experiments/wails/webkit-probe/run.sh --verbose 'failed XHR'
+```
+
+Each fixture gets a fresh WebKit process, an ephemeral session, and an opaque
+`data:` page. The WebKit extension applies the existing request scheme allowlist.
+The report compares console messages, exception text, failed request URLs with
+counts, HTTP status codes, and probe values. Browser-specific network error text
+is omitted from the comparison. The verbose report shows the raw WebKit events.
+
+Use the harness only with the checked-in fixtures. It disables WebKit's process
+sandbox inside a disposable Docker container with external networking disabled,
+a read-only filesystem, a separate Xvfb display, and no app data. JavaScript
+reports from the page are diagnostics. The Wails app still uses the existing
+Chromium verifier.
