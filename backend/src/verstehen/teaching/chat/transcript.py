@@ -9,6 +9,7 @@ from verstehen.store.entries import (
     ToolCallPart,
     ToolResultEntry,
     UserEntry,
+    format_user_entry_text,
 )
 from verstehen.teaching.phases import probe_done_result_ids
 from verstehen.teaching.plan.history import result_tree
@@ -106,8 +107,9 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
     items: list[str] = []
     for entry in entries:
         if isinstance(entry, UserEntry):
-            if entry.text.strip():
-                items.append(_strip_data_urls(f"[USER] {entry.text.strip()}"))
+            if entry.text.strip() or entry.images:
+                text = format_user_entry_text(entry, include_image_note=True).strip()
+                items.append(_strip_data_urls(f"[USER] {text}"))
         elif isinstance(entry, AssistantEntry):
             blocks = [
                 text.strip()
@@ -188,6 +190,8 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
                 items.append("[PROBLEM DISMISSED]")
             elif entry.marker_type == "compaction":
                 items.append(_strip_data_urls(f"[COMPACTION] {entry.content.strip()}"))
+            elif entry.marker_type == "settings-proposal-outcome":
+                items.append(_strip_data_urls(entry.content.strip()))
             elif entry.marker_type == "graph-context":
                 items.append(
                     _strip_data_urls(f"[GRAPH CONTEXT] {entry.content.strip()}")

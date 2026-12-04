@@ -45,11 +45,13 @@ from verstehen.graph.pdf_markdown import (
     Line,
     lines_to_markdown,
 )
+from verstehen.graph.prompts import CODE_EXTRACTOR_INSTRUCTIONS
 from verstehen.providers.accounts import Account, AccountUnavailable
 from verstehen.providers.fake import script_role
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import ResolutionError, ResolvedModel, ResolverService
 from verstehen.providers.usage import UsageModel
+from verstehen.store.code_sessions import AgentConversation, CodeAgentConversationsStore
 from verstehen.store.database import open_database
 from verstehen.store.entries import (
     AssistantEntry,
@@ -123,6 +125,7 @@ async def pipeline(tmp_path, respond):
             graph_store,
             sessions_store,
             entries_store,
+            CodeAgentConversationsStore(database),
             settings_store,
             cast(
                 ResolverService,
@@ -208,7 +211,7 @@ def test_failed_delivery_is_invisible_and_batches_never_split_a_message():
     )
     cov = coverage_of(messages, [], "session")
     runs = batch_runs(cov.slots, cov.uncovered, 30)
-    assert [[s.message.entry_id for s in batch] for batch in runs] == [
+    assert [[s.message_id for s in batch] for batch in runs] == [
         ["0", "1"],
         ["2"],
         ["3"],
@@ -396,6 +399,62 @@ def test_pipeline_links_aliases_and_saves_coverage_and_usage(tmp_path):
                 "auditor",
             }
             assert not service.running() and not service.statuses()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("kind", ["teach", "code"])
+def test_a_session_deleted_just_before_the_merge_writes_nothing_to_the_graph(
+    tmp_path, kind
+):
+    async def scenario():
+        async def respond(messages, info):
+            if script_role.get() == "auditor":
+                return tool_response("submit_review", {"links": []})
+            prompt = str(messages[0].parts[-1].content)
+            label = "AGENT" if kind == "code" else "TEACHER"
+            return tool_response(
+                "submit_findings",
+                {
+                    "propositions": [
+                        {
+                            "id": "p1",
+                            "name": "Claim",
+                            "statement": "A true claim.",
+                            "messageId": prompt.split(f"{label} [")[1].split("]")[0],
+                        }
+                    ],
+                    "chains": [],
+                },
+            )
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson", kind=kind)
+            if kind == "code":
+                transcript = copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl")
+                await record_conversation(
+                    service, session.id, "p1", "claude", "conv-1", transcript
+                )
+            else:
+                await service.entries_store.append(
+                    session.id, [AssistantEntry(parts=[TextPart(text="Teaching")])]
+                )
+            real = service.graph_store.transaction_with_session_ids
+
+            @asynccontextmanager
+            async def deleted_first():
+                await service.sessions_store.delete(session.id)
+                async with real() as opened:
+                    yield opened
+
+            service.graph_store.transaction_with_session_ids = deleted_first
+
+            task = await service.start(session.id)
+            await asyncio.gather(task, return_exceptions=True)
+
+            ledger = await service.graph_store.read()
+            assert ledger.nodes == []
+            assert ledger.coverage == []
 
     asyncio.run(scenario())
 
@@ -790,6 +849,194 @@ def test_pdf_bytes_become_headed_markdown_and_enforce_page_limit():
         convert_pdf(make_notes_pdf(), 0)
 
 
+def test_pdf_scan_keeps_size_position_rotation_and_nested_bullets():
+    import pymupdf
+
+    from verstehen.graph.pdf_markdown import convert_pdf
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=600, height=800)
+        page.insert_text((50, 60), "Big title", fontsize=28)
+        for row in range(3):
+            page.insert_text(
+                (50, 110 + row * 16),
+                "Body prose carries most of the characters on this page.",
+                fontsize=11,
+            )
+        page.insert_text((50, 200), "- first", fontsize=11)
+        page.insert_text((80, 216), "- nested", fontsize=11)
+        page.insert_text((300, 400), "side label", fontsize=11, rotate=90)
+        data = document.tobytes()
+    [result] = convert_pdf(data)
+    assert result.markdown.startswith("# Big title\n\nBody prose")
+    assert "- first\n  - nested" in result.markdown
+    assert "side label" in result.markdown
+    assert "# side label" not in result.markdown
+
+
+def test_pdf_list_markers_drawn_apart_from_their_text_stay_list_items():
+    import pymupdf
+
+    from verstehen.graph.pdf_markdown import convert_pdf
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=600, height=800)
+        for row in range(3):
+            page.insert_text(
+                (50, 110 + row * 16),
+                "Body prose carries most of the characters on this page.",
+                fontsize=11,
+            )
+        for x, y, text in ((50, 200, "first"), (80, 216, "nested")):
+            page.insert_text((x, y), "-", fontsize=11)
+            page.insert_text((x + 22, y), text, fontsize=11)
+        data = document.tobytes()
+    [result] = convert_pdf(data)
+    assert "- first\n  - nested" in result.markdown
+
+
+def pdf_page_markdown(draw) -> str:
+    import pymupdf
+
+    from verstehen.graph.pdf_markdown import convert_pdf
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=600, height=800)
+        for row in range(3):
+            page.insert_text(
+                (50, 110 + row * 16),
+                "Body prose carries most of the characters on this page.",
+                fontsize=11,
+            )
+        draw(page)
+        [result] = convert_pdf(document.tobytes())
+    return result.markdown
+
+
+def test_pdf_list_text_drawn_before_its_marker_stays_a_list_item():
+    def draw(page):
+        for x, y, text in ((50, 200, "first"), (80, 216, "nested")):
+            page.insert_text((x + 22, y), text, fontsize=11)
+            page.insert_text((x, y), "-", fontsize=11)
+
+    assert "- first\n  - nested" in pdf_page_markdown(draw)
+
+
+def test_pdf_symbol_font_bullets_stay_list_items_inline_and_apart():
+    def draw(page):
+        page.insert_text((50, 200), "\u00b7", fontsize=11, fontname="symb")
+        page.insert_text((62, 200), "inline", fontsize=11)
+        page.insert_text((80, 216), "\u00b7", fontsize=11, fontname="symb")
+        page.insert_text((102, 216), "apart", fontsize=11)
+        page.insert_text((50, 260), "a \u00b7 b", fontsize=11)
+
+    markdown = pdf_page_markdown(draw)
+    assert "- inline\n  - apart" in markdown
+    assert "a \u00b7 b" in markdown
+
+
+def test_pdf_dash_does_not_absorb_text_on_another_baseline():
+    def draw(page):
+        page.insert_text((50, 200), "-", fontsize=11)
+        page.insert_text((350, 205), "other column text", fontsize=11)
+
+    markdown = pdf_page_markdown(draw)
+    assert "- other column text" not in markdown
+    assert "\n\nother column text" in markdown
+
+
+def test_pdf_padded_table_cells_stay_on_their_row():
+    def draw(page):
+        for y, cells in (
+            (200, ("CPU", "Apple M2", "Eight cores")),
+            (216, ("RAM", "16 GB", "Unified")),
+        ):
+            for x, cell in zip((50, 200, 350), cells, strict=True):
+                page.insert_text((x, y), cell, fontsize=11)
+
+    markdown = pdf_page_markdown(draw)
+    assert "CPU Apple M2 Eight cores" in markdown
+    assert "RAM 16 GB Unified" in markdown
+
+
+def test_pdf_right_to_left_words_keep_their_reading_order(monkeypatch):
+    from verstehen.graph import pdf_markdown
+    from verstehen.graph.pdf_markdown import Fragment, Glyph
+
+    def word(text, right):
+        glyphs = [
+            Glyph(char, right - 6 * (i + 1), right - 6 * i, 11)
+            for i, char in enumerate(text)
+        ]
+        return Fragment(glyphs, 600, False)
+
+    shalom, olam = "\u05e9\u05dc\u05d5\u05dd", "\u05e2\u05d5\u05dc\u05dd"
+    monkeypatch.setattr(
+        pdf_markdown,
+        "page_fragments",
+        lambda page: [word(shalom, 300), word(olam, 270)],
+    )
+    [line] = pdf_markdown.scan_page(None)
+    assert line.text == f"{shalom} {olam}"
+
+
+def test_pdf_mixed_direction_line_stays_one_line(monkeypatch):
+    from verstehen.graph import pdf_markdown
+    from verstehen.graph.pdf_markdown import Fragment, Glyph
+
+    def word(text, left, rtl=False):
+        step, start = (-6, left + 6 * (len(text) - 1)) if rtl else (6, left)
+        glyphs = [
+            Glyph(char, start + step * i, start + step * i + 6, 11)
+            for i, char in enumerate(text)
+        ]
+        return Fragment(glyphs, 600, False)
+
+    shalom = "\u05e9\u05dc\u05d5\u05dd"
+    fragments = [
+        word("English", 50),
+        word(shalom, 100, rtl=True),
+        word("paragraph", 130),
+    ]
+    monkeypatch.setattr(pdf_markdown, "page_fragments", lambda page: fragments)
+    [line] = pdf_markdown.scan_page(None)
+    assert line.text == f"English {shalom} paragraph"
+
+
+def test_pdf_rotated_dash_does_not_absorb_horizontal_text():
+    def draw(page):
+        page.insert_text((50, 200), "-", fontsize=11, rotate=90)
+        page.insert_text((70, 200), "horizontal text", fontsize=11)
+
+    markdown = pdf_page_markdown(draw)
+    assert "- horizontal text" not in markdown
+    assert "\n\nhorizontal text" in markdown
+
+
+def test_pdf_widely_spaced_mixed_font_title_stays_one_heading_before_the_body():
+    import pymupdf
+
+    def draw(page):
+        x = 50
+        for word, font in (("Wide", "hebo"), ("spaced", "helv"), ("title", "tibo")):
+            page.insert_text((x, 60), word, fontsize=28, fontname=font)
+            x += pymupdf.get_text_length(word, fontname=font, fontsize=28) + 56
+
+    assert pdf_page_markdown(draw).startswith("# Wide spaced title\n\nBody prose")
+
+
+def test_non_pdf_bytes_are_refused():
+    import pymupdf
+
+    from verstehen.graph.pdf_markdown import convert_pdf
+
+    with pymupdf.open() as document:
+        document.new_page(width=10, height=10)
+        png = document[0].get_pixmap().tobytes("png")
+    with pytest.raises(ValueError, match="not a PDF"):
+        convert_pdf(png)
+
+
 def test_abort_before_first_task_step_clears_source_registry(tmp_path):
     async def scenario():
         async def respond(messages, info):
@@ -883,6 +1130,42 @@ def test_notes_partial_failure_keeps_successful_chunk_checkpoint(tmp_path):
             assert error.value.outcome == "partial"
             assert error.value.stats.nodes == 1
             assert len((await service.graph_store.read()).checkpoints) == 1
+
+    asyncio.run(scenario())
+
+
+def test_code_runs_name_the_learner_and_agent_labels_in_the_schema_and_retry_messages():
+    async def scenario():
+        tool = findings_tool(set(), {"m1"}, code=True)
+        schema = json.dumps(tool.definition.parameters_json_schema)
+        assert "LEARNER [id]" in schema and "AGENT [id]" in schema
+        assert "TEACHER" not in schema
+        raw = tool.schema.model_validate(
+            {
+                "propositions": [
+                    {"id": "p1", "name": "N", "statement": "S", "messageId": "other"}
+                ],
+                "chains": [],
+            }
+        )
+        with pytest.raises(
+            ValueError, match=r"LEARNER \[id\] or AGENT \[id\] passages"
+        ):
+            await tool.execute(raw)
+        blank = tool.schema.model_validate(
+            {
+                "propositions": [
+                    {"id": "p1", "name": "N", "statement": "S", "messageId": " "}
+                ],
+                "chains": [],
+            }
+        )
+        with pytest.raises(ValueError, match=r"\(LEARNER \[id\] or AGENT \[id\]\)"):
+            await tool.execute(blank)
+        teaching = json.dumps(
+            findings_tool(set(), {"m1"}).definition.parameters_json_schema
+        )
+        assert "TEACHER [id]" in teaching
 
     asyncio.run(scenario())
 
@@ -1070,3 +1353,410 @@ def test_submit_agent_rejects_snake_case_wire_names_and_allows_retry(tmp_path):
             assert calls == 2
 
     asyncio.run(scenario())
+
+
+CODE_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/code_transcripts"
+
+
+async def record_conversation(
+    service: ExtractionService,
+    session_id: str,
+    pane_id: str,
+    agent: str,
+    conversation_id: str,
+    transcript: Path,
+) -> None:
+    await service.conversations_store.record(
+        AgentConversation.model_validate(
+            {
+                "session_id": session_id,
+                "pane_id": pane_id,
+                "agent": agent,
+                "conversation_id": conversation_id,
+                "transcript_path": str(transcript),
+            }
+        )
+    )
+
+
+def copy_fixture(tmp_path: Path, name: str, to: str) -> Path:
+    path = tmp_path / to
+    path.write_text((CODE_FIXTURES / name).read_text())
+    return path
+
+
+def code_extractor(prompts: list[str], system: list[str]):
+    async def respond(messages, info):
+        if script_role.get() == "auditor":
+            return tool_response("submit_review", {"links": []})
+        system.append(str(messages[0].parts[0].content))
+        prompt = str(messages[0].parts[-1].content)
+        prompts.append(prompt)
+        anchor = prompt.split("AGENT [")[1].split("]")[0]
+        return tool_response(
+            "submit_findings",
+            {
+                "propositions": [
+                    {
+                        "id": "p1",
+                        "name": "Generators are lazy",
+                        "statement": "Calling a generator function builds the generator without running its body.",
+                        "messageId": anchor,
+                    }
+                ],
+                "chains": [],
+            },
+        )
+
+    return respond
+
+
+def test_code_session_extracts_conversation_prose_and_never_tool_output(tmp_path):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await record_conversation(
+                service,
+                session.id,
+                "p1",
+                "claude",
+                "conv-1",
+                copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl"),
+            )
+            before = await service.code_coverage(session.id)
+            assert (before.total_messages, before.uncovered_count) == (4, 4)
+
+            await (await service.start(session.id))
+
+            assert system == [CODE_EXTRACTOR_INSTRUCTIONS]
+            assert "LEARNER [c-u1] Why does a Python generator not run" in prompts[0]
+            assert "AGENT [c-a1] Calling a generator function" in prompts[0]
+            assert "SECRET_TOOL" not in prompts[0] and "SIDECHAIN" not in prompts[0]
+            graph = get_graph(await service.graph_store.read())
+            assert [n.name for n in graph.nodes] == ["Generators are lazy"]
+            assert graph.nodes[0].provenance[0].session_id == session.id
+            after = await service.code_coverage(session.id)
+            assert (after.covered_count, after.uncovered_count) == (4, 0)
+
+    asyncio.run(scenario())
+
+
+def test_a_deleted_transcript_is_skipped_and_its_coverage_rows_are_kept(tmp_path):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            transcript = copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl")
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            await (await service.start(session.id))
+            rows = (await service.graph_store.read()).coverage
+
+            transcript.unlink()
+            gone = await service.code_coverage(session.id)
+            await (await service.start(session.id))
+
+            assert (gone.total_messages, gone.uncovered_count) == (0, 0)
+            assert (await service.graph_store.read()).coverage == rows
+            assert len(prompts) == 1
+
+    asyncio.run(scenario())
+
+
+def test_the_tail_of_a_closed_pane_and_a_cleared_conversation_is_still_extracted(
+    tmp_path,
+):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await record_conversation(
+                service,
+                session.id,
+                "p1",
+                "claude",
+                "conv-1",
+                copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl"),
+            )
+            await record_conversation(
+                service,
+                session.id,
+                "p1",
+                "codex",
+                "conv-2",
+                copy_fixture(tmp_path, "codex.jsonl", "codex.jsonl"),
+            )
+            await service.conversations_store.delete_other_panes(session.id, ["p2"])
+            assert await service.conversations_store.get(session.id, "p1") is None
+
+            await (await service.start(session.id))
+
+            assert len(prompts) == 1
+            assert "LEARNER [c-u1]" in prompts[0] and "LEARNER [msg_u1]" in prompts[0]
+            assert "AGENT [msg_a1] Let me look" in prompts[0]
+            assert "DEVELOPER_INSTRUCTIONS" not in prompts[0]
+            assert (await service.code_coverage(session.id)).uncovered_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_an_unreadable_transcript_is_reported_and_the_others_are_still_extracted(
+    tmp_path,
+):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            broken = tmp_path / "broken.jsonl"
+            broken.write_text('{"type": "summary"}\nnot json\n')
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", broken
+            )
+            await record_conversation(
+                service,
+                session.id,
+                "p2",
+                "codex",
+                "conv-2",
+                copy_fixture(tmp_path, "codex.jsonl", "codex.jsonl"),
+            )
+
+            await (await service.start(session.id))
+
+            assert len(prompts) == 1 and "LEARNER [msg_u1]" in prompts[0]
+            coverage = await service.code_coverage(session.id)
+            assert coverage.failure_reason is None
+            assert (
+                coverage.unreadable_reason
+                == "A claude conversation could not be read: Line 2 is not JSON"
+            )
+
+    asyncio.run(scenario())
+
+
+def test_code_coverage_reports_an_unreadable_transcript_without_any_run(tmp_path):
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            broken = tmp_path / "broken.jsonl"
+            broken.write_text('{"type": "summary"}\nnot json\n')
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", broken
+            )
+            await record_conversation(
+                service,
+                session.id,
+                "p2",
+                "codex",
+                "conv-2",
+                copy_fixture(tmp_path, "codex.jsonl", "codex.jsonl"),
+            )
+            await (await service.start(session.id))
+            covered = await service.code_coverage(session.id)
+            assert covered.uncovered_count == 0
+            assert covered.unreadable_reason is not None
+            assert "Line 2 is not JSON" in covered.unreadable_reason
+            assert covered.failure_reason is None
+
+            broken.write_text("")
+            assert (await service.code_coverage(session.id)).unreadable_reason is None
+
+    asyncio.run(scenario())
+
+
+def test_trigger_extracts_a_code_session_at_the_chunk_budget(tmp_path):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text("")
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            await service.trigger(session.id)
+            assert not service.running()
+
+            transcript.write_text(
+                (CODE_FIXTURES / "claude.jsonl").read_text()
+                + json.dumps(
+                    {
+                        "type": "assistant",
+                        "uuid": "c-long",
+                        "message": {
+                            "role": "assistant",
+                            "content": [{"type": "text", "text": "x" * 2000}],
+                        },
+                    }
+                )
+            )
+            await service.trigger(session.id)
+            assert service.running(session.id)
+            await asyncio.gather(*service.tasks.values())
+            assert len(prompts) == 2
+            assert (await service.code_coverage(session.id)).uncovered_count == 0
+
+    asyncio.run(scenario())
+
+
+def long_agent_line(uuid: str) -> str:
+    return (
+        json.dumps(
+            {
+                "type": "assistant",
+                "uuid": uuid,
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "x" * 2000}],
+                },
+            }
+        )
+        + "\n"
+    )
+
+
+def test_a_code_turn_that_arrives_during_a_run_is_checked_when_the_run_settles(
+    tmp_path,
+):
+    async def scenario():
+        prompts, system = [], []
+        first_run_started, release = asyncio.Event(), asyncio.Event()
+        answer = code_extractor(prompts, system)
+
+        async def respond(messages, info):
+            if script_role.get() == "extractor" and not first_run_started.is_set():
+                first_run_started.set()
+                await release.wait()
+            return await answer(messages, info)
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text(long_agent_line("first"))
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            await service.trigger(session.id)
+            await first_run_started.wait()
+
+            transcript.write_text(long_agent_line("first") + long_agent_line("second"))
+            await service.trigger(session.id)
+            release.set()
+            while service.running() or service.rechecks:
+                await asyncio.sleep(0.01)
+
+            assert len(prompts) == 2
+            assert "AGENT [second]" in prompts[1]
+            assert (await service.code_coverage(session.id)).uncovered_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_teaching_turn_that_arrives_during_a_run_starts_no_second_extraction(
+    tmp_path,
+):
+    async def scenario():
+        extractor_calls = 0
+        first_run_started, release = asyncio.Event(), asyncio.Event()
+
+        async def respond(messages, info):
+            nonlocal extractor_calls
+            if script_role.get() == "auditor":
+                return tool_response("submit_review", {"links": []})
+            extractor_calls += 1
+            first_run_started.set()
+            await release.wait()
+            prompt = str(messages[0].parts[-1].content)
+            return tool_response(
+                "submit_findings",
+                {
+                    "propositions": [
+                        {
+                            "id": "p1",
+                            "name": "Claim",
+                            "statement": "A true claim.",
+                            "messageId": prompt.split("TEACHER [")[1].split("]")[0],
+                        }
+                    ],
+                    "chains": [],
+                },
+            )
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="x" * 2000)])]
+            )
+            await service.trigger(session.id)
+            await first_run_started.wait()
+
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="y" * 2000)])]
+            )
+            await service.trigger(session.id)
+            release.set()
+            while service.running():
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.2)
+
+            assert extractor_calls == 1
+            assert not service.running()
+            assert (await service.coverage(session.id)).uncovered_count == 1
+
+    asyncio.run(scenario())
+
+
+def test_code_coverage_is_hashed_off_the_event_loop(tmp_path, monkeypatch):
+    import threading
+
+    from verstehen.graph import extraction_service
+
+    threads = []
+    real = extraction_service.code_coverage_of
+
+    def recording(*args):
+        threads.append(threading.current_thread())
+        return real(*args)
+
+    monkeypatch.setattr(extraction_service, "code_coverage_of", recording)
+
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await record_conversation(
+                service,
+                session.id,
+                "p1",
+                "claude",
+                "conv-1",
+                copy_fixture(tmp_path, "claude.jsonl", "claude.jsonl"),
+            )
+            await service.code_coverage(session.id)
+
+    asyncio.run(scenario())
+    assert threads and all(t is not threading.main_thread() for t in threads)
+
+
+def test_code_prompt_is_built_from_the_shared_pieces():
+    from verstehen.graph import prompts
+
+    for piece in prompts.EXTRACTION_CORE.values():
+        assert piece in prompts.CODE_EXTRACTOR_INSTRUCTIONS
+        assert piece in prompts.EXTRACTOR_INSTRUCTIONS
+    assert prompts.CODE_EXTRACTOR_INSTRUCTIONS.startswith(prompts.CODE_PREAMBLE)
+    assert prompts.CODE_EXTRACTOR_INSTRUCTIONS.endswith(prompts.SESSION_MESSAGE_ID_RULE)
+    assert "LEARNER and AGENT lines" in prompts.CODE_PREAMBLE
+    assert "THE GOAL: capture the knowledge that came up" in (
+        prompts.CODE_EXTRACTOR_INSTRUCTIONS
+    )

@@ -1,13 +1,20 @@
 import base64
 import re
 import xml.etree.ElementTree as ET
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 from xml.dom import minidom
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 from pydantic_ai import Agent, BinaryContent
+from pydantic_ai.capabilities import ProcessHistory
 from pydantic_ai.exceptions import UsageLimitExceeded
-from pydantic_ai.messages import ModelMessage, UserContent
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ToolReturnPart,
+    UserContent,
+    UserPromptPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.tools import ToolReturn
 from pydantic_ai.usage import RunUsage, UsageLimits
@@ -21,6 +28,11 @@ from verstehen.jobs.workers.common import (
     run_cpu,
     worker_tool,
 )
+from verstehen.teaching.images import PreparedImage
+from verstehen.teaching.pdf_figure import PdfFigureImage
+
+if TYPE_CHECKING:
+    from verstehen.jobs.workers.pdf_figure import PdfFigureSource
 
 INSTRUCTIONS = """You are a visual maker — a diagram author + renderer for precise, spatial figures. You
 receive a brief describing ONE idea that needs exact placement (coordinate geometry, number lines,
@@ -81,7 +93,35 @@ figure is that picture with marks on it, not a new drawing:
 - If a feature the brief names is not in the picture, never guess where it is: leave it unmarked and say
   so in your notes."""
 
+PDF_INSTRUCTIONS = """FINDING THE FIGURE ON A PDF PAGE — the picture you were given is one whole page of the learner's PDF
+(often a lecture slide), and the brief names one figure on it:
+
+- Find that figure on the page first. Then call crop_page with a box, in the page image's pixels, that
+  holds the whole figure (with its labels, axes, and legend) plus a small margin, and leaves out the slide
+  title, footer, logos, and unrelated text unless the brief needs them.
+- Look at the crop that comes back. If any of the figure is cut off, or the box holds too much, call
+  crop_page again with a corrected box, always measured on the original page image.
+- The crop is the picture you annotate: place it at the W×H given with the crop. Cropping again replaces
+  it and discards any SVG you wrote, so settle the crop before you draw.
+- If the figure fills the page, skip crop_page and annotate the whole page.
+- If the figure the brief names is not on this page, write no SVG: finish with notes saying so and what
+  the page shows instead."""
+
 LOOK_MESSAGE = "Here is the current render of your SVG — inspect it critically (geometry, labels, clipping, readability):"
+
+CROP_LOOK_PREFIX = "Here is your crop ("
+
+
+def crop_look_message(width: int, height: int) -> str:
+    return f"{CROP_LOOK_PREFIX}{width}×{height} px) — check it holds the whole figure the brief names, with nothing cut off:"
+
+
+def superseded_crop_text(width: int, height: int, discarded_svg: bool) -> str:
+    return (
+        f"Cropped: {width}×{height} px — superseded by a later successful crop in this reply. This preview is not shown; do not annotate it."
+        + (" This crop discarded the SVG that preceded it." if discarded_svg else "")
+    )
+
 
 UNLOOKED_FINISH_MESSAGE = "You finished without looking at a render of your final SVG. Above is its render. If it is correct and clean, reply with just your notes; otherwise call write_svg with fixes and render again."
 
@@ -92,17 +132,65 @@ EDIT_DESCRIPTION = "Replace one exact spot in the current SVG: old_text must app
 RENDER_DESCRIPTION = (
     "Render the current SVG to a PNG and show it to you for inspection. No arguments."
 )
+CROP_DESCRIPTION = (
+    "Crop the PDF page to the figure. x, y, width and height are a box in the pixels of the page image you were shown "
+    "(origin top-left). The crop is re-rendered sharp from the PDF and becomes the picture you annotate. "
+    "If you request multiple crops in one reply, only the last successful crop is shown and used. "
+    "A successful crop discards any SVG written so far."
+)
 
 LEARNER_IMAGE_HREF = "learner-image"
 
 
-class LearnerImage(BaseModel):
-    path: str
-    snapshot_id: str
-    data: bytes
-    mime_type: str
-    width: int
-    height: int
+def look_text(part: object) -> str:
+    """The first text of a tool's image message, or an empty string for any other part."""
+    if not isinstance(part, UserPromptPart) or isinstance(part.content, str):
+        return ""
+    first = part.content[0] if part.content else ""
+    return first if isinstance(first, str) else ""
+
+
+def show_only_last_crop(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """In the reply just answered, keep only the last successful crop's image, and drop renders made before it."""
+    request = messages[-1]
+    if not isinstance(request, ModelRequest):
+        return messages
+    crops = [
+        part
+        for part in request.parts
+        if isinstance(part, ToolReturnPart)
+        and isinstance(part.metadata, dict)
+        and "crop" in part.metadata
+    ]
+    if not crops:
+        return messages
+    superseded = {
+        part.tool_call_id: superseded_crop_text(
+            part.metadata["crop"]["width"],
+            part.metadata["crop"]["height"],
+            part.metadata["crop"]["discarded_svg"],
+        )
+        for part in crops[:-1]
+    }
+    last = max(
+        index
+        for index, part in enumerate(request.parts)
+        if look_text(part).startswith(CROP_LOOK_PREFIX)
+    )
+    request.parts = [
+        ToolReturnPart(
+            part.tool_name,
+            superseded[part.tool_call_id],
+            part.tool_call_id,
+            metadata=part.metadata,
+        )
+        if isinstance(part, ToolReturnPart) and part.tool_call_id in superseded
+        else part
+        for index, part in enumerate(request.parts)
+        if not (look_text(part).startswith(CROP_LOOK_PREFIX) and index != last)
+        and not (look_text(part) == LOOK_MESSAGE and index < last)
+    ]
+    return messages
 
 
 def annotation_placement_problem(svg: str, width: int, height: int) -> str | None:
@@ -198,7 +286,7 @@ def annotation_placement_problem(svg: str, width: int, height: int) -> str | Non
     return None
 
 
-def render_svg(svg: str, image: LearnerImage | None = None) -> bytes:
+def render_svg(svg: str, image: PreparedImage | None = None) -> bytes:
     import resvg_py
 
     if image:
@@ -232,26 +320,35 @@ async def run_visual_maker(
     input: VisualInput,
     model: Model,
     *,
-    learner_image: LearnerImage | None = None,
+    learner_image: PreparedImage | None = None,
+    pdf: "PdfFigureSource | None" = None,
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
     max_iterations: int = 8,
 ) -> VisualResult:
-    image = learner_image
+    image = pdf.page_image if pdf else learner_image
     if input.image and image is None:
         return VisualResult(
             svg="",
             notes="FAILED: showing the learner's image to the maker failed — no learner image supplied",
         )
+    if pdf:
+        heading = "Brief for ONE annotated figure from the learner's PDF (from the teacher, verbatim — it is everything you know):"
+    elif image:
+        heading = "Brief for ONE annotated image (from the teacher, verbatim — it is everything you know):"
+    else:
+        heading = "Brief for ONE precise figure (from the teacher, verbatim — it is everything you know):"
     prompt = "\n".join(
         [
-            "Brief for ONE annotated image (from the teacher, verbatim — it is everything you know):"
-            if image
-            else "Brief for ONE precise figure (from the teacher, verbatim — it is everything you know):",
+            heading,
             input.brief.strip() or "(no brief)",
             "",
             *(
                 [
+                    f'Page {pdf.page} of the learner\'s PDF follows: {image.width}×{image.height} px. Find the figure the brief names, then crop_page to it — or, if it fills the page, place the whole page with <image href="{LEARNER_IMAGE_HREF}" … width="{image.width}" height="{image.height}"/>.'
+                ]
+                if pdf and image
+                else [
                     f'The learner\'s image follows: {image.width}×{image.height} px. Place it with <image href="{LEARNER_IMAGE_HREF}" … width="{image.width}" height="{image.height}"/>.'
                 ]
                 if image
@@ -326,6 +423,42 @@ async def run_visual_maker(
             content=[LOOK_MESSAGE, BinaryContent(data=png, media_type="image/png")],
         )
 
+    async def crop_page(
+        x: Annotated[float, Field(description="Left edge, in page-image pixels.")],
+        y: Annotated[float, Field(description="Top edge, in page-image pixels.")],
+        width: Annotated[float, Field(description="Box width, in page-image pixels.")],
+        height: Annotated[
+            float, Field(description="Box height, in page-image pixels.")
+        ],
+    ) -> ToolReturn[str] | str:
+        nonlocal image, current, rendered
+        assert pdf
+        try:
+            cropped = await pdf.crop(x, y, width, height)
+        except Exception as error:
+            return f"ERROR: crop failed — {error}."
+        discarded = bool(current)
+        image, current, rendered = cropped, "", ""
+        size = f"{cropped.width}×{cropped.height}"
+        await note(f"crop_page: {size} px")
+        return ToolReturn(
+            return_value=f'Cropped: {size} px — the crop follows in the next message. It is now the picture you annotate: place it with <image href="{LEARNER_IMAGE_HREF}" … width="{cropped.width}" height="{cropped.height}"/>.'
+            + (
+                " Your earlier SVG was discarded; write_svg again." if discarded else ""
+            ),
+            content=[
+                crop_look_message(cropped.width, cropped.height),
+                BinaryContent(data=cropped.data, media_type=cropped.mime_type),
+            ],
+            metadata={
+                "crop": {
+                    "width": cropped.width,
+                    "height": cropped.height,
+                    "discarded_svg": discarded,
+                }
+            },
+        )
+
     def finish(notes: str) -> VisualResult:
         if not current:
             return VisualResult(
@@ -338,8 +471,10 @@ async def run_visual_maker(
             notes=notes or None,
             image=VisualImage(
                 path=image.path,
-                snapshot_id=image.snapshot_id,
-                extension="png" if image.mime_type == "image/png" else "jpeg",
+                snapshot_id=image.sha256,
+                extension=image.extension,
+                page=image.page if isinstance(image, PdfFigureImage) else None,
+                crop=image.crop if isinstance(image, PdfFigureImage) else None,
             )
             if image
             else None,
@@ -347,14 +482,18 @@ async def run_visual_maker(
 
     agent = Agent(
         WorkerModel(model, "visualMaker", on_usage),
-        system_prompt=INSTRUCTIONS + ("\n\n" + IMAGE_INSTRUCTIONS if image else ""),
+        system_prompt=INSTRUCTIONS
+        + ("\n\n" + IMAGE_INSTRUCTIONS if image else "")
+        + ("\n\n" + PDF_INSTRUCTIONS if pdf else ""),
         deps_type=type(None),
         output_type=str | None,
         tools=[
+            *([worker_tool(crop_page, "crop_page", CROP_DESCRIPTION)] if pdf else []),
             worker_tool(write, "write_svg", WRITE_DESCRIPTION),
             worker_tool(edit, "edit_svg", EDIT_DESCRIPTION),
             worker_tool(render, "render_svg", RENDER_DESCRIPTION),
         ],
+        capabilities=[ProcessHistory(show_only_last_crop)],
         retries=max_iterations,
     )
     usage = RunUsage()

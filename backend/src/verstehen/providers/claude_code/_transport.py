@@ -617,7 +617,7 @@ class _SDKStream(httpx2.AsyncByteStream):
                     raise UnexpectedModelBehavior("SDK proposed an undeclared tool.")
                 block["name"] = self.names[name]
                 event["content_block"] = block
-                self.hold = self.has_tools = True
+                self.has_tools = True
         elif kind == "message_delta":
             reason = _object(event.get("delta")).get("stop_reason")
             if isinstance(reason, str):

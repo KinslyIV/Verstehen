@@ -12,6 +12,8 @@ from verstehen.desktop.server import DesktopServer, ServerStartupError
 
 ORIGIN = "http://127.0.0.1:28420"
 PROBE = Path(__file__).with_name("desktop_probe.py")
+FOLDER_PICKER_PROBE = Path(__file__).with_name("folder_picker_probe.py")
+FILE_PICKER_PROBE = Path(__file__).with_name("file_picker_probe.py")
 
 
 @pytest.mark.parametrize(
@@ -132,12 +134,15 @@ def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
         "setTimeout(() => { location.href = 'https://example.com/' }, 500);"
         "</script></body>"
     )
-    result = run_probe(PROBE, tmp_path, spa, "6")
+    result = run_probe(PROBE, tmp_path, spa, "6", "health 200")
     assert result["backend_loaded_when_shown"] is False
     assert result["backend_loaded_after_start"] is True
     assert result["origin"].startswith("http://127.0.0.1:")
     assert result["text"] == "health 200"
     assert result["has_icon"] is True
+    assert result["wheel_scroll_lines"] == 6
+    assert result["can_copy"] is True
+    assert result["can_paste"] is False
     assert result["opened"] == ["https://code.claude.com/docs/en/setup"]
     assert result["refused_links"] == ["https://example.com/"]
     assert result["url"] == result["origin"] + "/"
@@ -152,8 +157,8 @@ def test_f12_opens_devtools_only_when_enabled_and_they_close_with_the_window(
 ):
     spa = tmp_path / "spa"
     spa.mkdir()
-    (spa / "index.html").write_text("<body>app</body>")
-    result = run_probe(PROBE, tmp_path, spa, "6", VERSTEHEN_DEVTOOLS="1")
+    (spa / "index.html").write_text("<body>app loaded</body>")
+    result = run_probe(PROBE, tmp_path, spa, "6", "app loaded", VERSTEHEN_DEVTOOLS="1")
     assert result["devtools_shown"] is True
     assert result["devtools_url"].startswith("devtools://")
     assert result["devtools_closed_with_window"] is True
@@ -161,7 +166,9 @@ def test_f12_opens_devtools_only_when_enabled_and_they_close_with_the_window(
 
 @pytest.mark.slow
 def test_the_window_shows_why_the_server_did_not_start(tmp_path: Path):
-    result = run_probe(PROBE, tmp_path, tmp_path / "missing", "4")
+    result = run_probe(
+        PROBE, tmp_path, tmp_path / "missing", "4", "Verstehen couldn't start"
+    )
     assert "Verstehen couldn't start" in result["text"]
     assert "verstehen.log" in result["text"]
 
@@ -169,7 +176,9 @@ def test_the_window_shows_why_the_server_did_not_start(tmp_path: Path):
 @pytest.mark.slow
 def test_the_window_shows_the_failure_when_the_data_dir_is_a_file(tmp_path: Path):
     (tmp_path / "data").write_text("not a directory")
-    result = run_probe(PROBE, tmp_path, tmp_path / "spa", "4")
+    result = run_probe(
+        PROBE, tmp_path, tmp_path / "spa", "4", "Verstehen couldn't start"
+    )
     assert "Verstehen couldn't start" in result["text"]
     assert "data" in result["text"]
 
@@ -191,9 +200,11 @@ def test_stop_before_or_during_start_leaves_no_server_running(
     racing = DesktopServer(on_exit=lambda: None)
     original_config = desktop_server.uvicorn_config
 
-    def stop_during_start(settings, demo_runner=None):
+    def stop_during_start(
+        settings, demo_runner=None, folder_picker=None, file_picker=None
+    ):
         racing.stop()
-        return original_config(settings, demo_runner)
+        return original_config(settings, demo_runner, folder_picker, file_picker)
 
     monkeypatch.setattr(desktop_server, "uvicorn_config", stop_during_start)
     racing.start()
@@ -228,3 +239,75 @@ raise SystemExit(app.exec())
         check=False,
     )
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.slow
+def test_desktop_folder_picker_runs_on_qt_thread_and_cancels_on_abort(tmp_path: Path):
+    done = subprocess.run(
+        [sys.executable, str(FOLDER_PICKER_PROBE)],
+        env={
+            **os.environ,
+            "VERSTEHEN_DATA_DIR": str(tmp_path / "data"),
+            "QT_QPA_PLATFORM": "offscreen",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout.splitlines()[-1])
+    assert result == {
+        "first": "/tmp/chosen-project",
+        "second": None,
+        "concurrent": ["/tmp/concurrent-a", "/tmp/concurrent-b"],
+        "overlapped": False,
+        "inflight_cancelled": True,
+        "post_abort_cancelled": True,
+        "calls": [
+            {
+                "on_qt_thread": True,
+                "parent_matches": True,
+                "start_dir_is_home": True,
+            }
+        ]
+        * 5,
+    }
+
+
+@pytest.mark.slow
+def test_desktop_file_picker_returns_paths_and_empty_list_on_cancel(tmp_path: Path):
+    done = subprocess.run(
+        [sys.executable, str(FILE_PICKER_PROBE)],
+        env={
+            **os.environ,
+            "VERSTEHEN_DATA_DIR": str(tmp_path / "data"),
+            "QT_QPA_PLATFORM": "offscreen",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout.splitlines()[-1]) == {
+        "chosen": ["/tmp/a.pdf", "/tmp/b.md"],
+        "cancelled": [],
+        "on_qt_thread": True,
+        "parent_matches": True,
+        "start_dir_is_home": True,
+        "post_abort_cancelled": True,
+    }
+
+
+def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from verstehen.desktop.shell import expose_page_gc
+
+    monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+    expose_page_gc()
+    assert (
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"]
+        == "--disable-gpu --js-flags=--expose-gc"
+    )

@@ -48,7 +48,6 @@ from verstehen.jobs.workers.pdf_ops import pdf_extract, pdf_render
 from verstehen.jobs.workers.research import INSTRUCTIONS, instructions, run_researcher
 from verstehen.jobs.workers.search import brave_search, choose_search, tavily_search
 from verstehen.jobs.workers.visual import (
-    LearnerImage,
     annotation_placement_problem,
     run_visual_maker,
 )
@@ -63,6 +62,7 @@ from verstehen.providers.accounts import Account
 from verstehen.providers.fake import FakeAccountAdapter, fake_model, script_role
 from verstehen.store.settings import FileAccessSettings, ModelPick
 from verstehen.teaching.files.access import SourceAccess
+from verstehen.teaching.images import PreparedImage
 
 
 @pytest.fixture
@@ -512,11 +512,10 @@ def test_annotation_keeps_placeholder_and_snapshot_reference():
     buffer = io.BytesIO()
     with Image.new("RGB", (10, 10), "white") as image:
         image.save(buffer, format="PNG")
-    learner = LearnerImage(
+    learner = PreparedImage(
         path="/learner/picture.png",
-        snapshot_id="snapshot",
         data=buffer.getvalue(),
-        mime_type="image/png",
+        extension="png",
         width=10,
         height=10,
     )
@@ -532,7 +531,7 @@ def test_annotation_keeps_placeholder_and_snapshot_reference():
     )
     assert result.svg == svg and "base64" not in result.svg
     assert result.image is not None
-    assert result.image.snapshot_id == "snapshot"
+    assert result.image.snapshot_id == learner.sha256
     assert annotation_placement_problem(
         svg.replace("learner-image", "https://other.test"), 10, 10
     )
@@ -1050,3 +1049,15 @@ def test_search_clients_preserve_lh_null_field_fallbacks(engine):
             assert await search("q", 5, "key", client) == []
 
     asyncio.run(run())
+
+
+def test_pdf_tools_refuse_a_non_pdf_named_pdf(tmp_path):
+    import pymupdf
+
+    from verstehen.jobs.workers.pdf_ops import pdf_info
+
+    with pymupdf.open() as document:
+        document.new_page(width=10, height=10)
+        (tmp_path / "notes.pdf").write_bytes(document[0].get_pixmap().tobytes("png"))
+    with pytest.raises(ValueError, match="not a PDF"):
+        pdf_info(tmp_path / "notes.pdf")

@@ -27,6 +27,22 @@ QUESTION_KINDS: dict[str, QuestionKind] = {
 }
 
 
+OPTION_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def option_letter_at(display_index: int) -> str | None:
+    """The letter for a one-based displayed position, or None past Z."""
+    return OPTION_LETTERS[display_index - 1] if 1 <= display_index <= 26 else None
+
+
+def displayed_option_letter(
+    order: dict[str, int] | None, display_index: int
+) -> str | None:
+    """The displayed letter only when the saved optionOrder maps it."""
+    letter = option_letter_at(display_index)
+    return letter if letter and order and letter in order else None
+
+
 class OptionSnapshot(BaseModel):
     index: int
     label: str
@@ -44,6 +60,7 @@ class QuestionAnswer(BaseModel):
     question_type: Literal["predict", "check"] | None = None
     question_text: str
     options: list[OptionSnapshot] | None = None
+    option_order: dict[str, int] | None = None
     dont_know: bool
     answers: list[OptionAnswer]
     other: str | None = None
@@ -88,9 +105,23 @@ def compact_answer_for_model(answer: QuestionAnswer) -> str:
     else:
         if answer.dont_know:
             compact["dontKnow"] = True
+        if answer.option_order:
+            compact["optionOrder"] = answer.option_order
         if answer.answers:
             compact["answers"] = [
-                {"index": option.index, "label": option.label}
+                {
+                    "index": option.index,
+                    "label": option.label,
+                    **(
+                        {"letter": letter}
+                        if (
+                            letter := displayed_option_letter(
+                                answer.option_order, option.index
+                            )
+                        )
+                        else {}
+                    ),
+                }
                 for option in answer.answers
             ]
         if answer.text:

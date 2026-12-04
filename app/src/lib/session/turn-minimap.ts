@@ -20,6 +20,13 @@ function excerptOf(text: string) {
 	return flat.length > EXCERPT_LENGTH ? `${flat.slice(0, EXCERPT_LENGTH).trimEnd()}…` : flat;
 }
 
+/** The text of a learner message, or a note about its images when it has no text. */
+function learnerText(entry: { text: string; images?: unknown[] }) {
+	const count = entry.images?.length ?? 0;
+	if (entry.text.trim() || count === 0) return entry.text;
+	return count === 1 ? '[Attached image]' : `[${count} attached images]`;
+}
+
 function answerText(answer: QuestionAnswer) {
 	if (answer.dont_know) return "I don't know";
 	const picked = new Set(answer.answers.map(({ index }) => index));
@@ -41,7 +48,7 @@ export function turnTicks(
 		if (!id) continue;
 		const card = cards.get(id);
 		if (entry.kind === 'user') {
-			ticks.push({ id, kind: 'message', label: 'You', excerpt: excerptOf(entry.text) });
+			ticks.push({ id, kind: 'message', label: 'You', excerpt: excerptOf(learnerText(entry)) });
 		} else if (card && !card.answer.dismissed) {
 			const answer = answerText(card.answer);
 			ticks.push({

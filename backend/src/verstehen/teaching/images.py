@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 import stat
 from io import BytesIO
@@ -10,8 +11,13 @@ from pydantic_ai import Tool
 from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.tools import ToolReturn
 
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore
-from verstehen.teaching.files.access import SourceAccess, regular_file
+from verstehen.teaching.files.access import (
+    SourceAccess,
+    regular_file,
+    session_source_access,
+)
 from verstehen.teaching.files.read import save_attachment
 from verstehen.teaching.image_dimensions import bounded, check_image_dimensions
 from verstehen.teaching.tool_schema import TeachingToolSchema
@@ -33,7 +39,8 @@ class LearnerImage(BaseModel):
     height: int
 
 
-def supported_image(data: bytes) -> bool:
+def supported_image(data: bytes, *, allow_animated_png: bool = False) -> bool:
+    """Whether the bytes look like a supported image; animated PNGs only when `allow_animated_png`."""
     if data.startswith(b"\xff\xd8\xff"):
         return data[3:4] != b"\xf7"
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -43,7 +50,7 @@ def supported_image(data: bytes) -> bool:
         while offset + 8 <= len(data):
             kind = data[offset + 4 : offset + 8]
             if kind == b"acTL":
-                return False
+                return allow_animated_png
             if kind == b"IDAT":
                 break
             offset += 12 + int.from_bytes(data[offset : offset + 4], "big")
@@ -122,33 +129,67 @@ def normalize_image(data: bytes) -> tuple[bytes, Literal["png", "jpeg"], int, in
         )
 
 
+class PreparedImage(BaseModel):
+    """A learner image read and normalized in memory, not yet saved."""
+
+    path: str
+    data: bytes
+    extension: Literal["png", "jpeg"]
+    width: int
+    height: int
+
+    @property
+    def mime_type(self) -> Literal["image/png", "image/jpeg"]:
+        return "image/png" if self.extension == "png" else "image/jpeg"
+
+    @property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.data).hexdigest()
+
+
+def prepare_learner_image(path: str, access: SourceAccess) -> PreparedImage:
+    absolute = check_learner_image(path, access)
+    with regular_file(absolute) as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("Image is not a regular file")
+        data = stream.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("Image exceeds 25 MiB; provide a smaller image")
+    if not supported_image(data):
+        raise ValueError(f"Not a supported image: {absolute}")
+    stored, extension, width, height = normalize_image(data)
+    return PreparedImage(
+        path=str(absolute),
+        data=stored,
+        extension=extension,
+        width=width,
+        height=height,
+    )
+
+
 async def load_learner_image(
     path: str, access: SourceAccess, data_dir: Path
 ) -> LearnerImage:
     def load() -> LearnerImage:
-        absolute = check_learner_image(path, access)
-        with regular_file(absolute) as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError("Image is not a regular file")
-            data = stream.read(MAX_IMAGE_BYTES + 1)
-        if len(data) > MAX_IMAGE_BYTES:
-            raise ValueError("Image exceeds 25 MiB; provide a smaller image")
-        if not supported_image(data):
-            raise ValueError(f"Not a supported image: {absolute}")
-        stored, extension, width, height = normalize_image(data)
-        attachment = save_attachment(stored, extension, data_dir)
+        image = prepare_learner_image(path, access)
+        attachment = save_attachment(image.data, image.extension, data_dir)
         return LearnerImage(
-            path=str(absolute),
-            mime_type="image/png" if extension == "png" else "image/jpeg",
+            path=image.path,
+            mime_type=image.mime_type,
             sha256=attachment.sha256,
-            width=width,
-            height=height,
+            width=image.width,
+            height=image.height,
         )
 
     return await asyncio.to_thread(load)
 
 
-def show_image_tool(settings_store: SettingsStore, data_dir: Path) -> Tool[None]:
+def show_image_tool(
+    settings_store: SettingsStore,
+    data_dir: Path,
+    session_files_store: SessionFilesStore | None = None,
+    session_id: str | None = None,
+) -> Tool[None]:
     async def show_image(
         path: Annotated[
             str,
@@ -162,9 +203,8 @@ def show_image_tool(settings_store: SettingsStore, data_dir: Path) -> Tool[None]
         ] = "",
     ) -> ToolReturn[str]:
         try:
-            settings = await settings_store.read_file_access()
-            access = await asyncio.to_thread(
-                SourceAccess, settings, data_dir, Path.home()
+            access = await session_source_access(
+                settings_store, session_files_store, session_id, data_dir
             )
             image = await load_learner_image(path, access, data_dir)
         except (OSError, ValueError) as error:

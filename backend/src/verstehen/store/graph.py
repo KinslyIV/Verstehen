@@ -10,7 +10,12 @@ from aiosqlite import Connection
 from pydantic import BaseModel, Field
 
 from verstehen.store.database import Database
-from verstehen.store.sync_log import append_sync_log, record_tombstone, utc_now
+from verstehen.store.sync_log import (
+    append_sync_log,
+    is_code_session,
+    record_tombstone,
+    utc_now,
+)
 
 
 def timestamp() -> str:
@@ -276,6 +281,8 @@ async def write_ledger(
             old_placements = previous.organization.placements
             new_placements = ledger.organization.placements
             for id in sorted(set(old_placements) - set(new_placements)):
+                if await is_code_session(connection, id):
+                    continue
                 await record_tombstone(
                     connection, entity="graph_source_placement", entity_id=id
                 )
@@ -287,7 +294,9 @@ async def write_ledger(
                     payload={"id": id},
                 )
             for id, placement in new_placements.items():
-                if old_placements.get(id) != placement:
+                if old_placements.get(id) != placement and not (
+                    await is_code_session(connection, id)
+                ):
                     await append_sync_log(
                         connection,
                         entity="graph_source_placement",

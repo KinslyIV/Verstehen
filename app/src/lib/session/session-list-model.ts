@@ -1,19 +1,28 @@
 import type { SessionItem } from '#lib/api/client.js';
+import { clientMode } from '#lib/api/connection.js';
 import { timeAgo } from './time-ago.js';
 
-export type KindFilter = 'teach' | 'practice' | 'chat' | 'all';
+export type KindFilter = 'teach' | 'practice' | 'chat' | 'code' | 'all';
 export const kindFilters: { value: KindFilter; label: string }[] = [
 	{ value: 'teach', label: 'Teaching' },
 	{ value: 'practice', label: 'Practice' },
 	{ value: 'chat', label: 'Chat' },
+	{ value: 'code', label: 'Code' },
 	{ value: 'all', label: 'All' }
 ];
 const storageKey = 'verstehen-session-kind-filter';
 
-export function readKindFilter(): KindFilter {
+export function availableKindFilters(
+	remote = clientMode() === 'remote'
+): { value: KindFilter; label: string }[] {
+	return remote ? kindFilters.filter((item) => item.value !== 'code') : kindFilters;
+}
+
+export function readKindFilter(remote = clientMode() === 'remote'): KindFilter {
 	try {
 		const stored = localStorage.getItem(storageKey);
-		return kindFilters.some(({ value }) => value === stored) ? (stored as KindFilter) : 'all';
+		const allowed = availableKindFilters(remote);
+		return allowed.some(({ value }) => value === stored) ? (stored as KindFilter) : 'all';
 	} catch {
 		return 'all';
 	}
@@ -27,8 +36,11 @@ export function saveKindFilter(filter: KindFilter): void {
 	}
 }
 
-export const kindIncludes = (filter: KindFilter) => (session: SessionItem) =>
-	filter === 'all' || session.kind === filter;
+/** Whether the sidebar lists the session: a remote client never lists Code sessions. */
+export const kindIncludes =
+	(filter: KindFilter, remote = clientMode() === 'remote') =>
+	(session: SessionItem) =>
+		(!remote || session.kind !== 'code') && (filter === 'all' || session.kind === filter);
 
 const openFoldersKey = 'verstehen-sidebar-open-folders';
 

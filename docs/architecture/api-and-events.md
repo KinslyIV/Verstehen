@@ -11,7 +11,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md#ev
 
 Backend, `backend/src/verstehen/api/`: one router per area (`auth.py`, `sync.py`, `sync_status.py`,
 `server_setup.py`, `sessions.py`, `jobs.py`, `side_chats.py`, `graph.py`, `providers.py`,
-`chatgpt.py`, `claude_code.py`, `tools.py`, `plugins.py`, `demo_browser.py` (not mounted on the desktop), `images.py`, `health.py`), `access.py`
+`chatgpt.py`, `claude_code.py`, `tools.py`, `plugins.py`, `code.py` and `terminal_ws.py` (desktop and verification only, [terminal](terminal.md)), `demo_browser.py` (not mounted on the desktop), `images.py`, `health.py`), `access.py`
 (`authenticate_server_request`, `request_refusal`), and `deps.py` (services from `app.state`, wired
 in `app.py`).
 
@@ -22,7 +22,7 @@ types stay behind the client.
 
 | Area | Routes |
 |---|---|
-| Sessions | `GET POST /api/sessions` (`POST` takes `kind`: `teach` or `practice`, and optional `folder_id` (400 when the folder is gone); list items carry `kind`, `pending_question`, `pending_problem`); `GET PATCH DELETE /api/sessions/{id}`; `GET …/item` (one list row, built as the list builds it; `null` once the session is gone), `GET …/coverage` (the snapshot's coverage alone), and `GET …/stats` (context, cache hit rate, per-turn usage, plan labels); `POST …/input`, `…/steer`, `…/dismiss`, `…/abort`; `GET …/stream` (SSE); `PUT …/artifact-views/{entry_id}` |
+| Sessions | `GET POST /api/sessions` (`POST` takes `kind`: `teach`, `practice`, or `chat`, and optional `folder_id` (400 when the folder is gone); list items carry `kind`, `pending_question`, `pending_problem`); `GET PATCH DELETE /api/sessions/{id}`; `GET …/item` (one list row, built as the list builds it; `null` once the session is gone), `GET …/coverage` (the snapshot's coverage alone), and `GET …/stats` (context, cache hit rate, per-turn usage, plan labels); `POST …/input`, `…/steer`, `…/dismiss`, `…/abort`; `GET …/stream` (SSE); `PUT …/artifact-views/{entry_id}`; `POST …/settings-proposals/{tool_call_id}/apply` (`{item_ids}`) and `…/dismiss` (chat sessions; both reply `{tool_call_id, items}`) |
 | Events | `GET /api/events` (SSE) |
 | Jobs | `GET /api/jobs?session=…` (also runs the recovery sweep); `POST /api/jobs/{id}/abort` |
 | Side chat | `GET POST /api/sessions/{id}/side-chats`; `GET …/side-chats/{thread}/stream` (SSE); `POST …/side-chats/{thread}/stop` |
@@ -35,6 +35,8 @@ types stay behind the client.
 | Server setup | `GET POST /api/server/install`; `POST /api/server/trust-host`; `POST /api/server/connect`; `POST /api/server/disconnect`; `GET /api/server/accounts/claude-code`; `GET POST /api/server/accounts/chatgpt`; `GET /api/server/accounts/chatgpt/sign-in/{id}`; `DELETE /api/server/accounts/chatgpt/{id}`; `GET /api/server/devices`; `POST /api/server/pairing-code`; `DELETE /api/server/devices/{id}` (laptop mode only; `404` in server mode) |
 | Tools | `GET /api/search-keys`; `PUT DELETE /api/search-keys/{engine}`; `GET /api/demo-browser`; `GET POST /api/demo-browser/download` |
 | Plugins | `GET /api/plugins`; `POST /api/plugins/refresh`; `PUT /api/plugins/{id}/enabled`; `POST /api/plugins/{id}/call/{name}` (JSON in and out); `GET /api/plugins/{id}/files/{path}` (the manifest's `main`, `styles`, and `assets/`). The list reports `error` for a plugins-level problem (an unreadable state file or folder). Plugins load only in the desktop app, or in browser-only mode with `VERSTEHEN_PLUGINS=1`; otherwise the list is empty ([plugins](plugins.md)). |
+| Code and terminals | `POST /api/code/sessions`; `GET /api/code/sessions/{id}` (folder, layout, running terminals); `PUT …/layout` (saves the layout and reconciles its terminals); `POST …/restore` (reconciles the saved layout, restarting exited panes); `GET /api/code/recent-folders`; `POST /api/code/pick-folder`; `GET /api/terminal/agents`; `GET /api/terminal/fonts`; `GET /api/terminal/font-file`; WebSocket `GET /api/terminals/{id}/ws` (desktop mode, or verification mode with `VERSTEHEN_VERIFY_TOKEN`; `404` elsewhere; cookie required; `Origin` must match; see [terminal](terminal.md)) |
+| Session files | `POST /api/files/pick-folder`; `POST /api/files/pick-files`; `GET /api/files/sessions/{id}` (attachments and viewer state); `POST DELETE /api/files/sessions/{id}/attachments`; `GET …/tree?root=&rel=` (one level); `GET …/content?path=` (an attached file, size-capped, `nosniff`); `PUT …/state` (viewer state, at most 64 KiB); `POST /api/files/pasted-image` (`{path}`: the bytes of a PNG, JPEG, GIF, WebP, or BMP file at an absolute laptop path the learner pasted, at most 25 MB, protected locations refused). Desktop mode or verification mode only; `404` elsewhere, `403` without the cookie, `400` for Code sessions. `POST /api/sessions` also takes `attached_paths` |
 | Other | `GET /api/images/{sha256}.{ext}`; `GET /api/health` |
 
 ## Events
@@ -86,6 +88,10 @@ In server mode under systemd, `GET /api/health` includes `X-Verstehen-Invocation
   (Capacitor with `androidScheme: 'http'`). The first device is bootstrapped with `verstehen mint-token <name>`,
   and additional devices pair with short-lived single-use codes via `/api/auth/pair`. The listener
   serves cleartext HTTP assuming a trusted Tailscale (WireGuard) network.
+- **Code and terminal paths** (`/api/code`, `/api/terminal`, `/api/terminals`) and **session files** (`/api/files`, both through `trusted_window_refusal` in `api/access.py`) exist only in desktop
+  mode and in verification mode (`VERSTEHEN_VERIFY_TOKEN`, at least 64 characters, browser-only
+  runs): 404 otherwise, 403 without the matching `verstehen_token` cookie. The WebSocket also
+  checks `Origin`.
 - **Browser-only mode** (neither `--server` nor `VERSTEHEN_SERVER`, as in `make dev` and `make verify`): LH's Host check
   and cross-site write check; `VERSTEHEN_ALLOWED_HOSTS` adds names.
 - **Startup:** `DesktopServer` (`desktop/server.py`) binds `127.0.0.1:28420` (a fixed port keeps the

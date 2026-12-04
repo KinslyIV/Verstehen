@@ -5,6 +5,7 @@
 	import {
 		deletePromptOverride,
 		getPrompts,
+		health,
 		savePromptOverride,
 		setPromptEnabled,
 		type PromptSegment,
@@ -18,9 +19,10 @@
 	let status = $state<'loading' | 'ready' | 'failed'>('loading');
 	let switching = $state(false);
 	let switchError = $state<string | null>(null);
+	let desktop = $state(false);
 	let open = $state<Open>();
 	let reading: AbortController | undefined;
-	const sections = $derived(prompts ? sectionedSegments(prompts) : []);
+	const sections = $derived(prompts ? sectionedSegments(prompts, desktop) : []);
 
 	async function load(background = false) {
 		reading?.abort();
@@ -36,7 +38,13 @@
 		}
 	}
 
-	onMount(() => void load());
+	onMount(() => {
+		void load();
+		void health().then(
+			(answer) => (desktop = answer.desktop === true),
+			() => {}
+		);
+	});
 	onDestroy(() => reading?.abort());
 
 	/** Shows an acknowledged switch at once, without clearing or dimming the list. */
@@ -48,7 +56,8 @@
 			teacher: update(prompts.teacher),
 			prober: update(prompts.prober),
 			practice: update(prompts.practice),
-			chat: update(prompts.chat)
+			chat: update(prompts.chat),
+			code: update(prompts.code)
 		};
 	}
 

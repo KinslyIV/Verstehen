@@ -10,13 +10,26 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
 from starlette.types import Scope
 
-from verstehen.api.access import authenticate_server_request, request_refusal
+from verstehen.api.access import (
+    CODE_UNAVAILABLE,
+    authenticate_server_request,
+    code_request_refusal,
+    files_request_refusal,
+    is_agent_path,
+    is_code_path,
+    is_files_path,
+    request_refusal,
+)
 from verstehen.api.auth import PairingCodeManager
 from verstehen.api.auth import router as auth_router
 from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
+from verstehen.api.code import router as code_router
+from verstehen.api.code_agent import router as code_agent_router
+from verstehen.api.code_mcp import CodeMcpEndpoint
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
@@ -26,14 +39,18 @@ from verstehen.api.plugins import router as plugins_router
 from verstehen.api.prompts import router as prompts_router
 from verstehen.api.providers import router as providers_router
 from verstehen.api.server_setup import router as server_setup_router
+from verstehen.api.session_files import router as session_files_router
 from verstehen.api.sessions import router as sessions_router
+from verstehen.api.settings_proposals import router as settings_proposals_router
 from verstehen.api.side_chats import router as side_chats_router
 from verstehen.api.sync import router as sync_router
 from verstehen.api.sync_status import router as sync_status_router
+from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
-from verstehen.config import Settings
+from verstehen.config import Settings, code_token
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
+from verstehen.graph.model import nodes_and_chains
 from verstehen.graph.service import GraphService
 from verstehen.jobs.runner import JobRunner
 from verstehen.jobs.workers.admission import WorkerAdmission
@@ -57,21 +74,29 @@ from verstehen.providers.resolve import ResolverService
 from verstehen.providers.search_keys import SearchKeysService
 from verstehen.providers.service import ProviderService
 from verstehen.session.events import Notification, Notifications
+from verstehen.session.files import SessionFilesService
 from verstehen.session.jobs import JobService
 from verstehen.session.runtime import RuntimeRegistry
-from verstehen.session.sessions import SessionService
+from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
+from verstehen.session.settings_proposals import SettingsProposalService
 from verstehen.session.stats import StatsService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
+from verstehen.session.upload_pins import UploadPins
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.artifact_views import ArtifactViewsStore
-from verstehen.store.database import open_database
+from verstehen.store.code_sessions import (
+    CodeAgentConversationsStore,
+    CodeSessionsStore,
+)
+from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.entries import EntriesStore
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
 from verstehen.store.plugins import PluginsStore
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import SideChatsStore
@@ -84,14 +109,29 @@ from verstehen.sync.provision import (
     ServerProxy,
 )
 from verstehen.sync.service import SyncService
-from verstehen.teaching.chat import ChatAccountStatus, ChatSearchKeysStatus
+from verstehen.teaching.chat import (
+    ChatAccountCatalog,
+    ChatAccountStatus,
+    ChatCatalogModel,
+    ChatSearchKeysStatus,
+)
+from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
+from verstehen.teaching.prompts import compose_instructions
+from verstehen.terminal.code_agent import CODE_MCP_PATH, CodeAgentLauncher
+from verstehen.terminal.folder_picker import (
+    FilePicker,
+    FolderPicker,
+    StaticFilePicker,
+    StaticFolderPicker,
+)
+from verstehen.terminal.service import TerminalService
 
 DESKTOP_CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-inline' https:; "
     "style-src 'self' 'unsafe-inline' https:; "
     "img-src 'self' data: blob: 'unsafe-inline' https:; "
     "font-src 'self' data: 'unsafe-inline' https:; "
-    "connect-src 'self' http://127.0.0.1:* 'unsafe-inline' https:"
+    "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* 'unsafe-inline' https:"
 )
 
 
@@ -113,7 +153,12 @@ class SinglePageFiles(StaticFiles):
         return response
 
 
-def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> FastAPI:
+def create_app(
+    settings: Settings,
+    demo_runner: DemoRunner | None = None,
+    folder_picker: FolderPicker | None = None,
+    file_picker: FilePicker | None = None,
+) -> FastAPI:
     """Build the API with database lifecycle and access checks; desktop mode also serves the app.
     The desktop shell injects its `demo_runner`; without one, demos run in Playwright's Chromium.
     """
@@ -121,7 +166,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         """Keep a migrated database available to routes for the application lifetime."""
-        async with open_database(settings.data_dir / "verstehen.db") as database:
+        async with open_database(settings.data_dir / DATABASE_FILE) as database:
             await migrate(database)
             app.state.database = database
             app.state.data_dir = settings.data_dir
@@ -129,6 +174,16 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
             runtimes = RuntimeRegistry()
             app.state.runtimes = runtimes
             sessions_store = SessionsStore(database)
+            app.state.code_sessions_store = CodeSessionsStore(database)
+            app.state.session_files_store = SessionFilesStore(database)
+            app.state.session_files_service = SessionFilesService(
+                sessions_store,
+                app.state.session_files_store,
+                settings.data_dir,
+            )
+            app.state.code_agent_conversations_store = CodeAgentConversationsStore(
+                database
+            )
             entries_store = EntriesStore(database)
             settings_store = SettingsStore(database)
             notifications = Notifications()
@@ -205,6 +260,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 wake_session,
                 jobs_changed,
                 settings.provider_events,
+                session_files_store=app.state.session_files_store,
             )
 
             async def before_side_ask(session_id: str) -> None:
@@ -229,6 +285,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 lambda session_id: runtimes.get(session_id).lock,
                 settings.provider_events,
                 prompt_edit_lock,
+                job_runner.images_lock,
             )
 
             def graph_changed(revision: int) -> None:
@@ -245,6 +302,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 graph_store,
                 sessions_store,
                 entries_store,
+                app.state.code_agent_conversations_store,
                 settings_store,
                 resolver_service,
                 provider_policy,
@@ -255,6 +313,24 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
             )
             app.state.extraction_service = extraction_service
             app.state.side_chat_service = side_chat_service
+            terminal_service = TerminalService(
+                code_agents=CodeAgentLauncher(
+                    lambda: compose_instructions(
+                        settings_store, settings.data_dir, "code", prompt_edit_lock
+                    ),
+                    app.state.code_agent_conversations_store,
+                )
+            )
+            app.state.terminal_service = terminal_service
+            app.state.images_lock = job_runner.images_lock
+            app.state.upload_pins = UploadPins()
+            async with job_runner.images_lock:
+                await asyncio.to_thread(
+                    prune_stale_unreferenced_images,
+                    settings.data_dir,
+                    await sessions_store.list_referenced_image_hashes(),
+                )
+            sync_service: SyncService | None = None
             app.state.session_service = SessionService(
                 sessions_store,
                 entries_store,
@@ -266,7 +342,19 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 settings.data_dir,
                 extraction_service,
                 graph_store,
+                job_runner.images_lock,
                 side_chat_service,
+                terminal_service=terminal_service,
+                session_files_store=app.state.session_files_store,
+                files_available=code_token(settings) is not None,
+                pinned_image_hashes=lambda: (
+                    app.state.upload_pins.live_hashes()
+                    | (
+                        sync_service.live_image_hashes()
+                        if sync_service is not None
+                        else set()
+                    )
+                ),
             )
 
             app.state.stats_service = StatsService(
@@ -354,6 +442,20 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                     effective_engine=status.effective_engine,
                 )
 
+            async def read_saved_catalog() -> list[ChatAccountCatalog]:
+                return [
+                    ChatAccountCatalog(
+                        account_id=entry.account.id,
+                        label=entry.account.label,
+                        usable=entry.account.usable,
+                        models=[
+                            ChatCatalogModel.model_validate(model, from_attributes=True)
+                            for model in entry.models
+                        ],
+                    )
+                    for entry in await asyncio.to_thread(catalog_store.read)
+                ]
+
             app.state.turn_service = turn_service = TurnService(
                 sessions_store,
                 entries_store,
@@ -375,6 +477,10 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 plugin_service,
                 accounts_status=read_accounts_status,
                 search_keys_status=read_search_keys_status,
+                saved_catalog=read_saved_catalog,
+                terminal_available=code_token(settings) is not None,
+                session_files_store=app.state.session_files_store,
+                images_lock=job_runner.images_lock,
             )
 
             app.state.job_service = JobService(
@@ -392,6 +498,20 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 sync_store,
                 prompt_edit_lock,
             )
+            app.state.settings_proposal_service = SettingsProposalService(
+                sessions_store,
+                entries_store,
+                settings_store,
+                runtimes,
+                notifications,
+                app.state.provider_service,
+                app.state.prompt_overrides_service,
+                plugin_service,
+                turn_service.delivery_service,
+                settings.data_dir,
+                prompt_edit_lock,
+                terminal_available=code_token(settings) is not None,
+            )
             sync_service = SyncService(
                 sync_store,
                 credentials_store,
@@ -400,6 +520,8 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
                 settings.data_dir,
                 prompt_lock=prompt_lock,
                 prompt_edit_lock=prompt_edit_lock,
+                images_lock=job_runner.images_lock,
+                release_code_sessions=app.state.session_service.release_deleted_code_sessions,
             )
             app.state.sync_service = sync_service
             server_proxy = ServerProxy(sync_service)
@@ -432,11 +554,22 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
 
             turn_service.delivery_service.start_watching()
             settled_watcher = asyncio.create_task(watch_settled_turns())
+            code_mcp = knowledge_mcp_app(
+                path=CODE_MCP_PATH,
+                read_sessions=sessions_store.list,
+                read_session_by_id=sessions_store.get,
+                read_entries=entries_store.list,
+                read_ledger=graph_store.read,
+                derive_graph=nodes_and_chains,
+            )
+            app.state.code_mcp = code_mcp
             try:
                 await plugin_service.discover()
-                yield
+                async with code_mcp.router.lifespan_context(code_mcp):
+                    yield
             finally:
                 settled_watcher.cancel()
+                await terminal_service.close_all()
                 await runtimes.close()
                 await plugin_service.close()
                 await server_oauth_service.close()
@@ -456,6 +589,29 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
     app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
     app.state.pairing_code_manager = PairingCodeManager()
+    app.state.folder_picker = (
+        folder_picker
+        if folder_picker is not None
+        else (
+            StaticFolderPicker(settings.fake_folder_picker or None)
+            if settings.fake_folder_picker is not None
+            and not settings.desktop
+            and not settings.server
+            else None
+        )
+    )
+
+    app.state.file_picker = (
+        file_picker
+        if file_picker is not None
+        else (
+            StaticFilePicker(settings.fake_file_picker)
+            if settings.fake_file_picker is not None
+            and not settings.desktop
+            and not settings.server
+            else None
+        )
+    )
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
@@ -474,6 +630,23 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
         """Reject API requests that fail the launch mode’s access policy."""
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
+            if is_agent_path(path):
+                if code_token(settings) is None:
+                    return JSONResponse({"error": CODE_UNAVAILABLE}, status_code=404)
+                return await call_next(request)
+            code_refusal = (
+                code_request_refusal(request, settings)
+                if is_code_path(path)
+                else files_request_refusal(request, settings)
+                if is_files_path(path)
+                else None
+            )
+            if code_refusal is not None:
+                return JSONResponse(
+                    {"error": code_refusal[1]},
+                    status_code=code_refusal[0],
+                    headers={"Cache-Control": "no-store"},
+                )
             if settings.server:
                 denied = await authenticate_server_request(
                     request, request.app.state.devices_store
@@ -527,6 +700,12 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
         app.include_router(demo_browser_router)
     app.include_router(router)
     app.include_router(sessions_router)
+    app.include_router(session_files_router)
+    app.include_router(code_router)
+    app.include_router(code_agent_router)
+    app.router.routes.append(Route(CODE_MCP_PATH, endpoint=CodeMcpEndpoint()))
+    app.include_router(terminal_ws_router)
+    app.include_router(settings_proposals_router)
     app.include_router(images_router)
     app.include_router(jobs_router)
     app.include_router(side_chats_router)
@@ -542,7 +721,7 @@ def create_app(settings: Settings, demo_runner: DemoRunner | None = None) -> Fas
             request: Request, call_next: RequestResponseEndpoint
         ) -> Response:
             response = await call_next(request)
-            response.headers["Content-Security-Policy"] = DESKTOP_CSP
+            response.headers.setdefault("Content-Security-Policy", DESKTOP_CSP)
             return response
 
         app.mount("/", SinglePageFiles(directory=settings.spa_dir), name="spa")

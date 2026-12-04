@@ -1,0 +1,59 @@
+[
+	{
+		"role": "extractor",
+		"tool_calls": [
+			{
+				"name": "submit_findings",
+				"arguments": {
+					"propositions": [
+						{
+							"id": "p1",
+							"name": "Generators are lazy",
+							"statement": "Calling a generator function only builds the generator object; its body runs when the next value is requested.",
+							"messageId": "fake-agent"
+						}
+					],
+					"chains": []
+				}
+			}
+		],
+		"delay_ms": 1500
+	},
+	{
+		"role": "auditor",
+		"tool_calls": [
+			{
+				"name": "submit_review",
+				"arguments": {
+					"links": []
+				}
+			}
+		],
+		"delay_ms": 300
+	},
+	{
+		"role": "extractor",
+		"tool_calls": [
+			{
+				"name": "submit_findings",
+				"arguments": {
+					"propositions": [],
+					"chains": []
+				}
+			}
+		],
+		"delay_ms": 300
+	},
+	{
+		"role": "auditor",
+		"tool_calls": [
+			{
+				"name": "submit_review",
+				"arguments": {
+					"links": []
+				}
+			}
+		],
+		"delay_ms": 300
+	}
+]

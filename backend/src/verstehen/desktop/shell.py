@@ -23,17 +23,21 @@ from PySide6.QtWebEngineCore import (
     QWebEngineNewWindowRequest,
     QWebEnginePage,
     QWebEngineProfile,
+    QWebEngineSettings,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 
 from verstehen.config import TOKEN_COOKIE, resolve_data_dir
 from verstehen.desktop.demo_runner import DesktopDemoRunner, register_demo_scheme
+from verstehen.desktop.folder_picker import DesktopFilePicker, DesktopFolderPicker
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.pages import failure_page, starting_page
 from verstehen.desktop.server import DesktopServer, ServerStartupError
 
 WINDOW_SIZE = (1280, 800)
+# One wheel notch scrolls 120 px, as in Chromium; Qt's default of 3 lines gives 60 px.
+WHEEL_SCROLL_LINES = 6
 REPOSITORY_ICONS_DIR = Path(__file__).resolve().parents[4] / "packaging" / "icons"
 
 
@@ -62,12 +66,17 @@ def choose_save_path(parent: QWidget, suggested: Path) -> str:
 
 
 class ShellPage(QWebEnginePage):
-    """The app page: it stays on the app's origin and sends allowed links to the desktop."""
+    """The app page: it stays on the app's origin and sends allowed links to the desktop.
+
+    It may write to the clipboard (Copy buttons) but not read it (no JavaScript paste)."""
 
     def __init__(self, profile: QWebEngineProfile, parent: QObject) -> None:
         super().__init__(profile, parent)
         self.origin: str | None = None
         self._showing_html = False
+        self.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True
+        )
         self.newWindowRequested.connect(self._open_requested_window)
 
     def show_html(self, content: str) -> None:
@@ -122,17 +131,23 @@ class DesktopShell(QObject):
     def __init__(self, app: QApplication) -> None:
         super().__init__()
         self._app = app
+        app.setWheelScrollLines(WHEEL_SCROLL_LINES)
         self._data_dir = resolve_data_dir(create=False)
         self._serving = False
         self._closing = False
         self.demo_runner = DesktopDemoRunner()
-        self.server = DesktopServer(
-            on_exit=self.server_exited.emit, demo_runner=self.demo_runner
-        )
         self.profile = QWebEngineProfile("verstehen", self)
         self.profile.setPersistentStoragePath(str(self._data_dir / "webengine"))
         self.profile.setCachePath(str(self._data_dir / "webengine-cache"))
         self.view = ShellView(self)
+        self.folder_picker = DesktopFolderPicker(self.view)
+        self.file_picker = DesktopFilePicker(self.view)
+        self.server = DesktopServer(
+            on_exit=self.server_exited.emit,
+            demo_runner=self.demo_runner,
+            folder_picker=self.folder_picker,
+            file_picker=self.file_picker,
+        )
         self.page = ShellPage(self.profile, self)
         self.view.setPage(self.page)
         self.view.setWindowTitle("Verstehen")
@@ -214,6 +229,8 @@ class DesktopShell(QObject):
             self.devtools.close()
         self._closing = True
         self.demo_runner.abort_all()
+        self.folder_picker.abort_all()
+        self.file_picker.abort_all()
         self.server.stop()
 
     def dispose(self) -> None:
@@ -249,9 +266,16 @@ def quit_on_signals(app: QApplication) -> None:
     heartbeat.start(50)
 
 
+def expose_page_gc() -> None:
+    """Let the page collect garbage when it goes quiet; Chromium otherwise keeps freed memory."""
+    flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --js-flags=--expose-gc".strip()
+
+
 def run_desktop() -> int:
     """Open the desktop window and run until it closes."""
     os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
+    expose_page_gc()
     register_demo_scheme()
     app = QApplication(sys.argv)
     app.setApplicationName("Verstehen")

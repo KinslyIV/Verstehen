@@ -18,7 +18,7 @@ test('keyboard_walk_clamps_space_picks_tab_moves_focus_arrows_step_confidence_an
 		onstop: () => {},
 		onsubmit: (answer) => answers.push(answer)
 	});
-	const two = screen.getByRole('radio', { name: 'Two' });
+	const two = screen.getByRole('radio', { name: /^[A-Z]\. Two$/ });
 	const unknown = screen.getByRole('button', { name: "I don't know" });
 	await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown} ');
 	await expect.element(unknown).toHaveAttribute('aria-pressed', 'true');

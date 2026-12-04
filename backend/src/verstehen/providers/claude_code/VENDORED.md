@@ -18,7 +18,10 @@ Local patches to upstream files:
    the app-owned `VERSTEHEN_PROVIDER_EVENTS` logger, without configuring logging inside the vendor.
 4. Python files: repository Ruff import ordering and formatting (double quotes, wrapping).
    Relative imports already work under `verstehen.providers.claude_code`; no import remapping.
-5. `__init__.py`: no package re-exports, so importing `binary` or `adapter` does not load
+5. `_transport.py`: a `tool_use` block no longer starts holding stream events, so live
+   `send_to_user` prose streams as it is written. `message_delta`, `message_stop`, and `error`
+   still hold until `ResultMessage`, so final usage, termination, and SDK cleanup stay ordered.
+6. `__init__.py`: no package re-exports, so importing `binary` or `adapter` does not load
    `claude_agent_sdk`; import from the submodules (`model`, `exceptions`, `diagnostics`).
 
 App-owned files (not upstream): `adapter.py`, `binary.py`, and `context.py`.

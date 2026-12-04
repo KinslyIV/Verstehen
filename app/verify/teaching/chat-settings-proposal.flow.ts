@@ -1,0 +1,112 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from '../fixtures';
+
+test.use({ script: 'verify/scripts/chat-settings-proposal.json', pluginsEnabled: true });
+
+test('chat-settings-proposal', async ({ page, request, allowTeardownAborts }) => {
+	const enabled = await request.put('/api/plugins/mcp-servers/enabled', {
+		data: { enabled: true }
+	});
+	expect(enabled.ok()).toBe(true);
+	const shot = (target: Page, name: string) =>
+		target.screenshot({ path: test.info().outputPath(name), animations: 'disabled' });
+	const visit = (url: string) =>
+		allowTeardownAborts(['/api/sync/status', '/api/settings', '/api/settings/search-keys'], () =>
+			page.goto(url)
+		);
+
+	await page.goto('/session/new?mode=chat');
+	await page
+		.getByRole('textbox', { name: 'What do you want to learn?' })
+		.fill('I want to recall ideas myself, and skip web research.');
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('Nothing changes until you apply them.')).toBeVisible();
+	const chatPath = new URL(page.url()).pathname;
+
+	const first = page.getByTestId('settings-proposal-card').first();
+	await expect(first).toHaveAttribute('data-state', 'open');
+	await expect(first.getByTestId('settings-proposal-change')).toHaveText([
+		/Multiple choice → changes to Free recall/,
+		/On → changes to Off/
+	]);
+	const research = first.getByRole('checkbox', { name: 'Tool · research' });
+	await expect(first.getByRole('checkbox', { name: 'Quizzing' })).toBeChecked();
+	await expect(research).toBeChecked();
+	await research.uncheck();
+	await shot(page, 'proposal-open.png');
+	await first.getByRole('button', { name: 'Apply' }).click();
+
+	const expectFirstOutcome = async () => {
+		await expect(first).toHaveAttribute('data-state', 'decided');
+		await expect(first.getByTestId('settings-proposal-outcome')).toHaveText([
+			'Applied',
+			'Dismissed'
+		]);
+		await expect(first.getByRole('button')).toHaveCount(0);
+		await expect(first.getByRole('checkbox')).toHaveCount(0);
+	};
+	await expectFirstOutcome();
+	await page.reload();
+	await expectFirstOutcome();
+	await shot(page, 'proposal-outcome-after-reload.png');
+
+	const settings = await (await request.get('/api/settings')).json();
+	expect(settings.quizzing).toBe('free');
+	expect(settings.tools?.research ?? true).toBe(true);
+	await visit('/settings?section=lesson');
+	await expect(page.getByRole('button', { name: 'Free recall' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await shot(page, 'settings-applied.png');
+
+	await visit(chatPath);
+	await expectFirstOutcome();
+	await page
+		.getByRole('textbox', { name: 'What do you want to learn?' })
+		.fill('Now tighten the checks and add the fixture server.');
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('Review both before applying.')).toBeVisible();
+
+	const second = page.getByTestId('settings-proposal-card').nth(1);
+	await expect(second.getByTestId('settings-proposal-warning')).toHaveText(
+		'Applying runs this program on this computer and runs Test connection.'
+	);
+	await expect(second.getByTestId('settings-proposal-executable')).toHaveText(
+		/\/backend\/\.venv\/bin\/python$/
+	);
+	await expect(second.getByTestId('settings-proposal-arg')).toHaveText(
+		'../backend/tests/fixtures/mcp_servers.py'
+	);
+	await expect(second.getByTestId('settings-proposal-env')).toHaveText('FIXTURE_MODE=read only');
+	await second.getByText(/Changes to the text in use/).click();
+	const diff = second.getByTestId('settings-proposal-diff');
+	await expect(diff.locator('[data-diff="added"]')).toHaveCount(2);
+	await expect(diff.locator('[data-diff="removed"]')).toHaveCount(1);
+	// Tall enough that the composer covers no part of the card.
+	await page.setViewportSize({ width: 1280, height: 1600 });
+	await second.screenshot({
+		path: test.info().outputPath('prompt-diff-and-mcp-add.png'),
+		animations: 'disabled'
+	});
+
+	await page.setViewportSize({ width: 360, height: 2000 });
+	await expect(second).toBeVisible();
+	expect(
+		await second.evaluate((card) => card.scrollWidth <= card.clientWidth && card.clientWidth <= 360)
+	).toBe(true);
+	await second.screenshot({
+		path: test.info().outputPath('phone-proposal.png'),
+		animations: 'disabled'
+	});
+	await page.setViewportSize({ width: 1280, height: 1600 });
+	await second.getByRole('button', { name: 'Apply' }).click();
+	await expect(second.getByTestId('settings-proposal-outcome')).toHaveText(['Applied', 'Applied']);
+	await expect(second.getByTestId('settings-proposal-warning')).toHaveCount(0);
+	await second.screenshot({
+		path: test.info().outputPath('prompt-and-mcp-applied.png'),
+		animations: 'disabled'
+	});
+	const servers = await request.post('/api/plugins/mcp-servers/call/get_servers', { data: null });
+	expect(JSON.stringify(await servers.json())).toContain('Local fixture');
+});

@@ -16,7 +16,7 @@ test(`compaction-settle`, async ({ page, request, appendEntries }) => {
 	await expect(page.getByTestId('compacting-indicator')).toBeVisible();
 	await expect(page.getByRole('link', { name: /Compacting context/ })).toBeVisible();
 	await expect(page.getByText('compacting session…')).toBeVisible();
-	await page.getByRole('radio', { name: /^A bike/ }).click();
+	await page.getByRole('radio', { name: /^(?:[A-Z]\. )?A bike/ }).click();
 	await expect(page.getByRole('button', { name: 'Submit answer' })).toBeDisabled();
 	await page.screenshot({
 		path: test.info().outputPath('compacting-dock.png'),

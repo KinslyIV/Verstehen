@@ -20,6 +20,8 @@ export type ToolResult = components['schemas']['ToolResultEntry'];
 export type FileAccess = components['schemas']['FileAccessSettings'];
 export type ToolCallPart = components['schemas']['ToolCallPart'];
 export type QuestionAnswer = components['schemas']['QuestionAnswer'];
+export type ReconcileLayoutBody =
+	operations['reconcile_code_session_api_code_sessions__session_id__layout_put']['requestBody']['content']['application/json'];
 export type DismissInput = components['schemas']['DismissInput'];
 export type TurnInput = components['schemas']['TurnInput'];
 export type TurnEvent = components['schemas']['TurnEvent'];
@@ -70,6 +72,19 @@ export type PromptSegment = components['schemas']['PromptSegment'];
 export type PromptSegments = components['schemas']['PromptSegments'];
 export type PluginInfo = components['schemas']['PluginInfo'];
 export type PluginList = components['schemas']['PluginList'];
+export type CodeSessionDetail = components['schemas']['CodeSessionDetail'];
+export type TerminalAgent = components['schemas']['TerminalAgent'];
+export type PaneKind = TerminalAgent['kind'];
+export type ReconciledLayout = components['schemas']['ReconciledLayout'];
+export type ProposalOutcome = components['schemas']['ProposalOutcome'];
+export type SessionFilesState = components['schemas']['SessionFilesState'];
+export type AttachedItem = components['schemas']['AttachedItem'];
+export type TreeEntry = components['schemas']['TreeEntry'];
+export type OpenFileTab = components['schemas']['OpenFileTab'];
+export type SessionViewerState = components['schemas']['SessionViewerState'];
+export type FileReference = components['schemas']['FileReference'];
+export type UserImage = components['schemas']['UserImage'];
+export type PreviewKind = NonNullable<TreeEntry['preview']>;
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
 	constructor(
@@ -115,7 +130,7 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
 		...init,
 		...(clientMode() === 'remote' ? { redirect: 'error' } : {}),
 		headers: {
-			...(init.body && !(init.body instanceof FormData)
+			...(init.body && !(init.body instanceof FormData) && !(init.body instanceof Blob)
 				? { 'content-type': 'application/json' }
 				: {}),
 			...init.headers,
@@ -186,7 +201,8 @@ export async function createSession(
 	graph_context?: GraphContext,
 	kind: SessionKind = 'teach',
 	folder_id?: string,
-	client_request_id?: string
+	client_request_id?: string,
+	attachedPaths: string[] = []
 ): Promise<components['schemas']['Created']> {
 	return (
 		await request('/api/sessions', {
@@ -197,12 +213,77 @@ export async function createSession(
 				graph_context,
 				kind,
 				folder_id,
-				...(client_request_id ? { client_request_id } : {})
+				...(client_request_id ? { client_request_id } : {}),
+				...(attachedPaths.length ? { attached_paths: attachedPaths } : {})
 			})
 		})
 	).json();
 }
 const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
+
+const filesPath = (id: string) => `/api/files/sessions/${encodeURIComponent(id)}`;
+export async function pickSessionFolder(): Promise<string | null> {
+	return (await (await request('/api/files/pick-folder', { method: 'POST' })).json()).path;
+}
+export async function pickSessionFiles(): Promise<string[]> {
+	return (await (await request('/api/files/pick-files', { method: 'POST' })).json()).paths;
+}
+export async function getSessionFiles(
+	id: string,
+	signal?: AbortSignal
+): Promise<SessionFilesState> {
+	return (await request(filesPath(id), { signal })).json();
+}
+export async function attachSessionFiles(id: string, paths: string[]): Promise<SessionFilesState> {
+	return (
+		await request(`${filesPath(id)}/attachments`, {
+			method: 'POST',
+			body: JSON.stringify({ paths })
+		})
+	).json();
+}
+export async function detachSessionFile(id: string, path: string): Promise<SessionFilesState> {
+	return (
+		await request(`${filesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
+			method: 'DELETE'
+		})
+	).json();
+}
+export async function listSessionFileTree(
+	id: string,
+	root: string,
+	rel = '',
+	signal?: AbortSignal
+): Promise<TreeEntry[]> {
+	const query = `root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`;
+	return (await request(`${filesPath(id)}/tree?${query}`, { signal })).json();
+}
+export async function saveSessionViewerState(
+	id: string,
+	state: SessionViewerState
+): Promise<SessionFilesState> {
+	return (
+		await request(`${filesPath(id)}/state`, { method: 'PUT', body: JSON.stringify(state) })
+	).json();
+}
+/** The same-origin URL the viewer's `<img>` loads an attached file from. */
+export const sessionFileContentUrl = (id: string, path: string) =>
+	`${filesPath(id)}/content?path=${encodeURIComponent(path)}`;
+export async function readSessionFileText(
+	id: string,
+	path: string,
+	signal?: AbortSignal
+): Promise<string> {
+	return (await request(sessionFileContentUrl(id, path), { signal })).text();
+}
+export async function readSessionFileBytes(
+	id: string,
+	path: string,
+	signal?: AbortSignal
+): Promise<Uint8Array> {
+	const response = await request(sessionFileContentUrl(id, path), { signal });
+	return new Uint8Array(await response.arrayBuffer());
+}
 export async function getSession(id: string, signal?: AbortSignal): Promise<SessionDetail> {
 	return (await request(sessionPath(id), { signal })).json();
 }
@@ -253,6 +334,27 @@ export async function dismissQuestion(
 }
 export async function abortSession(id: string): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/abort`, { method: 'POST' });
+}
+
+const proposalPath = (id: string, toolCallId: string) =>
+	`${sessionPath(id)}/settings-proposals/${encodeURIComponent(toolCallId)}`;
+export async function applySettingsProposal(
+	id: string,
+	toolCallId: string,
+	itemIds: string[]
+): Promise<ProposalOutcome> {
+	return (
+		await request(`${proposalPath(id, toolCallId)}/apply`, {
+			method: 'POST',
+			body: JSON.stringify({ item_ids: itemIds })
+		})
+	).json();
+}
+export async function dismissSettingsProposal(
+	id: string,
+	toolCallId: string
+): Promise<ProposalOutcome> {
+	return (await request(`${proposalPath(id, toolCallId)}/dismiss`, { method: 'POST' })).json();
 }
 
 /** Decode complete SSE frames across arbitrary UTF-8 and network boundaries. */
@@ -331,10 +433,17 @@ export async function saveSettings(
 	const saved: Settings = await (
 		await request('/api/settings', { method: 'PATCH', body: JSON.stringify(body) })
 	).json();
-	if (typeof window !== 'undefined') {
-		window.dispatchEvent(new CustomEvent('verstehen:settings-changed', { detail: saved }));
-	}
+	announceSettings(saved);
 	return saved;
+}
+function announceSettings(settings: Settings) {
+	if (typeof window !== 'undefined') {
+		window.dispatchEvent(new CustomEvent('verstehen:settings-changed', { detail: settings }));
+	}
+}
+/** Tell open pages the settings changed outside a settings save, such as an applied proposal. */
+export async function announceSavedSettings(): Promise<void> {
+	announceSettings(await getSettings());
 }
 const promptPath = (path: string) =>
 	`/api/prompts/${path.split('/').map(encodeURIComponent).join('/')}`;
@@ -445,6 +554,18 @@ export async function getImage(
 	).blob();
 }
 
+/** Uploads one image's raw bytes; the server normalizes it and returns the stored image. */
+export async function uploadImage(blob: Blob, signal?: AbortSignal): Promise<UserImage> {
+	return (await request('/api/images', { method: 'POST', body: blob, signal })).json();
+}
+
+/** Reads the image at a laptop path the learner pasted (desktop only). */
+export async function readPastedImage(path: string): Promise<Blob> {
+	return (
+		await request('/api/files/pasted-image', { method: 'POST', body: JSON.stringify({ path }) })
+	).blob();
+}
+
 export type JobRecord = components['schemas']['JobRecord'];
 export type JobList = components['schemas']['JobList'];
 export async function getJobs(session: string, signal?: AbortSignal): Promise<JobList> {
@@ -453,10 +574,21 @@ export async function getJobs(session: string, signal?: AbortSignal): Promise<Jo
 export async function abortJob(id: string): Promise<void> {
 	await requestSettled(`/api/jobs/${encodeURIComponent(id)}/abort`, { method: 'POST' });
 }
-export async function steerSession(id: string, steerId: string, text: string): Promise<void> {
+export async function steerSession(
+	id: string,
+	steerId: string,
+	text: string,
+	references: FileReference[] = [],
+	images: UserImage[] = []
+): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/steer`, {
 		method: 'POST',
-		body: JSON.stringify({ id: steerId, text })
+		body: JSON.stringify({
+			id: steerId,
+			text,
+			...(references.length > 0 && { references }),
+			...(images.length > 0 && { images })
+		})
 	});
 }
 export async function setArtifactView(
@@ -686,3 +818,69 @@ export async function callPlugin(
 }
 /** The same-origin URL of a plugin's own file (`main`, `styles`, or something under `assets/`). */
 export const pluginFileUrl = (id: string, path: string) => `${pluginPath(id)}/files/${path}`;
+
+const codeSessionPath = (id: string) => `/api/code/sessions/${encodeURIComponent(id)}`;
+export async function pickCodeFolder(): Promise<string | null> {
+	return (await (await request('/api/code/pick-folder', { method: 'POST' })).json()).folder;
+}
+export async function listRecentCodeFolders(signal?: AbortSignal): Promise<string[]> {
+	return (await (await request('/api/code/recent-folders', { signal })).json()).folders;
+}
+export async function createCodeSession(
+	folder: string,
+	folder_id?: string
+): Promise<CodeSessionDetail> {
+	return (
+		await request('/api/code/sessions', {
+			method: 'POST',
+			body: JSON.stringify(folder_id ? { folder, folder_id } : { folder })
+		})
+	).json();
+}
+export async function getCodeSession(id: string, signal?: AbortSignal): Promise<CodeSessionDetail> {
+	return (await request(codeSessionPath(id), { signal })).json();
+}
+/** Saves the layout, then the backend closes terminals of removed panes and opens missing ones. */
+export async function reconcileCodeSession(
+	id: string,
+	layout: ReconcileLayoutBody['layout']
+): Promise<ReconciledLayout> {
+	return (
+		await request(`${codeSessionPath(id)}/layout`, {
+			method: 'PUT',
+			body: JSON.stringify({ layout })
+		})
+	).json();
+}
+/** Reconciles the saved layout on the server, restarting exited terminals; `layout` is null if never saved. */
+export async function restoreCodeSession(
+	id: string,
+	signal?: AbortSignal
+): Promise<ReconciledLayout> {
+	return (
+		await request(`${codeSessionPath(id)}/restore`, {
+			method: 'POST',
+			body: JSON.stringify({}),
+			signal
+		})
+	).json();
+}
+export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
+	return (await (await request('/api/terminal/agents', { signal })).json()).agents;
+}
+export async function listTerminalFonts(signal?: AbortSignal): Promise<string[]> {
+	return (await (await request('/api/terminal/fonts', { signal })).json()).families;
+}
+export function terminalWebSocketUrl(terminalId: string): string {
+	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+	return `${protocol}//${window.location.host}/api/terminals/${encodeURIComponent(terminalId)}/ws`;
+}
+
+export async function getTerminalFontFile(
+	family: string,
+	style: 'bold' | 'italic' | 'bold-italic' | 'regular' = 'regular'
+): Promise<ArrayBuffer> {
+	const query = `family=${encodeURIComponent(family)}&style=${style}`;
+	const response = await request(`/api/terminal/font-file?${query}`);
+	return response.arrayBuffer();
+}

@@ -12,14 +12,15 @@ Backend, `backend/src/verstehen/graph/`:
 | File | What it holds |
 |---|---|
 | `extraction_service.py` | `ExtractionService`: app-wide source runs (one per source), serial batches per source, the FIFO audit and merge gate, notes imports, abort, `deleting_source` wind-down context |
-| `extractor.py`, `auditor.py`, `prompts.py` | the extractor and auditor agents with LH's prompts and tool texts; findings are healed and validated against the canonical `merge.py` models |
+| `extractor.py`, `auditor.py`, `prompts.py` | the extractor and auditor agents with LH's prompts and tool texts (the teaching and notes extractor prompts are built from shared pieces, byte-identical to LH; `CODE_EXTRACTOR_INSTRUCTIONS` is ours); findings are healed and validated against the canonical `merge.py` models |
 | `candidates.py` | BM25 candidate pages for the auditor |
 | `merge.py` | the canonical findings and audit-verdict models, deterministic merge, and chain simplification, committed with coverage or a notes checkpoint in one transaction |
-| `coverage.py` | which teacher prose is covered, fingerprints, batching |
+| `coverage.py` | which teacher prose (or, for a Code session, which conversation prose) is covered, fingerprints, batching |
+| `code_transcripts.py` | readers of Claude Code's, Codex's, and pi's transcript files: `TranscriptMessage` (learner and agent prose only; Codex `commentary` and `final_answer` are both agent prose; pi's ids are `<conversation>:<entry id>`, every branch in file order), `TranscriptUnreadable`, `read_history` (every history conversation whose file exists) |
 | `service.py` | `GraphService`: snapshot, node deletion, positions, render settings, source organization and deletion, costs |
 | `model.py`, `snapshot.py` | read-time merging (identity, aliases, chains), derived edges and implications, birth-session clusters, session index and birth-session formatters (`format_graph_sessions`, `format_graph_propositions`) |
 | `organization.py`, `deletion.py`, `positions.py` | folders and moves, deletion modes, position sanitization |
-| `notes.py`, `pdf_markdown.py` | notes files and PDF-to-Markdown on PDFium |
+| `notes.py`, `pdf_markdown.py` | notes files and PDF-to-Markdown on PyMuPDF |
 | `context.py` | the `graph-context` marker for a session started from picks |
 | `render_settings.py`, `costs.py`, `errors.py` | render settings sanitizer, cost summary, `GraphRefused` |
 
@@ -42,6 +43,26 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 - **Extraction.** When a turn settles, `ExtractionService.trigger` runs if extraction is on, enough
   teacher prose is uncovered (`graph.extraction_chunk_tokens`, default 4,096), and background
   consent allows it. **Extract now** and notes imports are foreground.
+- **Code sessions extract like teaching sessions.** `ExtractionService.run_session`, `coverage`, `trigger`, and
+  Extract now treat a `code` session like a `teach` one, with its prose from `code_messages` (the conversation
+  history of [terminal](terminal.md), read as a stream and hashed off the event loop: `LEARNER [id] …` and `AGENT [id] …` lines, thinking, tool calls, and tool
+  results never read) and `CODE_EXTRACTOR_INSTRUCTIONS`, which keeps only ideas explained to or by the learner. A
+  message is fingerprinted like a teacher message, so no coverage migration; a deleted transcript leaves its coverage
+  rows and shrinks the session's message counts, and an unreadable one is named in the coverage's `unreadable_reason`
+  (not `failure_reason`, which stays a run's failure) whenever coverage is read. A recognised prose record that
+  lacks a required field (Claude `uuid` or message content, a Codex message's role or content, a pi message's `id`, a prose block's
+  `text`, or a pi file whose first line is not a version 3 session header) makes the transcript unreadable, while Claude compaction summaries (`isCompactSummary`), CLI envelopes (`<command-name>` and the other
+  slash-command and local-command records, whole-record matches only), the two `[Request interrupted by user…]`
+  markers, metadata, and non-prose blocks are skipped; a
+  partial last record, even mid-character, is ignored. A Code `trigger` that arrives during a run is remembered and rechecked once when
+  the run ends (teaching keeps LearnHarness's skip). The extractor tool's `messageId` description and retry
+  messages name `LEARNER [id]` or `AGENT [id]` for Code runs (`CodeFindings`), `TEACHER [id]` otherwise. `GET /api/sessions/{id}/coverage` answers for Code sessions (the
+  session detail's `coverage` stays null). The graph names a Code session's source `Code · {folder name}`
+  (snapshot titles, cluster labels, the session index, costs); the editable directory label stays the plain
+  title. The snapshot counts `code_sessions` for the Graph-rendering-off summary.
+- **A deleted session is never written.** `merge_findings` checks inside the graph transaction that a session
+  source still exists (sync can delete it between audit and merge) and drops the write otherwise, for teaching
+  and Code alike.
 - **Pipeline.** For each batch: the extractor proposes propositions and chains; the auditor reviews
   them against BM25 candidates; the merge applies the verdicts deterministically and commits with
   the coverage or checkpoint. Audit and merge are serialized app-wide (FIFO).
@@ -52,7 +73,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 - **Position saves return their revision.** The page skips the refetch for revisions created
   by its own saves. A save that changes nothing returns a null revision. A snapshot older
   than the position save retains the saved positions.
-- **Loading order.** The snapshot (with the teaching and practice session counts the summary
+- **Loading order.** The snapshot (with the teaching, practice and code session counts the summary
   needs), the Graph settings and the render settings are requested together; costs and extraction
   status are requested only after the graph has arrived. Costs title their sources from sessions
   and notes sources without reading the whole ledger.
@@ -71,7 +92,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   this session added). Deletion waits up to ten seconds for the session's extraction to wind down.
 - **Prober graph tools** (`list_sessions`, `list_propositions`) exist only while extraction and
   `agent.graph_tools` are both on; the practitioner gets the same two tools under the same gate.
-- **Non-teaching sessions (`practice` and `chat`) never extract.** `POST /api/graph/coverage/extract`
+- **Practice and chat sessions never extract.** `POST /api/graph/coverage/extract`
   refuses them with 400, their detail has `coverage = null`, and the UI hides the coverage ring, the
   session menu's coverage block, and the Delete dialog's graph-traces option. Picks started in
   practice mode add the same `graph-context` marker, shown as the collapsed Graph context card. The
@@ -104,7 +125,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 
 - **Coverage counts only teacher prose and delivered `send_to_user` text** (`teaching/prose.py`),
   the same selection side chat uses.
-- **PDFium is not thread-safe.** PDF workers and notes imports share `teaching/pdfium.py`'s lock.
+- **PyMuPDF documents are not thread-safe.** PDF workers and notes imports share `teaching/pdf_lock.py`'s lock.
   PDF Markdown can differ slightly from LH's pdfjs output, including column order.
 - **The `usage` table has no session foreign key** (notes sources use `src_…` ids); a trigger
   removes a deleted session's rows.

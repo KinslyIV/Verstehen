@@ -12,18 +12,23 @@
 		ArrowLeft,
 		Cpu,
 		Dumbbell,
+		FolderOpen,
 		ListChecks,
 		MessageCircleQuestion,
 		MessageSquare,
 		PanelRight,
 		Plus,
 		Settings,
+		Terminal,
 		Waypoints
 	} from '@lucide/svelte';
+	import { clientMode } from '#lib/api/connection.js';
+	import { isTerminalFocused } from '#lib/code/focus.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
 	import { Tabs } from 'bits-ui';
+	import FilesPanel from '#lib/files/files-panel.svelte';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import CoverageRing from '#lib/graph/coverage-ring.svelte';
@@ -47,23 +52,30 @@
 	let sidebarOpen = $state(!document.cookie.split('; ').includes(`${SIDEBAR_COOKIE_NAME}=false`));
 	let panelOpen = $state(localStorage.getItem('verstehen-right-panel-open') === 'true');
 
-	const tabs = [
+	const baseTabs = [
 		{ value: 'plan', label: 'Plan', icon: ListChecks },
 		{ value: 'jobs', label: 'Jobs', icon: Cpu },
 		{ value: 'side-chat', label: 'Side chat', icon: MessageCircleQuestion },
 		{ value: 'activity', label: 'Activity', icon: Activity }
 	];
+	const filesTab = { value: 'files', label: 'Files', icon: FolderOpen };
 	let activeTab = $state('plan');
 	/** On the phone the right panel is a screen: `null` is the lesson, else the tab shown full screen. */
 	let phoneTab = $state<string | null>(null);
 	const phone = $derived(layout.tier === 'phone');
 	const tablet = $derived(layout.tier === 'tablet');
+	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
+	let codeControls = $state.raw<Snippet | null>(null);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
 	const onPluginView = $derived(page.route.id === '/(lesson)/plugin/[id]/[view]');
 	const onSession = $derived(page.route.id === '/(lesson)/session/[id]');
 	const inSession = $derived(onSession || (!onGraph && !onPluginView && !!watched));
-	const noPanel = $derived(onGraph || onPluginView);
+	const isCodeSession = $derived(watched?.isCode ?? false);
+	const sessionFiles = $derived(desktopClient && !isCodeSession ? watched?.files : null);
+	const tabs = $derived(sessionFiles ? [...baseTabs, filesTab] : baseTabs);
+	const shownTab = $derived(tabs.some((tab) => tab.value === activeTab) ? activeTab : 'plan');
+	const noPanel = $derived(onGraph || onPluginView || isCodeSession);
 	const shownPhoneTab = $derived(phone && !noPanel ? phoneTab : null);
 	const pluginViewName = $derived(
 		plugins.runtimes.get(page.params.id ?? '')?.views.find((view) => view.id === page.params.view)
@@ -81,7 +93,7 @@
 	const topBarSurface = $derived<ActionSurface | undefined>(
 		onPluginView
 			? { kind: 'plugin-view', pluginId: page.params.id!, viewId: page.params.view! }
-			: onSession && watched?.record
+			: onSession && watched?.record && watched.record.kind !== 'code'
 				? {
 						kind: 'session',
 						sessionId: page.params.id!,
@@ -99,6 +111,19 @@
 		plan && watched ? derivePlanStatuses(plan, watched.entries) : undefined
 	);
 
+	function openTab(tab = 'plan') {
+		activeTab = tab;
+		if (phone) phoneTab = tab;
+		else panelOpen = true;
+	}
+
+	function openSideChatWithQuote(quote: string) {
+		const segment = watched?.record?.side_segments.current;
+		if (!watched || !segment) return;
+		watched.side.open(segment, quote);
+		openTab('side-chat');
+	}
+
 	setPlanPanel({
 		watch(controller) {
 			watched = controller;
@@ -106,10 +131,24 @@
 				if (watched === controller) watched = undefined;
 			};
 		},
-		open(tab = 'plan') {
-			activeTab = tab;
-			if (phone) phoneTab = tab;
-			else panelOpen = true;
+		open: openTab,
+		openFile(path, page) {
+			if (!sessionFiles) return;
+			openTab('files');
+			void sessionFiles.openCitation(path, page);
+		},
+		attachFiles() {
+			if (!sessionFiles) return;
+			openTab('files');
+			void sessionFiles.attachFiles();
+		},
+		attachFolder() {
+			if (!sessionFiles) return;
+			openTab('files');
+			void sessionFiles.attachFolder();
+		},
+		setCodeControls(controls) {
+			codeControls = controls;
 		}
 	});
 
@@ -129,7 +168,7 @@
 
 	function renameHandler(controller: SessionController) {
 		return (title: string) => {
-			if (controller.record) controller.record.title = title;
+			controller.patchRecord({ title });
 		};
 	}
 
@@ -147,6 +186,8 @@
 			event.defaultPrevented ||
 			event.isComposing ||
 			!watched ||
+			isCodeSession ||
+			isTerminalFocused(event.target) ||
 			hasOpenOverlay()
 		)
 			return;
@@ -183,9 +224,23 @@
 {#snippet activityBody()}
 	<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
 {/snippet}
+{#snippet filesBody()}
+	{#if sessionFiles}
+		{#key sessionFiles.sessionId}<FilesPanel
+				files={sessionFiles}
+				canAsk={watched?.canAddComposerReference ?? false}
+				askDisabledReason={watched?.pendingQuestion || watched?.activeProblem
+					? 'Finish or dismiss question first'
+					: 'Max 5 quotes'}
+				canSideChat={Boolean(watched?.record?.side_segments.current)}
+				onask={(reference) => watched?.addReference(reference)}
+				onsidechat={openSideChatWithQuote}
+			/>{/key}
+	{/if}
+{/snippet}
 {#snippet sideChatBody()}
 	{#if watched}
-		<SideChatPanel feed={watched.side} />
+		<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
 	{:else}
 		<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
 	{/if}
@@ -215,10 +270,20 @@
 				<Button
 					href={`${resolve('/(lesson)/session/new')}?mode=chat`}
 					variant="outline"
-					class="col-span-2 justify-start gap-2"
+					class={cn('justify-start gap-2', !desktopClient && 'col-span-2')}
 				>
 					<MessageSquare class="size-4" /> Chat
 				</Button>
+				{#if desktopClient}
+					<Button
+						href={`${resolve('/(lesson)/session/new')}?mode=code`}
+						variant="outline"
+						class="justify-start gap-2"
+						data-testid="sidebar-new-code"
+					>
+						<Terminal class="size-4" /> Code
+					</Button>
+				{/if}
 			</div>
 			<Button
 				href={resolve('/(lesson)/graph')}
@@ -296,6 +361,7 @@
 					</span>
 				{/if}
 				{#if shownPhoneTab}<span class="flex-1"></span>{/if}
+				{#if isCodeSession && codeControls}{@render codeControls()}{/if}
 				{#if !noPanel}
 					<div role="group" aria-label="Right panel" class="flex shrink-0 gap-0.5">
 						{#each tabs as { value, label, icon: Icon } (value)}
@@ -317,7 +383,7 @@
 					</span>{/if}
 				{#if inSession && watched?.record}
 					<div class="flex min-w-0 flex-1 items-center gap-3 px-2" data-testid="session-header">
-						<div class="max-w-md min-w-0">
+						<div class={cn('min-w-0', isCodeSession ? 'max-w-48 shrink-0' : 'max-w-md')}>
 							{#key watched.id}
 								<RenameSession
 									id={watched.id}
@@ -342,6 +408,8 @@
 							>
 								<MessageSquare class="size-3" aria-hidden="true" /> Chat
 							</span>
+						{:else if watched.isCode}
+							{#if codeControls}{@render codeControls()}{/if}
 						{:else}
 							<span
 								data-testid="phase-chip"
@@ -396,12 +464,7 @@
 					autoSaveId={tablet ? 'verstehen-lesson-tablet' : 'verstehen-lesson'}
 					class="h-full"
 				>
-					<Resizable.Pane
-						id="lesson"
-						order={1}
-						defaultSize={tablet ? 55 : 75}
-						minSize={tablet ? 40 : 60}
-					>
+					<Resizable.Pane id="lesson" order={1} defaultSize={tablet ? 55 : 75} minSize={35}>
 						{@render children()}
 					</Resizable.Pane>
 					{#if panelOpen && !noPanel && !phone}
@@ -411,10 +474,14 @@
 							order={2}
 							defaultSize={tablet ? 45 : 25}
 							minSize={tablet ? 35 : 20}
-							maxSize={tablet ? 60 : 40}
+							maxSize={65}
 						>
 							<aside class="h-full bg-sidebar/30" aria-label="Plan and activity">
-								<Tabs.Root bind:value={activeTab} class="flex h-full flex-col">
+								<Tabs.Root
+									value={shownTab}
+									onValueChange={(value) => (activeTab = value)}
+									class="flex h-full flex-col"
+								>
 									<Tabs.List
 										aria-label="Right panel"
 										class="flex shrink-0 gap-0.5 border-b px-2 pt-2"
@@ -440,6 +507,11 @@
 									<Tabs.Content value="side-chat" class="min-h-0 flex-1">
 										{@render sideChatBody()}
 									</Tabs.Content>
+									{#if sessionFiles}
+										<Tabs.Content value="files" class="min-h-0 flex-1">
+											{@render filesBody()}
+										</Tabs.Content>
+									{/if}
 								</Tabs.Root>
 							</aside>
 						</Resizable.Pane>
@@ -456,6 +528,9 @@
 							{@render planBody()}
 						</div>
 					{:else if shownPhoneTab === 'jobs'}<div class="min-h-0 flex-1">{@render jobsBody()}</div>
+					{:else if shownPhoneTab === 'files'}<div class="min-h-0 flex-1">
+							{@render filesBody()}
+						</div>
 					{:else if shownPhoneTab === 'side-chat'}<div class="min-h-0 flex-1">
 							{@render sideChatBody()}
 						</div>

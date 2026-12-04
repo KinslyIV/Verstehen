@@ -11,5 +11,9 @@
 </script>
 
 <div class="markdown min-w-0 text-sm leading-7">
-	{#each blocks as source, index (index)}<MarkdownBlock {source} streaming={false} />{/each}
+	{#each blocks as source, index (index)}<MarkdownBlock
+			{source}
+			streaming={false}
+			mathTransformed
+		/>{/each}
 </div>

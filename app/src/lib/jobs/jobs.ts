@@ -215,12 +215,32 @@ export function demoSrcDoc(html: string): string {
 	return `${html}${DEMO_BRIDGE_SCRIPT}`;
 }
 
+function svgRootPixels(svg: string, attribute: 'width' | 'height'): number | null {
+	const root = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? '';
+	const value = new RegExp(`\\s${attribute}\\s*=\\s*["']([^"']+)["']`, 'i').exec(root)?.[1];
+	const pixels = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(value?.trim() ?? '');
+	const number = pixels ? Number.parseFloat(pixels[1]!) : NaN;
+	return Number.isFinite(number) && number > 0 ? number : null;
+}
+
 /** The svg root's declared pixel width, the natural size the figure shows at. */
 export function svgNaturalWidth(svg: string): number | null {
-	const match = /<svg\b[^>]*?\bwidth\s*=\s*["']([^"']+)["'][^>]*>/i.exec(svg);
-	const pixels = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(match?.[1]?.trim() ?? '');
-	const width = pixels ? Number.parseFloat(pixels[1]!) : NaN;
-	return Number.isFinite(width) && width > 0 ? width : null;
+	return svgRootPixels(svg, 'width');
+}
+
+/** The svg's shape from its pixel size or else its viewBox, so its space is held before it decodes. */
+export function svgSize(svg: string): { width: number; height: number } | null {
+	const width = svgRootPixels(svg, 'width');
+	const height = svgRootPixels(svg, 'height');
+	if (width && height) return { width, height };
+	const root = /<svg\b[^>]*>/i.exec(svg)?.[0] ?? '';
+	const box = /\sviewBox\s*=\s*["']([^"']+)["']/i
+		.exec(root)?.[1]
+		?.trim()
+		.split(/[\s,]+/)
+		.map(Number);
+	if (!box || box.length !== 4 || !(box[2]! > 0) || !(box[3]! > 0)) return null;
+	return { width: box[2]!, height: box[3]! };
 }
 
 const SVG_TOKEN =

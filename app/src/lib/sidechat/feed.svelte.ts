@@ -5,9 +5,11 @@ import {
 	stopSideChat,
 	streamSideChat,
 	type SideStreamEvent,
-	type SideThread
+	type SideThread,
+	type UserImage
 } from '#lib/api/client.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
+import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 import { canRetry, hasHistory } from './thread.js';
 
 interface Connection {
@@ -36,14 +38,23 @@ export class SideChatFeed {
 	streamText = $derived(this.threadId ? (this.live[this.threadId] ?? '') : '');
 	error = $derived(this.threadId ? this.errors[this.threadId] : undefined);
 	draft = $derived(this.threadId ? (this.drafts[this.threadId] ?? '') : '');
+	/** The viewed thread's attached images; each thread keeps its own until the feed is disposed. */
+	images = $derived(this.imagesFor(this.threadId ?? ''));
 	offCurrent = $derived.by(() => this.segmentId !== undefined && this.segmentId !== this.current());
 	canClose = $derived(this.openSegment !== undefined || this.pendingQuote !== undefined);
 	canRetryAnswer = $derived(!this.answering && canRetry(this.messages));
+	private imageDrafts: Record<string, ComposerImages> = {};
 	private connection?: Connection;
 	private lifetime = new AbortController();
 	private revision = 0;
 	private refreshNumber = 0;
-	private uncertain?: { segment: string; text: string; quote?: string; requestId: string };
+	private uncertain?: {
+		segment: string;
+		text: string;
+		quote?: string;
+		imageKey: string;
+		requestId: string;
+	};
 
 	constructor(
 		private sessionId: string,
@@ -89,27 +100,44 @@ export class SideChatFeed {
 		if (this.threadId) this.drafts = { ...this.drafts, [this.threadId]: text };
 	}
 
-	/** Send the draft; it is cleared only once the question is saved. */
-	async send(): Promise<void> {
+	/** Send the draft with the viewed thread's attached images (or `explicitImages`); the draft and
+	 * images are cleared only once the question is saved.
+	 */
+	async send(explicitImages?: UserImage[]): Promise<boolean> {
+		const sentFrom = this.threadId;
 		const text = this.draft;
-		if (text.trim() && (await this.ask(text)) && this.draft === text) this.setDraft('');
+		const target = this.images;
+		const taken = explicitImages ? [] : target.take();
+		const images = explicitImages ?? taken.map((item) => item.image);
+		const asked = !text.trim() && images.length === 0 ? false : await this.ask(text, false, images);
+		if (asked || this.lifetime.signal.aborted) target.release(taken);
+		else target.restore(taken);
+		if (asked && sentFrom && this.drafts[sentFrom] === text) {
+			this.drafts = { ...this.drafts, [sentFrom]: '' };
+		}
+		return asked;
 	}
 
 	retry(): Promise<boolean> {
 		return this.ask('', true);
 	}
 
-	async ask(text: string, retry = false): Promise<boolean> {
+	async ask(text: string, retry = false, images: UserImage[] = []): Promise<boolean> {
 		const segment = this.segmentId;
 		const threadId = this.threadId;
-		if (!segment || !threadId || this.answering || (!text.trim() && !retry)) return false;
+		if (!segment || !threadId || this.answering) return false;
+		if (!text.trim() && !retry && images.length === 0) return false;
 		const quote = this.pendingQuote;
+		const imageKey = images.map((image) => image.sha256).join();
 		const previous = this.uncertain;
 		const requestId =
-			previous?.segment === segment && previous.text === text && previous.quote === quote
+			previous?.segment === segment &&
+			previous.text === text &&
+			previous.quote === quote &&
+			previous.imageKey === imageKey
 				? previous.requestId
 				: `ask_${crypto.randomUUID().replaceAll('-', '')}`;
-		this.uncertain = { segment, text, quote, requestId };
+		this.uncertain = { segment, text, quote, imageKey, requestId };
 		this.connection?.controller.abort();
 		this.connection = undefined;
 		this.revision++;
@@ -123,6 +151,7 @@ export class SideChatFeed {
 					...(this.thread ? { thread_id: threadId } : { anchor: { entry_id: segment } }),
 					text,
 					quotes: quote ? [quote] : [],
+					...(images.length > 0 && { images }),
 					request_id: requestId,
 					...(retry ? { retry: true, thread_id: threadId } : {}),
 					...(working ? { working } : {})
@@ -173,6 +202,12 @@ export class SideChatFeed {
 	dispose(): void {
 		this.lifetime.abort();
 		this.connection?.controller.abort();
+		for (const draft of Object.values(this.imageDrafts)) draft.clear();
+		this.imageDrafts = {};
+	}
+
+	private imagesFor(key: string): ComposerImages {
+		return (this.imageDrafts[key] ??= new ComposerImages());
 	}
 
 	private adopt(thread: SideThread): void {

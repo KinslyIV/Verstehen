@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import JsonValue
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.messages import ThinkingPart as AiThinkingPart
 
@@ -223,6 +224,20 @@ def test_question_answer_details_validate_as_question_answer():
     )
     assert answer.confidence == 90 and answer.tool == "probe"
     assert "questionText" not in details
+
+
+def test_option_order_is_kept_as_option_order(tmp_path: Path):
+    lettered = edit_message(
+        tmp_path,
+        "lettered",
+        "r_probe",
+        lambda message, _chat: message["details"].update(optionOrder={"A": 2, "B": 1}),
+    )
+    entries = teach_entries(converted(lettered)).entries
+    details = details_of(entry_named(entries, "r_probe"))
+    assert details["option_order"] == {"A": 2, "B": 1}
+    assert "optionOrder" not in details
+    assert QuestionAnswer.model_validate(details).option_order == {"A": 2, "B": 1}
 
 
 def test_unknown_answer_field_refuses_naming_the_message(tmp_path: Path):
@@ -1760,3 +1775,20 @@ def test_show_image_engine_errors_preserve_text_and_status(tmp_path: Path):
 
     with pytest.raises(ImportRefused, match=r"chat_fx_teach\.json message r_show_bad"):
         converted(fixture_copy(tmp_path / "bad-ok", bad_ok))
+
+
+def test_a_pdf_figure_result_keeps_its_page_and_crop():
+    from verstehen.lh_import.entries import convert_result
+
+    crop: dict[str, JsonValue] = {"x": 0.1, "y": 0.2, "width": 0.5, "height": 0.4}
+    figure: dict[str, JsonValue] = {
+        "path": "/a.pdf",
+        "snapshotId": "a" * 64,
+        "page": 3,
+        "crop": crop,
+    }
+    image = convert_result("visual", {"svg": "<svg/>", "image": figure}, "job")["image"]
+    assert isinstance(image, dict)
+    assert (image["page"], image["crop"]) == (3, crop)
+    whole: dict[str, JsonValue] = {"svg": "<svg/>", "image": {**figure, "crop": None}}
+    assert convert_result("visual", whole, "job")["image"] != image

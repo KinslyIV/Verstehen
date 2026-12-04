@@ -14,6 +14,178 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Composer images (implementation and review fixes):**
+
+- **Recently uploaded images survive another session's deletion for 24 hours**, tracked in memory
+  (`UploadPins`); the startup prune removes them later if nothing references them. Alternative: a
+  table of pins; consequence: after a restart, an unsent draft can still lose its image if a session
+  sharing that image is deleted, and a deleted session's images may stay on disk for up to a day.
+- **Sync rows of a deleted session stay stored and are hidden on read**, not deleted. Alternative:
+  delete them; consequence: origin sequence numbers never repeat, at the cost of a few dead rows.
+- **Images in a mid-turn steer follow the live run's model** (`running_accepts_images`), not the
+  model picker. Alternative: the picker; consequence: a steer never sends images to a text-only run.
+- **The new-session composer ignores attachment edits while the session starts.** Alternative:
+  allow them; consequence: the first turn sends exactly what was shown on Send.
+- **Animated PNG uploads are stored as a still PNG** (LearnHarness accepts them); the agent's file
+  tools still refuse animated PNG. Alternative: refuse them; consequence: the learner can attach one.
+- **Lock order is runtime lock, then prompt lock, then images lock** everywhere; a turn takes the
+  images lock only around its final blob check and write. Alternative: one wide lock; consequence:
+  a send and a sync can no longer deadlock.
+
+**Composer polish and pasted image paths (`t3/panel-terminal-perf`):**
+
+- **A pasted image path is read from anywhere on the laptop**, not only from attached roots;
+  protected locations (`SourceAccess.denied`, such as `~/.ssh`) are refused, and the route lives
+  under `/api/files`, so only the desktop or verify window can call it. Alternative: confine it to
+  attached roots; consequence: a screenshot path from anywhere works, as a file picker would.
+- **A path that cannot be read shows a notice and inserts no text**, while the readable ones in
+  the same paste attach. Alternative: fall back to pasting the text; consequence: the learner
+  sees why, and pastes the path as text again by retyping it if they meant text.
+- **The `composer-images` flow allows HTTP 404 console errors**, for its missing-path check.
+  Alternative: a separate flow; consequence: an unrelated 404 in that flow would go unnoticed.
+
+**Session files & document viewer (Step 1, implementation):**
+
+- **PDF.js is the legacy build** with its worker and assets served from the app's own origin (the `pdfjsAssets` Vite plugin), and `DESKTOP_CSP` is unchanged. Alternative: the modern build with a CDN or a relaxed CSP; consequence: it runs on QtWebEngine 140 fully offline, at the cost of larger legacy code and JS decoders instead of wasm.
+- **Detaching a root closes the tabs inside it**, and a viewer-state save made before any attach stores an empty attachment list. Alternative: keep orphaned tabs until reload; consequence: the panel never shows a file the session can no longer read.
+- **`SourceAccess` is built fresh for every tool call and worker** from the session's current attachments. Alternative: capture it once per turn; consequence: attaching mid-turn works at once, at the cost of one small read per call.
+- **A single attached file is exposed alone**, never through its parent folder, in the viewer and for the agent. Alternative: expose the parent; consequence: attaching a file in `~/Downloads` never exposes the rest.
+- **`attached_paths` on `POST /api/sessions` are refused** when the session files service is unavailable (server mode) and when any path is relative, missing, protected, or beyond 64. Alternative: ignore them; consequence: the learner never believes material is attached when it is not.
+- **Quote size reuses the side chat limit** (4,000 characters); **Ask** and **Side chat** show **Shorten selection** beyond it. Alternative: truncate silently; consequence: the learner sees what is sent.
+- **Citations open only files inside currently attached roots that still exist**; otherwise an inline notice explains why. Alternative: open any saved path; consequence: a saved reference can never read an unattached file.
+- **Files verify flows use the fake pickers** (`VERSTEHEN_FAKE_FOLDER_PICKER` and `VERSTEHEN_FAKE_FILE_PICKER`, browser-only and verification modes). Flows select PDF text with a canvas-relative mouse drag and a real triple click. The agent reading an attached file under restricted File access is covered by backend tests (`test_session_source_access.py`), not a flow, because a fake-model script cannot name the temporary folder.
+
+**Pi as a Code agent ([plan](plans/pi-agent.md)):**
+
+- **Pi gets a generated per-pane extension** (`-e verstehen.ts`) for the MCP server and the end-of-turn post, since pi
+  has no per-run MCP or hook flags. Alternative: write `~/.pi/agent/mcp.json`; consequence: the learner's pi config is
+  never touched, and an installed extension that replaces pi's built-in MCP support would leave the pane without the
+  knowledge tools (pi reports it as an extension error).
+- **The knowledge tools use `exposure: "direct"`** (user decision): declared to the model like built-in tools.
+  Alternative: pi's default `codemode`; consequence: four small schemas cost a little context on every request.
+- **The pi reader reads every message in file order, abandoned `/tree` branches included** (user decision), like the
+  Claude reader. Alternative: only the current branch; consequence: rejected explanations on an abandoned branch still
+  reach the graph.
+- **The extension posts with Node's `fetch`**, not `curl`; the token stays in the environment and the extension
+  reads it at load. Alternative: `curl` with the `auth-header` file; consequence: no child process, and Node's `fetch`
+  ignores proxy variables unless `NODE_USE_ENV_PROXY` is set (the loopback `NO_PROXY` covers that case).
+- **`~/.pi` is a sensitive home path** for every agent's file tools (it holds `agent/auth.json`).
+  Alternative: leave it readable; consequence: agents cannot read pi's skills or prompts either.
+
+**Code sessions, step 2b (implementation):**
+
+- **A history row without a transcript path is skipped**, not resolved from the folder. Alternative: recompute Claude's path; consequence: such a row (only possible if the hook gave no path) is never extracted.
+- **Codex user messages without provenance count as the learner's** unless they start with `<environment_context>`; a message without an id gets `line-N`. Alternative: skip them; consequence: older rollouts still extract.
+- **The session detail's `coverage` stays empty for Code sessions**; only `GET /api/sessions/{id}/coverage` reads transcripts. Alternative: compute it on every detail read; consequence: no transcript reads when opening a session.
+- **The hook publishes `chats-changed`** so the ring refreshes. Alternative: `turn-settled`; consequence: plugins and sync are not woken by coding turns.
+- **`Code · project` names Code sources** in graph titles, clusters, the index, and costs, but not the editable source label (it would be saved back as the title). Alternative: prefix everywhere; consequence: the chains table shows the plain project name.
+- **Code session sidebar placements are not synced** with the stub. Alternative: sync folder placement; consequence: a Code session sits at the top level on other devices (where it is hidden anyway).
+- **Code coverage rows sync like all graph data** (review round 1 asked to keep them local). Alternative: keep Code coverage on the laptop; consequence: other devices receive per-message hashes and token counts, no conversation content (user decision 9).
+- **Only Code sessions remember a `trigger` skipped during a run** and recheck the threshold once when it settles. Alternative: the same for teaching; consequence: teaching keeps LearnHarness's behaviour (a skipped trigger waits for the next turn).
+- **Unreadable transcripts show as the coverage's own `unreadable_reason`, computed on every coverage read of a Code session**, under Extract now even when everything readable is covered; Teaching's display is unchanged. Alternative: report only during a run; consequence: the warning stays visible until the file is readable or gone.
+- **Migration 0015 keeps one history row per conversation** (earliest time as `recorded_at`, latest as `updated_at`, the latest row's agent, pane, and non-null path) and queues one stub upsert per existing Code session on paired devices. Alternative: startup code; consequence: no extra code path, and unpaired devices rebuild the log anyway.
+- **A Code session without a local row shows *Open on the laptop*** on any client, from a distinct `409 code_session_not_local` on the Code detail, restore, and reconcile routes (an ordinary 404 is a missing session with the page's normal error). Alternative: a list flag; consequence: no new field, one request before the message shows.
+
+**Code sessions, step 2a (implementation):**
+
+- **Claude's conversation is recorded by its first `Stop` hook, not at launch.** Alternative: record the `--session-id` at launch; consequence: a pane closed before its first turn ends starts fresh without a false "not found" notice.
+- **Launch directories get a random name, not the pane id** (pane ids come from the page). Alternative: name by pane id; consequence: no path characters from the page reach the file system.
+- **`resolve_pane_argv` stays** as the shell argv and bare agent executable; `CodeAgentLaunch` builds on it. Alternative: delete it; consequence: one less rename, existing tests unchanged.
+- **Codex's launch directory holds only `auth-header`**; its prompt is inline in `-c developer_instructions`. Alternative: a prompt file; consequence: the prompt text is visible in `ps` (it is not secret).
+- **`/api/code/mcp` answers GET and DELETE with 405** (stateless MCP needs no server stream; the SDK's GET stream would hang shutdown). Alternative: allow the stream; consequence: both real agents work without it (checked with real Claude Code and Codex).
+- **`agent-turn` reads the raw body and requires an absolute `.jsonl` `transcript_path` when one is given**, since 2b reads it. Alternative: trust any path; consequence: a malformed hook payload is 400.
+- **A pane's notice comes back on reload while that terminal runs**; dismissing it is not saved. Alternative: persist the dismissal; consequence: no new state for a one-line notice.
+- **Terminal environments drop the session markers of a Claude Code that started the app** (`CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_MESSAGING_TOKEN`, and the other per-session variables; config variables like `CLAUDE_CODE_MAX_OUTPUT_TOKENS` stay). Found in the real-agent check: an inherited child marker turned off the agent pane's transcript. Alternative: drop every `CLAUDE_*` variable; consequence: the user's own Claude Code configuration variables keep working.
+- **Codex's update prompt and both agents' first-launch folder trust dialogs are left as the agents show them.** Alternative: `-c check_for_update_on_startup=false`; consequence: Codex asks about updates at each launch until updated or skipped for that version.
+
+**Code sessions, step 1 (implementation):**
+
+- **`websockets` is a plain dependency** (uvicorn's WebSocket transport). Alternative: `uvicorn[standard]`; consequence: one small package, no extras.
+- **Font routes are restricted to desktop and verification mode**, like every Code route. Alternative: serve fonts in server mode; consequence: a server never lists or serves its host's fonts.
+- **Linux only** (`setsid --ctty`, `pidfd`). Alternative: a portable PTY library; consequence: terminals do not run on macOS or Windows.
+- **Verification uses `VERSTEHEN_VERIFY_TOKEN` and a cookie** (at least 64 characters, never in server mode). Alternative: open the routes in plain browser-only mode; consequence: `make dev` has no terminals, `make verify` sets the token.
+- **One server-side reconcile replaces the client queue:** `PUT /api/code/sessions/{id}/layout` saves the layout, then, under the session's lock, closes terminals whose pane is gone and opens panes that have none (a failed save opens and closes nothing); a reload calls `POST .../restore`, which reconciles the saved layout server-side: running shells keep their PIDs and reattach by pane id, and only exited panes are replaced. The page sends only the newest layout, one request in flight per session, and applies the returned terminal ids. Alternative: the earlier client-side ordered queue of saves, opens, and closes by pane id; consequence: a remount, retry, or racing split cannot orphan a shell or bring back a closed pane, and the open, list, and close routes are gone. A closed pane leaves the layout at once; a failed request shows an error with Retry, and the stored layout (and its shell) stay until a request succeeds.
+- **Reconcile is idempotent per pane, for running terminals only**; an exited terminal stays as it is while a page is open and is replaced when a page loads (`POST .../restore`, which reconciles the saved layout server-side with `restart_exited`). Alternative: always spawn; consequence: a repeated request never leaves a duplicate shell, and a shell the learner exited is not restarted by a tab switch.
+- **A shell that exits with code 0 closes its pane like the pane's ×**, in any tab (restore keeps a cleanly exited terminal and reports `exit_code`, and the page closes the pane and saves the layout); any other exit code keeps the pane with "Exited (n)", a ×, and a stopped, hidden cursor. This replaces the step-1 rule that every exited pane stays until a reload. Alternative: keep every exited pane; consequence: `exit` behaves like in other terminals, a failed or crashed shell stays readable, and an agent TUI that exits 0 also closes its pane.
+- **The Chat agent can propose terminal appearance (`terminal_appearance`) only where Code terminals exist** (desktop mode, or the verification token): elsewhere the proposal is refused when built. A proposal that holds a terminal item is also refused as a whole (Apply and Dismiss, 409, no outcome recorded) by a backend without terminals, and the card on a remote client disables its controls with "Apply on your laptop". Alternative: apply or dismiss per item; consequence: a phone can never consume a terminal proposal, but a mixed proposal's other items wait for the laptop too. A blank `font_family` is refused (a proposal cannot reset the font to the system default), and `colors` always replaces the whole scheme. Terminal settings themselves stay on the laptop, but the proposal's proposed values (and the current values of the fields it changes) are chat content, so they travel with the Chat session like any chat entry; a font-only proposal carries no palette.
+- **A WebSocket replay carries the widest PTY width** (`replay-start` has `cols`, `rows`, and whether undelivered output follows) and xterm replays at that width, and keeps it until the undelivered block is parsed too (`replay-settled`), before refitting. Alternative: replay at the pane's size, or record every resize in the scrollback; consequence: output laid out for a wider PTY (zsh's `%` padding) no longer wraps, and no resize history is stored.
+- **Code sessions assume one window per session:** no layout revisions or single-responder election. Alternative: revisions plus client acknowledgements; consequence: two browser tabs on one session (only possible in verification) can overwrite each other's layout.
+- **Layout limits:** at most 16 tabs, 1 to 2 panes per tab, unique nonempty ids, an existing active tab or null, a request body of at most 64 KiB (all 400 otherwise); terminal size 1 to 1000 columns and rows, on reconcile, restore, and WebSocket resize. Alternative: no caps; consequence: a runaway client cannot save an unbounded layout or open a huge PTY.
+- **Output counts as delivered only after its WebSocket send finished**, so a dropped or lagging connection leaves its unsent bytes live for the next attach. Alternative: mark at attach; consequence: a few bytes may replay (and get a query reply suppressed) never lost.
+- **Reconnect policy:** three retries at 0.5, 1, and 2 s, a never-opened socket shows Disconnected at once, and a lag close (4001) reattaches at most 3 times per pane life. Alternative: retry forever; consequence: a broken backend shows an error instead of a loop.
+- **Closing the last tab leaves an empty tab state** with only **+**. Alternative: reopen a shell tab; consequence: the learner decides whether any terminal runs.
+- **Font size is clamped to 8 to 32**, and the font picker is a native select. Alternative: free size and a searchable list; consequence: simple, but a long font list scrolls.
+- **Ligatures use one font fetch registered as a `FontFace`** (alias) with the real bold, italic, and bold-italic files, only for a font whose GSUB has `calt` lookup rules; a font without them gets no alias and no joiner and renders unchanged. A style is served only when `fc-query` shows the file itself is bold or italic (fontconfig's synthetic config can report an upright file as oblique); a missing style answers 204. Alternative: a probe string (it disabled valid ligatures outside its sample), `fc-match`'s weight and slant, or synthesized bold and italic; consequence: correct glyphs, up to four requests per ligature font, and one font-ligatures internal (`_lookupTrees`) read to know whether rules exist.
+- **Replayed scrollback is framed by `replay-start` and `replay-end` JSON messages**, and the page sends no input until xterm has parsed the replay; the pane shows **Connecting…** and `data-terminal-ready` stays unset until then. Output no client has ever received (for example a startup query before the first attach) is sent after `replay-end` as live output, so its reply reaches the child. Alternative: replay everything; consequence: a child waiting for a reply is never starved, and old queries still get none.
+- **Settings → Terminal sends only the `terminal` group** in its PATCH. Alternative: the whole settings snapshot; consequence: a setting synced since the page loaded is not overwritten.
+- **A generated ligature test font is in the repo** (`app/src/lib/code/fixtures/`, AGPL); its generator is not committed. Alternative: commit the generator or a third-party font; consequence: the font cannot be regenerated from the repo.
+
+**Chat settings proposals (implementation):**
+
+- **Plugin data is protected from file tools for every agent:** `<data dir>/plugins/*/data/` joins
+  the protected locations, since MCP `servers.json` holds environment values. Alternative: protect
+  only MCP Servers' file. Consequence: no agent can read any plugin's saved data.
+- **Hidden MCP arguments can't be edited by a proposal:** a server with hidden values must keep each
+  one after the same flag, in the same order, with no secret flag added, dropped, or moved.
+  Alternative: let a proposal add or drop secret flags. Consequence: those edits are manual. A kept
+  secret follows a proposed command or other argument changes, as a kept environment value does.
+  Only the five listed flags are recognized (not `--api_key`, `-t`, headers, URLs, or `KEY=value`
+  arguments).
+- **`read_settings` includes the saved model catalog** (accounts, models, thinking levels; no
+  secrets) so model-slot proposals name real models. Alternative: the agent asks or guesses.
+- **MCP writes go through the running plugin's `save_server` / `test_connection`**, because the
+  plugin caches `servers.json`. Command/args/env edits save with empty selections, as the plugin's
+  settings page does. Alternative: keep selections that still exist after discovery.
+- **MCP stale checks** use sha256s of the saved arguments and environment, the program path, and
+  its canonical target (so a retargeted link is stale), stored in the proposal snapshot, never
+  sent to the model. Alternative: shown values only, missing changed secrets.
+- **Apply reserves the session, writes outside the session lock, then appends the marker**, because
+  sync takes the prompt lock before the session lock. Turns, compaction, wakes, and deletion wait
+  meanwhile; one apply runs at a time app-wide. Alternative: write under the session lock (deadlock).
+- **Applying never starts a turn and doesn't count as a continuation trigger.** Alternative: let
+  the agent react immediately. Consequence: the agent sees the outcome on your next message.
+- **Card:** Apply/Dismiss stay enabled during a turn (the server refuses with an inline error);
+  after a decision the checkboxes, buttons, and MCP warning go away; the outcome marker has no row
+  of its own, only the card. Alternative: disable the buttons while a turn runs.
+- **Known limit:** two offline devices can each apply the same card before syncing.
+
+**PyMuPDF switch (implementation):**
+
+- **PyMuPDF is pinned to `>=1.28.2,<2`.** Alternative: 2.x. Consequence: 2.x pulls in onnxruntime
+  and numpy; the package grows 228 → 250 MB compressed (513 → 562 MB installed), not more.
+- **A non-PDF or password-protected file is refused** ("File is not a PDF", "PDF is password
+  protected") by the PDF tools and notes import. Alternative: let MuPDF open other formats it
+  supports (XPS, EPUB). Consequence: only real PDFs are read, as with PDFium.
+- **Notes-import lines are rebuilt from MuPDF's characters**: same-baseline, non-overlapping,
+  horizontal fragments join (left to right by position; drawing order when any glyph is
+  right-to-left), and a space goes where glyph boxes are more than a quarter em apart; Symbol-font
+  bullets map to •/▪/●. Alternative: MuPDF's own lines. Consequence: lists, titles, tables, and
+  RTL text match PDFium's output; round-4 fixes (mixed-direction lines) were not re-reviewed.
+
+**PDF figures (implementation):**
+
+- **The annotated picture is published atomically against abort, and a file is never deleted.**
+  `finish` writes the picture and commits the done update under the runner's image lock, and `abort`
+  takes the same lock before it changes the job. Alternative: delete the file when the job ends
+  without a result. Consequence: an abort either lands first (nothing written) or finds the job done.
+  Session deletion removes unreferenced images under the same lock. If the done commit fails after
+  the write (a database error, or a deletion synced from another device that removed the job), the
+  content-hash file stays, because other results or `show_image` may share it.
+
+**Option letters (implementation):**
+
+- **`option_order` is snake_case in the stored answer** (like every other answer field); only the
+  model-facing JSON says `optionOrder`. Alternative: a camelCase field, which the strict answer
+  model would reject.
+- **Screen readers hear the letter** ("A. Zero") through a hidden, unselectable prefix; the visible
+  mark stays decorative and unselectable, so copying options copies only labels. Alternative:
+  `aria-labelledby` wiring; same result, more markup.
+- **Side chat reads open questions like the dock** (`prepare_question_arguments`), so JSON-string
+  arguments and `multiSelect: "true"` now show and letter correctly. Alternative: the old raw-dict
+  reading, which dropped those questions.
+- **Not fixed: side chat pairs answers with calls by ID**, so a reused call ID could mislabel an
+  older answer. Pre-existing and the separate LH catch-up item `60b831d5`.
+
 **General Chat agent (implementation):**
 
 - **Idempotent session creation (`client_request_id` + `session_create_requests` in `0011_chat_sessions.sql`):**
@@ -236,8 +408,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Replacement requires an unpaired local data directory.** Dry runs still work. Replacing a
   synced dataset would leave remote copies and the outbox inconsistent. The alternative needs an
   explicit distributed replace operation with its own confirmation and recovery rules.
-- **Learner-message images are dropped**, with one warning per session. `UserEntry` has no
-  attachments. Alternative: refuse the import. Consequence: such images are lost (the user's data has none).
+- **Learner-message images are dropped**, with one warning per session. The importer predates
+  `UserEntry.images` and does not map them. Alternative: refuse the import. Consequence: such images are lost (the user's data has none).
 - **Plan-block and probe-handoff details keep LH's camelCase keys.** Verstehen's consumers read them.
   Alternative: the plan's snake_case, which would break plan blocks.
 - **Job delivery:** a steer/abort marker settles delivery; a real LH `pending` stays pending; a
@@ -389,8 +561,23 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
 - **Compaction is always Verstehen's own**, never provider-native.
+- **A change to what sync sends** (for example a new entry or marker type) needs a migration, even
+  an empty one, so mismatched peers are refused at the handshake.
 
 ## Decided, not yet implemented
+
+**Session files & document viewer, Step 2 (visual PDF snipping):**
+
+- **Deferred:** visual drag-box PDF region snipping remains deferred.
+
+**Code sessions, step 2 (the Code agent; [plan](plans/code-sessions.md)):**
+
+- **A separate Code agent**, not the teacher: no quizzes while coding, Verstehen's teaching
+  philosophy and the knowledge base injected at launch through per-launch flags (`claude
+  --append-system-prompt / --mcp-config / --session-id`, `codex -c …`), no hooks or MCP servers the
+  user installs by hand, and agent conversations resumable. Step 1 launches agents plainly.
+- **Extraction rule:** coding sessions add knowledge as **seen/used**; **mastered** only when the
+  learner explained it themselves.
 
 **Mobile app and two-way sync ([plan](plans/mobile-and-sync.md)):**
 
@@ -466,7 +653,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **The no-browser demo failure text** points to Settings → Tools instead of Chrome and
   `CHROME_PATH`. A wrong configured browser path falls back to PATH, then the downloaded browser.
 - **Web pages are read with a Python parser** plus LH's Jina fallback, and PDF text comes from
-  PDFium, not Readability, Turndown, and pdfjs. Planned: PyMuPDF for PDF text.
+  PyMuPDF, not Readability, Turndown, and pdfjs.
+- **PDF figures render with PyMuPDF** (LH: pdfjs and a canvas), from one in-memory snapshot of the
+  file reopened per operation. Crop fractions are rounded to 4 decimals after subtraction (LH keeps
+  float noise), and LH's "loading image" and "rendering page N" job activity lines are not added.
+  A file that is not a PDF, or is password protected, fails with "File is not a PDF" / "PDF is
+  password protected" (one shared opener, `teaching/pdf_open.py`), not pdf.js's "Invalid PDF structure."
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat
@@ -521,11 +713,40 @@ alternative, and the consequence, until the user reviews them at the end of the 
   Uses the **Main (`strong`)** slot by default, exposes its own prompt segments in **Settings →
   Prompts**, skips graph extraction, coverage, the Chains table, and plugin `turn-settled`
   observers, supports opt-in plugin agent hooks (`agents=["chat"]`) and `top-bar` actions
-  (`sessions: ['chat']`), and provides 8 read-only inspection tools (prompts, non-secret
+  (`sessions: ['chat']`), and provides 9 read-only inspection tools (prompts, MCP servers without environment values, non-secret
   settings/account/search-key status, sessions and folders, canonical graph nodes and chains,
   paginated base64-scrubbed transcripts, and bundled `guide.md`), learner-file tools,
   `research`/`pdf` jobs, and a 1-click `prepare_session` Launch Card that creates and starts a
-  clean Teaching or Practice session only when clicked.
+  clean Teaching or Practice session only when clicked. It never writes a setting:
+  `propose_settings_change` shows an allowlisted set of changes that only the learner's **Apply**
+  writes ([plan](plans/chat-settings-proposals.md)).
+
+### Code sessions
+
+- **Fourth session kind (`kind = "code"`, **Code**):** Verstehen-only (no LearnHarness
+  counterpart). A project folder with embedded terminals running a shell or a coding agent; Claude
+  Code, Codex, and pi panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
+  server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
+- **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
+  Code extractor prompt (not editable in Settings → Prompts); Code is treated like Teaching in the
+  graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on
+  the laptop ([graph](architecture/graph.md)).
+- **Session terminal (planned, not yet implemented; [plan](plans/session-terminal.md)):**
+  Teaching, Practice, and Chat sessions get one plain shell in a desktop-only Terminal tab of the
+  right panel, its folder picked once and remembered on the laptop, running until the app quits.
+  LearnHarness has no terminals.
+
+### Session files & document viewer
+
+- **In-app document tree & viewer (Step 1, implemented, PR #64):** Verstehen-only
+  (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with no attached
+  file tree or in-app document viewer). Teaching, Practice, and Chat sessions gain a desktop-only
+  `Files` tab in the right panel (widened to max 65%), live laptop-only attached folders and
+  individual files stored in local SQLite (`session_files`, never synced) with persisted open tabs
+  and reading position, session-scoped `SourceAccess` and path awareness, embedded PDF.js /
+  Markdown / code / image viewers, **Ask** + **Side chat** selection actions, and structured
+  `UserEntry.references` rendered as read-only citation cards (they do not open the file).
+  Visual PDF snipping waits for Step 2.
 
 ### Providers and models
 
@@ -561,13 +782,26 @@ alternative, and the consequence, until the user reviews them at the end of the 
   (a session snapshot), and the parts listed as deferred in the [roadmap](roadmap.md).
 - **MCP servers in the packaged app** should be external commands: `sys.executable` is the
   `verstehen` binary there, so a Python-script server does not start.
+- **Learner file tools cannot open any plugin's data folder** (`<data dir>/plugins/*/data/`),
+  **the app database** (`verstehen.db` and its `-wal`, `-shm`, `-journal` files), **or
+  `<data dir>/backups/`** (which holds database copies), for every agent. Plugins may keep secrets
+  there (MCP Servers saves environment values in `servers.json`), and the database holds every
+  session. LH's protected locations cover none of these.
 
 ### Frontend
 
+- **Pele renders Mermaid fences.** LH uses Mermaid.js. Verstehen keeps the same fence syntax and
+  uses Pele's layout and CSS theming. Layout and handling of some Mermaid syntax can differ.
+  Pele delegates formula labels to KaTeX and embeds the measured MathML in the SVG.
 - **`/session/new`** instead of LH's `/chat/new`.
 - **Touch on `/graph`:** a tap opens the card, a press and hold the menu, any drag pans, and a pinch
   zooms; touch never drags a node. Mouse input is LH's.
 - **The look is new** (sleek, T3 Code style); behavior is LH's.
+- **Pasted image paths attach on the laptop:** a paste of only image paths (plain, quoted, or
+  `file://`, one per line) attaches those files instead of inserting the text, in the composer
+  and the side chat. LH, a web page, cannot read laptop paths and inserts the text.
+- **The left sidebar opens and closes at once**, without LH's slide, so a PDF or terminal beside
+  it resizes once, not on every animation frame.
 - **Sidebar folders without delete-with-contents:** the sidebar folder menu's Delete works only
   when no session or notes source sits anywhere in the folder's subtree, as in Chains. LH
   (`0f6c47d0`, `7c65e370`) deletes the folder with its sessions after a scoped confirmation.
@@ -585,10 +819,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Demos zoom in place:** LH opens images and figures fullscreen but not demos; Verstehen zooms a
   demo in a dialog without remounting its iframe, so its state survives.
 - **Off-screen transcript rows are `content-visibility` placeholders** so a long lesson opens
-  fast; LH renders every row.
+  fast, and once every row has content they are drawn two at a time in idle time so the scrollbar
+  knows their real height; LH renders every row.
 - **Opening a lesson renders its newest 12 rows' content first** and older rows' content 6 per
-  painted frame, so the lesson's end shows in well under half the time; LH renders every row at
-  once.
+  painted frame, so the lesson's end shows in well under half the time; those 12 rows skip the
+  placeholder so the lesson opens pinned to the bottom without a jump. LH renders every row at once.
+- **Streamed text is revealed in whole words about 30 times a second**, faster as the backlog grows,
+  and snaps when the stream ends or reduced motion is set; LH shows text as it arrives.
 - **Demo iframes load near the viewport and unload far off-screen** (about two viewport heights),
   so a demo scrolled far away resets when it comes back; a zoomed demo is never unloaded. LH keeps
   every demo alive.

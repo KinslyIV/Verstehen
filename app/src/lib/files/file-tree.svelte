@@ -1,0 +1,139 @@
+<script lang="ts">
+	import {
+		ChevronDown,
+		ChevronRight,
+		Folder,
+		LoaderCircle,
+		TriangleAlert,
+		X
+	} from '@lucide/svelte';
+	import FileIcon from './file-icon.svelte';
+	import type { SessionFilesController } from './store.svelte.js';
+	import { previewKindFromPath } from './preview.js';
+	import type { AttachedItem, TreeEntry } from '#lib/api/client.js';
+
+	let { files }: { files: SessionFilesController } = $props();
+	const rowClass =
+		'flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-accent';
+</script>
+
+{#snippet directoryRows(root: string, directory: string, depth: number, chain: string[])}
+	{@const state = files.directories.get(directory)}
+	{#if state?.status === 'loading'}
+		<p
+			class="flex items-center gap-1.5 py-1 text-xs text-muted-foreground"
+			style:padding-left="{depth * 12 + 8}px"
+		>
+			<LoaderCircle class="size-3 animate-spin" aria-hidden="true" /> Loading…
+		</p>
+	{:else if state?.status === 'error'}
+		<p role="alert" class="py-1 text-xs text-destructive" style:padding-left="{depth * 12 + 8}px">
+			{state.message}
+		</p>
+	{:else if state?.status === 'ready'}
+		{#each state.entries as entry (entry.path)}
+			{@render entryRow(root, entry, depth, [...chain, directory])}
+		{:else}
+			<p class="py-1 text-xs text-muted-foreground" style:padding-left="{depth * 12 + 8}px">
+				Empty
+			</p>
+		{/each}
+	{/if}
+{/snippet}
+
+{#snippet entryRow(root: string, entry: TreeEntry, depth: number, chain: string[])}
+	{#if entry.kind === 'folder'}
+		<button
+			type="button"
+			class={rowClass}
+			style:padding-left="{depth * 12 + 6}px"
+			aria-expanded={files.expanded.has(entry.path)}
+			onclick={() => void files.toggleDir(root, entry.path)}
+		>
+			{#if files.expanded.has(entry.path)}<ChevronDown
+					class="size-3 shrink-0"
+					aria-hidden="true"
+				/>{:else}<ChevronRight class="size-3 shrink-0" aria-hidden="true" />{/if}
+			<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+			<span class="truncate">{entry.name}</span>
+		</button>
+		{#if files.expanded.has(entry.path) && !chain.includes(entry.path)}{@render directoryRows(
+				root,
+				entry.path,
+				depth + 1,
+				chain
+			)}{/if}
+	{:else}
+		{@render fileRow(entry.path, entry.name, entry.preview, depth)}
+	{/if}
+{/snippet}
+
+{#snippet fileRow(path: string, name: string, preview: TreeEntry['preview'], depth: number)}
+	<button
+		type="button"
+		class="{rowClass} {files.activePath === path ? 'bg-accent text-foreground' : ''}"
+		style:padding-left="{depth * 12 + 6}px"
+		title={path}
+		aria-current={files.activePath === path ? 'true' : undefined}
+		onclick={() => files.openTab(path)}
+	>
+		<FileIcon kind={preview ?? previewKindFromPath(path)} />
+		<span class="truncate">{name}</span>
+	</button>
+{/snippet}
+
+{#snippet attachedRow(item: AttachedItem)}
+	<div class="group flex items-center" data-testid="attached-item" title={item.path}>
+		{#if item.kind === 'folder'}
+			<button
+				type="button"
+				class={rowClass}
+				disabled={!item.exists}
+				aria-expanded={files.expanded.has(item.path)}
+				onclick={() => void files.toggleDir(item.path, item.path)}
+			>
+				{#if files.expanded.has(item.path)}<ChevronDown
+						class="size-3 shrink-0"
+						aria-hidden="true"
+					/>{:else}<ChevronRight class="size-3 shrink-0" aria-hidden="true" />{/if}
+				<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+				<span class="truncate font-medium">{item.name}</span>
+			</button>
+		{:else}
+			<button
+				type="button"
+				class="{rowClass} {files.activePath === item.path ? 'bg-accent text-foreground' : ''}"
+				disabled={!item.exists}
+				onclick={() => files.openTab(item.path)}
+			>
+				<FileIcon kind={item.preview} />
+				<span class="truncate font-medium">{item.name}</span>
+			</button>
+		{/if}
+		{#if !item.exists}
+			<span
+				class="flex shrink-0 items-center gap-1 px-1 text-xs text-destructive"
+				title="Missing on disk"
+			>
+				<TriangleAlert class="size-3" aria-hidden="true" /> Missing
+			</span>
+		{/if}
+		<button
+			type="button"
+			class="shrink-0 rounded-sm p-1 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100"
+			aria-label="Detach {item.name}"
+			onclick={() => void files.detach(item.path)}
+		>
+			<X class="size-3" aria-hidden="true" />
+		</button>
+	</div>
+	{#if item.kind === 'folder' && files.expanded.has(item.path)}
+		{@render directoryRows(item.path, item.path, 1, [])}
+	{/if}
+{/snippet}
+
+<nav class="flex flex-col gap-0.5 p-1.5" aria-label="Attached files" data-testid="file-tree">
+	{#each files.attachments as item (item.path)}
+		{@render attachedRow(item)}
+	{/each}
+</nav>

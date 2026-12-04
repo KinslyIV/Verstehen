@@ -3,10 +3,12 @@
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtTest import QTest
+from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWidgets import QApplication
 
 from verstehen.desktop import shell as desktop_shell
@@ -14,6 +16,8 @@ from verstehen.desktop.shell import DesktopShell
 
 SCRIPT = "document.body.innerText"
 SAVE_DIR = Path(os.environ.get("PROBE_SAVE_DIR", "."))
+EXPECTED_TEXT = sys.argv[2]
+STARTUP_TIMEOUT_SECONDS = 30
 
 
 def main() -> int:
@@ -39,8 +43,14 @@ def main() -> int:
         result["origin"] = shell.page.origin
         result["opened"] = opened
         result["has_icon"] = not shell.view.windowIcon().isNull()
+        result["wheel_scroll_lines"] = app.wheelScrollLines()
         result["url"] = shell.page.url().toString()
-        shell.page.runJavaScript(SCRIPT, lambda text: result.update(text=text))
+        settings = shell.page.settings()
+        attribute = QWebEngineSettings.WebAttribute
+        result["can_copy"] = settings.testAttribute(
+            attribute.JavascriptCanAccessClipboard
+        )
+        result["can_paste"] = settings.testAttribute(attribute.JavascriptCanPaste)
         shell.page.runJavaScript(
             "JSON.stringify(window.refusedLinks)",
             lambda links: result.update(refused_links=json.loads(links)),
@@ -66,7 +76,19 @@ def main() -> int:
             shell.devtools is None or not shell.devtools.isVisible()
         )
 
-    QTimer.singleShot(int(sys.argv[1]) * 1000, probe)
+    deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
+
+    def probe_once_shown(text: str) -> None:
+        if EXPECTED_TEXT not in text and time.monotonic() < deadline:
+            QTimer.singleShot(200, wait_until_shown)
+        else:
+            result["text"] = text
+            probe()
+
+    def wait_until_shown() -> None:
+        shell.page.runJavaScript(SCRIPT, probe_once_shown)
+
+    QTimer.singleShot(int(sys.argv[1]) * 1000, wait_until_shown)
     app.exec()
     shell.close()
     shell.dispose()

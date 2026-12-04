@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { SessionController } from './controller.svelte';
 import * as api from '#lib/api/client.js';
 import { live } from '#lib/api/live.svelte.js';
+import { models } from '#lib/models/catalog.svelte.js';
 import { questionBatch, questionResult } from '#lib/questions/question-fixtures.js';
 import {
 	ack,
@@ -480,7 +481,9 @@ test('text_steers_while_busy_and_sends_normally_when_idle', async () => {
 	expect(api.steerSession).toHaveBeenCalledWith(
 		'one',
 		expect.stringMatching(/^steer_/),
-		'Use a bike'
+		'Use a bike',
+		[],
+		[]
 	);
 	expect(api.postInput).not.toHaveBeenCalled();
 	expect(controller.draft).toBe('');
@@ -718,4 +721,332 @@ test('a_sibling_question_in_the_same_message_marks_was_question_until_the_batch_
 	);
 	expect(controller.pendingQuestion).toBeUndefined();
 	expect(controller.questionArrival.wasQuestion).toBe(false);
+});
+
+const quote: api.FileReference = { path: '/n/a.pdf', name: 'a.pdf', page: 3, quote: 'Entropy' };
+
+test('references_are_capped_at_five_and_identical_ones_are_not_repeated', async () => {
+	await controller.load();
+	controller.addReference(quote);
+	controller.addReference({ ...quote });
+	expect(controller.pendingReferences).toEqual([quote]);
+	for (let page = 4; page < 9; page++) controller.addReference({ ...quote, page });
+	expect(controller.pendingReferences).toHaveLength(5);
+	expect(controller.canAddComposerReference).toBe(false);
+	controller.removeReference(0);
+	expect(controller.pendingReferences).toHaveLength(4);
+	controller.clearReferences();
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('a_send_carries_references_and_a_refused_send_restores_them', async () => {
+	await controller.load();
+	controller.draft = 'Explain this';
+	controller.addReference(quote);
+	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'text', text: 'Explain this', references: [quote] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.pendingReferences).toEqual([quote]);
+	await controller.send();
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('a_mid_turn_steer_carries_references_and_a_failed_steer_restores_them', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use this';
+	controller.addReference(quote);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(400, undefined, 'bad'));
+	await controller.send();
+	expect(api.steerSession).toHaveBeenCalledWith(
+		'one',
+		expect.stringMatching(/^steer_/),
+		'Use this',
+		[quote],
+		[]
+	);
+	expect(controller.pendingReferences).toEqual([quote]);
+	expect(controller.draft).toBe('Use this');
+	await controller.send();
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+const other: api.FileReference = { path: '/n/b.pdf', name: 'b.pdf', page: 1, quote: 'Heat' };
+
+test('a_failed_send_keeps_what_was_typed_while_it_was_in_flight', async () => {
+	await controller.load();
+	controller.draft = 'Explain this';
+	controller.addReference(quote);
+	vi.mocked(api.postInput).mockImplementationOnce(async () => {
+		controller.draft = 'And this';
+		controller.addReference(other);
+		throw new api.ApiError(400, undefined, 'refused');
+	});
+	await controller.send();
+	expect(controller.draft).toBe('Explain this\n\nAnd this');
+	expect(controller.pendingReferences).toEqual([quote, other]);
+});
+
+test('a_failed_steer_keeps_what_was_typed_while_it_was_in_flight', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use this';
+	controller.addReference(quote);
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		controller.draft = 'Newer';
+		controller.addReference(other);
+		throw new api.ApiError(400, undefined, 'bad');
+	});
+	await controller.send();
+	expect(controller.draft).toBe('Use this\n\nNewer');
+	expect(controller.pendingReferences).toEqual([quote, other]);
+});
+
+test('a_steer_409_resend_leaves_a_newer_draft_untouched', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use this';
+	controller.addReference(quote);
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		controller.draft = 'Newer';
+		controller.addReference(other);
+		throw new api.ApiError(409, 'not_running', 'Ended');
+	});
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'text', text: 'Use this', references: [quote] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.draft).toBe('Newer');
+	expect(controller.pendingReferences).toEqual([other]);
+});
+
+const quotes = (count: number, offset = 0): api.FileReference[] =>
+	Array.from({ length: count }, (_, index) => ({ ...quote, page: offset + index + 1 }));
+
+async function expectOverflowKeptThenTrimmedAndSent(first: api.FileReference[]) {
+	expect(controller.pendingReferences).toHaveLength(10);
+	expect(controller.pendingReferences.slice(0, 5)).toEqual(first);
+	vi.mocked(api.postInput).mockClear();
+	vi.mocked(api.steerSession).mockClear();
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	expect(api.steerSession).not.toHaveBeenCalled();
+	while (controller.pendingReferences.length > 5) controller.removeReference(5);
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledTimes(1);
+	expect(controller.pendingReferences).toEqual([]);
+}
+
+test('a_failed_send_keeps_every_quote_and_blocks_sending_until_trimmed_to_five', async () => {
+	await controller.load();
+	controller.draft = 'Explain';
+	const first = quotes(5);
+	first.forEach((reference) => controller.addReference(reference));
+	vi.mocked(api.postInput).mockImplementationOnce(async () => {
+		quotes(5, 10).forEach((reference) => controller.addReference(reference));
+		throw new api.ApiError(400, undefined, 'refused');
+	});
+	await controller.send();
+	await expectOverflowKeptThenTrimmedAndSent(first);
+});
+
+test('a_failed_steer_keeps_every_quote_and_blocks_sending_until_trimmed_to_five', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use';
+	const first = quotes(5);
+	first.forEach((reference) => controller.addReference(reference));
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		quotes(5, 10).forEach((reference) => controller.addReference(reference));
+		throw new api.ApiError(400, undefined, 'bad');
+	});
+	await controller.send();
+	controller.busy = false;
+	await expectOverflowKeptThenTrimmedAndSent(first);
+});
+
+test('a_failed_409_steer_fallback_keeps_every_quote_and_blocks_sending_until_trimmed', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.draft = 'Use';
+	const first = quotes(5);
+	first.forEach((reference) => controller.addReference(reference));
+	vi.mocked(api.steerSession).mockImplementationOnce(async () => {
+		quotes(5, 10).forEach((reference) => controller.addReference(reference));
+		throw new api.ApiError(409, 'not_running', 'Ended');
+	});
+	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
+	await controller.send();
+	controller.busy = false;
+	await expectOverflowKeptThenTrimmedAndSent(first);
+});
+
+test('references_cannot_be_added_while_a_question_owns_the_dock', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
+	await controller.load();
+	expect(controller.pendingQuestion).toBeDefined();
+	controller.addReference(quote);
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+const stored: api.UserImage = { sha256: 'f'.repeat(64), extension: 'png', width: 9, height: 9 };
+
+test('an_image_only_message_is_sent_with_its_images_and_leaves_the_composer', async () => {
+	await controller.load();
+	controller.images.addUploaded([stored]);
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'text', text: '', images: [stored] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.images.items).toEqual([]);
+});
+
+test('a_refused_send_puts_the_images_back_in_the_composer', async () => {
+	await controller.load();
+	controller.draft = 'Look';
+	controller.images.addUploaded([stored]);
+	vi.mocked(api.postInput).mockRejectedValue(new api.ApiError(400, undefined, 'refused'));
+	await controller.send();
+	expect(controller.images.uploaded).toEqual([stored]);
+	expect(controller.draft).toBe('Look');
+});
+
+test('nothing_is_sent_while_an_image_uploads_or_when_the_model_takes_no_images', async () => {
+	await controller.load();
+	controller.images.items.push({ id: 'x', name: 'x.png', status: 'uploading' });
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	controller.images.clear();
+	controller.images.addUploaded([stored]);
+	controller.record = {
+		...record(),
+		model_account: 'acct',
+		model_id: 'text-only',
+		thinking_level: null
+	};
+	models.catalog = {
+		accounts: [
+			{
+				account: { id: 'acct' },
+				models: [{ id: 'text-only', name: 'Text', accepts_images: false }]
+			}
+		],
+		slots: {}
+	} as never;
+	expect(controller.acceptsImages).toBe(false);
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	models.reset();
+});
+
+test('a_mid_turn_steer_carries_images_and_a_failed_steer_restores_them', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.images.addUploaded([stored]);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(400, undefined, 'bad'));
+	await controller.send();
+	expect(api.steerSession).toHaveBeenCalledWith(
+		'one',
+		expect.stringMatching(/^steer_/),
+		'',
+		[],
+		[stored]
+	);
+	expect(controller.images.uploaded).toEqual([stored]);
+	await controller.send();
+	expect(controller.images.items).toEqual([]);
+});
+
+test('a_raced_steer_409_sends_the_images_as_a_normal_message', async () => {
+	await controller.load();
+	controller.busy = true;
+	controller.images.addUploaded([stored]);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(409, 'not_running', 'Ended'));
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
+		'one',
+		{ type: 'text', text: '', images: [stored] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.images.items).toEqual([]);
+});
+
+function useModels(accepts: boolean) {
+	models.catalog = {
+		accounts: [
+			{
+				account: { id: 'acct' },
+				models: [{ id: 'picked', name: 'Picked', accepts_images: accepts }]
+			}
+		],
+		slots: {}
+	} as never;
+}
+const runningOn = (running: boolean | null): api.SessionDetail => ({
+	...record([], true),
+	model_account: 'acct',
+	model_id: 'picked',
+	thinking_level: null,
+	running_accepts_images: running
+});
+
+test('a_running_vision_turn_keeps_images_allowed_after_switching_to_a_text_only_model', async () => {
+	await controller.load();
+	useModels(false);
+	controller.busy = true;
+	controller.adoptRecord(runningOn(true));
+	expect(controller.acceptsImages).toBe(false);
+	expect(controller.composerAcceptsImages).toBe(true);
+	controller.images.addUploaded([stored]);
+	await controller.send();
+	expect(api.steerSession).toHaveBeenCalledWith(
+		'one',
+		expect.stringMatching(/^steer_/),
+		'',
+		[],
+		[stored]
+	);
+	controller.busy = false;
+	controller.adoptRecord({ ...runningOn(null), turn_in_flight: false });
+	expect(controller.composerAcceptsImages).toBe(false);
+	models.reset();
+});
+
+test('a_running_text_only_turn_refuses_images_after_switching_to_a_vision_model', async () => {
+	await controller.load();
+	useModels(true);
+	controller.busy = true;
+	controller.adoptRecord(runningOn(false));
+	expect(controller.acceptsImages).toBe(true);
+	expect(controller.composerAcceptsImages).toBe(false);
+	controller.images.addUploaded([stored]);
+	await controller.send();
+	expect(api.steerSession).not.toHaveBeenCalled();
+	expect(controller.images.uploaded).toEqual([stored]);
+	controller.busy = false;
+	controller.adoptRecord({ ...runningOn(null), turn_in_flight: false });
+	expect(controller.composerAcceptsImages).toBe(true);
+	models.reset();
+});
+
+test('a_raced_steer_409_keeps_images_in_the_composer_when_the_model_takes_none', async () => {
+	await controller.load();
+	useModels(false);
+	controller.busy = true;
+	controller.adoptRecord(runningOn(true));
+	controller.images.addUploaded([stored]);
+	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(409, 'not_running', 'Ended'));
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	expect(controller.images.uploaded).toEqual([stored]);
+	expect(controller.queuedSteers).toEqual([]);
+	models.reset();
 });

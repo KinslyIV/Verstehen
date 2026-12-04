@@ -20,11 +20,13 @@ from verstehen.store.entries import (
     MarkerEntry,
     ToolResultEntry,
     UserEntry,
+    format_user_entry_text,
+    omitted_images_note,
 )
 from verstehen.store.entries import ThinkingPart as SavedThinkingPart
 from verstehen.store.model_identity import CHATGPT_PROVIDER, ModelIdentity
 from verstehen.teaching.compaction import compacted_history, has_model_content
-from verstehen.teaching.files.read import load_attachment
+from verstehen.teaching.files.read import load_attachment, load_user_images
 
 INTERRUPTED_TEXT = "The question was interrupted — the learner never answered; continue without holding a result for it."
 
@@ -34,7 +36,13 @@ def failed_response_at_end(entries: Sequence[Entry]) -> AssistantEntry | None:
         if entry.kind == "tool_result" or (
             entry.kind == "marker"
             and entry.marker_type
-            in {"plan-block", "compaction", "side-question", "side-question-told"}
+            in {
+                "plan-block",
+                "compaction",
+                "side-question",
+                "side-question-told",
+                "settings-proposal-outcome",
+            }
         ):
             continue
         if entry.kind == "assistant" and entry.stop_reason == "error":
@@ -53,6 +61,7 @@ def retry_drops(entries: Sequence[Entry]) -> set[str]:
             "plan-block",
             "side-question",
             "side-question-told",
+            "settings-proposal-outcome",
         }:
             index -= 1
             continue
@@ -157,6 +166,8 @@ def tool_returns(
     response: ModelResponse,
     results: list[ToolResultEntry],
     data_dir: Path | None = None,
+    *,
+    accepts_images: bool = True,
 ) -> list[ToolReturnPart]:
     calls = {
         part.tool_call_id: part
@@ -170,7 +181,11 @@ def tool_returns(
         content: str | list[str | BinaryContent] = result.text
         if data_dir is not None and result.tool_name == "read":
             if attachment := load_attachment(result.details, data_dir):
-                content = [result.text, attachment]
+                content = (
+                    [result.text, attachment]
+                    if accepts_images
+                    else f"{result.text}\n{omitted_images_note(1)}"
+                )
         returned.append(
             ToolReturnPart(
                 result.tool_name,
@@ -193,9 +208,29 @@ def tool_returns(
     return returned
 
 
-def user_message(entry: UserEntry | MarkerEntry) -> ModelRequest:
-    text = entry.text if isinstance(entry, UserEntry) else entry.content
-    return ModelRequest(parts=[UserPromptPart(text, timestamp=entry.created_at)])
+def user_message(
+    entry: UserEntry | MarkerEntry,
+    data_dir: Path | None = None,
+    *,
+    accepts_images: bool = True,
+) -> ModelRequest:
+    """The learner's text with each attached image as bytes, or as a note when it cannot be sent."""
+    if not isinstance(entry, UserEntry):
+        return ModelRequest(
+            parts=[UserPromptPart(entry.content, timestamp=entry.created_at)]
+        )
+    notes: list[str] = []
+    images: list[BinaryContent] = []
+    if entry.images and not accepts_images:
+        notes.append(omitted_images_note(len(entry.images)))
+    elif entry.images and data_dir is not None:
+        loaded = load_user_images(entry.images, data_dir)
+        images = [image for image in loaded if image is not None]
+        notes.append(omitted_images_note(len(loaded) - len(images), "file not found"))
+    notes.append(format_user_entry_text(entry))
+    text = "\n\n".join(note for note in notes if note)
+    content = [*([text] if text else []), *images] if images else text
+    return ModelRequest(parts=[UserPromptPart(content, timestamp=entry.created_at)])
 
 
 def to_llm_messages(
@@ -204,6 +239,7 @@ def to_llm_messages(
     model: ModelIdentity | None = None,
     drops: Collection[str] = (),
     data_dir: Path | None = None,
+    accepts_images: bool = True,
 ) -> list[ModelMessage]:
     """Project saved responses with their adjacent result batches, leaving out `drops`."""
     messages: list[ModelMessage] = []
@@ -231,9 +267,11 @@ def to_llm_messages(
             }:
                 response = assistant_response(assistant, model)
                 messages.append(response)
-                if returned := tool_returns(response, results, data_dir):
+                if returned := tool_returns(
+                    response, results, data_dir, accepts_images=accepts_images
+                ):
                     messages.append(ModelRequest(parts=returned))
-            messages.extend(map(user_message, summaries))
+            messages.extend(user_message(summary) for summary in summaries)
             continue
         if isinstance(entry, UserEntry) or (
             isinstance(entry, MarkerEntry)
@@ -247,9 +285,12 @@ def to_llm_messages(
                 "graph-context",
                 "practice-thinking",
                 "practice-next",
+                "settings-proposal-outcome",
             )
         ):
-            messages.append(user_message(entry))
+            messages.append(
+                user_message(entry, data_dir, accepts_images=accepts_images)
+            )
         elif not isinstance(entry, ToolResultEntry):
             raise ValueError(f"{entry.kind} projection is not implemented")
         entry = next(pending, None)

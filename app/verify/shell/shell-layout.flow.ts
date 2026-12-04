@@ -26,13 +26,21 @@ test('shell-layout', async ({ page }) => {
 
 	await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
 	await expect(page.locator('[data-slot="sidebar"]')).toHaveAttribute('data-state', 'collapsed');
-	await expect
-		.poll(() =>
-			page
-				.locator('[data-slot="sidebar-container"]')
-				.evaluate((element) => element.getBoundingClientRect().right)
-		)
-		.toBeLessThanOrEqual(0);
+	const collapsedAtOnce = await page.evaluate(() => {
+		const container = document.querySelector('[data-slot="sidebar-container"]')!;
+		const gap = document.querySelector('[data-slot="sidebar-gap"]')!;
+		return {
+			right: container.getBoundingClientRect().right,
+			gapWidth: gap.getBoundingClientRect().width,
+			transitions:
+				getComputedStyle(container).transitionDuration + getComputedStyle(gap).transitionDuration
+		};
+	});
+	expect(collapsedAtOnce).toEqual({ right: 0, gapWidth: 0, transitions: '0s0s' });
+	await page.screenshot({
+		path: test.info().outputPath('sidebar-collapsed.png'),
+		animations: 'disabled'
+	});
 	await expect(page.getByRole('heading', { name: 'New session' })).toBeVisible();
 	await expect(page.getByPlaceholder('What do you want to learn?')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();

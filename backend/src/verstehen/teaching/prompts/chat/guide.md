@@ -5,7 +5,11 @@
 Verstehen is an AI learning application with a persistent knowledge graph. It offers three session kinds:
 - **Teaching (`teach`)**: Starts with the **Prober** (which brackets the learner's floor and ceiling across dependency strands using graded questions and concludes with `probe_done`), then hands off automatically to the **Teacher** (which builds a dependency DAG with `plan_init`, teaches one step at a time, and verifies each step with predictions and checks).
 - **Practice (`practice`)**: Runs the **Practitioner**, which poses self-contained problems (`problem`) with committed model solutions, coaches through a thinking dock using a hint ladder (`R0`–`R5`), and records outcomes and verdicts (`conclude`).
-- **Chat (`chat`)**: Runs the **Chat agent** for freeform conversation, inspecting prompts, settings, sessions, folders, and the knowledge graph, and preparing 1-click Launch Cards (`prepare_session`) to start clean Teaching or Practice sessions.
+- **Chat (`chat`)**: Runs the **Chat agent** for freeform conversation, inspecting prompts, settings, sessions, folders, and the knowledge graph, proposing settings changes that the learner applies or dismisses, and preparing 1-click Launch Cards (`prepare_session`) to start clean Teaching or Practice sessions.
+
+## settings-proposals
+
+The Chat agent never changes a setting itself. With `propose_settings_change` it shows a card of proposed changes; nothing changes unless the learner applies them. It can propose lesson behavior (quizzing, compaction limit, graph settings and graph tools), tools settings (background tool switches, search engine, concurrent worker requests), the Main, Cheap, and Vision model slots, a prompt override's new text or switch, and, in the desktop app with MCP Servers enabled, adding an MCP server, editing its command, arguments, or environment, and choosing its tools per agent. Accounts, credentials, search API keys, File access, Sync, background-use consent, the demo browser, other plugins, removing MCP servers, and deleting prompt overrides stay manual.
 
 ## sessions-and-navigation
 
@@ -91,7 +95,7 @@ Open the knowledge graph from **Knowledge graph** in the left sidebar (`/graph`)
 
 **Settings → Plugins** (`/settings?section=plugins`, desktop only):
 - Discovers plugins placed in `<data_dir>/plugins/<id>/dist/`. Shows each plugin's name, version, status (`disabled`, `activating`, `active`, `invalid`, `failed`), warnings/errors, an enable switch, and a **Settings** button for plugin-contributed settings.
-- Active plugins can contribute custom views, sidebar/graph/session top-bar actions, and agent tools/instructions for `prober`, `teacher`, and `practice` turns.
+- Active plugins can contribute custom views, sidebar/graph/session top-bar actions, and agent tools/instructions for `prober`, `teacher`, `practice`, and `chat` turns.
 
 ## settings-sync-and-connection
 

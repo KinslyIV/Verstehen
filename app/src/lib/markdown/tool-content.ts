@@ -7,6 +7,7 @@ import {
 	recoverDocumentLayout,
 	texRanges
 } from './content-reader.js';
+import { memoized } from './lru';
 
 const DEBRIS: Record<string, string> = {
 	'\b': '\\b',
@@ -64,6 +65,7 @@ export function healOverescapedCommands(text: string): string {
 	return text.includes('\\\\') ? mapMathContent(text, recoverCommandRuns) : text;
 }
 
-export function recoverToolContent(text: string): string {
-	return healOverescapedCommands(restoreMathEscapes(recoverDocumentLayout(text)));
-}
+export const recoverToolContent = memoized(
+	(text: string) => healOverescapedCommands(restoreMathEscapes(recoverDocumentLayout(text))),
+	512
+);

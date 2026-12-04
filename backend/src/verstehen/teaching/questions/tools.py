@@ -41,6 +41,11 @@ QUESTION_POSED_TEXT = "Question posed — the turn ends here; the learner's grad
 QUESTION_PLACEHOLDER = {"question_placeholder": True}
 QUESTION_RETRY_LIMIT = 10
 
+OPTION_LETTER_DESCRIPTION = (
+    "When single-select options are lettered, the result’s `optionOrder` maps each displayed letter to its "
+    "one-based position in your original `options` array, and each selected answer includes its displayed `letter`."
+)
+
 QUIZ_EXAMPLE = {
     "question": r"A signal is $y=\sin(2x)$ and $\frac{dx}{dt}=3$. What is $\frac{dy}{dt}$?",
     "options": [
@@ -65,6 +70,7 @@ def quiz_description(name: str) -> str:
         "choice so the learner can signal a genuine gap instead of guessing. An always-present optional thinking "
         "field lets the learner attach his reasoning to ANY answer; it reaches you only when non-empty. "
         "No free-text answers — for non-graded questions use ask_user_question instead. "
+        f"{OPTION_LETTER_DESCRIPTION} "
     )
     example = QUIZ_EXAMPLE
     if name == "quiz":
@@ -108,7 +114,8 @@ DESCRIPTIONS = {
     "ask_user_question": (
         "Ask the learner a single question and pause until they answer. NOT graded — there is no correct answer. "
         "Use when requirements are ambiguous, preferences are needed, a decision would materially affect the lesson, "
-        "or you need an open-ended response. ONE question per turn: call a single ask_user_question, then end your "
+        f"or you need an open-ended response. {OPTION_LETTER_DESCRIPTION} "
+        "ONE question per turn: call a single ask_user_question, then end your "
         "turn — his answer determines the next."
     ),
 }

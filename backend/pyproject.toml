@@ -1,6 +1,6 @@
 [project]
 name = "verstehen"
-version = "0.3.0"
+version = "0.3.5"
 license = "AGPL-3.0-only"
 requires-python = "==3.14.*"
 dependencies = [
@@ -12,10 +12,11 @@ dependencies = [
     "pillow>=13.0.0",
     "pydantic>=2.14.3",
     "pydantic-ai-slim[anthropic,mcp,openai]==2.70.0",
-    "pypdfium2>=5.15.2",
+    "pymupdf>=1.28.2,<2",
     "regex>=2026.11.19",
     "resvg-py==0.5.0",
     "uvicorn>=0.54.0",
+    "websockets>=15",
 ]
 
 [project.optional-dependencies]
@@ -62,7 +63,7 @@ layers = [
   "verstehen.api | verstehen.lh_import",
   "verstehen.sync",
   "verstehen.session",
-  "verstehen.jobs | verstehen.sidechat | verstehen.graph | verstehen.plugins",
+  "verstehen.jobs | verstehen.sidechat | verstehen.graph | verstehen.plugins | verstehen.terminal",
   "verstehen.teaching | verstehen.providers",
   "verstehen.store",
 ]

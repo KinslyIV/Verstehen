@@ -15,6 +15,7 @@ AREAS = (
     "store",
     "sync",
     "plugins",
+    "terminal",
     "shell",
 )
 
@@ -26,10 +27,12 @@ BACKEND_AREAS: dict[str, tuple[str, ...]] = {
 VITEST_GLOBS: dict[str, tuple[str, ...]] = {
     "session": (
         "src/lib/session/*.test.ts",
+        "src/lib/files/*.test.ts",
         "src/lib/components/composer.svelte.test.ts",
         "src/lib/components/new-session.svelte.test.ts",
         "src/lib/components/reasoning.svelte.test.ts",
         "src/lib/components/session-thread.svelte.test.ts",
+        "src/lib/components/ui/message-scroller/*.test.ts",
         "src/lib/components/stats-bar.svelte.test.ts",
     ),
     "teaching": (
@@ -59,6 +62,10 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
         "src/lib/components/settings-accounts.svelte.test.ts",
     ),
     "store": (),
+    "terminal": (
+        "src/lib/code/**/*.test.ts",
+        "src/lib/components/settings-terminal.svelte.test.ts",
+    ),
     "plugins": ("src/lib/plugins/**/*.test.ts",),
     "sync": (
         "src/lib/components/settings-sync.svelte.test.ts",

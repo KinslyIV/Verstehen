@@ -37,6 +37,7 @@ from verstehen.session.sessions import SessionService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import Continue, TurnInput, TurnService
 from verstehen.store.artifact_views import ArtifactViewsStore
+from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
 from verstehen.store.entries import (
     AssistantEntry,
@@ -212,6 +213,7 @@ async def stack(
             graph_store,
             sessions_store,
             EntriesStore(database),
+            CodeAgentConversationsStore(database),
             settings_store,
             resolver,
             policy,
@@ -248,6 +250,7 @@ async def stack(
             tmp_path,
             extraction_service,
             graph_store,
+            runner.images_lock,
         )
         session = await sessions_store.create("Test")
         if seed:
@@ -804,6 +807,19 @@ def test_delete_is_refused_while_a_job_computes_and_removes_jobs_views_and_image
             assert (images / f"{shared}.png").exists()
             assert await s.jobs.list(s.session_id) == []
             assert await ArtifactViewsStore(s.database).list(s.session_id) == {}  # pyrefly: ignore
+
+    asyncio.run(scenario())
+
+
+def test_session_delete_waits_for_a_figure_being_published(tmp_path: Path):
+    async def scenario():
+        async with stack(tmp_path, []) as s:
+            async with s.runner.images_lock:
+                deleting = asyncio.create_task(s.sessions.delete(s.session_id))
+                await asyncio.sleep(0.05)
+                assert await s.turn.sessions_store.get(s.session_id) is not None
+            assert await deleting is None
+            assert await s.turn.sessions_store.get(s.session_id) is None
 
     asyncio.run(scenario())
 

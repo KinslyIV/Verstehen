@@ -4,12 +4,21 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { Dumbbell, FolderPlus, LoaderCircle, MessageSquare, Search } from '@lucide/svelte';
+	import {
+		Dumbbell,
+		FolderPlus,
+		LoaderCircle,
+		MessageSquare,
+		Search,
+		Terminal
+	} from '@lucide/svelte';
 	import type { SessionItem } from '#lib/api/client.js';
+	import { forgetCodeSession } from '#lib/code/live-terminals.svelte.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import CoverageMenuBlock from '#lib/graph/coverage-menu-block.svelte';
+	import { extractsToGraph } from '#lib/graph/session-kinds.js';
 	import DeleteSessionDialog from '#lib/graph/delete-session-dialog.svelte';
 	import { SourceDirectoryReader } from '#lib/graph/source-directory.svelte.js';
 	import SourceDragRow from '#lib/graph/source-drag-row.svelte';
@@ -20,7 +29,7 @@
 		folderChoices,
 		folderHoldsNoSources
 	} from '#lib/graph/source-organization.js';
-	import { newSessionQuery } from './new-session-query.js';
+	import { newSessionQuery, type NewSessionMode } from './new-session-query.js';
 	import NewFolderRow from './new-folder-row.svelte';
 	import RenameSession from './rename-session.svelte';
 	import SidebarFolderRow from './sidebar-folder-row.svelte';
@@ -28,8 +37,8 @@
 	import { sidebarSearch } from '#lib/session/sidebar-search.svelte.js';
 	import { SessionRows } from '#lib/session/session-rows.svelte.js';
 	import {
+		availableKindFilters,
 		isSearchFolded,
-		kindFilters,
 		kindIncludes,
 		noSearchFolds,
 		readKindFilter,
@@ -47,6 +56,7 @@
 	const rows = new SessionRows();
 	const folders = new SourceDirectoryReader();
 	const openFolders = new SvelteSet<string>(readOpenFolders());
+	const visibleKindFilters = availableKindFilters();
 	let filter = $state<KindFilter>(readKindFilter());
 	const organization = $derived(folders.directory?.organization);
 	const drop = new SourceDrop(
@@ -90,6 +100,7 @@
 		};
 	});
 	async function removed(id: string) {
+		forgetCodeSession(id);
 		markLeaving(id);
 		rows.removed(id);
 		deleting = null;
@@ -152,7 +163,7 @@
 	function moveSession(id: string, parentId: string | null) {
 		folders.change({ action: 'move', kind: 'source', id, parent_id: parentId }).catch(() => {});
 	}
-	function startSessionIn(folderId: string, mode: 'teach' | 'practice' | 'chat') {
+	function startSessionIn(folderId: string, mode: NewSessionMode) {
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(resolve('/(lesson)/session/new') + newSessionQuery(mode, folderId));
 	}
@@ -218,6 +229,9 @@
 							/>{:else if session.kind === 'chat'}<MessageSquare
 								aria-label="Chat session"
 								class="size-3.5 shrink-0 text-muted-foreground/70"
+							/>{:else if session.kind === 'code'}<Terminal
+								aria-label="Code session"
+								class="size-3.5 shrink-0 text-muted-foreground/70"
 							/>{/if}
 					</a>
 				{/if}
@@ -262,7 +276,7 @@
 						</ContextMenu.SubContent>
 					</ContextMenu.Sub>
 				{/if}
-				{#if session.kind === 'teach'}
+				{#if extractsToGraph(session.kind)}
 					<ContextMenu.Separator />
 					<CoverageMenuBlock sessionId={session.id} />
 				{/if}
@@ -327,13 +341,13 @@
 			data-testid="session-kind-filter"
 			class="flex min-w-0 flex-1 items-center gap-0.5 rounded-md border bg-background p-0.5"
 		>
-			{#each kindFilters as option (option.value)}
+			{#each visibleKindFilters as option (option.value)}
 				<button
 					type="button"
 					aria-pressed={filter === option.value}
 					data-testid={`kind-filter-${option.value}`}
 					class={cn(
-						'flex-1 rounded-sm px-1.5 py-1 text-xs transition-colors',
+						'flex-1 rounded-sm px-1 py-1 text-xs transition-colors',
 						filter === option.value
 							? 'bg-accent text-foreground'
 							: 'text-muted-foreground hover:text-foreground'

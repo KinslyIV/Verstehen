@@ -13,9 +13,10 @@ import uvicorn
 from verstehen.arguments import parse_arguments
 from verstehen.config import Settings, load_settings, resolve_data_dir
 from verstehen.jobs.workers.headless import DemoRunner
-from verstehen.store.database import open_database
+from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.migrate import migrate
+from verstehen.terminal.folder_picker import FilePicker, FolderPicker
 
 
 def configure_logging(settings: Settings) -> None:
@@ -39,13 +40,27 @@ def configure_logging(settings: Settings) -> None:
 
 
 class VerstehenServer(uvicorn.Server):
-    """Close long-lived notification streams before uvicorn waits for connections to drain."""
+    """Close long-lived streams and terminals before uvicorn waits for connections to drain.
+    Once listening, it tells the terminals the port the Code agents call back on.
+    """
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=sockets)
+        terminal_service = getattr(
+            getattr(self.config.app, "state", None), "terminal_service", None
+        )
+        if self.started and sockets and terminal_service is not None:
+            terminal_service.set_api_port(sockets[0].getsockname()[1])
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         app = self.config.app
-        notifications = getattr(getattr(app, "state", None), "notifications", None)
+        state = getattr(app, "state", None)
+        notifications = getattr(state, "notifications", None)
         if notifications is not None:
             notifications.close()
+        terminal_service = getattr(state, "terminal_service", None)
+        if terminal_service is not None:
+            await terminal_service.close_all()
         await super().shutdown(sockets=sockets)
 
 
@@ -73,13 +88,16 @@ def bind_listener(listener: socket.socket, host: str, port: int) -> None:
 
 
 def uvicorn_config(
-    settings: Settings, demo_runner: DemoRunner | None = None
+    settings: Settings,
+    demo_runner: DemoRunner | None = None,
+    folder_picker: FolderPicker | None = None,
+    file_picker: FilePicker | None = None,
 ) -> uvicorn.Config:
     """Configure uvicorn for the application; the caller supplies the listening socket."""
     from verstehen.app import create_app
 
     return uvicorn.Config(
-        create_app(settings, demo_runner),
+        create_app(settings, demo_runner, folder_picker, file_picker),
         host=settings.host,
         port=settings.port,
         log_config=None,
@@ -104,7 +122,7 @@ async def mint_device_token(device_name: str, data_dir: Path) -> dict[str, str]:
     if not cleaned:
         raise ValueError("Device name must not be empty.")
     data_dir.mkdir(parents=True, exist_ok=True)
-    async with open_database(data_dir / "verstehen.db") as database:
+    async with open_database(data_dir / DATABASE_FILE) as database:
         await migrate(database)
         device, token = await DevicesStore(database).create(cleaned)
     return {"device_id": device.id, "token": token}

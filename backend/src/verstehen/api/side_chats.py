@@ -3,6 +3,7 @@ from contextlib import aclosing
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
+from pydantic import JsonValue
 from starlette.responses import JSONResponse, StreamingResponse
 
 from verstehen.api.deps import get_side_chat_service
@@ -26,8 +27,22 @@ from verstehen.sidechat.service import (
 )
 from verstehen.store.side_chats import SideThread
 
-ASK_SCHEMA = SideAskInput.model_json_schema()
-ASK_SCHEMA["properties"]["anchor"]["anyOf"][0] = ASK_SCHEMA.pop("$defs")["SideAnchor"]
+
+def inline_refs(node: JsonValue, definitions: dict[str, JsonValue]) -> JsonValue:
+    """Replace every `#/$defs/<name>` reference with its definition, recursively."""
+    if isinstance(node, list):
+        return [inline_refs(item, definitions) for item in node]
+    if not isinstance(node, dict):
+        return node
+    reference = node.get("$ref")
+    if isinstance(reference, str) and reference.startswith("#/$defs/"):
+        return inline_refs(definitions[reference.removeprefix("#/$defs/")], definitions)
+    return {key: inline_refs(value, definitions) for key, value in node.items()}
+
+
+_schema = SideAskInput.model_json_schema()
+_definitions = _schema.pop("$defs")
+ASK_SCHEMA = inline_refs(_schema, _definitions)
 
 SideChatServiceDependency = Annotated[SideChatService, Depends(get_side_chat_service)]
 router = APIRouter(

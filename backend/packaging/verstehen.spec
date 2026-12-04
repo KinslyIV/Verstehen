@@ -22,20 +22,22 @@ def kept_submodule(name: str) -> bool:
     return name != "mcp.cli" and not name.startswith("mcp.cli.")
 
 
+UNUSED_DATA = {"mcp": ["cli", "cli/*"], "pymupdf": ["mupdf-devel", "mupdf-devel/*"]}
+
 for package in (
     "asyncssh",
     "cryptography",
     "claude_agent_sdk",
     "fastmcp",
     "mcp",
-    "pypdfium2",
-    "pypdfium2_raw",
+    "pymupdf",
     "resvg_py",
+    "websockets",
 ):
     data, binary, hidden = collect_all(
         package,
         filter_submodules=kept_submodule,
-        exclude_datas=["cli", "cli/*"] if package == "mcp" else None,
+        exclude_datas=UNUSED_DATA.get(package),
     )
     datas += [entry for entry in data if not entry[0].endswith("_bundled/claude")]
     binaries += [entry for entry in binary if not entry[0].endswith("_bundled/claude")]

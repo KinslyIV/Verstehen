@@ -5,7 +5,10 @@ from uuid import uuid4
 
 from verstehen.session.context_updates import SessionDelivery
 from verstehen.session.events import TurnEvent
+from verstehen.store.entries import UserEntry
 from verstehen.teaching.questions.inputs import DismissInput
+
+UPDATE_COOLDOWN_SECONDS = 0.025
 
 
 class TurnRun:
@@ -26,6 +29,7 @@ class TurnRun:
         self.subscribers: set[asyncio.Queue[TurnEvent | None]] = set()
         self.settled = False
         self.parked_dismissal: DismissInput | None = None
+        self.accepts_images = True
 
     def abort(self) -> None:
         if self.aborted or self.finishing:
@@ -43,7 +47,10 @@ class TurnRun:
                 self.log[self.update_slot] = event
             self.pending = event
             if self.timer is None:
-                self.timer = asyncio.get_running_loop().call_later(0.1, self.flush)
+                self.flush()
+                self.timer = asyncio.get_running_loop().call_later(
+                    UPDATE_COOLDOWN_SECONDS, self.flush
+                )
         else:
             self.flush()
             if event.type == "message_end":
@@ -84,7 +91,7 @@ class TurnRun:
 
 
 class SessionRuntime:
-    """Hold one session's turn claim, compaction task, failure, and deletion state.
+    """Hold one session's turn claim, compaction task, proposal apply, failure, and deletion state.
     Callers hold the lock for claims, question writes, snapshots, and deletion.
     """
 
@@ -92,6 +99,7 @@ class SessionRuntime:
         self.lock = asyncio.Lock()
         self.run: TurnRun | None = None
         self.compaction: asyncio.Task[None] | None = None
+        self.applying_proposal = False
         self.failure: str | None = None
         self.deleted = False
         self.handoff_starting = False
@@ -115,6 +123,7 @@ class SessionRuntime:
         if (
             self.run is not None
             or self.compaction is not None
+            or self.applying_proposal
             or self.deleted
             or (self.handoff_starting and not for_handoff)
         ):
@@ -148,6 +157,16 @@ class RuntimeRegistry:
 
     def get(self, session_id: str) -> SessionRuntime:
         return self.runtimes.setdefault(session_id, SessionRuntime())
+
+    def live_image_hashes(self) -> set[str]:
+        """Image hashes of queued or in-flight steers, which no saved entry references yet."""
+        return {
+            image.sha256
+            for runtime in self.runtimes.values()
+            for update in runtime.delivery.updates
+            if isinstance(update.entry, UserEntry)
+            for image in update.entry.images
+        }
 
     async def close(self) -> None:
         self.closing = True

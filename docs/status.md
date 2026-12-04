@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-01 (Fix fast-turn teach-check reveal race).
+> PRs. Last update: 2026-12-04 (`t3/stream-reveal`: chat memory, streaming, and scrolling into `dev`; PR #68 `t3/panel-terminal-perf`: instant sidebar, working Copy, composer polish, pasted image paths; Code agent 2b follow-up PR #63 merged; Session files & document viewer Step 1 PR #64 into `dev`; `t3/xterm-gpu-fix` for WebGL black boxes; pi Code agent on `t3/pi-agent`).
 
 ## Where we are
 
@@ -93,6 +93,44 @@ Merged into `dev` and queued for `0.2.0` on `main`:
   `phone-heading` title, contextual `workingStatus` indicator with immediate `is_call_tools_node`
   `message_update` flush and elapsed timer, and assistant/learner message footers with Copy,
   `end_response` finish timestamps, and folded `SideEntryButton`.
+- **Chat settings proposals** (branch `t3/chat-settings-proposals`, not yet merged;
+  [plan](plans/chat-settings-proposals.md)): the Chat agent proposes settings, model, prompt, and
+  MCP Servers changes on a card; only the learner's Apply writes them. Secret MCP arguments are
+  hidden from it, learner file tools can't open the app database, and the empty migration `0012`
+  makes sync refuse older peers.
+
+- **Code sessions, step 1** (merged in PR #56; [plan](plans/code-sessions.md),
+  [terminal](architecture/terminal.md)): fourth session kind (`kind = "code"`, **Code**), migration
+  `0013_code_sessions.sql`, `verstehen.terminal` (PTY processes, `TerminalService`), the terminal
+  WebSocket with server-side layout reconcile, native folder dialog, tabs with one split, reattach
+  after reload, Settings → Terminal with ligatures, never synced. On the laptop, WebGL drew some
+  glyphs as black boxes, so the DOM renderer is the default with a **GPU rendering** switch
+  (PR #57). PR #66 pins the `@xterm` betas that fix it (xterm.js #5986, checked
+  on the laptop); making GPU rendering the default waits on a few days of use. PR #58 fixes `exit` reconnecting in a loop and ligatures missing on scaled displays.
+  Branch `t3/panel-terminal-perf` (PR #68) drops the left sidebar's 200 ms slide: with a PDF or terminal open
+  beside it, every animation frame re-rendered the PDF or resized the PTY. It also makes Copy work in the
+  desktop window (QtWebEngine clipboard write), gives both composers a faint border, padding, and a
+  paperclip, spaces side chat messages, and attaches images from a pasted laptop path.
+  Branch `t3/terminal-appearance` adds terminal colors (Settings → Terminal and a Chat `terminal_appearance` proposal), closes a pane when its shell exits 0, and fixes zsh's stray `%` row after a split or reload. The laptop hand checks are still open.
+- **Code sessions, step 2: the Code agent** (2a merged in PR #61, 2b in PR #62, full-review fixes
+  in PR #63; [terminal](architecture/terminal.md), [graph](architecture/graph.md)):
+  every Claude Code or Codex pane is a Code agent with the Code prompt, a read-only knowledge-base
+  MCP server, end-of-turn hooks, and resumed conversations, and its conversations are extracted
+  into the graph.
+- **Session files & document viewer (Step 1)** (PR #64, merged into `dev`; 2026-12-02): attach local folders and individual files to Teaching, Practice,
+  and Chat sessions, browse and read PDFs (PDF.js), Markdown, plain text/code, and images in a
+  desktop-only `Files` right-panel tab with persisted open tabs and reading positions, select text
+  or click **Ask p. N** to quote into the composer (`UserEntry.references`, citation cards)
+  or Side chat, and grant session-scoped read access to the tutor.
+- **Composer images, citation polish, smoother streaming & split terminal picker** (branch `t3/composer-images`,
+  in review; [plan](plans/composer-images.md)): paste, drop, or attach up to 5 images to messages, steers, and
+  Side chat (uploaded at once, normalized, synced, migration `0017`); sent citations are read-only cards;
+  assistant text streams smoothly (live `send_to_user`, 25 ms SSE flush, Markdown/Shiki caches, 60 fps reveal);
+  Code session split buttons open the agent/shell picker. Visual PDF snipping remains deferred.
+- **Pi as a Code agent** (branch `t3/pi-agent`; [plan](plans/pi-agent.md)): **Pi** joins Claude Code
+  and Codex in the **+** and split pickers when `pi` is on PATH, as a full Code agent (prompt, the
+  knowledge tools through a generated per-pane extension, end-of-turn record, resume by session file,
+  extraction of every branch; migration `0018`), checked with a real pi turn.
 
 Agents merge the latest `origin/dev` into their task branch before running pre-PR checks and
 opening a PR. The user merges the PR. See [workflow](workflow.md#4-report-and-merge).
@@ -108,10 +146,26 @@ failures from the shielded ChatGPT model fetch task instead of raising out of it
 (`fix/desktop-early-sigterm`) fixed `quit_on_signals` and `DesktopServer` so early `SIGTERM`
 exits cleanly. The `fix/plugin-timing-flakes` branch replaces the four wall-clock plugin test
 assertions with explicit file gates. The `fix/check-reveal-fast-turn` branch fixes `questionArrival`
-so `wasQuestion` only applies to sibling questions in the same assistant message.
+so `wasQuestion` only applies to sibling questions in the same assistant message. The
+`t3/replace-mermaid-with-pele` branch renders Mermaid Markdown diagrams with Pele, caches SVGs by
+source, and updates their colors through the app theme. KaTeX renders formulas in diagram labels.
+See the [plan](plans/pele-renderer.md).
+The `option-letters` branch letters single-select options A–Z in the question dock, answered cards,
+side chat, and the model's answer result (LH `c3ff55ff`, `7fa9e1fc`); see the
+[plan](plans/letters-pdf-figures.md), which also covers the PyMuPDF switch and PDF figure annotation.
+The `pymupdf` branch replaces pypdfium2 with PyMuPDF for every PDF read, render, and notes import
+(one PDF library, pinned below 2.0); see the [plan](plans/letters-pdf-figures.md).
+The `pdf-figures` branch (on `pymupdf`; [plan](plans/letters-pdf-figures.md), task C) lets the
+`visual` tool annotate a figure cropped from a learner's PDF page (`crop_page`, last crop wins) and
+saves annotated pictures only when a job succeeds.
 
 ## Next
 
+0c. Review and merge the **chat smoothness** PR (`t3/stream-reveal` → `dev`): the page frees memory
+   when idle (about 1 GB less at rest), streamed text reveals word by word, parsed messages are
+   cached, the scrollbar learns real row heights in idle time, a wheel notch scrolls 120 px like
+   Chromium, a lesson opens pinned without a jump, and loading images hold their size.
+   On a 4K monitor at 30 Hz, Qt's extra compositing step makes selection lag show; 60 Hz is fine.
 0. Review and merge the `qt-shell` PR into `dev`. Then, on the laptop with `make app` installed:
    Task 8 (PSS for a demo-free lesson and the 2-demo session; five session switches plus a heap
    snapshot with `VERSTEHEN_DEVTOOLS=1`) and the hand checks: trackpad pinch on the graph,
@@ -129,6 +183,12 @@ so `wasQuestion` only applies to sibling questions in the same assistant message
    later providers) and open [known gaps](roadmap.md#known-gaps).
 5. Review and merge the **General Chat agent** PR (`t3/general-chat-agent` → `dev`; delete
    [plan](plans/chat-agent.md) on merge).
+6. Finish the Code sessions hand checks on the laptop: nvim and tmux keys, the Claude Code and
+   Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
+   shell or agent process. Hand-check the Code agent in the installed app, including a real coding
+   conversation reaching the graph. Then build the [session terminal](plans/session-terminal.md).
+7. Hand-check **Session files & document viewer (Step 1)** (merged in PR #64) on the laptop:
+   Wayland file and folder dialogs, a large textbook PDF, dark invert, text selection, and **Ask**.
 
 ## Open questions
 

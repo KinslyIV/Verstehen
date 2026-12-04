@@ -13,13 +13,28 @@ class Settings:
     plugins: bool = False
     host: str = "127.0.0.1"
     token: str | None = field(default=None, repr=False)
+    verify_token: str | None = field(default=None, repr=False)
     port: int = 0
     allowed_hosts: tuple[str, ...] = ()
     fake_model_script: Path | None = None
+    fake_folder_picker: str | None = None
+    fake_file_picker: list[str] | None = None
     provider_events: bool = False
     server_invocation_id: str | None = None
     server_deployment_id: str | None = None
     spa_dir: Path | None = None
+
+
+def code_token(settings: Settings) -> str | None:
+    """The cookie token that unlocks Code sessions: the desktop token or the verification token."""
+    if settings.server:
+        return None
+    return settings.token if settings.desktop else settings.verify_token
+
+
+def fake_file_picker_paths(value: str) -> list[str]:
+    """Split the `os.pathsep`-separated fake file picker answer; empty means cancelled."""
+    return [path for path in value.split(os.pathsep) if path]
 
 
 def resolve_data_dir(*, create: bool = True) -> Path:
@@ -81,6 +96,9 @@ def load_settings(
 
         load_script(fake_model_script)
     data_dir = resolve_data_dir(create=create_data_dir)
+    verify_token = os.environ.get("VERSTEHEN_VERIFY_TOKEN") or None
+    if verify_token is not None and len(verify_token) < 64:
+        raise ValueError("VERSTEHEN_VERIFY_TOKEN must be at least 64 characters.")
     allowed_hosts = tuple(
         name.strip().lower()
         for name in os.environ.get("VERSTEHEN_ALLOWED_HOSTS", "").split(",")
@@ -94,10 +112,23 @@ def load_settings(
         or (not is_server and os.environ.get("VERSTEHEN_PLUGINS") == "1"),
         host=resolved_host,
         token=desktop_token,
+        verify_token=verify_token if not desktop and not is_server else None,
         spa_dir=spa_dir,
         port=resolved_port,
         allowed_hosts=allowed_hosts,
         fake_model_script=fake_model_script,
+        fake_folder_picker=(
+            os.environ.get("VERSTEHEN_FAKE_FOLDER_PICKER")
+            if not desktop and not is_server
+            else None
+        ),
+        fake_file_picker=(
+            fake_file_picker_paths(os.environ["VERSTEHEN_FAKE_FILE_PICKER"])
+            if not desktop
+            and not is_server
+            and "VERSTEHEN_FAKE_FILE_PICKER" in os.environ
+            else None
+        ),
         provider_events=os.environ.get("VERSTEHEN_PROVIDER_EVENTS") == "1",
         server_invocation_id=os.environ.get("INVOCATION_ID") if is_server else None,
         server_deployment_id=(

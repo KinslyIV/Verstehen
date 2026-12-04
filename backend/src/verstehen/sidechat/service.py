@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +12,12 @@ from pydantic import BaseModel
 
 from verstehen.providers.events import log_provider_event
 from verstehen.providers.policy import ProviderPolicy
-from verstehen.providers.resolve import ResolutionError, ResolvedModel, ResolverService
+from verstehen.providers.resolve import (
+    NO_IMAGES_ERROR,
+    ResolutionError,
+    ResolvedModel,
+    ResolverService,
+)
 from verstehen.providers.usage import usage_record
 from verstehen.sidechat.helper import (
     SideAnswerResult,
@@ -31,7 +37,12 @@ from verstehen.store.side_chats import (
     SideExchange,
     SideThread,
 )
-from verstehen.teaching.compaction import COMPACTION_RESERVE_TOKENS, text_chars
+from verstehen.teaching.compaction import (
+    COMPACTION_RESERVE_TOKENS,
+    IMAGE_TOKEN_ESTIMATE,
+    text_chars,
+)
+from verstehen.teaching.files.read import image_blobs_exist
 from verstehen.teaching.prose import teacher_prose
 
 logger = logging.getLogger(__name__)
@@ -88,6 +99,13 @@ class SideRun:
         self.publish(SideStreamEvent(type="text", text=text))
 
 
+def request_tokens(instructions: str, turns: list[SideModelTurn]) -> int:
+    """Estimated tokens of one helper request: its text plus a flat estimate per image."""
+    chars = text_chars(instructions) + sum(text_chars(turn.text) for turn in turns)
+    images = sum(len(turn.images) for turn in turns)
+    return (chars + 3) // 4 + IMAGE_TOKEN_ESTIMATE * images
+
+
 class SideChatService:
     """Own durable helper conversations and live runs, independently of teacher turns.
     The app supplies compaction waits, session locks, and change notifications.
@@ -107,7 +125,9 @@ class SideChatService:
         session_lock: Callable[[str], asyncio.Lock],
         provider_events: bool = False,
         prompt_edit_lock: asyncio.Lock | None = None,
+        images_lock: asyncio.Lock | None = None,
     ):
+        self.images_lock = images_lock or asyncio.Lock()
         self.sessions_store = sessions_store
         self.entries_store = entries_store
         self.side_chats_store = side_chats_store
@@ -148,6 +168,10 @@ class SideChatService:
             resolved = await self.resolver_service.resolve("sideQuestion", session)
         except ResolutionError as error:
             return SideChatRefused(503, error.envelope())
+        if input.images and not resolved.accepts_images:
+            return SideChatRefused(400, {"error": NO_IMAGES_ERROR})
+        if input.images and not image_blobs_exist(input.images, self.data_dir):
+            return SideChatRefused(400, {"error": "An attached image was not found"})
         instructions = await compose_side_chat_instructions(
             self.settings_store, self.data_dir, self.prompt_edit_lock
         )
@@ -236,23 +260,28 @@ class SideChatService:
                     role="user",
                     text=input.text,
                     quotes=input.quotes,
+                    images=input.images,
                 )
                 model_thread = target.model_copy(
                     update={"messages": [*target.messages, question]}
                 )
             turns = side_chat_model_turns(
-                model_thread, side_chat_lesson_document(entries), input.working
+                model_thread,
+                side_chat_lesson_document(entries),
+                input.working,
+                accepts_images=resolved.accepts_images,
             )
-            tokens = (
-                text_chars(instructions)
-                + sum(text_chars(turn.text) for turn in turns)
-                + 3
-            ) // 4
+            tokens = request_tokens(instructions, turns)
             if resolved.context_limit is not None and tokens > max(
                 1, resolved.context_limit - COMPACTION_RESERVE_TOKENS
             ):
                 return SideChatRefused(400, {"error": SIZE_ERROR})
-            await self.side_chats_store.append(session_id, target, question)
+            async with self.images_lock if input.images else nullcontext():
+                if input.images and not image_blobs_exist(input.images, self.data_dir):
+                    return SideChatRefused(
+                        400, {"error": "An attached image was not found"}
+                    )
+                await self.side_chats_store.append(session_id, target, question)
             thread = (
                 target.model_copy(update={"messages": [*target.messages, question]})
                 if question
@@ -282,7 +311,7 @@ class SideChatService:
                 try:
                     if await self.provider_policy.admit("foreground", resolved.account):
                         result = await stream_side_answer(
-                            resolved, instructions, turns, run.update
+                            resolved, instructions, turns, run.update, self.data_dir
                         )
                     else:
                         result = SideAnswerResult(

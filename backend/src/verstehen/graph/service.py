@@ -32,6 +32,7 @@ from verstehen.graph.snapshot import (
     GraphTitles,
     graph_snapshot,
     graph_titles,
+    source_title,
 )
 from verstehen.store.graph import GraphStore, Position, SourcePlacement
 from verstehen.store.sessions import SessionsStore
@@ -217,7 +218,7 @@ class GraphService:
     async def costs(self) -> GraphCostSummary:
         sessions = await self.sessions_store.list()
         sources, placements = await self.graph_store.read_notes_sources()
-        titles = {session.id: session.title for session in sessions}
+        titles = {session.id: source_title(session) for session in sessions}
         titles |= {
             source.id: notes_label(source, placements.get(source.id))
             for source in sources

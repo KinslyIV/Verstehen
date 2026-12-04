@@ -92,6 +92,22 @@ All of this is merged into `main`.
    Launch Card (`prepare_session`) to start a clean Teaching (Prober) or Practice session.
    Verstehen-only (no LearnHarness counterpart).
 
+5. **Code sessions** ([plan](plans/code-sessions.md), step 1 merged in PR #56–#58). A fourth session kind (`kind = "code"`, **Code**): a project folder
+   with tabbed terminals (shell, Claude Code, Codex), one split per tab, running terminals that
+   survive reloads, Settings → Terminal (font, size, ligatures), never synced. Verstehen-only; see
+   [terminal](architecture/terminal.md). **Step 2, the Code agent** (2a merged in PR #61, 2b in PR #62): the
+   teaching philosophy and knowledge base injected at launch, resumed agent conversations, and
+   extraction into the graph (what was explained in the conversation; no mastery levels).
+   Follow-ups: *suggest a lesson* (a Launch Card from coding), marking code-born ideas in the
+   graph, and the [session terminal](plans/session-terminal.md) (a shell tab in Teaching,
+   Practice, and Chat sessions).
+
+6. **Session files & document viewer** (Step 1 merged in PR #64 into `dev`). Attach local folders and individual files to Teaching, Practice, and Chat sessions,
+   browse a collapsible file tree and open tabs in a desktop-only `Files` right-panel tab, view
+   PDFs (PDF.js with search, TOC, and **Ask p. N**), Markdown, plain text/code, and images with
+   persisted reading position, select text to **Ask** or **Side chat**, and grant session-scoped read
+   access to the tutor. Verstehen-only; general learner image attachments are in [composer-images](plans/composer-images.md) and visual drag-box PDF snipping remains deferred.
+
 ## LH catch-up
 
 The specification moved from LearnHarness `cb25c8e` to `069a6a11` (2026-11-23). Every behavior
@@ -105,17 +121,17 @@ milestone ports them or a decision records the difference.
 | Compact session sidebar setting (`530cc9f0`) | not ported ([decision](decisions.md#frontend)) |
 | Probing: evidence-led bracketing, plan-changing probes, independence from quizzing (`c4f5a09f`, `ca196470`, `6842bd02`) | port later (prompt text) |
 | Questions: blocking-tool wait instructions removed, reasoning read across answer modes, confidence calibration (`d2214b4c`, `0a8c0445`) | port later (prompt text) |
-| Single-select option letters, historical letters, centered marks (`c3ff55ff`, `7fa9e1fc`) | port later |
+| Single-select option letters, historical letters, centered marks (`c3ff55ff`, `7fa9e1fc`) | ported |
 | Side chat: dock selection mode, answers matched to the preceding question call (`55482a9b`, `60b831d5`) | port later (check first) |
 | Transcript width setting and adaptive question layout, reading position kept (`a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`) | port later |
 | Long transcript rendering, latest learner turn exempt (`f715f6f2`, `7ff1505b`) | port later (matches the known gap below) |
 | Session stats refresh without the transcript (`3077538c`) | M11a (separate stats route) |
 | Plan diagram labels: real-font layout, caps, scaling, font changes, layout reuse (`120c964f`, `25922a5a`, `4c500181`, `a2a1b1a5`, `eca98d22`, `3a8d4d9f`, `c3d36827`) | port later (check first) |
 | Graph labels split between whole characters (`8ff4e990`) | port later (check first) |
-| Copy TeX from display equations; TeX omission healing in code blocks (`44bae34a`, `399d6a74`) | port later (check first) |
+| Copy TeX from display equations; TeX omission healing in code blocks (`44bae34a`, `399d6a74`) | Copy TeX already equivalent (`nodes.svelte`); TeX healing is LH's rich-code-blocks plugin, deferred with the plugin API |
 | Background agents: implicit turn caps removed (`c7dd027b`) | port later (workers use request limits) |
 | Claude Code: parked processes handed off between worker requests, late errors can't restore retired continuations, Fable in the model list (`62a2da58`, `4070d53d`, `39babf15`) | port later (check first) |
-| PDF figure annotation from learner PDFs (`00316ab1`, `6123decd`, `f20aff1c`, `3e6aafcc`) | port later |
+| PDF figure annotation from learner PDFs (`00316ab1`, `6123decd`, `f20aff1c`, `3e6aafcc`) | ported ([jobs](architecture/jobs.md)) |
 | Prompt editor per segment and its fixes (`53f92387`, `f3f7f74f`, `6b1d2d14`, `7b685346`) | M11a task 6 (Settings → Prompts follow-ups; built) |
 | Manual model catalog refresh; imported model metadata validated (`1cfb7ea2`, `1f77ebc9`) | already equivalent (`POST /api/models`); validation check first |
 | Startup announcements (`7f8ac6b3`, `93133de6`, `ecff87ca`, `710d10d8`, `dd773e4b`) | not ported (LH's own release channel) |
@@ -151,10 +167,33 @@ merges.
   memory (PSS) for a demo-free lesson and a 2-demo session, and five session switches followed by
   a Chromium heap snapshot (`VERSTEHEN_DEVTOOLS=1`) for detached `SessionThread` /
   `SessionController` objects or iframes.
+- **Code sessions hand checks pending on the laptop:** nvim and tmux keys, the Claude Code and
+  Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
+  shell or agent process. Terminals are Linux only (`setsid`, `pidfd`).
+- **Sidebar slide animation (backlog, if ever wanted).** The left sidebar opens and closes at once:
+  its 200 ms width slide resized the page on every frame, so a PDF beside it re-rendered and a
+  terminal resized its PTY each step. A slide could come back if the page resizes only once, at
+  the end. Dragging the right panel's divider over a PDF or terminal has the same per-step cost.
+- **Code extraction depends on each CLI's transcript format**, which is not a public contract:
+  fixture tests cover the observed records, and a changed format shows *unreadable transcript*
+  instead of passing silently. Claude Code deletes transcripts after 30 days
+  (`cleanupPeriodDays`); what was not extracted by then is lost.
 - **Node selection while the camera or physics is moving.** A click can be swallowed during
   post-drag settling, and camera movement can immediately close a newly opened node card.
   Both reproduce in the graph renderer inherited from LearnHarness.
 
+- **`code-agent` and `code-session` flows under load on Pixal** (2026-12-02, `t3/code-agent-extraction`).
+  With another worktree's tests running (load average about 7), `code-agent` failed at the sidecar
+  restart ("did not print its port handshake within 15 seconds") and `code-session` at a new shell's
+  prompt within 5 s; both passed in the full suite before and on a quiet rerun. Neither flow nor the
+  fixture changed on that branch. The timing budgets are load-sensitive; not yet fixed.
+- **`test_the_window_shows_why_the_server_did_not_start` under full `make check` on Pixal.**
+  It failed in two full runs on `t3/code-agent-extraction` (2026-12-02): first the probe read the page at a
+  fixed 4 s while it still said *Starting Verstehen…*; the probe now waits for the starting page
+  to change (up to 30 s), and the second run then hit the 60 s subprocess timeout. It passes alone,
+  under a 6-process CPU load, and in the full backend suite alone (1827 passed). Pixal showed kernel
+  `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
+  probe now waits for the text each test expects, and the next full `make check` passed (1829).
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,
@@ -195,13 +234,10 @@ merges.
 - **Long single paragraphs stream slowly.** One huge paragraph re-parses as one block, as in LH;
   smooth sustained streaming is not established.
 - **Account sign-in doesn't wake a session** waiting on background consent; the next event does.
-- **A failed photo annotation can leave its image file** in `<data dir>/images/`.
 - **Live Claude verification is quota-blocked** on 2026-11-21 until the five-hour reset at
   17:00 UTC. Full fake verification and live ChatGPT reasoning acceptance pass.
 - **Laptop checks never done:** ChatGPT sign-in, Claude Code discovery, the model menu, and a real
   lesson through probe, plan, teaching, research, and a demo in the installed app.
-- **PDF text with PyMuPDF (user note, 2026-11-21):** switch PDF text extraction (the PDF worker
-  and notes imports) to PyMuPDF later; its AGPL license fits this repository.
 - **Small upkeep:** remove the openapi-typescript TypeScript 6 override once it supports TS 6;
   re-check the mode-watcher pre-paint write after 1.1.0; graph cards could deep-link to a message
   once the thread has message anchors.

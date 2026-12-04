@@ -15,29 +15,29 @@ Backend, `backend/src/verstehen/teaching/`:
 | File | What it holds |
 |---|---|
 | `prober.py`, `teacher.py` | `build_prober` (with `probe_done` and its assessment) and `build_teacher`; both use `build_question_agent` |
-| `prompts.py`, `prompts/` | `segment_keys` (an agent's fragments in order), `compose_instructions`, `side_chat_segment_keys`, `all_segment_agents`, and shipped/override reading (`source_text`, `read_override`, `fragment_text`, `join_fragments`); LH's prompt tree plus `chat/` (`00-base.md`, `10-tools.md`, and unnumbered bundled `guide.md`) |
+| `prompts.py`, `prompts/` | `segment_keys` (an agent's fragments in order), `compose_instructions`, `side_chat_segment_keys`, `all_segment_agents`, and shipped/override reading (`source_text`, `read_override`, `fragment_text`, `join_fragments`); LH's prompt tree plus `chat/` (`00-base.md`, `10-tools.md`, and unnumbered bundled `guide.md`) and `code/` (`00-base.md`, `10-tools.md`) |
 | `questions/` | `tools.py` (`QuestionTools`: validation and the retry limit, `defer_question`), `schemas.py`, `validation.py`, `pending.py` (pending detection, dismissal and recovery tails, `needs_continuation`), `inputs.py` (answers, dismissals, recovery, the model-facing compact answer) |
 | `prompts/` | `segments.ts` (segment names, the Teacher/Prober/Practice/Chat/Shared sections) and `segment-dialog.svelte` (view default, edit with Markdown or Preview, save and activate, delete, discard confirmation); `components/settings-prompts.svelte` is the Settings section that lists them |
 | `practice/` | the practitioner: `schemas.py` (`problem` and `conclude` inputs, ack texts), `healing.py` (weak-model argument healing, target id resolution against the whole graph), `state.py` (derived folds: active problem, pending dismissal, model solution), `tools.py` (`PracticeGate`, both tools, `build_practitioner`) |
-| `chat/` | the general chat agent: `agent.py` (`build_chat`, `ConversationToolErrors`), `tools.py` (`chat_tools`: 8 read-only inspection tools + `prepare_session` using injected readers and the shared `MAX_GRAPH_CONTEXT_PICKS` limit), `schemas.py` (`PrepareSessionPayload`), `transcript.py` (`format_session_transcript` with serialized JSON char cap and base64 scrubbing) |
+| `chat/` | the general chat agent: `agent.py` (`build_chat`, `ConversationToolErrors`), `tools.py` (`chat_tools`: 9 read-only inspection tools, `prepare_session`, and `propose_settings_change`, using injected readers and the shared `MAX_GRAPH_CONTEXT_PICKS` limit), `proposals.py` (the proposable changes, their allowlist and validation, snapshots and card previews), `stale.py` (what changed since a proposal), `schemas.py` (`PrepareSessionPayload`, safe account and MCP shapes), `transcript.py` (`format_session_transcript` with serialized JSON char cap and base64 scrubbing) |
 | `phases.py` | `has_probe_done`, `phase_at`, `handoff_owed`, tagged plan nodes |
 | `handoff.py` | `HANDOFF_TEXT`, the probe-handoff marker's model text |
 | `plan/` | `plan_init` (`tool.py`), the tree and statuses (`tree.py`), Mermaid parsing, `current_plan` and plan blocks (`history.py`) |
 | `delivery.py` | `send_to_user` and the `NarrationGuard`, used by both agents when prose delivery is on (Claude models) |
 | `prose.py` | `teacher_prose`: which text counts as teacher prose (shared by side chat and graph coverage) |
-| `files/` | the learner-file tools `read`, `ls`, `find`, `grep`, with protected locations and the File access policy |
+| `files/` | the learner-file tools `read`, `ls`, `find`, `grep`, with protected locations (including plugin data, the app database, and `backups/`) and the File access policy. `SourceAccess` takes the session's `extra_folders` and `extra_files` (attached paths): they are readable even when File access is restricted, a single attached file exposes only that file, and `denied()` still wins inside them. `session_source_access` builds it fresh per call, so a mid-session attach applies at once; the agent's file tools, `show_image`, and the `pdf` and `visual` workers (`jobs/runner.py`) all inherit the same session's paths and no other session's |
 | `images.py`, `image_dimensions.py` | `show_image` and learner-image loading and normalization |
 | `job_tools.py` | the `research`, `pdf`, `visual`, `demo` tools; they call an injected `start_job` |
 | `graph_tools.py` | the prober's `list_sessions` and `list_propositions` |
 | `compaction.py` | pure compaction: token estimates, the cut, the summary prompt, `compacted_history` |
-| `pdfium.py` | `PDFIUM_LOCK`, shared by PDF workers and notes imports |
+| `pdf_lock.py` | `PDF_LOCK`, shared by PDF workers and notes imports |
 | `tool_schema.py` | the model-facing tool input shapes |
 
 Frontend, `app/src/lib/`:
 
 | Folder | What it holds |
 |---|---|
-| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation) |
+| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
 | `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte`, `conclude-card.svelte` with `metadata-popover.svelte` |
 | `questions/` | `question-dock.svelte` (replaces the composer while a question is pending), `answered-card.svelte`, `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte` |
 | `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`), `send_to_user` prose (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
@@ -72,11 +72,21 @@ Frontend, `app/src/lib/`:
   fragments are unavailable in the editor. Each file change is recorded with sync before returning.
   An older push acknowledgement cannot overwrite a pending local edit. Pulls apply in server
   sequence order, and a subsequent push reconciles the recorded local edit against that order.
-- **Chat sessions** (`kind = "chat"`) skip probing, planning, extraction, and plugins and run the
+- **Code agents** (Claude Code and Codex panes in a Code session, [terminal](terminal.md#code-agents))
+  get the `code` prompt kind appended to their own system prompt: `code/00-base.md`, `code/10-tools.md`
+  plus `CODE_SHARED_FRAGMENTS` (voice, accuracy), composed with `compose_instructions(..., "code")` at
+  each launch and listed as **Code** in Settings → Prompts on the desktop app. Their four read-only
+  knowledge tools (`list_graph_nodes`, `read_graph_node`, `list_sessions_and_folders`,
+  `read_session`) live in `chat/knowledge_tools.py`, shared with the Chat agent and served over MCP at
+  `/api/code/mcp`.
+- **Chat sessions** (`kind = "chat"`) skip probing, planning, extraction, and plugin `turn-settled`
+  observers (plugin agent hooks that target `chat` apply) and run the
   general chat agent (`teaching/chat/agent.py`): `chat/*.md` plus `CHAT_SHARED_FRAGMENTS` (voice,
-  accuracy, learner files, side conversations, formatting; no `system-prompt.md`), the 9 built-in
+  accuracy, learner files, side conversations, formatting; no `system-prompt.md`), the 11 built-in
   chat tools (`list_prompts`, `read_prompt`, `read_settings`, `list_sessions_and_folders`,
-  `list_graph_nodes`, `read_graph_node`, `read_session`, `read_app_guide`, `prepare_session`), the
+  `list_graph_nodes`, `read_graph_node`, `read_session`, `read_app_guide`, `read_mcp_servers`,
+  `prepare_session`, `propose_settings_change`; `read_mcp_servers` is offered only when the MCP
+  Servers plugin is running at turn setup, and refuses if it is disabled mid-turn), the
   learner-file tools, and `research` / `pdf` background jobs (under Settings → Tools and background
   consent). `read_settings` exposes only non-secret settings, safe account metadata, and boolean
   search-key status. `read_session` formats readable history using `teacher_prose()`, `result_tree()`,
@@ -86,6 +96,21 @@ Frontend, `app/src/lib/`:
   returning metadata streamed to `PrepareSessionCard`. Bundled `teaching/prompts/chat/guide.md` is
   unnumbered so `FRAGMENT_RE` ignores it while PyInstaller collects it and `self_check.py` verifies
   both numbered `chat/*.md` fragments and `guide.md`.
+- **Settings proposals** ([plan](../plans/chat-settings-proposals.md)): `propose_settings_change`
+  writes nothing. It refuses changes outside the allowlist in code, validates the rest against the
+  live settings, saved catalog, prompt fragments, and MCP servers, and returns `{summary, items}`
+  as the tool result's metadata (streamed live), each item with its `change`, a `snapshot` of what
+  it replaces, and a card `preview`. `read_mcp_servers` returns environment variable names only,
+  and describes only tools that some agent has selected. `chat/hidden_args.py` shows secret MCP
+  argument values (`--token x`, `--api-key=x`, and so on) as `<hidden>` in that listing, in
+  proposals, and in stale outcomes; an edit must keep each placeholder, and apply restores it.
+  The `terminal_appearance` change (the Code terminals' `font_family`, `font_size`, `ligatures`,
+  and full `colors`; it applies only the fields given) is desktop only: the proposal is refused where
+  `LiveState.terminal_available` is false (no Code token), and an apply there fails. Its tool
+  description tells the agent how to port a theme: read the source config, take the app's built-in
+  defaults for colors the config leaves out, and convert point sizes to px by × 4/3. A stale check
+  compares only the fields the change gives. The learner's decision goes through the
+  [session](session.md) apply route.
 - **Practice sessions** (`kind = "practice"`) skip probing, planning, extraction, and graph
   mastery writes and run the practitioner: `practice/*.md` plus the allowlisted `shared/` fragments
   (voice, accuracy, mental model, side conversations, formatting), `problem` and `conclude`, the
@@ -123,12 +148,20 @@ Frontend, `app/src/lib/`:
 - **The model reads LH's camelCase `compactAnswerForModel` JSON**; the stored answer and the API
   use snake_case.
 - **Quiz grading is in the UI**, as in LH: the answer key is in the saved tool call.
+- **Single-select options are lettered** `A`–`Z` in display order (after the quiz shuffle; ask
+  questions are not shuffled) for `probe`, `quiz`, and `ask_user_question` with 1–26 options.
+  `option_order` maps each letter to its one-based position in the authored `options` and is
+  saved on the answer only when lettered. The model's compact result adds `optionOrder` and each
+  selected answer's `letter`; the tool descriptions say so (`OPTION_LETTER_DESCRIPTION`). An older
+  answer without `option_order` is lettered on its card only when it is not dismissed, its option
+  indices are exactly `1..n` (`n ≤ 26`), and its call is single-select with the same option count
+  (`answeredOptionLetters`). Nothing is re-shuffled and no `optionOrder` is invented for the model.
 
 ## Data and events
 
 - Entries: question calls in `assistant` entries, answers in `tool_result.details`, markers
   `probe-handoff`, `plan-block`, `graph-context`, and for practice `practice-thinking`,
-  `practice-next`, `problem-dismissed`.
+  `practice-next`, `problem-dismissed`, and for chat `settings-proposal-outcome`.
 - Settings: `quizzing`, `file_access`, `compaction_limit`, `agent.prompts` (switches, written only by `PromptOverridesService` and sync), `agent.graph_tools`.
 
 ## Collaborators

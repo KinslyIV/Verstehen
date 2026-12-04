@@ -224,6 +224,23 @@ test('prepare_session_emits_a_prepared_session_card_on_clean_result_and_retries_
 	]);
 });
 
+test('a_settings_proposal_emits_its_card_on_clean_result_and_retries_on_error', () => {
+	const entry = call('propose_settings_change', { summary: 'Free recall.', items: [] });
+	const proposed = {
+		...result,
+		tool_call_id: 'propose_settings_change',
+		tool_name: 'propose_settings_change'
+	};
+	expect(responseProse(entry, new Map([['propose_settings_change', proposed]]), false)).toEqual([
+		{ kind: 'settings-proposal', result: proposed }
+	]);
+	expect(responseProse(entry, undefined, true)).toEqual([]);
+	const failed = { ...proposed, is_error: true, text: 'Nothing was proposed.' };
+	expect(responseProse(entry, new Map([['propose_settings_change', failed]]), false)).toEqual([
+		{ kind: 'tool-retry' }
+	]);
+});
+
 test('file_access_composes_the_switch_and_folder_list_independently', () => {
 	expect(isFileAccessFolder('relative')).toBe(false);
 	expect(isFileAccessFolder('/tmp/\0')).toBe(false);

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isTerminalFocused } from '#lib/code/focus.js';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
 	import { sidebarSearch } from '#lib/session/sidebar-search.svelte.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/context.svelte.js';
@@ -14,6 +15,7 @@
 			event.key.toLowerCase() !== 'f' ||
 			event.defaultPrevented ||
 			event.isComposing ||
+			isTerminalFocused(event.target) ||
 			hasOpenOverlay({ ignoreDrawer: true })
 		)
 			return;

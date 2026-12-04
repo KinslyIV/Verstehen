@@ -1,3 +1,4 @@
+import asyncio
 from secrets import token_hex
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,6 +42,14 @@ class SessionProposition(Proposition):
     )
 
 
+class CodeProposition(SessionProposition):
+    message_id: str = Field(
+        alias="messageId",
+        title="Messageid",
+        description='The message id of the ONE passage in this stretch that most directly states or explains this proposition — copy it EXACTLY from that passage\'s "LEARNER [id]" or "AGENT [id]" label.',
+    )
+
+
 class Chain(BaseModel):
     model_config = ConfigDict(strict=True)
     premises: list[str] = Field(
@@ -73,7 +82,13 @@ class SessionFindings(BaseModel):
     chains: list[Chain] = Field(description=CHAINS_DESCRIPTION)
 
 
-type Findings = NotesFindings | SessionFindings
+class CodeFindings(BaseModel):
+    model_config = ConfigDict(title="SessionSubmit")
+    propositions: list[CodeProposition] = Field(description=PROPOSITIONS_DESCRIPTION)
+    chains: list[Chain] = Field(description=CHAINS_DESCRIPTION)
+
+
+type Findings = NotesFindings | SessionFindings | CodeFindings
 
 
 class Link(BaseModel):
@@ -249,5 +264,8 @@ async def merge_findings(
     folded_at: str,
     coverage: list[CoverageEntry] | None = None,
 ) -> EmissionStats:
-    async with graph_store.transaction() as ledger:
+    """Write the merge; a session source deleted in the meantime (sync can do it) is dropped, not written."""
+    async with graph_store.transaction_with_session_ids() as (ledger, session_ids):
+        if coverage is not None and session_id not in session_ids:
+            raise asyncio.CancelledError
         return merge_into(ledger, session_id, findings, verdicts, folded_at, coverage)

@@ -1,5 +1,5 @@
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from typing import List, Literal
 from uuid import uuid4
@@ -10,9 +10,12 @@ from pydantic import BaseModel, Field
 from verstehen.store.database import Database
 from verstehen.store.graph import GraphLedger, GraphStore, read_ledger, write_ledger
 from verstehen.store.settings import ModelPick, ThinkingLevel
-from verstehen.store.sync_log import append_sync_log, record_tombstone
+from verstehen.store.sync_log import (
+    append_sync_log,
+    record_tombstone,
+)
 
-SessionKind = Literal["teach", "practice", "chat"]
+SessionKind = Literal["teach", "practice", "chat", "code"]
 
 
 class Session(BaseModel):
@@ -257,10 +260,26 @@ class SessionsStore:
             graph_store.changed(revision)
         return orphaned
 
+    async def list_referenced_image_hashes(self) -> set[str]:
+        """Every image hash any session's entries, jobs, or side chats mention."""
+        async with (
+            self.database.read() as connection,
+            connection.execute(
+                "SELECT payload FROM entries "
+                "UNION ALL SELECT result FROM jobs WHERE result IS NOT NULL "
+                "UNION ALL SELECT images FROM side_exchanges"
+            ) as cursor,
+        ):
+            return image_hashes_in(await cursor.fetchall())
+
     async def unreferenced_image_hashes(self, session_id: str) -> set[str]:
-        """Image hashes this session's entries or jobs mention that no other session does."""
+        """Image hashes this session's entries, jobs, or side chats mention that no other session does."""
         async with self.database.read() as connection:
             return await find_unreferenced_image_hashes(connection, session_id)
+
+
+def image_hashes_in(rows: Iterable[Sequence[str]]) -> set[str]:
+    return {found for row in rows for found in IMAGE_HASH.findall(row[0])}
 
 
 async def find_unreferenced_image_hashes(
@@ -268,20 +287,27 @@ async def find_unreferenced_image_hashes(
 ) -> set[str]:
     async with connection.execute(
         "SELECT payload FROM entries WHERE session_id = ? "
-        "UNION ALL SELECT result FROM jobs WHERE session_id = ? AND result IS NOT NULL",
-        (session_id, session_id),
+        "UNION ALL SELECT result FROM jobs WHERE session_id = ? AND result IS NOT NULL "
+        "UNION ALL SELECT e.images FROM side_exchanges e "
+        "JOIN side_threads t ON t.id = e.thread_id WHERE t.session_id = ?",
+        (session_id, session_id, session_id),
     ) as cursor:
-        mentioned = {
-            found
-            for row in await cursor.fetchall()
-            for found in IMAGE_HASH.findall(row[0])
-        }
+        mentioned = image_hashes_in(await cursor.fetchall())
     unreferenced = set()
     for image_hash in mentioned:
         async with connection.execute(
             "SELECT 1 FROM entries WHERE session_id != ? AND payload LIKE ? "
-            "UNION ALL SELECT 1 FROM jobs WHERE session_id != ? AND result LIKE ? LIMIT 1",
-            (session_id, f"%{image_hash}%", session_id, f"%{image_hash}%"),
+            "UNION ALL SELECT 1 FROM jobs WHERE session_id != ? AND result LIKE ? "
+            "UNION ALL SELECT 1 FROM side_exchanges e JOIN side_threads t ON t.id = e.thread_id "
+            "WHERE t.session_id != ? AND e.images LIKE ? LIMIT 1",
+            (
+                session_id,
+                f"%{image_hash}%",
+                session_id,
+                f"%{image_hash}%",
+                session_id,
+                f"%{image_hash}%",
+            ),
         ) as cursor:
             if await cursor.fetchone() is None:
                 unreferenced.add(image_hash)

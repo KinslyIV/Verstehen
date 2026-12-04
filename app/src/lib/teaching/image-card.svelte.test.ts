@@ -127,3 +127,18 @@ test('image_card_zooms_into_a_popup_and_closes_on_backdrop_click', async () => {
 	dialog.click();
 	expect(dialog.open).toBe(false);
 });
+
+test('image_card_holds_the_images_size_while_it_loads', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(() => new Promise(() => {}))
+	);
+	const screen = await render(ImageCard, {
+		result: { ...result, details: { ...details, width: 600, height: 300 } }
+	});
+	const placeholder = screen.getByTestId('image-placeholder');
+	await expect.element(placeholder).toHaveTextContent('Loading image…');
+	const box = placeholder.element().getBoundingClientRect();
+	expect(box.width).toBe(600);
+	expect(box.height).toBe(300);
+});

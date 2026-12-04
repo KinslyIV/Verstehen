@@ -21,9 +21,10 @@ from verstehen.jobs.workers.common import RequestUsage, add_usage
 from verstehen.jobs.workers.demo import run_demo_builder
 from verstehen.jobs.workers.headless import DemoRunnerProvider
 from verstehen.jobs.workers.pdf import run_pdf_reader
+from verstehen.jobs.workers.pdf_figure import PdfFigureSource
 from verstehen.jobs.workers.research import run_researcher
 from verstehen.jobs.workers.search import choose_search
-from verstehen.jobs.workers.visual import LearnerImage, run_visual_maker
+from verstehen.jobs.workers.visual import run_visual_maker
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import (
@@ -33,6 +34,7 @@ from verstehen.providers.resolve import (
     ResolverService,
 )
 from verstehen.providers.usage import UsageModel
+from verstehen.store.database import wait_for_completion
 from verstehen.store.jobs import (
     JobDelivery,
     JobKind,
@@ -41,11 +43,12 @@ from verstehen.store.jobs import (
     JobsStore,
     JobUsage,
 )
+from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.usage import UsageStore
-from verstehen.teaching.files.access import SourceAccess
-from verstehen.teaching.files.read import ImageAttachment
-from verstehen.teaching.images import load_learner_image
+from verstehen.teaching.files.access import SourceAccess, session_source_access
+from verstehen.teaching.files.read import save_attachment
+from verstehen.teaching.images import PreparedImage, prepare_learner_image
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +118,9 @@ class JobRunner:
         wake_session: Callable[[str], Awaitable[None]],
         notify_changed: Callable[[str], None],
         provider_events: bool = False,
+        session_files_store: SessionFilesStore | None = None,
     ):
+        self.session_files_store = session_files_store
         self.jobs_store = jobs_store
         self.settings_store = settings_store
         self.resolver_service = resolver_service
@@ -130,6 +135,8 @@ class JobRunner:
         self.provider_events = provider_events
         self.live: dict[str, asyncio.Task[None]] = {}
         self.aborted: set[str] = set()
+        self.figures: dict[str, PreparedImage] = {}
+        self.images_lock = asyncio.Lock()
         self.closing = False
 
     def is_live(self, job_id: str) -> bool:
@@ -165,9 +172,11 @@ class JobRunner:
             activity="aborted",
             delivery=JobDelivery(kind="abort", status="pending"),
         )
-        if not await self.jobs_store.update(
-            job_id, patch, only_if="status = 'running' AND result IS NULL"
-        ):
+        async with self.images_lock:
+            landed = await self.jobs_store.update(
+                job_id, patch, only_if="status = 'running' AND result IS NULL"
+            )
+        if not landed:
             return "not_running"
         task = self.live.get(job_id)
         if task is not None:
@@ -179,6 +188,7 @@ class JobRunner:
         return "aborted"
 
     async def run(self, job_id: str) -> None:
+        """Run the job to a stored result, or stop quietly when it was aborted."""
         job: JobRecord | None = None
         try:
             job = await self.jobs_store.get(job_id)
@@ -196,6 +206,8 @@ class JobRunner:
                 await self.finish(
                     job, failure_result(job.kind, job.input, str(error)), str(error)
                 )
+        finally:
+            self.figures.pop(job_id, None)
 
     async def work(self, job: JobRecord) -> JobResult | None:
         role = KIND_ROLE[job.kind]
@@ -269,7 +281,7 @@ class JobRunner:
             case "visual":
                 return await self.run_visual(job, model, resolved, callbacks)
             case "pdf":
-                access = await self.source_access()
+                access = await self.source_access(job)
                 return await run_pdf_reader(
                     PdfInput.model_validate(job.input),
                     model,
@@ -280,29 +292,38 @@ class JobRunner:
     async def run_visual(
         self, job: JobRecord, model: AdmittedModel, resolved: ResolvedModel, callbacks
     ) -> VisualResult:
+        """Run the maker on the photo or PDF page, saving the annotated picture only if it made a figure."""
         input = VisualInput.model_validate(job.input)
-        image = None
-        if input.image:
-            access = await self.source_access()
-            stored = await load_learner_image(input.image, access, self.data_dir)
-            extension = "png" if stored.mime_type == "image/png" else "jpeg"
-            path = ImageAttachment(sha256=stored.sha256, extension=extension).path(
-                self.data_dir
-            )
-            image = LearnerImage(
-                path=stored.path,
-                snapshot_id=stored.sha256,
-                data=await asyncio.to_thread(path.read_bytes),
-                mime_type=stored.mime_type,
-                width=stored.width,
-                height=stored.height,
-            )
-        return await run_visual_maker(input, model, learner_image=image, **callbacks)
+        image: PreparedImage | None = None
+        pdf: PdfFigureSource | None = None
+        if input.image or input.pdf:
+            access = await self.source_access(job)
+            if input.image:
+                image = await asyncio.to_thread(
+                    prepare_learner_image, input.image, access
+                )
+            if input.pdf:
+                pdf = await PdfFigureSource.load(input.pdf.path, input.pdf.page, access)
+        result = await run_visual_maker(
+            input, model, learner_image=image, pdf=pdf, **callbacks
+        )
+        annotated: PreparedImage | None = image
+        if pdf and result.image:
+            annotated = pdf.image_for(result.image.snapshot_id)
+        if annotated and result.svg:
+            self.figures[job.id] = annotated
+        return result
 
-    async def source_access(self) -> SourceAccess:
-        settings = await self.settings_store.read_file_access()
-        return await asyncio.to_thread(
-            SourceAccess, settings, self.data_dir, Path.home()
+    async def is_running(self, job_id: str) -> bool:
+        job = await self.jobs_store.get(job_id)
+        return job is not None and job.status == "running"
+
+    async def source_access(self, job: JobRecord) -> SourceAccess:
+        return await session_source_access(
+            self.settings_store,
+            self.session_files_store,
+            job.session_id,
+            self.data_dir,
         )
 
     async def refuse(self, job: JobRecord, reason: str) -> JobResult:
@@ -323,9 +344,23 @@ class JobRunner:
         )
         if failed:
             patch.error = error or failure_reason(result)
-        if not await self.jobs_store.update(
-            job.id, patch, only_if="status = 'running'"
-        ):
+        figure = None if failed else self.figures.get(job.id)
+        async with self.images_lock:
+            publish = asyncio.ensure_future(self.publish(job, patch, figure))
+            cancelled = await wait_for_completion(publish)
+        if cancelled:
+            raise asyncio.CancelledError
+        if not publish.result():
             return
         self.notify_changed(job.session_id)
         await self.wake_session(job.session_id)
+
+    async def publish(
+        self, job: JobRecord, patch: JobPatch, figure: PreparedImage | None
+    ) -> bool:
+        """Save the figure if the job is still running, then store the patch; abort waits for this."""
+        if figure and await self.is_running(job.id):
+            await asyncio.to_thread(
+                save_attachment, figure.data, figure.extension, self.data_dir
+            )
+        return await self.jobs_store.update(job.id, patch, only_if="status = 'running'")

@@ -17,7 +17,13 @@ from verstehen.session.sessions import ListedSession, SessionService
 from verstehen.session.stats import SessionStats, StatsService
 from verstehen.session.turns import TurnInput, TurnService
 from verstehen.sidechat.segments import SideSegments
-from verstehen.store.entries import Entry
+from verstehen.store.entries import (
+    MAX_USER_IMAGES,
+    MAX_USER_REFERENCES,
+    Entry,
+    FileReference,
+    UserImage,
+)
 from verstehen.store.sessions import Session, SessionKind
 from verstehen.store.settings import ModelPick, SlotName
 from verstehen.teaching.questions.inputs import DismissInput
@@ -64,7 +70,7 @@ class TitleInput(BaseModel):
 
 
 class SessionInput(TitleInput):
-    kind: SessionKind = "teach"
+    kind: Literal["teach", "practice", "chat"] = "teach"
     model: ModelPick | None = None
     graph_context: GraphContext | None = None
 
@@ -72,6 +78,7 @@ class SessionInput(TitleInput):
 class NewSessionInput(SessionInput):
     folder_id: str | None = None
     client_request_id: str | None = None
+    attached_paths: list[str] = Field(default_factory=list)
 
 
 class SessionItem(BaseModel):
@@ -97,11 +104,16 @@ class SessionDetail(Session):
     turn_error: str | None
     compacting: bool = Field(default_factory=lambda: False)
     artifact_views: dict[str, bool] = Field(default_factory=dict)
+    running_accepts_images: bool | None = None
 
 
 class SteerInput(BaseModel):
     id: str
     text: str
+    references: list[FileReference] = Field(
+        default_factory=list, max_length=MAX_USER_REFERENCES
+    )
+    images: list[UserImage] = Field(default_factory=list, max_length=MAX_USER_IMAGES)
 
 
 class ArtifactViewInput(BaseModel):
@@ -184,6 +196,7 @@ async def create_session(
         kind=body.kind,
         folder_id=body.folder_id,
         client_request_id=body.client_request_id,
+        attached_paths=body.attached_paths,
     )
     if isinstance(session, Refused):
         return JSONResponse(session.reason, status_code=session.status)
@@ -204,6 +217,7 @@ async def get_session(session_id: str, session_service: SessionServiceDependency
         turn_error=result.turn_error,
         compacting=result.compacting,
         artifact_views=result.artifact_views,
+        running_accepts_images=result.running_accepts_images,
     )
 
 
@@ -274,7 +288,9 @@ async def input_session(
 async def steer_session(
     session_id: str, body: SteerInput, turn_service: TurnServiceDependency
 ):
-    result = await turn_service.delivery_service.steer(session_id, body.id, body.text)
+    result = await turn_service.delivery_service.steer(
+        session_id, body.id, body.text, body.references, body.images
+    )
     if isinstance(result, Refused):
         return JSONResponse(result.reason, status_code=result.status)
     return Ok()

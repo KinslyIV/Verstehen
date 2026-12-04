@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import AsyncGenerator
+import time
+from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,7 @@ from verstehen.graph.deletion import DeleteMode, delete_sources_traces
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.providers.resolve import ResolutionError, ResolverService
 from verstehen.session.events import Notification, Notifications, TurnEvent
+from verstehen.session.files import FILES_UNAVAILABLE, validate_attached_paths
 from verstehen.session.projection import failed_response_at_end
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry
@@ -21,7 +23,12 @@ from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.entries import EntriesStore, Entry, MarkerEntry
 from verstehen.store.graph import GraphLedger, GraphStore, SourcePlacement
 from verstehen.store.jobs import JobsStore
-from verstehen.store.sessions import Session, SessionKind, SessionsStore
+from verstehen.store.session_files import (
+    AttachedPath,
+    SessionFilesStore,
+    insert_session_files,
+)
+from verstehen.store.sessions import IMAGE_HASH, Session, SessionKind, SessionsStore
 from verstehen.store.settings import ModelPick
 from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
@@ -29,6 +36,7 @@ from verstehen.teaching.practice.schemas import (
 )
 from verstehen.teaching.practice.state import scan_problem
 from verstehen.teaching.questions.pending import dangling_question_of
+from verstehen.terminal.service import TerminalService
 
 
 @dataclass
@@ -50,6 +58,7 @@ class SessionSnapshot:
     artifact_views: dict[str, bool]
     side_segments: SideSegments
     coverage: SessionCoverage | None = None
+    running_accepts_images: bool | None = None
 
 
 class SessionService:
@@ -69,7 +78,12 @@ class SessionService:
         data_dir: Path,
         extraction_service: ExtractionService,
         graph_store: GraphStore,
+        images_lock: asyncio.Lock,
         side_chat_service: SideChatService | None = None,
+        terminal_service: TerminalService | None = None,
+        session_files_store: SessionFilesStore | None = None,
+        files_available: bool = False,
+        pinned_image_hashes: Callable[[], set[str]] | None = None,
     ):
         self.sessions_store = sessions_store
         self.entries_store = entries_store
@@ -80,8 +94,13 @@ class SessionService:
         self.artifact_views_store = artifact_views_store
         self.data_dir = data_dir
         self.side_chat_service = side_chat_service
+        self.terminal_service = terminal_service
+        self.session_files_store = session_files_store
+        self.files_available = files_available
         self.extraction_service = extraction_service
         self.graph_store = graph_store
+        self.images_lock = images_lock
+        self.pinned_image_hashes = pinned_image_hashes
         self._create_locks: dict[str, asyncio.Lock] = {}
 
     async def list(self) -> List[ListedSession]:
@@ -126,10 +145,18 @@ class SessionService:
         kind: SessionKind = "teach",
         folder_id: str | None = None,
         client_request_id: str | None = None,
+        attached_paths: List[str] | None = None,
     ) -> Session | Refused:
         request_id = client_request_id.strip() if client_request_id else None
         if not request_id:
-            return await self._create_once(title, pick, graph_context, kind, folder_id)
+            return await self._create_once(
+                title,
+                pick,
+                graph_context,
+                kind,
+                folder_id,
+                attached_paths=attached_paths,
+            )
         lock = self._create_locks.setdefault(request_id, asyncio.Lock())
         try:
             async with lock:
@@ -143,6 +170,7 @@ class SessionService:
                     kind,
                     folder_id,
                     client_request_id=request_id,
+                    attached_paths=attached_paths,
                 )
         finally:
             if self._create_locks.get(request_id) is lock and not lock.locked():
@@ -156,7 +184,18 @@ class SessionService:
         kind: SessionKind = "teach",
         folder_id: str | None = None,
         client_request_id: str | None = None,
+        attached_paths: List[str] | None = None,
     ) -> Session | Refused:
+        attachments: List[AttachedPath] = []
+        if attached_paths:
+            if not self.files_available:
+                return Refused(404, {"error": FILES_UNAVAILABLE})
+            validated = await asyncio.to_thread(
+                validate_attached_paths, attached_paths, self.data_dir
+            )
+            if isinstance(validated, Refused):
+                return validated
+            attachments = validated
         if pick is not None:
             try:
                 pick = await self.resolver_service.normalize(pick)
@@ -164,7 +203,7 @@ class SessionService:
                 return Refused(503, error.envelope())
         else:
             pick = (await self.resolver_service.settings_store.read()).models.strong
-        title = title_from_prompt(title or "Untitled session")
+        title = title_from_prompt(title or "") or "Untitled session"
         context_marker = (
             await graph_context_message(graph_context, self.graph_store)
             if graph_context is not None and graph_context.propositions
@@ -180,6 +219,8 @@ class SessionService:
                     await self.entries_store.append_in_transaction(
                         connection, session.id, [context_marker]
                     )
+                if attachments:
+                    await insert_session_files(connection, session.id, attachments)
         else:
             async with self.graph_store.transaction_with_connection() as (
                 connection,
@@ -197,6 +238,8 @@ class SessionService:
                     await self.entries_store.append_in_transaction(
                         connection, session.id, [context_marker]
                     )
+                if attachments:
+                    await insert_session_files(connection, session.id, attachments)
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session.id)
         )
@@ -223,13 +266,16 @@ class SessionService:
                 None
                 if session.kind != "teach"
                 else await self.extraction_service.coverage(session_id, entries),
+                runtime.run.accepts_images if runtime.run is not None else None,
             )
 
     async def coverage(self, session_id: str) -> SessionCoverage | None | Refused:
-        """Coverage alone, for refreshes that need no transcript; non-teaching sessions have none."""
+        """Coverage alone, for refreshes that need no transcript; Practice and Chat sessions have none."""
         session = await self.sessions_store.get(session_id)
         if session is None:
             return Refused(404, {"error": "Not found"})
+        if session.kind == "code":
+            return await self.extraction_service.code_coverage(session_id)
         if session.kind != "teach":
             return None
         return await self.extraction_service.coverage(session_id)
@@ -305,8 +351,17 @@ class SessionService:
     ) -> None | Refused:
         runtime = self.runtimes.get(session_id)
         async with runtime.lock:
-            if await self.sessions_store.get(session_id) is None:
+            session = await self.sessions_store.get(session_id)
+            if session is None:
                 return Refused(404, {"error": "Not found"})
+            if runtime.applying_proposal:
+                return Refused(
+                    409,
+                    {
+                        "error": "Settings changes are being applied in this session — try again when they finish",
+                        "code": "turn_in_flight",
+                    },
+                )
             if runtime.turn_in_flight:
                 return Refused(
                     409,
@@ -340,19 +395,36 @@ class SessionService:
                     delete_sources_traces(ledger, {session_id}, mode)
                     ledger.organization.placements.pop(session_id, None)
 
-                orphaned = await self.sessions_store.delete_with_graph(
-                    session_id, self.graph_store, mutate_graph
-                )
-                if self.side_chat_service is not None:
-                    self.side_chat_service.stop_all(session_id)
-                self.extraction_service.forget_failure(session_id)
-                runtime.mark_deleted()
-                runtime.delivery.clear()
-                await asyncio.to_thread(remove_images, self.data_dir, orphaned)
+                async with self.images_lock:
+                    orphaned = await self.sessions_store.delete_with_graph(
+                        session_id, self.graph_store, mutate_graph
+                    )
+                    orphaned -= self.runtimes.live_image_hashes()
+                    if self.pinned_image_hashes is not None:
+                        orphaned -= self.pinned_image_hashes()
+                    await asyncio.to_thread(remove_images, self.data_dir, orphaned)
+                await self.release(session_id, session.kind)
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session_id)
         )
         return None
+
+    async def release(self, session_id: str, kind: str) -> None:
+        """Stop everything live that belonged to a session whose row is gone."""
+        runtime = self.runtimes.get(session_id)
+        if self.side_chat_service is not None:
+            self.side_chat_service.stop_all(session_id)
+        if kind == "code" and self.terminal_service is not None:
+            await self.terminal_service.close_session(session_id)
+        self.extraction_service.forget_failure(session_id)
+        runtime.mark_deleted()
+        runtime.delivery.clear()
+
+    async def release_deleted_code_sessions(self, session_ids: set[str]) -> None:
+        """Cleanup after sync deleted Code sessions here: wind down extraction, then release them."""
+        for session_id in sorted(session_ids):
+            async with self.extraction_service.deleting_source(session_id):
+                await self.release(session_id, "code")
 
     async def abort(self, session_id: str) -> None | Refused:
         if await self.sessions_store.get(session_id) is None:
@@ -389,4 +461,20 @@ class SessionService:
 def remove_images(data_dir: Path, hashes: set[str]) -> None:
     for image_hash in hashes:
         for path in (data_dir / "images").glob(f"{image_hash}.*"):
+            path.unlink(missing_ok=True)
+
+
+def prune_stale_unreferenced_images(
+    data_dir: Path, referenced_hashes: set[str], max_age_seconds: float = 24 * 60 * 60
+) -> None:
+    """Delete image blobs nothing references and nobody touched for `max_age_seconds` (abandoned drafts)."""
+    cutoff = time.time() - max_age_seconds
+    for path in (data_dir / "images").glob("*.*"):
+        if (
+            IMAGE_HASH.fullmatch(path.stem)
+            and path.stem not in referenced_hashes
+            and path.is_file()
+            and not path.is_symlink()
+            and path.stat().st_mtime < cutoff
+        ):
             path.unlink(missing_ok=True)

@@ -14,13 +14,15 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 |---|---|
 | `database.py` | `Database`: one aiosqlite connection (WAL, foreign keys) behind one asyncio lock; `transaction()` (BEGIN, commit, rollback on any exception) and `read()` |
 | `migrate.py`, `migration_files.py`, `migrations/*.sql`, `migrations.lock` | the migration runner; numbered `NNNN_name.sql` files; SHA-256 lock entries that `make check` verifies |
-| `entries.py` | the entry models (`UserEntry`, `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
+| `entries.py` | the entry models (`UserEntry` (with optional `references: list[FileReference]`, omitted when empty), `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
 | `model_identity.py` | `ModelIdentity`: provider and requested model id shared by projection and token estimates; no Pydantic AI dependency |
 | `sessions.py` | `Session` and `SessionsStore` (including image references for deletion) |
 | `settings.py` | the typed `Settings` model and `SettingsStore` (`read`/`write` whole top-level fields; `get`/`set` for prompt switches) |
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
 | `side_chats.py` | `SideChatsStore`: threads and exchanges |
 | `graph.py` | `GraphStore`: the graph ledgers; every mutation advances the revision and notifies after commit |
+| `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; never synced |
+| `code_sessions.py` | `CodeSessionsStore`: a Code session's folder and layout, recent folders; `CodeAgentConversationsStore`: each agent pane's resume row and the session's conversation history; never synced ([terminal](terminal.md)) |
 | `usage.py` | `UsageStore`: one row per billed call |
 | `devices.py` | `Device` and `DevicesStore`: paired devices, SHA-256-hashed bearer tokens, throttled `last_seen_at`, and revocation |
 | `sync_log.py`, `sync.py` | `SyncStore`, changelog helpers, tombstones, `server_seq` LWW tracking, initial snapshot seeding, and fork-on-conflict cloning |
@@ -41,6 +43,11 @@ over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_
 | `side_threads`, `side_exchanges` | 0005 | side-chat threads per segment and their exchanges |
 | `schema_migrations` | created by the runner | applied migration numbers |
 | `graph_nodes`, `graph_node_links`, `graph_chains`, `graph_coverage`, `graph_checkpoints`, `graph_sources`, `graph_source_folders`, `graph_source_placements`, `graph_positions`, `graph_revision` | 0006 | the graph ledgers, organization, positions, and the monotonic revision |
+| `code_sessions` | 0013 (`sessions.kind` widened to `code`) | project `folder` and terminal `layout` JSON per Code session, deleted with the session; never synced |
+| `code_agent_conversations` | 0014 | the conversation each Code agent pane resumes (`session_id`, `pane_id`, agent, conversation id, transcript path); deleted with the pane or session; never synced |
+| `code_agent_conversation_history` | 0015 | every conversation a Code session has had (`PRIMARY KEY (session_id, conversation_id)`), recorded by the same hook as the resume row and changed by neither closing a pane nor `/clear`; the migration copies the 0014 rows, one per conversation (earliest timestamp, the latest pane's agent and pane, the latest non-null transcript path); extraction and coverage read it; deleted with the session; never synced |
+| `session_files` | 0016 | `session_id` (cascade delete), `attachments` and `viewer_state` JSON, `updated_at`; local only. The migration also raised the schema version because `UserEntry.references` now syncs inside entries, so older peers are refused at the handshake |
+| `side_exchanges.images` | 0017 | a JSON array of `UserImage` (`sha256`, `extension`, `width`, `height`) per side-chat exchange, `[]` by default. `UserEntry.images` lives in the entry's JSON payload, so entries need no column. The migration raised the schema version because both sync inside their rows: older peers are refused at the handshake |
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
 
@@ -49,11 +56,49 @@ sync metadata (cursors, `sync_versions`, baselines, `sync_prompt_state` so promp
 the URL, SSH meta and `server_device_id`). Local data stays and is pushed to the next server;
 `sync_tombstones` are kept.
 
-Files outside SQLite: learner images at `<data dir>/images/<sha256>.<ext>` (`show_image` stores PNG
-or JPEG; a `read` attachment can also be GIF or WebP), credentials in
+**A Code session syncs only its session row, a stub (id, title, kind, timestamps).** `append_sync_log` logs
+the `session` entity of a code session (upserts, renames, the delete and its tombstone) and skips every other
+entity keyed to it (`is_code_session`: entries, side threads, jobs, usage, placements); the initial snapshot
+sends the row and the other snapshot queries filter `kind = 'code'`. An incoming `code` session is applied as a
+row with no `code_sessions` row, so the project folder, layout, terminals, conversation records, and transcripts
+stay on the laptop that made it. Migration `0015` raised the schema version, so a peer without it is refused at
+the handshake, and queues one stub upsert per existing Code session so an already-paired laptop sends them.
+When sync deletes a Code session here, `ApplySummary.deleted_code_sessions` carries its id out of the
+transaction, and `SyncService` has `SessionService.release_deleted_code_sessions` close its terminals, wind down
+its extraction run, and forget it, as a local delete does; it also removes the session's local placement row, as
+a local delete does. The pull's apply, its bookkeeping, and its notifications run as one task the sync waits on
+with `wait_for_completion`: a cancelled sync keeps its locks until that task settles, then the cancel propagates.
+That task starts the terminal release as a separate task, which runs outside the pull locks and which the sync
+awaits only after releasing them (a cancel there leaves it running). Terminal settings stay local.
+
+Files outside SQLite: images at `<data dir>/images/<sha256>.<ext>` (`show_image` stores PNG or JPEG;
+a `read` attachment can also be GIF or WebP; learner uploads are normalized PNG or JPEG, see
+*Learner message images* below), credentials in
 `<data dir>/credentials.json`, prompt overrides in `<data dir>/prompts/`, the log at
 `<data dir>/logs/verstehen.log` (up to 5 MiB, plus three rotated backups), and downloaded demo
 browsers in `<data dir>/browsers/`.
+
+## Learner message images
+
+A learner's image is a content-addressed file referenced by `UserImage` from `UserEntry.images` or a
+side-chat exchange's `images`.
+
+- **Upload:** `POST /api/images` normalizes the bytes (`normalize_image`: PNG, JPEG, GIF, WebP, BMP,
+  and animated PNG as a still, up to 25 MiB, shrunk to 1600 px and under 1 MiB as base64) and saves
+  `<sha256>.<ext>` atomically under `images_lock`. An unsent draft is just a blob nothing references.
+- **Send:** each of `POST /input`, `/steer`, and `/side-chats` re-checks that every blob exists and
+  saves the entry under `images_lock`, so a deletion cannot land between the check and the save.
+  Take `images_lock` last: sync holds the prompt lock before it.
+- **Pins:** deleting a session removes only blobs no other session, job, or side chat references and
+  that nothing live needs: queued or in-flight steers (`RuntimeRegistry.live_image_hashes`), blobs a
+  pull is downloading or a deferred session still needs (`SyncService.live_image_hashes`), and blobs
+  uploaded in the last 24 hours (`UploadPins`), which an unsent draft in another session may use.
+- **Orphans:** at startup, `prune_stale_unreferenced_images` deletes unreferenced blobs older than
+  24 hours, which also clears blobs a pin kept after their session was deleted.
+- **Sync:** image refs inside synced rows travel with them. Push uploads the blobs first
+  (`POST /api/sync/images/{sha256}.{ext}`, saved under `images_lock`); pull downloads missing ones
+  before applying. A deleted session's `sync_log` rows stay stored and are hidden on read
+  (`ACTIVE_SYNC_LOG_PREDICATE`), so origin sequences never repeat and a late push needs no blobs.
 
 ## Rules
 
@@ -70,8 +115,10 @@ browsers in `<data dir>/browsers/`.
   `BEGIN`, runs `PRAGMA foreign_key_check` before commit, and always turns it back on. It keeps the
   lock through pragma changes and rollback, then propagates any cancellation. The rebuild
   recreates the `delete_session_usage` trigger.
-- **Sync requires matching schema versions.** After updating a paired laptop to schema `0011`,
-  use Settings → Sync to update the server before sync resumes.
+- **Sync requires matching schema versions.** After updating a paired laptop to a new schema (now
+  `0017`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
+  it marks the `settings-proposal-outcome` marker type, which older peers can't read. `0013` widens
+  `sessions.kind` for laptop-only Code sessions.
 - **Applied migrations never change.** Add a new numbered file and run `make lock-migrations`.
 - **A setting is never stored as `null`;** a missing setting reads as its typed default.
 
@@ -121,7 +168,7 @@ not extracted again. `updated_at` is kept, so the sidebar order matches.
   which Verstehen replays to the same provider and model; a reasoning item without encrypted
   content is kept as text only. Other providers' signatures are kept verbatim.
 - **Tool results** use Verstehen's shapes: question answers become `QuestionAnswer` (snake_case,
-  validated; `optionOrder` and answer `images` are dropped), `plan_init` keeps its validated tree,
+  validated; `optionOrder` becomes `option_order`, answer `images` are dropped), `plan_init` keeps its validated tree,
   job tool results carry no details, `show_image` and `read` images are saved to `images/` and
   referenced as Verstehen's tools do. Markers use Verstehen's keys (`job_id`, `tool_call_id`,
   `thread_id`, compaction ids); a plan block keeps its `planCallId` and `block`.
@@ -149,8 +196,8 @@ not extracted again. `updated_at` is kept, so the sidebar order matches.
   folders and placements, and positions, written through `write_ledger`; the revision is 1. The
   summary counts propositions and chains as the graph derives them (`get_graph`), with the ledger
   line counts beside them.
-- **Warnings** also cover learner-message images (counted per session; Verstehen has no learner
-  attachments), a derived
+- **Warnings** also cover learner-message images (counted per session; the importer does not map
+  them to `UserEntry.images`), a derived
   plan that differs from LH's saved `tree`, jobs of sessions that were not imported, and graph
   rows that name sessions that were not imported.
 

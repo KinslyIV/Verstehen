@@ -1,0 +1,238 @@
+# Terminal (Code sessions)
+
+Owns the **Code** session kind (`kind = "code"`): a project folder with tabbed terminals running a
+shell or a coding agent's own TUI (Claude Code, Codex, pi). Agent panes are Code agents (injected prompt, knowledge tools, resumed conversations; see Code agents below); their conversations are extracted into the graph ([graph](graph.md)).
+Verstehen-only, no LearnHarness counterpart ([decisions](../decisions.md#code-sessions)). Linux only
+(`setsid`, `pidfd`).
+
+## Code map
+
+Backend, `backend/src/verstehen/`:
+
+| File | What it holds |
+|---|---|
+| [`terminal/pty_process.py`](../../backend/src/verstehen/terminal/pty_process.py) | `PtyProcess`, `ScrollbackBuffer`, `TerminalSubscription` and its events |
+| [`terminal/service.py`](../../backend/src/verstehen/terminal/service.py) | `TerminalService`: every live terminal by id and session; `build_terminal_env` |
+| [`terminal/agents.py`](../../backend/src/verstehen/terminal/agents.py) | pane kinds (`shell`, `claude`, `codex`, `pi`), `available_agents`, `resolve_pane_argv`, `TerminalRefused` |
+| [`terminal/code_agent.py`](../../backend/src/verstehen/terminal/code_agent.py), [`terminal/transcript_files.py`](../../backend/src/verstehen/terminal/transcript_files.py) | `CodeAgentLauncher` and `CodeAgentLaunch`: per-pane token, private launch directory, the Claude Code and Codex flags and pi's generated extension, the resume check; where each agent keeps its transcripts |
+| [`terminal/fonts.py`](../../backend/src/verstehen/terminal/fonts.py) | monospace font listing and font-file resolution through fontconfig |
+| [`terminal/folder_picker.py`](../../backend/src/verstehen/terminal/folder_picker.py), [`desktop/folder_picker.py`](../../backend/src/verstehen/desktop/folder_picker.py) | the `FolderPicker` protocol and a fixed-answer picker; the Qt dialog bridge |
+| [`api/code.py`](../../backend/src/verstehen/api/code.py), [`api/terminal_ws.py`](../../backend/src/verstehen/api/terminal_ws.py) | Code and terminal routes; the WebSocket |
+| [`api/code_mcp.py`](../../backend/src/verstehen/api/code_mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP, tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py)) and `POST /api/code/agent-turn` (the end-of-turn hook); both take the pane's bearer token instead of the window cookie |
+| [`store/code_sessions.py`](../../backend/src/verstehen/store/code_sessions.py) | `CodeSessionsStore`, `CodeAgentConversationsStore` |
+
+Frontend, `app/src/lib/code/`: `code-page.svelte` (tabs, split, one top bar), `terminal-pane.svelte`
+(xterm.js and its socket), `layout.ts` (tab and pane reducer), `live-terminals.svelte.ts` (the
+live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-settings.svelte.ts`,
+`ligatures.ts`. Settings: `lib/components/settings-terminal.svelte`. New-session screen:
+`lib/components/new-session.svelte` (`?mode=code`).
+
+## Storage
+
+- Migration [`0013_code_sessions.sql`](../../backend/src/verstehen/store/migrations/0013_code_sessions.sql)
+  widens `sessions.kind` to include `code` (the FK-safe rebuild from `0011`) and adds
+  `code_sessions(session_id PK → sessions ON DELETE CASCADE, folder, layout JSON)`. Recent project
+  folders are a query over `code_sessions` (newest session first, distinct).
+- The session row and its `code_sessions` row are inserted in one transaction (optionally with a
+  folder placement). The title is the folder name.
+- **Only a stub syncs.** The session row (id, title, kind, timestamps) syncs, so the graph can name a
+  Code source on other devices; the folder, layout, terminals, conversation records, entries, and usage never
+  do ([store](store.md)).
+- Terminal appearance (`font_family`, `font_size` 8 to 32, `ligatures`, `gpu_rendering`, `colors`)
+  is the typed `terminal` setting; it stays local too. `colors` is `None` (Verstehen's theme) or a
+  `TerminalColors`: `background`, `foreground`, `cursor`, `selection_background`, and a `palette` of
+  exactly 16 entries (ANSI 0 to 15), each a strict `#rrggbb` stored lowercase.
+
+## Processes
+
+- **`PtyProcess`** opens a PTY with `os.openpty()` and starts the child with `subprocess.Popen` through
+  `setsid --ctty`, so no Python runs between fork and exec. Size is set with `TIOCSWINSZ`. Output is
+  read with `loop.add_reader` on the master fd; writes queue and drain with `add_writer`.
+- **Exit is reaped with a `pidfd`**, independent of output, so a quiet or output-blocked child still
+  ends the terminal and notifies subscribers (`TerminalExit`).
+- **`terminate`** is idempotent: SIGHUP to the shell's process group and the PTY's foreground group
+  (`tcgetpgrp`, never the app's own), then SIGKILL after a 0.5 s grace. Closing a terminal ends its
+  foreground job too.
+- **Scrollback** is raw output kept as lines, capped at 10,000 lines and 2 MiB, in memory only. A
+  subscriber gets the scrollback on attach, split by a **delivered offset** (the stream position up to
+  which some attached client has been sent output): `scrollback` is what a client already got (a
+  replay), `undelivered` what none did (sent as live output after `replay-end`), then live output.
+- **Delivered means sent.** The WebSocket calls `mark_delivered` only after a send finished (the
+  undelivered block after `replay-end`, each live chunk); a disconnect mid-send or a lag drop leaves
+  those bytes undelivered, so the next attach sends them as live output.
+- **A subscriber's pending output is byte-capped** (1 MiB). Past it, the subscription is dropped with
+  `TerminalLagged`; the socket closes with code **4001** and the page reattaches from scrollback.
+- **`TerminalService`** owns terminals by id: `open` (validates size, folder, pane kind; `shell` runs
+  `$SHELL -l`, agents only when on `PATH`; `TERM=xterm-256color`, `COLORTERM=truecolor`, `VERSTEHEN_*`
+  variables removed), `reconcile`, `get`, `list_session`, `find_pane`, `attach`, `write`, `resize`,
+  `close`, `close_session`, `close_all` (app shutdown). Deleting a Code session calls `close_session`
+  ([`SessionService`](../../backend/src/verstehen/session/sessions.py)); the project folder is never touched.
+- **Terminals live as long as the app**, across session switches and page reloads; quitting ends them.
+  After an app restart nothing runs, so every saved pane starts fresh.
+- **Pane ids.** The page gives each pane an id; the terminal records it. `reconcile(session, folder,
+  panes)` closes the session's terminals whose pane id is not in `panes` (orphans included), keeps
+  a *running* terminal per pane (idempotent), opens the missing ones, and replaces an exited one only
+  with `restart_exited`. A pane that cannot start (a missing agent) comes back with an error and no
+  terminal. Reattach after a reload matches terminals by pane id.
+
+## Code agents
+
+- Every Claude Code, Codex, or pi pane started from **+** gets a `CodeAgentLaunch` from `CodeAgentLauncher` (shell panes
+  are unchanged): the composed Code prompt, the MCP config, the end-of-turn hook, and a random per-pane
+  token. Files (`prompt.md`, `mcp.json`, `settings.json` for Claude; `auth-header` for both) are `0600` in a
+  `0700` directory under `$XDG_RUNTIME_DIR/verstehen/code`, or a private temp directory without it. They are removed
+  when the terminal ends or in `close_all`, and the token stops working then. The token is in `VERSTEHEN_CODE_TOKEN`
+  in that pane's environment only, never in `argv`. A failed start of any kind removes the launch files and never
+  registers the token. Tokens are compared as bytes, so a non-ASCII bearer is a plain 401.
+- The hooks' `curl` runs with `-q` and `--noproxy '*'`, and agent panes (not shells) get `127.0.0.1,localhost`
+  appended to `NO_PROXY` and `no_proxy` (an existing value is kept), so neither `~/.curlrc` nor a proxy setting
+  reaches the app's local address.
+- Claude Code gets `--append-system-prompt-file`, `--mcp-config`, `--settings` (a `Stop` hook running `curl`),
+  `--allowedTools 'mcp__verstehen__*'`, and `--session-id <new uuid>` or `--resume <id>`. Codex gets `-c` overrides
+  (`developer_instructions`, `mcp_servers.verstehen.*` with `bearer_token_env_var` and
+  `default_tools_approval_mode="approve"`, `notify`) and `resume <id>` after the subcommand. Pi has no per-run MCP
+  or hook flags, so it gets `-e <launch dir>/verstehen.ts`, an extension written per pane that registers the `verstehen`
+  MCP server (`exposure: "direct"`, the bearer read from `VERSTEHEN_CODE_TOKEN` when pi loads it) and posts
+  `{session_id, session_file}` with `fetch` on `agent_settled`, plus `--append-system-prompt <launch dir>/prompt.md`
+  and `--session-id <new uuid>` or `--session <recorded session file>`. A pi row without a session file counts as
+  missing.
+- The hook posts to `POST /api/code/agent-turn`; the token names the pane and the route records the conversation id
+  and transcript path in `code_agent_conversations` (migration `0014`, never synced; Codex's rollout file is found from
+  its `thread-id`, searched under `$CODEX_HOME` or `~/.codex`, also for the resume check; widened to `pi` by `0018`). The route records under
+  the session's runtime lock and only while the pane's terminal runs and the pane is still in the saved layout
+  (otherwise 401 for an ended terminal, 204 without writing), so a late hook cannot bring back a removed pane's
+  row. Removing a pane from the layout deletes its resume row, deleting the session cascades.
+- **History and extraction.** The same record also adds the conversation to `code_agent_conversation_history`
+  (migration `0015`, never synced), which closing a pane, a missing transcript, or a new id from `/clear` or `/new`
+  never changes. After recording, the route publishes `chats-changed` (so the Code page's coverage ring rereads) and
+  calls `ExtractionService.trigger` (outside the lock). Extraction and
+  coverage read every history conversation whose transcript file exists (a missing one is skipped, its coverage rows
+  are kept; an unreadable one is skipped and reported in the coverage's `unreadable_reason`) ([graph](graph.md)).
+- **Resume** happens only for a recorded conversation whose transcript file still exists; otherwise a new
+  conversation starts, the row is dropped, and the reconcile or restore answer carries the pane's `notice`
+  ("Previous conversation not found, started a new one"), shown above the terminal until dismissed. The app's own port
+  reaches the launcher when the server starts listening (`VerstehenServer.startup`).
+- **Environment.** Every pane drops `VERSTEHEN_*` and the per-session markers of a Claude Code that
+  started the app (`CLAUDE_CODE_SESSION_MARKERS` in `service.py`); an inherited
+  `CLAUDE_CODE_CHILD_SESSION` turns off an agent's transcript, so resume and extraction would break.
+- **Seen with the real agents** ([spike](../spikes/code-agent-cli.md)): the first launch in a new folder
+  shows the agent's own trust dialog, Codex may show its update prompt at each launch, and Codex warns
+  that `-c` overrides run it without its shared background server (embedded mode); none blocks a
+  pane.
+
+## Routes and access
+
+All under `/api/code`, `/api/terminal`, `/api/terminals`:
+
+| Route | Does |
+|---|---|
+| `POST /api/code/sessions`, `GET …/{id}` | create (folder must be an existing directory; optional `folder_id`), read with folder, layout, and `terminals: [{pane_id, terminal_id, exited}]` (read-only) |
+| `PUT /api/code/sessions/{id}/layout` | **reconcile**: under the session's runtime lock, save the layout (tabs, panes with ids and kinds, direction, ratio, active tab), then close terminals of removed panes and open missing ones (optional `cols`, `rows`, each 1 to 1000). A body over 64 KiB, more than 16 tabs, a tab without 1 or 2 panes, a duplicate or empty tab or pane id, an unknown active tab, or bad dimensions is 400 and saves nothing. Answers the layout and `panes: [{pane_id, terminal_id \| null, exited, error \| null, notice \| null}]`. A failed save opens and closes nothing. |
+| `POST /api/code/sessions/{id}/restore` | **restore**: under the same lock, reconcile the *currently saved* layout with `restart_exited` (running terminals are kept, exited ones replaced); it never writes the layout. Answers like the reconcile, with `layout: null` and no panes for a session never saved. |
+| `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
+| `POST /api/code/mcp`, `POST /api/code/agent-turn` | agent routes: a running agent pane's bearer token (401 otherwise) instead of the cookie; other methods on the MCP route are 405 |
+| `GET /api/terminal/agents` | `Shell` plus each installed agent |
+| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the widest the PTY has been, its current rows, and whether never-delivered output follows), the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
+| `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
+
+- **Available only in desktop mode, or in verification mode** (`VERSTEHEN_VERIFY_TOKEN`, at least 64
+  characters, never in server mode). Elsewhere every such path is 404. The `verstehen_token` cookie is
+  required (403), except on the two agent routes, which take the pane's token, checked by `code_request_refusal` in [`api/access.py`](../../backend/src/verstehen/api/access.py)
+  from `app.py`'s middleware; `code_token(settings)` picks the desktop or verification token. The
+  desktop CSP allows `ws://127.0.0.1:*`.
+- **The WebSocket** also needs an `Origin` equal to the addressed origin (`websocket_refusal`), is
+  refused before `accept` with an HTTP denial, and sends 1000 on exit and 4001 on lag.
+- **Fonts.** `fc-list :spacing=mono` lists families. `font-file` resolves the family with `fc-match`
+  and serves only a `.ttf`, `.otf`, or `.ttc` that fontconfig itself lists as monospace. `style`
+  (`regular`, `bold`, `italic`, `bold-italic`) maps to `weight`/`slant` patterns; the match must
+  report the requested family, and `fc-query` on the matched file and face index must show the file
+  has exactly the weight (bold at 180 or more) and slant asked for (a bold file is upright, an italic
+  one not bold, bold-italic both; fc-match may report a synthesized slant), or the style answers **204** (as
+  does a match that is the regular file). `VERSTEHEN_FAKE_FOLDER_PICKER` gives browser-only
+  runs a fixed picker.
+- **The Qt folder picker** (`DesktopFolderPicker`) lives on the Qt main thread and opens
+  `QFileDialog.getExistingDirectory` (the portal on Wayland). The server thread awaits it through a
+  queued signal and an asyncio future; calls are serialized, and `abort_all` cancels waiters when the
+  window closes. It is the same bridge as `DesktopDemoRunner` ([jobs](jobs.md)).
+
+## Frontend
+
+- **One top bar.** `code-page.svelte` hands its controls to the app's top bar (`setCodeControls` on
+  the plan-panel context): folder badge (full path as tooltip), tabs, **+** (Shell, Claude Code, Codex, Pi
+  from `/api/terminal/agents`), and split buttons. A Code session has no composer, model controls,
+  stats bar, or right panel. The sidebar has **Code** in the header, the filter, and a folder menu
+  entry; all hidden for remote clients.
+- **Tabs and one split.** `layout.ts` holds the reducer: a tab has one or two panes (right or down,
+  draggable ratio 0.15 to 0.85), closing a pane collapses the split, closing the last tab leaves an
+  **empty tab state** with only **+** ("No open terminals"). A saved empty layout restores empty; a
+  session never saved starts with one shell tab. A pane shows a corner × only when split. **Exit code
+  0 closes the pane exactly like its ×** (`closePaneById`: the terminal is deleted, a split
+  collapses, the only pane closes its tab, the last tab leaves the empty state, the layout is saved),
+  also when the exit frame arrives right after a replay, and in a tab that was not shown: restore keeps a terminal that exited 0 (`restart_exited` skips it), the pane result carries `exit_code`, and the page closes the pane and saves the layout. **Any other exit code** keeps the pane with
+  "Exited (n)" and a ×, and stops and hides the xterm cursor; a reload starts a fresh terminal there.
+- **Live-terminals store** (`live-terminals.svelte.ts`) holds each session's layout, terminal ids,
+  and error, shared by every page mount; the page derives from it and keeps no copy. An edit changes
+  the layout at once and calls `syncLayout`: one reconcile request in flight per session, edits made
+  meanwhile sent afterwards as the newest layout, the answer applied as terminal ids and exited marks
+  (a pane removed meanwhile is ignored; the next request closes its terminal). A failure or a pane
+  error shows a message with **Retry**, which sends the newest layout again. A request that fails
+  while a newer edit is queued still lets the newest layout go out once; **Retry** shows only if
+  that send fails too. A remount during a
+  request just observes its result.
+- **Reload reattaches.** With no live state, the page calls the restore route: the server reconciles
+  the saved layout (running panes reattach, missing or exited ones start fresh, orphans close) and
+  the page starts from its answer; a session never saved gets one shell tab, sent with the reconcile.
+  A failed restore shows **Retry**, which sends the restore again.
+- **Replay.** The replay sits between `replay-start` and `replay-end`; `replay-gate.ts` drops xterm's
+  input (query replies) until xterm's write callback after the replay fires, so old queries get no
+  reply. Scrollback is raw output laid out for the width the shell had, so xterm first takes the
+  `replay-start` size (the widest the PTY has been), and the pane refits it after the replay's write
+  callback (after `replay-settled` when never-delivered output followed, since it was produced at the same width). Replaying into a narrower xterm wraps zsh's width-padded partial-line marker, which showed
+  a lone inverted `%` row after a split or reload. Output after `replay-end` (including never-delivered output) keeps replies on. The pane shows
+  **Connecting…** and sets `data-terminal-ready` only after that callback.
+- **Socket and reconnect** (`reconnect.ts`, `terminal-pane.svelte`): a close after the socket had
+  opened retries three times at 0.5, 1, and 2 s (a connection that stayed up 5 s resets the count);
+  a socket that never opened shows **Disconnected, Reconnect** at once; a 4001 lag close reattaches
+  from scrollback, at most 3 times per pane life. An exited terminal never reconnects.
+- **Keys.** While a terminal has focus (`focus.ts`: `[data-terminal-pane], .xterm`), the global
+  shortcuts (Ctrl+J, Esc ladder, search, question keys) do not fire; xterm gets every key.
+- **Theme.** `theme.ts` builds the xterm theme from the app's theme variables (plus light and dark
+  ANSI palettes) and follows theme changes; when `colors` are set it uses them in both app themes
+  (`palette[0..15]` to xterm's `black` through `brightWhite`, `cursorAccent` = background). The
+  pane's own background (the padding around xterm) takes the terminal background. xterm uses the
+  `fit` and `web-links` addons.
+- **Renderer.** xterm's DOM renderer by default. **GPU rendering** loads the `webgl` addon (back to
+  DOM on context loss). Its glyphs drew as black boxes on Linux/Wayland (xterm.js #5986, mipmapped
+  glyph atlas), fixed only in `@xterm/addon-webgl` 0.20 betas, so every `@xterm` package is pinned to
+  an exact beta until 0.20 is stable. The pane's `data-terminal-renderer` says which one runs.
+- **Settings → Terminal** (desktop only): a native select listing installed monospace fonts or the
+  system default, a size field clamped 8 to 32, **Ligatures**, **GPU rendering** (both off by
+  default), and **Colors** ("Verstehen theme" or a swatch strip of the background, foreground, and 16
+  palette colors, with **Reset colors**, which saves `colors: null`; the hint says to ask Chat to port a
+  theme); saves send only the `terminal` group. Open terminals update at once through
+  `terminal-settings.svelte.ts`. The Chat agent can propose all four appearance fields
+  ([teaching](teaching.md)).
+- **Ligatures** (`ligatures.ts`): the official xterm ligatures addon needs Node, so the page fetches
+  the font file once per family, parses it with `font-ligatures` (`loadBuffer`; `vite.config.ts` stubs
+  its Node-only lookup), and registers xterm's character joiner with the found ranges (code points
+  converted to UTF-16 offsets). The same buffer is registered as a `FontFace` under an alias, with
+  the real bold, italic, and bold-italic files as variants (a 204 skips one). A font whose parsed
+  tables have no `calt` lookup rules gets no alias and no joiner and renders unchanged.
+  Turning the switch off removes the joiner. The DOM renderer sets a fractional `letter-spacing`
+  on scaled displays, which makes Chromium drop ligatures, so ligatures on also sets
+  `font-feature-settings: "calt", "liga"`. See the [spike](../spikes/terminal-ligatures.md).
+
+## Tests
+
+Backend `backend/tests/terminal/` (real shells: echo, resize, exit, `close_session`, `close_all`,
+lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts), `backend/tests/store/test_code_sessions.py`,
+`backend/tests/sync/test_sync.py`, `backend/tests/shell/folder_picker_probe.py` (offscreen Qt). The
+fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` is generated for this repo
+(AGPL); its generator is not committed. Flows: `code-session`, `code-shortcuts`,
+`code-terminal-settings`, `chat-terminal-appearance` ([feature map](../feature-map.md#code-sessions)).
+
+## Traps
+
+- A terminal is killed by `close`, `close_session`, or `close_all`, never by a socket closing.
+- Never open or close terminals from the page directly; edit the layout and call `syncLayout`.
+- `TerminalRefused` carries its HTTP status; routes map it, they do not guess.

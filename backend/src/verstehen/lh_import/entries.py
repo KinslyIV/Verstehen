@@ -38,6 +38,7 @@ from verstehen.store.jobs import JobKind
 from verstehen.store.side_chats import SideExchange
 from verstehen.teaching.files.read import ImageAttachment
 from verstehen.teaching.images import LearnerImage
+from verstehen.teaching.pdf_figure import PdfCrop
 from verstehen.teaching.plan.tree import (
     PlanEdge,
     PlanNode,
@@ -61,8 +62,9 @@ ANSWER_KEYS = {
     "readingThinking": "reading_thinking",
     "correctIndices": "correct_indices",
     "answeredAt": "answered_at",
+    "optionOrder": "option_order",
 }
-DROPPED_ANSWER_KEYS = ("optionOrder", "images")
+DROPPED_ANSWER_KEYS = ("images",)
 
 
 def session_label(chat: lh.ChatRecord) -> str:
@@ -165,7 +167,12 @@ def parse_job_result(kind: JobKind, raw: JsonValue, where: str) -> JobResult:
             notes=visual.notes,
             image=None
             if image is None
-            else VisualImage(path=image.path, snapshot_id=image.snapshot_id),
+            else VisualImage(
+                path=image.path,
+                snapshot_id=image.snapshot_id,
+                page=image.page,
+                crop=None if image.crop is None else PdfCrop(**image.crop.model_dump()),
+            ),
         )
     pdf = parse(lh.PdfResult, raw, where)
     return PdfResult(

@@ -20,6 +20,20 @@ SYNCED_SETTINGS_KEYS = frozenset(
     }
 )
 
+SESSION_OWNED_ENTITIES = frozenset(
+    {"session", "entry", "side_thread", "side_exchange", "job", "artifact_view"}
+)
+
+ACTIVE_SYNC_LOG_PREDICATE = (
+    "NOT (sync_log.entity IN "
+    "('session', 'entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
+    "AND NOT (sync_log.entity = 'session' AND sync_log.op = 'delete') "
+    "AND sync_log.session_id IS NOT NULL "
+    "AND EXISTS (SELECT 1 FROM sync_tombstones t "
+    "WHERE t.entity = 'session' AND t.entity_id = sync_log.session_id))"
+)
+"""SQL that hides a tombstoned session's rows; they stay stored so origin sequences never repeat."""
+
 GRAPH_LEDGER_TABLES = (
     "graph_nodes",
     "graph_node_links",
@@ -65,8 +79,14 @@ async def append_sync_log(
     origin_device_id: str | None = None,
     origin_seq: int | None = None,
     created_at: str | None = None,
-) -> int:
-    """Append one change to sync_log inside the caller's transaction."""
+) -> int | None:
+    """Append one change inside the caller's transaction; only a Code session's own row is logged, never what is keyed to it."""
+    if (
+        entity != "session"
+        and session_id is not None
+        and await is_code_session(connection, session_id)
+    ):
+        return None
     device_id = origin_device_id or await local_device_id(connection)
     seq = (
         origin_seq
@@ -93,6 +113,13 @@ async def append_sync_log(
     await cursor.close()
     assert change_seq is not None
     return int(change_seq)
+
+
+async def is_code_session(connection: Connection, session_id: str) -> bool:
+    async with connection.execute(
+        "SELECT 1 FROM sessions WHERE id = ? AND kind = 'code'", (session_id,)
+    ) as cursor:
+        return await cursor.fetchone() is not None
 
 
 async def record_tombstone(

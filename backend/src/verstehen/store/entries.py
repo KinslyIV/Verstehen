@@ -5,7 +5,14 @@ from typing import Annotated, List, Literal
 from uuid import uuid4
 
 from aiosqlite import Connection
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    TypeAdapter,
+    field_validator,
+)
 
 from verstehen.store.database import Database
 from verstehen.store.jobs import mark_delivered
@@ -46,9 +53,94 @@ class EntryBase(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+MAX_USER_REFERENCES = 5
+MAX_USER_IMAGES = 5
+MAX_REFERENCE_QUOTE_CHARS = 4_000
+
+
+class FileReference(BaseModel):
+    """A passage of an attached file the learner quoted into a message."""
+
+    model_config = ConfigDict(revalidate_instances="always")
+
+    path: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    page: int | None = Field(default=None, ge=1)
+    quote: str | None = None
+
+    @field_validator("quote")
+    @classmethod
+    def trimmed_quote(cls, quote: str | None) -> str | None:
+        quote = quote.strip() if quote else None
+        if not quote:
+            return None
+        units = len(quote.encode("utf-16-le", errors="surrogatepass")) // 2
+        if units > MAX_REFERENCE_QUOTE_CHARS:
+            raise ValueError(
+                f"quote must be at most {MAX_REFERENCE_QUOTE_CHARS} characters"
+            )
+        return quote
+
+
+class UserImage(BaseModel):
+    """A normalized image the learner attached, stored as `<data_dir>/images/<sha256>.<extension>`."""
+
+    model_config = ConfigDict(revalidate_instances="always")
+
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    extension: Literal["png", "jpeg"]
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+
+
 class UserEntry(EntryBase):
     kind: Literal["user"] = "user"
     text: str
+    references: list[FileReference] = Field(
+        default_factory=list, max_length=MAX_USER_REFERENCES, exclude_if=lambda v: not v
+    )
+    images: list[UserImage] = Field(
+        default_factory=list, max_length=MAX_USER_IMAGES, exclude_if=lambda v: not v
+    )
+
+
+def image_count_note(count: int) -> str:
+    """Text standing in for attached images where only text is shown."""
+    if count <= 0:
+        return ""
+    return "[Attached image]" if count == 1 else f"[{count} attached images]"
+
+
+def omitted_images_note(
+    count: int, reason: str = "current model does not support images"
+) -> str:
+    """Text standing in for attached images left out of a model request."""
+    if count <= 0:
+        return ""
+    subject = "Attached image" if count == 1 else f"{count} attached images"
+    return f"[{subject} omitted: {reason}.]"
+
+
+def format_user_entry_text(
+    entry: UserEntry, *, include_image_note: bool = False
+) -> str:
+    """The learner's text with quoted file references (and optionally an image note) written above it."""
+    blocks = []
+    for reference in entry.references:
+        label = f"[Referenced file: {reference.path}"
+        if reference.page is not None:
+            label += f", p. {reference.page}"
+        block = label + "]"
+        if reference.quote:
+            block += f'\n"{reference.quote}"'
+        blocks.append(block)
+    if include_image_note and entry.images:
+        blocks.append(image_count_note(len(entry.images)))
+    if not blocks:
+        return entry.text
+    if entry.text:
+        blocks.append(entry.text)
+    return "\n\n".join(blocks)
 
 
 class EntryUsage(BaseModel):
@@ -103,6 +195,7 @@ class MarkerEntry(EntryBase):
         "compaction",
         "side-question",
         "side-question-told",
+        "settings-proposal-outcome",
     ]
     content: str
     details: JsonValue = None

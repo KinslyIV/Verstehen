@@ -14,14 +14,16 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | Path | What it holds |
 |---|---|
 | `src/app.html`, `src/routes/+layout.svelte` | the page shell, theme, and initial saved model catalog. In remote mode the catalog starts after pairing and is reset on return to the pairing screen. |
-| `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (`+ Teaching`, `Practice`, and `Chat` buttons, the `Teaching | Practice | Chat | All` filter, session list, and optional live sync badge from `sync-badge.svelte`), top bar (`session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), the resizable right panel with the tabs Plan, Jobs, Activity (placeholder until M11), and Side chat, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
+| `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (`+ Teaching`, `Practice`, `Chat`, and desktop-only `Code` buttons, the `Teaching | Practice | Chat | Code | All` filter (no Code on remote clients), session list, and optional live sync badge from `sync-badge.svelte`), top bar (`session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and there is no right panel; the resizable right panel (up to 65% wide) with the tabs Plan, Jobs, Activity (placeholder until M11), Side chat, and, on desktop for Teaching, Practice, and Chat sessions, Files (hidden on remote clients and Code sessions), and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
 | `src/lib/components/session-list.svelte`, `sidebar-folder-row.svelte`, `new-folder-row.svelte`, `lib/graph/source-directory.svelte.ts`, `source-drop.svelte.ts` | the sidebar folder tree: rows, folder menu, drag and drop, and the shared directory reader |
 | `src/routes/(lesson)/+page.svelte`, `session/new/`, `session/[id]/`, `graph/` | the new-session screen (`/` and `/session/new`), a lesson, the knowledge graph |
 | `src/routes/settings/+page.svelte`, `lib/components/settings*.svelte`, `lib/layout/settings-overlay.svelte.ts`, `lib/layout/return-path.svelte.ts` | Settings on desktop/tablet and phone: `Settings` supports `mode="page"` (at `/settings`, section synced with `page.url` query parameters and Back using `returnPath.path` persisted in `sessionStorage`) and `mode="dialog"` (mounted in `SettingsDialog` via `settingsOverlay` with nested-overlay Escape/outside guards so active lesson/graph views and drafts stay mounted). Covers Appearance, Models, Accounts, Lesson, Prompts (owned by [teaching](teaching.md)), Graph, Tools, Plugins, and Sync on desktop/tablet or Connection in remote mode (`settings-sync.svelte` keeps one in-memory attempt through TOFU and SSH-password prompts, loads the three server cards independently, discards stale responses, and warns when the server cannot identify this laptop) |
 | `src/routes/pair/+page.svelte` | the pairing form (outside the lesson group): server address, code, device name |
 | `src/lib/api/connection.ts` | `ServerConnection`, the storage behind it (Capacitor Preferences on Android, `localStorage` for headless flows), the client mode, and server-address rules |
 | `src/routes/lesson-test-harness.svelte`, `session-thread-test-page.svelte` | wrappers for component tests |
-| `src/lib/markdown/` | assistant markdown: Streamdown-style top-level blocks, each parsed by LH's unified/remark stack and sanitized; math, Shiki code, app-owned Mermaid; learner text stays plain |
+| `src/lib/code/`, `lib/components/settings-terminal.svelte` | Code sessions: the page (with its `CoverageRing`), xterm.js panes, tabs and split, the Settings → Terminal section ([terminal](terminal.md)). A remote client lists no Code sessions and, opening one by link, sees *Open on the laptop* instead of the page. |
+| `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps), `files-panel.svelte`, `file-tree.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, and `file-selection-ask.svelte` (the **Ask** and **Side chat** toolbar). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily with its worker from the same origin; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
+| `src/lib/markdown/` | LH's unified/remark stack parses and sanitizes Streamdown-style blocks of assistant Markdown. Supports math, Shiki code, and Mermaid diagrams rendered by Pele. Learner text stays plain. |
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
 | `src/lib/api/client.ts` (`openExternal`, `onLinkRefused`) | opening an external link with `window.open`, and the `verstehen:link-refused` window event the desktop shell raises when it declines one |
@@ -37,6 +39,10 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 - **Look:** sleek and minimal, modeled on T3 Code. Tailwind v4, shadcn-svelte on bits-ui,
   tailwind-variants, `@lucide/svelte`. Dark by default; Dark / Light / System through mode-watcher,
   saved in localStorage and applied before first paint.
+- Mermaid fences lazy-load Pele. Its SVGs are cached by source and receive
+  unique fragment IDs. Diagram colors follow the app theme through CSS. Pele renders with links and
+  images disabled. KaTeX supplies measured MathML for `$$...$$` in supported diagram labels.
+  The Svelte block owns source copy, expansion, and error recovery.
 - **New sessions:** `/session/new` is the teaching screen, `/session/new?mode=practice` the
   practice one, and `/session/new?mode=chat` the general chat one; the `Teach | Practice | Chat`
   toggle navigates between them without remounting, so the draft and picked nodes stay (`NodePicker`
@@ -94,12 +100,20 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   collapsed sidebar or the closed drawer and focuses the field once it mounts (the listener is
   `search-shortcut.svelte` in the lesson layout), unless a dialog, popover, or menu is open; a new
   subfolder made during a search changes only the search state, never the saved open set.
-- **Layout state:** the sidebar collapses with Ctrl+B and remembers its state; the right panel
+- **Layout state:** the sidebar collapses with Ctrl+B and remembers its state; it opens and closes
+  at once with no slide, so a PDF or terminal beside it resizes once, not on every frame; the right panel
   starts closed; toggling it remembers its visibility, and it remembers its width (default 25%,
   20–40%). Opening it from code (a new plan, a plan block, Ctrl+J) changes only the live state.
   The right panel is hidden on `/graph`.
-- **Markdown streaming:** finished blocks keep their parse and DOM while the tail changes, so long
-  replies stay responsive.
+- **Markdown streaming:** `StreamBuffer` reveals streamed text in whole words about 30 times a
+  second (starting at the current text on mount, keeping the shared prefix when the text is
+  rewritten, snapping when the stream ends or reduced motion is set); `BlockSplitter` re-lexes only
+  from the last non-blank block; finished blocks keep their cached HAST (`LruCache`) and DOM while
+  the tail changes. Settled text reuses memoized math, tool-content, and block parses (`memoized`).
+- **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
+  `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
+  navigation, finished turn, or closed PDF, which returns freed memory to the system. An open code fence keeps its last Shiki colors under the newly
+  typed text, and a Mermaid block keeps its last valid diagram until it settles (then shows any error).
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell
   (`desktop/shell.py`) owns the first and last screens: the window is visible at once with a quiet
@@ -110,7 +124,9 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   ([API and events](api-and-events.md#access)). `SinglePageFiles` sends `Cache-Control: no-cache`
   on `index.html` and non-immutable files so upgrades never serve a stale build from the persistent
   HTTP cache, while `_app/immutable/*` keeps `public, max-age=31536000, immutable`. The persistent
-  web profile lives under `<data dir>/webengine` and `webengine-cache`.
+  web profile lives under `<data dir>/webengine` and `webengine-cache`. The page may write to
+  the clipboard (`JavascriptCanAccessClipboard`, for the Copy buttons) but not read it; without
+  that attribute `navigator.clipboard.writeText` never settles in QtWebEngine.
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and
   `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`) and the Claude
   Code setup page in the system browser (`desktop/links.py`); every other navigation is refused.
@@ -119,13 +135,23 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   shows "Verstehen can't open <url>. Open it in your browser." Files dropped on the window do not
   navigate. A download opens a save dialog starting in the Downloads folder; cancelling cancels
   the download.
+- **Wheel distance:** the shell sets 6 lines per wheel notch, so a notch scrolls 120 px as in
+  Chromium; Qt's default of 3 lines gives 60 px.
 - **DevTools and icon:** DevTools exist only when the app starts with `VERSTEHEN_DEVTOOLS=1`; F12
   opens them in their own window, which closes with the app. The window icon comes from the
   package icons (`VERSTEHEN_ICONS_DIR`, else `packaging/icons`).
 - **Off-screen rows:** each transcript row is a `content-visibility: auto` placeholder
   (`message-scroller-item.svelte`, intrinsic size 10 rem) so a long lesson mounts fast; LearnHarness
   renders every row ([decisions](../decisions.md)). Chromium anchors the scroll position as
-  placeholders take their real height.
+  placeholders take their real height. Once every row has content, `measureRows`
+  (`measure-rows.ts`) draws the rows two at a time for one frame in idle time, so each one
+  remembers its real height and the scrollbar stops jumping on the first scroll through a lesson.
+  Demo cards still grow when first seen, because they fill in their content only on screen. The
+  newest 12 entries (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the
+  bottom without a frame where their real heights push it away.
+- **Late content holds its space:** while an image loads, `image-placeholder.svelte` takes the
+  image's size (the image card's stored size, or the figure SVG's own size), and a diagram whose
+  renderer is already loaded draws in its first frame, so nothing pushes the text when it arrives.
 - **Newest rows first:** when a lesson opens, `session-thread.svelte` mounts every row but wraps
   each entry in a `DeferredRow`; the scroller items of all but the last 12 entries mount empty,
   and their content renders 6 entries per painted frame. The row count never changes, so the
