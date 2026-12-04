@@ -177,8 +177,7 @@
 	function handleScroll() {
 		if (!viewport) return;
 		const resized =
-			previousHeight !== viewport.clientHeight ||
-			previousContentHeight !== viewport.scrollHeight;
+			previousHeight !== viewport.clientHeight || previousContentHeight !== viewport.scrollHeight;
 		previousHeight = viewport.clientHeight;
 		previousContentHeight = viewport.scrollHeight;
 		if (resized) return;
