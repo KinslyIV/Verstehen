@@ -133,6 +133,7 @@
 	let expanded = $state(true);
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
 	let previousHeight = 0;
+	let previousContentHeight = 0;
 	let dockHeight = $state(0);
 	let reserve = $state(0);
 	let reservedFor: string | undefined;
@@ -175,8 +176,11 @@
 
 	function handleScroll() {
 		if (!viewport) return;
-		const resized = previousHeight !== viewport.clientHeight;
+		const resized =
+			previousHeight !== viewport.clientHeight ||
+			previousContentHeight !== viewport.scrollHeight;
 		previousHeight = viewport.clientHeight;
+		previousContentHeight = viewport.scrollHeight;
 		if (resized) return;
 		const distance = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
 		if (distance > 96) expanded = false;
