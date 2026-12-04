@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { sideThread } from '../side-chat';
@@ -6,7 +7,8 @@ test.use({
 	script: 'verify/scripts/composer-images.json',
 	fakeFolderPicker: 'temp',
 	fakeFilePicker: 'temp',
-	viewport: { width: 1400, height: 900 }
+	viewport: { width: 1400, height: 900 },
+	expectedStatuses: [404]
 });
 
 async function drawImage(page: Page, type: 'image/png' | 'image/jpeg', color: string) {
@@ -57,6 +59,17 @@ async function showAttachMenu(page: Page, screenshotPath: string) {
 async function attachFromMenu(page: Page, file: Awaited<ReturnType<typeof drawImage>>) {
 	await page.getByTestId('composer-attach').click();
 	await chooseImage(page, page.getByTestId('composer-attach-image'), file);
+}
+
+/** Pastes plain text into a field the way a file manager's copied path arrives. */
+async function pasteText(field: Locator, text: string) {
+	await field.evaluate((element, pasted) => {
+		const transfer = new DataTransfer();
+		transfer.setData('text/plain', pasted);
+		element.dispatchEvent(
+			new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })
+		);
+	}, text);
 }
 
 async function expectLoadedThumbnail(thumbnail: Locator) {
@@ -182,4 +195,32 @@ test('composer-images', async ({ page }, testInfo) => {
 		animations: 'disabled'
 	});
 	await page.getByTestId('zoom-close').last().click();
+
+	const pastedPath = testInfo.outputPath('Pasted shot.png');
+	writeFileSync(pastedPath, png.buffer);
+	await pasteText(sideInput, pastedPath);
+	const sidePasted = sideThread(page).getByTestId('composer-image');
+	await expect(sidePasted).toHaveAttribute('data-status', 'ready');
+	await expectLoadedThumbnail(sidePasted);
+	await expect(sideInput).toHaveValue('');
+	await pasteText(sideInput, testInfo.outputPath('missing.png'));
+	await expect(sideThread(page).getByTestId('composer-images-notice')).toContainText(
+		'missing.png: That image does not exist.'
+	);
+	await page.screenshot({
+		path: testInfo.outputPath('side-chat-pasted-path.png'),
+		animations: 'disabled'
+	});
+
+	await pasteText(learnerInput, `file://${encodeURI(pastedPath)}`);
+	const mainPasted = learnerInput
+		.locator('xpath=ancestor::*[@data-slot="input-group"][1]')
+		.getByTestId('composer-image');
+	await expect(mainPasted).toHaveAttribute('data-status', 'ready');
+	await expectLoadedThumbnail(mainPasted);
+	await expect(learnerInput).toHaveValue('');
+	await page.screenshot({
+		path: testInfo.outputPath('composer-pasted-path.png'),
+		animations: 'disabled'
+	});
 });
