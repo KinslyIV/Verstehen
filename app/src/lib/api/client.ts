@@ -559,6 +559,13 @@ export async function uploadImage(blob: Blob, signal?: AbortSignal): Promise<Use
 	return (await request('/api/images', { method: 'POST', body: blob, signal })).json();
 }
 
+/** Reads the image at a laptop path the learner pasted (desktop only). */
+export async function readPastedImage(path: string): Promise<Blob> {
+	return (
+		await request('/api/files/pasted-image', { method: 'POST', body: JSON.stringify({ path }) })
+	).blob();
+}
+
 export type JobRecord = components['schemas']['JobRecord'];
 export type JobList = components['schemas']['JobList'];
 export async function getJobs(session: string, signal?: AbortSignal): Promise<JobList> {

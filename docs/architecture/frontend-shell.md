@@ -100,7 +100,8 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   collapsed sidebar or the closed drawer and focuses the field once it mounts (the listener is
   `search-shortcut.svelte` in the lesson layout), unless a dialog, popover, or menu is open; a new
   subfolder made during a search changes only the search state, never the saved open set.
-- **Layout state:** the sidebar collapses with Ctrl+B and remembers its state; the right panel
+- **Layout state:** the sidebar collapses with Ctrl+B and remembers its state; it opens and closes
+  at once with no slide, so a PDF or terminal beside it resizes once, not on every frame; the right panel
   starts closed; toggling it remembers its visibility, and it remembers its width (default 25%,
   20–40%). Opening it from code (a new plan, a plan block, Ctrl+J) changes only the live state.
   The right panel is hidden on `/graph`.
@@ -119,7 +120,9 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   ([API and events](api-and-events.md#access)). `SinglePageFiles` sends `Cache-Control: no-cache`
   on `index.html` and non-immutable files so upgrades never serve a stale build from the persistent
   HTTP cache, while `_app/immutable/*` keeps `public, max-age=31536000, immutable`. The persistent
-  web profile lives under `<data dir>/webengine` and `webengine-cache`.
+  web profile lives under `<data dir>/webengine` and `webengine-cache`. The page may write to
+  the clipboard (`JavascriptCanAccessClipboard`, for the Copy buttons) but not read it; without
+  that attribute `navigator.clipboard.writeText` never settles in QtWebEngine.
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and
   `newWindowRequested` open exactly the ChatGPT sign-in URLs (`auth.openai.com`) and the Claude
   Code setup page in the system browser (`desktop/links.py`); every other navigation is refused.

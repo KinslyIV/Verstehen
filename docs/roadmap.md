@@ -170,6 +170,10 @@ merges.
 - **Code sessions hand checks pending on the laptop:** nvim and tmux keys, the Claude Code and
   Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
   shell or agent process. Terminals are Linux only (`setsid`, `pidfd`).
+- **Sidebar slide animation (backlog, if ever wanted).** The left sidebar opens and closes at once:
+  its 200 ms width slide resized the page on every frame, so a PDF beside it re-rendered and a
+  terminal resized its PTY each step. A slide could come back if the page resizes only once, at
+  the end. Dragging the right panel's divider over a PDF or terminal has the same per-step cost.
 - **Code extraction depends on each CLI's transcript format**, which is not a public contract:
   fixture tests cover the observed records, and a changed format shows *unreadable transcript*
   instead of passing silently. Claude Code deletes transcripts after 30 days

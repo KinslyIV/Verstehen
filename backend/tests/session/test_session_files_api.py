@@ -14,6 +14,7 @@ from verstehen.session.files import (
     PREVIEW_SIZE_LIMITS,
     preview_kind,
 )
+from verstehen.teaching.images import MAX_IMAGE_BYTES
 from verstehen.terminal.folder_picker import StaticFilePicker, StaticFolderPicker
 
 VERIFY_TOKEN = "verify-token-" * 8
@@ -88,6 +89,7 @@ def test_files_routes_exist_only_in_desktop_or_verify_windows(
         ("POST", "/api/files/pick-files"),
         ("GET", "/api/files/sessions/s1"),
         ("GET", "/api/files/sessions/s1/content?path=/x"),
+        ("POST", "/api/files/pasted-image"),
     )
     for name, settings in {
         "server": Settings(tmp_path / "server", server=True, host="127.0.0.1"),
@@ -106,6 +108,43 @@ def test_files_routes_exist_only_in_desktop_or_verify_windows(
                 method, path, headers={"Cookie": f"{TOKEN_COOKIE}=nope"}
             )
             assert wrong.status_code == 403
+
+
+def paste(client: TestClient, path: Path | str):
+    return client.post("/api/files/pasted-image", json={"path": str(path)})
+
+
+def test_a_pasted_image_path_is_read_from_anywhere_on_the_laptop(
+    client: TestClient, tmp_path: Path
+):
+    shot = tmp_path / "Pictures" / "Screen shot.PNG"
+    shot.parent.mkdir()
+    shot.write_bytes(b"png bytes")
+    response = paste(client, shot)
+    assert response.status_code == 200
+    assert response.content == b"png bytes"
+    assert response.headers["content-type"] == "image/png"
+
+
+def test_a_pasted_path_that_is_unsafe_or_not_a_readable_image_is_refused(
+    client: TestClient, tmp_path: Path, home: Path
+):
+    (home / ".ssh").mkdir()
+    (home / ".ssh" / "key.png").write_bytes(b"secret")
+    (tmp_path / "notes.txt").write_text("text")
+    big = tmp_path / "big.png"
+    with big.open("wb") as stream:
+        stream.truncate(MAX_IMAGE_BYTES + 1)
+    for path, status in (
+        ("shot.png", 400),
+        (home / ".ssh" / "key.png", 403),
+        (tmp_path / "notes.txt", 415),
+        (tmp_path / "missing.png", 404),
+        (big, 413),
+    ):
+        response = paste(client, path)
+        assert response.status_code == status, path
+        assert response.json()["error"]
 
 
 def test_unknown_and_code_sessions_are_refused(

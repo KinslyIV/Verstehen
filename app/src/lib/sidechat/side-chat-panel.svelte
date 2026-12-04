@@ -2,9 +2,9 @@
 	import {
 		ArrowRight,
 		ArrowUp,
-		ImagePlus,
 		LoaderCircle,
 		MessageCircleQuestion,
+		Paperclip,
 		Square,
 		X
 	} from '@lucide/svelte';
@@ -81,7 +81,7 @@
 	{#if !feed.segmentId}
 		<p class="text-xs text-muted-foreground">Nothing yet</p>
 	{:else}
-		<div bind:this={scroller} class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+		<div bind:this={scroller} class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
 			{#each feed.messages as message (message.id)}
 				{#if message.role === 'user'}
 					<div
@@ -153,8 +153,8 @@
 					{feed.pendingQuote}
 				</blockquote>{/if}
 			<InputGroup.Root
-				class="rounded-xl bg-card shadow-sm"
-				onpaste={(event) => pasteImages(event, attach)}
+				class="rounded-xl border-border bg-card p-2 shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+				onpaste={(event) => pasteImages(event, attach, (message) => (images.notice = message))}
 				ondragover={dragOverFiles}
 				ondrop={(event) => dropFiles(event, attach)}
 			>
@@ -191,7 +191,7 @@
 						class="mr-auto"
 						onclick={() => (acceptsImages ? imageInput?.click() : images.add([], false))}
 					>
-						<ImagePlus class="size-4" />
+						<Paperclip class="size-4" />
 					</InputGroup.Button>
 					{#if feed.answering}<InputGroup.Button
 							aria-label="Stop side answer"

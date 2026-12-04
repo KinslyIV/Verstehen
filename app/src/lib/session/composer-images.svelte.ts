@@ -1,4 +1,5 @@
-import { uploadImage, type UserImage } from '#lib/api/client.js';
+import { readPastedImage, uploadImage, type UserImage } from '#lib/api/client.js';
+import { clientMode } from '#lib/api/connection.js';
 
 export const MAX_USER_IMAGES = 5;
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
@@ -31,12 +32,70 @@ function imageFilesOf(transfer: DataTransfer | null): File[] {
 	return [...transfer.files].filter(looksLikeImage);
 }
 
-/** Attaches the images of a paste; leaves ordinary text pastes to the browser. */
-export function pasteImages(event: ClipboardEvent, attach: (files: File[]) => void): void {
+/** One pasted line as an absolute path: a plain or quoted path, or a `file://` URI. */
+function pastedPath(line: string): string | null {
+	const unquoted = line.replace(/^(['"])(.*)\1$/, '$2');
+	if (unquoted.startsWith('file://')) {
+		try {
+			return decodeURIComponent(new URL(unquoted).pathname);
+		} catch {
+			return null;
+		}
+	}
+	return unquoted.startsWith('/') ? unquoted : null;
+}
+
+/** The image paths of a paste that is nothing but image paths, one per line; else empty. */
+export function pastedImagePaths(text: string): string[] {
+	const lines = text
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+	const paths = lines.map(pastedPath);
+	return paths.length && paths.every((path) => path !== null && IMAGE_EXTENSION.test(path))
+		? (paths as string[])
+		: [];
+}
+
+/** Reads pasted laptop paths into files; a path that cannot be read is reported, not inserted. */
+async function attachPastedPaths(
+	paths: string[],
+	attach: (files: File[]) => void,
+	refuse: (message: string) => void
+): Promise<void> {
+	const results = await Promise.allSettled(paths.map((path) => readPastedImage(path)));
+	const files: File[] = [];
+	const refusals: string[] = [];
+	results.forEach((result, index) => {
+		const name = paths[index].split('/').pop() ?? paths[index];
+		if (result.status === 'fulfilled')
+			files.push(new File([result.value], name, { type: result.value.type }));
+		else
+			refusals.push(
+				`${name}: ${result.reason instanceof Error ? result.reason.message : result.reason}`
+			);
+	});
+	if (files.length) attach(files);
+	if (refusals.length) refuse(refusals.join(' '));
+}
+
+/** Attaches a paste's images, or on the laptop the files a paste of image paths names. */
+export function pasteImages(
+	event: ClipboardEvent,
+	attach: (files: File[]) => void,
+	refuse: (message: string) => void
+): void {
 	const files = imageFilesOf(event.clipboardData);
-	if (!files.length) return;
+	if (files.length) {
+		event.preventDefault();
+		attach(files);
+		return;
+	}
+	if (clientMode() === 'remote') return;
+	const paths = pastedImagePaths(event.clipboardData?.getData('text/plain') ?? '');
+	if (!paths.length) return;
 	event.preventDefault();
-	attach(files);
+	void attachPastedPaths(paths, attach, refuse);
 }
 
 export function dragOverFiles(event: DragEvent): void {
