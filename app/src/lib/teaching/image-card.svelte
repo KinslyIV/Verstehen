@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getImage, type ToolResult } from '#lib/api/client.js';
 	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
-	import ImagePlaceholder from '#lib/components/image-placeholder.svelte';
+	import ImageFrame from '#lib/components/image-frame.svelte';
 	import { shownImage } from './image.js';
 	let { result }: { result?: ToolResult } = $props();
 	const image = $derived(shownImage(result?.details));
@@ -45,25 +45,29 @@
 	<p class="py-4 text-sm text-muted-foreground">Image shown, but it could not be displayed.</p>
 {:else}
 	<figure class="mx-auto my-4 w-fit max-w-full" data-testid={url ? 'image-card' : undefined}>
-		{#if url}<button
+		<ImageFrame
+			width={image.width}
+			height={image.height}
+			status={url ? undefined : failed ? 'Image snapshot could not be loaded.' : 'Loading image…'}
+		>
+			<button
 				type="button"
 				aria-label="Zoom image"
 				title="Zoom"
 				onclick={() => zoom?.show()}
 				data-testid="image-zoom"
-				class="block cursor-zoom-in"
+				class="block size-full cursor-zoom-in"
 			>
 				<img
 					src={url}
 					alt={image.caption ?? image.path.split(/[\\/]/).pop() ?? 'image'}
 					width={image.width}
 					height={image.height}
-					class="block h-auto max-h-[60vh] w-auto max-w-full rounded-lg"
+					class="block size-full rounded-lg object-contain"
 					draggable={false}
 				/>
-			</button>{:else}<ImagePlaceholder width={image.width} height={image.height}>
-				{failed ? 'Image snapshot could not be loaded.' : 'Loading image…'}
-			</ImagePlaceholder>{/if}
+			</button>
+		</ImageFrame>
 		<figcaption class="mt-2 w-0 min-w-full space-y-1 text-sm text-muted-foreground">
 			<div class="flex items-baseline gap-2">
 				<span class="text-xs font-medium tracking-wide uppercase">

@@ -53,7 +53,29 @@ test('show-image', async ({ page, request, appendEntries }, testInfo) => {
 		{ kind: 'marker', marker_type: 'probe-handoff', content: '', display: true }
 	]);
 	await page.goto(`/session/${id}`);
-	await sendLessonMessage(page, png);
+	const imageRequest = Promise.withResolvers<void>();
+	await page.route('**/api/images/*', async (route) => {
+		await imageRequest.promise;
+		await route.continue();
+	});
+
+	const frame = page.getByTestId('image-frame');
+	const caption = page.getByTestId('image-caption');
+	let loadingHeight: number;
+	let loadingCaptionOffset: number;
+	try {
+		await sendLessonMessage(page, png);
+		await expect(frame.getByRole('status')).toHaveText('Loading image…');
+		const loading = (await frame.boundingBox())!;
+		loadingHeight = loading.height;
+		loadingCaptionOffset = (await caption.boundingBox())!.y - loading.y;
+		await page.screenshot({
+			path: testInfo.outputPath('image-loading.png'),
+			animations: 'disabled'
+		});
+	} finally {
+		imageRequest.resolve();
+	}
 	const card = page.getByTestId('image-card');
 	await expect(card).toBeVisible();
 	await expect(page.getByTestId('image-caption')).toHaveText(
@@ -63,6 +85,10 @@ test('show-image', async ({ page, request, appendEntries }, testInfo) => {
 	await expect
 		.poll(() => card.getByRole('img').evaluate((image) => (image as HTMLImageElement).naturalWidth))
 		.toBe(480);
+	const loaded = (await frame.boundingBox())!;
+	expect(loaded.height).toBeCloseTo(loadingHeight, 0);
+	expect((await caption.boundingBox())!.y - loaded.y).toBeCloseTo(loadingCaptionOffset, 0);
+	await page.screenshot({ path: testInfo.outputPath('image-loaded.png'), animations: 'disabled' });
 	await expect(card.getByText(png)).toBeVisible();
 	await card.getByTestId('image-zoom').click();
 	const zoomed = page.getByRole('img', { name: 'Zoomed view' });

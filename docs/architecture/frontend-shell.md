@@ -147,9 +147,9 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   Demo cards can still grow when their iframe first loads near the viewport. The newest 12 entries
   (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the bottom without a
   frame where their real heights push it away.
-- **Late content holds its space:** while an image loads, `image-placeholder.svelte` reserves space
-  from the image card's stored size or the figure SVG's own size. Settled Mermaid diagrams draw in
-  their first frame when the renderer is already loaded.
+- **Late content holds its space:** `image-frame.svelte` uses the image metadata or figure SVG size
+  for one box that stays mounted when the loading state gives way to the picture. Settled Mermaid
+  diagrams draw in their first frame when the renderer is already loaded.
 - **Newest rows first:** when a lesson opens, `session-thread.svelte` mounts every row but wraps
   each entry in a `DeferredRow`; the scroller items of all but the last 12 entries mount empty,
   and their content renders 6 entries per painted frame. The row count never changes, so the

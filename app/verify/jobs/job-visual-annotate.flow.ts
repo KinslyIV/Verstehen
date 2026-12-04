@@ -31,14 +31,27 @@ test.afterAll(() => rm(sourceDirectory, { recursive: true, force: true }));
 test('job-visual-annotate', async ({ page, request, appendEntries }, testInfo) => {
 	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
 	await page.goto(`/session/${id}`);
-	await sendLessonMessage(page, 'Draw a secant');
+	const imageRequest = Promise.withResolvers<void>();
+	await page.route('**/api/images/*', async (route) => {
+		await imageRequest.promise;
+		await route.continue();
+	});
 	const figure = page.getByTestId('visual-card').first();
-	await expect(figure).toBeVisible({ timeout: 30_000 });
-	await expect(figure.getByRole('switch', { name: 'Invert figure brightness' })).toBeVisible();
-	await figure.getByRole('switch', { name: 'Invert figure brightness' }).click();
-	await expect(figure.getByTestId('visual-svg')).toHaveCSS('filter', /invert/);
-	await expect(page.getByText('Both pictures are done.')).toBeVisible({ timeout: 30_000 });
 	const photo = page.getByTestId('visual-card').nth(1);
+	const frame = photo.getByTestId('image-frame');
+	let loadingHeight: number;
+	try {
+		await sendLessonMessage(page, 'Draw a secant');
+		await expect(figure).toBeVisible({ timeout: 30_000 });
+		await expect(figure.getByRole('switch', { name: 'Invert figure brightness' })).toBeVisible();
+		await figure.getByRole('switch', { name: 'Invert figure brightness' }).click();
+		await expect(figure.getByTestId('visual-svg')).toHaveCSS('filter', /invert/);
+		await expect(page.getByText('Both pictures are done.')).toBeVisible({ timeout: 30_000 });
+		await expect(frame.getByRole('status')).toHaveText('Loading image…');
+		loadingHeight = (await frame.boundingBox())!.height;
+	} finally {
+		imageRequest.resolve();
+	}
 	await expect(photo.getByRole('img', { name: 'Figure' })).toBeVisible();
 	await expect(photo.getByRole('switch')).toHaveCount(0);
 	await expect(photo).toContainText('Figure');
@@ -47,6 +60,7 @@ test('job-visual-annotate', async ({ page, request, appendEntries }, testInfo) =
 			photo.getByRole('img').evaluate((image) => (image as HTMLImageElement).naturalWidth)
 		)
 		.toBe(480);
+	expect((await frame.boundingBox())!.height).toBeCloseTo(loadingHeight, 0);
 	await figure.scrollIntoViewIfNeeded();
 	await page.screenshot({ path: testInfo.outputPath('figure.png'), animations: 'disabled' });
 	await figure.getByTestId('visual-zoom').click();

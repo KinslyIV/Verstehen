@@ -11,7 +11,7 @@
 		svgSize,
 		type VisualResult
 	} from './jobs.js';
-	import ImagePlaceholder from '#lib/components/image-placeholder.svelte';
+	import ImageFrame from '#lib/components/image-frame.svelte';
 
 	let {
 		result,
@@ -51,6 +51,32 @@
 	});
 </script>
 
+{#snippet figureImage(framed: boolean)}
+	<button
+		type="button"
+		aria-label="Zoom figure"
+		title="Zoom"
+		onclick={() => zoom?.show()}
+		data-testid="visual-zoom"
+		class={['block w-full cursor-zoom-in', framed && 'h-full']}
+	>
+		<img
+			src={svgDataUri(svg)}
+			alt="Figure"
+			width={box?.width ?? natural ?? undefined}
+			height={box?.height}
+			draggable={false}
+			class={framed
+				? 'block size-full object-contain'
+				: photo
+					? 'block h-auto max-h-[60vh] w-auto max-w-full'
+					: natural !== null
+						? 'block h-auto max-w-full'
+						: 'block h-auto w-full'}
+		/>
+	</button>
+{/snippet}
+
 {#if result.svg.length === 0}
 	<div class="rounded-xl border bg-card p-4 text-card-foreground" data-testid="visual-card-failed">
 		<div
@@ -80,29 +106,17 @@
 			style:filter={shownInverted ? 'invert(1) hue-rotate(180deg)' : undefined}
 			data-testid="visual-svg"
 		>
-			{#if waiting && box}<ImagePlaceholder width={box.width} height={box.height}>
-					Loading image…
-				</ImagePlaceholder>{:else}<button
-					type="button"
-					aria-label="Zoom figure"
-					title="Zoom"
-					onclick={() => zoom?.show()}
-					data-testid="visual-zoom"
-					class="block w-full cursor-zoom-in"
+			{#if photo && box}
+				<ImageFrame
+					width={box.width}
+					height={box.height}
+					status={waiting ? 'Loading image…' : undefined}
 				>
-					<img
-						src={svgDataUri(svg)}
-						alt="Figure"
-						width={box?.width ?? natural ?? undefined}
-						height={box?.height}
-						draggable={false}
-						class={photo
-							? 'block h-auto max-h-[60vh] w-auto max-w-full'
-							: natural !== null
-								? 'block h-auto max-w-full'
-								: 'block h-auto w-full'}
-					/>
-				</button>{/if}
+					{@render figureImage(true)}
+				</ImageFrame>
+			{:else}
+				{@render figureImage(false)}
+			{/if}
 		</div>
 		<figcaption
 			class={[
