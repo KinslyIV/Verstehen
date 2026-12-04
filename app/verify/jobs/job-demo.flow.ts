@@ -91,16 +91,15 @@ test('job-demo', async ({ page, request, appendEntries }, testInfo) => {
 	const scrollTo = async (where: 'start' | 'end') => {
 		await expect
 			.poll(
-				async () => {
-					await page.mouse.wheel(0, where === 'end' ? 4000 : -4000);
-					return viewport.evaluate((element) =>
-						element.scrollTop < 1
+				() =>
+					viewport.evaluate((element, edge) => {
+						element.scrollTop = edge === 'end' ? element.scrollHeight : 0;
+						return element.scrollTop < 1
 							? 'start'
 							: element.scrollTop + element.clientHeight > element.scrollHeight - 1
 								? 'end'
-								: 'middle'
-					);
-				},
+								: 'middle';
+					}, where),
 				{ intervals: [50] }
 			)
 			.toBe(where);

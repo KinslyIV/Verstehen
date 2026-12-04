@@ -194,6 +194,9 @@ merges.
   under a 6-process CPU load, and in the full backend suite alone (1827 passed). Pixal showed kernel
   `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
   probe now waits for the text each test expects, and the next full `make check` passed (1829).
+- **Demo flow timing.** During the Wails transcript backport, `job-demo` twice reached its deadline
+  during repeated wheel-driven trips across a long transcript. The flow still checks reader
+  position after a wheel scroll and now uses direct scrolling for the iframe lifecycle checks.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,

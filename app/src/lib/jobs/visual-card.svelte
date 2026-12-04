@@ -4,7 +4,14 @@
 	import { downloadFile } from './download.js';
 	import { loadSnapshot } from './snapshot.js';
 	import InvertSwitch from './invert-switch.svelte';
-	import { embedLearnerImage, svgDataUri, svgNaturalWidth, type VisualResult } from './jobs.js';
+	import {
+		embedLearnerImage,
+		svgDataUri,
+		svgNaturalWidth,
+		svgSize,
+		type VisualResult
+	} from './jobs.js';
+	import ImagePlaceholder from '#lib/components/image-placeholder.svelte';
 
 	let {
 		result,
@@ -17,6 +24,13 @@
 	let failed = $state(false);
 	let zoom = $state<ZoomDialog>();
 	const natural = $derived(svgNaturalWidth(result.svg));
+	const box = $derived.by(() => {
+		const size = svgSize(result.svg);
+		if (!size) return null;
+		const width = natural ?? size.width;
+		return { width, height: (width * size.height) / size.width };
+	});
+	const waiting = $derived(Boolean(photo && !snapshot));
 	const svg = $derived(photo && snapshot ? embedLearnerImage(result.svg, snapshot) : result.svg);
 	const shownInverted = $derived(!photo && inverted);
 
@@ -49,7 +63,7 @@
 			{result.notes ?? 'The figure could not be drawn.'}
 		</p>
 	</div>
-{:else if photo && !snapshot}
+{:else if waiting && (failed || !box)}
 	<p role="status" class="py-4 text-sm text-muted-foreground">
 		{failed ? 'Image snapshot could not be loaded.' : 'Loading image…'}
 	</p>
@@ -66,26 +80,29 @@
 			style:filter={shownInverted ? 'invert(1) hue-rotate(180deg)' : undefined}
 			data-testid="visual-svg"
 		>
-			<button
-				type="button"
-				aria-label="Zoom figure"
-				title="Zoom"
-				onclick={() => zoom?.show()}
-				data-testid="visual-zoom"
-				class="block w-full cursor-zoom-in"
-			>
-				<img
-					src={svgDataUri(svg)}
-					alt="Figure"
-					width={natural ?? undefined}
-					draggable={false}
-					class={photo
-						? 'block h-auto max-h-[60vh] w-auto max-w-full'
-						: natural !== null
-							? 'block h-auto max-w-full'
-							: 'block h-auto w-full'}
-				/>
-			</button>
+			{#if waiting && box}<ImagePlaceholder width={box.width} height={box.height}>
+					Loading image…
+				</ImagePlaceholder>{:else}<button
+					type="button"
+					aria-label="Zoom figure"
+					title="Zoom"
+					onclick={() => zoom?.show()}
+					data-testid="visual-zoom"
+					class="block w-full cursor-zoom-in"
+				>
+					<img
+						src={svgDataUri(svg)}
+						alt="Figure"
+						width={box?.width ?? natural ?? undefined}
+						height={box?.height}
+						draggable={false}
+						class={photo
+							? 'block h-auto max-h-[60vh] w-auto max-w-full'
+							: natural !== null
+								? 'block h-auto max-w-full'
+								: 'block h-auto w-full'}
+					/>
+				</button>{/if}
 		</div>
 		<figcaption
 			class={[

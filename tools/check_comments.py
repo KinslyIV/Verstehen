@@ -16,6 +16,7 @@ EXCLUDED_PARTS = {
     "dist",
     ".venv",
     ".git",
+    ".claude",
 }
 EXCLUDED_PATHS = (
     "app/android/",

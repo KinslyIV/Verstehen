@@ -129,6 +129,7 @@
 	let expanded = $state(true);
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
 	let previousHeight = 0;
+	let previousContentHeight = 0;
 	let dockHeight = $state(0);
 	let reserve = $state(0);
 	let reservedFor: string | undefined;
@@ -162,10 +163,19 @@
 		};
 	});
 
+	/** Once every row has content, rows are measured in idle time so the scrollbar knows real heights. */
+	$effect(() => {
+		if (revealed !== Infinity || !viewport) return;
+		void controller.entries.length;
+		return Scroller.measureRows(viewport);
+	});
+
 	function handleScroll() {
 		if (!viewport) return;
-		const resized = previousHeight !== viewport.clientHeight;
+		const resized =
+			previousHeight !== viewport.clientHeight || previousContentHeight !== viewport.scrollHeight;
 		previousHeight = viewport.clientHeight;
+		previousContentHeight = viewport.scrollHeight;
 		if (resized) return;
 		const distance = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
 		if (distance > 96) expanded = false;
@@ -318,7 +328,7 @@
 						{id}
 						title={controller.record.title}
 						onrenamed={(title) => {
-							if (controller.record) controller.record.title = title;
+							controller.patchRecord({ title });
 						}}
 					/>{/if}
 				{#if controller.isPractice}<span
@@ -367,7 +377,10 @@
 							{@const card = cards.get(entry.entry_id!)}
 							{@const block = planSnapshot(entry)}
 							{@const graphContext = graphContextOf(entry)}
-							<DeferredRow deferred={index < deferredRows}>
+							<DeferredRow
+								deferred={index < deferredRows}
+								eager={index >= controller.entries.length - FIRST_ROWS}
+							>
 								{#if dividers.cutBefore && entry.entry_id === dividers.cutBefore.entryId}<Scroller.Item>
 										<div
 											role="separator"
@@ -646,11 +659,11 @@
 						}
 					: null}
 				onpick={(pick) => {
-					if (controller.record) {
-						controller.record.model_account = pick.account;
-						controller.record.model_id = pick.model;
-						controller.record.thinking_level = pick.thinking_level;
-					}
+					controller.patchRecord({
+						model_account: pick.account,
+						model_id: pick.model,
+						thinking_level: pick.thinking_level
+					});
 					controller.notice = null;
 				}}
 				bind:open={controller.modelMenuOpen}

@@ -19,7 +19,7 @@ test('assistant_message_shows_existing_content_at_once_and_types_only_new_text',
 	await screen.rerender({ content: 'Saved reply and more' });
 	await expect.poll(() => frames.length).toBe(1);
 	expect(document.querySelector('.markdown')?.textContent?.length).toBeLessThan(20);
-	frames.shift()!(0);
+	frames.shift()!(33);
 	await expect
 		.poll(() => document.querySelector('.markdown')?.textContent?.length)
 		.toBeGreaterThan('Saved reply'.length);

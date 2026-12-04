@@ -10,6 +10,7 @@ import {
 	jobCostLabel,
 	reduceDemoBridgeState,
 	resetDemoFrameError,
+	svgSize,
 	svgDataUri,
 	totalCostLabel
 } from './jobs.js';
@@ -57,4 +58,16 @@ test('annotation_embeds_only_the_image_placeholder_and_svg_is_an_image', () => {
 	expect(embedded).toContain('href="data:image/png;base64,AAA"');
 	expect(embedded).toContain('<text>learner-image</text>');
 	expect(decodeURIComponent(svgDataUri(embedded))).toContain('xmlns="http://www.w3.org/2000/svg"');
+});
+
+test('svg_size_reads_pixel_size_or_else_the_view_box', () => {
+	expect(svgSize('<svg width="400" height="300px" viewBox="0 0 8 6">')).toEqual({
+		width: 400,
+		height: 300
+	});
+	expect(svgSize('<svg viewBox="0 0 800 450" stroke-width="2">')).toEqual({
+		width: 800,
+		height: 450
+	});
+	expect(svgSize('<svg width="100%">')).toBeNull();
 });

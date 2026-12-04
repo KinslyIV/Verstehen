@@ -57,7 +57,7 @@ test('parse_markdown_keeps_streaming_and_settled_trees_apart', () => {
 });
 
 test('parse_markdown_transforms_math_delimiters_once_unless_already_transformed', () => {
-	const transform = vi.mocked(mathDelimiters.transformMathDelimiters);
+	const transform = vi.mocked(mathDelimiters.transformSettledMathDelimiters);
 	transform.mockClear();
 	const raw = parseMarkdown(String.raw`Legacy \(x^2\) math`, false);
 	expect(transform).toHaveBeenCalledTimes(1);

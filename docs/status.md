@@ -161,6 +161,8 @@ saves annotated pictures only when a job succeeds.
 
 ## Next
 
+- The Wails experiment carries the shared streaming and transcript changes from `t3/stream-reveal`.
+  The Arch laptop check covers chat opening, streaming, and image and demo layout while scrolling.
 0. Review and merge the `qt-shell` PR into `dev`. Then, on the laptop with `make app` installed:
    Task 8 (PSS for a demo-free lesson and the 2-demo session; five session switches plus a heap
    snapshot with `VERSTEHEN_DEVTOOLS=1`) and the hand checks: trackpad pinch on the graph,
