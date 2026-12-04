@@ -168,7 +168,7 @@
 
 	function renameHandler(controller: SessionController) {
 		return (title: string) => {
-			if (controller.record) controller.record.title = title;
+			controller.patchRecord({ title });
 		};
 	}
 

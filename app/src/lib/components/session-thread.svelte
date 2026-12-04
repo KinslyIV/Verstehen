@@ -69,6 +69,7 @@
 	import SetupDialog from './setup-dialog.svelte';
 	import Reasoning from './reasoning.svelte';
 	import RenameSession from './rename-session.svelte';
+	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	let { id }: { id: string } = $props();
 	const controller = new SessionController(untrack(() => id));
 	const panel = getPlanPanel();
@@ -102,6 +103,9 @@
 				)
 	);
 	let elapsedSec = $state(0);
+	$effect(() => {
+		if (!controller.busy) scheduleCleanup();
+	});
 	$effect(() => {
 		if (!controller.busy) {
 			elapsedSec = 0;
@@ -160,6 +164,13 @@
 			cancelAnimationFrame(frame);
 			clearTimeout(timer);
 		};
+	});
+
+	/** Once every row has content, rows are measured in idle time so the scrollbar knows real heights. */
+	$effect(() => {
+		if (revealed !== Infinity || !viewport) return;
+		void controller.entries.length;
+		return Scroller.measureRows(viewport);
 	});
 
 	function handleScroll() {
@@ -318,7 +329,7 @@
 						{id}
 						title={controller.record.title}
 						onrenamed={(title) => {
-							if (controller.record) controller.record.title = title;
+							controller.patchRecord({ title });
 						}}
 					/>{/if}
 				{#if controller.isPractice}<span
@@ -367,7 +378,10 @@
 							{@const card = cards.get(entry.entry_id!)}
 							{@const block = planSnapshot(entry)}
 							{@const graphContext = graphContextOf(entry)}
-							<DeferredRow deferred={index < deferredRows}>
+							<DeferredRow
+								deferred={index < deferredRows}
+								eager={index >= controller.entries.length - FIRST_ROWS}
+							>
 								{#if dividers.cutBefore && entry.entry_id === dividers.cutBefore.entryId}<Scroller.Item>
 										<div
 											role="separator"
@@ -646,11 +660,11 @@
 						}
 					: null}
 				onpick={(pick) => {
-					if (controller.record) {
-						controller.record.model_account = pick.account;
-						controller.record.model_id = pick.model;
-						controller.record.thinking_level = pick.thinking_level;
-					}
+					controller.patchRecord({
+						model_account: pick.account,
+						model_id: pick.model,
+						thinking_level: pick.thinking_level
+					});
 					controller.notice = null;
 				}}
 				bind:open={controller.modelMenuOpen}

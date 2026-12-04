@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { LruCache } from './lru';
+import { expect, test, vi } from 'vitest';
+import { LruCache, memoized } from './lru';
 
 test('lru_drops_the_least_recently_used_entry_when_full', () => {
 	const cache = new LruCache<string, number>(2);
@@ -32,4 +32,14 @@ test('lru_keeps_falsy_values_and_supports_delete_and_clear', () => {
 	cache.set('a', 1);
 	cache.clear();
 	expect(cache.size).toBe(0);
+});
+
+test('memoized_reuses_results_and_recomputes_inputs_it_dropped', () => {
+	const compute = vi.fn((text: string) => text.toUpperCase());
+	const upper = memoized(compute, 2);
+	expect([upper('a'), upper('a'), upper('b')]).toEqual(['A', 'A', 'B']);
+	expect(compute).toHaveBeenCalledTimes(2);
+	upper('c');
+	upper('a');
+	expect(compute).toHaveBeenCalledTimes(4);
 });

@@ -42,6 +42,7 @@ def main() -> int:
         result["origin"] = shell.page.origin
         result["opened"] = opened
         result["has_icon"] = not shell.view.windowIcon().isNull()
+        result["wheel_scroll_lines"] = app.wheelScrollLines()
         result["url"] = shell.page.url().toString()
         shell.page.runJavaScript(
             "JSON.stringify(window.refusedLinks)",

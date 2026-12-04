@@ -37,14 +37,15 @@ function renderMath(tex: string, size: number): MathMarkup | null {
 	}
 }
 
-export async function renderMermaid(chart: string, signal?: AbortSignal): Promise<string> {
-	signal?.throwIfAborted();
-	const { render } = await import('pele');
-	signal?.throwIfAborted();
+let pele: typeof import('pele') | undefined;
+
+/** Renders at once when the renderer is already loaded, so a diagram can show in its first frame. */
+export function renderMermaidNow(chart: string): string | null {
+	if (!pele) return null;
 	const idPrefix = newIdPrefix();
 	const cached = cache.get(chart);
 	if (cached) return cached.svg.replaceAll(cached.idPrefix, idPrefix);
-	const { svg } = render(chart, {
+	const { svg } = pele.render(chart, {
 		idPrefix,
 		fontFamily: 'ui-sans-serif, system-ui, sans-serif',
 		fontSize: 16,
@@ -54,4 +55,11 @@ export async function renderMermaid(chart: string, signal?: AbortSignal): Promis
 	});
 	cache.set(chart, { idPrefix, svg });
 	return svg;
+}
+
+export async function renderMermaid(chart: string, signal?: AbortSignal): Promise<string> {
+	signal?.throwIfAborted();
+	pele = await import('pele');
+	signal?.throwIfAborted();
+	return renderMermaidNow(chart)!;
 }

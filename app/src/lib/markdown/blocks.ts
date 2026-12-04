@@ -1,4 +1,5 @@
 import { Lexer } from 'marked';
+import { memoized } from './lru';
 
 // Port of streamdown 2.5.0 parseMarkdownIntoBlocks; see streamdown-LICENSE.
 const voidTags = [
@@ -68,6 +69,7 @@ const rawOf = (blocks: Block[]) => blocks.map((block) => block.raw);
 function parseBlocks(markdown: string): Block[] {
 	return hasFootnotes(markdown) ? [{ raw: markdown, type: 'footnotes' }] : lexIntoBlocks(markdown);
 }
+const parseSettledBlocks = memoized(parseBlocks, 512);
 
 export function parseMarkdownIntoBlocks(markdown: string): string[] {
 	return rawOf(parseBlocks(markdown));
@@ -83,7 +85,7 @@ export class BlockSplitter {
 	/** A settled (non-streaming) split is always the canonical full parse. */
 	split(markdown: string, streaming = true): string[] {
 		if (!streaming || hasFootnotes(markdown)) {
-			this.#blocks = parseBlocks(markdown);
+			this.#blocks = streaming ? parseBlocks(markdown) : parseSettledBlocks(markdown);
 			return rawOf(this.#blocks);
 		}
 		const settled = this.#settledPrefix(markdown);

@@ -1,4 +1,5 @@
 import { readContentSpans } from './content-reader';
+import { memoized } from './lru';
 const escaped = (text: string, i: number) => {
 	let n = 0;
 	while (i > 0 && text[--i] === '\\') n++;
@@ -44,3 +45,46 @@ export function transformMathDelimiters(markdown: string): string {
 		})
 		.join('');
 }
+
+const even = (count: number) => count % 2 === 0;
+
+/** Whether converting `raw` alone gives the same text as converting it inside any longer Markdown. */
+function convertsAlone(raw: string, converted: string): boolean {
+	return (
+		!converted.includes('\\[') &&
+		even(converted.match(/\$\$/g)?.length ?? 0) &&
+		even(raw.match(/`{3,}|~{3,}/g)?.length ?? 0) &&
+		!/^[ \t]*</m.test(raw)
+	);
+}
+
+/** Start of the last line that follows a blank line and opens a new top-level block, or 0. */
+function lastBlockStart(text: string): number {
+	const match = [...text.matchAll(/\n[ \t]*\n(?=[^\s<])/g)].at(-1);
+	return match ? match.index + match[0].length : 0;
+}
+
+/** Converts growing Markdown like `transformMathDelimiters`, converting each finished block only once. */
+export class StreamingMathDelimiters {
+	#raw = '';
+	#converted = '';
+	#rejectedEnd = 0;
+
+	transform(markdown: string): string {
+		if (!markdown.startsWith(this.#raw)) this.#raw = this.#converted = '';
+		const rest = markdown.slice(this.#raw.length);
+		const cut = lastBlockStart(rest);
+		if (cut > 0 && this.#raw.length + cut !== this.#rejectedEnd) {
+			const finished = rest.slice(0, cut);
+			const converted = transformMathDelimiters(finished);
+			if (convertsAlone(finished, converted)) {
+				this.#raw += finished;
+				this.#converted += converted;
+			} else this.#rejectedEnd = this.#raw.length + cut;
+		}
+		return this.#converted + transformMathDelimiters(markdown.slice(this.#raw.length));
+	}
+}
+
+/** `transformMathDelimiters` for finished text, which reopened sessions convert again and again. */
+export const transformSettledMathDelimiters = memoized(transformMathDelimiters, 512);

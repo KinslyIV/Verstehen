@@ -13,7 +13,7 @@ import remend from 'remend';
 import { visit } from 'unist-util-visit';
 import type { Root } from 'hast';
 import { LruCache } from './lru';
-import { transformMathDelimiters } from './math-delims';
+import { transformMathDelimiters, transformSettledMathDelimiters } from './math-delims';
 
 function codeMetadata() {
 	return (tree: Root) => {
@@ -92,7 +92,7 @@ export function parseMarkdown(
 	streaming = true,
 	{ mathTransformed = false }: { mathTransformed?: boolean } = {}
 ): Root {
-	const transformed = mathTransformed ? source : transformMathDelimiters(source);
+	const transformed = mathTransformed ? source : transformSettledMathDelimiters(source);
 	const cache = streaming ? streamingTrees : settledTrees;
 	const cached = cache.get(transformed);
 	if (cached) return cached;

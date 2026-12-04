@@ -5,6 +5,8 @@ import Provider from './message-scroller-provider.svelte';
 import Viewport from './message-scroller-viewport.svelte';
 import Root from './message-scroller.svelte';
 
+export { measureRows } from './measure-rows';
+
 export {
 	useMessageScroller,
 	useMessageScrollerScrollable,

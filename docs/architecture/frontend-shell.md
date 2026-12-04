@@ -104,10 +104,14 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   starts closed; toggling it remembers its visibility, and it remembers its width (default 25%,
   20–40%). Opening it from code (a new plan, a plan block, Ctrl+J) changes only the live state.
   The right panel is hidden on `/graph`.
-- **Markdown streaming:** `StreamBuffer` reveals streamed text once per animation frame (starting at
-  the current text on mount, snapping when the stream ends or reduced motion is set); `BlockSplitter`
-  re-lexes only from the last non-blank block; finished blocks keep their cached HAST (`LruCache`)
-  and DOM while the tail changes. An open code fence keeps its last Shiki colors under the newly
+- **Markdown streaming:** `StreamBuffer` reveals streamed text in whole words about 30 times a
+  second (starting at the current text on mount, keeping the shared prefix when the text is
+  rewritten, snapping when the stream ends or reduced motion is set); `BlockSplitter` re-lexes only
+  from the last non-blank block; finished blocks keep their cached HAST (`LruCache`) and DOM while
+  the tail changes. Settled text reuses memoized math, tool-content, and block parses (`memoized`).
+- **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
+  `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
+  navigation, finished turn, or closed PDF, which returns freed memory to the system. An open code fence keeps its last Shiki colors under the newly
   typed text, and a Mermaid block keeps its last valid diagram until it settles (then shows any error).
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell
@@ -128,13 +132,23 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   shows "Verstehen can't open <url>. Open it in your browser." Files dropped on the window do not
   navigate. A download opens a save dialog starting in the Downloads folder; cancelling cancels
   the download.
+- **Wheel distance:** the shell sets 6 lines per wheel notch, so a notch scrolls 120 px as in
+  Chromium; Qt's default of 3 lines gives 60 px.
 - **DevTools and icon:** DevTools exist only when the app starts with `VERSTEHEN_DEVTOOLS=1`; F12
   opens them in their own window, which closes with the app. The window icon comes from the
   package icons (`VERSTEHEN_ICONS_DIR`, else `packaging/icons`).
 - **Off-screen rows:** each transcript row is a `content-visibility: auto` placeholder
   (`message-scroller-item.svelte`, intrinsic size 10 rem) so a long lesson mounts fast; LearnHarness
   renders every row ([decisions](../decisions.md)). Chromium anchors the scroll position as
-  placeholders take their real height.
+  placeholders take their real height. Once every row has content, `measureRows`
+  (`measure-rows.ts`) draws the rows two at a time for one frame in idle time, so each one
+  remembers its real height and the scrollbar stops jumping on the first scroll through a lesson.
+  Demo cards still grow when first seen, because they fill in their content only on screen. The
+  newest 12 entries (`DeferredRow` `eager`) skip the placeholder, so the view opens pinned at the
+  bottom without a frame where their real heights push it away.
+- **Late content holds its space:** while an image loads, `image-placeholder.svelte` takes the
+  image's size (the image card's stored size, or the figure SVG's own size), and a diagram whose
+  renderer is already loaded draws in its first frame, so nothing pushes the text when it arrives.
 - **Newest rows first:** when a lesson opens, `session-thread.svelte` mounts every row but wraps
   each entry in a `DeferredRow`; the scroller items of all but the last 12 entries mount empty,
   and their content renders 6 entries per painted frame. The row count never changes, so the

@@ -35,6 +35,8 @@ from verstehen.desktop.pages import failure_page, starting_page
 from verstehen.desktop.server import DesktopServer, ServerStartupError
 
 WINDOW_SIZE = (1280, 800)
+# One wheel notch scrolls 120 px, as in Chromium; Qt's default of 3 lines gives 60 px.
+WHEEL_SCROLL_LINES = 6
 REPOSITORY_ICONS_DIR = Path(__file__).resolve().parents[4] / "packaging" / "icons"
 
 
@@ -123,6 +125,7 @@ class DesktopShell(QObject):
     def __init__(self, app: QApplication) -> None:
         super().__init__()
         self._app = app
+        app.setWheelScrollLines(WHEEL_SCROLL_LINES)
         self._data_dir = resolve_data_dir(create=False)
         self._serving = False
         self._closing = False
@@ -257,9 +260,16 @@ def quit_on_signals(app: QApplication) -> None:
     heartbeat.start(50)
 
 
+def expose_page_gc() -> None:
+    """Let the page collect garbage when it goes quiet; Chromium otherwise keeps freed memory."""
+    flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --js-flags=--expose-gc".strip()
+
+
 def run_desktop() -> int:
     """Open the desktop window and run until it closes."""
     os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
+    expose_page_gc()
     register_demo_scheme()
     app = QApplication(sys.argv)
     app.setApplicationName("Verstehen")
