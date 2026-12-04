@@ -757,6 +757,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Background use is one switch per provider, Claude Code included.**
 - **The user never enters a model's context limit.**
 - **ChatGPT model lists are cached** per account for the process's lifetime; LH refreshes every turn.
+- **ChatGPT model catalog accepts the public API's `data` list by model ID** as well as the
+  visibility-filtered `models` list. LH accepts only the latter. In either format Verstehen
+  keeps models only when its model metadata recognizes the ID.
 - **Setup adds accounts in a nested Settings → Accounts dialog**, not its own connect step.
 
 ### Plugins

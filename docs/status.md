@@ -161,6 +161,9 @@ saves annotated pictures only when a job succeeds.
 
 ## Next
 
+- The ChatGPT model catalog accepts the public API's `data` response. The parser fix
+  passed offline regression tests and a signed-in Chat turn on Arch.
+
 0c. Review and merge the **chat smoothness** PR (`t3/stream-reveal` → `dev`): the page frees memory
    when idle (about 1 GB less at rest), streamed text reveals word by word, parsed messages are
    cached, the scrollbar learns real row heights in idle time, a wheel notch scrolls 120 px like

@@ -90,7 +90,9 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   login is personal use only; Verstehen is never distributed with it.
 - **ChatGPT** uses Pydantic AI's `openai-chatgpt` provider: browser OAuth on the loopback port
   1455, one pending sign-in at a time, five-minute expiry. Models come from the account's
-  `/v1/models`, kept only when Pydantic AI's model data knows them. The list is cached per account
+  `/v1/models`, kept only when Pydantic AI's model data knows them. The adapter accepts
+  the visibility-filtered `models` list and the public API's `data` list, which uses the model
+  ID as its display label. The list is cached per account
   (one shared fetch per miss, failures not cached) and used by every refresh and every resolution;
   sign-in, removal, unavailability, or a model-call API error drops it, and the Settings → Models
   refresh button forces a fetch (`POST /api/models/refresh?force=true`). Each account has its own
