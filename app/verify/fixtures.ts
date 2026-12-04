@@ -603,10 +603,12 @@ export const test = base.extend<{
 					!teardownControl.isExpected(request) &&
 					!(
 						request.failure()?.errorText.includes('ERR_ABORTED') &&
-						request.method() === 'GET' &&
-						/\/api\/(events|jobs|models|graph\/(?:sources|status)|prompts|code\/(?:recent-folders|sessions\/[^/]+)|terminal\/agents|sessions(?:\/[^/]+(?:\/stream|\/stats|\/side-chats(?:\/[^/]+\/stream)?)?)?)$/.test(
-							new URL(request.url()).pathname
-						)
+						((request.method() === 'GET' &&
+							/\/api\/(events|jobs|models|graph\/(?:sources|status)|prompts|code\/(?:recent-folders|sessions\/[^/]+)|terminal\/agents|sessions(?:\/[^/]+(?:\/stream|\/stats|\/coverage|\/side-chats(?:\/[^/]+\/stream)?)?)?)$/.test(
+								new URL(request.url()).pathname
+							)) ||
+							(request.method() === 'POST' &&
+								new URL(request.url()).pathname === '/api/models/refresh'))
 					) &&
 					errors.push(
 						`Failed request: ${request.method()} ${request.url()}: ${request.failure()?.errorText}`
