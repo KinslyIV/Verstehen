@@ -7,7 +7,7 @@
 		FilePlus,
 		FolderPlus,
 		ImagePlus,
-		Plus,
+		Paperclip,
 		Square,
 		X
 	} from '@lucide/svelte';
@@ -137,8 +137,8 @@
 				</span>{/each}
 		</div>{/if}
 	<InputGroup.Root
-		class="rounded-xl bg-card p-2 shadow-sm"
-		onpaste={(event) => pasteImages(event, attach)}
+		class="rounded-xl border-border bg-card p-2 shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+		onpaste={(event) => pasteImages(event, attach, (message) => (images.notice = message))}
 		ondragover={dragOverFiles}
 		ondrop={(event) => {
 			if (disabled) event.preventDefault();
@@ -224,7 +224,7 @@
 								size="icon-sm"
 								{disabled}
 							>
-								<Plus class="size-4" />
+								<Paperclip class="size-4" />
 							</InputGroup.Button>{/snippet}
 					</Popover.Trigger>
 					<Popover.Portal>
@@ -258,7 +258,7 @@
 					{disabled}
 					onclick={pickImages}
 				>
-					<Plus class="size-4" />
+					<Paperclip class="size-4" />
 				</InputGroup.Button>
 			{/if}
 			{@render models?.()}

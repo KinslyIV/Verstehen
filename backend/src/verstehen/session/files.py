@@ -23,6 +23,7 @@ from verstehen.teaching.files.access import (
     open_regular_file_at,
     regular_file,
 )
+from verstehen.teaching.images import MAX_IMAGE_BYTES
 
 MAX_ATTACHED_PATHS = 64
 MAX_OPEN_TABS = 12
@@ -103,6 +104,14 @@ DOCUMENT_MEDIA_TYPES = {
     "code": "text/plain; charset=utf-8",
 }
 FILES_UNAVAILABLE = "Session files are only available in the desktop app."
+PASTED_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+}
 
 
 def validate_attached_paths(
@@ -331,6 +340,10 @@ class SessionFilesService:
         attachments = await self._attachments(session_id)
         return await asyncio.to_thread(self._read_content, attachments, path)
 
+    async def read_pasted_image(self, path: str) -> FileContent | Refused:
+        """Read an image file whose path the learner pasted, wherever it is on the laptop."""
+        return await asyncio.to_thread(self._read_pasted_image, path)
+
     async def save_viewer_state(
         self, session_id: str, state: SessionViewerState
     ) -> SessionFilesState | Refused:
@@ -462,6 +475,29 @@ class SessionFilesService:
             else DOCUMENT_MEDIA_TYPES[kind]
         )
         return FileContent(data=data, media_type=media_type, preview=kind)
+
+    def _read_pasted_image(self, path: str) -> FileContent | Refused:
+        if not Path(path).is_absolute():
+            return Refused(400, {"error": "The image path must be absolute."})
+        real = real_path(path)
+        access = self._access()
+        if access.denied(Path(path)) or access.denied(real):
+            return Refused(403, {"error": "That image is in a protected location."})
+        media_type = PASTED_IMAGE_TYPES.get(real.suffix.lower())
+        if media_type is None:
+            return Refused(
+                415, {"error": "That file is not a PNG, JPEG, GIF, WebP or BMP image."}
+            )
+        try:
+            with regular_file(real) as stream:
+                data = stream.read(MAX_IMAGE_BYTES + 1)
+        except FileNotFoundError:
+            return Refused(404, {"error": "That image does not exist."})
+        except OSError, ValueError:
+            return Refused(403, {"error": "That image cannot be read."})
+        if len(data) > MAX_IMAGE_BYTES:
+            return Refused(413, {"error": "That image is larger than 25 MB."})
+        return FileContent(data=data, media_type=media_type, preview="image")
 
     async def _check_session(self, session_id: str) -> Refused | None:
         session = await self.sessions_store.get(session_id)

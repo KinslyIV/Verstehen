@@ -6,12 +6,14 @@ import {
 	MAX_USER_IMAGES,
 	TEXT_ONLY_NOTICE,
 	dropFiles,
-	pasteImages
+	pasteImages,
+	pastedImagePaths
 } from './composer-images.svelte.js';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
-	uploadImage: vi.fn()
+	uploadImage: vi.fn(),
+	readPastedImage: vi.fn()
 }));
 
 const stored = (digit: number): api.UserImage => ({
@@ -37,6 +39,7 @@ function deferredUpload() {
 
 beforeEach(() => {
 	vi.mocked(api.uploadImage).mockReset();
+	vi.mocked(api.readPastedImage).mockReset();
 });
 
 test('an_attached_image_uploads_at_once_and_exposes_the_stored_image_when_done', async () => {
@@ -162,7 +165,7 @@ test('pasting_an_image_attaches_it_while_a_text_paste_is_left_to_the_browser', (
 	const withImage = new DataTransfer();
 	withImage.items.add(file());
 	const imagePaste = new ClipboardEvent('paste', { clipboardData: withImage, cancelable: true });
-	pasteImages(imagePaste, attach);
+	pasteImages(imagePaste, attach, vi.fn());
 	expect(imagePaste.defaultPrevented).toBe(true);
 	expect(attach).toHaveBeenCalledWith([expect.any(File)]);
 
@@ -170,9 +173,63 @@ test('pasting_an_image_attaches_it_while_a_text_paste_is_left_to_the_browser', (
 	const withText = new DataTransfer();
 	withText.setData('text/plain', 'hello');
 	const textPaste = new ClipboardEvent('paste', { clipboardData: withText, cancelable: true });
-	pasteImages(textPaste, attach);
+	pasteImages(textPaste, attach, vi.fn());
 	expect(textPaste.defaultPrevented).toBe(false);
 	expect(attach).not.toHaveBeenCalled();
+});
+
+test('only_a_paste_made_entirely_of_image_paths_counts_as_image_paths', () => {
+	expect(pastedImagePaths('/home/me/Pictures/shot.png')).toEqual(['/home/me/Pictures/shot.png']);
+	expect(pastedImagePaths("'/home/me/a b.JPG'\nfile:///home/me/Screen%20shot.webp\n")).toEqual([
+		'/home/me/a b.JPG',
+		'/home/me/Screen shot.webp'
+	]);
+	expect(pastedImagePaths('see /home/me/shot.png')).toEqual([]);
+	expect(pastedImagePaths('/home/me/shot.png\n/home/me/notes.txt')).toEqual([]);
+	expect(pastedImagePaths('shot.png')).toEqual([]);
+	expect(pastedImagePaths('https://example.com/shot.png')).toEqual([]);
+	expect(pastedImagePaths('')).toEqual([]);
+});
+
+function textPaste(text: string) {
+	const transfer = new DataTransfer();
+	transfer.setData('text/plain', text);
+	return new ClipboardEvent('paste', { clipboardData: transfer, cancelable: true });
+}
+
+test('pasting_image_paths_attaches_the_images_read_from_the_laptop_instead_of_the_text', async () => {
+	vi.mocked(api.readPastedImage).mockResolvedValue(
+		new Blob([new Uint8Array(4)], { type: 'image/png' })
+	);
+	const attach = vi.fn();
+	const refuse = vi.fn();
+	const paste = textPaste('/home/me/shot.png');
+	pasteImages(paste, attach, refuse);
+	expect(paste.defaultPrevented).toBe(true);
+	await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
+	const [files] = attach.mock.calls[0];
+	expect(files.map((f: File) => [f.name, f.type])).toEqual([['shot.png', 'image/png']]);
+	expect(api.readPastedImage).toHaveBeenCalledWith('/home/me/shot.png');
+	expect(refuse).not.toHaveBeenCalled();
+});
+
+test('a_pasted_path_that_cannot_be_read_is_reported_and_the_others_still_attach', async () => {
+	vi.mocked(api.readPastedImage)
+		.mockResolvedValueOnce(new Blob([new Uint8Array(4)], { type: 'image/png' }))
+		.mockRejectedValueOnce(new Error('That image does not exist.'));
+	const attach = vi.fn();
+	const refuse = vi.fn();
+	pasteImages(textPaste('/a/ok.png\n/a/gone.png'), attach, refuse);
+	await vi.waitFor(() => expect(refuse).toHaveBeenCalledOnce());
+	expect(attach).toHaveBeenCalledWith([expect.objectContaining({ name: 'ok.png' })]);
+	expect(refuse).toHaveBeenCalledWith('gone.png: That image does not exist.');
+});
+
+test('a_paste_mixing_text_and_a_path_is_left_to_the_browser', () => {
+	const paste = textPaste('look at /home/me/shot.png');
+	pasteImages(paste, vi.fn(), vi.fn());
+	expect(paste.defaultPrevented).toBe(false);
+	expect(api.readPastedImage).not.toHaveBeenCalled();
 });
 
 test('dropping_files_attaches_them_and_other_drags_are_ignored', () => {

@@ -53,6 +53,10 @@ class AttachInput(BaseModel):
     paths: list[str]
 
 
+class PastedImageInput(BaseModel):
+    path: str
+
+
 def refusal(result: Refused) -> JSONResponse:
     return JSONResponse(result.reason, status_code=result.status)
 
@@ -141,6 +145,24 @@ async def get_session_file_content(
     session_files_service: SessionFilesServiceDependency,
 ):
     result = await session_files_service.read_content(session_id, path)
+    if isinstance(result, Refused):
+        return refusal(result)
+    return Response(result.data, media_type=result.media_type, headers=CONTENT_HEADERS)
+
+
+@router.post(
+    "/api/files/pasted-image",
+    response_class=Response,
+    responses={
+        200: {"content": {"application/octet-stream": {}}},
+        413: {"model": ApiError},
+        415: {"model": ApiError},
+    },
+)
+async def read_pasted_image(
+    body: PastedImageInput, session_files_service: SessionFilesServiceDependency
+):
+    result = await session_files_service.read_pasted_image(body.path)
     if isinstance(result, Refused):
         return refusal(result)
     return Response(result.data, media_type=result.media_type, headers=CONTENT_HEADERS)

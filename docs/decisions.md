@@ -32,6 +32,18 @@ alternative, and the consequence, until the user reviews them at the end of the 
   images lock only around its final blob check and write. Alternative: one wide lock; consequence:
   a send and a sync can no longer deadlock.
 
+**Composer polish and pasted image paths (`t3/panel-terminal-perf`):**
+
+- **A pasted image path is read from anywhere on the laptop**, not only from attached roots;
+  protected locations (`SourceAccess.denied`, such as `~/.ssh`) are refused, and the route lives
+  under `/api/files`, so only the desktop or verify window can call it. Alternative: confine it to
+  attached roots; consequence: a screenshot path from anywhere works, as a file picker would.
+- **A path that cannot be read shows a notice and inserts no text**, while the readable ones in
+  the same paste attach. Alternative: fall back to pasting the text; consequence: the learner
+  sees why, and pastes the path as text again by retyping it if they meant text.
+- **The `composer-images` flow allows HTTP 404 console errors**, for its missing-path check.
+  Alternative: a separate flow; consequence: an unrelated 404 in that flow would go unnoticed.
+
 **Session files & document viewer (Step 1, implementation):**
 
 - **PDF.js is the legacy build** with its worker and assets served from the app's own origin (the `pdfjsAssets` Vite plugin), and `DESKTOP_CSP` is unchanged. Alternative: the modern build with a CDN or a relaxed CSP; consequence: it runs on QtWebEngine 140 fully offline, at the cost of larger legacy code and JS decoders instead of wasm.
@@ -785,6 +797,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Touch on `/graph`:** a tap opens the card, a press and hold the menu, any drag pans, and a pinch
   zooms; touch never drags a node. Mouse input is LH's.
 - **The look is new** (sleek, T3 Code style); behavior is LH's.
+- **Pasted image paths attach on the laptop:** a paste of only image paths (plain, quoted, or
+  `file://`, one per line) attaches those files instead of inserting the text, in the composer
+  and the side chat. LH, a web page, cannot read laptop paths and inserts the text.
+- **The left sidebar opens and closes at once**, without LH's slide, so a PDF or terminal beside
+  it resizes once, not on every animation frame.
 - **Sidebar folders without delete-with-contents:** the sidebar folder menu's Delete works only
   when no session or notes source sits anywhere in the folder's subtree, as in Chains. LH
   (`0f6c47d0`, `7c65e370`) deletes the folder with its sessions after a scoped confirmation.

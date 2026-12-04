@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtTest import QTest
+from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWidgets import QApplication
 
 from verstehen.desktop import shell as desktop_shell
@@ -44,6 +45,12 @@ def main() -> int:
         result["has_icon"] = not shell.view.windowIcon().isNull()
         result["wheel_scroll_lines"] = app.wheelScrollLines()
         result["url"] = shell.page.url().toString()
+        settings = shell.page.settings()
+        attribute = QWebEngineSettings.WebAttribute
+        result["can_copy"] = settings.testAttribute(
+            attribute.JavascriptCanAccessClipboard
+        )
+        result["can_paste"] = settings.testAttribute(attribute.JavascriptCanPaste)
         shell.page.runJavaScript(
             "JSON.stringify(window.refusedLinks)",
             lambda links: result.update(refused_links=json.loads(links)),
