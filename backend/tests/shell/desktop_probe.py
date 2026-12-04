@@ -43,6 +43,7 @@ def main() -> int:
         result["origin"] = shell.page.origin
         result["opened"] = opened
         result["has_icon"] = not shell.view.windowIcon().isNull()
+        result["wheel_scroll_lines"] = app.wheelScrollLines()
         result["url"] = shell.page.url().toString()
         settings = shell.page.settings()
         attribute = QWebEngineSettings.WebAttribute

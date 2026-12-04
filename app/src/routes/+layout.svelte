@@ -5,6 +5,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { clientMode } from '#lib/api/connection.js';
+	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	import { returnPath } from '#lib/layout/return-path.svelte.js';
 	import { models } from '#lib/models/catalog.svelte.js';
 	import NotificationBridge from '#lib/components/notification-bridge.svelte';
@@ -18,6 +19,7 @@
 
 	afterNavigate(({ to }) => {
 		if (to?.url) returnPath.remember(to.url);
+		scheduleCleanup();
 	});
 
 	onMount(() => {

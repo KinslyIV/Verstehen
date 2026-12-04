@@ -14,6 +14,7 @@
 	import { tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { readSessionFileBytes } from '#lib/api/client.js';
+	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FileError from './file-error.svelte';
 	import PdfOutline from './pdf-outline.svelte';
@@ -167,6 +168,7 @@
 			sizes = [];
 			outline = [];
 			result = null;
+			scheduleCleanup();
 		};
 	});
 

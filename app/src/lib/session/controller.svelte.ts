@@ -49,8 +49,8 @@ const sameReference = (a: FileReference, b: FileReference) =>
  * Disposal cancels this controller's reads and streams; the backend owns the running turn.
  */
 export class SessionController {
-	record = $state<SessionDetail>();
-	entries = $state<Entry[]>([]);
+	record = $state.raw<SessionDetail>();
+	entries = $state.raw<Entry[]>([]);
 	draft = $state('');
 	/** Quoted file passages waiting in the composer, sent with the next message or steer. */
 	pendingReferences = $state<FileReference[]>([]);
@@ -484,9 +484,13 @@ export class SessionController {
 		this.pendingReferences = [];
 	}
 
+	/** Replaces some fields of the loaded record; the record is never changed in place. */
+	patchRecord(changes: Partial<SessionDetail>): void {
+		if (this.record) this.record = { ...this.record, ...changes };
+	}
+
 	setInverted(entryId: string, inverted: boolean): void {
-		if (this.record)
-			this.record.artifact_views = { ...this.record.artifact_views, [entryId]: inverted };
+		this.patchRecord({ artifact_views: { ...this.record?.artifact_views, [entryId]: inverted } });
 		void setArtifactView(this.id, entryId, inverted).catch(() => {});
 	}
 
@@ -670,7 +674,7 @@ export class SessionController {
 		this.coverageTimer = setTimeout(async () => {
 			try {
 				const coverage = await getSessionCoverage(this.id, this.lifetime.signal);
-				if (this.record) this.record.coverage = coverage;
+				this.patchRecord({ coverage });
 			} catch {
 				/* The next refresh carries the coverage. */
 			}

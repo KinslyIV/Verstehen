@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
-	import { renderMermaid } from './mermaid-render';
+	import { renderMermaid, renderMermaidNow } from './mermaid-render';
 	import { streamingContextKey } from './streaming-context';
 	import CopyButton from './copy-button.svelte';
 	const STREAMING_RENDER_INTERVAL_MS = 250;
@@ -16,6 +16,25 @@
 		void attempt;
 		const code = source;
 		const streaming = isStreaming?.() ?? false;
+		const fail = (reason: unknown) => {
+			failure = {
+				source: code,
+				message: reason instanceof Error ? reason.message : String(reason)
+			};
+		};
+		if (!streaming) {
+			try {
+				const now = renderMermaidNow(code);
+				if (now !== null) {
+					svg = now;
+					failure = null;
+					return;
+				}
+			} catch (reason) {
+				fail(reason);
+				return;
+			}
+		}
 		const controller = new AbortController();
 		const render = () => {
 			lastRenderAt = performance.now();
@@ -26,11 +45,7 @@
 					failure = null;
 				})
 				.catch((reason) => {
-					if (!controller.signal.aborted)
-						failure = {
-							source: code,
-							message: reason instanceof Error ? reason.message : String(reason)
-						};
+					if (!controller.signal.aborted) fail(reason);
 				});
 		};
 		const wait = streaming

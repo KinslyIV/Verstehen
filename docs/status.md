@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-04 (PR #68 `t3/panel-terminal-perf`: instant sidebar, working Copy, composer polish, pasted image paths; Code agent 2b follow-up PR #63 merged; Session files & document viewer Step 1 PR #64 into `dev`; `t3/xterm-gpu-fix` for WebGL black boxes; pi Code agent on `t3/pi-agent`).
+> PRs. Last update: 2026-12-04 (`t3/stream-reveal`: chat memory, streaming, and scrolling into `dev`; PR #68 `t3/panel-terminal-perf`: instant sidebar, working Copy, composer polish, pasted image paths; Code agent 2b follow-up PR #63 merged; Session files & document viewer Step 1 PR #64 into `dev`; `t3/xterm-gpu-fix` for WebGL black boxes; pi Code agent on `t3/pi-agent`).
 
 ## Where we are
 
@@ -161,6 +161,11 @@ saves annotated pictures only when a job succeeds.
 
 ## Next
 
+0c. Review and merge the **chat smoothness** PR (`t3/stream-reveal` → `dev`): the page frees memory
+   when idle (about 1 GB less at rest), streamed text reveals word by word, parsed messages are
+   cached, the scrollbar learns real row heights in idle time, a wheel notch scrolls 120 px like
+   Chromium, a lesson opens pinned without a jump, and loading images hold their size.
+   On a 4K monitor at 30 Hz, Qt's extra compositing step makes selection lag show; 60 Hz is fine.
 0. Review and merge the `qt-shell` PR into `dev`. Then, on the laptop with `make app` installed:
    Task 8 (PSS for a demo-free lesson and the 2-demo session; five session switches plus a heap
    snapshot with `VERSTEHEN_DEVTOOLS=1`) and the hand checks: trackpad pinch on the graph,

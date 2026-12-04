@@ -1,5 +1,11 @@
 import { getContext, setContext } from 'svelte';
 
-const deferredRowKey = Symbol('deferred row');
-export const getRowDeferred = () => getContext<(() => boolean) | undefined>(deferredRowKey);
-export const setRowDeferred = (deferred: () => boolean) => setContext(deferredRowKey, deferred);
+/** A transcript row: `deferred` mounts its items empty; `eager` lays them out at their real size at once. */
+export interface RowState {
+	deferred: boolean;
+	eager: boolean;
+}
+
+const rowStateKey = Symbol('row state');
+export const getRowState = () => getContext<(() => RowState) | undefined>(rowStateKey);
+export const setRowState = (state: () => RowState) => setContext(rowStateKey, state);

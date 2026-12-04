@@ -2,9 +2,12 @@ import { expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import MarkdownBlock from './markdown-block.svelte';
-import { renderMermaid } from './mermaid-render';
+import { renderMermaid, renderMermaidNow } from './mermaid-render';
 
-vi.mock('./mermaid-render', () => ({ renderMermaid: vi.fn() }));
+vi.mock('./mermaid-render', () => ({
+	renderMermaid: vi.fn(),
+	renderMermaidNow: vi.fn(() => null)
+}));
 
 const fence = (body: string) => '```mermaid\n' + body + '\n```';
 const diagram = () => document.querySelector('[data-testid="md-mermaid"] .diagram')?.innerHTML;
@@ -51,4 +54,14 @@ test('mermaid_shows_the_error_once_the_block_is_settled', async () => {
 	await screen.rerender({ streaming: false });
 	await expect.element(page.getByText('Diagram failed to render')).toBeVisible();
 	expect(document.querySelector('.diagram')).toBeNull();
+});
+
+test('a_settled_diagram_shows_in_its_first_frame_once_the_renderer_is_loaded', async () => {
+	vi.mocked(renderMermaid).mockReset();
+	vi.mocked(renderMermaidNow).mockReturnValueOnce('<svg>at once</svg>');
+	render(MarkdownBlock, { source: fence('graph LR\n A --> B'), streaming: false });
+	await new Promise((resolve) => requestAnimationFrame(resolve));
+	expect(diagram()).toContain('at once');
+	expect(document.body.textContent).not.toContain('Rendering diagram');
+	expect(renderMermaid).not.toHaveBeenCalled();
 });

@@ -140,6 +140,7 @@ def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
     assert result["origin"].startswith("http://127.0.0.1:")
     assert result["text"] == "health 200"
     assert result["has_icon"] is True
+    assert result["wheel_scroll_lines"] == 6
     assert result["can_copy"] is True
     assert result["can_paste"] is False
     assert result["opened"] == ["https://code.claude.com/docs/en/setup"]
@@ -297,3 +298,16 @@ def test_desktop_file_picker_returns_paths_and_empty_list_on_cancel(tmp_path: Pa
         "start_dir_is_home": True,
         "post_abort_cancelled": True,
     }
+
+
+def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from verstehen.desktop.shell import expose_page_gc
+
+    monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+    expose_page_gc()
+    assert (
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"]
+        == "--disable-gpu --js-flags=--expose-gc"
+    )

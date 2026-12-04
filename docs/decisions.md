@@ -819,10 +819,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Demos zoom in place:** LH opens images and figures fullscreen but not demos; Verstehen zooms a
   demo in a dialog without remounting its iframe, so its state survives.
 - **Off-screen transcript rows are `content-visibility` placeholders** so a long lesson opens
-  fast; LH renders every row.
+  fast, and once every row has content they are drawn two at a time in idle time so the scrollbar
+  knows their real height; LH renders every row.
 - **Opening a lesson renders its newest 12 rows' content first** and older rows' content 6 per
-  painted frame, so the lesson's end shows in well under half the time; LH renders every row at
-  once.
+  painted frame, so the lesson's end shows in well under half the time; those 12 rows skip the
+  placeholder so the lesson opens pinned to the bottom without a jump. LH renders every row at once.
+- **Streamed text is revealed in whole words about 30 times a second**, faster as the backlog grows,
+  and snaps when the stream ends or reduced motion is set; LH shows text as it arrives.
 - **Demo iframes load near the viewport and unload far off-screen** (about two viewport heights),
   so a demo scrolled far away resets when it comes back; a zoomed demo is never unloaded. LH keeps
   every demo alive.
