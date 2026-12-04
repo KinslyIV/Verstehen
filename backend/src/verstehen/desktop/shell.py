@@ -23,6 +23,7 @@ from PySide6.QtWebEngineCore import (
     QWebEngineNewWindowRequest,
     QWebEnginePage,
     QWebEngineProfile,
+    QWebEngineSettings,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
@@ -63,12 +64,17 @@ def choose_save_path(parent: QWidget, suggested: Path) -> str:
 
 
 class ShellPage(QWebEnginePage):
-    """The app page: it stays on the app's origin and sends allowed links to the desktop."""
+    """The app page: it stays on the app's origin and sends allowed links to the desktop.
+
+    It may write to the clipboard (Copy buttons) but not read it (no JavaScript paste)."""
 
     def __init__(self, profile: QWebEngineProfile, parent: QObject) -> None:
         super().__init__(profile, parent)
         self.origin: str | None = None
         self._showing_html = False
+        self.settings().setAttribute(
+            QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True
+        )
         self.newWindowRequested.connect(self._open_requested_window)
 
     def show_html(self, content: str) -> None:
