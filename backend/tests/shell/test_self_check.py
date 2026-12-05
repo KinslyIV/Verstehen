@@ -34,6 +34,7 @@ def test_self_check_proves_all_packaged_dependencies_without_launch_settings(
         "regex",
         "prompts",
         "qt-demo",
+        "terminal",
         "claude-agent-sdk",
         "mcp",
     }
@@ -55,6 +56,7 @@ def test_self_check_reports_failure_and_still_runs_other_checks(monkeypatch, cap
         "check_regex",
         "check_prompts",
         "check_qt_demo",
+        "check_terminal",
         "check_playwright",
         "check_headless",
         "check_claude",

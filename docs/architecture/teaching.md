@@ -44,6 +44,10 @@ Frontend, `app/src/lib/`:
 
 ## How it works
 
+- **Learner file paths.** Directory traversal uses Linux's `O_PATH` or macOS's `O_SEARCH` with
+  descriptor-relative opens to reach files through searchable directories while refusing symlinks.
+  Protected path comparisons fold case and normalize Unicode for case-insensitive volumes.
+
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.
 - **Prompts** are composed fresh each turn: `system-prompt.md`, then the role's folder, then

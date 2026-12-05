@@ -70,6 +70,20 @@ def test_extra_folder_never_overrides_sensitive_home_paths(tmp_path: Path, home:
         access.resolve(str(ssh / "id"))
 
 
+def test_protected_paths_ignore_case_and_unicode_normalization(
+    tmp_path: Path, home: Path
+):
+    data = home / "Étude"
+    access = SourceAccess(FileAccessSettings(restricted=False), data, home)
+    for path in (
+        home / "e\u0301TUDE" / "verstehen.db",
+        home / "ÉTUDE" / "BACKUPS" / "session.db",
+        home / "étude" / ".credentials-pending",
+    ):
+        with pytest.raises(ValueError, match="protected"):
+            access.resolve(str(path))
+
+
 def test_extra_file_exposes_only_that_file_and_lists_without_its_parent(
     tmp_path: Path, home: Path
 ):

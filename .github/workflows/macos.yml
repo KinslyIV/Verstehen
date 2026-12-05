@@ -1,0 +1,46 @@
+name: macOS
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      UV_PYTHON_PREFERENCE: only-managed
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Test native terminal behavior
+        run: |
+          test "$(uname -m)" = arm64
+          uv run --project backend --locked pytest backend/tests/terminal/test_terminal_service.py \
+            -k 'resize_reaches_child_pty or worker_thread_with_other_threads or foreground_job_that_ignores_sighup or leaves_the_pty'
+      - name: Test native file access
+        run: |
+          uv run --project backend --locked pytest backend/tests/teaching/test_session_source_access.py \
+            -k 'execute_only_ancestor or protected_paths_ignore_case'
+      - run: make app-macos
+      - name: Upload the tested .dmg
+        uses: actions/upload-artifact@v7
+        with:
+          name: verstehen-macos-arm64
+          path: dist/verstehen-*-macos-arm64.dmg
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true

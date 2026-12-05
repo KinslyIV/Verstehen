@@ -1,4 +1,4 @@
-.PHONY: setup check check-backend check-frontend test fmt lock-migrations dev verify verify-run verify-live api-types app app-image android-setup android-debug android android-key
+.PHONY: setup check check-backend check-frontend test fmt lock-migrations dev verify verify-run verify-live api-types app app-image app-macos android-setup android-debug android android-key
 
 MCP_PLUGIN_DIST := backend/src/verstehen/core_plugins/mcp-servers/dist
 
@@ -66,6 +66,9 @@ app:
 
 app-image:
 	docker build --pull --no-cache --tag verstehen-build - < packaging/Dockerfile
+
+app-macos:
+	bash packaging/macos.sh
 
 api-types:
 	uv run --project backend python tools/api_types.py
