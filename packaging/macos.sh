@@ -16,10 +16,11 @@ bash packaging/server-bundle.sh
 )
 
 version=$(uv run --project backend python -c 'from importlib.metadata import version; print(version("verstehen"))')
+arch=$(uname -m)
 bundle=backend/dist/Verstehen.app
 mkdir -p dist
-image="dist/verstehen-${version}-macos-$(uname -m).dmg"
-lipo -verify_arch "$(uname -m)" "$bundle/Contents/MacOS/verstehen"
+image="dist/verstehen-${version}-macos-${arch}.dmg"
+lipo "$bundle/Contents/MacOS/verstehen" -verify_arch "$arch"
 
 temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/verstehen-macos.XXXXXX")
 trap 'if [[ -d "$temp_dir/mounted/Verstehen.app" ]]; then hdiutil detach "$temp_dir/mounted" || exit 1; fi; rm -rf "$temp_dir"' EXIT

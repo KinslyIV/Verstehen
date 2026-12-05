@@ -117,7 +117,7 @@ library finds the Qt libraries it links to, then runs the frozen `--self-check` 
   libraries. Neither Chromium nor the Claude Code CLI is bundled. `make app-image` refreshes the
   image.
 - **macOS packaging.** `make app-macos` uses the same PyInstaller spec on macOS. It builds
-  `Verstehen.app` with Qt's macOS frameworks and creates an ad hoc signed disk image. The build
+  an ad hoc signed `Verstehen.app` with Qt's macOS frameworks and puts it in a disk image. The build
   mounts the image, verifies its app signature, and runs the frozen self-check and window smoke
   test using Cocoa. The bundled entry point adds the usual Claude Code and Homebrew user paths
   for Finder launches. The hosted build targets Apple Silicon and the Qt wheels require macOS 14.
