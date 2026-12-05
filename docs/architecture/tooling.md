@@ -1,7 +1,7 @@
 # Tooling and packaging
 
 Owns how the code is checked, verified, run, built, and released: the Makefile, the custom checks,
-the fake model, the verify flows, the console entry, the desktop entry and self-check, the Arch package, the Android app build and its emulator loop, and CI.
+the fake model, the verify flows, the console entry, the desktop entry and self-check, the Arch and macOS packages, the Android app build and its emulator loop, and CI.
 
 ## Where things run
 
@@ -15,7 +15,7 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
 
 | Path | What it holds |
 |---|---|
-| `Makefile` | `setup`, `check` (= `check-backend` + `check-frontend`), `test`, `fmt`, `dev`, `verify`, `verify-run`, `verify-live`, `api-types`, `lock-migrations`, `app`, `app-image`, `android-setup`, `android-debug`, `android`, `android-key` (`AREA='...'` scopes test and flow targets to the 9 architecture areas; `SLOW=1` includes `@pytest.mark.slow` in area-scoped pytest runs) |
+| `Makefile` | `setup`, `check` (= `check-backend` + `check-frontend`), `test`, `fmt`, `dev`, `verify`, `verify-run`, `verify-live`, `api-types`, `lock-migrations`, `app`, `app-image`, `app-macos`, `android-setup`, `android-debug`, `android`, `android-key` (`AREA='...'` scopes test and flow targets to the 9 architecture areas; `SLOW=1` includes `@pytest.mark.slow` in area-scoped pytest runs) |
 | `tools/` | custom checks and runners, each tested in `tools/tests/`: `check_comments.py` (≤ 3 lines per comment block), `check_migrations.py` (migration lock), `check_feature_map.py` (every verify flow is in the feature map), `test_areas.py` (enforces 9-area organization across `backend/tests/<area>/`, frontend Vitest globs, and `app/verify/<area>/`, and routes `pytest`, `vitest`, and `verify`), `api_types.py` (generated types are fresh), `verify_build.py` (the SPA build guard), `dev.py` (`make dev`) |
 | `ruff.toml`, `*/ruff.toml`, `pyrefly.toml`, `backend/pyproject.toml` | Python 3.14 (`backend/.python-version`), heavy dependencies imported inside the functions that use them (guarded by `backend/tests/shell/test_startup_imports.py`), lint, banned APIs per package, types, import-linter layers, pytest (`live` and `slow` markers; xdist `-n auto` via `tools/test_areas.py`) |
 | `app/eslint.config.*`, Prettier, Vitest | frontend lint with boundaries, format, unit and browser-mode component tests |
@@ -26,8 +26,8 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
 | `app/verify/<area>/*.flow.ts`, `fixtures.ts`, helpers | fake-model Playwright flows grouped by the 9 architecture areas; `playwright.config.ts` |
 | `app/verify-live/`, `playwright.live.config.ts` | the one real-model flow (Claude Code Haiku) |
 | `backend/packaging/` | `verstehen.spec` (PyInstaller) and `entrypoint.py` (the frozen entry) |
-| `packaging/` | `Dockerfile` (the prepared `verstehen-build` Arch image), `build.sh`, `container.sh`, `compile.sh`, `PKGBUILD`, `smoke.py`, `icons/` (the package icons and the window icon), the desktop entry, and `android.sh` (the `make android-*` targets) |
-| `.github/workflows/ci.yml`, `release.yml` | CI on PRs and pushes to `main` (plus the debug `.apk` on PRs); releases on a `vX.Y.Z` tag (the Arch package, then the signed Android `.apk`) |
+| `packaging/` | `Dockerfile` (the prepared `verstehen-build` Arch image), `build.sh`, `container.sh`, `compile.sh`, `PKGBUILD`, `macos.sh`, `smoke.py`, `icons/` (the package icons and the window icon), the desktop entry, and `android.sh` (the `make android-*` targets) |
+| `.github/workflows/ci.yml`, `macos.yml`, `release.yml` | Ubuntu CI and Android debug builds on PRs into `main`; macOS disk images on PRs into `dev` and `main` and pushes to `main`; Arch, macOS, and signed Android releases on `vX.Y.Z` tags |
 | `.claude/skills/verify/SKILL.md` (also `.agents/skills/verify`) | the verify skill: how to run flows and what evidence to keep |
 
 ## How it works
@@ -116,6 +116,13 @@ library finds the Qt libraries it links to, then runs the frozen `--self-check` 
   `dist/verstehen-<version>-1-x86_64.pkg.tar.zst`; its `depends` lists the Qt and Chromium runtime
   libraries. Neither Chromium nor the Claude Code CLI is bundled. `make app-image` refreshes the
   image.
+- **macOS packaging.** `make app-macos` uses the same PyInstaller spec on macOS. It builds
+  `Verstehen.app` with Qt's macOS frameworks and creates an ad hoc signed disk image. The build
+  mounts the image, verifies its app signature, and runs the frozen self-check and window smoke
+  test using Cocoa. The bundled entry point adds the usual Claude Code and Homebrew user paths
+  for Finder launches. The hosted build targets Apple Silicon and the Qt wheels require macOS 14.
+  Settings → Sync uses the server wheel and requirements included in the app's resources.
+  The image travels through GitHub Actions as an artifact and is attached on tagged releases.
 - **Server provisioning.** The desktop SSH provisioner acquires an exclusive `install.lock`
   for the remote account before staging a new venv beside the live one. The lock stays held
   through deploy and recovery, including SSH reconnects. After an interrupted install that
@@ -141,10 +148,10 @@ library finds the Qt libraries it links to, then runs the frozen `--self-check` 
   `make android-debug`, and uploads the debug `.apk` as the `verstehen-debug-apk` artifact; it uses
   no secrets.
 - **Releases** (`release.yml`): bump the version in `backend/pyproject.toml`, the only version
-  file; merge, then push `vX.Y.Z`; the workflow checks the tag against it, runs `make app`, and publishes a GitHub Release; a second job then
-  builds the release `.apk` with the key from the `ANDROID_KEYSTORE_*` secrets and attaches it to
-  that release. It checks the secrets first and, when they are missing, skips the Android steps
-  with a `::notice::`, so the Arch release still succeeds.
+  file. After merge, push `vX.Y.Z`. The workflow checks the tag against the version and publishes
+  the Arch package. It builds the macOS image in parallel and attaches it after the release
+  exists. An Android job signs and attaches the `.apk` when the `ANDROID_KEYSTORE_*` secrets
+  are set.
 
 ## Traps found in M1–M9
 

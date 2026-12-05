@@ -1,9 +1,12 @@
 import re
+import sys
+import tomllib
 from pathlib import Path, PurePosixPath
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 root = Path(SPECPATH).parent
 spa = root.parent / "app" / "build"
+icons = root.parent / "packaging" / "icons"
 binaries = []
 datas = collect_data_files(
     "verstehen", includes=["store/migrations/*.sql", "teaching/prompts/**/*.md"]
@@ -12,7 +15,9 @@ datas += collect_data_files(
     "verstehen", include_py_files=True, includes=["core_plugins/**/*"],
     excludes=["**/__pycache__/**"],
 )
-datas += [(str(spa), "spa"), (str(root.parent / "packaging" / "icons"), "icons")]
+datas += [(str(spa), "spa"), (str(icons), "icons")]
+if sys.platform == "darwin":
+    datas += [(str(root / "dist" / "server-bundle"), "server-bundle")]
 datas += copy_metadata("verstehen", recursive=True)
 hiddenimports = collect_submodules("uvicorn") + ["pydantic_ai.mcp"]
 
@@ -72,8 +77,15 @@ def shipped(destination: str) -> bool:
 a = Analysis([str(root / "packaging/entrypoint.py")], pathex=[str(root / "src")],
              binaries=binaries, datas=datas, hiddenimports=hiddenimports,
              excludes=["playwright", "mcp.cli"])
-a.binaries = [entry for entry in a.binaries if shipped(entry[0])]
-a.datas = [entry for entry in a.datas if shipped(entry[0])]
+if sys.platform == "linux":
+    a.binaries = [entry for entry in a.binaries if shipped(entry[0])]
+    a.datas = [entry for entry in a.datas if shipped(entry[0])]
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="verstehen", console=True)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="verstehen",
+          console=sys.platform != "darwin")
 coll = COLLECT(exe, a.binaries, a.datas, name="verstehen")
+if sys.platform == "darwin":
+    version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
+    app = BUNDLE(coll, name="Verstehen.app", icon=str(icons / "256x256.png"),
+                 bundle_identifier="local.verstehen.app", version=version,
+                 info_plist={"LSMinimumSystemVersion": "14.0"})

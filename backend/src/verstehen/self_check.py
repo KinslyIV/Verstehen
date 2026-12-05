@@ -119,6 +119,52 @@ def check_qt_demo() -> str:
     return "offline Qt demo page loaded and probed"
 
 
+async def check_terminal_session() -> None:
+    from verstehen.terminal.pty_process import PtyProcess, TerminalExit, TerminalOutput
+    from verstehen.terminal.service import build_terminal_env
+
+    with tempfile.TemporaryDirectory(prefix="verstehen-terminal-") as directory:
+        terminal = PtyProcess.spawn(
+            terminal_id="self-check",
+            session_id="self-check",
+            pane_kind="shell",
+            argv=[
+                "/bin/sh",
+                "-c",
+                "echo READY >/dev/tty && read -r size && "
+                '[ "$(stty size)" = "$size" ] && exit 7; exit 9',
+            ],
+            cwd=Path(directory),
+            env=build_terminal_env(),
+        )
+        try:
+            with terminal.attach() as subscription:
+                output = subscription.undelivered
+                async with asyncio.timeout(10):
+                    while b"READY" not in output:
+                        event = await subscription.receive()
+                        if not isinstance(event, TerminalOutput):
+                            raise RuntimeError(
+                                "The shell exited before opening its controlling PTY"
+                            )
+                        output += event.data
+                    terminal.resize(rows=31, cols=93)
+                    terminal.write(b"31 93\n")
+                    async for event in subscription:
+                        if isinstance(event, TerminalExit) and event.exit_code == 7:
+                            return
+                raise RuntimeError(
+                    "The shell did not report the expected PTY size and exit code"
+                )
+        finally:
+            await terminal.terminate()
+
+
+def check_terminal() -> str:
+    asyncio.run(check_terminal_session())
+    return "shell opened its controlling PTY, read input, saw a resize, and exited"
+
+
 def check_headless() -> str:
     from playwright.sync_api import sync_playwright
 
@@ -218,8 +264,8 @@ def check_mcp() -> str:
 
 
 def run_self_check() -> bool:
-    demo_checks = (
-        [("qt-demo", check_qt_demo)]
+    platform_checks = (
+        [("qt-demo", check_qt_demo), ("terminal", check_terminal)]
         if is_desktop_bundle()
         else [("playwright", check_playwright), ("headless", check_headless)]
     )
@@ -229,7 +275,7 @@ def run_self_check() -> bool:
         ("pillow", check_pillow),
         ("regex", check_regex),
         ("prompts", check_prompts),
-        *demo_checks,
+        *platform_checks,
         ("claude-agent-sdk", check_claude),
         ("mcp", check_mcp),
     ]

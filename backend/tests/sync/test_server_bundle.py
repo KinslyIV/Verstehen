@@ -1,5 +1,4 @@
 import re
-import shlex
 import subprocess
 from pathlib import Path
 
@@ -8,7 +7,7 @@ import pytest
 from verstehen.sync import provision
 
 BACKEND = Path(__file__).parents[2]
-COMPILE_SCRIPT = BACKEND.parent / "packaging" / "compile.sh"
+BUILD_SCRIPT = BACKEND.parent / "packaging" / "server-bundle.sh"
 
 
 def assert_server_requirements(requirements: str) -> None:
@@ -36,16 +35,28 @@ def test_the_development_server_bundle_has_playwright_and_no_qt(
 
 
 def test_the_packaged_server_bundle_export_has_playwright_and_no_qt(tmp_path: Path):
-    line = next(
-        line
-        for line in COMPILE_SCRIPT.read_text("utf-8").splitlines()
-        if line.startswith("uv export")
+    subprocess.run(
+        ["bash", str(BUILD_SCRIPT), str(tmp_path)],
+        cwd=BACKEND.parent,
+        check=True,
+        capture_output=True,
     )
-    output = tmp_path / "requirements.txt"
-    command = [
-        str(output) if argument.endswith("requirements.txt") else argument
-        for argument in shlex.split(line)
-    ]
-    command[command.index("--project") + 1] = str(BACKEND)
-    subprocess.run(command, check=True, capture_output=True)
-    assert_server_requirements(output.read_text("utf-8"))
+    assert_server_requirements((tmp_path / "requirements.txt").read_text("utf-8"))
+    assert len(list(tmp_path.glob("verstehen-*.whl"))) == 1
+
+
+def test_frozen_desktop_finds_the_server_bundle_in_its_resources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    resources = tmp_path / "Frameworks"
+    bundle = resources / "server-bundle"
+    bundle.mkdir(parents=True)
+    (bundle / "requirements.txt").touch()
+    (bundle / "verstehen-test.whl").touch()
+    monkeypatch.delenv("VERSTEHEN_SERVER_BUNDLE", raising=False)
+    monkeypatch.setattr(
+        provision.sys, "executable", str(tmp_path / "MacOS" / "verstehen")
+    )
+    monkeypatch.setattr(provision.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(provision.sys, "_MEIPASS", str(resources), raising=False)
+    assert provision.locate_server_bundle() == bundle

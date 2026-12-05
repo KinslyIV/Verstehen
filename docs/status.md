@@ -5,6 +5,8 @@
 
 ## Where we are
 
+- **macOS (v0.3.6)** builds a tested Apple Silicon disk image on GitHub Actions and attaches it on tagged releases. Code sessions use the native Unix PTY backend on macOS and Linux. The Mac app is ad hoc signed.
+
 `M1–M9` are merged into `main` (`v0.1.0`): the teaching loop, real providers, question tools,
 compaction, background jobs, side chat, and the knowledge graph, plus CI, faster checks, and
 tag-driven Arch releases. See the [roadmap](roadmap.md).

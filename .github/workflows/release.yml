@@ -31,6 +31,24 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release create "$GITHUB_REF_NAME" dist/*.pkg.tar.zst --verify-tag --generate-notes
 
+  macos:
+    uses: ./.github/workflows/macos.yml
+    permissions:
+      contents: read
+
+  publish-macos:
+    needs: [release, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: verstehen-macos-arm64
+          path: dist
+      - name: Attach the .dmg to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/verstehen-*-macos-arm64.dmg --repo "$GITHUB_REPOSITORY" --clobber
+
   android:
     needs: release
     runs-on: ubuntu-latest
