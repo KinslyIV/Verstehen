@@ -37,6 +37,12 @@ make dev       # sidecar + Vite with a fresh temporary data dir; open http://loc
 the Arch laptop and install it with `sudo pacman -U <file>`, then open **Verstehen** from the
 launcher. `verstehen --self-check` confirms the frozen dependencies.
 
+On an Apple Silicon Mac with macOS 14 or newer, download `verstehen-<version>-macos-arm64.dmg`
+from the GitHub Release, open it, and drag **Verstehen** to **Applications**. The app is ad hoc
+signed. If macOS blocks first launch, approve it in **System Settings → Privacy & Security**
+with **Open Anyway**. To build locally on a Mac with uv, Node.js, and Apple Command Line Tools,
+run `make app-macos`. The macOS CI job also builds and tests the disk image on pull requests.
+
 The app uses the installed `claude` for Claude Code and signs in to ChatGPT in the browser.
 Demos are checked in the app's own Chromium; no browser needs to be installed.
 
@@ -44,7 +50,7 @@ Demos are checked in the app's own Chromium; no browser needs to be installed.
 
 Bump the version in `backend/pyproject.toml`, merge the PR with green CI, then on the merged commit run
 `git tag vX.Y.Z && git push origin vX.Y.Z`. The release workflow checks the tag against the version, builds the
-package, and publishes it to a GitHub Release. On the laptop:
+Arch package and macOS disk image and publishes them to a GitHub Release. On the laptop:
 
 ```sh
 gh release download vX.Y.Z -R KinslyIV/Verstehen -p '*.pkg.tar.zst'

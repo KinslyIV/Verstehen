@@ -22,7 +22,7 @@ from verstehen.terminal import (
     TerminalSubscription,
     available_agents,
     build_terminal_env,
-    pty_process,
+    pty_unix,
     resolve_pane_argv,
 )
 from verstehen.terminal.pty_process import (
@@ -632,7 +632,7 @@ def test_a_failed_start_closes_both_pty_fds(
         raise RuntimeError("cannot size the pty")
 
     monkeypatch.setattr(os, "openpty", recording_openpty)
-    monkeypatch.setattr(pty_process, "_set_window_size", failing_size)
+    monkeypatch.setattr(pty_unix, "_set_window_size", failing_size)
 
     async def scenario() -> None:
         service = TerminalService()
@@ -652,9 +652,9 @@ def test_foreground_groups_ignore_a_missing_foreground_group_and_never_include_o
     _configure_clean_shell(monkeypatch, tmp_path)
 
     async def scenario() -> tuple[set[int], set[int], set[int], int]:
-        service = TerminalService()
+        terminal = pty_unix.UnixPty(["/bin/sh"], tmp_path, build_terminal_env(), 24, 80)
+        terminal.start(lambda _: None, lambda _: None)
         try:
-            terminal = service.open("session-1", "shell", tmp_path)
             real_tcgetpgrp = os.tcgetpgrp
             monkeypatch.setattr(os, "tcgetpgrp", lambda fd: 0)
             none_yet = terminal._foreground_groups()
@@ -665,7 +665,7 @@ def test_foreground_groups_ignore_a_missing_foreground_group_and_never_include_o
             monkeypatch.setattr(os, "tcgetpgrp", real_tcgetpgrp)
             return none_yet, negative, own, terminal.pid
         finally:
-            await service.close_all()
+            await terminal.terminate(0.5)
 
     none_yet, negative, own, shell_pid = asyncio.run(scenario())
     assert none_yet == negative == own == {shell_pid}

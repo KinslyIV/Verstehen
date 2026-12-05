@@ -602,6 +602,11 @@ def locate_server_bundle() -> Path:
     packaged = Path(sys.executable).resolve().parent / "server-bundle"
     if _has_bundle_files(packaged):
         return packaged
+    unpacked = getattr(sys, "_MEIPASS", None)
+    if unpacked:
+        bundled = Path(unpacked) / "server-bundle"
+        if _has_bundle_files(bundled):
+            return bundled
 
     if getattr(sys, "frozen", False):
         raise RuntimeError(

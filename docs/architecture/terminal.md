@@ -2,8 +2,7 @@
 
 Owns the **Code** session kind (`kind = "code"`): a project folder with tabbed terminals running a
 shell or a coding agent's own TUI (Claude Code, Codex, pi). Agent panes are Code agents (injected prompt, knowledge tools, resumed conversations; see Code agents below); their conversations are extracted into the graph ([graph](graph.md)).
-Verstehen-only, no LearnHarness counterpart ([decisions](../decisions.md#code-sessions)). Linux only
-(`setsid`, `pidfd`).
+Verstehen-only, no LearnHarness counterpart ([decisions](../decisions.md#code-sessions)). Available on Linux and macOS.
 
 ## Code map
 
@@ -11,7 +10,8 @@ Backend, `backend/src/verstehen/`:
 
 | File | What it holds |
 |---|---|
-| [`terminal/pty_process.py`](../../backend/src/verstehen/terminal/pty_process.py) | `PtyProcess`, `ScrollbackBuffer`, `TerminalSubscription` and its events |
+| [`terminal/pty_process.py`](../../backend/src/verstehen/terminal/pty_process.py) | `TerminalBackend` contract, `PtyProcess`, scrollback, and subscription events |
+| [`terminal/pty_unix.py`](../../backend/src/verstehen/terminal/pty_unix.py), [`pty_child.py`](../../backend/src/verstehen/terminal/pty_child.py) | Unix PTY I/O and process ownership, with a launcher for macOS |
 | [`terminal/service.py`](../../backend/src/verstehen/terminal/service.py) | `TerminalService`: every live terminal by id and session; `build_terminal_env` |
 | [`terminal/agents.py`](../../backend/src/verstehen/terminal/agents.py) | pane kinds (`shell`, `claude`, `codex`, `pi`), `available_agents`, `resolve_pane_argv`, `TerminalRefused` |
 | [`terminal/code_agent.py`](../../backend/src/verstehen/terminal/code_agent.py), [`terminal/transcript_files.py`](../../backend/src/verstehen/terminal/transcript_files.py) | `CodeAgentLauncher` and `CodeAgentLaunch`: per-pane token, private launch directory, the Claude Code and Codex flags and pi's generated extension, the resume check; where each agent keeps its transcripts |
@@ -45,11 +45,12 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
 
 ## Processes
 
-- **`PtyProcess`** opens a PTY with `os.openpty()` and starts the child with `subprocess.Popen` through
-  `setsid --ctty`, so no Python runs between fork and exec. Size is set with `TIOCSWINSZ`. Output is
-  read with `loop.add_reader` on the master fd; writes queue and drain with `add_writer`.
-- **Exit is reaped with a `pidfd`**, independent of output, so a quiet or output-blocked child still
-  ends the terminal and notifies subscribers (`TerminalExit`).
+- **`PtyProcess`** owns pane dimensions, scrollback, and subscriber events. It uses
+  `TerminalBackend` for input, output, resize, and exit. `UnixPty` opens a PTY with `os.openpty()`,
+  sets its size with `TIOCSWINSZ`, and uses nonblocking file descriptor I/O.
+- **Child launch and exit** depend on the OS. Linux runs `setsid --ctty` and watches a `pidfd`.
+  macOS starts a fresh helper process that calls `login_tty` and replaces itself with the shell
+  or agent. The Mac backend polls for exit every 50 ms independently of PTY output.
 - **`terminate`** is idempotent: SIGHUP to the shell's process group and the PTY's foreground group
   (`tcgetpgrp`, never the app's own), then SIGKILL after a 0.5 s grace. Closing a terminal ends its
   foreground job too.
@@ -142,7 +143,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   desktop CSP allows `ws://127.0.0.1:*`.
 - **The WebSocket** also needs an `Origin` equal to the addressed origin (`websocket_refusal`), is
   refused before `accept` with an HTTP denial, and sends 1000 on exit and 4001 on lag.
-- **Fonts.** `fc-list :spacing=mono` lists families. `font-file` resolves the family with `fc-match`
+- **Fonts.** macOS uses the default monospace font when Fontconfig is absent. `fc-list :spacing=mono` lists families. `font-file` resolves the family with `fc-match`
   and serves only a `.ttf`, `.otf`, or `.ttc` that fontconfig itself lists as monospace. `style`
   (`regular`, `bold`, `italic`, `bold-italic`) maps to `weight`/`slant` patterns; the match must
   report the requested family, and `fc-query` on the matched file and face index must show the file

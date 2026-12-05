@@ -25,13 +25,14 @@ async def check_migration(path: Path) -> None:
 
 
 def smoke_env(data_dir: str) -> dict[str, str]:
-    """Offscreen Qt; Chromium needs --no-sandbox in the build container, never in the app itself."""
+    """Use Cocoa on macOS and offscreen Qt in the Arch build container."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("VERSTEHEN_")}
-    env.update(
-        VERSTEHEN_DATA_DIR=data_dir,
-        QT_QPA_PLATFORM="offscreen",
-        QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu --no-sandbox",
-    )
+    env["VERSTEHEN_DATA_DIR"] = data_dir
+    if sys.platform == "darwin":
+        env["QT_QPA_PLATFORM"] = "cocoa"
+    else:
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        env["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu --no-sandbox"
     return env
 
 
@@ -59,6 +60,20 @@ def wait_until_gone(session_id: int) -> list[str]:
 
 def session_members(session_id: int) -> list[str]:
     """Names of the live processes in the app's session; exited children awaiting a reaper do not count."""
+    if sys.platform == "darwin":
+        processes = subprocess.check_output(
+            ["ps", "-axo", "pid=,stat=,comm="], text=True
+        )
+        members = []
+        for line in processes.splitlines():
+            pid, state, command = line.split(maxsplit=2)
+            if not state.startswith("Z"):
+                try:
+                    if os.getsid(int(pid)) == session_id:
+                        members.append(f"{pid}:{command}")
+                except ProcessLookupError:
+                    continue
+        return members
     members = []
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
@@ -105,7 +120,8 @@ def check_qt_libraries_resolve(app_dir: Path) -> None:
 
 
 def smoke(binary: Path) -> None:
-    check_qt_libraries_resolve(binary.parent)
+    if sys.platform == "linux":
+        check_qt_libraries_resolve(binary.parent)
     with tempfile.TemporaryDirectory(prefix="verstehen-smoke-") as directory:
         env = smoke_env(directory)
         subprocess.run([binary, "--self-check"], env=env, check=True, timeout=120)
@@ -128,6 +144,9 @@ def smoke(binary: Path) -> None:
                     "window API calls with the cookie: 200; / served; health without cookie: 403; "
                     "SIGTERM: exit 0, no process left; migrations: OK"
                 )
+            except Exception:
+                print(read_log(directory), file=sys.stderr)
+                raise
             finally:
                 if process.poll() is None:
                     os.killpg(process.pid, signal.SIGKILL)

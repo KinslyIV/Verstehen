@@ -3,18 +3,36 @@ import sys
 from pathlib import Path
 
 from verstehen.arguments import parse_arguments
-from verstehen.cli import main
+from verstehen.terminal.pty_child import PTY_CHILD_FLAG, exec_on_pty
 
 SERVER_REFUSED = (
     "The desktop app has no server mode. Server mode runs from the server bundle "
     "that Settings → Sync installs on the server."
 )
 
-arguments = parse_arguments()
-if arguments.server:
-    sys.exit(SERVER_REFUSED)
-if len(sys.argv) == 1:
-    arguments.command = "desktop"
-os.environ.setdefault("VERSTEHEN_SPA_DIR", str(Path(sys._MEIPASS) / "spa"))
-os.environ.setdefault("VERSTEHEN_ICONS_DIR", str(Path(sys._MEIPASS) / "icons"))
-main(arguments)
+
+def run() -> None:
+    if sys.argv[1:2] == [PTY_CHILD_FLAG]:
+        exec_on_pty(sys.argv[2:])
+        return
+    arguments = parse_arguments()
+    if arguments.server:
+        sys.exit(SERVER_REFUSED)
+    if len(sys.argv) == 1:
+        arguments.command = "desktop"
+    os.environ.setdefault("VERSTEHEN_SPA_DIR", str(Path(sys._MEIPASS) / "spa"))
+    os.environ.setdefault("VERSTEHEN_ICONS_DIR", str(Path(sys._MEIPASS) / "icons"))
+    if sys.platform == "darwin":
+        paths = os.get_exec_path() + [
+            str(Path.home() / ".local/bin"),
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+        ]
+        os.environ["PATH"] = os.pathsep.join(dict.fromkeys(paths))
+    from verstehen.cli import main
+
+    main(arguments)
+
+
+if __name__ == "__main__":
+    run()
