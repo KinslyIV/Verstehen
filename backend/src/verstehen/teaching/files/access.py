@@ -2,6 +2,7 @@ import asyncio
 import os
 import re
 import stat
+import unicodedata
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -75,7 +76,7 @@ def protected_real_path(path: Path) -> Path:
 
 
 def folded(path: Path) -> Path:
-    return Path(str(path).lower())
+    return Path(unicodedata.normalize("NFD", str(path).casefold()))
 
 
 def sensitive_home_paths(home: Path) -> set[Path]:
@@ -119,11 +120,11 @@ def plugin_data_paths(directories: set[Path]) -> set[Path]:
 
 
 def in_plugin_data(path: Path, directories: set[Path]) -> bool:
-    """Whether the path is inside `<data dir>/plugins/<id>/data`."""
+    """Check normalized paths for `<data dir>/plugins/<id>/data`."""
     for directory in directories:
-        plugins = folded(directory / "plugins")
-        if folded(path).is_relative_to(plugins):
-            parts = folded(path).relative_to(plugins).parts
+        plugins = directory / "plugins"
+        if path.is_relative_to(plugins):
+            parts = path.relative_to(plugins).parts
             if parts[1:2] == ("data",):
                 return True
     return False
@@ -189,8 +190,10 @@ class SourceAccess:
         self.home = home
         self.restricted = settings.restricted
         self.protected_home = sensitive_home_paths(home)
-        self.credential_dirs, self.credentials = credential_paths(home, data_dir)
-        self.plugin_data = plugin_data_paths(self.credential_dirs)
+        credential_dirs, credentials = credential_paths(home, data_dir)
+        self.credential_dirs = {folded(path) for path in credential_dirs}
+        self.credentials = {folded(path) for path in credentials}
+        self.plugin_data = plugin_data_paths(credential_dirs)
         self.folders: list[Path] = []
         self.files: list[Path] = []
         self.unavailable = 0
@@ -234,14 +237,15 @@ class SourceAccess:
                 self.files.append(real)
 
     def denied(self, path: Path) -> bool:
-        name = path.name.lower()
+        path = folded(path)
+        name = path.name
         return (
             name == ".env"
             or name.startswith(".env.")
-            or any(folded(path).is_relative_to(root) for root in self.protected_home)
+            or any(path.is_relative_to(root) for root in self.protected_home)
             or any(path.is_relative_to(root) for root in self.credentials)
             or in_plugin_data(path, self.credential_dirs)
-            or any(folded(path).is_relative_to(root) for root in self.plugin_data)
+            or any(path.is_relative_to(root) for root in self.plugin_data)
             or name in CREDENTIAL_NAMES
             or LH_TEMP.fullmatch(name) is not None
             or (
@@ -328,7 +332,12 @@ async def session_source_access(
 
 
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-TRAVERSE_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+TRAVERSE_FLAGS = (
+    getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+    | os.O_DIRECTORY
+    | os.O_NOFOLLOW
+    | os.O_CLOEXEC
+)
 FILE_FLAGS = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
 
 

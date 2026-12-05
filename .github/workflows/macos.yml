@@ -31,6 +31,10 @@ jobs:
           test "$(uname -m)" = arm64
           uv run --project backend --locked pytest backend/tests/terminal/test_terminal_service.py \
             -k 'resize_reaches_child_pty or worker_thread_with_other_threads or foreground_job_that_ignores_sighup or leaves_the_pty'
+      - name: Test native file access
+        run: |
+          uv run --project backend --locked pytest backend/tests/teaching/test_session_source_access.py \
+            -k 'execute_only_ancestor or protected_paths_ignore_case'
       - run: make app-macos
       - name: Upload the tested .dmg
         uses: actions/upload-artifact@v7
