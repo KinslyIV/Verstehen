@@ -18,19 +18,23 @@ test('sidebar-folders', async ({ page, request }) => {
 		(await organization()).folders.find((folder: Folder) => folder.name === name);
 	const dragRow = (id: string) => page.locator(`[data-source-drag-row="${id}"]`);
 	const folderRow = (id: string) => page.getByTestId(`sidebar-folder-row-${id}`);
-	const folderMenu = (name: string) =>
-		page.getByRole('button', { name, exact: true }).click({ button: 'right' });
+	const folderButton = (name: string) => page.getByRole('button', { name, exact: true });
+	const folderMenu = (name: string) => folderButton(name).click({ button: 'right' });
 	const algebraLink = page.getByRole('link', { name: /Algebra basics/ });
 	const geometryLink = page.getByRole('link', { name: /Geometry proofs/ });
 	const nameInput = page.getByTestId('source-name-input');
+	const submitFolderName = async (name: string) => {
+		await nameInput.fill(name);
+		await nameInput.press('Enter');
+		await expect(folderButton(name)).toBeVisible();
+	};
 
 	await page.goto('/session/new');
 	await expect(algebraLink).toBeVisible();
 
 	// Add folder: an inline row, then a closed folder row above the sessions.
 	await page.getByTestId('sidebar-add-folder').click();
-	await nameInput.fill('Maths');
-	await nameInput.press('Enter');
+	await submitFolderName('Maths');
 	const { id: mathsId } = await folderNamed('Maths');
 	await expect(folderRow(mathsId)).toContainText('Maths');
 	await expect(page.getByTestId(`sidebar-folder-${mathsId}`)).toHaveAttribute(
@@ -65,15 +69,13 @@ test('sidebar-folders', async ({ page, request }) => {
 	// Rename and New subfolder through the folder menu.
 	await folderMenu('Maths');
 	await page.getByRole('menuitem', { name: 'Rename' }).click();
-	await nameInput.fill('Mathematics');
-	await nameInput.press('Enter');
+	await submitFolderName('Mathematics');
 	await expect(folderRow(mathsId)).toContainText('Mathematics');
 	expect((await folderNamed('Mathematics')).id).toBe(mathsId);
 
 	await folderMenu('Mathematics');
 	await page.getByRole('menuitem', { name: 'New subfolder' }).click();
-	await nameInput.fill('Linear');
-	await nameInput.press('Enter');
+	await submitFolderName('Linear');
 	const linear = await folderNamed('Linear');
 	expect(linear.parent_id).toBe(mathsId);
 	await expect(folderRow(linear.id)).toContainText('Linear');
@@ -134,8 +136,7 @@ test('sidebar-folders', async ({ page, request }) => {
 	await expect.poll(async () => (await organization()).placements[algebra]?.folder_id).toBeNull();
 	await folderMenu('Mathematics');
 	await page.getByRole('menuitem', { name: 'New subfolder' }).click();
-	await nameInput.fill('Pair');
-	await nameInput.press('Enter');
+	await submitFolderName('Pair');
 	await expect(folderRow((await folderNamed('Pair')).id)).toBeVisible();
 	await folderMenu('Mathematics');
 	await page.getByRole('menuitem', { name: 'Delete' }).click();

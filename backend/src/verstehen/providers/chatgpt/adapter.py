@@ -172,14 +172,20 @@ class ChatGPTAccountAdapter:
             body = await provider.client.get(
                 "/models", cast_to=dict, options={"timeout": 15, "max_retries": 0}
             )
-        entries = body["models"]
+        has_visibility = "models" in body
+        entries = body.get("models" if has_visibility else "data")
         if not isinstance(entries, list):
             raise ValueError("Invalid model list")
         models = []
         for entry in entries:
-            if not isinstance(entry, dict) or entry.get("visibility") != "list":
+            if not isinstance(entry, dict):
                 continue
-            model_id, name = entry.get("slug"), entry.get("display_name")
+            if has_visibility:
+                if entry.get("visibility") != "list":
+                    continue
+                model_id, name = entry.get("slug"), entry.get("display_name")
+            else:
+                model_id = name = entry.get("id")
             if (
                 not isinstance(model_id, str)
                 or not model_id
