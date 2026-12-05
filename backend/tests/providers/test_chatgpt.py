@@ -203,6 +203,39 @@ def test_models_filter_visibility_known_data_and_keep_account_bearers_separate(
     asyncio.run(scenario())
 
 
+def test_public_model_list_uses_ids_and_keeps_known_models(tmp_path: Path):
+    async def scenario():
+        store = CredentialsStore(tmp_path)
+        store.sign_in(credentials())
+
+        def response(request: httpx2.Request):
+            assert request.url == "https://api.openai.com/v1/models"
+            return httpx2.Response(
+                200,
+                json={
+                    "object": "list",
+                    "data": [
+                        {"object": "model", "id": "gpt-5"},
+                        {"object": "model", "id": "unknown-model"},
+                        {"object": "model", "id": None},
+                    ],
+                },
+            )
+
+        adapter = ChatGPTAccountAdapter(
+            store, lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(response))
+        )
+        try:
+            offered = await adapter.models((await adapter.accounts())[0])
+            assert [(model.id, model.name) for model in offered] == [("gpt-5", "gpt-5")]
+            assert offered[0].accepts_images
+            assert offered[0].default_thinking_level == "medium"
+        finally:
+            await adapter.close()
+
+    asyncio.run(scenario())
+
+
 def test_provider_refresh_is_persisted_and_replayed_without_losing_other_account(
     tmp_path: Path,
 ):
