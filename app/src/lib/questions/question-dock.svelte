@@ -164,7 +164,7 @@
 					to?.kind === 'columns'
 						? anchors
 						: anchors.filter((a) => a.edge === 'top' && a.section === questionPart),
-				focused: card && visibleFocused(card)
+				focused: (viewport ?? card) && visibleFocused((viewport ?? card)!)
 			};
 		}
 	}));
@@ -188,16 +188,16 @@
 				(toWhole) => {
 					if (!expanded || !questionPart || holdingPosition || switchPosition) return;
 					const anchors = captureReadingPosition(questionPart, optionsPart, !toWhole && !!columns);
-					const focused = visibleFocused(panel);
+					const focused = visibleFocused(frame);
 					if (!anchors.length && !focused) return;
 					return () => {
 						stopHeightHold?.();
 						holdingPosition = true;
 						stopHeightHold = holdAcrossSwitch(
-							panel,
+							frame,
 							() => {
 								restoreReadingPosition(anchors);
-								if (focused && panel.ownerDocument.activeElement === focused) revealFocused(panel);
+								if (focused && frame.ownerDocument.activeElement === focused) revealFocused(frame);
 							},
 							{
 								onStop: () => {
@@ -246,18 +246,18 @@
 		void arrangement;
 		const position = switchPosition;
 		switchPosition = null;
-		if (!position || !card) return;
+		const host = viewport ?? card;
+		if (!position || !host) return;
 		const { anchors, focused } = position;
-		const root = card;
 		if (!anchors.length && !focused) return;
 		stopHeightHold?.();
 		stopHeightHold = null;
 		holdingPosition = true;
 		return holdAcrossSwitch(
-			root,
+			host,
 			() => {
 				restoreReadingPosition(anchors);
-				if (focused && root.ownerDocument.activeElement === focused) revealFocused(root);
+				if (focused && host.ownerDocument.activeElement === focused) revealFocused(host);
 			},
 			{ onStop: () => (holdingPosition = false) }
 		);

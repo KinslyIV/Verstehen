@@ -194,3 +194,46 @@ test('shortening_to_whole_card_scroll_keeps_the_reading_position_and_focused_thi
 	await expect.poll(() => viewport.style.overflowY).toBe('auto');
 	expect(inBox(viewport.getBoundingClientRect(), thinking)).toBe(true);
 });
+
+test('switching_to_whole_card_scroll_keeps_a_focused_reading_thinking_editor_in_view', async () => {
+	const paragraphs = Array.from(
+		{ length: 14 },
+		(_, i) =>
+			`Paragraph ${i + 1}. The company records every delivery in a ledger for the morning route.`
+	).join('\n\n');
+	const question = parseQuestionInput('quiz', {
+		...probeArguments,
+		type: 'check',
+		question: paragraphs
+	})!;
+	const baseProps = {
+		question,
+		expanded: true,
+		teach: true,
+		requiresReveal: true,
+		busy: false,
+		modelMenuOpen: false,
+		onexpand: () => {},
+		onstop: () => {},
+		onsubmit: () => {}
+	};
+	const screen = await render(QuestionDock, { ...baseProps, columnHeight: 560 });
+	await screen.getByTestId('teach-check-reveal').click();
+	const viewport = screen.container.querySelector<HTMLElement>('[data-dock-viewport]')!;
+	const area = screen.container.querySelector<HTMLElement>('[data-dock-scroll-area]')!;
+	await expect.poll(() => viewport.style.overflowY).toBe('visible');
+	await expect.poll(() => area.scrollHeight > area.clientHeight).toBe(true);
+
+	const p8 = screen.getByText(/Paragraph 8\./).element();
+	area.scrollTop += p8.getBoundingClientRect().top - area.getBoundingClientRect().top;
+	const reading = screen
+		.getByRole('textbox', { name: 'Thinking while reading' })
+		.element() as HTMLElement;
+	reading.focus();
+
+	await screen.rerender({ ...baseProps, columnHeight: 240 });
+	await expect.poll(() => viewport.style.overflowY).toBe('auto');
+	const box = viewport.getBoundingClientRect();
+	const rect = reading.getBoundingClientRect();
+	expect(rect.bottom > box.top && rect.top < box.bottom).toBe(true);
+});

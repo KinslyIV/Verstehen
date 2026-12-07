@@ -441,3 +441,41 @@ test('an_answered_card_on_a_phone_runs_no_probes', async () => {
 		await page.viewport(1280, 800);
 	}
 });
+
+test('a_wide_diagram_in_a_stacked_question_widens_the_card_up_to_the_budget', async () => {
+	const wideDiagram = [
+		'```mermaid',
+		'graph LR',
+		'  A[Observe the first thing carefully] --> B[Explain what happened in detail]',
+		'  B --> C[Practice it several times] --> D[Check the final result]',
+		'```'
+	].join('\n');
+	const question = parseQuestionInput('recall', {
+		question: `Trace this pipeline:\n\n${wideDiagram}`,
+		correctAnswer: 'A through D.'
+	})!;
+	const layouts: (QuestionLayout | null)[] = [];
+	const screen = await render(QuestionDock, {
+		...dockProps('stacked-diagram-q', request, layouts),
+		question
+	});
+	const dock = dockOf(screen);
+	await expect
+		.poll(() => dock.querySelector('[data-testid="md-mermaid"] .diagram > svg'), { timeout: 15000 })
+		.not.toBeNull();
+	const svg = dock.querySelector<SVGSVGElement>('[data-testid="md-mermaid"] .diagram > svg')!;
+	expect(svg.viewBox.baseVal.width).toBeGreaterThan(request.base);
+	await expect.poll(() => layouts.at(-1)?.width ?? 0).toBeGreaterThan(request.base);
+	expect(layouts.at(-1)?.kind).toBe('stacked');
+	expect(layouts.at(-1)?.width).toBeLessThanOrEqual(request.available);
+});
+
+test('an_answered_card_measures_its_stand_in_at_the_pending_docks_base_text_size', async () => {
+	const { card } = await answered('answered-base-font-q', 1200);
+	await settle();
+	await settle();
+	await expect.poll(() => card.dataset.questionLayout).toBe('columns');
+	const host = card.querySelector<HTMLElement>('[data-question-layout-host]')!;
+	expect(getComputedStyle(card).fontSize).toBe('14px');
+	expect(getComputedStyle(host).fontSize).toBe('16px');
+});

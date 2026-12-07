@@ -119,6 +119,34 @@ test('moving_from_options_in_stacked_to_columns_keeps_the_end_of_the_question_be
 	expect(right.scrollTop).toBe(75);
 });
 
+test('staying_stacked_when_scrolled_to_options_keeps_the_visible_option_row', () => {
+	const { viewport, area } = dock(0);
+	area.replaceChildren();
+	const question = el('div', 'height:450px', {}, 'question');
+	const options = el('div', 'height:450px;position:relative');
+	const row = el('button', 'position:absolute;top:120px;height:25px;width:100px', {
+		'data-question-row': '2'
+	});
+	options.append(row);
+	area.append(question, options);
+	area.scrollTop = 540;
+	const anchors = captureReadingPosition(question, options, false);
+	expect(anchors.map((a) => a.target)).toEqual([row]);
+	const before = row.getBoundingClientRect().top - area.getBoundingClientRect().top;
+
+	// Uncap the inner area and scroll the whole viewport instead.
+	area.style.height = 'auto';
+	area.style.overflowY = 'visible';
+	viewport.style.height = '200px';
+	viewport.style.overflowY = 'auto';
+	restoreReadingPosition(anchors);
+	expect(viewport.scrollTop).toBeGreaterThan(0);
+	expect(row.getBoundingClientRect().top - viewport.getBoundingClientRect().top).toBeCloseTo(
+		before,
+		0
+	);
+});
+
 test('moving_from_the_question_text_keeps_its_first_visible_line_at_the_same_place', () => {
 	const { area } = dock(0);
 	area.replaceChildren();

@@ -280,6 +280,7 @@ function surroundingWidth(media: Element, column: HTMLElement): number {
 
 function hiddenWrapper(doc: Document): HTMLElement {
 	const wrapper = doc.createElement('div');
+	wrapper.className = 'text-base';
 	wrapper.setAttribute('aria-hidden', 'true');
 	wrapper.setAttribute('inert', '');
 	Object.assign(wrapper.style, {
@@ -391,8 +392,16 @@ export function createQuestionProbe(parts: QuestionParts, host: HTMLElement = pa
 	/** Natural width of diagrams and images, plus every box around them up to the column's edge. */
 	const mediaNatural = (box: HTMLElement) => {
 		const source = parts.media ?? parts;
-		const live = box === questionBox ? source.question : source.options;
-		const liveImages = live ? [...live.querySelectorAll('img')] : [];
+		const liveImages =
+			box === stackedBox
+				? [
+						...(source.question?.querySelectorAll('img') ?? []),
+						...(source.options?.querySelectorAll('img') ?? [])
+					]
+				: [
+						...((box === questionBox ? source.question : source.options)?.querySelectorAll('img') ??
+							[])
+					];
 		let widest = 0;
 		for (const svg of box.querySelectorAll<SVGSVGElement>(MEDIA_SVG)) {
 			const natural = diagramWidth(svg);
@@ -519,7 +528,10 @@ export function measureQuestionContent(
 	options: Pick<MeasureOptions, 'base' | 'floor'>
 ): QuestionMeasure {
 	const { base, floor } = options;
-	const stackedNeed = probe.unbreakable(probe.stacked, base);
+	const stackedNeed = Math.max(
+		probe.unbreakable(probe.stacked, base),
+		probe.mediaNatural(probe.stacked)
+	);
 	if (!probe.answer) return { stackedNeed };
 	const [qh, ah] = probe.stackedHeights(base);
 	const triggered = twoColumnTriggered(qh, ah);

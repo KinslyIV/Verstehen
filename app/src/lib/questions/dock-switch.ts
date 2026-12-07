@@ -129,13 +129,24 @@ export function captureReadingPosition(
 	if (!scroller?.scrollTop) return [];
 	const { top, bottom } = view(scroller);
 	if (question.getBoundingClientRect().bottom <= top) {
-		if (!toColumns) return [];
 		const row =
 			options &&
 			[...options.querySelectorAll('[data-question-row]')].find((el) => {
 				const r = el.getBoundingClientRect();
 				return r.bottom > top && r.top < bottom;
 			});
+		if (!toColumns) {
+			return options && row
+				? [
+						{
+							section: options,
+							target: row,
+							edge: 'top',
+							inset: row.getBoundingClientRect().top - top
+						}
+					]
+				: [];
+		}
 		return [
 			{ section: question, target: question, edge: 'bottom', inset: 8 },
 			...(options && row ? [{ section: options, target: row, edge: 'top' as const, inset: 0 }] : [])
