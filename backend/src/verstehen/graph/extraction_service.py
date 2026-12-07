@@ -288,6 +288,7 @@ class ExtractionService:
         def cleanup(finished: asyncio.Task[EmissionStats]) -> None:
             if self.tasks.get(source) is finished:
                 self.tasks.pop(source, None)
+                self.runs.pop(source, None)
                 self.changed()
 
         task.add_done_callback(cleanup)
@@ -327,17 +328,23 @@ class ExtractionService:
             started_at=self.last_started_at,
         )
 
-        async def prepare() -> tuple[bool, SessionCoverage | None]:
-            await self.ready(purpose)
+        async def current_coverage() -> SessionCoverage | None:
             current = await self.sessions_store.get(session_id)
             if current is None:
-                return False, None
-            cov = await (
+                return None
+            return await (
                 self.code_coverage(session_id)
                 if current.kind == "code"
                 else self.coverage(session_id)
             )
-            return True, cov
+
+        async def prepare() -> tuple[bool, SessionCoverage | None]:
+            cov = await current_coverage()
+            if cov is None or cov.uncovered_count == 0:
+                return cov is not None, cov
+            await self.ready(purpose)
+            cov = await current_coverage()
+            return cov is not None, cov
 
         prep: asyncio.Task[tuple[bool, SessionCoverage | None]] = asyncio.create_task(
             prepare()

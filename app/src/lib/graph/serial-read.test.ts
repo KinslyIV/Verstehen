@@ -85,3 +85,17 @@ test('overlapping_polled_loads_keep_one_timer_so_stop_ends_every_read', async ()
 		vi.useRealTimers();
 	}
 });
+
+test('a_read_queued_behind_an_active_one_does_not_start_after_stop', async () => {
+	const finish = deferred<void>();
+	const read = vi.fn(async () => {
+		if (read.mock.calls.length === 1) await finish.promise;
+	});
+	const poll = runPolledRead(read, () => false, 2000);
+	const active = poll.load();
+	const queued = poll.load();
+	poll.stop();
+	finish.resolve();
+	await Promise.all([active, queued]);
+	expect(read).toHaveBeenCalledTimes(1);
+});

@@ -103,6 +103,16 @@ def test_session_create_writes_graph_marker_before_first_input_and_returns_cover
             "aborted": False
         }
         response = client.post("/api/graph/coverage/extract", json={"session_id": id})
+        assert response.status_code == 200 and response.json() == {"started": False}
+
+        async def seed():
+            await app.state.session_service.entries_store.append(
+                id, [AssistantEntry(parts=[TextPart(text="Teaching")])]
+            )
+
+        assert client.portal is not None
+        client.portal.call(seed)
+        response = client.post("/api/graph/coverage/extract", json={"session_id": id})
         assert (
             response.status_code == 503
             and response.json()["code"] == "models_not_configured"

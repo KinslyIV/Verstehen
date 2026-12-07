@@ -31,9 +31,9 @@ export function runPolledRead(
 	isRunning: () => boolean,
 	intervalMs = 2000
 ): RunPolledRead {
-	const serial = serialRead(read);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let stopped = false;
+	const serial = serialRead(() => (stopped ? Promise.resolve() : read()));
 
 	const load = async () => {
 		if (stopped) return;

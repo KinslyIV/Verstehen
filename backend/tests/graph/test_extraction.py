@@ -2125,6 +2125,47 @@ def test_abort_during_start_readiness_cancels_cleanly_and_returns_none(tmp_path)
     asyncio.run(scenario())
 
 
+def test_aborting_an_admitted_run_before_it_executes_clears_its_queued_status(
+    tmp_path,
+):
+    async def scenario():
+        async def respond(messages, info):
+            raise AssertionError("no model calls")
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="Teaching")])]
+            )
+            run = await start_run(service, session.id)
+            assert service.abort(session.id) is True
+            await asyncio.gather(run, return_exceptions=True)
+
+            assert not service.running(session.id)
+            assert not service.statuses()
+
+    asyncio.run(scenario())
+
+
+def test_a_fully_covered_session_starts_nothing_without_checking_readiness(tmp_path):
+    async def scenario():
+        async def respond(messages, info):
+            raise AssertionError("no model calls")
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+
+            async def ready(purpose):
+                raise TimeoutError("provider timed out")
+
+            service.ready = ready
+            assert await service.start(session.id) is None
+            assert not service.running(session.id)
+            assert session.id not in service.failure_reasons
+
+    asyncio.run(scenario())
+
+
 def test_notes_import_refusals_and_placement_retention(tmp_path):
     async def scenario():
         mode = "ok"
