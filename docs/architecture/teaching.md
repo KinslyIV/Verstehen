@@ -62,8 +62,8 @@ Frontend, `app/src/lib/`:
   full width below): 23rem floors, 70ch maxima, a diagram's or image's natural width as the preferred
   minimum. The card is one DOM subtree (`display: contents` wrappers when stacked), so focus and the
   caret survive a switch, and `dock-switch.ts` keeps the reading position. Answered cards use the
-  same rule in columns at transcript width, measured when they near the screen. The phone never adapts. The dock's height budget (`dock-height.ts`, LH's `dock-height.ts`) subtracts the fixed controls from the
-  transcript's height and caps the areas with `--dock-max-h`; below about three lines the whole card scrolls (`data-dock-viewport`).
+  same rule in columns at transcript width, measured when they near the screen. The phone never adapts. The dock's height budget (`dock-height.ts`, LH's `dock-height.ts`, shared by `question-dock.svelte` and `practice-dock.svelte`) subtracts the fixed controls from the
+  transcript's height and caps the areas with `--dock-max-h`; below about three lines the whole card scrolls (`data-dock-viewport`) while keeping reading position and visible focus.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.
