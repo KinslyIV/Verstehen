@@ -107,10 +107,18 @@ def test_ci_builds_the_debug_apk_only_for_pull_requests_without_secrets():
     assert "path: dist/verstehen-*-debug.apk" in job
 
 
-def test_ci_keeps_its_triggers_and_original_job():
+def test_ci_keeps_its_triggers_and_parallel_jobs():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     assert (
         "on:\n  pull_request:\n    branches: [main]\n  push:\n    branches: [main]\n"
         in workflow
     )
-    assert "\n  ci:\n" in workflow and "      - run: make verify\n" in workflow
+    assert (
+        "\n  check-backend:\n" in workflow
+        and "      - run: make check-backend\n" in workflow
+    )
+    assert (
+        "\n  check-frontend:\n" in workflow
+        and "      - run: make check-frontend\n" in workflow
+    )
+    assert "\n  verify:\n" in workflow and "      - run: make verify\n" in workflow
