@@ -5,6 +5,9 @@
 
 ## Where we are
 
+- **Idle memory cleanup triggers** (`fix/idle-cleanup-triggers`): `scheduleCleanup` now also runs
+  when the window goes hidden (`visibilitychange`) and when Code terminal panes or evicted sessions
+  are disposed.
 - **Code terminal keepalive** (`t3/code-terminal-keepalive`, [plan](plans/code-terminal-keepalive.md)):
   terminals keep their output and connections across tab and session switches. The cache holds
   five recently viewed sessions. Settings → Terminal includes **Screen reader support**, off by
