@@ -1,4 +1,6 @@
 import asyncio
+import logging
+import re
 import tempfile
 from functools import partial
 from pathlib import Path
@@ -13,19 +15,62 @@ from verstehen.store.settings import ModelPick
 
 from . import binary
 from .binary import BinaryStatus
-from .context import context_window
+from .context import context_window, initialize_metadata
 
 if TYPE_CHECKING:
     from claude_agent_sdk import ClaudeAgentOptions
 
     from .model import ClaudeCodeModel
 
+logger = logging.getLogger(__name__)
 THINKING_LEVELS: list[ThinkingEffort] = ["low", "medium", "high", "xhigh", "max"]
 MODEL_NAMES = {
     "opus": "Claude Opus",
     "sonnet": "Claude Sonnet",
     "haiku": "Claude Haiku",
 }
+RESOLVED_MODEL_PATTERN = re.compile(
+    r"^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[.*\])?$"
+)
+
+
+def format_model_name(
+    display_name: str | None, resolved_model: str | None
+) -> str | None:
+    if isinstance(display_name, str) and any(char.isdigit() for char in display_name):
+        name = display_name.strip()
+        return name if name.lower().startswith("claude ") else f"Claude {name}"
+    if isinstance(resolved_model, str):
+        match = RESOLVED_MODEL_PATTERN.fullmatch(resolved_model.strip())
+        if match:
+            family, major, minor = match.groups()
+            version = f"{major}.{minor}" if minor else major
+            return f"Claude {family.capitalize()} {version}"
+    return None
+
+
+async def discover_model_names(path: Path) -> dict[str, str]:
+    """Read display names for known Claude aliases from CLI init metadata."""
+    info = await initialize_metadata(path)
+    raw_models = info.get("models")
+    if not isinstance(raw_models, list):
+        return {}
+    names: dict[str, str] = {}
+    for entry in raw_models:
+        if not isinstance(entry, dict):
+            continue
+        value = entry.get("value")
+        if not isinstance(value, str) or value not in MODEL_NAMES:
+            continue
+        display = entry.get("displayName")
+        resolved = entry.get("resolvedModel")
+        formatted = format_model_name(
+            display if isinstance(display, str) else None,
+            resolved if isinstance(resolved, str) else None,
+        )
+        if formatted:
+            names[value] = formatted
+    return names
 
 
 def lockdown_options(
@@ -61,9 +106,12 @@ class ClaudeCodeAccountAdapter:
     def __init__(self, provider_events: bool = False):
         self.provider_events = provider_events
         self.inspection_lock = asyncio.Lock()
+        self.models_lock = asyncio.Lock()
         self.binary_identity: tuple[Path, int, int, int] | None = None
         self.binary_status: BinaryStatus | None = None
         self.runtime_limits: dict[tuple[str, str, str], int] = {}
+        self.model_names: dict[tuple[str, str], dict[str, str]] = {}
+        self.models_epoch = 0
         self.directory: tempfile.TemporaryDirectory[str] | None = None
 
     async def status(self) -> BinaryStatus:
@@ -107,7 +155,19 @@ class ClaudeCodeAccountAdapter:
         return status
 
     async def models(self, account: Account) -> list[CatalogModel]:
-        await self.available(account)
+        status = await self.available(account)
+        names = dict(MODEL_NAMES)
+        if status.path is not None and status.version is not None:
+            key = (str(status.path), status.version)
+            async with self.models_lock:
+                if key not in self.model_names:
+                    epoch = self.models_epoch
+                    discovered = await discover_model_names(status.path)
+                    if self.models_epoch == epoch:
+                        self.model_names[key] = discovered
+                    names.update(discovered)
+                else:
+                    names.update(self.model_names[key])
         return [
             CatalogModel(
                 id=model,
@@ -116,7 +176,7 @@ class ClaudeCodeAccountAdapter:
                 default_thinking_level=default_thinking_level(THINKING_LEVELS),
                 accepts_images=True,
             )
-            for model, name in MODEL_NAMES.items()
+            for model, name in names.items()
         ]
 
     async def build_model(self, account: Account, pick: ModelPick) -> ClaudeCodeModel:
@@ -146,7 +206,8 @@ class ClaudeCodeAccountAdapter:
         )
 
     def forget_models(self) -> None:
-        pass
+        self.models_epoch += 1
+        self.model_names.clear()
 
     def seen_limits(self) -> dict[str, int]:
         """The limits read for the binary already inspected, by model; never inspects or probes."""

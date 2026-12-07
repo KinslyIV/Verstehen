@@ -23,6 +23,10 @@ Local patches to upstream files:
    still hold until `ResultMessage`, so final usage, termination, and SDK cleanup stay ordered.
 6. `__init__.py`: no package re-exports, so importing `binary` or `adapter` does not load
    `claude_agent_sdk`; import from the submodules (`model`, `exceptions`, `diagnostics`).
+7. `_request.py`: `input_frames()` places a `cache_control: {"type": "ephemeral", "ttl": "1h"}`
+   breakpoint on the last non-thinking block of the replayed prefix (`frames[:-1]`), before
+   Claude Code's own `<system-reminder>` on the live final frame, so multi-turn and tool-loop
+   history hits prompt cache instead of being rewritten every step.
 
 App-owned files (not upstream): `adapter.py`, `binary.py`, and `context.py`.
 The adapter always supplies the discovered absolute CLI path and every lockdown option itself:

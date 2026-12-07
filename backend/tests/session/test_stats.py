@@ -145,16 +145,25 @@ def test_turns_are_labelled_by_plan_and_never_priced_as_zero():
 def test_cache_hit_rate_waits_for_a_positive_read_then_weighs_prompt_tokens():
     assert stats([call("a#1", 0)]).cache_hit_rate is None
     result = stats(
-        [call("a#1", 0, input=10, read=0, write=10), call("a#2", 1, input=0, read=80)]
+        [call("a#1", 0, input=20, read=0, write=10), call("a#2", 1, input=80, read=80)]
     )
     assert result.cache_hit_rate == 80 / 100
+
+
+def test_legacy_disjoint_usage_rows_are_not_undercounted_or_over_100_percent():
+    legacy = call("a#1", 0, input=10_000, read=90_000)
+    assert stats([legacy]).cache_hit_rate == 90_000 / 100_000
+    assert (
+        measured_context_tokens([reply(input=10_000, output=500, read=90_000)])
+        == 100_500
+    )
 
 
 def test_context_is_the_newest_completed_reply_measurement():
     entries = [
         reply(input=10, output=5),
         UserEntry(text="q"),
-        reply(input=100, read=20),
+        reply(input=100, output=20, read=60, write=10),
     ]
     assert measured_context_tokens(entries) == 120
 
@@ -219,7 +228,7 @@ def test_two_runs_never_share_a_request_id_and_make_two_turns(tmp_path: Path):
         body = client.get(url + "/stats").json()
         assert [turn["steps"] for turn in body["turns"]] == [1, 1]
         assert body["turns"][0]["cost_label"] is None
-        assert body["context_tokens"] == 19
+        assert body["context_tokens"] == 15
         assert body["totals"]["dollars"] == 0
         assert body["claude_code_limits"] == {}
 
