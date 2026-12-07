@@ -108,6 +108,19 @@ All of this is merged into `main`.
    persisted reading position, select text to **Ask** or **Side chat**, and grant session-scoped read
    access to the tutor. Verstehen-only; general learner image attachments are in [composer-images](plans/composer-images.md) and visual drag-box PDF snipping remains deferred.
 
+## Backlog
+
+Not scheduled; picked up later, each with its own plan.
+
+1. **Small LH catch-up (check first).** Graph labels split between whole characters
+   (`8ff4e990`), imported model metadata validated (`1f77ebc9`), and plan diagram labels laid out
+   with the real font (`120c964f` and its follow-ups). Check what Verstehen already does, port
+   the rest.
+2. **Adaptive question layout and reading position** (`a1442fe5`, `f9d51783`, `22c51bdc`,
+   `09d2caa3`). Question cards widen for wide content and switch to question | answers columns.
+   Large (about 1,800 lines in LH); needs an approved plan.
+3. **Flaky flows** `graph-canvas` and `job-demo` (see Known gaps).
+
 ## LH catch-up
 
 The specification moved from LearnHarness `cb25c8e` to `069a6a11` (2026-11-23). Every behavior
