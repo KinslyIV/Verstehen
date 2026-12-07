@@ -135,7 +135,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `POST /api/code/mcp`, `POST /api/code/agent-turn` | agent routes: a running agent pane's bearer token (401 otherwise) instead of the cookie; other methods on the MCP route are 405 |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
-| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the widest the PTY has been, its current rows, and whether never-delivered output follows), the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
+| `GET /api/terminals/{id}/ws` | the WebSocket: optional `cols` and `rows` query parameters resize the PTY before taking the scrollback snapshot (both must be integers from 1 to 1000); binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the widest the PTY has been, its current rows, and whether never-delivered output follows), the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
 
 - **Available only in desktop mode, or in verification mode** (`VERSTEHEN_VERIFY_TOKEN`, at least 64
@@ -200,12 +200,10 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   A failed restore shows **Retry**, which sends the restore again.
 - **Replay.** The replay sits between `replay-start` and `replay-end`; `replay-gate.ts` drops xterm's
   input (query replies) until xterm's write callback after the replay fires, so old queries get no
-  reply. Scrollback is raw output laid out for the width the shell had, so xterm first takes the
+  reply. The socket connects with the pane's fitted size so the PTY takes it before the scrollback
+  snapshot. Scrollback is raw output laid out for the width the shell had, so xterm first takes the
   `replay-start` size (the widest the PTY has been), and the pane refits it after the replay's write
-  callback (after `replay-settled` when never-delivered output followed). If no output has been
-  parsed yet, a narrower pane stays at the replay width until its first live output is parsed.
-  Startup output can arrive after an empty replay with zsh's partial-line marker still padded
-  to the original PTY width, which would wrap the inverted `%` onto its own row. Output after
+  callback (after `replay-settled` when never-delivered output followed). Output after
   `replay-end` (including never-delivered output) keeps replies on. **Connecting…** clears and
   `data-terminal-ready` is set once replay settles, even if the shell has yet to produce output.
 - **Socket and reconnect** (`reconnect.ts`, `live-xterm.svelte.ts`): a close after the socket had

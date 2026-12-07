@@ -22,10 +22,10 @@ import { LiveXterm } from './live-xterm.svelte.js';
 import TerminalPane from './terminal-pane.svelte';
 import { terminalSettings } from './terminal-settings.svelte.js';
 
-vi.mock('#lib/api/client.js', () => ({
+vi.mock('#lib/api/client.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/api/client.js')>()),
 	getSettings: vi.fn(),
-	reconcileCodeSession: vi.fn(),
-	terminalWebSocketUrl: (id: string) => `ws://localhost/${id}`
+	reconcileCodeSession: vi.fn()
 }));
 
 const gpu = vi.hoisted(() => ({ activate: vi.fn(), dispose: vi.fn() }));
@@ -44,7 +44,7 @@ class TestSocket extends EventTarget {
 	readyState = 0;
 	send = vi.fn();
 
-	constructor() {
+	constructor(readonly url: string) {
 		super();
 		TestSocket.instances.push(this);
 	}
@@ -141,40 +141,37 @@ test('remounting_a_pane_uses_the_same_xterm_and_socket_and_shows_output_received
 	);
 });
 
-test('first_live_output_after_an_empty_replay_is_parsed_before_narrowing', async () => {
+test('the_socket_connects_at_the_fitted_size_and_refits_after_replay_while_detached', async () => {
 	const host = document.createElement('div');
 	host.style.width = '400px';
 	host.style.height = '300px';
 	document.body.append(host);
 	const live = new LiveXterm('narrow-pane', vi.fn());
-	live.attach(host);
+	const resize = vi.spyOn(Terminal.prototype, 'resize');
+	const detach = live.attach(host);
 	cleanups.push(() => {
 		live.dispose();
 		host.remove();
 	});
 
-	const resize = vi.spyOn(Terminal.prototype, 'resize');
+	const [cols, rows] = resize.mock.lastCall!;
+	expect(cols).toBeLessThan(80);
 	const socket = TestSocket.instances[0]!;
-	socket.open();
-	const fitted = JSON.parse(socket.send.mock.calls[0]![0]);
-	expect(fitted.cols).toBeLessThan(80);
+	const url = new URL(socket.url);
+	expect(url.searchParams.get('cols')).toBe(String(cols));
+	expect(url.searchParams.get('rows')).toBe(String(rows));
 
-	socket.receive({ type: 'replay-start', cols: 80, rows: 24, undelivered: false });
+	detach();
+	socket.open();
+	expect(socket.send).not.toHaveBeenCalled();
+	socket.receive({ type: 'replay-start', cols: 80, rows, undelivered: false });
+	expect(resize).toHaveBeenLastCalledWith(80, rows);
 	socket.receive({ type: 'replay-end' });
 	await vi.waitFor(() => expect(live.ready).toBe(true));
-	expect(resize).toHaveBeenLastCalledWith(80, 24);
-
-	const prompt = `\x1b[7m%\x1b[0m${' '.repeat(79)}\r \rproject % \x1b[K`;
-	socket.receive(new TextEncoder().encode(prompt).buffer);
-	await vi.waitFor(() => {
-		expect(resize).toHaveBeenLastCalledWith(fitted.cols, fitted.rows);
-		const rows = Array.from(host.querySelectorAll('.xterm-rows > div'), (row) =>
-			row.textContent?.trim()
-		);
-		expect(rows).toContain('project %');
-		expect(rows).not.toContain('%');
-	});
-	expect(socket.send).toHaveBeenCalledOnce();
+	expect(resize).toHaveBeenLastCalledWith(cols, rows);
+	expect(socket.send).toHaveBeenCalledExactlyOnceWith(
+		JSON.stringify({ type: 'resize', cols, rows })
+	);
 });
 
 test.each([

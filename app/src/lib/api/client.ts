@@ -871,9 +871,13 @@ export async function listTerminalAgents(signal?: AbortSignal): Promise<Terminal
 export async function listTerminalFonts(signal?: AbortSignal): Promise<string[]> {
 	return (await (await request('/api/terminal/fonts', { signal })).json()).families;
 }
-export function terminalWebSocketUrl(terminalId: string): string {
+export function terminalWebSocketUrl(
+	terminalId: string,
+	size?: { cols: number; rows: number }
+): string {
 	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-	return `${protocol}//${window.location.host}/api/terminals/${encodeURIComponent(terminalId)}/ws`;
+	const path = `${protocol}//${window.location.host}/api/terminals/${encodeURIComponent(terminalId)}/ws`;
+	return size ? `${path}?cols=${size.cols}&rows=${size.rows}` : path;
 }
 
 export async function getTerminalFontFile(
