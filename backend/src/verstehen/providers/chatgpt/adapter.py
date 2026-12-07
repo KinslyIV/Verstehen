@@ -86,13 +86,13 @@ class ChatGPTAccountAdapter:
         refused = 400 <= response.status_code < 500 and response.status_code != 429
         if not (refused and request.method == "POST" and str(request.url) == TOKEN_URL):
             return
-        if source.invalidated:
-            return
         await response.aread()
         try:
             code = response.json().get("error")
         except ValueError, AttributeError:
             code = None
+        if source.invalidated:
+            return
         logger.warning(
             "ChatGPT refused the login renewal: HTTP %s, error %s",
             response.status_code,
@@ -132,29 +132,30 @@ class ChatGPTAccountAdapter:
         self.forget_account_models(account_id)
         if isinstance(error, AccountUnavailable):
             return error
-        status = getattr(error, "status_code", None)
-        rejected = isinstance(error, CredentialsRefreshError) and (
-            any(
-                detail in error.message
-                for detail in (
-                    "grant was rejected",
-                    "expired",
-                    "status 401",
-                    "status 403",
-                )
+        if isinstance(error, CredentialsRefreshError):
+            if self.marked_for_sign_in(account_id):
+                return AccountUnavailable(SIGN_IN_REASON)
+            return AccountUnavailable(
+                "ChatGPT could not be reached. Try again.", "unavailable"
             )
-        )
+        status = getattr(error, "status_code", None)
         body = getattr(error, "body", None)
         oauth_error = getattr(error, "code", None)
         if oauth_error is None and isinstance(body, dict):
             oauth_error = body.get("error", body.get("code"))
         if isinstance(oauth_error, dict):
             oauth_error = oauth_error.get("code")
-        if status in (401, 403) or rejected or oauth_error == "invalid_grant":
+        if status in (401, 403) or oauth_error == "invalid_grant":
             self.credentials_store.mark_unavailable(account_id, SIGN_IN_REASON)
             return AccountUnavailable(SIGN_IN_REASON)
         return AccountUnavailable(
             "ChatGPT could not be reached. Try again.", "unavailable"
+        )
+
+    def marked_for_sign_in(self, account_id: str) -> bool:
+        return any(
+            account.id == account_id and account.reason
+            for account in self.credentials_store.read().accounts
         )
 
     async def models(self, account: Account) -> list[CatalogModel]:
