@@ -136,11 +136,11 @@ fine pointer at 768 px and wider, once there is at least one tick.
   and `chatgpt:…` to `ChatGPT`; anything else is unpriced and has no label (the UI shows `—`,
   never `$0`; Verstehen has no priced provider yet). `CostTotals` is folded once per turn, so
   `runs`, `subscription_runs`, and `unpriced_runs` count turns, and `tokens` count every call.
-- **Context** is LH's `measuredContextTokens`: the newest assistant entry with positive
-  `EntryUsage.context_tokens`, skipping aborted, failed, and unmeasured replies, and `null` at or
-  after a compaction marker. **Cache hit rate** is LH's `sessionCacheHitRate`
-  (reads over input, reads, and writes; `null` until reads are positive or if any input or cache
-  bucket is negative).
+- **Context** is the newest assistant entry with positive `EntryUsage.context_tokens`
+  (`input_tokens + output_tokens`, since Pydantic AI's normalized `input_tokens` already includes
+  cached tokens), skipping aborted, failed, and unmeasured replies, and `null` at or after a
+  compaction marker. **Cache hit rate** is `cache_read_tokens / input_tokens` (`null` until reads
+  are positive or if any input or cache bucket is negative).
 - **`claude_code_limits`** is the Claude Code adapter's runtime-limit cache (`seen_limits()`, never
   a probe). It belongs to the server process, not to the session, and is empty until a Claude Code
   turn has run; without a limit the UI shows the numerator only.

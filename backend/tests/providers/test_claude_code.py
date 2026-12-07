@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, StreamEvent
 from fastapi.testclient import TestClient
+from pydantic import JsonValue
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import InstructionPart, ModelRequest
@@ -16,14 +17,18 @@ from pydantic_ai.toolsets import AbstractToolset
 from verstehen.app import create_app
 from verstehen.config import Settings
 from verstehen.providers.accounts import AccountUnavailable
-from verstehen.providers.claude_code import _transport, binary
+from verstehen.providers.claude_code import _request, _transport, binary
 from verstehen.providers.claude_code.adapter import (
     THINKING_LEVELS,
     ClaudeCodeAccountAdapter,
+    discover_model_names,
     lockdown_options,
 )
 from verstehen.providers.claude_code.binary import BinaryStatus
-from verstehen.providers.claude_code.context import context_window
+from verstehen.providers.claude_code.context import (
+    context_window,
+    initialize_metadata,
+)
 from verstehen.providers.claude_code.model import ClaudeCodeModel
 from verstehen.store.settings import ModelPick
 
@@ -153,9 +158,22 @@ def test_adapter_refreshes_without_mutating_account_and_uses_runtime_only(
         calls.append((path, model))
         return 123456
 
+    discovered_calls = []
+
+    async def discovered(path):
+        discovered_calls.append(path)
+        return {
+            "opus": "Claude Opus 5.5",
+            "sonnet": "Claude Sonnet 5.5",
+            "haiku": "Claude Haiku 5.5",
+        }
+
     monkeypatch.setattr(adapter, "status", inspect)
     monkeypatch.setattr(
         "verstehen.providers.claude_code.adapter.context_window", context
+    )
+    monkeypatch.setattr(
+        "verstehen.providers.claude_code.adapter.discover_model_names", discovered
     )
 
     async def run():
@@ -163,6 +181,16 @@ def test_adapter_refreshes_without_mutating_account_and_uses_runtime_only(
         before = account.model_dump()
         models = await adapter.models(account)
         assert [model.id for model in models] == ["opus", "sonnet", "haiku"]
+        assert [model.name for model in models] == [
+            "Claude Opus 5.5",
+            "Claude Sonnet 5.5",
+            "Claude Haiku 5.5",
+        ]
+        await adapter.models(account)
+        assert len(discovered_calls) == 1
+        adapter.forget_models()
+        await adapter.models(account)
+        assert len(discovered_calls) == 2
         assert all(
             model.accepts_images
             and model.context_limit is None
@@ -188,6 +216,124 @@ def test_adapter_refreshes_without_mutating_account_and_uses_runtime_only(
             assert caught.value.state == "too_old"
         assert account.model_dump() == before
         adapter.close()
+
+    asyncio.run(run())
+
+
+def test_discover_model_names_reads_versioned_cli_labels_and_falls_back(
+    tmp_path: Path, monkeypatch
+):
+    async def info(path: Path):
+        assert path == tmp_path / "claude"
+        return {
+            "models": [
+                {"value": "default", "displayName": "Default (recommended)"},
+                {
+                    "value": "opus",
+                    "displayName": "Opus",
+                    "resolvedModel": "claude-opus-5-5",
+                },
+                {
+                    "value": "sonnet",
+                    "displayName": "Sonnet",
+                    "resolvedModel": "claude-sonnet-4-20250514",
+                },
+                {"value": "fable", "displayName": "Fable 5.2"},
+                {
+                    "value": "haiku",
+                    "displayName": "Haiku",
+                    "resolvedModel": "claude-haiku-4-5-20251001",
+                },
+            ]
+        }
+
+    monkeypatch.setattr(
+        "verstehen.providers.claude_code.adapter.initialize_metadata", info
+    )
+    assert asyncio.run(discover_model_names(tmp_path / "claude")) == {
+        "opus": "Claude Opus 5.5",
+        "sonnet": "Claude Sonnet 4",
+        "haiku": "Claude Haiku 4.5",
+    }
+
+    async def empty(path: Path):
+        return {}
+
+    monkeypatch.setattr(
+        "verstehen.providers.claude_code.adapter.initialize_metadata", empty
+    )
+    assert asyncio.run(discover_model_names(tmp_path / "claude")) == {}
+
+
+def test_initialize_metadata_kills_stalled_cli_on_timeout(tmp_path: Path):
+    pid_file = tmp_path / "pid"
+    path = executable(
+        tmp_path / "claude",
+        f"""
+import os, time
+with open({str(pid_file)!r}, 'w') as out:
+    out.write(str(os.getpid()))
+time.sleep(60)
+""",
+    )
+    assert asyncio.run(initialize_metadata(path, timeout=0.2)) == {}
+    pid = int(pid_file.read_text())
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_concurrent_model_lookups_share_probe_and_cache_failures(
+    tmp_path: Path, monkeypatch
+):
+    status = binary.BinaryStatus(
+        state="tested", path=tmp_path / "claude", version=binary.TESTED_VERSION
+    )
+    adapter = ClaudeCodeAccountAdapter()
+    probes = 0
+    release = asyncio.Event()
+
+    async def inspect():
+        return status
+
+    async def discovered(path: Path):
+        nonlocal probes
+        probes += 1
+        await release.wait()
+        return {}
+
+    monkeypatch.setattr(adapter, "status", inspect)
+    monkeypatch.setattr(
+        "verstehen.providers.claude_code.adapter.discover_model_names", discovered
+    )
+
+    async def run():
+        account = (await adapter.accounts())[0]
+        tasks = [asyncio.create_task(adapter.models(account)) for _ in range(3)]
+        await asyncio.sleep(0.05)
+        release.set()
+        results = await asyncio.gather(*tasks)
+        assert probes == 1
+        assert all(
+            [m.name for m in r] == ["Claude Opus", "Claude Sonnet", "Claude Haiku"]
+            for r in results
+        )
+        # Cached failure is not retried on ordinary lookups until forget_models().
+        await adapter.models(account)
+        assert probes == 1
+        adapter.forget_models()
+        await adapter.models(account)
+        assert probes == 2
+
+        # Invalidation while a probe is in flight prevents stale results from caching.
+        release.clear()
+        adapter.forget_models()
+        stale = asyncio.create_task(adapter.models(account))
+        await asyncio.sleep(0.05)
+        adapter.forget_models()
+        refresh = asyncio.create_task(adapter.models(account))
+        release.set()
+        await asyncio.gather(stale, refresh)
+        assert probes == 4
 
     asyncio.run(run())
 
@@ -403,8 +549,14 @@ def test_repeated_and_concurrent_lookups_inspect_binary_and_warn_once(
     async def context(path, model):
         return 123456
 
+    async def discovered(path):
+        return {}
+
     monkeypatch.setattr(
         "verstehen.providers.claude_code.adapter.context_window", context
+    )
+    monkeypatch.setattr(
+        "verstehen.providers.claude_code.adapter.discover_model_names", discovered
     )
 
     async def run():
@@ -574,3 +726,44 @@ def test_tool_use_deltas_stream_before_the_result_but_termination_waits_for_it(
         assert streamed_before_result and result_sent
 
     asyncio.run(run())
+
+
+def test_input_frames_adds_1h_cache_breakpoint_on_last_cacheable_replayed_block():
+    single = _request.input_frames(
+        {"messages": [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]}
+    )
+    single_msg = _request.object_value(single[0]["message"])
+    single_blocks = single_msg["content"]
+    assert isinstance(single_blocks, list) and isinstance(single_blocks[0], dict)
+    assert "cache_control" not in single_blocks[0]
+
+    reply_block: dict[str, JsonValue] = {"type": "text", "text": "reply"}
+    frames = _request.input_frames(
+        {
+            "messages": [
+                {"role": "user", "content": [{"type": "text", "text": "first"}]},
+                {
+                    "role": "assistant",
+                    "content": [
+                        reply_block,
+                        {"type": "thinking", "thinking": "hmm", "signature": "sig"},
+                    ],
+                },
+                {"role": "user", "content": [{"type": "text", "text": "second"}]},
+            ]
+        }
+    )
+    assert frames[0]["shouldQuery"] is False
+    assistant_msg = _request.object_value(frames[1]["message"])
+    assistant_blocks = assistant_msg["content"]
+    assert isinstance(assistant_blocks, list)
+    assert isinstance(assistant_blocks[0], dict) and isinstance(
+        assistant_blocks[1], dict
+    )
+    assert assistant_blocks[0]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    assert "cache_control" not in assistant_blocks[1]
+    final_msg = _request.object_value(frames[2]["message"])
+    final_blocks = final_msg["content"]
+    assert isinstance(final_blocks, list) and isinstance(final_blocks[0], dict)
+    assert "cache_control" not in final_blocks[0]
+    assert "cache_control" not in reply_block

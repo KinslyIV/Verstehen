@@ -497,7 +497,8 @@ def test_usage_rows_from_turns_extractions_and_jobs():
     assert usage["job_fx_research#2"].role == "researcher"
     assert usage["job_fx_visual#1"].role == "visualMaker"
     assert usage["job_fx_visual#1"].account == "openai"
-    assert usage["job_fx_visual#1"].input_tokens == 70
+    assert usage["job_fx_visual#1"].input_tokens == 74
+    assert usage["job_fx_visual#1"].cache_read_tokens == 4
 
 
 def test_historical_usage_never_claims_a_local_chatgpt_account():

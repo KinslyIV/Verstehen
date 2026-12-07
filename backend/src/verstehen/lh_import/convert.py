@@ -77,11 +77,13 @@ class Conversion:
 
 
 def converted_usage(usage: lh.CallUsage) -> EntryUsage:
+    cache_read = usage.cache_read_tokens or 0
+    cache_write = usage.cache_write_tokens or 0
     return EntryUsage(
-        input_tokens=usage.input_tokens or 0,
+        input_tokens=(usage.input_tokens or 0) + cache_read + cache_write,
         output_tokens=usage.output_tokens or 0,
-        cache_read_tokens=usage.cache_read_tokens or 0,
-        cache_write_tokens=usage.cache_write_tokens or 0,
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
         reasoning_tokens=usage.reasoning_tokens or 0,
     )
 
@@ -167,13 +169,15 @@ def delivery_for(job: lh.JobRecord, chat: lh.ChatRecord) -> JobDelivery | None:
 def job_usage(usage: lh.JobUsage) -> JobUsage:
     provider, model_id = split_model(usage.model)
     account_kind = CLAUDE_CODE_ACCOUNT if provider == CLAUDE_CODE_PROVIDER else provider
+    cache_read = usage.cache_read_tokens or 0
+    cache_write = usage.cache_write_tokens or 0
     return JobUsage(
         account_kind=account_kind,
         model=model_id,
-        input_tokens=usage.input_tokens or 0,
+        input_tokens=(usage.input_tokens or 0) + cache_read + cache_write,
         output_tokens=usage.output_tokens or 0,
-        cache_read_tokens=usage.cache_read_tokens or 0,
-        cache_write_tokens=usage.cache_write_tokens or 0,
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
         reasoning_tokens=usage.reasoning_tokens or 0,
         steps=usage.steps,
     )
