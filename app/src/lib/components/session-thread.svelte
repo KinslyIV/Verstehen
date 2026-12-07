@@ -809,6 +809,7 @@
 							onsubmit={() => void controller.sendThinking()}
 							onstop={() => void controller.stop()}
 							{models}
+							{columnHeight}
 						/>
 					{/key}
 				{:else}

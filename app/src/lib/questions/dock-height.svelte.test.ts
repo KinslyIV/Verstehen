@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import '../../routes/layout.css';
 import { render } from 'vitest-browser-svelte';
+import PracticeDock from '#lib/practice/practice-dock.svelte';
 import QuestionDock from './question-dock.svelte';
 import { parseQuestionInput } from './question-input.js';
 import { probeArguments } from './question-fixtures.js';
@@ -236,4 +237,26 @@ test('switching_to_whole_card_scroll_keeps_a_focused_reading_thinking_editor_in_
 	const box = viewport.getBoundingClientRect();
 	const rect = reading.getBoundingClientRect();
 	expect(rect.bottom > box.top && rect.top < box.bottom).toBe(true);
+});
+
+test('a_practice_dock_in_a_short_transcript_uses_the_same_whole_card_scroll_budget', async () => {
+	const statement = Array.from(
+		{ length: 14 },
+		(_, i) => `Step ${i + 1}. Derive the invariant and check the boundary case.`
+	).join('\n\n');
+	const baseProps = {
+		statement,
+		expanded: true,
+		busy: false,
+		modelMenuOpen: false,
+		onexpand: () => {},
+		onsubmit: () => {},
+		onstop: () => {}
+	};
+	const screen = await render(PracticeDock, { ...baseProps, columnHeight: 200 });
+	const viewport = screen.container.querySelector<HTMLElement>('[data-dock-viewport]')!;
+	await expect.poll(() => viewport.style.overflowY).toBe('auto');
+	expect(viewport.getBoundingClientRect().height).toBeLessThanOrEqual(200 - 32 + 1);
+	await screen.rerender({ ...baseProps, columnHeight: 800 });
+	await expect.poll(() => viewport.style.overflowY).toBe('visible');
 });

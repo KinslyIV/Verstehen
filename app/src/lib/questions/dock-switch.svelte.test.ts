@@ -147,6 +147,40 @@ test('staying_stacked_when_scrolled_to_options_keeps_the_visible_option_row', ()
 	);
 });
 
+test('in_columns_scrolling_only_the_options_pane_captures_its_visible_option_row', () => {
+	const { viewport, root, area } = dock(0);
+	area.replaceChildren();
+	const question = el('div', 'height:450px', {}, 'question');
+	area.append(question);
+	const right = el('div', 'position:relative;height:300px;overflow-y:auto', {
+		'data-dock-scroll-area': ''
+	});
+	const options = el('div', 'height:600px;position:relative');
+	const row = el('button', 'position:absolute;top:180px;height:25px;width:100px', {
+		'data-question-row': '3'
+	});
+	options.append(row);
+	right.append(options);
+	root.append(right);
+	// Question pane stays at top; only the options pane scrolled.
+	right.scrollTop = 160;
+	const anchors = captureReadingPosition(question, options, false);
+	expect(anchors.map((a) => a.target)).toEqual([row]);
+
+	// Uncap inner areas and switch to whole-card scroll on the viewport.
+	area.style.height = 'auto';
+	area.style.overflowY = 'visible';
+	right.style.height = 'auto';
+	right.style.overflowY = 'visible';
+	viewport.style.height = '200px';
+	viewport.style.overflowY = 'auto';
+	restoreReadingPosition(anchors);
+	expect(viewport.scrollTop).toBeGreaterThan(0);
+	const box = viewport.getBoundingClientRect();
+	const rect = row.getBoundingClientRect();
+	expect(rect.bottom > box.top && rect.top < box.bottom).toBe(true);
+});
+
 test('moving_from_the_question_text_keeps_its_first_visible_line_at_the_same_place', () => {
 	const { area } = dock(0);
 	area.replaceChildren();

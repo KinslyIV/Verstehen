@@ -119,6 +119,21 @@ function scrollingAncestor(el: HTMLElement): HTMLElement | null {
 	return null;
 }
 
+function visibleOptionAnchor(
+	options: HTMLElement | null,
+	top: number,
+	bottom: number
+): Anchor | null {
+	if (!options) return null;
+	const row = [...options.querySelectorAll('[data-question-row]')].find((el) => {
+		const r = el.getBoundingClientRect();
+		return r.bottom > top && r.top < bottom;
+	});
+	return row
+		? { section: options, target: row, edge: 'top', inset: row.getBoundingClientRect().top - top }
+		: null;
+}
+
 /** Capture the question's top visible line, or its end when the learner scrolled to the options. */
 export function captureReadingPosition(
 	question: HTMLElement,
@@ -126,30 +141,20 @@ export function captureReadingPosition(
 	toColumns: boolean
 ): Anchor[] {
 	const scroller = scrollingAncestor(question);
-	if (!scroller?.scrollTop) return [];
+	if (!scroller?.scrollTop) {
+		const optionScroller = options ? scrollingAncestor(options) : null;
+		if (!optionScroller || optionScroller === scroller || !optionScroller.scrollTop) return [];
+		const { top, bottom } = view(optionScroller);
+		const anchor = visibleOptionAnchor(options, top, bottom);
+		return anchor ? [anchor] : [];
+	}
 	const { top, bottom } = view(scroller);
 	if (question.getBoundingClientRect().bottom <= top) {
-		const row =
-			options &&
-			[...options.querySelectorAll('[data-question-row]')].find((el) => {
-				const r = el.getBoundingClientRect();
-				return r.bottom > top && r.top < bottom;
-			});
-		if (!toColumns) {
-			return options && row
-				? [
-						{
-							section: options,
-							target: row,
-							edge: 'top',
-							inset: row.getBoundingClientRect().top - top
-						}
-					]
-				: [];
-		}
+		const optionAnchor = visibleOptionAnchor(options, top, bottom);
+		if (!toColumns) return optionAnchor ? [optionAnchor] : [];
 		return [
 			{ section: question, target: question, edge: 'bottom', inset: 8 },
-			...(options && row ? [{ section: options, target: row, edge: 'top' as const, inset: 0 }] : [])
+			...(optionAnchor ? [{ ...optionAnchor, inset: 0 }] : [])
 		];
 	}
 	const target = firstVisible(question, top, bottom);
