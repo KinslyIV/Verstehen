@@ -13,6 +13,7 @@ from backend.tests.session.test_turns import (
 from backend.tests.teaching.test_teaching_flow import probe_assessment
 from verstehen.session.jobs import JobService
 from verstehen.session.results import Refused
+from verstehen.session.turns import Continue, TurnInput
 from verstehen.store.entries import (
     AssistantEntry,
     MarkerEntry,
@@ -281,5 +282,70 @@ def test_legacy_length_truncated_closing_recovers_probe_handoff(tmp_path: Path):
             await completed(run)
             assert requests == 1
             assert not handoff_owed(await service.entries_store.list(session_id))
+
+    asyncio.run(scenario())
+
+
+def test_retry_after_failed_legacy_closing_saves_handoff_marker(tmp_path: Path):
+    async def scenario():
+        requests = 0
+
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            nonlocal requests
+            requests += 1
+            assert "plan_init" in {tool.name for tool in info.function_tools}
+            yield "The teacher is ready."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+            owner, ack = probe_assessment()
+            assert isinstance(ack, ToolResultEntry)
+            legacy_ack = ack.model_copy(update={"text": LEGACY_PROBE_DONE_ACK})
+            entries = [
+                owner,
+                legacy_ack,
+                AssistantEntry(
+                    parts=[],
+                    stop_reason="error",
+                    error_message="Network drop",
+                ),
+            ]
+            await service.entries_store.append(session_id, entries)
+            result = await service.start(session_id, TurnInput(type="retry"))
+            assert isinstance(result, Continue) and result.state.run is not None
+            await completed(result.state.run)
+            saved = await service.entries_store.list(session_id)
+            markers = [
+                entry.marker_type for entry in saved if isinstance(entry, MarkerEntry)
+            ]
+            assert markers == ["probe-handoff"]
+            assert requests == 1
+            assert not handoff_owed(saved)
+
+    asyncio.run(scenario())
+
+
+def test_deleted_session_is_removed_from_held_handoffs(tmp_path: Path):
+    async def scenario():
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            yield "The teacher is ready."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+
+            async def deny(purpose, account):
+                del account
+                return purpose != "background"
+
+            service.provider_policy.admit = deny
+            await service.entries_store.append(session_id, probe_assessment())
+            await session_service_for(service).get(session_id)
+            assert session_id in service.delivery_service._held_handoffs
+
+            service.runtimes.get(session_id).deleted = True
+            await service.delivery_service.pump_all()
+            assert session_id not in service.delivery_service._held_handoffs
 
     asyncio.run(scenario())

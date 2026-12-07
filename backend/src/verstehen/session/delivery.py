@@ -107,9 +107,11 @@ class DeliveryService:
     async def restore_handoff(self, session_id: str) -> None:
         runtime = self.runtimes.get(session_id)
         async with runtime.lock:
+            if runtime.deleted:
+                self._held_handoffs.discard(session_id)
+                return
             if (
                 self.runtimes.closing
-                or runtime.deleted
                 or runtime.turn_in_flight
                 or runtime.compaction is not None
                 or runtime.applying_proposal
@@ -118,6 +120,7 @@ class DeliveryService:
                 return
             session = await self.sessions_store.get(session_id)
             if session is None or session.kind != "teach":
+                self._held_handoffs.discard(session_id)
                 return
             entries = await self.entries_store.list(session_id)
             if (

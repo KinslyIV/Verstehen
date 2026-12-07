@@ -373,7 +373,22 @@ class TurnService:
                     raise ValueError("The probe handoff is waiting for delivery")
                 return list(markers)
             case "retry":
-                retry_ids(state)
+                omitted = retry_ids(state)
+                remaining = [
+                    entry for entry in state.entries if entry.entry_id not in omitted
+                ]
+                if (
+                    state.session_kind == "teach"
+                    and not has_unresolved_question(remaining)
+                    and handoff_owed(remaining)
+                ):
+                    return [
+                        MarkerEntry(
+                            marker_type="probe-handoff",
+                            content=HANDOFF_TEXT,
+                        )
+                    ]
+                return []
             case "answer":
                 return answer_appends(state.entries, input.tool_call_id, input.answer)
             case "retry-question":
