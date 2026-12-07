@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { serialRead } from './serial-read.js';
+import { expect, test, vi } from 'vitest';
+import { runPolledRead, serialRead } from './serial-read.js';
 
 const deferred = <T>() => {
 	let resolve!: (value: T) => void;
@@ -31,4 +31,29 @@ test('a_call_resolves_only_after_a_read_that_started_after_it_has_finished', asy
 	finishes[1]!.resolve();
 	await afterPost;
 	expect(settled).toEqual([0, 1]);
+});
+
+test('polling_repeats_while_the_last_read_is_running_and_stops_when_it_settles_or_is_stopped', async () => {
+	vi.useFakeTimers();
+	try {
+		let running = true;
+		const read = vi.fn(async () => {});
+		const poll = runPolledRead(read, () => running, 2000);
+		await poll.load();
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(read).toHaveBeenCalledTimes(2);
+		running = false;
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(read).toHaveBeenCalledTimes(3);
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(read).toHaveBeenCalledTimes(3);
+
+		running = true;
+		await poll.load();
+		poll.stop();
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(read).toHaveBeenCalledTimes(4);
+	} finally {
+		vi.useRealTimers();
+	}
 });

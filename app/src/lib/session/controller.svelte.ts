@@ -33,7 +33,7 @@ import { acceptsImages } from '#lib/models/picks.js';
 import { ComposerImages, TEXT_ONLY_NOTICE, type ReadyImage } from './composer-images.svelte.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { MAX_REFERENCES } from '#lib/files/file-selection.js';
-import { serialRead } from '#lib/graph/serial-read.js';
+import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
@@ -670,14 +670,18 @@ export class SessionController {
 		}
 	}
 	/** Rereads the coverage, one read at a time, so the newest answer lands last. */
-	readonly refreshCoverage = serialRead(async () => {
-		try {
-			const coverage = await getSessionCoverage(this.id, this.lifetime.signal);
-			this.patchRecord({ coverage });
-		} catch {
-			/* The next refresh carries the coverage. */
-		}
-	});
+	private readonly coveragePoll = runPolledRead(
+		async () => {
+			try {
+				const coverage = await getSessionCoverage(this.id, this.lifetime.signal);
+				this.patchRecord({ coverage });
+			} catch {
+				/* The poll or the next refresh carries the coverage. */
+			}
+		},
+		() => this.record?.coverage?.running === true
+	);
+	readonly refreshCoverage = () => this.coveragePoll.load();
 
 	/** Refetches only the coverage when an extraction or graph change may have moved it. */
 	scheduleCoverage(): void {
@@ -687,6 +691,7 @@ export class SessionController {
 
 	dispose(): void {
 		clearTimeout(this.coverageTimer);
+		this.coveragePoll.stop();
 		this.jobs.dispose();
 		this.side.dispose();
 		this.files?.dispose();

@@ -1068,3 +1068,35 @@ test('refreshing_coverage_resolves_after_the_read_is_applied_to_the_record', asy
 	await controller.refreshCoverage();
 	expect(controller.record?.coverage).toEqual(coverage);
 });
+
+test('a_failed_completion_read_is_polled_every_two_seconds_until_the_ring_settles', async () => {
+	await controller.load();
+	const coverage = (running: boolean) => ({
+		total_messages: 2,
+		covered_count: 1,
+		uncovered_count: 1,
+		covered_tokens: 10,
+		uncovered_tokens: 5,
+		running,
+		last_folded_at: null,
+		failure_reason: null,
+		unreadable_reason: null
+	});
+	vi.mocked(api.getSessionCoverage)
+		.mockResolvedValueOnce(coverage(true))
+		.mockRejectedValueOnce(new Error('503 unavailable'))
+		.mockResolvedValue(coverage(false));
+	vi.useFakeTimers();
+	try {
+		await controller.refreshCoverage();
+		await controller.refreshCoverage();
+		expect(controller.record?.coverage?.running).toBe(true);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(controller.record?.coverage?.running).toBe(false);
+		const reads = vi.mocked(api.getSessionCoverage).mock.calls.length;
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(api.getSessionCoverage).toHaveBeenCalledTimes(reads);
+	} finally {
+		vi.useRealTimers();
+	}
+});

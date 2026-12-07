@@ -19,6 +19,7 @@ from claude_agent_sdk import (
     HookJSONOutput,
     HookMatcher,
     Message,
+    ProcessError,
     RateLimitEvent,
     ResultError,
     ResultMessage,
@@ -588,6 +589,8 @@ class _SDKStream(httpx2.AsyncByteStream):
                     self._raise_refusal()
                     self._raise_result_error(message)
                 if isinstance(message, Exception):
+                    if isinstance(message, ProcessError):
+                        self._raise_refusal()
                     raise message
                 await self._message(message)
         finally:

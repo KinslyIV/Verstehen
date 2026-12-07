@@ -19,3 +19,30 @@ export function serialRead(read: () => Promise<void>): () => Promise<void> {
 		return queued;
 	};
 }
+
+export interface RunPolledRead {
+	load: () => Promise<void>;
+	stop: () => void;
+}
+
+/** A serialRead that repeats every `intervalMs` while the last successful read says a run is active. */
+export function runPolledRead(
+	read: () => Promise<void>,
+	isRunning: () => boolean,
+	intervalMs = 2000
+): RunPolledRead {
+	const serial = serialRead(read);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let stopped = false;
+
+	const load = async () => {
+		clearTimeout(timer);
+		await serial();
+		if (!stopped && isRunning()) timer = setTimeout(() => void load(), intervalMs);
+	};
+	const stop = () => {
+		stopped = true;
+		clearTimeout(timer);
+	};
+	return { load, stop };
+}

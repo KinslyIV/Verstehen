@@ -18,7 +18,7 @@
 		type SessionCoverage
 	} from '#lib/api/client.js';
 	import CoverageRing from '#lib/graph/coverage-ring.svelte';
-	import { serialRead } from '#lib/graph/serial-read.js';
+	import { runPolledRead } from '#lib/graph/serial-read.js';
 	import OpenOnLaptop from './open-on-laptop.svelte';
 	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
 	import { cn } from '#lib/utils.js';
@@ -144,14 +144,18 @@
 	}
 
 	/** Rereads coverage one request at a time, so the newest answer lands last. */
-	const loadCoverage = serialRead(async () => {
-		try {
-			const next = await getSessionCoverage(id);
-			if (!disposed) coverage = next;
-		} catch {
-			/* The next event carries the coverage. */
-		}
-	});
+	const coveragePoll = runPolledRead(
+		async () => {
+			try {
+				const next = await getSessionCoverage(id);
+				if (!disposed) coverage = next;
+			} catch {
+				/* The poll or the next event carries the coverage. */
+			}
+		},
+		() => coverage?.running === true
+	);
+	const loadCoverage = coveragePoll.load;
 
 	function coverageEvent(event: Event) {
 		const detail = (event as CustomEvent<unknown>).detail;
@@ -213,6 +217,7 @@
 			unmountSession();
 			for (const name of events) window.removeEventListener(name, coverageEvent);
 			clearTimeout(coverageTimer);
+			coveragePoll.stop();
 			disposed = true;
 			restoreAbort?.abort();
 			panel?.setCodeControls?.(null);

@@ -85,16 +85,24 @@ test('overlapping_coverage_reads_serialize_and_coalesce_around_manual_extract', 
 		.toHaveTextContent('Extraction failed. Try again.');
 });
 
-test('a_failed_completion_read_retries_while_the_last_known_state_is_running', async () => {
+test('a_failed_read_keeps_extract_disabled_and_polls_every_two_seconds_until_the_run_settles', async () => {
 	vi.mocked(api.getSessionCoverage)
 		.mockResolvedValueOnce(coverage({ running: true }))
 		.mockRejectedValueOnce(new Error('503 unavailable'))
 		.mockResolvedValue(coverage({ running: false }));
 	const screen = await render(CoverageMenuBlock, { sessionId: 's1' });
 	await expect.element(screen.getByTestId('ctx-coverage-running')).toBeVisible();
+	await expect.element(screen.getByTestId('ctx-extract')).toBeDisabled();
 
-	window.dispatchEvent(new CustomEvent('verstehen:extractions-changed'));
-	await expect.element(screen.getByTestId('ctx-extract')).toBeEnabled();
+	await expect
+		.poll(() => vi.mocked(api.getSessionCoverage).mock.calls.length, { timeout: 3000 })
+		.toBe(2);
+	await expect.element(screen.getByTestId('ctx-extract')).toBeDisabled();
+	await vi.waitFor(() => expect(screen.getByTestId('ctx-extract').element()).toBeEnabled(), {
+		timeout: 5000
+	});
 	await expect.element(screen.getByTestId('ctx-coverage-running')).not.toBeInTheDocument();
-	expect(api.getSessionCoverage).toHaveBeenCalledTimes(3);
+	const settledReads = vi.mocked(api.getSessionCoverage).mock.calls.length;
+	await new Promise((resolve) => setTimeout(resolve, 2500));
+	expect(api.getSessionCoverage).toHaveBeenCalledTimes(settledReads);
 });

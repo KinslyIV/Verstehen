@@ -44,7 +44,7 @@ from verstehen.providers.usage import UsageModel
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.entries import EntriesStore, Entry, EntryUsage
 from verstehen.store.graph import CoverageEntry, GraphStore, NotesSource, timestamp
-from verstehen.store.sessions import SessionsStore
+from verstehen.store.sessions import Session, SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.usage import UsageStore
 
@@ -383,21 +383,28 @@ class ExtractionService:
                     self.tasks.pop(session_id, None)
                 self.runs.pop(session_id, None)
                 self.changed()
+                if prep.done() and not prep.cancelled() and prep.exception():
+                    self.recheck_deferred(session_id)
 
     def recheck_skipped(
         self, session_id: str, finished: asyncio.Task[EmissionStats]
     ) -> None:
         """A Code turn that arrived during a run gets its threshold checked once when the run settles."""
+        if not finished.cancelled():
+            self.recheck_deferred(session_id)
+
+    def recheck_deferred(self, session_id: str) -> None:
         if session_id not in self.skipped_triggers:
             return
         self.skipped_triggers.discard(session_id)
-        if finished.cancelled() or self.closing:
+        if self.closing:
             return
         recheck = asyncio.create_task(self.trigger(session_id))
         self.rechecks.add(recheck)
         recheck.add_done_callback(self.rechecks.discard)
 
     async def trigger(self, session_id: str) -> None:
+        session: Session | None = None
         try:
             settings = await self.settings_store.read()
             session = await self.sessions_store.get(session_id)
@@ -426,8 +433,10 @@ class ExtractionService:
                 await self.start(session_id, "background")
         except ResolutionError, GraphRefused:
             logger.info("Automatic extraction skipped for %s", session_id)
-        except Exception:
+        except Exception as error:
             logger.exception("Extraction trigger failed for %s", session_id)
+            if session is not None and session_id not in self.failure_reasons:
+                self.record_failure(session_id, format_extraction_error(error))
 
     def record_failure(self, session_id: str, reason: str) -> None:
         self.failure_reasons.pop(session_id, None)

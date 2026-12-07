@@ -1685,6 +1685,71 @@ def test_a_code_turn_that_arrives_during_a_run_is_checked_when_the_run_settles(
     asyncio.run(scenario())
 
 
+def test_a_code_turn_deferred_behind_a_failed_manual_preparation_is_rechecked(
+    tmp_path,
+):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text(long_agent_line("first"))
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            checking, release = asyncio.Event(), asyncio.Event()
+            original_ready = service.ready
+
+            async def failing_ready(purpose):
+                checking.set()
+                await release.wait()
+                service.ready = original_ready
+                raise ResolutionError("No model configured", missing=["cheap"])
+
+            service.ready = failing_ready
+            manual = asyncio.create_task(service.start(session.id))
+            await checking.wait()
+            await service.trigger(session.id)
+            release.set()
+            with pytest.raises(ResolutionError):
+                await manual
+            while service.running() or service.rechecks:
+                await asyncio.sleep(0.01)
+
+            assert len(prompts) == 1
+            assert (await service.code_coverage(session.id)).uncovered_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_an_unexpected_background_preparation_failure_is_recorded_without_replacing_an_earlier_one(
+    tmp_path,
+):
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+
+            async def unreadable(session_id, messages=None):
+                raise RuntimeError("database is locked")
+
+            service.coverage = unreadable
+            await service.trigger(session.id)
+            recorded = service.failure_reasons[session.id]
+            assert "database is locked" not in recorded
+
+            service.failure_reasons[session.id] = "Sign in again."
+            await service.trigger(session.id)
+            assert service.failure_reasons[session.id] == "Sign in again."
+
+    asyncio.run(scenario())
+
+
 def test_a_teaching_turn_that_arrives_during_a_run_starts_no_second_extraction(
     tmp_path,
 ):

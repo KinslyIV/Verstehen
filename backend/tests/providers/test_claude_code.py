@@ -8,6 +8,7 @@ import pytest
 from claude_agent_sdk import (
     AssistantMessage,
     ClaudeAgentOptions,
+    ProcessError,
     ResultError,
     ResultMessage,
     StreamEvent,
@@ -922,6 +923,32 @@ def test_refusal_takes_precedence_over_later_result_error(tmp_path: Path, monkey
             pass
         yield AssistantMessage(content=[], model="haiku", stop_reason="refusal")
         raise ResultError("Claude SDK error", data={"is_error": True})
+
+    monkeypatch.setattr(_transport, "inspect_cli", info)
+    monkeypatch.setattr(_transport, "_query", query)
+
+    async def run():
+        model = ClaudeCodeModel(
+            "haiku",
+            sdk_options=lockdown_options(tmp_path / "claude", str(tmp_path), "low"),
+        )
+        with pytest.raises(ContentFilterError):
+            await Agent(model).run("Hello")
+
+    asyncio.run(run())
+
+
+def test_refusal_takes_precedence_over_a_nonzero_exit_without_a_result(
+    tmp_path: Path, monkeypatch
+):
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def query(prompt, options):
+        async for _ in prompt:
+            pass
+        yield AssistantMessage(content=[], model="haiku", stop_reason="refusal")
+        raise ProcessError("Command failed", exit_code=1)
 
     monkeypatch.setattr(_transport, "inspect_cli", info)
     monkeypatch.setattr(_transport, "_query", query)
