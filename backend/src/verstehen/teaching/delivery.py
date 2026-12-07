@@ -102,10 +102,18 @@ class NarrationGuard(AbstractCapability[None]):
             and self.blocked < NARRATION_GUARD_MAX_BLOCKS
             and isinstance(response, ModelResponse)
             and response is not self.delivered
-            and any(is_narration(part) for part in response.parts)
-            and not any(
-                isinstance(part, TextPart) and part.content.strip()
-                for part in response.parts
+            and (
+                any(
+                    isinstance(part, ToolCallPart) and part.tool_name == "send_to_user"
+                    for part in response.parts
+                )
+                or (
+                    any(is_narration(part) for part in response.parts)
+                    and not any(
+                        isinstance(part, TextPart) and part.content.strip()
+                        for part in response.parts
+                    )
+                )
             )
         ):
             self.blocked += 1

@@ -5,11 +5,16 @@ import sys
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, StreamEvent
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ResultMessage,
+    StreamEvent,
+)
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import UserError
+from pydantic_ai.exceptions import ContentFilterError, UserError
 from pydantic_ai.messages import InstructionPart, ModelRequest
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.toolsets import AbstractToolset
@@ -98,6 +103,46 @@ def test_version_states(tmp_path: Path, monkeypatch, caplog, version, state):
         assert status.reason == (
             "Cannot determine the Claude Code version. Reinstall Claude Code."
         )
+
+
+@pytest.mark.parametrize(
+    ("output", "expected_version", "expected_state"),
+    [
+        ("claude 2.1.330.1781", "2.1.330", "untested"),
+        ("2.1.330.1781 (Claude Code)", "2.1.330", "untested"),
+        ("claude 2.1.327", "2.1.327", "tested"),
+        ("claude 2.1.258.9999", "2.1.258", "too_old"),
+    ],
+)
+def test_version_parsing_accepts_claude_prefix_and_four_part_build(
+    tmp_path: Path, monkeypatch, output: str, expected_version: str, expected_state: str
+):
+    path = executable(tmp_path / "claude", f"print({output!r})")
+    monkeypatch.setattr(binary, "resolve_binary", lambda: path)
+    status = asyncio.run(binary.inspect_binary())
+    assert status.version == expected_version
+    assert status.state == expected_state
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "claude 2.1.330.1781.9",
+        "claude-code 2.1.330",
+        "2.1.330.beta",
+        "claude  2.1.330",
+    ],
+)
+def test_version_parsing_rejects_malformed_outputs(
+    tmp_path: Path, monkeypatch, output: str
+):
+    path = executable(tmp_path / "claude", f"print({output!r})")
+    monkeypatch.setattr(binary, "resolve_binary", lambda: path)
+    status = asyncio.run(binary.inspect_binary())
+    assert status.state == "not_installed"
+    assert status.reason == (
+        "Cannot determine the Claude Code version. Reinstall Claude Code."
+    )
 
 
 def test_context_summary_uses_control_messages_only_and_cleans_process(tmp_path: Path):
@@ -767,3 +812,101 @@ def test_input_frames_adds_1h_cache_breakpoint_on_last_cacheable_replayed_block(
     assert isinstance(final_blocks, list) and isinstance(final_blocks[0], dict)
     assert "cache_control" not in final_blocks[0]
     assert "cache_control" not in reply_block
+
+
+@pytest.mark.parametrize(
+    ("stop_details", "expected_message"),
+    [
+        (
+            {"category": "cyber", "explanation": "Policy violation"},
+            "The model refused to complete the request (cyber): Policy violation",
+        ),
+        (
+            {"category": "cyber", "explanation": "  "},
+            "The model refused to complete the request (cyber)",
+        ),
+        (
+            {"explanation": "Policy violation"},
+            "The model refused to complete the request: Policy violation",
+        ),
+        ({}, "The model refused to complete the request."),
+        (None, "The model refused to complete the request."),
+    ],
+)
+def test_streamed_refusals_surface_stop_details(
+    tmp_path: Path, monkeypatch, stop_details, expected_message: str
+):
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def query(prompt, options):
+        async for _ in prompt:
+            pass
+        delta: dict[str, JsonValue] = {"stop_reason": "refusal", "stop_sequence": None}
+        if stop_details is not None:
+            delta["stop_details"] = stop_details
+        events = [
+            {
+                "type": "message_start",
+                "message": {
+                    "id": "test",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": "haiku",
+                    "content": [],
+                    "stop_reason": None,
+                    "stop_sequence": None,
+                    "usage": {"input_tokens": 1, "output_tokens": 0},
+                },
+            },
+            {
+                "type": "message_delta",
+                "delta": delta,
+                "usage": {"output_tokens": 0},
+            },
+            {"type": "message_stop"},
+        ]
+        for event in events:
+            yield StreamEvent(uuid="event", session_id="test", event=event)
+        yield next(e for e in sdk_events() if isinstance(e, ResultMessage))
+
+    monkeypatch.setattr(_transport, "inspect_cli", info)
+    monkeypatch.setattr(_transport, "_query", query)
+
+    async def run():
+        model = ClaudeCodeModel(
+            "haiku",
+            sdk_options=lockdown_options(tmp_path / "claude", str(tmp_path), "low"),
+        )
+        with pytest.raises(ContentFilterError) as exc_info:
+            await Agent(model).run("Hello")
+        assert str(exc_info.value) == expected_message
+
+    asyncio.run(run())
+
+
+def test_non_streamed_assistant_refusal_raises_content_filter_error(
+    tmp_path: Path, monkeypatch
+):
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def query(prompt, options):
+        async for _ in prompt:
+            pass
+        yield AssistantMessage(content=[], model="haiku", stop_reason="refusal")
+        yield next(e for e in sdk_events() if isinstance(e, ResultMessage))
+
+    monkeypatch.setattr(_transport, "inspect_cli", info)
+    monkeypatch.setattr(_transport, "_query", query)
+
+    async def run():
+        model = ClaudeCodeModel(
+            "haiku",
+            sdk_options=lockdown_options(tmp_path / "claude", str(tmp_path), "low"),
+        )
+        with pytest.raises(ContentFilterError) as exc_info:
+            await Agent(model).run("Hello")
+        assert str(exc_info.value) == "The model refused to complete the request."
+
+    asyncio.run(run())

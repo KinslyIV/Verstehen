@@ -11,6 +11,7 @@ from typing import NoReturn, TypeGuard
 import anyio
 import httpx2
 from claude_agent_sdk import (
+    AssistantMessage,
     ClaudeAgentOptions,
     ClaudeSDKClient,
     HookContext,
@@ -220,6 +221,15 @@ class ClaudeCodeTransport(httpx2.AsyncBaseTransport):
         )
 
 
+def _format_refusal_message(details: dict[str, str]) -> str:
+    message = "The model refused to complete the request"
+    if category := details.get("category"):
+        message += f" ({category})"
+    if explanation := details.get("explanation"):
+        return f"{message}: {explanation}"
+    return message if category else f"{message}."
+
+
 class _SDKStream(httpx2.AsyncByteStream):
     def __init__(
         self,
@@ -244,6 +254,7 @@ class _SDKStream(httpx2.AsyncByteStream):
         self.started = False
         self.has_tools = False
         self.refused = False
+        self.refusal_details: dict[str, str] = {}
         self.stop_reason: str | None = None
         self.result: ResultMessage | None = None
         self.limit_event: RateLimitEvent | None = None
@@ -441,6 +452,9 @@ class _SDKStream(httpx2.AsyncByteStream):
                     "SDK generated during zero-turn history replay."
                 )
             await self._event(_OBJECT.validate_python(message.event, strict=True))
+        elif isinstance(message, AssistantMessage):
+            if message.stop_reason == "refusal":
+                self.refused = True
         elif isinstance(message, SystemMessage) and message.subtype == "init":
             self._check_init(_OBJECT.validate_python(message.data, strict=True))
         elif isinstance(message, RateLimitEvent):
@@ -587,12 +601,12 @@ class _SDKStream(httpx2.AsyncByteStream):
             raise UnexpectedModelBehavior(
                 "SDK attempted to execute a proposal-only tool instead of deferring it."
             )
+        if self.refused:
+            raise ContentFilterError(_format_refusal_message(self.refusal_details))
         if not self.complete or self.result is None:
             raise UnexpectedModelBehavior(
                 "SDK did not complete one native model response."
             )
-        if self.refused:
-            raise ContentFilterError("The model refused to complete the request.")
 
     async def _event(self, event: dict[str, JsonValue]) -> None:
         kind = event.get("type")
@@ -619,10 +633,17 @@ class _SDKStream(httpx2.AsyncByteStream):
                 event["content_block"] = block
                 self.has_tools = True
         elif kind == "message_delta":
-            reason = _object(event.get("delta")).get("stop_reason")
+            delta = _object(event.get("delta"))
+            reason = delta.get("stop_reason")
             if isinstance(reason, str):
                 self.stop_reason = reason
-            self.refused = self.stop_reason == "refusal"
+            if reason == "refusal":
+                self.refused = True
+            if isinstance(details := delta.get("stop_details"), dict):
+                for key in ("category", "explanation"):
+                    value = details.get(key)
+                    if isinstance(value, str) and (value := value.strip()):
+                        self.refusal_details[key] = value
             self.hold = True
         elif kind == "error":
             self.native_error = event
