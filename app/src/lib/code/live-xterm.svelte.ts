@@ -230,7 +230,6 @@ export class LiveXterm {
 				openedAt = Date.now();
 				everOpened = true;
 				this.#fitAndResize();
-				if (this.#host) this.#sendResize();
 			});
 
 			ws.addEventListener('message', (event) => {

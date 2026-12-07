@@ -170,9 +170,6 @@ merges.
 - **Code sessions hand checks pending on the laptop:** nvim and tmux keys, the Claude Code and
   Codex TUIs, the folder dialog on Wayland, ligatures with a real font, and that quitting leaves no
   shell or agent process. Terminals are Linux only (`setsid`, `pidfd`).
-- **Code session restore prompt.** One keepalive verification run saw a replacement shell report
-  ready after reload without displaying a prompt. Three instrumented reruns passed. The flow
-  still checks for the prompt after restoring an exited pane.
 - **Sidebar slide animation (backlog, if ever wanted).** The left sidebar opens and closes at once:
   its 200 ms width slide resized the page on every frame, so a PDF beside it re-rendered and a
   terminal resized its PTY each step. A slide could come back if the page resizes only once, at
