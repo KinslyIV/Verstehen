@@ -83,6 +83,6 @@ export function workingStatus(
 	if (tail.parts.length === 0) return 'Thinking…';
 	const lastPart = tail.parts.at(-1);
 	if (lastPart?.type === 'text' && lastPart.text.trim().length > 0) return null;
-	if (lastPart?.type === 'thinking' && lastPart.thinking.length > 0) return null;
+	if (lastPart?.type === 'thinking' && lastPart.thinking.trim().length > 0) return null;
 	return 'Thinking…';
 }

@@ -29,6 +29,14 @@ IMAGE_FORMATS = {
 }
 
 
+def truncate_utf8_bytes(raw: bytes, max_bytes: int) -> str:
+    return (
+        raw.decode("utf-8", errors="replace")
+        .encode("utf-8")[:max_bytes]
+        .decode("utf-8", errors="ignore")
+    )
+
+
 def text_slice(
     stream: BinaryIO, offset: int, limit: int | None, deadline: float
 ) -> str:
@@ -36,6 +44,7 @@ def text_slice(
     total = size = 0
     ends_with_newline = True
     reason = None
+    head = None
     for line in iter(lambda: stream.readline(MAX_OUTPUT + 1), b""):
         if monotonic() > deadline:
             raise TimeoutError(
@@ -51,10 +60,13 @@ def text_slice(
         if len(selected) == MAX_LINES:
             reason = "2000 line limit"
             continue
-        text = line.removesuffix(b"\n").decode("utf-8", errors="replace")
+        raw = line.removesuffix(b"\n")
+        text = raw.decode("utf-8", errors="replace")
         size += len(text.encode("utf-8")) + bool(selected)
         if size > MAX_OUTPUT:
             reason = "50.0KB limit"
+            if not selected:
+                head = truncate_utf8_bytes(raw, MAX_OUTPUT)
         else:
             selected.append(text)
     if ends_with_newline:
@@ -68,6 +80,11 @@ def text_slice(
                 selected.append("")
     if total < offset:
         raise ValueError(f"Offset {offset} is beyond end of file ({total} lines total)")
+    if head is not None:
+        continuation = (
+            f" Use offset={offset + 1} to continue." if offset < total else ""
+        )
+        return f"{head}\n\n[Showing line {offset} of {total} (truncated at 50.0KB limit; remainder of line omitted).{continuation}]"
     body, _ = capped(selected)
     end = offset + len(selected) - 1
     if reason:

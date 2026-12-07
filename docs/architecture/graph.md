@@ -43,6 +43,11 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 - **Extraction.** When a turn settles, `ExtractionService.trigger` runs if extraction is on, enough
   teacher prose is uncovered (`graph.extraction_chunk_tokens`, default 4,096), and background
   consent allows it. **Extract now** and notes imports are foreground.
+- **Starting a run.** `ExtractionService.start` holds the source with a `queued` row (abortable) while
+  it checks coverage, then model readiness, then coverage again; nothing uncovered starts nothing.
+  A failed start or run records a sanitized `failure_reason` (`format_extraction_error`, at most 200
+  sessions), and an aborted batch keeps the failures of batches that already settled. Refused notes
+  imports never enter the source tree.
 - **Code sessions extract like teaching sessions.** `ExtractionService.run_session`, `coverage`, `trigger`, and
   Extract now treat a `code` session like a `teach` one, with its prose from `code_messages` (the conversation
   history of [terminal](terminal.md), read as a stream and hashed off the event loop: `LEARNER [id] …` and `AGENT [id] …` lines, thinking, tool calls, and tool

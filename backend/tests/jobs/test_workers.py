@@ -1168,3 +1168,30 @@ def test_pdf_tools_refuse_a_non_pdf_named_pdf(tmp_path):
         (tmp_path / "notes.pdf").write_bytes(document[0].get_pixmap().tobytes("png"))
     with pytest.raises(ValueError, match="not a PDF"):
         pdf_info(tmp_path / "notes.pdf")
+
+
+def test_pdf_render_bounds_long_side_to_default_and_max(tmp_path):
+    import pymupdf
+
+    from verstehen.jobs.workers.pdf_ops import (
+        DEFAULT_RENDER_FIT_LONG_SIDE,
+        MAX_RENDER_FIT_LONG_SIDE,
+        pdf_render,
+    )
+
+    path = tmp_path / "wide.pdf"
+    with pymupdf.open() as document:
+        document.new_page(width=1440, height=1080)
+        document.save(path)
+
+    [(_, default_png)] = pdf_render(path, "1", dpi=150)
+    with Image.open(io.BytesIO(default_png)) as img:
+        assert max(img.size) == DEFAULT_RENDER_FIT_LONG_SIDE
+
+    [(_, small_png)] = pdf_render(path, "1", dpi=200, fit_long_side=1568)
+    with Image.open(io.BytesIO(small_png)) as img:
+        assert max(img.size) == 1568
+
+    [(_, max_png)] = pdf_render(path, "1", dpi=300, fit_long_side=4096)
+    with Image.open(io.BytesIO(max_png)) as img:
+        assert max(img.size) == MAX_RENDER_FIT_LONG_SIDE

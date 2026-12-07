@@ -421,7 +421,7 @@
 							<CoverageRing
 								sessionId={watched.id}
 								coverage={watched.record.coverage}
-								onextract={() => watched?.scheduleCoverage()}
+								onextract={() => watched?.refreshCoverage()}
 							/>
 						{/if}
 					</div>

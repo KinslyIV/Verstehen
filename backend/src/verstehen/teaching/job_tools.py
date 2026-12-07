@@ -1,4 +1,5 @@
 import asyncio
+import stat
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
@@ -126,6 +127,17 @@ class JobDispatcher:
         return await self.jobs_store.find(self.session_id, tool_call_id) is None
 
 
+def check_pdf_path(absolute: Path) -> None:
+    try:
+        mode = absolute.stat().st_mode
+    except FileNotFoundError as error:
+        raise ValueError(f"Cannot open PDF {absolute}: no such file") from error
+    except OSError as error:
+        raise ValueError(f"Cannot open PDF {absolute}: {error.strerror}") from error
+    if not stat.S_ISREG(mode):
+        raise ValueError(f"Cannot open PDF {absolute}: it is not a regular file")
+
+
 def job_tools(
     dispatcher: JobDispatcher, enabled: ToolSettings, *, prober: bool = False
 ) -> tuple[Tool[None], ...]:
@@ -154,6 +166,7 @@ def job_tools(
         image: Annotated[str | None, Field(description=IMAGE)] = None,
         pdf: Annotated[FigurePdf | None, Field(description=FIGURE_PDF)] = None,
     ) -> str:
+        image = image if image and image.strip() else None
         call_id = ctx.tool_call_id or ""
         if await dispatcher.is_new(call_id):
             if image is not None and pdf:
@@ -181,7 +194,8 @@ def job_tools(
         call_id = ctx.tool_call_id or ""
         if await dispatcher.is_new(call_id):
             try:
-                (await dispatcher.access()).resolve(path)
+                absolute = (await dispatcher.access()).resolve(path.strip())
+                await asyncio.to_thread(check_pdf_path, absolute)
             except (OSError, ValueError) as error:
                 raise ToolFailed(str(error)) from error
         return await dispatcher.dispatch(

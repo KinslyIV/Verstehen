@@ -90,7 +90,7 @@ async def run_pdf_reader(
         )
 
     try:
-        resolved = access.resolve(path)
+        resolved = access.resolve(path.strip())
         path = str(resolved)
         await run_cpu(probe_pdf, resolved)
     except Exception as error:

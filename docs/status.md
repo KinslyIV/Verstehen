@@ -5,6 +5,12 @@
 
 ## Where we are
 
+- **LH catch-up, providers, graph & file/PDF safety** (`lh-catchup-providers-graph-files`,
+  [plan](plans/lh-catchup-providers-graph-files.md)). Claude Code refusals keep their details,
+  newer CLI version strings are accepted, and empty thinking rows are hidden. Extract now checks
+  readiness first and shows extraction errors instead of a stuck Running state. File tools, PDF
+  and visual jobs, and ChatGPT image payloads are bounded. Two Claude Code differences from LH are
+  recorded in [decisions](decisions.md#providers-and-models).
 - **Context-update order** (`fix/context-update-order`): a finished visual or other job result
   now shows above the reply that asks about it while the turn streams, not only after a reload.
 - **LH catch-up, prompts, worker caps & side chat** (`lh-catchup-prompts-caps-sidechat`,

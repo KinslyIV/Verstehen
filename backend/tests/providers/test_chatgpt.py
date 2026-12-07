@@ -11,9 +11,15 @@ from urllib.parse import parse_qs, urlsplit
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai import Agent
+from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelResponse
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.profiles.openai import OpenAIModelProfile, OpenAIReasoningEffort
 from pydantic_ai.providers.openai_chatgpt import (
     OpenAIChatGPTCredentials,
@@ -23,8 +29,17 @@ from pydantic_ai.providers.openai_chatgpt import (
 from verstehen.app import create_app
 from verstehen.config import Settings
 from verstehen.providers.accounts import AccountsService, AccountUnavailable
-from verstehen.providers.chatgpt.adapter import SIGN_IN_REASON, ChatGPTAccountAdapter
-from verstehen.providers.chatgpt.client import AccountProvider, catalog_model
+from verstehen.providers.chatgpt.adapter import (
+    REQUEST_TOO_LARGE_REASON,
+    SIGN_IN_REASON,
+    ChatGPTAccountAdapter,
+)
+from verstehen.providers.chatgpt.client import (
+    OMITTED_IMAGE_NOTE,
+    AccountProvider,
+    catalog_model,
+    trim_chatgpt_images_to_budget,
+)
 from verstehen.providers.chatgpt.credentials import (
     AccountCredentialSource,
 )
@@ -1648,5 +1663,113 @@ def test_removing_one_account_keeps_another_accounts_pending_sign_in(
                     await client.delete(f"/api/accounts/chatgpt/{first.id}")
                 ).status_code == 204
                 assert (await client.get(status_url)).json()["state"] == "failed"
+
+    asyncio.run(scenario())
+
+
+def test_trim_chatgpt_images_to_budget_keeps_newest_contiguous_suffix_without_mutating_input():
+    def png(size: int) -> BinaryContent:
+        return BinaryContent(data=b"x" * size, media_type="image/png")
+
+    small_old = png(3)  # 4 base64 bytes
+    medium_mid = png(6)  # 8 base64 bytes
+    small_newest = png(3)  # 4 base64 bytes
+    older_msg = ModelRequest(parts=[UserPromptPart(content=["old text", small_old])])
+    tool_msg = ModelRequest(
+        parts=[ToolReturnPart("read", ["tool text", medium_mid], "call-1")]
+    )
+    latest_msg = ModelRequest(
+        parts=[UserPromptPart(content=[small_old, "latest text", small_newest])]
+    )
+    history: list[ModelMessage] = [older_msg, tool_msg, latest_msg]
+
+    assert trim_chatgpt_images_to_budget(history, max_bytes=24) is history
+
+    trimmed = trim_chatgpt_images_to_budget(history, max_bytes=8)
+    assert isinstance(trimmed[0], ModelRequest)
+    assert isinstance(trimmed[1], ModelRequest)
+    assert isinstance(trimmed[2], ModelRequest)
+    assert isinstance(trimmed[0].parts[0], UserPromptPart)
+    assert isinstance(trimmed[1].parts[0], ToolReturnPart)
+    assert isinstance(trimmed[2].parts[0], UserPromptPart)
+    assert trimmed[0].parts[0].content == ["old text", OMITTED_IMAGE_NOTE]
+    assert trimmed[1].parts[0].content == ["tool text", OMITTED_IMAGE_NOTE]
+    assert trimmed[2].parts[0].content == [small_old, "latest text", small_newest]
+
+    # Even if an older image fits, once a newer image exceeds budget, older ones are omitted too.
+    over_new = trim_chatgpt_images_to_budget(
+        [
+            ModelRequest(parts=[UserPromptPart(content=[small_old])]),
+            ModelRequest(parts=[UserPromptPart(content=[medium_mid])]),
+        ],
+        max_bytes=4,
+    )
+    assert isinstance(over_new[0], ModelRequest) and isinstance(
+        over_new[0].parts[0], UserPromptPart
+    )
+    assert isinstance(over_new[1], ModelRequest) and isinstance(
+        over_new[1].parts[0], UserPromptPart
+    )
+    assert over_new[0].parts[0].content == [OMITTED_IMAGE_NOTE]
+    assert over_new[1].parts[0].content == [OMITTED_IMAGE_NOTE]
+
+    # Original caller messages remain untouched.
+    assert older_msg.parts[0].content == ["old text", small_old]  # pyrefly: ignore
+    assert tool_msg.parts[0].content == ["tool text", medium_mid]  # pyrefly: ignore
+    assert latest_msg.parts[0].content == [small_old, "latest text", small_newest]  # pyrefly: ignore
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_chatgpt_http_413_and_request_too_large_surface_actionable_reason_without_sign_in(
+    tmp_path: Path, streaming: bool
+):
+    async def scenario():
+        store = CredentialsStore(tmp_path)
+        store.sign_in(credentials())
+        secret = "private-lesson-text-must-not-echo"
+
+        def response(request: httpx2.Request):
+            return httpx2.Response(
+                413,
+                json={
+                    "error": {
+                        "code": "request_too_large",
+                        "message": f"Request Entity Too Large: {secret}",
+                    }
+                },
+            )
+
+        adapter = ChatGPTAccountAdapter(
+            store, lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(response))
+        )
+        try:
+            account = (await adapter.accounts())[0]
+            for sample in (
+                "413 Payload Too Large",
+                "HTTP status 413",
+                "request too large",
+                "Entity Too Large",
+                "body too large",
+                "error code: request_too_large",
+            ):
+                mapped = adapter.unavailable(account.id, RuntimeError(sample))
+                assert mapped.state == "unavailable"
+                assert mapped.reason == REQUEST_TOO_LARGE_REASON
+
+            model = await adapter.build_model(
+                account, ModelPick(account=account.id, model="gpt-5")
+            )
+            with pytest.raises(AccountUnavailable) as failure:
+                if streaming:
+                    async with Agent(model).run_stream("Hello"):
+                        pass
+                else:
+                    await Agent(model).run("Hello")
+            assert failure.value.state == "unavailable"
+            assert failure.value.reason == REQUEST_TOO_LARGE_REASON
+            assert secret not in failure.value.reason
+            assert (await adapter.accounts())[0].state == "ready"
+        finally:
+            await adapter.close()
 
     asyncio.run(scenario())

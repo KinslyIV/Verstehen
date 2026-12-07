@@ -43,7 +43,7 @@ def matching_glob(pattern: str) -> Iterator[re.Pattern[str]]:
             pattern = "**/" + pattern
     else:
         pattern = "**/" + pattern
-    wildcard = {"**/": ".*", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    wildcard = {"**/": r"(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
     parts = re.split(r"(\*\*/|\*\*|\*|\?)", pattern)
     yield re.compile("".join(wildcard.get(part, re.escape(part)) for part in parts))
 
