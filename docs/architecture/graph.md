@@ -65,7 +65,8 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   and Code alike.
 - **Pipeline.** For each batch: the extractor proposes propositions and chains; the auditor reviews
   them against BM25 candidates; the merge applies the verdicts deterministically and commits with
-  the coverage or checkpoint. Audit and merge are serialized app-wide (FIFO).
+  the coverage or checkpoint. Audit and merge are serialized app-wide (FIFO). Neither agent has a
+  turn cap (LH `c7dd027b`); `run_submit_agent` loops until the submit tool is called.
 - **Stored as ledgers, merged on read.** A node's first row is its identity; later assertions are
   link rows. `GET /api/graph` merges identities, aliases, and chains at read time, as LH does.
 - **The page settles the layout.** The server only stores positions. When nodes lack one and

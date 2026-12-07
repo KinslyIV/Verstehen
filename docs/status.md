@@ -5,7 +5,12 @@
 
 ## Where we are
 
-- **LH catch-up, Teaching, Practice & Side-chat (PR #87).** A clean probe assessment ends the
+- **LH catch-up, prompts, worker caps & side chat** (`lh-catchup-prompts-caps-sidechat`,
+  [plan](plans/lh-catchup-prompts-caps-sidechat.md)). The probe doctrine, question, confidence,
+  and teaching prompts match LH `e672f28e` (the 5–15 node plan bound kept). Background workers
+  and extraction have no turn cap. Side-chat answers pair with their own question call. Claude
+  Code offers Fable. LH's parked-process fixes do not apply to our stateless bridge.
+- **LH catch-up, Teaching, Practice & Side-chat (PR #87, merged).** A clean probe assessment ends the
   Prober turn and starts the Teacher. Session and job reads and pending deliveries recover an
   owed handoff. Practice can display learner images, side-chat context labels learner notes,
   and empty output-limit replies offer Retry.

@@ -50,6 +50,8 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   Deleting a session removes its unreferenced images under the same lock, after any publish commits.
 - **Workers are background requests.** Each run asks `ProviderPolicy.admit("background")`; a refusal
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
+- **No turn cap**, as in LH: workers run with `UsageLimits(request_limit=None)` (Pydantic AI would
+  otherwise stop at 50 requests); `max_steps` / `max_iterations` remain as an optional cap for tests.
 - **Three delivery paths**, all with the deterministic marker id, so delivery happens once:
   1. a running turn takes the marker in its next context update (never while a question is
      pending);
