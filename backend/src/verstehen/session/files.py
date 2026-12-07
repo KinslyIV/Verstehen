@@ -544,10 +544,12 @@ class SessionFilesService:
                 [inherited_item(item) for item in inherited],
             )
         )
+        viewer_state = record.viewer_state if record else SessionViewerState()
+        roots = [*attachments, *inherited]
         return SessionFilesState(
             attachments=items,
             inherited=inherited_items,
-            viewer_state=record.viewer_state if record else SessionViewerState(),
+            viewer_state=prune_viewer_state(viewer_state, roots),
         )
 
 

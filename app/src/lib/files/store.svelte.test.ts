@@ -297,3 +297,37 @@ test('citations_open_files_inside_inherited_roots', async () => {
 	expect(files.notice).toBeNull();
 	expect(files.activePath).toBe('/shelf/a.md');
 });
+
+test('opening_a_citation_re_reads_the_roots_so_a_new_folder_root_is_found', async () => {
+	const files = await loaded(state([], { tree_open: true }));
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([], { tree_open: true }, [shelfRoot]));
+	await files.openCitation('/shelf/a.md');
+	expect(files.notice).toBeNull();
+	expect(files.activePath).toBe('/shelf/a.md');
+});
+
+test('a_slower_older_refresh_never_overwrites_a_newer_one', async () => {
+	const files = await loaded(state([], { tree_open: true }));
+	const answers: ((value: api.SessionFilesState) => void)[] = [];
+	vi.mocked(api.getSessionFiles).mockImplementation(
+		() => new Promise((resolve) => answers.push(resolve))
+	);
+	const older = files.refresh();
+	const newer = files.refresh();
+	answers[1](state([], { tree_open: true }, [shelfRoot]));
+	await newer;
+	answers[0](state([], { tree_open: true }));
+	await older;
+	expect(files.inherited).toEqual([shelfRoot]);
+});
+
+test('a_vanished_inherited_root_forgets_its_cached_listings_and_expansion', async () => {
+	const files = await loaded(state([], { tree_open: true }, [shelfRoot]));
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/shelf', '/shelf');
+	expect(files.directories.has('/shelf')).toBe(true);
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([], { tree_open: true }));
+	await files.refresh();
+	expect(files.directories.has('/shelf')).toBe(false);
+	expect(files.expanded.has('/shelf')).toBe(false);
+});

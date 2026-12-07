@@ -157,3 +157,21 @@ def test_removing_folders_in_the_organization_deletes_their_attachments(
         assert await folders.get("other") == [folder_path("/other")]
 
     run_with_stores(tmp_path, scenario)
+
+
+def test_replacing_the_store_contents_drops_folder_attachments_so_reused_ids_start_empty(
+    tmp_path: Path,
+):
+    from verstehen.store.replace import StoreContents, replace_contents
+
+    async def scenario(graph, sessions, folders, files):
+        await organization(graph, [("shelf", None)])
+        await folders.save("shelf", [folder_path("/old")])
+        contents = StoreContents()
+        contents.ledger.organization.folders = [
+            SourceFolder(id="shelf", name="Shelf", parent_id=None, created_at=NOW)
+        ]
+        await replace_contents(graph.database, contents)
+        assert await folders.get("shelf") == []
+
+    run_with_stores(tmp_path, scenario)

@@ -47,6 +47,8 @@ export class SessionFilesController {
 	readonly directories = new SvelteMap<string, DirectoryState>();
 	readonly expanded = new SvelteSet<string>();
 	private loading: Promise<void> | undefined;
+	/** Counts root reads and edits, so a slower, older read is discarded. */
+	private rootRequests = 0;
 	private dirty = false;
 	private lastSaveError: string | null = null;
 	private saveChain: Promise<void> = Promise.resolve();
@@ -79,11 +81,14 @@ export class SessionFilesController {
 	/** Re-reads the roots after a folder, placement, or attachment change elsewhere. */
 	async refresh(): Promise<void> {
 		if (!this.loaded) return this.load();
+		const request = ++this.rootRequests;
 		try {
 			const state = await getSessionFiles(this.sessionId, this.lifetime.signal);
+			if (request !== this.rootRequests) return;
 			this.attachments = state.attachments;
 			this.inherited = state.inherited;
 			this.dropTabsOutsideRoots();
+			this.forgetDirectoriesOutsideRoots();
 		} catch (cause) {
 			if (!this.lifetime.signal.aborted) this.error = messageOf(cause);
 		}
@@ -91,6 +96,12 @@ export class SessionFilesController {
 
 	private get roots(): (AttachedItem | InheritedItem)[] {
 		return [...this.attachments, ...this.inherited];
+	}
+
+	private forgetDirectoriesOutsideRoots(): void {
+		const outside = (path: string) => !isInsideRoots(path, this.roots);
+		for (const key of [...this.directories.keys()]) if (outside(key)) this.directories.delete(key);
+		for (const key of [...this.expanded]) if (outside(key)) this.expanded.delete(key);
 	}
 
 	private dropTabsOutsideRoots(): void {
@@ -137,6 +148,7 @@ export class SessionFilesController {
 	private async attach(paths: string[]): Promise<void> {
 		await this.load();
 		const state = await attachSessionFiles(this.sessionId, paths);
+		this.rootRequests++;
 		this.attachments = state.attachments;
 		this.inherited = state.inherited;
 		for (const item of state.attachments) {
@@ -149,6 +161,7 @@ export class SessionFilesController {
 		return this.guarded(async () => {
 			await this.flush();
 			const state = await detachSessionFile(this.sessionId, path);
+			this.rootRequests++;
 			this.attachments = state.attachments;
 			this.inherited = state.inherited;
 			this.tabs = this.tabs.filter((tab) => isInsideRoots(tab.path, this.roots));
@@ -241,7 +254,7 @@ export class SessionFilesController {
 
 	/** Opens an attached file at a page, or explains why a citation cannot be opened. */
 	async openCitation(path: string, page?: number): Promise<void> {
-		await this.load();
+		await this.refresh();
 		const root = this.roots.find((item) => isInsideRoots(path, [item]));
 		if (!root) {
 			this.notice = `${fileName(path)} is not attached to this session any more.`;

@@ -721,3 +721,36 @@ def test_viewer_tabs_inside_an_inherited_root_survive_pruning(
     assert [item["path"] for item in saved.json()["viewer_state"]["tabs"]] == [
         tab["path"]
     ]
+
+
+def test_a_fresh_read_drops_tabs_whose_inherited_root_is_gone(
+    client: TestClient, session_id: str, library: Path
+):
+    folder_id = make_folder(client, "Shelf")
+    attach_folder(client, folder_id, library)
+    move_session(client, session_id, folder_id)
+    tab = str(library / "notes" / "ch1.md")
+    client.put(
+        f"/api/files/sessions/{session_id}/state",
+        json={"tabs": [{"path": tab}], "active_path": tab, "tree_open": True},
+    )
+    assert (
+        len(
+            client.get(f"/api/files/sessions/{session_id}").json()["viewer_state"][
+                "tabs"
+            ]
+        )
+        == 1
+    )
+    client.delete(
+        f"/api/files/folders/{folder_id}/attachments", params={"path": str(library)}
+    )
+    state = client.get(f"/api/files/sessions/{session_id}").json()
+    assert state["viewer_state"]["tabs"] == []
+    assert state["viewer_state"]["active_path"] is None
+    attach_folder(client, folder_id, library)
+    move_session(client, session_id, None)
+    assert (
+        client.get(f"/api/files/sessions/{session_id}").json()["viewer_state"]["tabs"]
+        == []
+    )
