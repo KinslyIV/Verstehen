@@ -98,6 +98,25 @@ def tail_ignoring_display_markers(entries: Sequence[Entry]) -> Sequence[Entry]:
     return entries if end == len(entries) else entries[:end]
 
 
+def _is_send_to_user_batch(tail: Sequence[Entry], start: int, end: int) -> bool:
+    if start >= end or not start:
+        return False
+    owner = tail[start - 1]
+    return (
+        isinstance(owner, AssistantEntry)
+        and owner.stop_reason not in ("error", "aborted")
+        and all(
+            part.tool_name == "send_to_user"
+            for part in owner.parts
+            if isinstance(part, ToolCallPart)
+        )
+        and all(
+            isinstance(entry, ToolResultEntry) and entry.tool_name == "send_to_user"
+            for entry in tail[start:end]
+        )
+    )
+
+
 def handoff_owed(entries: Sequence[Entry]) -> bool:
     tail = tail_ignoring_display_markers(entries)
     if not tail:
@@ -112,6 +131,12 @@ def handoff_owed(entries: Sequence[Entry]) -> bool:
     start = end
     while start and tail[start - 1].kind == "tool_result":
         start -= 1
+    if _is_send_to_user_batch(tail, start, end):
+        legacy_closing = True
+        end = start - 1
+        start = end
+        while start and tail[start - 1].kind == "tool_result":
+            start -= 1
     if start == end or not start or tail[start - 1].kind != "assistant":
         return False
     concluded = probe_done_result_ids(tail[start - 1 : end])

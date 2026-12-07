@@ -113,7 +113,12 @@ class DeliveryService:
             if session is None or session.kind != "teach":
                 return
             entries = await self.entries_store.list(session_id)
-            if not handoff_owed(entries) or has_unresolved_question(entries):
+            if (
+                not handoff_owed(entries)
+                or has_unresolved_question(entries)
+                or ends_in_dismissal(entries)
+                or ends_in_question_recovery(entries)
+            ):
                 return
             runtime.begin_handoff()
         await self.start_handoff(session_id, None)
@@ -123,6 +128,9 @@ class DeliveryService:
         for job in await self.jobs_store.unfinished(owner_device_id=owner):
             if job.delivery is not None:
                 await self.pump(job.session_id)
+        for session in await self.sessions_store.list():
+            if session.kind == "teach":
+                await self.restore_handoff(session.id)
 
     async def steer(
         self,

@@ -13,8 +13,14 @@ from backend.tests.session.test_turns import (
 from backend.tests.teaching.test_teaching_flow import probe_assessment
 from verstehen.session.jobs import JobService
 from verstehen.session.results import Refused
-from verstehen.store.entries import MarkerEntry
+from verstehen.store.entries import (
+    AssistantEntry,
+    MarkerEntry,
+    ToolCallPart,
+    ToolResultEntry,
+)
 from verstehen.store.jobs import JobDelivery, JobPatch
+from verstehen.teaching.phases import LEGACY_PROBE_DONE_ACK, handoff_owed
 
 
 @pytest.mark.parametrize("trigger", ["session read", "job list", "job wake"])
@@ -91,5 +97,106 @@ def test_idle_probe_handoff_recovers_once(tmp_path: Path, trigger: str):
                 else ["probe-handoff"]
             )
             assert requests == 1
+
+    asyncio.run(scenario())
+
+
+def test_probe_handoff_waits_for_background_consent_and_starts_once_when_enabled(
+    tmp_path: Path,
+):
+    async def scenario():
+        requests = 0
+
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            nonlocal requests
+            requests += 1
+            assert "plan_init" in {tool.name for tool in info.function_tools}
+            yield "The teacher is ready."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+            allow_background = False
+
+            async def admit(purpose, account):
+                del account
+                return purpose != "background" or allow_background
+
+            service.provider_policy.admit = admit
+            await service.entries_store.append(session_id, probe_assessment())
+            sessions = session_service_for(service)
+            delivery = service.delivery_service
+            jobs = JobService(
+                service.sessions_store,
+                service.jobs_store,
+                service.job_runner,
+                service.runtimes,
+                delivery,
+            )
+
+            await sessions.get(session_id)
+            await jobs.list(session_id)
+            await delivery.pump_all()
+            assert requests == 0
+            assert service.runtimes.get(session_id).failure is None
+            assert handoff_owed(await service.entries_store.list(session_id))
+
+            allow_background = True
+            await delivery.pump_all()
+            run = service.runtimes.get(session_id).run
+            assert run is not None
+            await completed(run)
+            await delivery.pump_all()
+            assert requests == 1
+            assert not handoff_owed(await service.entries_store.list(session_id))
+
+    asyncio.run(scenario())
+
+
+def test_legacy_send_to_user_closing_recovers_probe_handoff(tmp_path: Path):
+    async def scenario():
+        requests = 0
+
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            nonlocal requests
+            requests += 1
+            assert "plan_init" in {tool.name for tool in info.function_tools}
+            yield "The teacher is ready."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+            owner, ack = probe_assessment()
+            assert isinstance(ack, ToolResultEntry)
+            legacy_ack = ack.model_copy(update={"text": LEGACY_PROBE_DONE_ACK})
+            entries = [
+                owner,
+                legacy_ack,
+                AssistantEntry(
+                    parts=[
+                        ToolCallPart(
+                            tool_call_id="send-1",
+                            tool_name="send_to_user",
+                            arguments={"message": "Handing off to teaching now."},
+                        )
+                    ]
+                ),
+                ToolResultEntry(
+                    tool_call_id="send-1",
+                    tool_name="send_to_user",
+                    text="Delivered.",
+                ),
+                AssistantEntry(parts=[]),
+            ]
+            assert handoff_owed(entries)
+            await service.entries_store.append(session_id, entries)
+            sessions = session_service_for(service)
+            result = await sessions.get(session_id)
+            assert not isinstance(result, Refused) and result.turn_in_flight
+            run = service.runtimes.get(session_id).run
+            assert run is not None
+            await completed(run)
+            assert requests == 1
+            assert not handoff_owed(await service.entries_store.list(session_id))
 
     asyncio.run(scenario())

@@ -235,6 +235,13 @@ def test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials(
             app.state.turn_service.title_service, "start", lambda *_: None
         )
 
+        async def no_claude_accounts() -> list[Account]:
+            return []
+
+        monkeypatch.setattr(
+            app.state.claude_code_adapter, "accounts", no_claude_accounts
+        )
+
         async def setup_data():
             creds = app.state.search_keys_service.credentials_store
             creds.write(

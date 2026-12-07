@@ -466,7 +466,7 @@ class TurnService:
             return Refused(400, {"error": NO_IMAGES_ERROR})
         purpose = (
             "background"
-            if state.input.type == "steers"
+            if state.input.type in ("steers", "handoff")
             or (state.input.type == "continue" and is_background_cause(state.entries))
             else "foreground"
         )
@@ -1132,7 +1132,10 @@ class TurnService:
             result = await self.start(
                 session_id, TurnInput(type="handoff"), for_handoff=True
             )
-            if isinstance(result, Refused):
+            if isinstance(result, Refused) and not (
+                result.status == 403
+                and result.reason.get("code") == "background_not_allowed"
+            ):
                 error_text = (
                     str(result.reason.get("error", "")) or "Probe handoff failed"
                 )

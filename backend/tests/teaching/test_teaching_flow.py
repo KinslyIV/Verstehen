@@ -26,6 +26,7 @@ from backend.tests.teaching.test_questions import (
     dismissal,
     probe_call,
 )
+from verstehen.session.jobs import JobService
 from verstehen.session.projection import to_llm_messages
 from verstehen.session.results import Refused
 from verstehen.session.turns import Continue, TurnInput
@@ -331,6 +332,15 @@ def test_handoff_waits_for_pending_question_and_recovers_through_input(tmp_path:
             refused = await service.start(session_id, TurnInput(type="handoff"))
             assert isinstance(refused, Refused) and refused.status == 400
             assert await service.dismiss(session_id, dismissal("open")) is False
+            await session_service_for(service).get(session_id)
+            await JobService(
+                service.sessions_store,
+                service.jobs_store,
+                service.job_runner,
+                service.runtimes,
+                service.delivery_service,
+            ).list(session_id)
+            assert service.runtimes.get(session_id).run is None
             accepted = await service.start(session_id, TurnInput(type="handoff"))
             assert isinstance(accepted, Continue) and accepted.state.run is not None
             await completed(accepted.state.run)
