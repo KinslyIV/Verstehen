@@ -1,4 +1,4 @@
-.PHONY: setup check check-backend check-frontend test fmt lock-migrations dev verify verify-run verify-live api-types app app-image app-macos android-setup android-debug android android-key
+.PHONY: setup check check-backend check-frontend test fmt lock-migrations dev verify verify-run verify-live api-types app app-image app-deb app-deb-image app-rpm app-rpm-image app-macos android-setup android-debug android android-key
 
 MCP_PLUGIN_DIST := backend/src/verstehen/core_plugins/mcp-servers/dist
 
@@ -66,6 +66,18 @@ app:
 
 app-image:
 	docker build --pull --no-cache --tag verstehen-build - < packaging/Dockerfile
+
+app-deb:
+	bash packaging/build.sh deb
+
+app-deb-image:
+	docker build --pull --no-cache --tag verstehen-build-deb - < packaging/Dockerfile.debian
+
+app-rpm:
+	bash packaging/build.sh rpm
+
+app-rpm-image:
+	docker build --pull --no-cache --tag verstehen-build-rpm - < packaging/Dockerfile.fedora
 
 app-macos:
 	bash packaging/macos.sh

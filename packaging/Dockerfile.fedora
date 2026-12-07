@@ -1,0 +1,13 @@
+FROM fedora:latest
+COPY --from=node:24-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:24-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && dnf install -y --setopt=install_weak_deps=False \
+        rpm-build binutils patchelf librsvg2-tools tar gzip xz util-linux shadow-utils \
+        libglvnd-glx libglvnd-egl libwayland-client libxcb nss libxkbcommon libxkbcommon-x11 \
+        fontconfig libdrm mesa-libgbm alsa-lib krb5-libs libXcomposite libXdamage libXrandr libXtst \
+        libxkbfile libxshmfence dbus-libs at-spi2-core xcb-util-cursor xcb-util-image \
+        xcb-util-keysyms xcb-util-renderutil xcb-util-wm \
+    && dnf clean all
