@@ -304,7 +304,9 @@ export class SessionController {
 			(entry) => ![...this.saved, ...this.live].some((known) => known.entry_id === entry.entry_id)
 		);
 		if (!added.length) return;
-		this.live = [...this.live, ...added];
+		const streaming = this.live.findIndex((entry) => entry.entry_id === this.streamingEntryId);
+		const at = streaming < 0 ? this.live.length : streaming;
+		this.live = this.live.toSpliced(at, 0, ...added);
 		this.entries = [...this.saved, ...this.live];
 	}
 

@@ -5,6 +5,8 @@
 
 ## Where we are
 
+- **Context-update order** (`fix/context-update-order`): a finished visual or other job result
+  now shows above the reply that asks about it while the turn streams, not only after a reload.
 - **LH catch-up, prompts, worker caps & side chat** (`lh-catchup-prompts-caps-sidechat`,
   [plan](plans/lh-catchup-prompts-caps-sidechat.md)). The probe doctrine, question, confidence,
   and teaching prompts match LH `e672f28e` (the 5–15 node plan bound kept). Background workers

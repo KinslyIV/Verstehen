@@ -218,6 +218,8 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   `is_call_tools_node` (so tool calls reach the UI before execution completes), streams
   `completed_tool_call_ids` as individual tools finish within that step, and `end_response` stamps
   `reply.created_at` to UTC completion time.
+  A `context_update` arrives just after the next reply's `message_start`, so the controller
+  places its entries before the streaming reply, matching the saved order.
 - Notifications: `turn-started`, `turn-settled`, `chats-changed`, `compaction-changed`
   ([API and events](api-and-events.md)).
 - Transcript UX (`session-thread.svelte`, `working-status.ts`, `message-meta.ts`,
