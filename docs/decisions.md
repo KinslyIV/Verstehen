@@ -31,6 +31,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   folder and its parent appears in both groups.
 - **Inherited folders start collapsed in the Files panel.** Alternative: open them like a fresh
   session attachment. Consequence: one click to expand.
+- **Detaching a folder root does not rewrite the saved tabs of the sessions below it**; reads prune
+  them. Alternative: prune and save every affected session's viewer state. Consequence: if the
+  same root is reattached before the session is opened, its old tab comes back, readable again.
 - **Opening a citation re-reads the session's roots first.** Alternative: keep roots current while
   the panel is closed. Consequence: one small request per citation click.
 

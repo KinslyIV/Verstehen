@@ -68,3 +68,14 @@ test('attach_buttons_stay_disabled_until_the_first_read_settles', async () => {
 	finish({ attachments: [notes] });
 	await expect.element(page.getByRole('button', { name: '+ Folder' })).toBeEnabled();
 });
+
+test('a_failed_first_read_stops_loading_and_retry_reads_again', async () => {
+	vi.mocked(api.getFolderFiles).mockRejectedValueOnce(new Error('Server unavailable'));
+	render(FolderFilesDialog, { folder, onclose: () => {} });
+	await expect.element(page.getByRole('alert')).toHaveTextContent('Server unavailable');
+	await expect.element(page.getByText('Loading…')).not.toBeInTheDocument();
+	await page.getByRole('button', { name: 'Retry' }).click();
+	await expect.element(page.getByText('notes', { exact: true })).toBeVisible();
+	await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+	await expect.element(page.getByRole('button', { name: '+ Folder' })).toBeEnabled();
+});

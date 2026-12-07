@@ -16,6 +16,7 @@
 	let items = $state.raw<AttachedItem[]>();
 	let busy = $state(false);
 	let error = $state<string>();
+	let loadFailed = $state(false);
 
 	const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
@@ -46,12 +47,19 @@
 			return paths.length ? attachFolderFiles(folder.id, paths) : { attachments: items ?? [] };
 		});
 
-	$effect(() => {
+	function load() {
+		loadFailed = false;
+		error = undefined;
 		getFolderFiles(folder.id).then(
 			(state) => (items = state.attachments),
-			(cause) => (error = messageOf(cause))
+			(cause) => {
+				error = messageOf(cause);
+				loadFailed = true;
+			}
 		);
-	});
+	}
+
+	$effect(load);
 </script>
 
 <Dialog.Root open onOpenChange={(open) => !open && onclose()}>
@@ -72,7 +80,11 @@
 			</p>
 		{/if}
 		<ul class="flex max-h-72 flex-col gap-0.5 overflow-y-auto" data-testid="folder-files-list">
-			{#if items === undefined}
+			{#if items === undefined && loadFailed}
+				<li class="py-1">
+					<Button variant="outline" size="sm" onclick={load}>Retry</Button>
+				</li>
+			{:else if items === undefined}
 				<li class="flex items-center gap-1.5 py-1 text-xs text-muted-foreground">
 					<LoaderCircle class="size-3 animate-spin" aria-hidden="true" /> Loading…
 				</li>
