@@ -27,11 +27,23 @@ interface Sync {
 	done: Promise<void>;
 }
 
-const MAX_LIVE_XTERM_SESSIONS = 5;
+interface SessionView {
+	mounts: number;
+	idleTimer: ReturnType<typeof setTimeout> | null;
+}
+
+const MAX_LIVE_XTERM_SESSIONS = 2;
+export const IDLE_XTERM_TIMEOUT_MS = 10 * 60 * 1000;
 const liveXterms = new SvelteMap<string, SvelteMap<string, LiveXterm>>();
-const viewedSessions = new SvelteMap<string, { mounts: number }>();
+const viewedSessions = new SvelteMap<string, SessionView>();
 const liveSessions = new SvelteMap<string, LiveCodeSession>();
 const syncs = new SvelteMap<string, Sync>();
+
+function clearIdleTimer(view: SessionView): void {
+	if (view.idleTimer === null) return;
+	clearTimeout(view.idleTimer);
+	view.idleTimer = null;
+}
 
 function disposeSessionXterms(sessionId: string): void {
 	const terminals = liveXterms.get(sessionId);
@@ -41,24 +53,46 @@ function disposeSessionXterms(sessionId: string): void {
 	scheduleCleanup();
 }
 
+function evictSession(sessionId: string): void {
+	const view = viewedSessions.get(sessionId);
+	if (view) clearIdleTimer(view);
+	viewedSessions.delete(sessionId);
+	disposeSessionXterms(sessionId);
+}
+
+function scheduleIdleEviction(sessionId: string, view: SessionView): void {
+	clearIdleTimer(view);
+	view.idleTimer = setTimeout(() => {
+		view.idleTimer = null;
+		if (viewedSessions.get(sessionId) !== view || view.mounts > 0) return;
+		evictSession(sessionId);
+	}, IDLE_XTERM_TIMEOUT_MS);
+}
+
 function evictUnmountedSessions(): void {
 	for (const [sessionId, view] of viewedSessions) {
 		if (viewedSessions.size <= MAX_LIVE_XTERM_SESSIONS) break;
 		if (view.mounts > 0) continue;
-		viewedSessions.delete(sessionId);
-		disposeSessionXterms(sessionId);
+		evictSession(sessionId);
 	}
 }
 
 export function mountCodeSession(sessionId: string): () => void {
-	const view = viewedSessions.get(sessionId) ?? { mounts: 0 };
+	const view = viewedSessions.get(sessionId) ?? { mounts: 0, idleTimer: null };
+	clearIdleTimer(view);
 	view.mounts++;
 	viewedSessions.delete(sessionId);
 	viewedSessions.set(sessionId, view);
 	evictUnmountedSessions();
+	let unmounted = false;
 	return () => {
-		view.mounts--;
+		if (unmounted) return;
+		unmounted = true;
+		view.mounts = Math.max(0, view.mounts - 1);
 		evictUnmountedSessions();
+		if (view.mounts === 0 && viewedSessions.get(sessionId) === view) {
+			scheduleIdleEviction(sessionId, view);
+		}
 	};
 }
 
@@ -135,8 +169,7 @@ export function startRestoredCodeSession(
 
 export function forgetCodeSession(sessionId: string): void {
 	liveSessions.delete(sessionId);
-	viewedSessions.delete(sessionId);
-	disposeSessionXterms(sessionId);
+	evictSession(sessionId);
 }
 
 /** Replace the session's layout in place; call `syncLayout` to send it. */
