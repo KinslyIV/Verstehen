@@ -133,6 +133,10 @@ are known gaps until a milestone ports them or a decision records the difference
 | Show local images in practice (`590dfb24`) | Ported ([teaching](architecture/teaching.md)) |
 | Side-chat notes label and delivery tool wording (`4f2a705a`, `b9a6c3de`) | Ported ([side chat](architecture/sidechat.md)) |
 | Retry empty output-limit replies (`27111a0f`) | Ported ([session](architecture/session.md)) |
+| Claude Code bridge: refusal details, held question until `send_to_user` is resent, unparseable tool input retried, empty thinking rows hidden, four-part and `claude`-prefixed versions (`68078340`, `9d8fd41e`, `bdb04d5e`, `1bc03480`, `429c73af`) | Ported ([providers](architecture/providers.md)); refusal details from the assistant frame not ported ([decision](decisions.md#providers-and-models)) |
+| Claude Code dropped-stream retry (`e3cfff6e`) | not ported ([decision](decisions.md#providers-and-models)) |
+| Graph extraction readiness, errors in coverage instead of a stuck Running state, refused notes imports kept out of the source tree (`a762701d`, `53c51196`) | Ported ([graph](architecture/graph.md)) |
+| File tools, PDF and visual jobs, ChatGPT image budget: bounded `read` preview, positive `ls`/`find`/`grep` limits, `**` directory boundaries, missing PDF refused before a job, blank visual image ignored, image bytes capped, HTTP 413, bounded PDF render (`fed505f6`, `1b8748fe`, `eaa8db2e`, `3cab6a3a`, `797e2f47`, `6a9f459d`) | Ported ([teaching](architecture/teaching.md), [jobs](architecture/jobs.md), [providers](architecture/providers.md)) |
 | Shared sidebar folders and graph folder filter (`76f04ab3`, `81d7206d`, `bfd6c408`, `d3633312`, `d4e6fca8`, `97454cba`, `252b587f`, `6493a4b2`, `80803ce3`) | M11a |
 | Delete a sidebar folder with its sessions (`0f6c47d0`, `7c65e370`) | not ported ([decision](decisions.md#frontend)) |
 | Compact session sidebar setting (`530cc9f0`) | not ported ([decision](decisions.md#frontend)) |

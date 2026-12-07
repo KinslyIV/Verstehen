@@ -41,6 +41,8 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   side about 1600 px at no more than 300 dpi. The maker's `crop_page` re-renders a region (page
   fractions rounded to 4 decimals, clamped, at least 16 px) and discards any SVG; only the last
   crop of a reply stays in the model's history. The result records the page and final crop.
+  A blank `image` path counts as no image. The `pdf` tool refuses a missing or non-regular file
+  before creating a job, and renders pages with their long side at most 2048 px.
 - **The annotated picture is saved only on success, atomically against abort.** `finish` writes it
   to `<data dir>/images/` when the result has an SVG and the job is still running, then commits the
   done update, both under the runner's one image lock; a cancel waits for the write and the commit.
