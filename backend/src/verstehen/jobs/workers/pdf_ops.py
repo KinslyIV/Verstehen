@@ -6,6 +6,9 @@ from typing import Any
 from verstehen.teaching.files.access import regular_file
 from verstehen.teaching.pdf_open import open_pdf_bytes
 
+DEFAULT_RENDER_FIT_LONG_SIDE = 2000
+MAX_RENDER_FIT_LONG_SIDE = 2048
+
 
 @contextmanager
 def open_pdf(path: Path):
@@ -104,11 +107,23 @@ def pdf_search(
     return hits
 
 
-def pdf_render(path: Path, spec: str, dpi: int = 150) -> list[tuple[int, bytes]]:
+def pdf_render(
+    path: Path,
+    spec: str,
+    dpi: int = 150,
+    *,
+    fit_long_side: int = DEFAULT_RENDER_FIT_LONG_SIDE,
+) -> list[tuple[int, bytes]]:
+    from pymupdf import Matrix
+
     images = []
     with open_pdf(path) as document:
         for number in page_numbers(spec, len(document))[:6]:
-            images.append(
-                (number, document[number - 1].get_pixmap(dpi=dpi).tobytes("png"))
+            page = document[number - 1]
+            long_side = max(page.rect.width, page.rect.height)
+            scale = min(
+                dpi / 72, min(MAX_RENDER_FIT_LONG_SIDE, fit_long_side) / long_side
             )
+            pixmap = page.get_pixmap(matrix=Matrix(scale, scale))
+            images.append((number, pixmap.tobytes("png")))
     return images

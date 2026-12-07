@@ -521,11 +521,6 @@ def test_dispatch_refusals_fail_the_call_and_create_no_job(tmp_path: Path, monke
                 pdf=pdf_argument(pdf),
             )
             await refused(
-                "Pass either image or pdf, not both.",
-                image="",
-                pdf=pdf_argument(pdf),
-            )
-            await refused(
                 "Cannot open PDF .*picture.pdf: File is not a PDF",
                 pdf=pdf_argument(picture),
             )
@@ -610,3 +605,86 @@ def test_visual_tool_schema_has_the_optional_pdf_object_like_learnharness(
 def test_check_pdf_page_opens_the_pdf_and_names_its_page_count(tmp_path: Path):
     pdf = make_slide_pdf(tmp_path / "slides.pdf")
     assert check_pdf_page(str(pdf), 2, access_for(tmp_path)) == pdf
+
+
+def test_visual_treats_blank_image_as_no_image_alone_and_with_pdf(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pdf = make_slide_pdf(tmp_path / "slides.pdf")
+
+    async def scenario():
+        async with stack(stack_dir(tmp_path), [], seed=False) as s:
+            dispatch = await dispatch_stack(s)
+            await dispatch.call(call_id="v1", brief="Draw it", image="")
+            await dispatch.call(call_id="v2", brief="Draw it", image=" \t\n")
+            await dispatch.call(
+                call_id="v3",
+                brief="Annotate",
+                image="",
+                pdf=pdf_argument(pdf, 2),
+            )
+            jobs = await dispatch.jobs()
+            assert [job.input for job in jobs] == [
+                {"brief": "Draw it"},
+                {"brief": "Draw it"},
+                {"brief": "Annotate", "pdf": {"path": str(pdf), "page": 2}},
+            ]
+
+    asyncio.run(scenario())
+
+
+def test_pdf_tool_checks_regular_file_before_creating_job_trims_whitespace_and_skips_replay(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    pdf = make_slide_pdf(tmp_path / "slides.pdf")
+    folder = tmp_path / "folder.pdf"
+    folder.mkdir()
+
+    async def scenario():
+        async with stack(stack_dir(tmp_path), [], seed=False) as s:
+            started: list[str] = []
+            dispatcher = JobDispatcher(
+                s.session_id, s.jobs, started.append, s.settings_store, s.data_dir
+            )
+            pdf_tool = next(
+                tool
+                for tool in job_tools(dispatcher, ToolSettings())
+                if tool.name == "pdf"
+            )
+            with pytest.raises(
+                ToolFailed, match="Cannot open PDF .*gone.pdf: no such file"
+            ):
+                await pdf_tool.function(
+                    SimpleNamespace(tool_call_id="p1"),
+                    path=str(tmp_path / "gone.pdf"),
+                    question="q",
+                )
+            with pytest.raises(
+                ToolFailed,
+                match="Cannot open PDF .*folder.pdf: it is not a regular file",
+            ):
+                await pdf_tool.function(
+                    SimpleNamespace(tool_call_id="p2"),
+                    path=str(folder),
+                    question="q",
+                )
+            assert await s.jobs.list(s.session_id) == [] and started == []
+
+            padded = f"  {pdf}  "
+            ack = await pdf_tool.function(
+                SimpleNamespace(tool_call_id="p3"), path=padded, question="q"
+            )
+            [job] = await s.jobs.list(s.session_id)
+            assert job.input == {"path": padded, "question": "q"}
+            pdf.unlink()
+            assert (
+                await pdf_tool.function(
+                    SimpleNamespace(tool_call_id="p3"), path=padded, question="q"
+                )
+                == ack
+            )
+            assert len(await s.jobs.list(s.session_id)) == 1
+
+    asyncio.run(scenario())
