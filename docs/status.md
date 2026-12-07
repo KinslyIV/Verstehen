@@ -5,6 +5,7 @@
 
 ## Where we are
 
+- **ChatGPT refused-login fix** (`fix/chatgpt-refused-login`): a revoked refresh token now shows "sign in again" instead of "could not be reached" (the token endpoint's 4xx is caught on the account's client).
 - **macOS (v0.3.6)** builds a tested Apple Silicon disk image on GitHub Actions and attaches it on tagged releases. Code sessions use the native Unix PTY backend on macOS and Linux. The Mac app is ad hoc signed.
 
 `M1–M9` are merged into `main` (`v0.1.0`): the teaching loop, real providers, question tools,
