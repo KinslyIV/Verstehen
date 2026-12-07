@@ -8,6 +8,7 @@ import {
 	forgetCodeSession,
 	getLiveCodeSession,
 	getLiveXterm,
+	IDLE_XTERM_TIMEOUT_MS,
 	mountCodeSession,
 	startLiveCodeSession,
 	syncLayout
@@ -56,6 +57,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	for (const id of ['s1', 's2', 's3', 's4', 's5', 's6']) forgetCodeSession(id);
+	vi.useRealTimers();
 });
 
 const paneNotices = () =>
@@ -278,15 +280,95 @@ test('evicting_an_unmounted_session_schedules_idle_cleanup', () => {
 		return { dispose };
 	}) as unknown as typeof LiveXterm;
 	getLiveXterm('s1', 't-1', StubXterm);
-	for (const id of ['s1', 's2', 's3', 's4', 's5']) {
+	for (const id of ['s1', 's2']) {
 		const unmount = mountCodeSession(id);
 		unmount();
 	}
 	expect(dispose).not.toHaveBeenCalled();
 	expect(scheduleCleanup).not.toHaveBeenCalled();
 
-	const unmountSixth = mountCodeSession('s6');
-	unmountSixth();
+	const unmountThird = mountCodeSession('s3');
+	unmountThird();
 	expect(dispose).toHaveBeenCalledTimes(1);
 	expect(scheduleCleanup).toHaveBeenCalledTimes(1);
+});
+
+test('an_unmounted_session_disposes_its_xterms_after_the_idle_timeout_and_keeps_its_layout', () => {
+	vi.useFakeTimers();
+	const dispose = vi.fn();
+	const StubXterm = vi.fn(function () {
+		return { dispose };
+	}) as unknown as typeof LiveXterm;
+	startLiveCodeSession('s1', '/p', createTab(emptyLayout(), 'shell'));
+	const unmount = mountCodeSession('s1');
+	getLiveXterm('s1', 't-1', StubXterm);
+	unmount();
+
+	vi.advanceTimersByTime(IDLE_XTERM_TIMEOUT_MS - 1);
+	expect(dispose).not.toHaveBeenCalled();
+	expect(scheduleCleanup).not.toHaveBeenCalled();
+
+	vi.advanceTimersByTime(1);
+	expect(dispose).toHaveBeenCalledTimes(1);
+	expect(scheduleCleanup).toHaveBeenCalledTimes(1);
+	expect(getLiveCodeSession('s1')).toBeDefined();
+});
+
+test('remounting_before_the_idle_timeout_cancels_idle_eviction', () => {
+	vi.useFakeTimers();
+	const dispose = vi.fn();
+	const StubXterm = vi.fn(function () {
+		return { dispose };
+	}) as unknown as typeof LiveXterm;
+	const unmountFirst = mountCodeSession('s1');
+	getLiveXterm('s1', 't-1', StubXterm);
+	unmountFirst();
+
+	vi.advanceTimersByTime(IDLE_XTERM_TIMEOUT_MS / 2);
+	const unmountSecond = mountCodeSession('s1');
+	vi.advanceTimersByTime(IDLE_XTERM_TIMEOUT_MS * 2);
+	expect(dispose).not.toHaveBeenCalled();
+
+	unmountSecond();
+	vi.advanceTimersByTime(IDLE_XTERM_TIMEOUT_MS - 1);
+	expect(dispose).not.toHaveBeenCalled();
+	vi.advanceTimersByTime(1);
+	expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+test('forgetting_a_hidden_session_cancels_its_idle_timer', () => {
+	vi.useFakeTimers();
+	const dispose = vi.fn();
+	const StubXterm = vi.fn(function () {
+		return { dispose };
+	}) as unknown as typeof LiveXterm;
+	const unmount = mountCodeSession('s1');
+	getLiveXterm('s1', 't-1', StubXterm);
+	unmount();
+
+	forgetCodeSession('s1');
+	expect(dispose).toHaveBeenCalledTimes(1);
+	expect(scheduleCleanup).toHaveBeenCalledTimes(1);
+
+	getLiveXterm('s1', 't-2', StubXterm);
+	vi.advanceTimersByTime(IDLE_XTERM_TIMEOUT_MS);
+	expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+test('lru_eviction_cancels_the_evicted_sessions_idle_timer', () => {
+	vi.useFakeTimers();
+	const dispose = vi.fn();
+	const StubXterm = vi.fn(function () {
+		return { dispose };
+	}) as unknown as typeof LiveXterm;
+	getLiveXterm('s1', 't-1', StubXterm);
+	mountCodeSession('s1')();
+	mountCodeSession('s2')();
+	const unmountThird = mountCodeSession('s3');
+	expect(dispose).toHaveBeenCalledTimes(1);
+
+	getLiveXterm('s1', 't-2', StubXterm);
+	vi.advanceTimersByTime(IDLE_XTERM_TIMEOUT_MS);
+	expect(dispose).toHaveBeenCalledTimes(1);
+	unmountThird();
 });
