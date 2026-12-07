@@ -1725,6 +1725,72 @@ def test_a_code_turn_deferred_behind_a_failed_manual_preparation_is_rechecked(
     asyncio.run(scenario())
 
 
+def test_a_code_turn_deferred_behind_a_cancelled_preparation_is_forgotten(tmp_path):
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text(long_agent_line("first"))
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            checking = asyncio.Event()
+
+            async def blocked_ready(purpose):
+                checking.set()
+                await asyncio.Event().wait()
+
+            service.ready = blocked_ready
+            manual = asyncio.create_task(service.start(session.id))
+            await checking.wait()
+            await service.trigger(session.id)
+            assert session.id in service.skipped_triggers
+            service.tasks[session.id].cancel()
+            await manual
+
+            assert session.id not in service.skipped_triggers
+
+    asyncio.run(scenario())
+
+
+def test_a_code_turn_deferred_behind_a_cancelled_run_is_forgotten(tmp_path):
+    async def scenario():
+        started = asyncio.Event()
+        answer = code_extractor([], [])
+
+        async def respond(messages, info):
+            started.set()
+            await asyncio.Event().wait()
+            return await answer(messages, info)
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text(long_agent_line("first"))
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            run = await service.start(session.id)
+            assert run is not None
+            await started.wait()
+            await service.trigger(session.id)
+            assert session.id in service.skipped_triggers
+            run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
+            await asyncio.sleep(0)
+
+            assert session.id not in service.skipped_triggers
+            assert not service.rechecks
+
+    asyncio.run(scenario())
+
+
 def test_an_unexpected_background_preparation_failure_is_recorded_without_replacing_an_earlier_one(
     tmp_path,
 ):

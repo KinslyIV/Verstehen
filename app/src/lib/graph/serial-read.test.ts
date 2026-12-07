@@ -57,3 +57,31 @@ test('polling_repeats_while_the_last_read_is_running_and_stops_when_it_settles_o
 		vi.useRealTimers();
 	}
 });
+
+test('overlapping_polled_loads_keep_one_timer_so_stop_ends_every_read', async () => {
+	vi.useFakeTimers();
+	try {
+		const finishes = [deferred<void>(), deferred<void>()];
+		let calls = 0;
+		const read = vi.fn(async () => {
+			const finish = finishes[calls++];
+			if (finish) await finish.promise;
+		});
+		const poll = runPolledRead(read, () => true, 2000);
+		const first = poll.load();
+		const second = poll.load();
+		finishes[0]!.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		finishes[1]!.resolve();
+		await Promise.all([first, second]);
+		expect(read).toHaveBeenCalledTimes(2);
+
+		poll.stop();
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(read).toHaveBeenCalledTimes(2);
+		await poll.load();
+		expect(read).toHaveBeenCalledTimes(2);
+	} finally {
+		vi.useRealTimers();
+	}
+});

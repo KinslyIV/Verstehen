@@ -25,7 +25,7 @@ export interface RunPolledRead {
 	stop: () => void;
 }
 
-/** A serialRead that repeats every `intervalMs` while the last successful read says a run is active. */
+/** A serialRead with one timer that repeats every `intervalMs` while the last successful read says a run is active. */
 export function runPolledRead(
 	read: () => Promise<void>,
 	isRunning: () => boolean,
@@ -36,8 +36,10 @@ export function runPolledRead(
 	let stopped = false;
 
 	const load = async () => {
+		if (stopped) return;
 		clearTimeout(timer);
 		await serial();
+		clearTimeout(timer);
 		if (!stopped && isRunning()) timer = setTimeout(() => void load(), intervalMs);
 	};
 	const stop = () => {

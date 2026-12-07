@@ -345,6 +345,8 @@ class ExtractionService:
         self.tasks[session_id] = prep
 
         def cleanup_prep(finished: asyncio.Task[Any]) -> None:
+            if finished.cancelled():
+                self.skipped_triggers.discard(session_id)
             if (
                 finished.cancelled() or finished.exception() is not None
             ) and self.tasks.get(session_id) is finished:
@@ -390,7 +392,9 @@ class ExtractionService:
         self, session_id: str, finished: asyncio.Task[EmissionStats]
     ) -> None:
         """A Code turn that arrived during a run gets its threshold checked once when the run settles."""
-        if not finished.cancelled():
+        if finished.cancelled():
+            self.skipped_triggers.discard(session_id)
+        else:
             self.recheck_deferred(session_id)
 
     def recheck_deferred(self, session_id: str) -> None:
