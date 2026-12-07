@@ -2135,3 +2135,37 @@ def test_notes_import_refusals_and_placement_retention(tmp_path):
             )
 
     asyncio.run(scenario())
+
+
+def test_cancelling_a_later_batch_keeps_failures_from_settled_batches(tmp_path):
+    async def scenario():
+        hanging = asyncio.Event()
+
+        async def respond(messages, info):
+            prompt = str(messages[0].parts[-1].content)
+            if "FAIL" in prompt:
+                raise RuntimeError("429 quota exceeded")
+            hanging.set()
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+        async with pipeline(tmp_path, respond) as service:
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            session = await service.sessions_store.create("One")
+            await service.entries_store.append(
+                session.id,
+                [
+                    AssistantEntry(parts=[TextPart(text=t + "x" * 2100)])
+                    for t in ["FAIL", "HANG"]
+                ],
+            )
+            task = asyncio.create_task(service.run_session(session.id, "foreground"))
+            await hanging.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert "rate-limited" in service.failure_reasons[session.id]
+
+    asyncio.run(scenario())

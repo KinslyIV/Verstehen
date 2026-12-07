@@ -565,6 +565,10 @@ class _SDKStream(httpx2.AsyncByteStream):
             )
         return None
 
+    def _raise_refusal(self) -> None:
+        if self.refused:
+            raise ContentFilterError(_format_refusal_message(self.refusal_details))
+
     def _raise_result_error(self, error: ResultError) -> NoReturn:
         if error.api_error_status == 429:
             quota = self._quota_error(body=error.data)
@@ -581,6 +585,7 @@ class _SDKStream(httpx2.AsyncByteStream):
                 if message is None:
                     break
                 if isinstance(message, ResultError):
+                    self._raise_refusal()
                     self._raise_result_error(message)
                 if isinstance(message, Exception):
                     raise message
@@ -589,6 +594,7 @@ class _SDKStream(httpx2.AsyncByteStream):
             await self._join_reader(reader)
         if self.result is not None and self.result.is_error:
             # Zero-exit CLI failures may supply only the SDK's typed message.
+            self._raise_refusal()
             self._raise_result_error(
                 ResultError(
                     "Claude SDK error: " + json.dumps(asdict(self.result)),
@@ -601,8 +607,7 @@ class _SDKStream(httpx2.AsyncByteStream):
             raise UnexpectedModelBehavior(
                 "SDK attempted to execute a proposal-only tool instead of deferring it."
             )
-        if self.refused:
-            raise ContentFilterError(_format_refusal_message(self.refusal_details))
+        self._raise_refusal()
         if not self.complete or self.result is None:
             raise UnexpectedModelBehavior(
                 "SDK did not complete one native model response."

@@ -33,6 +33,7 @@ import { acceptsImages } from '#lib/models/picks.js';
 import { ComposerImages, TEXT_ONLY_NOTICE, type ReadyImage } from './composer-images.svelte.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { MAX_REFERENCES } from '#lib/files/file-selection.js';
+import { serialRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
@@ -668,17 +669,20 @@ export class SessionController {
 			if (!(error instanceof ApiError) || error.status !== 409) this.fail(error);
 		}
 	}
+	/** Rereads the coverage, one read at a time, so the newest answer lands last. */
+	readonly refreshCoverage = serialRead(async () => {
+		try {
+			const coverage = await getSessionCoverage(this.id, this.lifetime.signal);
+			this.patchRecord({ coverage });
+		} catch {
+			/* The next refresh carries the coverage. */
+		}
+	});
+
 	/** Refetches only the coverage when an extraction or graph change may have moved it. */
 	scheduleCoverage(): void {
 		clearTimeout(this.coverageTimer);
-		this.coverageTimer = setTimeout(async () => {
-			try {
-				const coverage = await getSessionCoverage(this.id, this.lifetime.signal);
-				this.patchRecord({ coverage });
-			} catch {
-				/* The next refresh carries the coverage. */
-			}
-		}, 250);
+		this.coverageTimer = setTimeout(() => void this.refreshCoverage(), 250);
 	}
 
 	dispose(): void {

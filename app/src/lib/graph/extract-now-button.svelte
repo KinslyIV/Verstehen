@@ -31,8 +31,8 @@
 		busy || requesting ? null : (refusal ?? statusError ?? (complete ? null : failure))
 	);
 	let message = $derived(busy || requesting ? null : (problem ?? unreadable));
-	/** Bumped when coverage reports newer state, so an older refusal is discarded. */
-	let attempt = 0;
+	/** Identifies the latest submission, so an older POST's refusal is discarded. */
+	let submission = 0;
 	let previousSessionId: string | undefined;
 	let previousFailure: string | null | undefined;
 	let previousFoldedAt: string | null | undefined;
@@ -46,15 +46,13 @@
 		previousSessionId = sessionId;
 		previousFailure = normalizedFailure;
 		previousFoldedAt = normalizedFoldedAt;
-		if (sessionChanged || busy || complete || serverChanged) {
-			attempt += 1;
-			refusal = null;
-		}
+		if (sessionChanged) submission += 1;
+		if (sessionChanged || busy || complete || serverChanged) refusal = null;
 	});
 
 	async function start() {
 		if (requesting) return;
-		const current = ++attempt;
+		const current = ++submission;
 		requesting = true;
 		refusal = null;
 		let nextRefusal: string | null = null;
@@ -67,7 +65,7 @@
 			try {
 				await onstarted?.();
 			} finally {
-				if (current === attempt && nextRefusal !== null) refusal = nextRefusal;
+				if (current === submission && nextRefusal !== null) refusal = nextRefusal;
 				requesting = false;
 			}
 		}

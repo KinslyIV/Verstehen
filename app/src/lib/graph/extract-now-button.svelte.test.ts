@@ -84,3 +84,20 @@ test('200_nothing_uncovered_and_409_await_onstarted_and_settle_cleanly', async (
 	await expect.element(screen.getByTestId('ctx-extract')).toHaveTextContent('Extract now');
 	await expect.element(screen.getByTestId('ctx-extract-error')).not.toBeInTheDocument();
 });
+
+test('post_refusal_survives_a_busy_update_published_while_the_post_is_pending', async () => {
+	const refusal = 'Sign in to your provider first';
+	vi.mocked(api.extractCoverage).mockRejectedValue(new api.ApiError(503, 'unavailable', refusal));
+	const props = { sessionId: 's1', complete: false, testid: 'ctx-extract' };
+	const refreshDone = deferred<void>();
+	const screen = await render(ExtractNowButton, {
+		...props,
+		busy: false,
+		onstarted: () => refreshDone.promise
+	});
+	await screen.getByTestId('ctx-extract').click();
+	await screen.rerender({ ...props, busy: true, onstarted: () => refreshDone.promise });
+	await screen.rerender({ ...props, busy: false, onstarted: () => refreshDone.promise });
+	refreshDone.resolve();
+	await expect.element(screen.getByTestId('ctx-extract-error')).toHaveTextContent(refusal);
+});

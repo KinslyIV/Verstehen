@@ -359,7 +359,7 @@
 					<CoverageRing
 						sessionId={id}
 						coverage={controller.record.coverage}
-						onextract={() => controller.scheduleCoverage()}
+						onextract={() => controller.refreshCoverage()}
 					/>{/if}
 			</div>{/if}
 		<Scroller.Provider

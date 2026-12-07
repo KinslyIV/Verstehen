@@ -14,7 +14,7 @@
 	}: {
 		sessionId: string;
 		coverage: SessionCoverage | null | undefined;
-		onextract?: () => void;
+		onextract?: () => void | Promise<void>;
 	} = $props();
 	let graph = $state<{ enabled: boolean; chunkTokens: number }>();
 	const circumference = 2 * Math.PI * 6;

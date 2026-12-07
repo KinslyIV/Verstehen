@@ -3,73 +3,48 @@
 	import { formatTokens } from './costs.js';
 	import { coverageState } from './coverage.js';
 	import ExtractNowButton from './extract-now-button.svelte';
+	import { serialRead } from './serial-read.js';
 
 	let { sessionId }: { sessionId: string } = $props();
 	let coverage = $state<SessionCoverage | null>(null);
 	let statusReadFailed = $state(false);
 	const view = $derived(coverage && coverageState(coverage, false));
 
-	interface LoadState {
-		sessionId: string;
-		active: Promise<void> | null;
-		queued: Promise<void> | null;
-		controller: AbortController;
-		disposed: boolean;
-	}
-
-	let currentLoadState: LoadState | null = null;
-
-	function load(): Promise<void> {
-		const state = currentLoadState;
-		if (!state || state.disposed) return Promise.resolve();
-		if (state.queued) return state.queued;
-
-		const read = async () => {
-			if (state.disposed || currentLoadState !== state) return;
-			state.queued = null;
-			try {
-				const next = await getSessionCoverage(state.sessionId, state.controller.signal);
-				if (state.disposed || currentLoadState !== state) return;
-				statusReadFailed = false;
-				coverage = next;
-			} catch {
-				if (state.disposed || currentLoadState !== state) return;
-				statusReadFailed = true;
-			}
-		};
-
-		const startRead = () => {
-			const active = read().finally(() => {
-				if (state.active === active) state.active = null;
-			});
-			state.active = active;
-			return active;
-		};
-
-		if (!state.active) return startRead();
-		state.queued = state.active.then(startRead);
-		return state.queued;
-	}
+	const MAX_STATUS_RETRIES = 3;
+	let load: () => Promise<void> = () => Promise.resolve();
 
 	$effect(() => {
 		const id = sessionId;
 		coverage = null;
 		statusReadFailed = false;
-		const state: LoadState = {
-			sessionId: id,
-			active: null,
-			queued: null,
-			controller: new AbortController(),
-			disposed: false
-		};
-		currentLoadState = state;
-		const onExtractionsChanged = () => void load();
-		void load();
+		const controller = new AbortController();
+		let disposed = false;
+		let retries = 0;
+		let retryTimer: ReturnType<typeof setTimeout> | undefined;
+		const read = serialRead(async () => {
+			try {
+				const next = await getSessionCoverage(id, controller.signal);
+				if (disposed) return;
+				retries = 0;
+				statusReadFailed = false;
+				coverage = next;
+			} catch {
+				if (disposed) return;
+				statusReadFailed = true;
+				if (coverage?.running && retries < MAX_STATUS_RETRIES) {
+					retries += 1;
+					retryTimer = setTimeout(() => void read(), 1000 * retries);
+				}
+			}
+		});
+		load = read;
+		const onExtractionsChanged = () => void read();
+		void read();
 		window.addEventListener('verstehen:extractions-changed', onExtractionsChanged);
 		return () => {
-			state.disposed = true;
-			state.controller.abort();
-			if (currentLoadState === state) currentLoadState = null;
+			disposed = true;
+			clearTimeout(retryTimer);
+			controller.abort();
 			window.removeEventListener('verstehen:extractions-changed', onExtractionsChanged);
 		};
 	});
@@ -98,14 +73,14 @@
 		{/if}
 		<ExtractNowButton
 			{sessionId}
-			busy={coverage.running}
+			busy={coverage.running && !statusReadFailed}
 			complete={view.state === 'complete'}
 			testid="ctx-extract"
 			failure={coverage.failure_reason}
 			unreadable={coverage.unreadable_reason}
 			lastFoldedAt={coverage.last_folded_at}
 			statusError={statusReadFailed ? 'Could not refresh extraction status.' : null}
-			onstarted={load}
+			onstarted={() => load()}
 		/>
 	</div>
 {/if}

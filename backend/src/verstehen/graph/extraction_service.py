@@ -463,43 +463,43 @@ class ExtractionService:
             succeeded = 0
             failed = 0
             last_error: str | None = None
-            for i, batch in enumerate(batches):
-                try:
-                    merged = await self.run_batch(
-                        session_id,
-                        session.title,
-                        "# "
-                        + session.title
-                        + "\n\n"
-                        + "\n\n".join(line for s in batch for line in s.lines),
-                        purpose,
-                        instructions,
-                        part=ExtractionPart(i=i + 1, n=len(batches))
-                        if len(batches) > 1
-                        else None,
-                        slots=batch,
-                        code=session.kind == "code",
-                    )
-                    stats.add(merged)
-                    succeeded += 1
-                except asyncio.CancelledError:
-                    raise
-                except Exception as error:
-                    logger.exception(
-                        "Extraction batch failed for %s; remains uncovered", session_id
-                    )
-                    failed += 1
-                    last_error = format_extraction_error(error)
-            if (
-                last_error is not None
-                and await self.sessions_store.get(session_id) is not None
-            ):
-                summary = (
-                    f"Partial extraction: {failed} of {len(batches)} batches failed. {last_error}"
-                    if succeeded
-                    else last_error
+            try:
+                for i, batch in enumerate(batches):
+                    try:
+                        merged = await self.run_batch(
+                            session_id,
+                            session.title,
+                            "# "
+                            + session.title
+                            + "\n\n"
+                            + "\n\n".join(line for s in batch for line in s.lines),
+                            purpose,
+                            instructions,
+                            part=ExtractionPart(i=i + 1, n=len(batches))
+                            if len(batches) > 1
+                            else None,
+                            slots=batch,
+                            code=session.kind == "code",
+                        )
+                        stats.add(merged)
+                        succeeded += 1
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as error:
+                        logger.exception(
+                            "Extraction batch failed for %s; remains uncovered",
+                            session_id,
+                        )
+                        failed += 1
+                        last_error = format_extraction_error(error)
+            except asyncio.CancelledError:
+                await self.record_batch_failures(
+                    session_id, failed, len(batches), succeeded, last_error
                 )
-                self.record_failure(session_id, summary)
+                raise
+            await self.record_batch_failures(
+                session_id, failed, len(batches), succeeded, last_error
+            )
             return stats
         except asyncio.CancelledError:
             raise
@@ -510,6 +510,23 @@ class ExtractionService:
         finally:
             self.runs.pop(session_id, None)
             self.changed()
+
+    async def record_batch_failures(
+        self,
+        session_id: str,
+        failed: int,
+        total: int,
+        succeeded: int,
+        last_error: str | None,
+    ) -> None:
+        if last_error is None or await self.sessions_store.get(session_id) is None:
+            return
+        summary = (
+            f"Partial extraction: {failed} of {total} batches failed. {last_error}"
+            if succeeded
+            else last_error
+        )
+        self.record_failure(session_id, summary)
 
     async def import_notes(self, file_path: str, text: str) -> EmissionStats:
         from hashlib import sha256

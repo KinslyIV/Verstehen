@@ -17,6 +17,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	dismissQuestion: vi.fn(),
 	getJobs: vi.fn(),
 	getExtractionStatus: async () => [],
+	getSessionCoverage: vi.fn(),
 	getSettings: async () => ({}),
 	steerSession: vi.fn(),
 	setArtifactView: vi.fn(),
@@ -1049,4 +1050,21 @@ test('a_raced_steer_409_keeps_images_in_the_composer_when_the_model_takes_none',
 	expect(controller.images.uploaded).toEqual([stored]);
 	expect(controller.queuedSteers).toEqual([]);
 	models.reset();
+});
+test('refreshing_coverage_resolves_after_the_read_is_applied_to_the_record', async () => {
+	await controller.load();
+	const coverage = {
+		total_messages: 2,
+		covered_count: 2,
+		uncovered_count: 0,
+		covered_tokens: 10,
+		uncovered_tokens: 0,
+		running: false,
+		last_folded_at: null,
+		failure_reason: null,
+		unreadable_reason: null
+	};
+	vi.mocked(api.getSessionCoverage).mockResolvedValue(coverage);
+	await controller.refreshCoverage();
+	expect(controller.record?.coverage).toEqual(coverage);
 });
