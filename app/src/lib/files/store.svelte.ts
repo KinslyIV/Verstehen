@@ -54,6 +54,7 @@ export class SessionFilesController {
 	private rootRequests = 0;
 	private dirty = false;
 	private lastSaveError: string | null = null;
+	private refreshError: string | null = null;
 	private saveChain: Promise<void> = Promise.resolve();
 	private saveTimer: ReturnType<typeof setTimeout> | undefined;
 	private jumpToken = 0;
@@ -92,8 +93,11 @@ export class SessionFilesController {
 			this.inherited = state.inherited;
 			this.dropTabsOutsideRoots();
 			this.forgetDirectoriesOutsideRoots();
+			if (this.refreshError && this.error === this.refreshError) this.error = null;
+			this.refreshError = null;
 		} catch (cause) {
-			if (!this.lifetime.signal.aborted) this.error = messageOf(cause);
+			if (this.lifetime.signal.aborted || request !== this.rootRequests) return;
+			this.error = this.refreshError = messageOf(cause);
 		}
 	}
 

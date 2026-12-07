@@ -326,6 +326,27 @@ test('a_slower_older_refresh_never_overwrites_a_newer_one', async () => {
 	expect(files.inherited).toEqual([shelfRoot]);
 });
 
+test('a_successful_refresh_clears_an_earlier_refresh_error_and_a_stale_failure_never_sets_one', async () => {
+	const files = await loaded(state([], { tree_open: true }));
+	vi.mocked(api.getSessionFiles).mockRejectedValueOnce(new Error('Offline'));
+	await files.refresh();
+	expect(files.error).toBe('Offline');
+	vi.mocked(api.getSessionFiles).mockResolvedValueOnce(state([], { tree_open: true }));
+	await files.refresh();
+	expect(files.error).toBeNull();
+	const answers: [(value: api.SessionFilesState) => void, (cause: Error) => void][] = [];
+	vi.mocked(api.getSessionFiles).mockImplementation(
+		() => new Promise((resolve, reject) => answers.push([resolve, reject]))
+	);
+	const older = files.refresh();
+	const newer = files.refresh();
+	answers[1][0](state([], { tree_open: true }));
+	await newer;
+	answers[0][1](new Error('Offline'));
+	await older;
+	expect(files.error).toBeNull();
+});
+
 test('a_vanished_inherited_root_forgets_its_cached_listings_and_expansion', async () => {
 	const files = await loaded(state([], { tree_open: true }, [shelfRoot]));
 	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
