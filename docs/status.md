@@ -5,6 +5,8 @@
 
 ## Where we are
 
+- **Context-update order** (`fix/context-update-order`): a finished visual or other job result
+  now shows above the reply that asks about it while the turn streams, not only after a reload.
 - **Idle memory cleanup triggers** (`fix/idle-cleanup-triggers`): `scheduleCleanup` now also runs
   when the window goes hidden (`visibilitychange`) and when Code terminal panes or evicted sessions
   are disposed.

@@ -493,6 +493,31 @@ test('queued_steer_clears_when_context_update_lands_it', async () => {
 	await controller.attach();
 });
 
+test('a_context_update_lands_before_the_response_that_reads_it', async () => {
+	const ask = { ...questionBatch('about-figure'), entry_id: 'ask' };
+	const figure: api.Entry = {
+		kind: 'marker',
+		entry_id: 'steer_visual',
+		marker_type: 'subagent-steer',
+		content: 'Figure ready',
+		display: true
+	};
+	let liveOrder: (string | undefined)[] = [];
+	vi.mocked(api.getSession).mockResolvedValue(record([], true));
+	vi.mocked(api.streamTurn).mockImplementation(async (_, receive) => {
+		receive({ type: 'message_start', message: { ...ask, parts: [] } });
+		receive({ type: 'context_update', entries: [figure] });
+		receive({ type: 'message_update', message: ask });
+		liveOrder = controller.entries.map((entry) => entry.entry_id);
+		receive({ type: 'message_end', message: ask });
+		vi.mocked(api.getSession).mockResolvedValue(record([figure, ask]));
+		return true;
+	});
+	await controller.load();
+	await expect.poll(() => controller.busy).toBe(false);
+	expect(liveOrder).toEqual([figure.entry_id, ask.entry_id]);
+});
+
 test('invert_switch_writes_the_silent_view_and_survives_record_reload', async () => {
 	await controller.load();
 	controller.setInverted('steer_demo', true);
