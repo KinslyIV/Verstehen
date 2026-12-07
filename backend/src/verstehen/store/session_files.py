@@ -12,6 +12,11 @@ class AttachedPath(BaseModel):
     kind: Literal["folder", "file"]
 
 
+class InheritedPath(AttachedPath):
+    folder_id: str
+    folder_name: str
+
+
 class OpenFileTab(BaseModel):
     path: str
     page: int | None = None
@@ -76,6 +81,57 @@ class SessionFilesStore:
             viewer_state=SessionViewerState.model_validate_json(row[1]),
             updated_at=datetime.fromisoformat(row[2]),
         )
+
+    async def inherited(self, session_id: str) -> list[InheritedPath]:
+        """Roots attached to the session's folder and its ancestors, nearest first; none for code."""
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT json_extract(p.payload, '$.folder_id') "
+                "FROM graph_source_placements p JOIN sessions s ON s.id = p.id "
+                "WHERE p.id = ? AND s.kind != 'code'",
+                (session_id,),
+            ) as cursor:
+                placement = await cursor.fetchone()
+            if placement is None or placement[0] is None:
+                return []
+            async with connection.execute(
+                "SELECT json_extract(payload, '$.id'), json_extract(payload, '$.name'), "
+                "json_extract(payload, '$.parent_id') FROM graph_source_folders"
+            ) as cursor:
+                folders = {row[0]: (row[1], row[2]) for row in await cursor.fetchall()}
+            chain: list[str] = []
+            folder_id: str | None = placement[0]
+            while folder_id in folders and folder_id not in chain:
+                chain.append(folder_id)
+                folder_id = folders[folder_id][1]
+            inherited: list[InheritedPath] = []
+            for folder_id in chain:
+                async with connection.execute(
+                    "SELECT attachments FROM folder_files WHERE folder_id = ?",
+                    (folder_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                inherited += [
+                    InheritedPath(
+                        path=item.path,
+                        kind=item.kind,
+                        folder_id=folder_id,
+                        folder_name=folders[folder_id][0],
+                    )
+                    for item in (ATTACHMENTS.validate_json(row[0]) if row else [])
+                ]
+        return inherited
+
+    async def roots(self, session_id: str) -> list[AttachedPath]:
+        """Every root the session can read: its own, then its folders' nearest first, by path."""
+        record = await self.get(session_id)
+        roots: dict[str, AttachedPath] = {}
+        for item in [
+            *(record.attachments if record else []),
+            *await self.inherited(session_id),
+        ]:
+            roots.setdefault(item.path, AttachedPath(path=item.path, kind=item.kind))
+        return list(roots.values())
 
     async def save_attachments(
         self, session_id: str, attachments: list[AttachedPath]

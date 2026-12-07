@@ -88,6 +88,9 @@ def test_files_routes_exist_only_in_desktop_or_verify_windows(
         ("POST", "/api/files/pick-folder"),
         ("POST", "/api/files/pick-files"),
         ("GET", "/api/files/sessions/s1"),
+        ("GET", "/api/files/folders/f1"),
+        ("POST", "/api/files/folders/f1/attachments"),
+        ("DELETE", "/api/files/folders/f1/attachments?path=/x"),
         ("GET", "/api/files/sessions/s1/content?path=/x"),
         ("POST", "/api/files/pasted-image"),
     )
@@ -622,3 +625,99 @@ def test_stale_viewer_state_save_cannot_resurrect_a_detached_tab(
     assert saved.json()["viewer_state"]["active_path"] == str(other)
     listed = client.get(f"/api/files/sessions/{session_id}").json()
     assert listed["viewer_state"]["tabs"] == expected
+
+
+def make_folder(client: TestClient, name: str, parent_id: str | None = None) -> str:
+    response = client.post(
+        "/api/graph/sources",
+        json={"action": "create-folder", "name": name, "parent_id": parent_id},
+    )
+    return response.json()["created_folder_id"]
+
+
+def move_session(client: TestClient, session_id: str, folder_id: str | None):
+    client.post(
+        "/api/graph/sources",
+        json={
+            "action": "move",
+            "kind": "source",
+            "id": session_id,
+            "parent_id": folder_id,
+        },
+    )
+
+
+def attach_folder(client: TestClient, folder_id: str, *paths: Path):
+    return client.post(
+        f"/api/files/folders/{folder_id}/attachments",
+        json={"paths": [str(path) for path in paths]},
+    )
+
+
+def test_folder_attachments_attach_dedupe_detach_and_refuse_bad_requests(
+    client: TestClient, library: Path
+):
+    folder_id = make_folder(client, "Shelf")
+    state = attach_folder(client, folder_id, library, library / "paper.pdf", library)
+    assert [(item["name"], item["kind"]) for item in state.json()["attachments"]] == [
+        ("library", "folder"),
+        ("paper.pdf", "file"),
+    ]
+    assert client.get(f"/api/files/folders/{folder_id}").json() == state.json()
+    detached = client.delete(
+        f"/api/files/folders/{folder_id}/attachments", params={"path": str(library)}
+    )
+    assert [item["name"] for item in detached.json()["attachments"]] == ["paper.pdf"]
+    assert attach_folder(client, "missing", library).status_code == 404
+    assert client.get("/api/files/folders/missing").json() == {
+        "error": "Folder not found."
+    }
+    assert attach_folder(client, folder_id, Path("relative")).status_code == 400
+    many = [library / f"f{index}" for index in range(MAX_ATTACHED_PATHS + 1)]
+    for path in many:
+        path.write_text("x")
+    assert attach_folder(client, folder_id, *many).status_code == 400
+
+
+def test_a_session_lists_roots_inherited_from_its_folder_chain_and_reads_them(
+    client: TestClient, session_id: str, library: Path, tmp_path: Path
+):
+    top = make_folder(client, "Top")
+    low = make_folder(client, "Low", top)
+    extra = tmp_path / "extra.md"
+    extra.write_text("# Extra")
+    attach_folder(client, top, library)
+    attach_folder(client, low, extra)
+    assert client.get(f"/api/files/sessions/{session_id}").json()["inherited"] == []
+    move_session(client, session_id, low)
+    state = client.get(f"/api/files/sessions/{session_id}").json()
+    assert [(item["name"], item["folder_name"]) for item in state["inherited"]] == [
+        ("extra.md", "Low"),
+        ("library", "Top"),
+    ]
+    assert state["inherited"][0]["folder_id"] == low
+    assert tree(client, session_id, library).status_code == 200
+    assert content(client, session_id, library / "notes" / "ch1.md").status_code == 200
+    detached = client.delete(
+        f"/api/files/sessions/{session_id}/attachments", params={"path": str(library)}
+    )
+    assert len(detached.json()["inherited"]) == 2
+    move_session(client, session_id, None)
+    assert content(client, session_id, extra).status_code == 403
+
+
+def test_viewer_tabs_inside_an_inherited_root_survive_pruning(
+    client: TestClient, session_id: str, library: Path
+):
+    folder_id = make_folder(client, "Shelf")
+    attach_folder(client, folder_id, library)
+    move_session(client, session_id, folder_id)
+    tab = {"path": str(library / "notes" / "ch1.md")}
+    outside = {"path": str(library.parent / "elsewhere.md")}
+    saved = client.put(
+        f"/api/files/sessions/{session_id}/state",
+        json={"tabs": [tab, outside], "active_path": tab["path"], "tree_open": True},
+    )
+    assert [item["path"] for item in saved.json()["viewer_state"]["tabs"]] == [
+        tab["path"]
+    ]

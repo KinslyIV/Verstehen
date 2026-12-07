@@ -6,6 +6,7 @@ from pydantic import BaseModel, ValidationError
 
 from verstehen.api.deps import (
     get_file_picker,
+    get_folder_files_service,
     get_folder_picker,
     get_session_files_service,
 )
@@ -15,12 +16,16 @@ from verstehen.session.files import (
     SessionFilesState,
     TreeEntry,
 )
+from verstehen.session.folder_files import FolderFilesService, FolderFilesState
 from verstehen.session.results import Refused
 from verstehen.store.session_files import SessionViewerState
 from verstehen.terminal.folder_picker import FilePicker, FolderPicker
 
 SessionFilesServiceDependency = Annotated[
     SessionFilesService, Depends(get_session_files_service)
+]
+FolderFilesServiceDependency = Annotated[
+    FolderFilesService, Depends(get_folder_files_service)
 ]
 FolderPickerDependency = Annotated[FolderPicker | None, Depends(get_folder_picker)]
 FilePickerDependency = Annotated[FilePicker | None, Depends(get_file_picker)]
@@ -87,6 +92,36 @@ async def pick_attached_files(file_picker: FilePickerDependency):
             status_code=503,
         )
     return PickedFilePaths(paths=await file_picker())
+
+
+@router.get("/api/files/folders/{folder_id}", response_model=FolderFilesState)
+async def get_folder_files(
+    folder_id: str, folder_files_service: FolderFilesServiceDependency
+):
+    result = await folder_files_service.get(folder_id)
+    return refusal(result) if isinstance(result, Refused) else result
+
+
+@router.post(
+    "/api/files/folders/{folder_id}/attachments", response_model=FolderFilesState
+)
+async def attach_folder_files(
+    folder_id: str,
+    body: AttachInput,
+    folder_files_service: FolderFilesServiceDependency,
+):
+    result = await folder_files_service.attach(folder_id, body.paths)
+    return refusal(result) if isinstance(result, Refused) else result
+
+
+@router.delete(
+    "/api/files/folders/{folder_id}/attachments", response_model=FolderFilesState
+)
+async def detach_folder_file(
+    folder_id: str, path: str, folder_files_service: FolderFilesServiceDependency
+):
+    result = await folder_files_service.detach(folder_id, path)
+    return refusal(result) if isinstance(result, Refused) else result
 
 
 @router.get("/api/files/sessions/{session_id}", response_model=SessionFilesState)
