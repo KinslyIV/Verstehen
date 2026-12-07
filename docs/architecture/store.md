@@ -51,6 +51,8 @@ over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
 
+How sync uses these tables is in [sync](sync.md).
+
 `SyncStore.configure` to a different URL, and `clear_config` (disconnect), reset all server-specific
 sync metadata (cursors, `sync_versions`, baselines, `sync_prompt_state` so prompt overrides are re-emitted, `last_sync_at`, `pushed` flags; `clear_config` also
 the URL, SSH meta and `server_device_id`). Local data stays and is pushed to the next server;

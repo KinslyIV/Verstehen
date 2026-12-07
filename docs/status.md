@@ -205,7 +205,6 @@ saves annotated pictures only when a job succeeds.
 1. Merge `release/0.2.0` into `dev`.
 2. Open and merge `dev` → `main` with green GitHub CI (`ci` and `android-debug`), then tag
    `v0.2.0` on `main` to publish the Arch package and signed Android `.apk`.
-3. Review the pending [implementation decisions](decisions.md#waiting-for-your-review).
 4. Continue M11 (remaining [LH catch-up list](roadmap.md#lh-catch-up), activity dock, themes,
    later providers) and open [known gaps](roadmap.md#known-gaps).
 5. Review and merge the **General Chat agent** PR (`t3/general-chat-agent` → `dev`; delete
@@ -219,5 +218,4 @@ saves annotated pictures only when a job succeeds.
 
 ## Open questions
 
-Review the pending [implementation decisions](decisions.md#waiting-for-your-review) from
-LearnHarness import, Mobile & Sync A/C/D, Desktop responsiveness, M11a, and Plugins.
+None. All implementation decisions up to PR #91 were reviewed and kept on 2026-12-07.
