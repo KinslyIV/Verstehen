@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import type { LiveXterm } from './live-xterm.svelte.js';
 import { reconcileCodeSession, type ReconciledLayout } from '#lib/api/client.js';
+import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 import {
 	createTab,
 	emptyLayout,
@@ -35,7 +36,9 @@ const syncs = new SvelteMap<string, Sync>();
 function disposeSessionXterms(sessionId: string): void {
 	const terminals = liveXterms.get(sessionId);
 	liveXterms.delete(sessionId);
-	for (const terminal of terminals?.values() ?? []) terminal.dispose();
+	if (!terminals?.size) return;
+	for (const terminal of terminals.values()) terminal.dispose();
+	scheduleCleanup();
 }
 
 function evictUnmountedSessions(): void {
@@ -95,12 +98,15 @@ function disposeRemovedXterms(sessionId: string, layout: CodeLayoutState): void 
 	const terminals = liveXterms.get(sessionId);
 	if (!terminals) return;
 	const kept = new Set(layout.tabs.flatMap((tab) => tab.panes.map((pane) => pane.terminalId)));
+	let disposedAny = false;
 	for (const [id, terminal] of terminals) {
 		if (kept.has(id)) continue;
 		terminals.delete(id);
 		terminal.dispose();
+		disposedAny = true;
 	}
 	if (terminals.size === 0) liveXterms.delete(sessionId);
+	if (disposedAny) scheduleCleanup();
 }
 
 export function getLiveCodeSession(sessionId: string): LiveCodeSession | undefined {
