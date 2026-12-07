@@ -16,6 +16,7 @@ from verstehen.session.results import Refused
 from verstehen.store.entries import (
     AssistantEntry,
     MarkerEntry,
+    TextPart,
     ToolCallPart,
     ToolResultEntry,
 )
@@ -216,6 +217,64 @@ def test_legacy_send_to_user_closing_recovers_probe_handoff(tmp_path: Path):
             await service.entries_store.append(session_id, entries)
             sessions = session_service_for(service)
             result = await sessions.get(session_id)
+            assert not isinstance(result, Refused) and result.turn_in_flight
+            run = service.runtimes.get(session_id).run
+            assert run is not None
+            await completed(run)
+            assert requests == 1
+            assert not handoff_owed(await service.entries_store.list(session_id))
+
+    asyncio.run(scenario())
+
+
+def test_pump_all_does_not_start_unopened_lesson_handoffs(tmp_path: Path):
+    async def scenario():
+        requests = 0
+
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            nonlocal requests
+            requests += 1
+            yield "The teacher is ready."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+            await service.entries_store.append(session_id, probe_assessment())
+            await service.delivery_service.pump_all()
+            assert requests == 0
+            assert service.runtimes.get(session_id).run is None
+            assert handoff_owed(await service.entries_store.list(session_id))
+
+    asyncio.run(scenario())
+
+
+def test_legacy_length_truncated_closing_recovers_probe_handoff(tmp_path: Path):
+    async def scenario():
+        requests = 0
+
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            nonlocal requests
+            requests += 1
+            assert "plan_init" in {tool.name for tool in info.function_tools}
+            yield "The teacher is ready."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+            owner, ack = probe_assessment()
+            assert isinstance(ack, ToolResultEntry)
+            legacy_ack = ack.model_copy(update={"text": LEGACY_PROBE_DONE_ACK})
+            entries = [
+                owner,
+                legacy_ack,
+                AssistantEntry(
+                    parts=[TextPart(text="Handing off to the teacher now...")],
+                    stop_reason="length",
+                ),
+            ]
+            assert handoff_owed(entries)
+            await service.entries_store.append(session_id, entries)
+            result = await session_service_for(service).get(session_id)
             assert not isinstance(result, Refused) and result.turn_in_flight
             run = service.runtimes.get(session_id).run
             assert run is not None

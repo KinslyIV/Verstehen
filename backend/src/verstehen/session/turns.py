@@ -1138,11 +1138,15 @@ class TurnService:
                     result.status == 403
                     and result.reason.get("code") == "background_not_allowed"
                 ):
+                    self.delivery_service.hold_handoff(session_id)
                     notify = probe_run is not None
                 else:
+                    self.delivery_service.clear_held_handoff(session_id)
                     error_text = (
                         str(result.reason.get("error", "")) or "Probe handoff failed"
                     )
+            else:
+                self.delivery_service.clear_held_handoff(session_id)
         except asyncio.CancelledError:
             raise
         except Exception as error:

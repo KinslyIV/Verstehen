@@ -52,6 +52,13 @@ class DeliveryService:
         self.start_handoff = start_handoff
         self.data_dir = data_dir
         self.watcher: asyncio.Task[None] | None = None
+        self._held_handoffs: set[str] = set()
+
+    def hold_handoff(self, session_id: str) -> None:
+        self._held_handoffs.add(session_id)
+
+    def clear_held_handoff(self, session_id: str) -> None:
+        self._held_handoffs.discard(session_id)
 
     async def _local_device_id(self) -> str:
         return await SyncStore(self.jobs_store.database).device_id()
@@ -119,6 +126,7 @@ class DeliveryService:
                 or ends_in_dismissal(entries)
                 or ends_in_question_recovery(entries)
             ):
+                self._held_handoffs.discard(session_id)
                 return
             runtime.begin_handoff()
         await self.start_handoff(session_id, None)
@@ -128,9 +136,8 @@ class DeliveryService:
         for job in await self.jobs_store.unfinished(owner_device_id=owner):
             if job.delivery is not None:
                 await self.pump(job.session_id)
-        for session in await self.sessions_store.list():
-            if session.kind == "teach":
-                await self.restore_handoff(session.id)
+        for session_id in list(self._held_handoffs):
+            await self.restore_handoff(session_id)
 
     async def steer(
         self,

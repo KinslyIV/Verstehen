@@ -124,7 +124,7 @@ def handoff_owed(entries: Sequence[Entry]) -> bool:
     closing = tail[-1]
     legacy_closing = (
         closing.kind == "assistant"
-        and closing.stop_reason == "stop"
+        and closing.stop_reason in ("stop", "length")
         and all(part.type != "tool_call" for part in closing.parts)
     )
     end = len(tail) - 1 if legacy_closing else len(tail)
