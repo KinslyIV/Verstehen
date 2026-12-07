@@ -183,8 +183,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Side chat reads open questions like the dock** (`prepare_question_arguments`), so JSON-string
   arguments and `multiSelect: "true"` now show and letter correctly. Alternative: the old raw-dict
   reading, which dropped those questions.
-- **Not fixed: side chat pairs answers with calls by ID**, so a reused call ID could mislabel an
-  older answer. Pre-existing and the separate LH catch-up item `60b831d5`.
 
 **General Chat agent (implementation):**
 

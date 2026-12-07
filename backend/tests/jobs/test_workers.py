@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ from verstehen.jobs.contracts import (
 from verstehen.jobs.workers.demo import run_demo_builder
 from verstehen.jobs.workers.headless import (
     NO_BROWSER,
+    DemoRunResult,
     PlaywrightDemoRunner,
     run_demo,
 )
@@ -827,6 +829,111 @@ def test_researcher_keeps_text_from_final_tool_call_reply_at_step_limit():
     assert not is_failure("research", result)
     assert result.brief == brief
     assert result.sources == [Source(title="Source", url="https://example.com/a")]
+
+
+# More tool turns than any former worker cap and Pydantic AI's implicit 50 requests.
+UNCAPPED_TOOL_TURNS = 55
+
+
+def counted(*responses: list[Any] | str) -> tuple[FunctionModel, list[None]]:
+    requests: list[None] = []
+    return scripted(*responses, inspect=lambda *_: requests.append(None)), requests
+
+
+@pytest.mark.parametrize("max_steps", [None, 3])
+def test_researcher_has_no_default_step_cap_and_honors_an_explicit_one(max_steps):
+    brief = "## Summary\nUseful answer."
+    model, requests = counted(
+        *([call("web_search", query="q")] for _ in range(UNCAPPED_TOOL_TURNS)), brief
+    )
+    run = partial(run_researcher, ResearchInput(question="q"), model)
+    result = asyncio.run(run() if max_steps is None else run(max_steps=max_steps))
+    if max_steps is None:
+        assert result.brief == brief
+        assert len(requests) == UNCAPPED_TOOL_TURNS + 1
+    else:
+        assert result.brief == "Research failed: the researcher produced no text"
+        assert len(requests) == max_steps
+
+
+@pytest.mark.parametrize("max_iterations", [None, 3])
+def test_visual_maker_has_no_default_iteration_cap_and_honors_an_explicit_one(
+    max_iterations,
+):
+    model, requests = counted(
+        [call("write_svg", svg=SVG)],
+        *(
+            [call("edit_svg", old_text="absent", new_text="x")]
+            for _ in range(UNCAPPED_TOOL_TURNS)
+        ),
+        [call("render_svg")],
+        "A red circle.",
+    )
+    run = partial(run_visual_maker, VisualInput(brief="circle"), model)
+    result = asyncio.run(
+        run() if max_iterations is None else run(max_iterations=max_iterations)
+    )
+    if max_iterations is None:
+        assert result.svg == SVG and result.notes == "A red circle."
+        assert len(requests) == UNCAPPED_TOOL_TURNS + 3
+    else:
+        assert (
+            result.notes
+            == "FAILED: iteration limit (3) reached without a verified SVG."
+        )
+        assert len(requests) == max_iterations
+
+
+@pytest.mark.parametrize("max_iterations", [None, 3])
+def test_pdf_reader_has_no_default_iteration_cap_and_honors_an_explicit_one(
+    tmp_path, max_iterations
+):
+    path = make_pdf(tmp_path / "document.pdf")
+    model, requests = counted(
+        *([call("pdf_info")] for _ in range(UNCAPPED_TOOL_TURNS)),
+        [call("pdf_extract", pages="1")],
+        "Read (p. 1). Pages consulted: 1",
+    )
+    run = partial(
+        run_pdf_reader,
+        PdfInput(path=str(path), question="q"),
+        model,
+        access=source_access(tmp_path),
+    )
+    result = asyncio.run(
+        run() if max_iterations is None else run(max_iterations=max_iterations)
+    )
+    if max_iterations is None:
+        assert result.brief == "Read (p. 1). Pages consulted: 1"
+        assert len(requests) == UNCAPPED_TOOL_TURNS + 2
+    else:
+        assert (
+            result.brief == "PDF failed: iteration limit (3) reached without a brief."
+        )
+        assert len(requests) == max_iterations
+
+
+@pytest.mark.parametrize("max_steps", [None, 3])
+def test_demo_builder_has_no_default_step_cap_and_honors_an_explicit_one(max_steps):
+    async def runner(html: str, probe: str | None = None) -> DemoRunResult:
+        return DemoRunResult()
+
+    model, requests = counted(
+        [call("write_demo", html="<p>demo</p>")],
+        *([call("run_demo")] for _ in range(UNCAPPED_TOOL_TURNS)),
+        "Try the demo.",
+    )
+    run = partial(
+        run_demo_builder, DemoInput(title="Demo", brief="x"), model, runner=runner
+    )
+    result = asyncio.run(run() if max_steps is None else run(max_steps=max_steps))
+    assert result.html == "<p>demo</p>"
+    if max_steps is None:
+        assert result.notes == "Try the demo."
+        assert len(requests) == UNCAPPED_TOOL_TURNS + 2
+    else:
+        assert result.notes is None
+        assert len(requests) == max_steps
 
 
 def test_empty_final_replies_and_whitespace_match_lh(tmp_path):

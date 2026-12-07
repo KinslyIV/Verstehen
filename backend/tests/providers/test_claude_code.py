@@ -180,11 +180,12 @@ def test_adapter_refreshes_without_mutating_account_and_uses_runtime_only(
         account = (await adapter.accounts())[0]
         before = account.model_dump()
         models = await adapter.models(account)
-        assert [model.id for model in models] == ["opus", "sonnet", "haiku"]
+        assert [model.id for model in models] == ["opus", "sonnet", "haiku", "fable"]
         assert [model.name for model in models] == [
             "Claude Opus 5.5",
             "Claude Sonnet 5.5",
             "Claude Haiku 5.5",
+            "Claude Fable",
         ]
         await adapter.models(account)
         assert len(discovered_calls) == 1
@@ -202,6 +203,10 @@ def test_adapter_refreshes_without_mutating_account_and_uses_runtime_only(
             account, ModelPick(account=account.id, model="haiku", thinking_level="max")
         )
         assert isinstance(model, ClaudeCodeModel)
+        fable = await adapter.build_model(
+            account, ModelPick(account=account.id, model="fable")
+        )
+        assert isinstance(fable, ClaudeCodeModel) and fable.model_name == "fable"
         assert await adapter.context_limit(account, "haiku") == 123456
         assert await adapter.context_limit(account, "haiku") == 123456
         assert len(calls) == 1
@@ -254,6 +259,7 @@ def test_discover_model_names_reads_versioned_cli_labels_and_falls_back(
         "opus": "Claude Opus 5.5",
         "sonnet": "Claude Sonnet 4",
         "haiku": "Claude Haiku 4.5",
+        "fable": "Claude Fable 5.2",
     }
 
     async def empty(path: Path):
@@ -314,7 +320,13 @@ def test_concurrent_model_lookups_share_probe_and_cache_failures(
         results = await asyncio.gather(*tasks)
         assert probes == 1
         assert all(
-            [m.name for m in r] == ["Claude Opus", "Claude Sonnet", "Claude Haiku"]
+            [m.name for m in r]
+            == [
+                "Claude Opus",
+                "Claude Sonnet",
+                "Claude Haiku",
+                "Claude Fable",
+            ]
             for r in results
         )
         # Cached failure is not retried on ordinary lookups until forget_models().

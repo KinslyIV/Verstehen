@@ -63,7 +63,7 @@ async def run_demo_builder(
     runner: DemoRunner | None,
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
-    max_steps: int = 24,
+    max_steps: int | None = None,
 ) -> DemoResult:
     title = input.title.strip() or "Interactive demo"
 
@@ -135,7 +135,7 @@ async def run_demo_builder(
             worker_tool(write, "write_demo", WRITE_DESCRIPTION),
             worker_tool(run, "run_demo", RUN_DESCRIPTION),
         ],
-        retries=max_steps,
+        retries=max_steps if max_steps is not None else 24,
     )
     final_text = ""
     try:
