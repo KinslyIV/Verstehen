@@ -29,7 +29,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 | File | What it holds |
 |---|---|
 | `graph-page.svelte`, `controller.svelte.ts` | the page and its data: the snapshot and render settings load together, costs and status after the first paint; `graph-changed` refetches the snapshot and costs unless the page's own position save made it; `sessions-changed` retitles clusters from `GET /api/graph/titles`; `extractions-changed` refreshes the extraction status |
-| `canvas.ts`, `graph-canvas.svelte` | the TypeScript port of LH's Canvas 2D renderer with a d3-zoom camera; the live d3-force simulation is built on the first node press or physics change, and `pickNode` hit-tests without allocating |
+| `canvas.ts`, `graph-canvas.svelte` | the TypeScript port of LH's Canvas 2D renderer with a d3-zoom camera; the live d3-force simulation is built on the first node press or physics change, and `pickNode` hit-tests without allocating; node and region labels wrap and ellipsize between whole graphemes (`Intl.Segmenter`), so emoji, flags, and accents never split |
 | `layout.ts`, `layout-settle.ts` | the d3-force layout and the page-side settle |
 | `chain-table*.ts/.svelte`, `source-*.svelte`, `source-*.ts`, `tree-*.ts` | the chains table, folders, drag moves (`source-drop.svelte.ts`, shared with the sidebar), the sidebar tree builder in `source-organization.ts`, keyboard navigation |
 | `graph-folder-filter.svelte`, `graph-folder-selection.svelte.ts`, `search.ts` | the folder filter: the funnel popover, its remembered choice, and the visibility ids that combine it with the node search |

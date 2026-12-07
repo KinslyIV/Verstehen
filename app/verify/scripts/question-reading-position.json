@@ -1,0 +1,37 @@
+[
+	{
+		"text": "Here is a check before we go on.",
+		"tool_calls": [
+			{
+				"name": "probe",
+				"arguments": {
+					"question": "Paragraph 1. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 2. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 3. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 4. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 5. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 6. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 7. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 8. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 9. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 10. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 11. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 12. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 13. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nParagraph 14. The company records every delivery in a ledger, and the dispatcher reads that ledger each morning to decide how the vans are sent out, which routes are shared, and which customers wait for a later round.\n\nWhich of these best describes the dispatcher's job?",
+					"options": [
+						{
+							"label": "Planning the routes before the vans leave",
+							"value": "plan"
+						},
+						{
+							"label": "Driving the vans",
+							"value": "drive"
+						},
+						{
+							"label": "Selling to new customers",
+							"value": "sell"
+						},
+						{
+							"label": "Repairing the vans",
+							"value": "repair"
+						}
+					],
+					"correctAnswer": "plan",
+					"explanation": "The dispatcher plans the routes before the vans leave the depot."
+				}
+			}
+		]
+	},
+	{
+		"text": "Thanks, that is a useful answer.",
+		"delay_ms": 300
+	}
+]

@@ -1,0 +1,38 @@
+[
+	{
+		"text": "Here is a check before we go on.",
+		"tool_calls": [
+			{
+				"name": "probe",
+				"arguments": {
+					"question": "A delivery company wants to reduce the average time a van spends between stops. Each van visits eight customers every morning, the distances between customers change with traffic, and the dispatcher can reorder the stops before the van leaves.\n\nThe dispatcher proposes a simple rule: always drive to the nearest customer that has not been visited yet. A driver objects that this greedy rule can send the van far away at the very end of the route, after it has already used up all of the short hops near the depot.\n\nImagine that the last unvisited customer lives on the opposite side of the city, and that every other customer is clustered within a few streets of the depot. The van still has to return to the depot at the end of the shift.\n\nWhich statement best describes what the nearest-neighbour rule guarantees about the total route length?",
+					"details": "Think about the customer on the far side of the city.",
+					"options": [
+						{
+							"label": "It always finds the shortest possible route",
+							"value": "optimal"
+						},
+						{
+							"label": "It is never more than twice the optimal length",
+							"value": "twice"
+						},
+						{
+							"label": "It can be arbitrarily worse than the optimal route",
+							"value": "worse"
+						},
+						{
+							"label": "It is optimal only when distances obey the triangle inequality",
+							"value": "triangle"
+						}
+					],
+					"correctAnswer": "worse",
+					"explanation": "The rule is greedy: one bad late choice can force a very long final leg, so no constant factor bounds it in general."
+				}
+			}
+		]
+	},
+	{
+		"text": "Thanks, that is a useful answer.",
+		"delay_ms": 300
+	}
+]

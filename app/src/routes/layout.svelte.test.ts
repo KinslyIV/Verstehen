@@ -301,6 +301,22 @@ test('theme_choice_is_remembered', async () => {
 	await expect.poll(() => document.documentElement.classList.contains('dark')).toBe(false);
 });
 
+test('adapt_question_layout_switch_defaults_on_and_is_remembered_per_device', async () => {
+	const { default: Settings } = await import('#lib/components/settings.svelte');
+	const { adaptiveQuestionLayout } = await import('#lib/layout/adaptive-question-layout.svelte.js');
+	adaptiveQuestionLayout.set(true);
+	const screen = await render(Settings);
+	const toggle = screen.getByRole('switch', { name: 'Adapt question layout' });
+	await expect.element(toggle).toBeChecked();
+	await toggle.click();
+	await expect.element(toggle).not.toBeChecked();
+	expect(adaptiveQuestionLayout.enabled).toBe(false);
+	expect(localStorage.getItem('verstehen-adaptive-question-layout')).toBe('off');
+	await toggle.click();
+	expect(adaptiveQuestionLayout.enabled).toBe(true);
+	expect(localStorage.getItem('verstehen-adaptive-question-layout')).toBeNull();
+});
+
 test('system_theme_follows_os', async () => {
 	const { default: Settings } = await import('#lib/components/settings.svelte');
 	const { ModeWatcher } = await import('mode-watcher');

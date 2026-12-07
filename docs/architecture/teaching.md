@@ -39,7 +39,7 @@ Frontend, `app/src/lib/`:
 |---|---|
 | `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
 | `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte`, `conclude-card.svelte` with `metadata-popover.svelte` |
-| `questions/` | `question-dock.svelte` (replaces the composer while a question is pending), `answered-card.svelte`, `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte` |
+| `questions/` | `question-dock.svelte` (replaces the composer while a question is pending), `answered-card.svelte`, `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte`; adaptive layout: `question-layout.ts` (pure solver, off-screen probe, geometry), `question-layout.svelte.ts` (`QuestionLayoutState`, measures once and decides on width changes), `question-card.ts` (shared card classes and the answered card's stand-in), `dock-switch.ts` (reading position and focus across a switch), `dock-height.ts` (the dock's height budget: caps the areas to the transcript's height, else scrolls the whole card) |
 | `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`), `send_to_user` prose (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
 
 ## How it works
@@ -49,6 +49,21 @@ Frontend, `app/src/lib/`:
   Protected path comparisons fold case and normalize Unicode for case-insensitive volumes.
   `read` returns a bounded preview when a file's first line alone is over the output limit;
   `ls`, `find`, and `grep` refuse a limit below 1; `**` in a glob matches whole directories only.
+
+- **Adaptive question layout** (LH's, ported). While a question is expanded and Settings → Appearance →
+  Adapt question layout is on, `session-thread.svelte` hands the dock a budget (the transcript column
+  or its set width, less the dock's chrome) and the dock may widen past `max-w-3xl` through
+  `--verstehen-dock-max` (120 ms transition). `QuestionLayoutState` clones the question and options
+  into an off-screen probe once per question and reading font, after diagrams, images, and fonts
+  settle, and solves from those numbers on every later width change; typing and Other drafts never
+  measure. Stacked, the card takes its widest unbreakable content (23rem floor, capped at the budget).
+  A question with options whose question part is at least as tall as its answer part at the default
+  width splits into columns (question left; options and confidence right in one scroller; Your thinking
+  full width below): 23rem floors, 70ch maxima, a diagram's or image's natural width as the preferred
+  minimum. The card is one DOM subtree (`display: contents` wrappers when stacked), so focus and the
+  caret survive a switch, and `dock-switch.ts` keeps the reading position. Answered cards use the
+  same rule in columns at transcript width, measured when they near the screen. The phone never adapts. The dock's height budget (`dock-height.ts`, LH's `dock-height.ts`, shared by `question-dock.svelte` and `practice-dock.svelte`) subtracts the fixed controls from the
+  transcript's height and caps the areas with `--dock-max-h`; below about three lines the whole card scrolls (`data-dock-viewport`) while keeping reading position and visible focus.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.

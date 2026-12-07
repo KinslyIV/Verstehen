@@ -71,7 +71,8 @@ All of this is merged into `main` (`v0.3.7`), except where marked.
     and PDF figure annotation, **Pele** diagrams.
 - **In `dev`, not yet in `main`:** Code terminal keepalive (PR #86), LH catch-up for teaching
   (PR #87), prompts, worker caps and side chat (PR #89), and providers, graph and file safety
-  (PR #92), idle memory cleanup (PR #88), and the context-update order fix (PR #91).
+  (PR #92), idle memory cleanup (PR #88), the context-update order fix (PR #91), and graph labels
+  split between whole characters with the adaptive question layout and reading position.
 
 ## Next
 
@@ -91,14 +92,11 @@ All of this is merged into `main` (`v0.3.7`), except where marked.
 
 Not scheduled; picked up later, each with its own plan.
 
-1. **Small LH catch-up.** Graph labels split between whole characters (`8ff4e990`): not ported,
-   a direct port. Plan diagram labels laid out with the real font (`120c964f` and its follow-ups):
-   Verstehen still sizes boxes from a per-letter chart and caps labels at about 14 px; port the
-   measurement and the cap fix, not the font-change handling (Appearance has no font picker).
-2. **Adaptive question layout and reading position** (`a1442fe5`, `f9d51783`, `22c51bdc`,
-   `09d2caa3`). Question cards widen for wide content and switch to question | answers columns.
-   Large (about 1,800 lines in LH); needs an approved plan.
-3. **Flaky flows** `graph-canvas` and `job-demo` (see Known gaps).
+1. **Small LH catch-up.** Plan diagram labels laid out with the real font (`120c964f` and its
+   follow-ups): Verstehen still sizes boxes from a per-letter chart and caps labels at about 14 px;
+   port the measurement and the cap fix, not the font-change handling (Appearance has no font
+   picker).
+2. **Flaky flows** `graph-canvas` and `job-demo` (see Known gaps).
 
 ## LH catch-up
 
@@ -123,11 +121,11 @@ are known gaps until a milestone ports them or a decision records the difference
 | Questions: blocking-tool wait instructions removed, reasoning read across answer modes, confidence calibration (`d2214b4c`, `0a8c0445`) | Ported ([teaching](architecture/teaching.md)) |
 | Single-select option letters, historical letters, centered marks (`c3ff55ff`, `7fa9e1fc`) | ported |
 | Side chat: dock selection mode, answers matched to the preceding question call (`55482a9b`, `60b831d5`) | Ported ([side chat](architecture/sidechat.md)); dock selection mode was already equivalent |
-| Transcript width setting and adaptive question layout, reading position kept (`a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`) | Transcript width already built (Settings → Appearance); adaptive question layout and reading position port later |
+| Transcript width setting and adaptive question layout, reading position kept (`a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`) | Ported ([teaching](architecture/teaching.md), [frontend shell](architecture/frontend-shell.md)); the inline code and math no-wrap typography from `a1442fe5` is not ported |
 | Long transcript rendering, latest learner turn exempt (`f715f6f2`, `7ff1505b`) | port later (matches the known gap below) |
 | Session stats refresh without the transcript (`3077538c`) | M11a (separate stats route) |
 | Plan diagram labels: real-font layout, caps, scaling, font changes, layout reuse (`120c964f`, `25922a5a`, `4c500181`, `a2a1b1a5`, `eca98d22`, `3a8d4d9f`, `c3d36827`) | port later: measurement and the label cap ([backlog](#backlog)) |
-| Graph labels split between whole characters (`8ff4e990`) | port later ([backlog](#backlog)) |
+| Graph labels split between whole characters (`8ff4e990`) | Ported ([graph](architecture/graph.md)) |
 | Copy TeX from display equations; TeX omission healing in code blocks (`44bae34a`, `399d6a74`) | Copy TeX already equivalent (`nodes.svelte`); TeX healing is LH's rich-code-blocks plugin, deferred with the plugin API |
 | Background agents: implicit turn caps removed (`c7dd027b`) | Ported ([jobs](architecture/jobs.md), [graph](architecture/graph.md)); explicit caps remain a test seam |
 | Claude Code: parked processes handed off between worker requests, late errors can't restore retired continuations, Fable in the model list (`62a2da58`, `4070d53d`, `39babf15`) | Fable ported ([providers](architecture/providers.md)); the process handoff and continuation fixes do not apply: each request is one stateless `claude` query with no parked process |
