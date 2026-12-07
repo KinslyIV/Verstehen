@@ -821,6 +821,41 @@ def test_notification_stream_subscribes_before_its_first_frame(tmp_path: Path):
     asyncio.run(scenario())
 
 
+def test_a_turn_has_no_request_cap(tmp_path: Path):
+    async def scenario():
+        from pydantic_ai.models.function import DeltaToolCall
+
+        calls = 0
+
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            nonlocal calls
+            calls += 1
+            if calls <= 55:
+                yield {
+                    0: DeltaToolCall(
+                        name="list_propositions",
+                        json_args='{"session": "s"}',
+                        tool_call_id=f"tc-{calls}",
+                    )
+                }
+            else:
+                yield "Done"
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (turn_service, session_id):
+            run = await start(turn_service, session_id)
+            assert run.task is not None
+            await asyncio.wait_for(asyncio.shield(run.task), 30)
+            saved = await turn_service.entries_store.list(session_id)
+            last = saved[-1]
+            assert isinstance(last, AssistantEntry)
+            assert last.parts[-1].type == "text" and last.parts[-1].text == "Done"
+            assert calls == 56
+
+    asyncio.run(scenario())
+
+
 def test_tool_call_flushes_message_update_before_tool_finishes(tmp_path: Path):
     async def scenario():
         from pydantic_ai.models.function import DeltaToolCall

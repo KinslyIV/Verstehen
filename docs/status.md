@@ -9,7 +9,7 @@
   [plan](plans/lh-catchup-prompts-caps-sidechat.md)). The probe doctrine, question, confidence,
   and teaching prompts match LH `e672f28e` (the 5–15 node plan bound kept). Background workers
   and extraction have no turn cap. Side-chat answers pair with their own question call. Claude
-  Code offers Fable. LH's parked-process fixes do not apply to our stateless bridge.
+  Code offers Fable. Lesson turns no longer stop at 50 model requests (LH has no cap). LH's parked-process fixes do not apply to our stateless bridge.
 - **Idle memory cleanup triggers** (`fix/idle-cleanup-triggers`): `scheduleCleanup` now also runs
   when the window goes hidden (`visibilitychange`) and when Code terminal panes or evicted sessions
   are disposed.
