@@ -3802,6 +3802,11 @@ export interface components {
 			 * @default false
 			 */
 			gpu_rendering: boolean;
+			/**
+			 * Screen Reader
+			 * @default false
+			 */
+			screen_reader: boolean;
 			colors?: components['schemas']['TerminalColors'] | null;
 		};
 		/** TextPart */

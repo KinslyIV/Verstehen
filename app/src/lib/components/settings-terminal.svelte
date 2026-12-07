@@ -20,6 +20,7 @@
 		font_size: 13,
 		ligatures: false,
 		gpu_rendering: false,
+		screen_reader: false,
 		colors: null
 	};
 
@@ -181,6 +182,23 @@
 			checked={terminal.gpu_rendering}
 			disabled={!current || saving}
 			onCheckedChange={(on) => void save({ gpu_rendering: on })}
+			class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 disabled:opacity-50 data-[state=checked]:bg-primary"
+		>
+			<Switch.Thumb
+				class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
+			/>
+		</Switch.Root>
+	</div>
+	<div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4">
+		<div>
+			<h3 class="text-sm font-medium">Screen reader support</h3>
+			<p class="text-sm text-muted-foreground">Make terminal output accessible to screen readers</p>
+		</div>
+		<Switch.Root
+			aria-label="Screen reader support"
+			checked={terminal.screen_reader}
+			disabled={!current || saving}
+			onCheckedChange={(on) => void save({ screen_reader: on })}
 			class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 disabled:opacity-50 data-[state=checked]:bg-primary"
 		>
 			<Switch.Thumb

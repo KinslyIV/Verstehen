@@ -22,9 +22,10 @@ Backend, `backend/src/verstehen/`:
 | [`store/code_sessions.py`](../../backend/src/verstehen/store/code_sessions.py) | `CodeSessionsStore`, `CodeAgentConversationsStore` |
 
 Frontend, `app/src/lib/code/`: `code-page.svelte` (tabs, split, one top bar), `terminal-pane.svelte`
-(xterm.js and its socket), `layout.ts` (tab and pane reducer), `live-terminals.svelte.ts` (the
-live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-settings.svelte.ts`,
-`ligatures.ts`. Settings: `lib/components/settings-terminal.svelte`. New-session screen:
+(the pane view), `layout.ts` (tab and pane reducer), `live-terminals.svelte.ts` (session layouts
+and the xterm cache), `live-xterm.svelte.ts` (xterm.js and its socket), `reconnect.ts`, `focus.ts`,
+`theme.ts`, `terminal-settings.svelte.ts`, `ligatures.ts`. Settings:
+`lib/components/settings-terminal.svelte`. New-session screen:
 `lib/components/new-session.svelte` (`?mode=code`).
 
 ## Storage
@@ -38,9 +39,10 @@ live-terminals store), `reconnect.ts`, `focus.ts`, `theme.ts`, `terminal-setting
 - **Only a stub syncs.** The session row (id, title, kind, timestamps) syncs, so the graph can name a
   Code source on other devices; the folder, layout, terminals, conversation records, entries, and usage never
   do ([store](store.md)).
-- Terminal appearance (`font_family`, `font_size` 8 to 32, `ligatures`, `gpu_rendering`, `colors`)
-  is the typed `terminal` setting; it stays local too. `colors` is `None` (Verstehen's theme) or a
-  `TerminalColors`: `background`, `foreground`, `cursor`, `selection_background`, and a `palette` of
+- The typed `terminal` setting stays local. It stores `font_family`, `font_size` (8 to 32),
+  `ligatures`, `gpu_rendering`, `screen_reader` (false by default), and `colors`. `colors` is `None`
+  (Verstehen's theme) or a `TerminalColors` with `background`, `foreground`, `cursor`,
+  `selection_background`, and a `palette` of
   exactly 16 entries (ANSI 0 to 15), each a strict `#rrggbb` stored lowercase.
 
 ## Processes
@@ -133,7 +135,7 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 | `GET /api/code/recent-folders`, `POST /api/code/pick-folder` | recent folders; the native dialog (`null` on cancel, 503 without a picker) |
 | `POST /api/code/mcp`, `POST /api/code/agent-turn` | agent routes: a running agent pane's bearer token (401 otherwise) instead of the cookie; other methods on the MCP route are 405 |
 | `GET /api/terminal/agents` | `Shell` plus each installed agent |
-| `GET /api/terminals/{id}/ws` | the WebSocket: binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the widest the PTY has been, its current rows, and whether never-delivered output follows), the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
+| `GET /api/terminals/{id}/ws` | the WebSocket: optional `cols` and `rows` query parameters resize the PTY before taking the scrollback snapshot (both must be integers from 1 to 1000); binary frames carry output and input; JSON `{type: "resize", cols, rows}` in; `{type: "replay-start", cols, rows, undelivered}` (the widest the PTY has been, its current rows, and whether never-delivered output follows), the already-delivered scrollback as one binary frame, `{type: "replay-end"}`, then never-delivered output, `{type: "replay-settled"}` (only when there was some), and live output and `{type: "exit", code}` out |
 | `GET /api/terminal/fonts`, `GET /api/terminal/font-file?family=&style=` | installed monospace families; one font file |
 
 - **Available only in desktop mode, or in verification mode** (`VERSTEHEN_VERIFY_TOKEN`, at least 64
@@ -169,8 +171,11 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   session never saved starts with one shell tab. A pane shows a corner × only when split. **Exit code
   0 closes the pane exactly like its ×** (`closePaneById`: the terminal is deleted, a split
   collapses, the only pane closes its tab, the last tab leaves the empty state, the layout is saved),
-  also when the exit frame arrives right after a replay, and in a tab that was not shown: restore keeps a terminal that exited 0 (`restart_exited` skips it), the pane result carries `exit_code`, and the page closes the pane and saves the layout. **Any other exit code** keeps the pane with
-  "Exited (n)" and a ×, and stops and hides the xterm cursor; a reload starts a fresh terminal there.
+  also when the exit frame arrives right after a replay. **Any other exit code** keeps the pane with
+  "Exited (n)" and a ×, and stops and hides the xterm cursor. The live-terminals store handles exit
+  frames even when the session or tab is hidden. Reconciliation also handles exit codes reported by
+  the backend. On reload, restore keeps a terminal that exited 0 so reconciliation can close its
+  pane, and starts fresh in a pane whose terminal exited with another code.
 - **Live-terminals store** (`live-terminals.svelte.ts`) holds each session's layout, terminal ids,
   and error, shared by every page mount; the page derives from it and keeps no copy. An edit changes
   the layout at once and calls `syncLayout`: one reconcile request in flight per session, edits made
@@ -180,18 +185,28 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   while a newer edit is queued still lets the newest layout go out once; **Retry** shows only if
   that send fails too. A remount during a
   request just observes its result.
+- **Live xterms** are keyed by backend terminal id and created when a pane first appears. The
+  pane moves the existing xterm element into its host, fits it, and sends a PTY resize when the
+  dimensions differ from the last resize sent on the socket. Unmounting detaches the element.
+  The socket stays open and xterm keeps processing output while hidden. A removed pane, replaced
+  terminal id, or forgotten session disposes the frontend xterm and socket. Backend terminal
+  lifetimes are controlled by reconciliation and session deletion.
+- **Eviction.** Mounting a Code page counts as viewing the session. The cache keeps the five most
+  recently viewed sessions, evicting the oldest unmounted session's xterms when over the limit.
+  The evicted session retains its layout. Its next visit attaches new xterms and replays scrollback.
 - **Reload reattaches.** With no live state, the page calls the restore route: the server reconciles
   the saved layout (running panes reattach, missing or exited ones start fresh, orphans close) and
   the page starts from its answer; a session never saved gets one shell tab, sent with the reconcile.
   A failed restore shows **Retry**, which sends the restore again.
 - **Replay.** The replay sits between `replay-start` and `replay-end`; `replay-gate.ts` drops xterm's
   input (query replies) until xterm's write callback after the replay fires, so old queries get no
-  reply. Scrollback is raw output laid out for the width the shell had, so xterm first takes the
+  reply. The socket connects with the pane's fitted size so the PTY takes it before the scrollback
+  snapshot. Scrollback is raw output laid out for the width the shell had, so xterm first takes the
   `replay-start` size (the widest the PTY has been), and the pane refits it after the replay's write
-  callback (after `replay-settled` when never-delivered output followed, since it was produced at the same width). Replaying into a narrower xterm wraps zsh's width-padded partial-line marker, which showed
-  a lone inverted `%` row after a split or reload. Output after `replay-end` (including never-delivered output) keeps replies on. The pane shows
-  **Connecting…** and sets `data-terminal-ready` only after that callback.
-- **Socket and reconnect** (`reconnect.ts`, `terminal-pane.svelte`): a close after the socket had
+  callback (after `replay-settled` when never-delivered output followed). Output after
+  `replay-end` (including never-delivered output) keeps replies on. **Connecting…** clears and
+  `data-terminal-ready` is set once replay settles, even if the shell has yet to produce output.
+- **Socket and reconnect** (`reconnect.ts`, `live-xterm.svelte.ts`): a close after the socket had
   opened retries three times at 0.5, 1, and 2 s (a connection that stayed up 5 s resets the count);
   a socket that never opened shows **Disconnected, Reconnect** at once; a 4001 lag close reattaches
   from scrollback, at most 3 times per pane life. An exited terminal never reconnects.
@@ -202,18 +217,19 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   (`palette[0..15]` to xterm's `black` through `brightWhite`, `cursorAccent` = background). The
   pane's own background (the padding around xterm) takes the terminal background. xterm uses the
   `fit` and `web-links` addons.
-- **Renderer.** xterm's DOM renderer by default. **GPU rendering** loads the `webgl` addon (back to
-  DOM on context loss). Its glyphs drew as black boxes on Linux/Wayland (xterm.js #5986, mipmapped
-  glyph atlas), fixed only in `@xterm/addon-webgl` 0.20 betas, so every `@xterm` package is pinned to
-  an exact beta until 0.20 is stable. The pane's `data-terminal-renderer` says which one runs.
+- **Renderer.** xterm uses the DOM renderer by default. **GPU rendering** loads the `webgl` addon
+  on attachment, releases its context on detachment, and falls back to DOM on context loss.
+  Its glyphs drew as black boxes on Linux/Wayland (xterm.js #5986, mipmapped glyph atlas), fixed
+  in `@xterm/addon-webgl` 0.20 betas. Every `@xterm` package is pinned to an exact beta until 0.20
+  is stable. The pane's `data-terminal-renderer` says which one runs.
 - **Settings → Terminal** (desktop only): a native select listing installed monospace fonts or the
-  system default, a size field clamped 8 to 32, **Ligatures**, **GPU rendering** (both off by
-  default), and **Colors** ("Verstehen theme" or a swatch strip of the background, foreground, and 16
-  palette colors, with **Reset colors**, which saves `colors: null`; the hint says to ask Chat to port a
-  theme); saves send only the `terminal` group. Open terminals update at once through
-  `terminal-settings.svelte.ts`. The Chat agent can propose all four appearance fields
+  system default, a size field clamped 8 to 32, **Ligatures**, **GPU rendering**, and **Screen
+  reader support** (all off by default). **Colors** shows "Verstehen theme" or a swatch strip
+  of the background, foreground, and 16 palette colors. **Reset colors** saves `colors: null`. Saves send only the `terminal` group.
+  Theme, colors, font, ligatures, and xterm's `screenReaderMode` update on every live xterm,
+  including hidden ones. The Chat agent can propose font family, font size, ligatures, and colors
   ([teaching](teaching.md)).
-- **Ligatures** (`ligatures.ts`): the official xterm ligatures addon needs Node, so the page fetches
+- **Ligatures** (`ligatures.ts`): the official xterm ligatures addon needs Node, so the app fetches
   the font file once per family, parses it with `font-ligatures` (`loadBuffer`; `vite.config.ts` stubs
   its Node-only lookup), and registers xterm's character joiner with the found ranges (code points
   converted to UTF-16 offsets). The same buffer is registered as a `FontFace` under an alias, with
@@ -228,9 +244,10 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 Backend `backend/tests/terminal/` (real shells: echo, resize, exit, `close_session`, `close_all`,
 lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts), `backend/tests/store/test_code_sessions.py`,
 `backend/tests/sync/test_sync.py`, `backend/tests/shell/folder_picker_probe.py` (offscreen Qt). The
-fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` is generated for this repo
-(AGPL); its generator is not committed. Flows: `code-session`, `code-shortcuts`,
-`code-terminal-settings`, `chat-terminal-appearance` ([feature map](../feature-map.md#code-sessions)).
+fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` was generated for this repo
+(AGPL). Frontend lifecycle tests live in `live-xterm.svelte.test.ts`. The `code-session` and
+`code-terminal-settings` flows cover switching sessions and terminal accessibility settings
+([feature map](../feature-map.md#code-sessions)).
 
 ## Traps
 

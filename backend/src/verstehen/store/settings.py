@@ -176,6 +176,7 @@ class TerminalSettings(BaseModel):
     font_size: int = Field(default=13, ge=8, le=32)
     ligatures: bool = False
     gpu_rendering: bool = False
+    screen_reader: bool = False
     colors: TerminalColors | None = None
 
     @field_validator("font_family", mode="before")

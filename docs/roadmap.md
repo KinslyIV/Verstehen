@@ -197,7 +197,9 @@ merges.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,
-  `side-chat-reload`, `question-ask`. On the laptop, `composer-steer`, `session-rename-delete`,
+  `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
+  "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
+  5 of 5 runs alone). On the laptop, `composer-steer`, `session-rename-delete`,
   and `question-ask` each failed with 6 local Playwright workers but passed alone; local workers
   are now capped at 3 (2026-11-21). The `session-rename-delete` fixture race is fixed on
   `reasoning-resend`: its initial Send assertion could match before the opening turn started,
