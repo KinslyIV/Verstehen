@@ -33,8 +33,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1
-      - run: uv sync --project backend --locked
-      - run: npm ci --prefix app
+      - run: make setup
+      - name: Install Chromium system libraries
+        working-directory: app
+        run: npx playwright install-deps chromium
       - run: make check-backend
 
   check-frontend:
