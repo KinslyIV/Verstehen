@@ -72,8 +72,14 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   (`layout/transcript-width.svelte.ts`) keeps it per device in `localStorage`
   (`verstehen-transcript-width`) and sets `--verstehen-transcript-max` on `<html>`; a script in
   `app.html` sets it before first paint. The lesson thread's header and transcript cap their column
-  with it (`layout.css`); as in LearnHarness, the composer, question and practice docks, stats bar,
-  and new-session screen keep their fixed `max-w-3xl`. A missing or invalid stored value means Full.
+  with it (`layout.css`); as in LearnHarness, the composer, practice dock, and new-session screen keep
+  their fixed `max-w-3xl`. The question dock and stats bar follow `--verstehen-dock-max` when an
+  open question widens (see Adapt question layout below). A missing or invalid stored value means Full.
+- **Adapt question layout:** Settings → Appearance → **Adapt question layout** (after Transcript width)
+  is a switch, on by default. `AdaptiveQuestionLayout` (`layout/adaptive-question-layout.svelte.ts`)
+  keeps it per device in `localStorage` (`verstehen-adaptive-question-layout`, `off` when disabled).
+  Off keeps question cards at the default width, stacked; the layout itself is in
+  [teaching](teaching.md#how-it-works).
 - **Scroll to bottom:** the thread's `<Scroller.Button>` is always mounted (also while a turn or a
   question is pending) and shows only while scrolled away from the end; the turn minimap rail is
   documented in [session](session.md#turn-minimap).
