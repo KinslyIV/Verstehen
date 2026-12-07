@@ -154,6 +154,18 @@ test('a_tab_closed_while_the_session_is_left_and_reopened_does_not_come_back', a
 	expect(restoreCodeSession).not.toHaveBeenCalled();
 });
 
+test('returning_to_a_live_session_shows_its_panes_before_the_server_answers', async () => {
+	const first = await readyPage();
+	await first.unmount();
+	vi.mocked(getCodeSession).mockImplementation(() => new Promise(() => {}));
+	vi.mocked(listTerminalAgents).mockImplementation(() => new Promise(() => {}));
+	const second = await render(CodePageHost);
+	await expect
+		.element(second.getByTestId('stub-pane'))
+		.toHaveAttribute('data-terminal-id', 't-pane-1');
+	await expect.element(second.getByTestId('code-folder-badge')).toHaveAttribute('title', '/p');
+});
+
 test('a_remount_during_a_request_shows_the_terminal_the_request_returns', async () => {
 	const first = await readyPage();
 	const releases = holdReconciles();

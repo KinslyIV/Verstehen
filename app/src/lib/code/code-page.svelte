@@ -1,3 +1,9 @@
+<script lang="ts" module>
+	import type { TerminalAgent } from '#lib/api/client.js';
+
+	let knownAgents: TerminalAgent[] = [{ kind: 'shell', label: 'Shell' }];
+</script>
+
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { Popover } from 'bits-ui';
@@ -9,8 +15,7 @@
 		listTerminalAgents,
 		restoreCodeSession,
 		type PaneKind,
-		type SessionCoverage,
-		type TerminalAgent
+		type SessionCoverage
 	} from '#lib/api/client.js';
 	import CoverageRing from '#lib/graph/coverage-ring.svelte';
 	import OpenOnLaptop from './open-on-laptop.svelte';
@@ -43,7 +48,7 @@
 	const panel = getPlanPanel();
 
 	let folder = $state<string | null>(null);
-	let agents = $state<TerminalAgent[]>([{ kind: 'shell', label: 'Shell' }]);
+	let agents = $state<TerminalAgent[]>(knownAgents);
 	let loading = $state(true);
 	let restoreError = $state<string | null>(null);
 	let hostedElsewhere = $state(false);
@@ -174,7 +179,9 @@
 		const abort = new AbortController();
 		restoreAbort = abort;
 		restoreError = null;
-		loading = true;
+		const known = getLiveCodeSession(id);
+		folder = known?.folder ?? folder;
+		loading = known === undefined;
 		try {
 			const [detail, available] = await Promise.all([
 				getCodeSession(id, abort.signal),
@@ -183,6 +190,7 @@
 			if (disposed || abort.signal.aborted) return;
 			folder = detail.folder;
 			agents = available.length ? available : [{ kind: 'shell', label: 'Shell' }];
+			knownAgents = agents;
 			if (!getLiveCodeSession(id)) {
 				const restored = await restoreCodeSession(id, abort.signal);
 				if (disposed || abort.signal.aborted) return;
