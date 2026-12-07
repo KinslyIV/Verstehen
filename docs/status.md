@@ -9,7 +9,8 @@
 - **`main` is `v0.3.7`.** Everything in the [roadmap's Done list](roadmap.md#done) is released:
   the teaching loop, practice, the knowledge graph, the Chat and Code agents, plugins, session
   files, the Android app and two-way sync, and the Arch, Android, and macOS builds.
-- **`dev` is ahead of `main`** with Code terminal keepalive (PR #86), the LH catch-up for
+- **`dev` is ahead of `main`** with Code terminal keepalive (PR #86) plus the 2-session live
+  cache cap and 10-minute idle eviction timer, the LH catch-up for
   teaching (PR #87), prompts, worker caps and side chat (PR #89), and providers, graph and file
   safety (PR #92), idle memory cleanup (PR #88), and the context-update order fix (PR #91).
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.

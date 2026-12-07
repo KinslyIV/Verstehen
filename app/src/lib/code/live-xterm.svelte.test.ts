@@ -242,7 +242,7 @@ test('a_nonzero_exit_while_its_session_is_hidden_marks_the_pane_without_saving',
 	expect(reconcileCodeSession).not.toHaveBeenCalled();
 });
 
-test('viewing_a_sixth_session_evicts_the_least_recently_viewed_unmounted_sessions_xterms', () => {
+test('viewing_a_third_session_evicts_the_least_recently_viewed_unmounted_sessions_xterms', () => {
 	const open = (id: string) => {
 		const pane = startSession(id);
 		const unmount = mountCodeSession(id);
@@ -252,17 +252,16 @@ test('viewing_a_sixth_session_evicts_the_least_recently_viewed_unmounted_session
 			unmount();
 		};
 	};
-	const unmountFirst = open('s1');
-	for (const id of ['s2', 's3', 's4', 's5']) open(id)();
-	mountCodeSession('s2')();
-	const unmountLast = open('s6');
+	open('s1')();
+	open('s2')();
+	mountCodeSession('s1')();
+	const unmountLast = open('s3');
 
-	expectClosed(TestSocket.instances[2]!);
-	expect(getLiveCodeSession('s3')).toBeDefined();
-	for (const i of [0, 1, 3, 4, 5]) {
+	expectClosed(TestSocket.instances[1]!);
+	expect(getLiveCodeSession('s2')).toBeDefined();
+	for (const i of [0, 2]) {
 		expect(TestSocket.instances[i]!.close).not.toHaveBeenCalled();
 	}
-	unmountFirst();
 	unmountLast();
 });
 
