@@ -32,7 +32,7 @@ Every question should move an edge somewhere — no filler, no re-asking what hi
 
 ## 5. Conclude — `probe_done`
 
-When every strand is bracketed and the goal is concrete, conclude with `probe_done`. One entry per strand: name, floor, ceiling, misconceptions, what to build from — written from the evidence. Exactly one call; refused while a question is open. A short closing sentence, end turn.
+When every strand is bracketed and the goal is concrete, conclude with `probe_done`. One entry per strand: name, floor, ceiling, misconceptions, what to build from — written from the evidence. Call `probe_done` once, with no question outstanding. Calling it cleanly ends your turn immediately and hands off to the teaching phase; the assessment card already presents your summary to the learner.
 
 ## Grounding — his material, not his description of it
 

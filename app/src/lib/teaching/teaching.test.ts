@@ -63,18 +63,14 @@ test('phase_timeline_advances_on_the_successful_probe_and_at_the_tagged_provider
 			'teach',
 			'teach'
 		],
-		teachAt: 8,
-		owed: false
+		teachAt: 8
 	});
 	expect(teachStepIndex(entries.slice(6))).toBe(2);
 	expect(teachStepIndex(entries.slice(8))).toBe(0);
 	expect(teachStepIndex(entries.slice(6, 8))).toBe(-1);
-	expect(phaseTimeline([{ ...call('probe_done', {}), stop_reason: 'aborted' }, result]).owed).toBe(
-		false
-	);
 	expect(
-		phaseTimeline([call('probe_done', {}), result, { kind: 'user', text: 'My goal' }]).owed
-	).toBe(false);
+		phaseTimeline([{ ...call('probe_done', {}), stop_reason: 'aborted' }, result]).timeline
+	).toEqual(['probe', 'probe']);
 });
 
 const plan: Plan = {

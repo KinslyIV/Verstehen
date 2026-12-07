@@ -24,9 +24,6 @@
 		]
 	},
 	{
-		"text": "That gives us a good starting point."
-	},
-	{
 		"tool_calls": [
 			{
 				"name": "plan_init",

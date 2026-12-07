@@ -111,11 +111,15 @@ All of this is merged into `main`.
 ## LH catch-up
 
 The specification moved from LearnHarness `cb25c8e` to `069a6a11` (2026-11-23). Every behavior
-change in between, grouped, with its status here. **Port later** items are known gaps until a
-milestone ports them or a decision records the difference.
+change in between and selected fixes from later releases are listed below. **Port later** items
+are known gaps until a milestone ports them or a decision records the difference.
 
 | LH change (commits) | Status |
 |---|---|
+| Clean probe stop and lost handoff recovery (`81f71805`, `0aecb368`) | Ported ([session](architecture/session.md)) |
+| Show local images in practice (`590dfb24`) | Ported ([teaching](architecture/teaching.md)) |
+| Side-chat notes label and delivery tool wording (`4f2a705a`, `b9a6c3de`) | Ported ([side chat](architecture/sidechat.md)) |
+| Retry empty output-limit replies (`27111a0f`) | Ported ([session](architecture/session.md)) |
 | Shared sidebar folders and graph folder filter (`76f04ab3`, `81d7206d`, `bfd6c408`, `d3633312`, `d4e6fca8`, `97454cba`, `252b587f`, `6493a4b2`, `80803ce3`) | M11a |
 | Delete a sidebar folder with its sessions (`0f6c47d0`, `7c65e370`) | not ported ([decision](decisions.md#frontend)) |
 | Compact session sidebar setting (`530cc9f0`) | not ported ([decision](decisions.md#frontend)) |
@@ -233,6 +237,8 @@ merges.
   Vitest's browser mode fails to connect to Chromium. Both passed once the load dropped
   (2026-11-21). Playwright's sidecar handshake also missed its 15 s deadline when the M10 flows
   and `make check` ran together on Pixal (2026-11-22).
+- **Chat settings test timeout.** The offline settings test now isolates title generation so its
+  streaming-only model runs only the chat turn.
 - **Long single paragraphs stream slowly.** One huge paragraph re-parses as one block, as in LH;
   smooth sustained streaming is not established.
 - **Account sign-in doesn't wake a session** waiting on background consent; the next event does.

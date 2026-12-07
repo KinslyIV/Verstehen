@@ -238,6 +238,9 @@ def create_app(
             async def wake_session(session_id: str) -> None:
                 await turn_service.pump_deliveries(session_id)
 
+            async def restore_handoff(session_id: str) -> None:
+                await turn_service.delivery_service.restore_handoff(session_id)
+
             def jobs_changed(session_id: str) -> None:
                 notifications.publish(
                     Notification(type="jobs-changed", session_id=session_id)
@@ -347,6 +350,7 @@ def create_app(
                 terminal_service=terminal_service,
                 session_files_store=app.state.session_files_store,
                 files_available=code_token(settings) is not None,
+                restore_handoff=restore_handoff,
                 pinned_image_hashes=lambda: (
                     app.state.upload_pins.live_hashes()
                     | (

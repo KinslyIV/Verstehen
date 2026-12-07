@@ -274,7 +274,7 @@ def test_answered_question_includes_the_full_answer_verdict_and_confidence():
             "- 4 *(chosen by the learner)*\n- 1 *(correct)*",
             "Verdict: incorrect.",
             "The learner's stated confidence: 70%.",
-            "*The learner's thinking:* my thinking",
+            "*The learner's notes:* my thinking",
             "**Explanation shown to the learner:** secret explanation",
             "**The teacher's committed answer, shown to the learner:** the key",
         ]
@@ -1030,7 +1030,7 @@ def test_side_chat_lesson_document_redacts_open_problem_and_reveals_on_conclude(
     )
     assert "SECRET_SOLUTION_2X_PLUS_5" not in compacted_doc
     assert (
-        "### Learner (thinking on the problem)\n\nIs the derivative of $x^2$ just $2x$?"
+        "### Learner (notes on the problem)\n\nIs the derivative of $x^2$ just $2x$?"
         in compacted_doc
     )
 

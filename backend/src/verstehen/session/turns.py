@@ -86,7 +86,11 @@ from verstehen.teaching.graph_tools import prober_graph_tools
 from verstehen.teaching.handoff import HANDOFF_TEXT
 from verstehen.teaching.images import show_image_tool
 from verstehen.teaching.job_tools import ACKNOWLEDGEMENTS, JobDispatcher, job_tools
-from verstehen.teaching.phases import handoff_owed, has_probe_done
+from verstehen.teaching.phases import (
+    handoff_owed,
+    has_probe_done,
+    is_clean_probe_result,
+)
 from verstehen.teaching.plan.history import current_plan, plan_blocks_for
 from verstehen.teaching.plan.tool import plan_tool
 from verstehen.teaching.plan.tree import PlanTree
@@ -122,6 +126,10 @@ from verstehen.teaching.questions.tools import QUESTION_PLACEHOLDER, QuestionAge
 from verstehen.teaching.teacher import build_teacher
 
 JSON = TypeAdapter(JsonValue)
+EMPTY_LENGTH_ERROR = (
+    "The model hit an output limit before this response produced a reply. "
+    "Lower the thinking level if supported. If Retry isn't available, send a new message to continue."
+)
 STREAMED_RESULT_TOOLS = (
     "probe_done",
     "plan_init",
@@ -277,6 +285,7 @@ class TurnService:
             runtimes,
             notifications,
             lambda session_id: self.start(session_id, TurnInput(type="steers")),
+            self.start_reserved_handoff,
             data_dir,
             self.images_lock,
         )
@@ -337,7 +346,7 @@ class TurnService:
                     raise ValueError("next input requires no active problem")
                 return [*dismissal, new_next_message()]
             case "handoff":
-                if not handoff_owed(state.entries):
+                if state.session_kind != "teach" or not handoff_owed(state.entries):
                     raise ValueError("No probe handoff is owed")
                 if has_unresolved_question(state.entries):
                     raise ValueError("A question is still pending")
@@ -360,9 +369,26 @@ class TurnService:
                     or ends_in_question_recovery(state.entries)
                 ):
                     raise ValueError("The session is waiting for the learner")
+                if state.session_kind == "teach" and handoff_owed(state.entries):
+                    raise ValueError("The probe handoff is waiting for delivery")
                 return list(markers)
             case "retry":
-                retry_ids(state)
+                omitted = retry_ids(state)
+                remaining = [
+                    entry for entry in state.entries if entry.entry_id not in omitted
+                ]
+                if (
+                    state.session_kind == "teach"
+                    and not has_unresolved_question(remaining)
+                    and handoff_owed(remaining)
+                ):
+                    return [
+                        MarkerEntry(
+                            marker_type="probe-handoff",
+                            content=HANDOFF_TEXT,
+                        )
+                    ]
+                return []
             case "answer":
                 return answer_appends(state.entries, input.tool_call_id, input.answer)
             case "retry-question":
@@ -409,6 +435,13 @@ class TurnService:
                 )
             state.session_kind = session.kind
             state.entries = await self.entries_store.list(state.session_id)
+            if (
+                state.input.type == "retry"
+                and state.runtime.failure
+                and session.kind == "teach"
+                and handoff_owed(state.entries)
+            ):
+                state.input = TurnInput(type="handoff")
             try:
                 appends = self.input_appends(state)
             except ValueError as error:
@@ -448,7 +481,7 @@ class TurnService:
             return Refused(400, {"error": NO_IMAGES_ERROR})
         purpose = (
             "background"
-            if state.input.type == "steers"
+            if state.input.type in ("steers", "handoff")
             or (state.input.type == "continue" and is_background_cause(state.entries))
             else "foreground"
         )
@@ -756,6 +789,13 @@ class TurnService:
                 graph_nodes=graph_nodes,
                 extra_tools=(
                     *files,
+                    show_image_tool(
+                        self.settings_store,
+                        self.data_dir,
+                        self.session_files_store,
+                        state.session_id,
+                        can_annotate=False,
+                    ),
                     *(
                         prober_graph_tools(list_sessions, list_propositions)
                         if settings.graph.enabled and settings.agent.graph_tools
@@ -933,6 +973,14 @@ class TurnService:
                                     )
                                 )
                             update_response(reply, stream.response, model)
+                        if reply.stop_reason == "length" and not any(
+                            isinstance(part, ToolCallPart)
+                            or (isinstance(part, TextPart) and part.text.strip())
+                            for part in reply.parts
+                        ):
+                            reply.stop_reason = "error"
+                            reply.error_text = EMPTY_LENGTH_ERROR
+                            break
                     elif Agent.is_call_tools_node(node):
                         assert reply is not None
                         update_response(reply, node.model_response, model)
@@ -962,6 +1010,10 @@ class TurnService:
                                         )
                                         run.flush()
                         update_response(reply, node.model_response, model)
+                        if state.role == "prober" and any(
+                            is_clean_probe_result(result) for result in results
+                        ):
+                            break
         except asyncio.CancelledError:
             task = asyncio.current_task()
             if task is not None:
@@ -1068,14 +1120,16 @@ class TurnService:
             await self.entries_store.append(state.session_id, [*entries, *markers])
             state.runtime.delivery.discard(entry.entry_id for entry in entries)
         self.notify_changed(state.session_id)
+        history = [*state.entries, *entries]
         reserve_handoff = (
             not self.runtimes.closing
             and state.session_kind == "teach"
-            and handoff_owed([*state.entries, *entries])
+            and handoff_owed(history)
+            and not has_unresolved_question(history)
         )
         if reserve_handoff:
             await self.finish(state, reserve_handoff=True)
-            await self.start_reserved_handoff(state)
+            await self.start_reserved_handoff(state.session_id, state.run)
         else:
             await self.finish(state)
         await self.compaction_service.kick(state.session_id, state.role)
@@ -1083,43 +1137,61 @@ class TurnService:
         if not self.runtimes.closing:
             await self.extraction_service.trigger(state.session_id)
 
-    async def start_reserved_handoff(self, state: TurnState) -> None:
-        assert state.run is not None
+    async def start_reserved_handoff(
+        self, session_id: str, probe_run: TurnRun | None = None
+    ) -> None:
+        runtime = self.runtimes.get(session_id)
         error_text: str | None = None
+        notify = True
         try:
+            await self.delivery_service.restore(session_id)
             result = await self.start(
-                state.session_id, TurnInput(type="handoff"), for_handoff=True
+                session_id, TurnInput(type="handoff"), for_handoff=True
             )
             if isinstance(result, Refused):
-                error_text = (
-                    str(result.reason.get("error", "")) or "Probe handoff failed"
-                )
+                if (
+                    result.status == 403
+                    and result.reason.get("code") == "background_not_allowed"
+                ):
+                    self.delivery_service.hold_handoff(session_id)
+                    notify = probe_run is not None
+                else:
+                    self.delivery_service.clear_held_handoff(session_id)
+                    error_text = (
+                        str(result.reason.get("error", "")) or "Probe handoff failed"
+                    )
+            else:
+                self.delivery_service.clear_held_handoff(session_id)
         except asyncio.CancelledError:
             raise
         except Exception as error:
             error_text = str(error)
         finally:
             await self.release_handoff_reservation(
-                state.runtime, state.session_id, state.run, error_text
+                runtime, session_id, probe_run, error_text, notify=notify
             )
 
     async def release_handoff_reservation(
         self,
         runtime: SessionRuntime,
         session_id: str,
-        probe_run: TurnRun,
+        probe_run: TurnRun | None,
         error_text: str | None = None,
+        *,
+        notify: bool = True,
     ) -> None:
         async with runtime.lock:
             if not runtime.handoff_starting:
                 return
             if error_text is not None:
                 runtime.remember_failure(error_text)
-                probe_run.publish(TurnEvent(type="error", error_text=error_text))
+                if probe_run is not None:
+                    probe_run.publish(TurnEvent(type="error", error_text=error_text))
             runtime.end_handoff()
-        self.notifications.publish(
-            Notification(type="turn-settled", session_id=session_id, kind="teach")
-        )
+        if notify:
+            self.notifications.publish(
+                Notification(type="turn-settled", session_id=session_id, kind="teach")
+            )
 
     async def pump_deliveries(self, session_id: str) -> None:
         try:

@@ -23,12 +23,19 @@ from verstehen.teaching.image_dimensions import bounded, check_image_dimensions
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
-SHOW_IMAGE_DESCRIPTION = (
+SHOW_IMAGE_INTRO = (
     "Show one of the learner's image files (jpg, png, gif, webp, bmp) in the lesson as-is, with an optional caption. "
     "Instant. The result only confirms what was shown — the image is not sent back to you; use read to look at it. "
-    "To draw marks on the image, call visual with its path instead. Visual results display automatically: do not repeat a newly delivered result. "
-    "Show a picture again only when resurfacing it meaningfully helps the current explanation. Local paths follow File access settings; use ls to discover allowed folders."
 )
+SHOW_IMAGE_ANNOTATION = (
+    "To draw marks on the image, call visual with its path instead. "
+    "Visual results display automatically: do not repeat a newly delivered result. "
+)
+SHOW_IMAGE_GUIDANCE = (
+    "Show a picture again only when resurfacing it meaningfully helps the current explanation. "
+    "Local paths follow File access settings; use ls to discover allowed folders."
+)
+SHOW_IMAGE_DESCRIPTION = SHOW_IMAGE_INTRO + SHOW_IMAGE_ANNOTATION + SHOW_IMAGE_GUIDANCE
 
 
 class LearnerImage(BaseModel):
@@ -189,6 +196,8 @@ def show_image_tool(
     data_dir: Path,
     session_files_store: SessionFilesStore | None = None,
     session_id: str | None = None,
+    *,
+    can_annotate: bool = True,
 ) -> Tool[None]:
     async def show_image(
         path: Annotated[
@@ -219,6 +228,10 @@ def show_image_tool(
 
     return Tool(
         show_image,
-        description=SHOW_IMAGE_DESCRIPTION,
+        description=(
+            SHOW_IMAGE_DESCRIPTION
+            if can_annotate
+            else SHOW_IMAGE_INTRO + SHOW_IMAGE_GUIDANCE
+        ),
         schema_generator=TeachingToolSchema,
     )

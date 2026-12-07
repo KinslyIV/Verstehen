@@ -83,6 +83,8 @@ export function needsContinuation(entries: Entry[]): boolean {
 		return false;
 	const resolved = new Set<string>();
 	const results: Entry[] = [];
+	const cleanConclusions = new Set<string>();
+	let laterAnswer = false;
 	for (let i = end; i >= 0; i--) {
 		const entry = entries[i]!;
 		if (entry.kind === 'marker' && ['plan-block', 'compaction'].includes(entry.marker_type))
@@ -90,10 +92,33 @@ export function needsContinuation(entries: Entry[]): boolean {
 		if (entry.kind === 'tool_result') {
 			resolved.add(entry.tool_call_id);
 			results.push(entry);
+			const details = asObject(entry.details);
+			if (
+				entry.tool_name === 'probe_done' &&
+				!entry.is_error &&
+				details?.ok !== false &&
+				!laterAnswer
+			)
+				cleanConclusions.add(entry.tool_call_id);
+			if (
+				Object.hasOwn(questionKinds, entry.tool_name) &&
+				(entry.is_error
+					? details?.question_recovery === true
+					: ['quiz', 'ask', 'explain'].includes(String(details?.kind)) && !details?.dismissed)
+			)
+				laterAnswer = true;
 			continue;
 		}
 		if (entry.kind !== 'assistant' || hasProblemPose(results)) return false;
 		const calls = entry.parts.filter((part): part is ToolCallPart => part.type === 'tool_call');
+		if (
+			entry.stop_reason !== 'error' &&
+			entry.stop_reason !== 'aborted' &&
+			calls.some(
+				(call) => call.tool_name === 'probe_done' && cleanConclusions.has(call.tool_call_id)
+			)
+		)
+			return false;
 		return calls.length > 0 && calls.every((part) => resolved.has(part.tool_call_id));
 	}
 	return false;
