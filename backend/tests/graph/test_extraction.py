@@ -367,7 +367,7 @@ def test_pipeline_extractor_and_auditor_run_past_their_former_turn_caps(tmp_path
             await service.entries_store.append(
                 session.id, [AssistantEntry(parts=[TextPart(text="Some teaching")])]
             )
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
             assert calls == {"extractor": 6, "auditor": 18}
             assert [
                 n.name for n in get_graph(await service.graph_store.read()).nodes
