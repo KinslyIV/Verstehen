@@ -202,9 +202,12 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   input (query replies) until xterm's write callback after the replay fires, so old queries get no
   reply. Scrollback is raw output laid out for the width the shell had, so xterm first takes the
   `replay-start` size (the widest the PTY has been), and the pane refits it after the replay's write
-  callback (after `replay-settled` when never-delivered output followed, since it was produced at the same width). Replaying into a narrower xterm wraps zsh's width-padded partial-line marker, which showed
-  a lone inverted `%` row after a split or reload. Output after `replay-end` (including never-delivered output) keeps replies on. The pane shows
-  **Connecting…** and sets `data-terminal-ready` only after that callback.
+  callback (after `replay-settled` when never-delivered output followed). If no output has been
+  parsed yet, a narrower pane stays at the replay width until its first live output is parsed.
+  Startup output can arrive after an empty replay with zsh's partial-line marker still padded
+  to the original PTY width, which would wrap the inverted `%` onto its own row. Output after
+  `replay-end` (including never-delivered output) keeps replies on. **Connecting…** clears and
+  `data-terminal-ready` is set once replay settles, even if the shell has yet to produce output.
 - **Socket and reconnect** (`reconnect.ts`, `live-xterm.svelte.ts`): a close after the socket had
   opened retries three times at 0.5, 1, and 2 s (a connection that stayed up 5 s resets the count);
   a socket that never opened shows **Disconnected, Reconnect** at once; a 4001 lag close reattaches

@@ -214,11 +214,19 @@ export class LiveXterm {
 			const ws = new WebSocket(terminalWebSocketUrl(this.terminalId));
 			let closed = false;
 			const current = () => !disposed && !closed && this.#socket === ws;
-			gate = createReplayGate(term, () => {
-				if (!current()) return;
+			let receivedOutput = false;
+			let parsedOutput = false;
+			let waitingForOutput = false;
+			const refit = () => {
 				this.#replaying = false;
 				if (this.#host) this.#fitAndResize();
 				else if (this.#lastFit) term.resize(this.#lastFit.cols, this.#lastFit.rows);
+			};
+			gate = createReplayGate(term, () => {
+				if (!current()) return;
+				/** An empty replay can be followed by startup output padded to the original width. */
+				waitingForOutput = !parsedOutput && !!this.#lastFit && term.cols > this.#lastFit.cols;
+				if (!waitingForOutput) refit();
 				this.ready = true;
 			});
 			ws.binaryType = 'arraybuffer';
@@ -235,7 +243,17 @@ export class LiveXterm {
 			ws.addEventListener('message', (event) => {
 				if (!current()) return;
 				if (event.data instanceof ArrayBuffer) {
-					term.write(new Uint8Array(event.data));
+					const bytes = new Uint8Array(event.data);
+					if (receivedOutput) {
+						term.write(bytes);
+					} else {
+						receivedOutput = true;
+						term.write(bytes, () => {
+							if (!current()) return;
+							parsedOutput = true;
+							if (waitingForOutput) refit();
+						});
+					}
 					return;
 				}
 				if (typeof event.data !== 'string') return;

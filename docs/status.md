@@ -8,7 +8,8 @@
 - **Code terminal keepalive** (`t3/code-terminal-keepalive`, [plan](plans/code-terminal-keepalive.md)):
   terminals keep their output and connections across tab and session switches. The cache holds
   five recently viewed sessions. Settings → Terminal includes **Screen reader support**, off by
-  default.
+  default. A newly split pane parses startup output at the PTY’s original width when replay was
+  empty, preventing a stray zsh `%` row.
 
 - **ChatGPT refused-login fix** (`fix/chatgpt-refused-login`): a revoked refresh token now shows "sign in again" instead of "could not be reached" (the token endpoint's 4xx is caught on the account's client).
 - **macOS (v0.3.6)** builds a tested Apple Silicon disk image on GitHub Actions and attaches it on tagged releases. Code sessions use the native Unix PTY backend on macOS and Linux. The Mac app is ad hoc signed.

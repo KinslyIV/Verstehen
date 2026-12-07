@@ -141,6 +141,42 @@ test('remounting_a_pane_uses_the_same_xterm_and_socket_and_shows_output_received
 	);
 });
 
+test('first_live_output_after_an_empty_replay_is_parsed_before_narrowing', async () => {
+	const host = document.createElement('div');
+	host.style.width = '400px';
+	host.style.height = '300px';
+	document.body.append(host);
+	const live = new LiveXterm('narrow-pane', vi.fn());
+	live.attach(host);
+	cleanups.push(() => {
+		live.dispose();
+		host.remove();
+	});
+
+	const resize = vi.spyOn(Terminal.prototype, 'resize');
+	const socket = TestSocket.instances[0]!;
+	socket.open();
+	const fitted = JSON.parse(socket.send.mock.calls[0]![0]);
+	expect(fitted.cols).toBeLessThan(80);
+
+	socket.receive({ type: 'replay-start', cols: 80, rows: 24, undelivered: false });
+	socket.receive({ type: 'replay-end' });
+	await vi.waitFor(() => expect(live.ready).toBe(true));
+	expect(resize).toHaveBeenLastCalledWith(80, 24);
+
+	const prompt = `\x1b[7m%\x1b[0m${' '.repeat(79)}\r \rproject % \x1b[K`;
+	socket.receive(new TextEncoder().encode(prompt).buffer);
+	await vi.waitFor(() => {
+		expect(resize).toHaveBeenLastCalledWith(fitted.cols, fitted.rows);
+		const rows = Array.from(host.querySelectorAll('.xterm-rows > div'), (row) =>
+			row.textContent?.trim()
+		);
+		expect(rows).toContain('project %');
+		expect(rows).not.toContain('%');
+	});
+	expect(socket.send).toHaveBeenCalledOnce();
+});
+
 test.each([
 	['closing the pane', (layout: CodeLayoutState, paneId: string) => closePaneById(layout, paneId)],
 	[
