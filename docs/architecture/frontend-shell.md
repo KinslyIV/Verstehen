@@ -112,7 +112,8 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   the tail changes. Settled text reuses memoized math, tool-content, and block parses (`memoized`).
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
-  navigation, finished turn, or closed PDF, which returns freed memory to the system. An open code fence keeps its last Shiki colors under the newly
+  navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
+  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. An open code fence keeps its last Shiki colors under the newly
   typed text, and a Mermaid block keeps its last valid diagram until it settles (then shows any error).
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell

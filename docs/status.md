@@ -10,6 +10,9 @@
   and teaching prompts match LH `e672f28e` (the 5–15 node plan bound kept). Background workers
   and extraction have no turn cap. Side-chat answers pair with their own question call. Claude
   Code offers Fable. LH's parked-process fixes do not apply to our stateless bridge.
+- **Idle memory cleanup triggers** (`fix/idle-cleanup-triggers`): `scheduleCleanup` now also runs
+  when the window goes hidden (`visibilitychange`) and when Code terminal panes or evicted sessions
+  are disposed.
 - **LH catch-up, Teaching, Practice & Side-chat (PR #87, merged).** A clean probe assessment ends the
   Prober turn and starts the Teacher. Session and job reads and pending deliveries recover an
   owed handoff. Practice can display learner images, side-chat context labels learner notes,

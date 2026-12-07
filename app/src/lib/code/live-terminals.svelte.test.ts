@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { reconcileCodeSession, type ReconciledLayout } from '#lib/api/client.js';
+import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
+import type { LiveXterm } from './live-xterm.svelte.js';
 import { closePane, createTab, dismissPaneNotice, emptyLayout, splitPane } from './layout.js';
 import {
 	editLayout,
 	forgetCodeSession,
 	getLiveCodeSession,
+	getLiveXterm,
+	mountCodeSession,
 	startLiveCodeSession,
 	syncLayout
 } from './live-terminals.svelte.js';
 
 vi.mock('#lib/api/client.js', () => ({ reconcileCodeSession: vi.fn() }));
+vi.mock('#lib/layout/idle-cleanup.js', () => ({ scheduleCleanup: vi.fn() }));
 
 type SentLayout = { tabs: { panes: { id: string }[] }[] };
 const sentPaneIds = (call: number) =>
@@ -44,11 +49,14 @@ const terminalIds = () =>
 	getLiveCodeSession('s1')!.layout.tabs.flatMap((tab) => tab.panes.map((pane) => pane.terminalId));
 
 beforeEach(() => {
+	vi.mocked(scheduleCleanup).mockReset();
 	vi.mocked(reconcileCodeSession)
 		.mockReset()
 		.mockImplementation(async (_id, layout) => answerAll(layout));
 });
-afterEach(() => forgetCodeSession('s1'));
+afterEach(() => {
+	for (const id of ['s1', 's2', 's3', 's4', 's5', 's6']) forgetCodeSession(id);
+});
 
 const paneNotices = () =>
 	getLiveCodeSession('s1')!.layout.tabs.flatMap((tab) => tab.panes.map((pane) => pane.notice));
@@ -244,4 +252,41 @@ test('a_pane_whose_shell_exited_cleanly_while_away_is_closed_and_the_shorter_lay
 	expect(panes.map((pane) => pane.id)).toEqual([other]);
 	expect(reconcileCodeSession).toHaveBeenCalledTimes(2);
 	expect(sentPaneIds(1)).toEqual([other]);
+});
+
+test('disposing_a_closed_pane_schedules_idle_cleanup', async () => {
+	const dispose = vi.fn();
+	const StubXterm = vi.fn(function () {
+		return { dispose };
+	}) as unknown as typeof LiveXterm;
+	const base = createTab(emptyLayout(), 'shell');
+	const split = splitPane(base, base.tabs[0]!.id, 'right');
+	startLiveCodeSession('s1', '/p', split);
+	await syncLayout('s1');
+	const [kept, closed] = getLiveCodeSession('s1')!.layout.tabs[0]!.panes;
+	getLiveXterm('s1', kept!.terminalId!, StubXterm);
+	getLiveXterm('s1', closed!.terminalId!, StubXterm);
+
+	editLayout('s1', (layout) => closePane(layout, layout.tabs[0]!.id, closed!.id));
+	expect(dispose).toHaveBeenCalledTimes(1);
+	expect(scheduleCleanup).toHaveBeenCalledTimes(1);
+});
+
+test('evicting_an_unmounted_session_schedules_idle_cleanup', () => {
+	const dispose = vi.fn();
+	const StubXterm = vi.fn(function () {
+		return { dispose };
+	}) as unknown as typeof LiveXterm;
+	getLiveXterm('s1', 't-1', StubXterm);
+	for (const id of ['s1', 's2', 's3', 's4', 's5']) {
+		const unmount = mountCodeSession(id);
+		unmount();
+	}
+	expect(dispose).not.toHaveBeenCalled();
+	expect(scheduleCleanup).not.toHaveBeenCalled();
+
+	const unmountSixth = mountCodeSession('s6');
+	unmountSixth();
+	expect(dispose).toHaveBeenCalledTimes(1);
+	expect(scheduleCleanup).toHaveBeenCalledTimes(1);
 });
