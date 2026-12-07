@@ -5,9 +5,11 @@
 	import { page } from '$app/state';
 	import { ArrowLeft, ChevronRight, Monitor, Moon, Sun } from '@lucide/svelte';
 	import { setMode, userPrefersMode } from 'mode-watcher';
+	import { Switch } from 'bits-ui';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { Slider } from '#lib/components/ui/slider/index.js';
+	import { adaptiveQuestionLayout } from '#lib/layout/adaptive-question-layout.svelte.js';
 	import { returnPath } from '#lib/layout/return-path.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import {
@@ -134,6 +136,27 @@
 						Full
 					</Button>
 				</div>
+			</div>
+			<div
+				class="mt-8 flex max-w-md items-center justify-between gap-4"
+				data-testid="adaptive-question-layout-row"
+			>
+				<div>
+					<h3 id="adaptive-question-layout" class="text-sm font-medium">Adapt question layout</h3>
+					<p class="text-sm text-muted-foreground">
+						Wide content gets more room, and long questions sit beside their answers.
+					</p>
+				</div>
+				<Switch.Root
+					aria-labelledby="adaptive-question-layout"
+					checked={adaptiveQuestionLayout.enabled}
+					onCheckedChange={(on) => adaptiveQuestionLayout.set(on)}
+					class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 data-[state=checked]:bg-primary"
+				>
+					<Switch.Thumb
+						class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
+					/>
+				</Switch.Root>
 			</div>
 		{/if}
 	{:else if active === 'Models'}

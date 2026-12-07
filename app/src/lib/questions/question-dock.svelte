@@ -24,6 +24,34 @@
 	} from './question-core.js';
 	import type { QuestionAnswer } from '#lib/api/client.js';
 	import ConfidenceSlider from './confidence-slider.svelte';
+	import {
+		captureReadingPosition,
+		holdAcrossSwitch,
+		restoreReadingPosition,
+		revealFocused,
+		trackReadingPosition,
+		visibleFocused,
+		type Anchor
+	} from './dock-switch.js';
+	import {
+		QC_CONTEXT,
+		QC_LABEL,
+		QC_OPTION_CONTENT,
+		QC_OPTION_LETTER,
+		QC_OPTION_LIST,
+		QC_OPTION_MARK,
+		QC_OPTION_ROW,
+		QC_QUESTION
+	} from './question-card.js';
+	import { QuestionLayoutState, type QuestionLayoutRequest } from './question-layout.svelte.js';
+	import {
+		ANSWER_COLUMN_FRAME,
+		ANSWER_OPTIONS_PAD,
+		CONFIDENCE_ROW_PAD,
+		QUESTION_COLUMN_PAD,
+		STACKED_AREA_PAD,
+		type QuestionLayout
+	} from './question-layout.js';
 	import ToolContent from './tool-content.svelte';
 
 	let {
@@ -40,7 +68,10 @@
 		onsubmit,
 		onstop,
 		onworking,
-		models
+		models,
+		layoutId,
+		layoutRequest = null,
+		onlayout
 	}: {
 		question: Question;
 		initialDraft?: QuestionDraft;
@@ -56,6 +87,12 @@
 		onstop: () => void;
 		onworking?: (text: string) => void;
 		models?: Snippet;
+		/** Cache identity of this question's measurements. */
+		layoutId?: string;
+		/** The adaptive layout's budget; null leaves the card at its default width. */
+		layoutRequest?: QuestionLayoutRequest | null;
+		/** Reports the solved layout (null when off, folded, or unmounted). */
+		onlayout?: (layout: QuestionLayout | null) => void;
 	} = $props();
 	let draft = $state(untrack(() => initialDraft ?? emptyDraft()));
 	let revealed = $state(untrack(() => revealArrival(wasQuestion).revealed));
@@ -65,6 +102,10 @@
 	let root = $state<HTMLDivElement | null>(null);
 	let otherInput = $state<HTMLInputElement | null>(null);
 	let thinkingInput = $state<HTMLTextAreaElement | null>(null);
+	let card = $state<HTMLDivElement | null>(null);
+	let questionPart = $state<HTMLDivElement | null>(null);
+	let optionsPart = $state<HTMLDivElement | null>(null);
+	let confidencePart = $state<HTMLDivElement | null>(null);
 	const label = $derived(questionLabel(question.kind, question.tool, question.questionType));
 	const mode = $derived(question.mode === 'multi-select' ? 'multi-select' : 'single-select');
 	const isText = $derived(question.mode === 'text');
@@ -81,8 +122,80 @@
 		onworking?.((isText ? draft.text : draft.thinking).trim());
 		return () => onworking?.('');
 	});
-	const rowClass =
-		'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring';
+	const rowClass = cn(
+		QC_OPTION_ROW,
+		'outline-none transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring'
+	);
+
+	let switchPosition: { anchors: Anchor[]; focused: Element | null } | null = null;
+	let readingPosition: Anchor[] | null = null;
+	let holdingPosition = false;
+	const request = $derived(expanded ? layoutRequest : null);
+	const layoutState = new QuestionLayoutState(() => ({
+		cacheId: layoutId ?? '',
+		request: layoutId ? request : null,
+		identity: question,
+		live: () =>
+			card && questionPart
+				? {
+						root: card,
+						question: questionPart,
+						options: optionsPart,
+						observe: [questionPart, optionsPart]
+					}
+				: null,
+		parts: (live) => ({ ...live, confidence: confidencePart }),
+		onSwitch: (_, to) => {
+			const anchors =
+				readingPosition ??
+				(questionPart
+					? captureReadingPosition(questionPart, optionsPart, to?.kind === 'columns')
+					: []);
+			switchPosition = {
+				anchors:
+					to?.kind === 'columns'
+						? anchors
+						: anchors.filter((a) => a.edge === 'top' && a.section === questionPart),
+				focused: card && visibleFocused(card)
+			};
+		}
+	}));
+	const columns = $derived(layoutState.layout?.kind === 'columns' ? layoutState.layout : null);
+	const arrangement = $derived(columns ? 'columns' : 'stacked');
+
+	$effect(() => onlayout?.(layoutState.layout));
+	$effect(() => () => onlayout?.(null));
+
+	$effect(() => {
+		if (!request || !questionPart) return;
+		return trackReadingPosition(
+			questionPart,
+			() => optionsPart,
+			(anchors) => {
+				if (!holdingPosition) readingPosition = anchors;
+			}
+		);
+	});
+
+	/** After a switch the nodes are the same but another element scrolls: put the reading position back. */
+	$effect(() => {
+		void arrangement;
+		const position = switchPosition;
+		switchPosition = null;
+		if (!position || !card) return;
+		const { anchors, focused } = position;
+		const root = card;
+		if (!anchors.length && !focused) return;
+		holdingPosition = true;
+		return holdAcrossSwitch(
+			root,
+			() => {
+				restoreReadingPosition(anchors);
+				if (focused && root.ownerDocument.activeElement === focused) revealFocused(root);
+			},
+			{ onStop: () => (holdingPosition = false) }
+		);
+	});
 
 	function submit() {
 		if (!canSubmit || busy || compacting) return;
@@ -197,6 +310,7 @@
 					0,
 					Math.min(CONFIDENCE_STOPS.length - 1, draft.confidenceIndex + shortcut.step)
 				);
+				confidencePart?.scrollIntoView({ block: 'nearest' });
 				break;
 		}
 	}
@@ -241,8 +355,9 @@
 	{#if letter}<span class="sr-only select-none">{letter}. </span>{/if}
 	<span
 		aria-hidden="true"
+		data-option-mark=""
 		class={cn(
-			'flex size-4 shrink-0 items-center justify-center border select-none',
+			QC_OPTION_MARK,
 			square ? 'rounded-sm' : 'rounded-full',
 			selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'
 		)}
@@ -250,7 +365,7 @@
 		{#if letter}
 			<span
 				data-option-letter={letter}
-				class={cn('text-[0.625rem] leading-none font-medium', !selected && 'text-muted-foreground')}
+				class={cn(QC_OPTION_LETTER, !selected && 'text-muted-foreground')}
 			>
 				{letter}
 			</span>
@@ -262,7 +377,7 @@
 {/snippet}
 
 {#snippet optionContent(option: Option)}
-	<div class="min-w-0 flex-1">
+	<div class={QC_OPTION_CONTENT}>
 		<ToolContent content={option.label} />
 		{#if option.description}<ToolContent
 				content={option.description}
@@ -272,7 +387,7 @@
 {/snippet}
 
 <div
-	class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-6 max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
+	class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 px-6 pt-2 pb-6 transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
 	bind:this={root}
 >
 	{#if requiresReveal}
@@ -322,110 +437,149 @@
 			<span class="flex shrink-0 items-center gap-1.5">Answer <ArrowDown class="size-3" /></span>
 		</Button>
 	{/if}
-	<div hidden={!expanded} data-testid="question-dock" class="rounded-xl border bg-card shadow-sm">
-		<div class="max-h-[42dvh] space-y-3 overflow-y-auto overscroll-contain p-4">
-			<div class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-				{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
+	<div
+		hidden={!expanded}
+		bind:this={card}
+		data-testid="question-dock"
+		data-question-layout={columns ? 'columns' : 'stacked'}
+		data-dock-viewport=""
+		class="relative rounded-xl border bg-card shadow-sm"
+	>
+		<div
+			data-dock-scroll-area={columns ? undefined : ''}
+			data-testid={columns ? 'question-columns' : undefined}
+			class={columns
+				? 'grid'
+				: cn('max-h-[42dvh] overflow-y-auto overscroll-contain', STACKED_AREA_PAD)}
+			style:grid-template-columns={columns ? `minmax(0, 1fr) ${columns.answer}px` : undefined}
+		>
+			<div
+				data-dock-scroll-area={columns ? '' : undefined}
+				class={columns
+					? cn('max-h-[42dvh] min-w-0 overflow-y-auto overscroll-contain', QUESTION_COLUMN_PAD)
+					: 'contents'}
+			>
+				<div bind:this={questionPart} data-question-part="">
+					<div class={QC_LABEL}>
+						{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
+					</div>
+					<div class={QC_QUESTION}><ToolContent content={question.question} /></div>
+					{#if question.details}<div class={QC_CONTEXT}>
+							<ToolContent content={question.details} />
+						</div>{/if}
+				</div>
 			</div>
-			<ToolContent content={question.question} class="font-medium" />
-			{#if question.details}<ToolContent
-					content={question.details}
-					class="text-sm text-muted-foreground"
-				/>{/if}
 			{#if !isText}
 				{@const trailing = question.options.length}
 				<div
-					class="flex flex-col gap-2"
-					role={mode === 'multi-select' ? 'group' : 'radiogroup'}
-					aria-label="Answer options"
+					class={columns ? cn('max-h-[42dvh] min-h-0 min-w-0', ANSWER_COLUMN_FRAME) : 'contents'}
 				>
-					{#each question.options as option, i (option.value)}
-						{@const selected = draft.selection.selected.has(i)}
-						{@const letter = displayedOptionLetter(question.optionOrder, i + 1)}
-						<div
-							role={mode === 'multi-select' ? 'checkbox' : 'radio'}
-							aria-checked={selected}
-							tabindex="-1"
-							data-question-row={i}
-							class={selectionClass(selected, i)}
-							onclick={(event) => {
-								if (!(event.target as HTMLElement).closest('a, button, input')) act(i);
-							}}
-							onkeydown={(event) => {
-								if (
-									event.key === ' ' &&
-									event.target === event.currentTarget &&
-									!event.defaultPrevented &&
-									!event.altKey &&
-									!event.ctrlKey &&
-									!event.metaKey
-								) {
-									event.preventDefault();
-									row = i;
-									act(i);
-								}
-							}}
-						>
-							{@render indicator(selected, mode === 'multi-select', letter)}
-							{@render optionContent(option)}
-						</div>
-					{/each}
-					{#if question.kind === 'quiz'}
-						<button
-							type="button"
-							data-question-row={trailing}
-							aria-pressed={draft.selection.dontKnow}
-							class={selectionClass(draft.selection.dontKnow, trailing, true)}
-							onclick={() => act(trailing)}
-						>
-							{@render indicator(draft.selection.dontKnow, false)}
-							<span>I don't know</span>
-						</button>
-					{:else}
-						<div
-							data-question-row={trailing}
-							class={selectionClass(
-								draft.selection.otherSelected,
-								trailing,
-								!draft.selection.otherSelected
-							)}
-						>
-							<button
-								type="button"
-								class="flex items-center gap-2"
-								aria-pressed={draft.selection.otherSelected}
-								onclick={selectOther}
+					<div
+						data-dock-scroll-area={columns ? '' : undefined}
+						class={columns
+							? cn('flex min-h-0 flex-col overflow-y-auto overscroll-contain', ANSWER_OPTIONS_PAD)
+							: 'contents'}
+					>
+						<div bind:this={optionsPart} data-question-options="">
+							<div
+								class={QC_OPTION_LIST}
+								role={mode === 'multi-select' ? 'group' : 'radiogroup'}
+								aria-label="Answer options"
 							>
-								{@render indicator(draft.selection.otherSelected, mode === 'multi-select')}
-								Other…
-							</button>
-							<Input
-								bind:ref={otherInput}
-								value={draft.other}
-								class="h-5 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
-								aria-label="Type your own answer"
-								placeholder="Type your own answer…"
-								oninput={(event) => {
-									draft.other = event.currentTarget.value;
-									if (!draft.selection.otherSelected)
-										draft.selection = toggleOther(mode, draft.selection);
-								}}
-								onkeydown={otherKey}
-							/>
+								{#each question.options as option, i (option.value)}
+									{@const selected = draft.selection.selected.has(i)}
+									{@const letter = displayedOptionLetter(question.optionOrder, i + 1)}
+									<div
+										role={mode === 'multi-select' ? 'checkbox' : 'radio'}
+										aria-checked={selected}
+										tabindex="-1"
+										data-question-row={i}
+										class={selectionClass(selected, i)}
+										onclick={(event) => {
+											if (!(event.target as HTMLElement).closest('a, button, input')) act(i);
+										}}
+										onkeydown={(event) => {
+											if (
+												event.key === ' ' &&
+												event.target === event.currentTarget &&
+												!event.defaultPrevented &&
+												!event.altKey &&
+												!event.ctrlKey &&
+												!event.metaKey
+											) {
+												event.preventDefault();
+												row = i;
+												act(i);
+											}
+										}}
+									>
+										{@render indicator(selected, mode === 'multi-select', letter)}
+										{@render optionContent(option)}
+									</div>
+								{/each}
+								{#if question.kind === 'quiz'}
+									<button
+										type="button"
+										data-question-row={trailing}
+										aria-pressed={draft.selection.dontKnow}
+										class={selectionClass(draft.selection.dontKnow, trailing, true)}
+										onclick={() => act(trailing)}
+									>
+										{@render indicator(draft.selection.dontKnow, false)}
+										<span>I don't know</span>
+									</button>
+								{:else}
+									<div
+										data-question-row={trailing}
+										class={selectionClass(
+											draft.selection.otherSelected,
+											trailing,
+											!draft.selection.otherSelected
+										)}
+									>
+										<button
+											type="button"
+											class="flex items-center gap-2"
+											aria-pressed={draft.selection.otherSelected}
+											onclick={selectOther}
+										>
+											{@render indicator(draft.selection.otherSelected, mode === 'multi-select')}
+											Other…
+										</button>
+										<Input
+											bind:ref={otherInput}
+											value={draft.other}
+											class="h-5 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
+											aria-label="Type your own answer"
+											placeholder="Type your own answer…"
+											oninput={(event) => {
+												draft.other = event.currentTarget.value;
+												if (!draft.selection.otherSelected)
+													draft.selection = toggleOther(mode, draft.selection);
+											}}
+											onkeydown={otherKey}
+										/>
+									</div>
+								{/if}
+							</div>
 						</div>
-					{/if}
+						{#if question.kind === 'quiz'}
+							<div
+								bind:this={confidencePart}
+								data-question-confidence=""
+								class={CONFIDENCE_ROW_PAD}
+							>
+								<ConfidenceSlider
+									index={draft.confidenceIndex}
+									disabled={draft.selection.dontKnow}
+									onchange={(index) => (draft.confidenceIndex = index)}
+								/>
+							</div>
+						{/if}
+					</div>
 				</div>
 			{/if}
 		</div>
-		{#if question.kind === 'quiz'}
-			<div class="border-t px-4 py-2.5">
-				<ConfidenceSlider
-					index={draft.confidenceIndex}
-					disabled={draft.selection.dontKnow}
-					onchange={(index) => (draft.confidenceIndex = index)}
-				/>
-			</div>
-		{/if}
 		<form
 			class="border-t p-2"
 			onsubmit={(event) => {
