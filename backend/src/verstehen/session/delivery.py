@@ -8,7 +8,7 @@ from verstehen.jobs.markers import delivery_marker
 from verstehen.providers.resolve import NO_IMAGES_ERROR
 from verstehen.session.events import Notifications
 from verstehen.session.results import Refused
-from verstehen.session.runtime import RuntimeRegistry
+from verstehen.session.runtime import RuntimeRegistry, TurnRun
 from verstehen.store.entries import EntriesStore, FileReference, UserEntry, UserImage
 from verstehen.store.jobs import JobsStore
 from verstehen.store.sessions import SessionsStore
@@ -38,6 +38,7 @@ class DeliveryService:
         runtimes: RuntimeRegistry,
         notifications: Notifications,
         start_wake: Callable[[str], Awaitable[object]],
+        start_handoff: Callable[[str, TurnRun | None], Awaitable[None]],
         data_dir: Path,
         images_lock: asyncio.Lock | None = None,
     ):
@@ -48,8 +49,16 @@ class DeliveryService:
         self.runtimes = runtimes
         self.notifications = notifications
         self.start_wake = start_wake
+        self.start_handoff = start_handoff
         self.data_dir = data_dir
         self.watcher: asyncio.Task[None] | None = None
+        self._held_handoffs: set[str] = set()
+
+    def hold_handoff(self, session_id: str) -> None:
+        self._held_handoffs.add(session_id)
+
+    def clear_held_handoff(self, session_id: str) -> None:
+        self._held_handoffs.discard(session_id)
 
     async def _local_device_id(self) -> str:
         return await SyncStore(self.jobs_store.database).device_id()
@@ -86,18 +95,52 @@ class DeliveryService:
             or ends_in_dismissal(entries)
             or pending_problem_dismissal_of(entries) is not None
             or ends_in_question_recovery(entries)
-            or handoff_owed(entries)
         ):
+            return
+        if handoff_owed(entries):
+            await self.restore_handoff(session_id)
             return
         result = await self.start_wake(session_id)
         if isinstance(result, Refused) and result.status not in (403, 409):
             logger.warning("Wake for session %s refused: %s", session_id, result.reason)
+
+    async def restore_handoff(self, session_id: str) -> None:
+        runtime = self.runtimes.get(session_id)
+        async with runtime.lock:
+            if runtime.deleted:
+                self._held_handoffs.discard(session_id)
+                return
+            if (
+                self.runtimes.closing
+                or runtime.turn_in_flight
+                or runtime.compaction is not None
+                or runtime.applying_proposal
+                or runtime.failure is not None
+            ):
+                return
+            session = await self.sessions_store.get(session_id)
+            if session is None or session.kind != "teach":
+                self._held_handoffs.discard(session_id)
+                return
+            entries = await self.entries_store.list(session_id)
+            if (
+                not handoff_owed(entries)
+                or has_unresolved_question(entries)
+                or ends_in_dismissal(entries)
+                or ends_in_question_recovery(entries)
+            ):
+                self._held_handoffs.discard(session_id)
+                return
+            runtime.begin_handoff()
+        await self.start_handoff(session_id, None)
 
     async def pump_all(self) -> None:
         owner = await self._local_device_id()
         for job in await self.jobs_store.unfinished(owner_device_id=owner):
             if job.delivery is not None:
                 await self.pump(job.session_id)
+        for session_id in list(self._held_handoffs):
+            await self.restore_handoff(session_id)
 
     async def steer(
         self,

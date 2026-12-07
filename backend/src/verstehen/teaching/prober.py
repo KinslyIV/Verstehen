@@ -21,10 +21,10 @@ PROBE_DESCRIPTION = (
     "one strand per dependency the lesson will rest on, with your read of where his edge sits on it "
     "(floor, ceiling, misconceptions, what to build from). It streams to the learner live and becomes "
     "the handoff artifact the teacher plans from. Refused while a question is still open, and after "
-    "the probe is already concluded. After it succeeds, say your closing sentence and end your turn."
+    "the probe is already concluded. Calling it cleanly ends your turn immediately and hands off to the teaching phase — do not send a duplicate closing summary."
 )
 
-PROBE_DONE_ACK_TEXT = "Assessment recorded — it is shown to the learner now and the teacher plans from it. Say your closing sentence and end your turn; the teaching phase takes over from here."
+PROBE_DONE_ACK_TEXT = "Assessment recorded — it is shown to the learner now and the teacher plans from it. The turn ends here; the teaching phase takes over from here."
 
 
 def build_prober(

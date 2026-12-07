@@ -39,6 +39,7 @@ class JobService:
     async def list(self, session_id: str) -> SessionJobs | Refused:
         if await self.sessions_store.get(session_id) is None:
             return Refused(404, {"error": "Not found"})
+        await self.delivery_service.restore_handoff(session_id)
         await self.sweep()
         return SessionJobs(
             await self.jobs_store.list(session_id),

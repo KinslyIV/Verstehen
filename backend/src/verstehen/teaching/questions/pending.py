@@ -2,7 +2,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from verstehen.store.entries import Entry, MarkerEntry, ToolCallPart, ToolResultEntry
+from verstehen.store.entries import Entry, ToolCallPart, ToolResultEntry
+from verstehen.teaching.phases import handoff_owed, tail_ignoring_display_markers
 from verstehen.teaching.practice.state import has_problem_pose
 from verstehen.teaching.questions.validation import (
     QUESTION_SCHEMAS,
@@ -67,18 +68,6 @@ def has_unresolved_question(entries: Sequence[Entry]) -> bool:
     return bool(question_calls_of(entries))
 
 
-def tail_ignoring_display_markers(entries: Sequence[Entry]) -> Sequence[Entry]:
-    end = len(entries)
-    while (
-        end
-        and isinstance(entry := entries[end - 1], MarkerEntry)
-        and entry.marker_type
-        in ("side-question", "side-question-told", "plan-block", "compaction")
-    ):
-        end -= 1
-    return entries[:end]
-
-
 def ends_in_dismissal(entries: Sequence[Entry]) -> bool:
     tail = tail_ignoring_display_markers(entries)
     last = tail[-1] if tail else None
@@ -104,7 +93,7 @@ def needs_continuation(entries: Sequence[Entry]) -> bool:
     tail = tail_ignoring_display_markers(entries)
     if not tail or not isinstance(tail[-1], ToolResultEntry):
         return False
-    if ends_in_dismissal(tail) or ends_in_question_recovery(tail):
+    if handoff_owed(tail) or ends_in_dismissal(tail) or ends_in_question_recovery(tail):
         return False
     resolved: set[str] = set()
     results: list[ToolResultEntry] = []

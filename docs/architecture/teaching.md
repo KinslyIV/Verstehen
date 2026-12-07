@@ -115,6 +115,8 @@ Frontend, `app/src/lib/`:
   defaults for colors the config leaves out, and convert point sizes to px by × 4/3. A stale check
   compares only the fields the change gives. The learner's decision goes through the
   [session](session.md) apply route.
+- **Practice images.** The practitioner can display an allowed learner file through
+  `show_image`. The specialist annotation tool remains available to the Teacher.
 - **Practice sessions** (`kind = "practice"`) skip probing, planning, extraction, and graph
   mastery writes and run the practitioner: `practice/*.md` plus the allowlisted `shared/` fragments
   (voice, accuracy, mental model, side conversations, formatting), `problem` and `conclude`, the
@@ -143,9 +145,10 @@ Frontend, `app/src/lib/`:
   tool in the response executes.
 - **Quizzing** (`settings.quizzing`: `choice` or `free`) picks `probe` or `recall` and the teach
   tool variants, read fresh every turn.
-- **The handoff.** After `probe_done`, the session saves the `probe-handoff` marker
-  (`steer_probe_<session id>`) and starts the teacher's planning turn. It is owed (derived) until
-  that marker or a learner message follows, so an idle reopened session resumes it.
+- **The handoff.** A clean `probe_done` saves the assessment and ends the Prober turn immediately.
+  The server saves one `probe-handoff` marker (`steer_probe_<session id>`) as it begins planning.
+  A trailing clean conclusion owes a handoff, including saved conclusions followed by the old
+  Prober closing reply. A later learner answer in the batch still owes its own reaction.
 - **The plan** is the tree in the newest successful `plan_init` result's details. A newly settled
   successful `plan_init` with nodes gets one UI-only plan-block marker (once per call); teach tools
   validate `nodeId` against the live plan.

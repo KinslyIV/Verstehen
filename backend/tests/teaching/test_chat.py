@@ -226,11 +226,21 @@ def test_list_prompts_and_read_prompt_defaults_overrides_switches_and_path_safet
 
 
 def test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch
 ):
     app = create_app(LaunchSettings(tmp_path))
     with TestClient(app, headers={"host": "localhost"}) as client:
         assert client.portal is not None
+        monkeypatch.setattr(
+            app.state.turn_service.title_service, "start", lambda *_: None
+        )
+
+        async def no_claude_accounts() -> list[Account]:
+            return []
+
+        monkeypatch.setattr(
+            app.state.claude_code_adapter, "accounts", no_claude_accounts
+        )
 
         async def setup_data():
             creds = app.state.search_keys_service.credentials_store

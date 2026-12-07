@@ -8,6 +8,10 @@
 - **Idle memory cleanup triggers** (`fix/idle-cleanup-triggers`): `scheduleCleanup` now also runs
   when the window goes hidden (`visibilitychange`) and when Code terminal panes or evicted sessions
   are disposed.
+- **LH catch-up, Teaching, Practice & Side-chat (PR #87).** A clean probe assessment ends the
+  Prober turn and starts the Teacher. Session and job reads and pending deliveries recover an
+  owed handoff. Practice can display learner images, side-chat context labels learner notes,
+  and empty output-limit replies offer Retry.
 - **Code terminal keepalive** (`t3/code-terminal-keepalive`, [plan](plans/code-terminal-keepalive.md)):
   terminals keep their output and connections across tab and session switches. The cache holds
   five recently viewed sessions. Settings → Terminal includes **Screen reader support**, off by

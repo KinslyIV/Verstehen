@@ -743,8 +743,10 @@ def test_owed_handoff_waits_for_the_settle_compaction(tmp_path: Path):
         model = scripted(
             tmp_path,
             [
-                {"tool_calls": [call("probe_done", ASSESSMENT)]},
-                {"text": "Probe complete.", "usage": {"input_tokens": 35_000}},
+                {
+                    "tool_calls": [call("probe_done", ASSESSMENT)],
+                    "usage": {"input_tokens": 35_000},
+                },
                 {"text": "Probe checkpoint"},
                 {"text": "Teaching reply", "usage": {"input_tokens": 10}},
             ],
