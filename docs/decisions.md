@@ -176,6 +176,15 @@ None right now.
   Markdown / code / image viewers, **Ask** + **Side chat** selection actions, and structured
   `UserEntry.references` rendered as read-only citation cards (they do not open the file).
   Visual PDF snipping waits for Step 2.
+- **Folder attachments are read live from the folder chain:** a session reads the attachments of
+  its folder and every ancestor when it needs them. Alternative: copy them into the session when
+  it is created. Consequence: moving a session into or out of a folder changes its files at once.
+- **Inherited roots cannot be detached from a session:** Alternative: a per-session hide.
+  Consequence: remove them from the folder instead; the session's own attachments detach as before.
+- **Folder files are laptop-only and never synced**, like session files. Alternative: sync them.
+  Consequence: other devices show no **Files…** item and no inherited roots.
+- **Orphan rows from sync-deleted folders are ignored, not cleaned.** Alternative: sweep them.
+  Consequence: a few unused rows can stay; deleting a folder locally removes its row at once.
 
 ### Providers and models
 

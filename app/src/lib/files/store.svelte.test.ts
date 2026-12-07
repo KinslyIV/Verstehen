@@ -24,8 +24,17 @@ const file = {
 const other = { path: '/lib', kind: 'folder', name: 'lib', exists: true } as const;
 const state = (
 	attachments: api.AttachedItem[] = [folder],
-	viewer_state: api.SessionViewerState = { tree_open: true }
-): api.SessionFilesState => ({ attachments, viewer_state });
+	viewer_state: api.SessionViewerState = { tree_open: true },
+	inherited: api.InheritedItem[] = []
+): api.SessionFilesState => ({ attachments, inherited, viewer_state });
+const shelfRoot: api.InheritedItem = {
+	path: '/shelf',
+	kind: 'folder',
+	name: 'shelf',
+	exists: true,
+	folder_id: 'f1',
+	folder_name: 'Shelf'
+};
 
 async function loaded(initial = state()) {
 	vi.mocked(api.getSessionFiles).mockResolvedValue(initial);
@@ -264,4 +273,27 @@ test('detach_saves_the_reading_position_when_the_save_before_it_failed', async (
 		expect.objectContaining({ tabs: [{ path: '/books/a.pdf', page: 4 }] })
 	);
 	expect(vi.mocked(api.saveSessionViewerState).mock.calls.length).toBeGreaterThanOrEqual(2);
+});
+
+test('refreshing_adopts_inherited_roots_and_closes_tabs_that_lost_their_root', async () => {
+	const files = await loaded(
+		state([], { tabs: [{ path: '/shelf/a.md' }], active_path: '/shelf/a.md', tree_open: true }, [
+			shelfRoot
+		])
+	);
+	expect(files.inherited).toEqual([shelfRoot]);
+	vi.mocked(api.getSessionFiles).mockResolvedValue(
+		state([], { tabs: [{ path: '/shelf/a.md' }], active_path: '/shelf/a.md', tree_open: true })
+	);
+	await files.refresh();
+	expect(files.inherited).toEqual([]);
+	expect(files.tabs).toEqual([]);
+	expect(files.activePath).toBeNull();
+});
+
+test('citations_open_files_inside_inherited_roots', async () => {
+	const files = await loaded(state([], { tree_open: true }, [shelfRoot]));
+	await files.openCitation('/shelf/a.md');
+	expect(files.notice).toBeNull();
+	expect(files.activePath).toBe('/shelf/a.md');
 });

@@ -20,6 +20,7 @@ Backend, `backend/src/verstehen/session/`:
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
 | `delivery.py` | `DeliveryService`: restores saved deliveries and starts wake turns for idle sessions |
 | `compactions.py` | `CompactionService`: one summary task per runtime, the turn gate and the settle kick |
+| `folder_files.py` | `FolderFilesService`: attach and detach for a sidebar folder's roots (same validation and 64 limit as `files.py`), `404` for an unknown folder |
 | `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`), one-level lazy tree listing, content reads confined to attached roots (`O_NOFOLLOW`, regular files, size caps), and viewer-state saves; routes in `api/session_files.py` |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
@@ -235,7 +236,11 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   on the learner's entry by normal sends and mid-turn steers, formatted above the text by
   projection, compaction, side chat, and the Chat transcript, and synced with the entry. Each turn's
   instructions list the attached paths (`attached_files_block`, nothing when none, never the live
-  page, so prompt caching holds). Detaching never touches disk.
+  page, so prompt caching holds). Detaching never touches disk. A sidebar folder can have
+  attachments too (`folder_files`, never synced): every non-Code session placed in that folder or
+  below reads them live, after its own, nearest folder first (`SessionFilesStore.roots`, used by the
+  tools, jobs, instructions, and the Files panel). An inherited root cannot be detached from the
+  session; moving the session changes it at once.
 
 ## Collaborators
 

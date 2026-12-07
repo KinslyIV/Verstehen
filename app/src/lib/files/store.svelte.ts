@@ -8,6 +8,7 @@ import {
 	pickSessionFolder,
 	saveSessionViewerState,
 	type AttachedItem,
+	type InheritedItem,
 	type OpenFileTab,
 	type SessionFilesState,
 	type TreeEntry
@@ -31,6 +32,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
  */
 export class SessionFilesController {
 	attachments = $state.raw<AttachedItem[]>([]);
+	/** Roots read live from the session's folder chain; they cannot be detached here. */
+	inherited = $state.raw<InheritedItem[]>([]);
 	tabs = $state.raw<OpenFileTab[]>([]);
 	activePath = $state<string | null>(null);
 	treeOpen = $state(true);
@@ -63,6 +66,7 @@ export class SessionFilesController {
 		try {
 			const state = await getSessionFiles(this.sessionId, this.lifetime.signal);
 			this.attachments = state.attachments;
+			this.inherited = state.inherited;
 			this.adoptViewerState(state);
 			this.loaded = true;
 		} catch (cause) {
@@ -70,6 +74,31 @@ export class SessionFilesController {
 			this.loading = undefined;
 			this.error = messageOf(cause);
 		}
+	}
+
+	/** Re-reads the roots after a folder, placement, or attachment change elsewhere. */
+	async refresh(): Promise<void> {
+		if (!this.loaded) return this.load();
+		try {
+			const state = await getSessionFiles(this.sessionId, this.lifetime.signal);
+			this.attachments = state.attachments;
+			this.inherited = state.inherited;
+			this.dropTabsOutsideRoots();
+		} catch (cause) {
+			if (!this.lifetime.signal.aborted) this.error = messageOf(cause);
+		}
+	}
+
+	private get roots(): (AttachedItem | InheritedItem)[] {
+		return [...this.attachments, ...this.inherited];
+	}
+
+	private dropTabsOutsideRoots(): void {
+		const tabs = this.tabs.filter((tab) => isInsideRoots(tab.path, this.roots));
+		if (tabs.length === this.tabs.length) return;
+		this.tabs = tabs;
+		if (!tabs.some((tab) => tab.path === this.activePath)) this.activePath = tabs[0]?.path ?? null;
+		this.saveSoon(0);
 	}
 
 	private adoptViewerState({ viewer_state }: SessionFilesState) {
@@ -109,6 +138,7 @@ export class SessionFilesController {
 		await this.load();
 		const state = await attachSessionFiles(this.sessionId, paths);
 		this.attachments = state.attachments;
+		this.inherited = state.inherited;
 		for (const item of state.attachments) {
 			if (item.kind === 'folder' && item.exists && !this.directories.has(item.path))
 				await this.toggleDir(item.path, item.path);
@@ -120,7 +150,8 @@ export class SessionFilesController {
 			await this.flush();
 			const state = await detachSessionFile(this.sessionId, path);
 			this.attachments = state.attachments;
-			this.tabs = this.tabs.filter((tab) => isInsideRoots(tab.path, this.attachments));
+			this.inherited = state.inherited;
+			this.tabs = this.tabs.filter((tab) => isInsideRoots(tab.path, this.roots));
 			if (!this.tabs.some((tab) => tab.path === this.activePath))
 				this.activePath = this.tabs[0]?.path ?? null;
 			if (this.dirty || this.differsFromSaved(state.viewer_state)) this.saveSoon(0);
@@ -211,7 +242,7 @@ export class SessionFilesController {
 	/** Opens an attached file at a page, or explains why a citation cannot be opened. */
 	async openCitation(path: string, page?: number): Promise<void> {
 		await this.load();
-		const root = this.attachments.find((item) => isInsideRoots(path, [item]));
+		const root = this.roots.find((item) => isInsideRoots(path, [item]));
 		if (!root) {
 			this.notice = `${fileName(path)} is not attached to this session any more.`;
 			return;
