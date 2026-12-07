@@ -14,7 +14,25 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
-None right now.
+**Folder files ([plan](plans/folder-files.md)):**
+
+- **Inheritance covers the folder and every ancestor**, nearest first, after the session's own
+  attachments, de-duplicated by path. Alternative: only the folder a session sits in. Consequence:
+  materials on a parent folder reach sessions in all its subfolders.
+- **Instruction lines carry only paths, no folder names.** Alternative: label inherited lines with
+  their folder. Consequence: renaming a folder never invalidates a session's prompt cache.
+- **The window event is `verstehen:folder-files-changed`**, like the app's other window events.
+  Alternative: the bare name in the plan. Consequence: none beyond the name.
+- **Folder-file cleanup lives in `write_ledger`**, and `replace_contents` (LearnHarness re-import)
+  clears every row. Alternative: clean up in the delete actions only. Consequence: every local
+  ledger write that drops a folder cleans its row, and a re-import never inherits old attachments.
+- **The panel's `inherited` groups are not de-duplicated across folders**; the effective roots
+  are. Alternative: show a path only under its nearest folder. Consequence: a path attached to a
+  folder and its parent appears in both groups.
+- **Inherited folders start collapsed in the Files panel.** Alternative: open them like a fresh
+  session attachment. Consequence: one click to expand.
+- **Opening a citation re-reads the session's roots first.** Alternative: keep roots current while
+  the panel is closed. Consequence: one small request per citation click.
 
 ## Constraints
 
