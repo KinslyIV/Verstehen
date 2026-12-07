@@ -674,16 +674,14 @@ class TurnService:
 
     async def attached_files_block(self, session_id: str) -> str:
         """The session's attached paths for the agent; empty when none, so prompts stay cached."""
-        record = (
-            await self.session_files_store.get(session_id)
+        roots = (
+            await self.session_files_store.roots(session_id)
             if self.session_files_store
-            else None
+            else []
         )
-        if not record or not record.attachments:
+        if not roots:
             return ""
-        lines = [
-            f"- {item.kind.capitalize()}: {item.path}" for item in record.attachments
-        ]
+        lines = [f"- {item.kind.capitalize()}: {item.path}" for item in roots]
         return (
             "\n\n---\n\n## Attached session files\n"
             "These local paths are attached to this session. Inspect them read-only "

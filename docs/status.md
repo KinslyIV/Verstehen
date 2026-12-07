@@ -1,8 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-07 (docs cleanup: reviewed decisions cleared, sync documented, plans
-> for merged work removed).
+> PRs. Last update: 2026-12-07 (folder files).
 
 ## Where we are
 
@@ -13,6 +12,10 @@
   cache cap and 10-minute idle eviction timer, the LH catch-up for
   teaching (PR #87), prompts, worker caps and side chat (PR #89), and providers, graph and file
   safety (PR #92), idle memory cleanup (PR #88), and the context-update order fix (PR #91).
+- **Folder files** ([plan](plans/folder-files.md), branch `feat/folder-files`, PR into `dev`): a
+  sidebar folder's **Files…** attaches folders and files that every Teaching, Practice, and Chat
+  session in it and its subfolders can read, live. Its orchestrator decisions wait for your review
+  in [decisions](decisions.md#waiting-for-your-review).
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
 
 ## Next

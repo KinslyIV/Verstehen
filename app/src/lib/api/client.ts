@@ -79,6 +79,8 @@ export type ReconciledLayout = components['schemas']['ReconciledLayout'];
 export type ProposalOutcome = components['schemas']['ProposalOutcome'];
 export type SessionFilesState = components['schemas']['SessionFilesState'];
 export type AttachedItem = components['schemas']['AttachedItem'];
+export type InheritedItem = components['schemas']['InheritedItem'];
+export type FolderFilesState = components['schemas']['FolderFilesState'];
 export type TreeEntry = components['schemas']['TreeEntry'];
 export type OpenFileTab = components['schemas']['OpenFileTab'];
 export type SessionViewerState = components['schemas']['SessionViewerState'];
@@ -245,6 +247,25 @@ export async function attachSessionFiles(id: string, paths: string[]): Promise<S
 export async function detachSessionFile(id: string, path: string): Promise<SessionFilesState> {
 	return (
 		await request(`${filesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
+			method: 'DELETE'
+		})
+	).json();
+}
+const folderFilesPath = (id: string) => `/api/files/folders/${encodeURIComponent(id)}`;
+export async function getFolderFiles(id: string, signal?: AbortSignal): Promise<FolderFilesState> {
+	return (await request(folderFilesPath(id), { signal })).json();
+}
+export async function attachFolderFiles(id: string, paths: string[]): Promise<FolderFilesState> {
+	return (
+		await request(`${folderFilesPath(id)}/attachments`, {
+			method: 'POST',
+			body: JSON.stringify({ paths })
+		})
+	).json();
+}
+export async function detachFolderFile(id: string, path: string): Promise<FolderFilesState> {
+	return (
+		await request(`${folderFilesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
 			method: 'DELETE'
 		})
 	).json();

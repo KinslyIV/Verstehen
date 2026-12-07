@@ -25,6 +25,7 @@
 		onstartrename,
 		onnewsubfolder,
 		onnewsession,
+		onfiles,
 		ondelete,
 		ondragitem,
 		...rest
@@ -43,6 +44,7 @@
 		onstartrename: () => void;
 		onnewsubfolder: () => void;
 		onnewsession: (mode: NewSessionMode) => void;
+		onfiles: () => void;
 		ondelete: () => void;
 		ondragitem: (item: DraggedEntry | undefined) => void;
 	} = $props();
@@ -118,6 +120,9 @@
 				</ContextMenu.Item>
 			{/if}
 			<ContextMenu.Item onclick={onnewsubfolder}>New subfolder</ContextMenu.Item>
+			{#if clientMode() !== 'remote'}
+				<ContextMenu.Item onclick={onfiles}>Files…</ContextMenu.Item>
+			{/if}
 			<ContextMenu.Item
 				variant="destructive"
 				disabled={!canDelete}

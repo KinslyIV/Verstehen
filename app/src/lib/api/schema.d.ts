@@ -864,6 +864,41 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/files/folders/{folder_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Folder Files */
+		get: operations['get_folder_files_api_files_folders__folder_id__get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/folders/{folder_id}/attachments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Attach Folder Files */
+		post: operations['attach_folder_files_api_files_folders__folder_id__attachments_post'];
+		/** Detach Folder File */
+		delete: operations['detach_folder_file_api_files_folders__folder_id__attachments_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/files/sessions/{session_id}': {
 		parameters: {
 			query?: never;
@@ -2017,6 +2052,11 @@ export interface components {
 			/** Quote */
 			quote?: string | null;
 		};
+		/** FolderFilesState */
+		FolderFilesState: {
+			/** Attachments */
+			attachments: components['schemas']['AttachedItem'][];
+		};
 		/** GraphChain */
 		GraphChain: {
 			/** Id */
@@ -2260,6 +2300,26 @@ export interface components {
 			reason?: string | null;
 			/** Notice */
 			notice?: string | null;
+		};
+		/** InheritedItem */
+		InheritedItem: {
+			/** Path */
+			path: string;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'folder' | 'file';
+			/** Name */
+			name: string;
+			/** Exists */
+			exists: boolean;
+			/** Preview */
+			preview?: ('pdf' | 'markdown' | 'code' | 'image' | 'unsupported') | null;
+			/** Folder Id */
+			folder_id: string;
+			/** Folder Name */
+			folder_name: string;
 		};
 		/** InstallStep */
 		InstallStep: {
@@ -3343,6 +3403,8 @@ export interface components {
 		SessionFilesState: {
 			/** Attachments */
 			attachments: components['schemas']['AttachedItem'][];
+			/** Inherited */
+			inherited: components['schemas']['InheritedItem'][];
 			viewer_state: components['schemas']['SessionViewerState'];
 		};
 		/** SessionInput */
@@ -7276,6 +7338,186 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_folder_files_api_files_folders__folder_id__get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderFilesState'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	attach_folder_files_api_files_folders__folder_id__attachments_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['AttachInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderFilesState'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	detach_folder_file_api_files_folders__folder_id__attachments_delete: {
+		parameters: {
+			query: {
+				path: string;
+			};
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderFilesState'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};
