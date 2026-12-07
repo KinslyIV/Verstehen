@@ -15,8 +15,7 @@ test('session-files-attach-view', async ({
 	page,
 	request,
 	projectFolder,
-	pickedFile,
-	allowTeardownAborts
+	pickedFile
 }, testInfo) => {
 	test.setTimeout(90_000);
 	await writePdf(resolve(projectFolder, 'lecture.pdf'), [
@@ -117,10 +116,7 @@ test('session-files-attach-view', async ({
 		})
 		.toBe(2);
 
-	await allowTeardownAborts(
-		[`/api/sessions/${sessionId}`, `/api/files/sessions/${sessionId}`],
-		() => page.reload()
-	);
+	await page.reload();
 	await openFilesTab(page);
 	await expect(page.getByTestId('attached-item')).toHaveCount(2);
 	await expect(page.getByTestId('file-tabs').getByRole('tab')).toHaveText([

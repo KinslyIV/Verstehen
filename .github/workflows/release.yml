@@ -36,6 +36,11 @@ jobs:
     permissions:
       contents: read
 
+  linux-packages:
+    uses: ./.github/workflows/linux-packages.yml
+    permissions:
+      contents: read
+
   publish-macos:
     needs: [release, macos]
     runs-on: ubuntu-latest
@@ -48,6 +53,23 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$GITHUB_REF_NAME" dist/verstehen-*-macos-arm64.dmg --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish-linux-packages:
+    needs: [release, linux-packages]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: verstehen-debian-amd64
+          path: dist
+      - uses: actions/download-artifact@v7
+        with:
+          name: verstehen-fedora-x86_64
+          path: dist
+      - name: Attach the .deb and .rpm to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/verstehen_*_amd64.deb dist/verstehen-*.x86_64.rpm --repo "$GITHUB_REPOSITORY" --clobber
 
   android:
     needs: release

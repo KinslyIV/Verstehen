@@ -151,13 +151,17 @@ class EntryUsage(BaseModel):
     reasoning_tokens: int = 0
 
     @property
+    def total_input_tokens(self) -> int:
+        """Prompt tokens under Pydantic AI's inclusive buckets, tolerating legacy disjoint rows."""
+        cached = self.cache_read_tokens + self.cache_write_tokens
+        if self.input_tokens < cached:
+            return self.input_tokens + cached
+        return self.input_tokens
+
+    @property
     def context_tokens(self) -> int:
-        return (
-            self.input_tokens
-            + self.output_tokens
-            + self.cache_read_tokens
-            + self.cache_write_tokens
-        )
+        """Total context tokens; Pydantic AI's `input_tokens` already includes cached tokens."""
+        return self.total_input_tokens + self.output_tokens
 
 
 class AssistantEntry(EntryBase):

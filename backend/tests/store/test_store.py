@@ -1,5 +1,6 @@
 import asyncio
 import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
@@ -7,6 +8,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from verstehen.store.database import Database, open_database
+from verstehen.store.entries import AssistantEntry, EntriesStore, EntryUsage, TextPart
 from verstehen.store.migrate import MIGRATIONS, migrate
 from verstehen.store.settings import SettingsStore
 
@@ -609,5 +611,116 @@ def test_migration_0011_widens_kind_to_chat_preserves_rows_and_trigger(tmp_path:
                     "SELECT request_id FROM usage ORDER BY request_id"
                 ) as cur:
                     assert await cur.fetchall() == [("req_p",)]
+
+    asyncio.run(run())
+
+
+def test_migration_0019_normalizes_legacy_lh_usage_without_touching_native_replies(
+    tmp_path: Path,
+):
+    up_to_0018 = tmp_path / "m0018"
+    up_to_0018.mkdir()
+    for path in sorted(MIGRATIONS.glob("*.sql")):
+        if int(path.name.split("_", 1)[0]) <= 18:
+            (up_to_0018 / path.name).write_bytes(path.read_bytes())
+
+    async def run():
+        async with open_database(tmp_path / "app.db") as database:
+            await migrate(database, up_to_0018)
+            t1 = "2026-09-01T10:00:00+00:00"
+            t2 = "2026-09-02T10:00:00+00:00"
+            native_id = "a1b2c3d4e5f60718293a4b5c6d7e8f90#1"
+            aborted_extract_id = "b1b2c3d4e5f60718293a4b5c6d7e8f90:aborted"
+            t3 = "2026-09-03T10:00:00+00:00"
+            async with database.transaction() as conn:
+                await conn.execute(
+                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
+                    "VALUES ('s_lh', 'Imported', 'teach', ?, ?), "
+                    "('s_cc', 'Imported CC', 'teach', ?, ?)",
+                    (t1, t3, t1, t1),
+                )
+                await conn.execute(
+                    "INSERT INTO usage (request_id, session_id, role, account, model, "
+                    "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, "
+                    "reasoning_tokens, created_at) VALUES "
+                    "('lh#1', 's_lh', 'teacher', 'chatgpt:learnharness-import', 'gpt-5', 100, 10, 5, 0, 0, ?), "
+                    "('lh_openai#1', 's_lh', 'visualMaker', 'openai', 'gpt-5', 70, 5, 4, 0, 0, ?), "
+                    "(?, 's_lh', 'teacher', 'claude_code', 'opus', 200, 10, 150, 40, 0, ?), "
+                    "(?, 's_lh', 'extractor', 'claude_code', 'haiku', 300, 10, 100, 50, 0, ?), "
+                    "('turn_cc#1', 's_cc', 'teacher', 'claude_code', 'opus', 4000, 50, 1000, 2000, 0, ?)",
+                    (t1, t1, native_id, t2, aborted_extract_id, t3, t1),
+                )
+                lh_entry = AssistantEntry(
+                    entry_id="e_lh",
+                    parts=[TextPart(text="old")],
+                    usage=EntryUsage(
+                        input_tokens=100, output_tokens=10, cache_read_tokens=5
+                    ),
+                    created_at=datetime.fromisoformat(t1),
+                )
+                native_entry = AssistantEntry(
+                    entry_id="e_native",
+                    parts=[TextPart(text="new")],
+                    usage=EntryUsage(
+                        input_tokens=200,
+                        output_tokens=10,
+                        cache_read_tokens=150,
+                        cache_write_tokens=40,
+                    ),
+                    created_at=datetime.fromisoformat(t2),
+                )
+                cc_entry = AssistantEntry(
+                    entry_id="e_cc",
+                    parts=[TextPart(text="old cc")],
+                    usage=EntryUsage(
+                        input_tokens=4000,
+                        output_tokens=50,
+                        cache_read_tokens=1000,
+                        cache_write_tokens=2000,
+                    ),
+                    created_at=datetime.fromisoformat(t1),
+                )
+                for sid, seq, entry in (
+                    ("s_lh", 0, lh_entry),
+                    ("s_lh", 1, native_entry),
+                    ("s_cc", 0, cc_entry),
+                ):
+                    await conn.execute(
+                        "INSERT INTO entries (session_id, seq, entry_id, kind, payload, created_at) "
+                        "VALUES (?, ?, ?, 'assistant', ?, ?)",
+                        (
+                            sid,
+                            seq,
+                            entry.entry_id,
+                            entry.model_dump_json(),
+                            entry.created_at.isoformat(),
+                        ),
+                    )
+
+            await migrate(database, MIGRATIONS)
+
+            async with database.read() as conn:
+                async with conn.execute(
+                    "SELECT request_id, input_tokens FROM usage ORDER BY request_id"
+                ) as cur:
+                    assert await cur.fetchall() == [
+                        (native_id, 200),
+                        (aborted_extract_id, 300),
+                        ("lh#1", 105),
+                        ("lh_openai#1", 74),
+                        ("turn_cc#1", 7000),
+                    ]
+            entries = await EntriesStore(database).list("s_lh")
+            assert [
+                e.usage.input_tokens
+                for e in entries
+                if isinstance(e, AssistantEntry) and e.usage is not None
+            ] == [105, 200]
+            cc_entries = await EntriesStore(database).list("s_cc")
+            assert [
+                e.usage.input_tokens
+                for e in cc_entries
+                if isinstance(e, AssistantEntry) and e.usage is not None
+            ] == [7000]
 
     asyncio.run(run())
