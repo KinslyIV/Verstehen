@@ -216,7 +216,7 @@ async def run_researcher(
     resolve: Callable[[str, int], Awaitable[list[str]]] = resolve_addresses,
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
-    max_steps: int = 12,
+    max_steps: int | None = None,
 ) -> ResearchResult:
     if not input.question.strip():
         return ResearchResult(
@@ -258,7 +258,7 @@ async def run_researcher(
                     capabilities=[NativeTool(WebSearchTool())]
                     if search == "native"
                     else [],
-                    retries=max_steps,
+                    retries=max_steps if max_steps is not None else 12,
                 )
                 await note("researching")
                 brief = ""

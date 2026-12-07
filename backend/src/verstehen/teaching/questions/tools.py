@@ -80,7 +80,6 @@ def quiz_description(name: str) -> str:
         )
         example = {"type": "check", "nodeId": "chain-rule", **example}
     description += (
-        f"ONE question per turn: call a single {name}, then end your turn — his answer determines the next."
         "\nExample arguments — copy the escaping exactly: inside JSON strings a LaTeX backslash is "
         r"\\ and a newline is \n."
         "\n```json\n" + json.dumps(example, ensure_ascii=False, indent=2) + "\n```"
@@ -100,10 +99,7 @@ def explain_description(name: str) -> str:
     )
     if name == "explain":
         description += "Set `nodeId` (required) to the plan node this question is about — validated at call time against the session's plan map. "
-    return (
-        description
-        + f"ONE question per turn: call a single {name}, then end your turn — his answer determines the next."
-    )
+    return description
 
 
 DESCRIPTIONS = {
@@ -112,11 +108,9 @@ DESCRIPTIONS = {
     "recall": explain_description("recall"),
     "explain": explain_description("explain"),
     "ask_user_question": (
-        "Ask the learner a single question and pause until they answer. NOT graded — there is no correct answer. "
+        "Ask the learner a single question. NOT graded — there is no correct answer. "
         "Use when requirements are ambiguous, preferences are needed, a decision would materially affect the lesson, "
-        f"or you need an open-ended response. {OPTION_LETTER_DESCRIPTION} "
-        "ONE question per turn: call a single ask_user_question, then end your "
-        "turn — his answer determines the next."
+        f"or you need an open-ended response. {OPTION_LETTER_DESCRIPTION}"
     ),
 }
 

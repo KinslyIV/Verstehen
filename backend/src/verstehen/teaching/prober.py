@@ -15,12 +15,13 @@ from verstehen.teaching.questions.tools import QuestionAgent, build_question_age
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
 PROBE_DESCRIPTION = (
-    "Conclude the probing phase and hand off to the teaching phase. Call this ONCE, when the probe is "
-    "complete: every strand the lesson depends on is bracketed (a floor he reliably gets right AND a "
-    "ceiling where it runs out), and his learning goal is concrete. The input IS the learner assessment — "
-    "one strand per dependency the lesson will rest on, with your read of where his edge sits on it "
-    "(floor, ceiling, misconceptions, what to build from). It streams to the learner live and becomes "
-    "the handoff artifact the teacher plans from. Refused while a question is still open, and after "
+    "Conclude the probing phase and hand off to the teaching phase. Call this ONCE, when the learner's "
+    "goal is clear and the evidence about their understanding is sufficient to choose a starting point and "
+    "plan a path. A topic request alone isn't that evidence. The input IS the learner assessment: for the "
+    "strands the lesson depends on, report what the learner can reason from, how they connect the ideas, "
+    "where their reasoning ran out, and what still needs checking. Report bounds supported by the evidence; "
+    "don't force a miss once the learner has demonstrated what the lesson needs. The assessment streams to the learner live and "
+    "becomes the handoff artifact the teacher plans from. Refused while a question is still open, and after "
     "the probe is already concluded. Calling it cleanly ends your turn immediately and hands off to the teaching phase — do not send a duplicate closing summary."
 )
 
@@ -58,8 +59,8 @@ class ProbeStrand(BaseModel):
     )
     assessment: str = Field(
         description=(
-            "Where his edge sits on this strand: the floor (what he reliably gets right), the ceiling (where it runs out), "
-            "misconceptions found, and what the lesson should build from."
+            "Describe what the learner reliably reasons from (the floor) and where their reasoning runs out (the ceiling), "
+            "as supported by the evidence. Include relevant misconceptions and distinguish untested bounds from observed gaps."
         )
     )
 
@@ -68,11 +69,11 @@ class ProbeAssessment(BaseModel):
     model_config = ConfigDict(strict=True)
     strands: list[ProbeStrand] = Field(
         min_length=1,
-        description="Every strand the planned lesson will depend on, each with your read of his edge on it.",
+        description="The strands the lesson depends on, with what the evidence shows and what still needs checking.",
     )
     summary: str = Field(
         default_factory=str,
-        description="Optional overall synthesis: his apparent goal and where the teaching should enter.",
+        description="Optional overall synthesis: the learner's goal and where teaching should start.",
     )
 
 

@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 from pydantic_ai import Agent
 from pydantic_ai.messages import FunctionToolResultEvent, ModelResponse, ToolReturnPart
+from pydantic_ai.usage import UsageLimits
 
 from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.extraction_service import ExtractionService
@@ -954,7 +955,9 @@ class TurnService:
                 data_dir=self.data_dir,
                 accepts_images=state.resolved.accepts_images,
             )
-            async with state.agent.iter(message_history=history) as agent_run:
+            async with state.agent.iter(
+                message_history=history, usage_limits=UsageLimits(request_limit=None)
+            ) as agent_run:
                 async for node in agent_run:
                     if Agent.is_model_request_node(node):
                         if reply is not None:

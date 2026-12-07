@@ -324,7 +324,7 @@ async def run_visual_maker(
     pdf: "PdfFigureSource | None" = None,
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
-    max_iterations: int = 8,
+    max_iterations: int | None = None,
 ) -> VisualResult:
     image = pdf.page_image if pdf else learner_image
     if input.image and image is None:
@@ -494,7 +494,7 @@ async def run_visual_maker(
             worker_tool(render, "render_svg", RENDER_DESCRIPTION),
         ],
         capabilities=[ProcessHistory(show_only_last_crop)],
-        retries=max_iterations,
+        retries=max_iterations if max_iterations is not None else 8,
     )
     usage = RunUsage()
     limits = UsageLimits(request_limit=max_iterations)

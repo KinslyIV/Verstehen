@@ -34,9 +34,8 @@ QuizRole = Annotated[
     Field(
         description=(
             "REQUIRED — the question's role in the teaching cycle, as a bare word (no quotes): predict = posed BEFORE "
-            "you teach the step (its own turn; the learner answers, then your teaching resolves it — arrives open, never "
-            "collapsed); check = posed AFTER the step's teaching is complete (arrives collapsed behind the Check your "
-            "understanding reveal). ONE question per turn either way."
+            "you teach the step (arrives open, never collapsed); check = posed AFTER the step's teaching is complete "
+            "(arrives collapsed behind the Check your understanding reveal)."
         )
     ),
 ]
@@ -76,9 +75,7 @@ class AskOption(QuizOption):
 
 
 class ProbeInput(QuestionArguments):
-    question: ModelText = Field(
-        description="The single quiz question to ask. ONE question per turn: ask, then end your turn — the answer determines the next question."
-    )
+    question: ModelText = Field(description="The single quiz question to ask.")
     options: list[QuizOption] = Field(
         min_length=2,
         description=(
@@ -114,9 +111,7 @@ class ProbeInput(QuestionArguments):
 
 
 class RecallInput(QuestionArguments):
-    question: ModelText = Field(
-        description="The single question to ask. ONE question per turn: ask, then end your turn — the answer determines the next."
-    )
+    question: ModelText = Field(description="The single question to ask.")
     correct_answer: ModelText = Field(
         alias="correctAnswer",
         description=(
@@ -143,9 +138,7 @@ class ExplainInput(RecallInput, TeachPosition):
 
 
 class AskInput(QuestionArguments):
-    question: ModelText = Field(
-        description="The single question to ask the learner. ONE question per turn: ask, then end your turn — the answer determines the next question."
-    )
+    question: ModelText = Field(description="The single question to ask the learner.")
     details: ModelText | SkipJsonSchema[None] = Field(default=None, description=DETAILS)
     options: Annotated[list[AskOption], Field(min_length=2)] | SkipJsonSchema[None] = (
         Field(

@@ -74,6 +74,8 @@ Frontend, `app/src/`:
 - **Write-ahead.** The input is saved before inference, so a crash never loses what the learner
   sent. A refusal from `validate`, `model_gate`, or the claim saves nothing; an exception in a
   later stage (for example `build_agent`) returns 500 after the input is already saved.
+- **No request cap**, as in LH: a turn passes `UsageLimits(request_limit=None)` (Pydantic AI
+  would otherwise stop it at 50 model requests); Stop is the learner's way out.
 - **One turn per session.** A second input gets 409; the controller waits a bounded time and
   retries the same input.
 - **Saved without a turn:** an answer that leaves sibling questions unanswered is saved and no
