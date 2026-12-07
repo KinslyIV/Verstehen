@@ -151,6 +151,7 @@
 	let folderNotice = $state<string | null>(null);
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
 	let columnWidth = $state(0);
+	let columnHeight = $state(0);
 	let rem = $state(16);
 	let fontKey = $state('');
 	let questionLayout = $state.raw<QuestionLayout | null>(null);
@@ -181,6 +182,7 @@
 		if (!column) return;
 		const sync = () => {
 			columnWidth = column.clientWidth;
+			columnHeight = column.clientHeight;
 			rem = rootRem(document);
 			fontKey = layoutFontKey(getComputedStyle(document.body));
 		};
@@ -791,6 +793,7 @@
 							layoutId={pending.key}
 							{layoutRequest}
 							onlayout={(next) => (questionLayout = next)}
+							{columnHeight}
 						/>
 					{/key}
 				{:else if controller.activeProblem}

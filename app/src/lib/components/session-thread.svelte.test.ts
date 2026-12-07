@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import '../../routes/layout.css';
 import { userEvent } from 'vitest/browser';
 import { questionBatch } from '#lib/questions/question-fixtures.js';
 import { render } from 'vitest-browser-svelte';

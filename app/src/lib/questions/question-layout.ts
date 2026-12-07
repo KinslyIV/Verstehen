@@ -248,6 +248,36 @@ function chrome(box: HTMLElement): number {
 	);
 }
 
+/** The horizontal space of the boxes between `media` and `column`: padding, borders, and the fixed
+ * siblings and gaps of a flex row (an option's mark). */
+function surroundingWidth(media: Element, column: HTMLElement): number {
+	let space = 0;
+	let child: Element = media;
+	for (
+		let parent = media.parentElement;
+		parent && parent !== column;
+		parent = parent.parentElement
+	) {
+		space += chrome(parent);
+		const style = getComputedStyle(parent);
+		if (style.display.includes('flex') && !style.flexDirection.startsWith('column')) {
+			let items = 0;
+			for (const sibling of parent.children) {
+				const siblingStyle = getComputedStyle(sibling);
+				if (siblingStyle.display === 'none' || /^(absolute|fixed)$/.test(siblingStyle.position))
+					continue;
+				items++;
+				if (sibling !== child && siblingStyle.flexGrow === '0') {
+					space += sibling.getBoundingClientRect().width;
+				}
+			}
+			space += (parseFloat(style.columnGap) || 0) * Math.max(items - 1, 0);
+		}
+		child = parent;
+	}
+	return space;
+}
+
 function hiddenWrapper(doc: Document): HTMLElement {
 	const wrapper = doc.createElement('div');
 	wrapper.setAttribute('aria-hidden', 'true');
@@ -358,16 +388,20 @@ export function createQuestionProbe(parts: QuestionParts, host: HTMLElement = pa
 		if (o2 <= 0) return w2;
 		return o2 < o1 ? Math.ceil(w2 + o2) + 1 : start;
 	};
-	/** Natural width of diagrams and images in the live part, plus the column's own chrome. */
+	/** Natural width of diagrams and images, plus every box around them up to the column's edge. */
 	const mediaNatural = (box: HTMLElement) => {
 		const source = parts.media ?? parts;
 		const live = box === questionBox ? source.question : source.options;
-		if (!live) return 0;
+		const liveImages = live ? [...live.querySelectorAll('img')] : [];
 		let widest = 0;
-		for (const svg of live.querySelectorAll<SVGSVGElement>(MEDIA_SVG)) {
-			widest = Math.max(widest, diagramWidth(svg));
+		for (const svg of box.querySelectorAll<SVGSVGElement>(MEDIA_SVG)) {
+			const natural = diagramWidth(svg);
+			if (natural) widest = Math.max(widest, natural + surroundingWidth(svg, box));
 		}
-		for (const img of live.querySelectorAll('img')) widest = Math.max(widest, img.naturalWidth);
+		for (const [i, img] of [...box.querySelectorAll('img')].entries()) {
+			const natural = liveImages[i]?.naturalWidth || Number(img.getAttribute('width')) || 0;
+			if (natural) widest = Math.max(widest, natural + surroundingWidth(img, box));
+		}
 		return widest ? Math.ceil(widest + chrome(box)) : 0;
 	};
 	const chPx = ch.getBoundingClientRect().width;

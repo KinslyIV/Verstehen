@@ -118,7 +118,11 @@ export default defineConfig(
 	},
 	{
 		// Needs the app stylesheet so Tailwind layout applies in the browser test.
-		files: ['src/lib/files/pdf-viewer.svelte.test.ts'],
+		files: [
+			'src/lib/files/pdf-viewer.svelte.test.ts',
+			'src/lib/questions/question-layout.svelte.test.ts',
+			'src/lib/components/session-thread.svelte.test.ts'
+		],
 		rules: { 'boundaries/dependencies': 'off' }
 	}
 );

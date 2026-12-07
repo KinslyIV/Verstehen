@@ -2,6 +2,7 @@
 	import { Check, X } from '@lucide/svelte';
 	import type { QuestionAnswer } from '#lib/api/client.js';
 	import { adaptiveQuestionLayout } from '#lib/layout/adaptive-question-layout.svelte.js';
+	import { layout } from '#lib/layout/tiers.svelte.js';
 	import { cn } from '#lib/utils.js';
 	import { answeredOptionLetters, answerForPresentation } from './answer-presentation.js';
 	import ConfidenceRail from './confidence-rail.svelte';
@@ -46,6 +47,7 @@
 	let fontKey = $state('');
 	const adaptable = $derived(
 		adaptiveQuestionLayout.enabled &&
+			layout.tier !== 'phone' &&
 			!!cacheId &&
 			!answer.dismissed &&
 			(answer.kind === 'quiz' || answer.kind === 'ask') &&

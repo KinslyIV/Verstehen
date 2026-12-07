@@ -24,6 +24,7 @@
 	} from './question-core.js';
 	import type { QuestionAnswer } from '#lib/api/client.js';
 	import ConfidenceSlider from './confidence-slider.svelte';
+	import { clearDockHeight, DOCK_HEIGHT_REGION, syncDockHeight } from './dock-height.js';
 	import {
 		captureReadingPosition,
 		holdAcrossSwitch,
@@ -71,7 +72,8 @@
 		models,
 		layoutId,
 		layoutRequest = null,
-		onlayout
+		onlayout,
+		columnHeight = 0
 	}: {
 		question: Question;
 		initialDraft?: QuestionDraft;
@@ -93,6 +95,8 @@
 		layoutRequest?: QuestionLayoutRequest | null;
 		/** Reports the solved layout (null when off, folded, or unmounted). */
 		onlayout?: (layout: QuestionLayout | null) => void;
+		/** The transcript's height: the dock's whole height budget. 0 leaves the caps at their default. */
+		columnHeight?: number;
 	} = $props();
 	let draft = $state(untrack(() => initialDraft ?? emptyDraft()));
 	let revealed = $state(untrack(() => revealArrival(wasQuestion).revealed));
@@ -103,6 +107,8 @@
 	let otherInput = $state<HTMLInputElement | null>(null);
 	let thinkingInput = $state<HTMLTextAreaElement | null>(null);
 	let card = $state<HTMLDivElement | null>(null);
+	let viewport = $state<HTMLDivElement | null>(null);
+	let body = $state<HTMLDivElement | null>(null);
 	let questionPart = $state<HTMLDivElement | null>(null);
 	let optionsPart = $state<HTMLDivElement | null>(null);
 	let confidencePart = $state<HTMLDivElement | null>(null);
@@ -131,6 +137,7 @@
 	let readingPosition: Anchor[] | null = null;
 	let holdingPosition = false;
 	const request = $derived(expanded ? layoutRequest : null);
+	const adapting = $derived(request !== null);
 	const layoutState = new QuestionLayoutState(() => ({
 		cacheId: layoutId ?? '',
 		request: layoutId ? request : null,
@@ -163,11 +170,31 @@
 	const columns = $derived(layoutState.layout?.kind === 'columns' ? layoutState.layout : null);
 	const arrangement = $derived(columns ? 'columns' : 'stacked');
 
+	/** The card scrolls inside the transcript's height: caps follow every size change that moves them. */
+	$effect(() => {
+		void arrangement;
+		const [block, frame, content, panel] = [root?.parentElement, viewport, body, card];
+		if (!block || !frame || !content || !panel) return;
+		if (!columnHeight) return clearDockHeight(frame);
+		const measure = () =>
+			syncDockHeight(
+				{ block, viewport: frame, body: content, card: panel },
+				columnHeight,
+				expanded
+			);
+		measure();
+		const observer = new ResizeObserver(measure);
+		for (const element of [block, frame, content, panel, panel.querySelector(DOCK_HEIGHT_REGION)]) {
+			if (element) observer.observe(element);
+		}
+		return () => observer.disconnect();
+	});
+
 	$effect(() => onlayout?.(layoutState.layout));
 	$effect(() => () => onlayout?.(null));
 
 	$effect(() => {
-		if (!request || !questionPart) return;
+		if (!adapting || !questionPart) return;
 		return trackReadingPosition(
 			questionPart,
 			() => optionsPart,
@@ -390,246 +417,268 @@
 	class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 px-6 pt-2 pb-6 transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
 	bind:this={root}
 >
-	{#if requiresReveal}
-		<InputGroup.Root class="mb-2 bg-card" data-testid="reading-thinking-field">
-			<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
-				Thinking while reading
-			</InputGroup.Addon>
-			<InputGroup.Textarea
-				bind:value={draft.readingThinking}
-				aria-label="Thinking while reading"
-				placeholder="Whatever comes to mind as you read."
-				class="max-h-40 min-h-8 px-3 pt-0"
-				onkeydown={readingKey}
-			/>
-		</InputGroup.Root>
-	{/if}
-	{#if revealPending}
-		<Button
-			variant="outline"
-			data-testid="teach-check-reveal"
-			class="h-auto w-full justify-start gap-3 rounded-xl bg-card px-4 py-3"
-			onclick={openQuestion}
-		>
-			<span
-				class="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"
-			>
-				<Play class="size-3.5" />
-			</span>
-			<span class="min-w-0 flex-1 text-left">
-				<span class="block">Check your understanding</span>
-				<span class="block truncate text-xs text-muted-foreground"><Nodes nodes={preview} /></span>
-			</span>
-			<span class="flex shrink-0 items-center gap-1.5 text-xs">
-				Open <ArrowDown class="size-3" />
-			</span>
-		</Button>
-	{:else if !expanded}
-		<Button
-			variant="outline"
-			class="w-full justify-start gap-3 rounded-xl bg-card"
-			onclick={openQuestion}
-		>
-			<span class="text-xs font-medium text-muted-foreground">{label}</span>
-			<span class="min-w-0 flex-1 truncate text-left [&_.katex]:align-middle">
-				<Nodes nodes={preview} />
-			</span>
-			<span class="flex shrink-0 items-center gap-1.5">Answer <ArrowDown class="size-3" /></span>
-		</Button>
-	{/if}
-	<div
-		hidden={!expanded}
-		bind:this={card}
-		data-testid="question-dock"
-		data-question-layout={columns ? 'columns' : 'stacked'}
-		data-dock-viewport=""
-		class="relative rounded-xl border bg-card shadow-sm"
-	>
-		<div
-			data-dock-scroll-area={columns ? undefined : ''}
-			data-testid={columns ? 'question-columns' : undefined}
-			class={columns
-				? 'grid'
-				: cn('max-h-[42dvh] overflow-y-auto overscroll-contain', STACKED_AREA_PAD)}
-			style:grid-template-columns={columns ? `minmax(0, 1fr) ${columns.answer}px` : undefined}
-		>
+	<div bind:this={viewport} data-dock-viewport="" class="overscroll-contain">
+		<div bind:this={body}>
+			{#if requiresReveal}
+				<InputGroup.Root class="mb-2 bg-card" data-testid="reading-thinking-field">
+					<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
+						Thinking while reading
+					</InputGroup.Addon>
+					<InputGroup.Textarea
+						bind:value={draft.readingThinking}
+						aria-label="Thinking while reading"
+						placeholder="Whatever comes to mind as you read."
+						class="max-h-40 min-h-8 px-3 pt-0"
+						onkeydown={readingKey}
+					/>
+				</InputGroup.Root>
+			{/if}
+			{#if revealPending}
+				<Button
+					variant="outline"
+					data-testid="teach-check-reveal"
+					class="h-auto w-full justify-start gap-3 rounded-xl bg-card px-4 py-3"
+					onclick={openQuestion}
+				>
+					<span
+						class="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"
+					>
+						<Play class="size-3.5" />
+					</span>
+					<span class="min-w-0 flex-1 text-left">
+						<span class="block">Check your understanding</span>
+						<span class="block truncate text-xs text-muted-foreground">
+							<Nodes nodes={preview} />
+						</span>
+					</span>
+					<span class="flex shrink-0 items-center gap-1.5 text-xs">
+						Open <ArrowDown class="size-3" />
+					</span>
+				</Button>
+			{:else if !expanded}
+				<Button
+					variant="outline"
+					class="w-full justify-start gap-3 rounded-xl bg-card"
+					onclick={openQuestion}
+				>
+					<span class="text-xs font-medium text-muted-foreground">{label}</span>
+					<span class="min-w-0 flex-1 truncate text-left [&_.katex]:align-middle">
+						<Nodes nodes={preview} />
+					</span>
+					<span class="flex shrink-0 items-center gap-1.5">
+						Answer <ArrowDown class="size-3" />
+					</span>
+				</Button>
+			{/if}
 			<div
-				data-dock-scroll-area={columns ? '' : undefined}
-				class={columns
-					? cn('max-h-[42dvh] min-w-0 overflow-y-auto overscroll-contain', QUESTION_COLUMN_PAD)
-					: 'contents'}
+				hidden={!expanded}
+				bind:this={card}
+				data-testid="question-dock"
+				data-question-layout={columns ? 'columns' : 'stacked'}
+				class="relative rounded-xl border bg-card shadow-sm"
 			>
-				<div bind:this={questionPart} data-question-part="">
-					<div class={QC_LABEL}>
-						{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
-					</div>
-					<div class={QC_QUESTION}><ToolContent content={question.question} /></div>
-					{#if question.details}<div class={QC_CONTEXT}>
-							<ToolContent content={question.details} />
-						</div>{/if}
-				</div>
-			</div>
-			{#if !isText}
-				{@const trailing = question.options.length}
 				<div
-					class={columns ? cn('max-h-[42dvh] min-h-0 min-w-0', ANSWER_COLUMN_FRAME) : 'contents'}
+					data-dock-scroll-area={columns ? undefined : ''}
+					data-testid={columns ? 'question-columns' : undefined}
+					data-dock-height-region={columns ? '' : undefined}
+					class={columns
+						? 'grid'
+						: cn(
+								'max-h-[var(--dock-max-h,42dvh)] overflow-y-auto overscroll-contain',
+								STACKED_AREA_PAD
+							)}
+					style:grid-template-columns={columns ? `minmax(0, 1fr) ${columns.answer}px` : undefined}
 				>
 					<div
 						data-dock-scroll-area={columns ? '' : undefined}
 						class={columns
-							? cn('flex min-h-0 flex-col overflow-y-auto overscroll-contain', ANSWER_OPTIONS_PAD)
+							? cn(
+									'max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto overscroll-contain',
+									QUESTION_COLUMN_PAD
+								)
 							: 'contents'}
 					>
-						<div bind:this={optionsPart} data-question-options="">
+						<div bind:this={questionPart} data-question-part="">
+							<div class={QC_LABEL}>
+								{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
+							</div>
+							<div class={QC_QUESTION}><ToolContent content={question.question} /></div>
+							{#if question.details}<div class={QC_CONTEXT}>
+									<ToolContent content={question.details} />
+								</div>{/if}
+						</div>
+					</div>
+					{#if !isText}
+						{@const trailing = question.options.length}
+						<div
+							class={columns
+								? cn('max-h-[var(--dock-max-h,42dvh)] min-h-0 min-w-0', ANSWER_COLUMN_FRAME)
+								: 'contents'}
+						>
 							<div
-								class={QC_OPTION_LIST}
-								role={mode === 'multi-select' ? 'group' : 'radiogroup'}
-								aria-label="Answer options"
+								data-dock-scroll-area={columns ? '' : undefined}
+								class={columns
+									? cn(
+											'flex min-h-0 flex-col overflow-y-auto overscroll-contain',
+											ANSWER_OPTIONS_PAD
+										)
+									: 'contents'}
 							>
-								{#each question.options as option, i (option.value)}
-									{@const selected = draft.selection.selected.has(i)}
-									{@const letter = displayedOptionLetter(question.optionOrder, i + 1)}
+								<div bind:this={optionsPart} data-question-options="">
 									<div
-										role={mode === 'multi-select' ? 'checkbox' : 'radio'}
-										aria-checked={selected}
-										tabindex="-1"
-										data-question-row={i}
-										class={selectionClass(selected, i)}
-										onclick={(event) => {
-											if (!(event.target as HTMLElement).closest('a, button, input')) act(i);
-										}}
-										onkeydown={(event) => {
-											if (
-												event.key === ' ' &&
-												event.target === event.currentTarget &&
-												!event.defaultPrevented &&
-												!event.altKey &&
-												!event.ctrlKey &&
-												!event.metaKey
-											) {
-												event.preventDefault();
-												row = i;
-												act(i);
-											}
-										}}
+										class={QC_OPTION_LIST}
+										role={mode === 'multi-select' ? 'group' : 'radiogroup'}
+										aria-label="Answer options"
 									>
-										{@render indicator(selected, mode === 'multi-select', letter)}
-										{@render optionContent(option)}
+										{#each question.options as option, i (option.value)}
+											{@const selected = draft.selection.selected.has(i)}
+											{@const letter = displayedOptionLetter(question.optionOrder, i + 1)}
+											<div
+												role={mode === 'multi-select' ? 'checkbox' : 'radio'}
+												aria-checked={selected}
+												tabindex="-1"
+												data-question-row={i}
+												class={selectionClass(selected, i)}
+												onclick={(event) => {
+													if (!(event.target as HTMLElement).closest('a, button, input')) act(i);
+												}}
+												onkeydown={(event) => {
+													if (
+														event.key === ' ' &&
+														event.target === event.currentTarget &&
+														!event.defaultPrevented &&
+														!event.altKey &&
+														!event.ctrlKey &&
+														!event.metaKey
+													) {
+														event.preventDefault();
+														row = i;
+														act(i);
+													}
+												}}
+											>
+												{@render indicator(selected, mode === 'multi-select', letter)}
+												{@render optionContent(option)}
+											</div>
+										{/each}
+										{#if question.kind === 'quiz'}
+											<button
+												type="button"
+												data-question-row={trailing}
+												aria-pressed={draft.selection.dontKnow}
+												class={selectionClass(draft.selection.dontKnow, trailing, true)}
+												onclick={() => act(trailing)}
+											>
+												{@render indicator(draft.selection.dontKnow, false)}
+												<span>I don't know</span>
+											</button>
+										{:else}
+											<div
+												data-question-row={trailing}
+												class={selectionClass(
+													draft.selection.otherSelected,
+													trailing,
+													!draft.selection.otherSelected
+												)}
+											>
+												<button
+													type="button"
+													class="flex items-center gap-2"
+													aria-pressed={draft.selection.otherSelected}
+													onclick={selectOther}
+												>
+													{@render indicator(
+														draft.selection.otherSelected,
+														mode === 'multi-select'
+													)}
+													Other…
+												</button>
+												<Input
+													bind:ref={otherInput}
+													value={draft.other}
+													class="h-5 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
+													aria-label="Type your own answer"
+													placeholder="Type your own answer…"
+													oninput={(event) => {
+														draft.other = event.currentTarget.value;
+														if (!draft.selection.otherSelected)
+															draft.selection = toggleOther(mode, draft.selection);
+													}}
+													onkeydown={otherKey}
+												/>
+											</div>
+										{/if}
 									</div>
-								{/each}
+								</div>
 								{#if question.kind === 'quiz'}
-									<button
-										type="button"
-										data-question-row={trailing}
-										aria-pressed={draft.selection.dontKnow}
-										class={selectionClass(draft.selection.dontKnow, trailing, true)}
-										onclick={() => act(trailing)}
-									>
-										{@render indicator(draft.selection.dontKnow, false)}
-										<span>I don't know</span>
-									</button>
-								{:else}
 									<div
-										data-question-row={trailing}
-										class={selectionClass(
-											draft.selection.otherSelected,
-											trailing,
-											!draft.selection.otherSelected
-										)}
+										bind:this={confidencePart}
+										data-question-confidence=""
+										class={CONFIDENCE_ROW_PAD}
 									>
-										<button
-											type="button"
-											class="flex items-center gap-2"
-											aria-pressed={draft.selection.otherSelected}
-											onclick={selectOther}
-										>
-											{@render indicator(draft.selection.otherSelected, mode === 'multi-select')}
-											Other…
-										</button>
-										<Input
-											bind:ref={otherInput}
-											value={draft.other}
-											class="h-5 min-w-0 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
-											aria-label="Type your own answer"
-											placeholder="Type your own answer…"
-											oninput={(event) => {
-												draft.other = event.currentTarget.value;
-												if (!draft.selection.otherSelected)
-													draft.selection = toggleOther(mode, draft.selection);
-											}}
-											onkeydown={otherKey}
+										<ConfidenceSlider
+											index={draft.confidenceIndex}
+											disabled={draft.selection.dontKnow}
+											onchange={(index) => (draft.confidenceIndex = index)}
 										/>
 									</div>
 								{/if}
 							</div>
 						</div>
-						{#if question.kind === 'quiz'}
-							<div
-								bind:this={confidencePart}
-								data-question-confidence=""
-								class={CONFIDENCE_ROW_PAD}
-							>
-								<ConfidenceSlider
-									index={draft.confidenceIndex}
-									disabled={draft.selection.dontKnow}
-									onchange={(index) => (draft.confidenceIndex = index)}
-								/>
-							</div>
-						{/if}
-					</div>
+					{/if}
 				</div>
-			{/if}
+				<form
+					class="border-t p-2"
+					onsubmit={(event) => {
+						event.preventDefault();
+						submit();
+					}}
+				>
+					<InputGroup.Root class="bg-background/60">
+						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
+							{isText ? 'Your answer' : 'Your thinking'}
+						</InputGroup.Addon>
+						{#if isText}
+							<InputGroup.Textarea
+								bind:value={draft.text}
+								aria-label="Your answer"
+								placeholder="Type your answer…"
+								class="max-h-40 min-h-10 px-3"
+								onkeydown={fieldKey}
+							/>
+						{:else}
+							<InputGroup.Textarea
+								bind:ref={thinkingInput}
+								bind:value={draft.thinking}
+								aria-label="Your thinking"
+								placeholder="Why this answer? Whatever comes to mind."
+								class={cn('max-h-40 px-3', teach ? 'min-h-[4.5rem]' : 'min-h-10')}
+								onkeydown={fieldKey}
+							/>
+						{/if}
+						<InputGroup.Addon align="block-end" class="flex-wrap">
+							<span aria-hidden="true" class="text-xs font-normal text-muted-foreground">
+								{compacting ? 'compacting session…' : '↵ submits · ⇧↵ newline'}
+							</span>
+							<div class="ml-auto flex items-center gap-2">
+								{@render models?.()}
+								{#if busy}<Button
+										type="button"
+										size="icon-sm"
+										variant="ghost"
+										aria-label="Stop"
+										onclick={onstop}
+									>
+										<Square class="size-4" />
+									</Button>{/if}
+								<Button type="submit" size="sm" disabled={!canSubmit || busy || compacting}>
+									Submit answer
+								</Button>
+							</div>
+						</InputGroup.Addon>
+					</InputGroup.Root>
+				</form>
+			</div>
 		</div>
-		<form
-			class="border-t p-2"
-			onsubmit={(event) => {
-				event.preventDefault();
-				submit();
-			}}
-		>
-			<InputGroup.Root class="bg-background/60">
-				<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
-					{isText ? 'Your answer' : 'Your thinking'}
-				</InputGroup.Addon>
-				{#if isText}
-					<InputGroup.Textarea
-						bind:value={draft.text}
-						aria-label="Your answer"
-						placeholder="Type your answer…"
-						class="max-h-40 min-h-10 px-3"
-						onkeydown={fieldKey}
-					/>
-				{:else}
-					<InputGroup.Textarea
-						bind:ref={thinkingInput}
-						bind:value={draft.thinking}
-						aria-label="Your thinking"
-						placeholder="Why this answer? Whatever comes to mind."
-						class={cn('max-h-40 px-3', teach ? 'min-h-[4.5rem]' : 'min-h-10')}
-						onkeydown={fieldKey}
-					/>
-				{/if}
-				<InputGroup.Addon align="block-end" class="flex-wrap">
-					<span aria-hidden="true" class="text-xs font-normal text-muted-foreground">
-						{compacting ? 'compacting session…' : '↵ submits · ⇧↵ newline'}
-					</span>
-					<div class="ml-auto flex items-center gap-2">
-						{@render models?.()}
-						{#if busy}<Button
-								type="button"
-								size="icon-sm"
-								variant="ghost"
-								aria-label="Stop"
-								onclick={onstop}
-							>
-								<Square class="size-4" />
-							</Button>{/if}
-						<Button type="submit" size="sm" disabled={!canSubmit || busy || compacting}>
-							Submit answer
-						</Button>
-					</div>
-				</InputGroup.Addon>
-			</InputGroup.Root>
-		</form>
 	</div>
 </div>

@@ -66,18 +66,25 @@ export class QuestionLayoutState {
 	#deferred = false;
 	#host: HTMLElement | null = null;
 
+	/** Late-content watching follows these three alone; a width change is the solver's business. */
+	readonly #enabled: boolean;
+	readonly #identity: unknown;
+	readonly #arrangement: 'columns' | 'stacked';
+
 	constructor(source: () => QuestionLayoutSource) {
+		this.#enabled = $derived(source().request !== null);
+		this.#identity = $derived(source().identity);
+		this.#arrangement = $derived(arrangement(this.layout));
 		$effect(() => {
 			const src = source();
 			const version = this.#version;
 			untrack(() => this.#decide(src, version));
 		});
 		$effect(() => {
-			const src = source();
-			void src.identity;
-			void this.layout?.kind;
-			if (!src.request) return;
-			return untrack(() => this.#watchLateContent(src));
+			if (!this.#enabled) return;
+			void this.#identity;
+			void this.#arrangement;
+			return untrack(() => this.#watchLateContent(source()));
 		});
 		$effect(() => () => {
 			this.#host?.remove();
