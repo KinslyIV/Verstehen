@@ -191,9 +191,11 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   The socket stays open and xterm keeps processing output while hidden. A removed pane, replaced
   terminal id, or forgotten session disposes the frontend xterm and socket. Backend terminal
   lifetimes are controlled by reconciliation and session deletion.
-- **Eviction.** Mounting a Code page counts as viewing the session. The cache keeps the five most
-  recently viewed sessions, evicting the oldest unmounted session's xterms when over the limit.
-  The evicted session retains its layout. Its next visit attaches new xterms and replays scrollback.
+- **Eviction.** Mounting a Code page counts as viewing the session. The cache keeps at most the two
+  most recently viewed sessions, evicting the oldest unmounted session's xterms when over the limit,
+  and also disposes an unmounted session's xterms after 10 minutes hidden (`IDLE_XTERM_TIMEOUT_MS`);
+  remounting before the timer fires cancels it. An evicted session retains its layout and backend
+  PTYs. Its next visit attaches new xterms and replays scrollback.
 - **Reload reattaches.** With no live state, the page calls the restore route: the server reconciles
   the saved layout (running panes reattach, missing or exited ones start fresh, orphans close) and
   the page starts from its answer; a session never saved gets one shell tab, sent with the reconcile.

@@ -14,7 +14,12 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
-None right now.
+- **Code terminal idle eviction timeout set to 10 minutes (`IDLE_XTERM_TIMEOUT_MS`):** unmounted
+  Code sessions' frontend xterms and sockets are disposed after 10 minutes hidden (while keeping
+  their layout and backend PTYs, so returning replays scrollback losslessly). Alternative: a shorter
+  (e.g. 2–5 min) or longer (e.g. 30 min) timeout, or a user setting. Consequence: hidden terminals
+  stop holding xterm scrollback buffers after 10 minutes away, at the cost of a brief scrollback
+  replay when returning after a longer break; trivial to adjust in one constant.
 
 ## Constraints
 
