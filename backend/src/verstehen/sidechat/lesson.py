@@ -210,7 +210,7 @@ def answered_question_markdown(
         lines.append(f"The learner's stated confidence: {answer.confidence:g}%.")
     thinking = answer.thinking if answer.thinking is not None else answer.note
     if thinking and thinking.strip():
-        lines.append(f"*The learner's thinking:* {thinking.strip()}")
+        lines.append(f"*The learner's notes:* {thinking.strip()}")
     if answer.explanation:
         lines.append(f"**Explanation shown to the learner:** {answer.explanation}")
     if answer.committed:
@@ -243,7 +243,7 @@ def practice_thinking_markdown(entry: MarkerEntry) -> str | None:
     text = entry.details.get("text") if isinstance(entry.details, dict) else None
     if not isinstance(text, str) or not text.strip():
         return None
-    return f"### Learner (thinking on the problem)\n\n{text.strip()}"
+    return f"### Learner (notes on the problem)\n\n{text.strip()}"
 
 
 def outcome_label(outcome: str) -> str:

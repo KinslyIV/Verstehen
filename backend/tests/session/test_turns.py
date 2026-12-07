@@ -128,6 +128,7 @@ def session_service_for(turn_service: TurnService) -> SessionService:
         turn_service.extraction_service,
         turn_service.extraction_service.graph_store,
         asyncio.Lock(),
+        restore_handoff=turn_service.delivery_service.restore_handoff,
     )
 
 
@@ -315,6 +316,58 @@ def test_error_then_retry_hides_failed_attempt_from_model(tmp_path: Path):
             await completed(await start(turn_service, session_id, "retry"))
             assert len(await turn_service.entries_store.list(session_id)) == 3
             assert not any(isinstance(message, ModelResponse) for message in calls[1])
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "response", [{}, {"thinking": "Reasoning only"}, {"text": " \n "}]
+)
+def test_empty_length_response_can_be_retried(tmp_path: Path, response: dict):
+    async def scenario():
+        model = scripted(
+            tmp_path, [{**response, "stop_reason": "length"}, {"text": "A reply"}]
+        )
+        async with turn_service_context(tmp_path, model) as (service, session_id):
+            run = await start(service, session_id)
+            await completed(run)
+            error = (
+                "The model hit an output limit before this response produced a reply. "
+                "Lower the thinking level if supported. If Retry isn't available, send a new message to continue."
+            )
+            sessions = session_service_for(service)
+            snapshot = await sessions.get(session_id)
+            assert not isinstance(snapshot, Refused)
+            assert snapshot.turn_error == error
+            assert isinstance(reply := snapshot.entries[-1], AssistantEntry)
+            assert (reply.stop_reason, reply.error_text) == ("error", error)
+            assert [
+                event.message for event in run.log if event.type == "message_end"
+            ] == [reply]
+
+            await completed(await start(service, session_id, "retry"))
+            entries = await service.entries_store.list(session_id)
+            assert len(entries) == 3 and entries[1] == reply
+            assert isinstance(recovered := entries[-1], AssistantEntry)
+            assert recovered.stop_reason == "stop" and recovered.error_text is None
+
+    asyncio.run(scenario())
+
+
+def test_visible_length_response_keeps_partial_text(tmp_path: Path):
+    async def scenario():
+        model = scripted(
+            tmp_path, [{"text": "A partial reply", "stop_reason": "length"}]
+        )
+        async with turn_service_context(tmp_path, model) as (service, session_id):
+            await completed(await start(service, session_id))
+            entries = await service.entries_store.list(session_id)
+            assert isinstance(reply := entries[-1], AssistantEntry)
+            assert reply.stop_reason == "length" and reply.error_text is None
+            assert (
+                reply.parts[0].type == "text"
+                and reply.parts[0].text == "A partial reply"
+            )
 
     asyncio.run(scenario())
 

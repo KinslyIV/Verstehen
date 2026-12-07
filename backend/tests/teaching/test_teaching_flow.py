@@ -45,7 +45,12 @@ from verstehen.teaching.delivery import (
     SEND_TO_USER_DELIVERY_RULE,
 )
 from verstehen.teaching.handoff import HANDOFF_TEXT
-from verstehen.teaching.phases import handoff_owed, has_probe_done, phase_at
+from verstehen.teaching.phases import (
+    LEGACY_PROBE_DONE_ACK,
+    handoff_owed,
+    has_probe_done,
+    phase_at,
+)
 from verstehen.teaching.plan.history import current_plan, plan_blocks_for
 from verstehen.teaching.plan.mermaid import parse_mermaid_plan
 from verstehen.teaching.plan.tool import PLAN_NODE_IDS_REMINDER
@@ -119,6 +124,8 @@ def test_truncated_teacher_response_does_not_dispatch_research(tmp_path: Path):
             )
             await completed(await start(service, session))
             entries = await service.entries_store.list(session)
+            assert isinstance(truncated := entries[-3], AssistantEntry)
+            assert truncated.stop_reason == "length" and truncated.error_text is None
             result = next(
                 entry
                 for entry in entries
@@ -158,6 +165,7 @@ def test_probe_done_refuses_while_question_is_pending(tmp_path: Path):
             await completed(await start(service, session_id))
             entries = await service.entries_store.list(session_id)
             result = next(entry for entry in entries if entry.kind == "tool_result")
+            assert result.is_error
             assert result.details == {
                 "ok": False,
                 "error": (
@@ -181,7 +189,6 @@ def test_probe_done_refuses_when_already_concluded(tmp_path: Path):
                         call("probe_done", ASSESSMENT),
                     ]
                 },
-                {"text": "Ready."},
                 {"text": "Planning."},
             ],
         )
@@ -189,6 +196,7 @@ def test_probe_done_refuses_when_already_concluded(tmp_path: Path):
             await completed(await start(service, session_id))
             entries = await service.entries_store.list(session_id)
             results = [entry for entry in entries if entry.kind == "tool_result"]
+            assert [result.is_error for result in results] == [False, True]
             assert [result.details for result in results] == [
                 {"ok": True},
                 {
@@ -196,6 +204,32 @@ def test_probe_done_refuses_when_already_concluded(tmp_path: Path):
                     "error": "The probe is already concluded — probe_done fires exactly once.",
                 },
             ]
+
+    asyncio.run(scenario())
+
+
+def test_invalid_probe_done_can_retry_then_handoff(tmp_path: Path):
+    async def scenario():
+        model = scripted(
+            tmp_path,
+            [
+                {"tool_calls": [call("probe_done", {"assessment": {"strands": []}})]},
+                {"tool_calls": [call("probe_done", ASSESSMENT)]},
+                {"text": "The teacher is ready."},
+            ],
+        )
+        async with turn_service_context(tmp_path, model) as (service, session_id):
+            await completed(await start(service, session_id))
+            if teacher := service.runtimes.get(session_id).run:
+                await completed(teacher)
+            entries = await service.entries_store.list(session_id)
+            results = [entry for entry in entries if isinstance(entry, ToolResultEntry)]
+            assert [result.is_error for result in results] == [True, False]
+            assert results[1].details == {"ok": True}
+            assert any(
+                entry.kind == "marker" and entry.marker_type == "probe-handoff"
+                for entry in entries
+            )
 
     asyncio.run(scenario())
 
@@ -232,16 +266,8 @@ def test_probe_ack_switches_to_teacher_and_handoff_marker_is_saved_before_infere
                         tool_call_id="assessment",
                     )
                 }
-            elif requests == 2:
-                assert "probe_done" in names
-                result = messages[-1].parts[0]
-                assert (
-                    isinstance(result, ToolReturnPart)
-                    and result.content == PROBE_DONE_ACK_TEXT
-                )
-                assert result.metadata == {"ok": True}
-                yield "Probe complete."
             else:
+                assert requests == 2
                 assert names == {
                     "quiz",
                     "ask_user_question",
@@ -256,11 +282,18 @@ def test_probe_ack_switches_to_teacher_and_handoff_marker_is_saved_before_infere
                     "visual",
                     "pdf",
                 }
-                assert messages[-1].parts[0].content == HANDOFF_TEXT
-                entries = await service.entries_store.list(session_id)
-                assert entries[-2].kind == "assistant" and isinstance(
-                    entries[-1], MarkerEntry
+                assert any(
+                    isinstance(part, UserPromptPart) and part.content == HANDOFF_TEXT
+                    for part in messages[-1].parts
                 )
+                entries = await service.entries_store.list(session_id)
+                assert isinstance(ack := entries[-2], ToolResultEntry)
+                assert (ack.text, ack.is_error, ack.details) == (
+                    PROBE_DONE_ACK_TEXT,
+                    False,
+                    {"ok": True},
+                )
+                assert isinstance(entries[-1], MarkerEntry)
                 assert entries[-1].entry_id == f"steer_probe_{session_id}"
                 assert entries[-1].details == {"chatId": session_id}
                 assert entries[-1].content == HANDOFF_TEXT
@@ -278,29 +311,26 @@ def test_probe_ack_switches_to_teacher_and_handoff_marker_is_saved_before_infere
             if teacher is not None:
                 assert teacher is not probe
                 await completed(teacher)
-            assert requests == 3
+            assert requests == 2
 
     asyncio.run(scenario())
 
 
 def test_handoff_waits_for_pending_question_and_recovers_through_input(tmp_path: Path):
     async def scenario():
-        model = scripted(
-            tmp_path,
-            [
-                {"tool_calls": [call("probe_done", ASSESSMENT)]},
-                PROBE_REPLY,
-                {"text": "The map is ready to make."},
-            ],
-        )
+        model = scripted(tmp_path, [{"text": "The map is ready to make."}])
         async with turn_service_context(tmp_path, model) as (service, session_id):
-            await completed(await start(service, session_id))
-            entries = await service.entries_store.list(session_id)
+            owner, ack = probe_assessment()
+            assert isinstance(owner, AssistantEntry)
+            owner.parts.append(probe_call("open"))
+            entries = [owner, ack]
+            await service.entries_store.append(session_id, entries)
+            await session_service_for(service).get(session_id)
             assert handoff_owed(entries)
             assert service.runtimes.get(session_id).run is None
             refused = await service.start(session_id, TurnInput(type="handoff"))
             assert isinstance(refused, Refused) and refused.status == 400
-            assert await service.dismiss(session_id, dismissal("call-2-0")) is False
+            assert await service.dismiss(session_id, dismissal("open")) is False
             accepted = await service.start(session_id, TurnInput(type="handoff"))
             assert isinstance(accepted, Continue) and accepted.state.run is not None
             await completed(accepted.state.run)
@@ -313,13 +343,50 @@ def test_handoff_is_owed_after_probe_until_marker_or_learner_message():
     entries = probe_assessment()
     assert not handoff_owed(entries[:1])
     assert handoff_owed(entries)
+    assert not needs_continuation(entries)
     marker = MarkerEntry(marker_type="probe-handoff", content=HANDOFF_TEXT)
     assert not handoff_owed([*entries, marker])
     assert not handoff_owed([*entries, UserEntry(text="Please focus on periods.")])
+    assert not handoff_owed(
+        [*entries, AssistantEntry(parts=[SavedText(text="A reply")])]
+    )
     projected = to_llm_messages([*entries, marker])
     assert isinstance(projected[-1], ModelRequest)
     assert isinstance(part := projected[-1].parts[0], UserPromptPart)
     assert part.content == HANDOFF_TEXT
+
+
+def test_later_answer_owes_a_reaction_even_if_the_batch_contains_probe_done():
+    owner, ack = probe_assessment()
+    assert isinstance(owner, AssistantEntry)
+    owner.parts.append(probe_call("quiz"))
+    answer = ToolResultEntry(
+        tool_call_id="quiz",
+        tool_name="probe",
+        text="Answered",
+        details={
+            "kind": "quiz",
+            "question_text": "Which option?",
+            "dont_know": False,
+            "answers": [],
+        },
+    )
+    assert handoff_owed([owner, ack])
+    assert not needs_continuation([owner, ack])
+    assert not handoff_owed([owner, ack, answer])
+    assert needs_continuation([owner, ack, answer])
+
+
+def test_legacy_probe_closing_sentence_keeps_the_handoff_owed():
+    owner, ack = probe_assessment()
+    assert isinstance(ack, ToolResultEntry)
+    ack.text = LEGACY_PROBE_DONE_ACK
+    closing = AssistantEntry(parts=[SavedText(text="Ready to plan.")])
+    entries = [owner, ack, closing]
+    assert handoff_owed(entries)
+    assert not handoff_owed(
+        [*entries, MarkerEntry(marker_type="probe-handoff", content=HANDOFF_TEXT)]
+    )
 
 
 def test_handoff_route_refuses_when_nothing_is_owed(tmp_path: Path):
@@ -692,6 +759,16 @@ def test_narration_guard_credits_only_prior_delivery_in_response_and_blocks_at_m
             nonlocal requests
             requests += 1
             assert SEND_TO_USER_DELIVERY_RULE in (info.instructions or "")
+            description = next(
+                tool.description
+                for tool in info.function_tools
+                if tool.name == "send_to_user"
+            )
+            assert (
+                description is not None
+                and "MUST be sent using this tool" in description
+            )
+            assert "commentary through this tool" in description
             reasons.append(str(messages[-1].parts))
             yield {-1: DeltaThinkingPart(content="summary", signature=signature)}
             question = DeltaToolCall(
@@ -771,7 +848,6 @@ def test_probe_handoff_keeps_turn_in_flight_across_transition(tmp_path: Path):
             tmp_path,
             [
                 {"tool_calls": [call("probe_done", ASSESSMENT)]},
-                {"text": "Probe complete."},
                 {"text": "Teacher took over."},
             ],
         )
@@ -854,7 +930,6 @@ def test_failed_probe_handoff_releases_turn_in_flight_and_settles(tmp_path: Path
             tmp_path,
             [
                 {"tool_calls": [call("probe_done", ASSESSMENT)]},
-                {"text": "Probe complete."},
                 {"text": "Recovered handoff."},
             ],
         )
@@ -909,7 +984,7 @@ def test_failed_probe_handoff_releases_turn_in_flight_and_settles(tmp_path: Path
             assert snapshot.turn_error == "Handoff compaction failed"
             assert handoff_owed(snapshot.entries)
 
-            recovered = await service.start(session_id, TurnInput(type="handoff"))
+            recovered = await service.start(session_id, TurnInput(type="retry"))
             assert isinstance(recovered, Continue) and recovered.state.run is not None
             await completed(recovered.state.run)
             assert not handoff_owed(await service.entries_store.list(session_id))

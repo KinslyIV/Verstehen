@@ -282,49 +282,11 @@ const probeDone: api.Entry[] = [
 	}
 ];
 
-test('mount_sends_a_saved_owed_handoff_once_before_continue', async () => {
+test('a_saved_probe_assessment_leaves_the_handoff_to_the_server', async () => {
 	vi.mocked(api.getSession).mockResolvedValue(record(probeDone));
 	await controller.load();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'handoff' },
-		expect.any(AbortSignal)
-	);
-});
-
-test('sync_sends_an_owed_handoff_when_the_turn_and_question_clear', async () => {
-	await controller.load();
-	vi.mocked(api.getSession).mockResolvedValueOnce({ ...record(probeDone), turn_error: 'Failed' });
-	await controller.synchronize();
-	vi.mocked(api.getSession).mockResolvedValueOnce(record([...probeDone, questionBatch('open')]));
 	await controller.synchronize();
 	expect(api.postInput).not.toHaveBeenCalled();
-	vi.mocked(api.getSession).mockResolvedValue(
-		record([
-			...probeDone,
-			questionBatch('open'),
-			{ ...questionResult('open'), details: { dismissed: true } }
-		])
-	);
-	await controller.synchronize();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'handoff' },
-		expect.any(AbortSignal)
-	);
-});
-
-test('sync_recovers_an_owed_handoff_after_a_transient_input_error', async () => {
-	vi.mocked(api.getSession).mockResolvedValue(record(probeDone));
-	vi.mocked(api.postInput).mockRejectedValueOnce(new Error('Connection interrupted'));
-	await controller.load();
-	expect(controller.error).toBe('Connection interrupted');
-	await controller.synchronize();
-	expect(controller.error).toBeNull();
-	expect(vi.mocked(api.postInput).mock.calls.map(([, input]) => input)).toEqual([
-		{ type: 'handoff' },
-		{ type: 'handoff' }
-	]);
 });
 
 test('mount_attaches_to_a_running_turn_then_follows_the_server_started_handoff', async () => {

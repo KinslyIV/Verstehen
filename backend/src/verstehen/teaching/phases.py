@@ -2,7 +2,27 @@ import json
 from collections.abc import Iterator, Sequence
 from typing import Literal
 
-from verstehen.store.entries import AssistantEntry, Entry, ToolCallPart, ToolResultEntry
+from verstehen.store.entries import (
+    AssistantEntry,
+    Entry,
+    MarkerEntry,
+    ToolCallPart,
+    ToolResultEntry,
+)
+from verstehen.teaching.questions.validation import QUESTION_SCHEMAS
+
+LEGACY_PROBE_DONE_ACK = (
+    "Assessment recorded — it is shown to the learner now and the teacher plans from it. "
+    "Say your closing sentence and end your turn; the teaching phase takes over from here."
+)
+
+
+def is_clean_probe_result(entry: ToolResultEntry) -> bool:
+    return (
+        entry.tool_name == "probe_done"
+        and not entry.is_error
+        and not (isinstance(entry.details, dict) and entry.details.get("ok") is False)
+    )
 
 
 def probe_done_result_ids(entries: Sequence[Entry]) -> set[str]:
@@ -20,12 +40,8 @@ def probe_done_result_ids(entries: Sequence[Entry]) -> set[str]:
             )
         elif (
             isinstance(entry, ToolResultEntry)
-            and entry.tool_name == "probe_done"
             and entry.tool_call_id in calls
-            and not entry.is_error
-            and not (
-                isinstance(entry.details, dict) and entry.details.get("ok") is False
-            )
+            and is_clean_probe_result(entry)
         ):
             results.add(entry.entry_id)
     return results
@@ -70,13 +86,52 @@ def phase_at(
     return phase
 
 
+def tail_ignoring_display_markers(entries: Sequence[Entry]) -> Sequence[Entry]:
+    end = len(entries)
+    while (
+        end
+        and isinstance(entry := entries[end - 1], MarkerEntry)
+        and entry.marker_type
+        in ("side-question", "side-question-told", "plan-block", "compaction")
+    ):
+        end -= 1
+    return entries if end == len(entries) else entries[:end]
+
+
 def handoff_owed(entries: Sequence[Entry]) -> bool:
-    concluded = probe_done_result_ids(entries)
-    for entry in reversed(entries):
-        if entry.entry_id in concluded:
+    tail = tail_ignoring_display_markers(entries)
+    if not tail:
+        return False
+    closing = tail[-1]
+    legacy_closing = (
+        closing.kind == "assistant"
+        and closing.stop_reason == "stop"
+        and all(part.type != "tool_call" for part in closing.parts)
+    )
+    end = len(tail) - 1 if legacy_closing else len(tail)
+    start = end
+    while start and tail[start - 1].kind == "tool_result":
+        start -= 1
+    if start == end or not start or tail[start - 1].kind != "assistant":
+        return False
+    concluded = probe_done_result_ids(tail[start - 1 : end])
+    for entry in reversed(tail[start:end]):
+        assert isinstance(entry, ToolResultEntry)
+        if entry.entry_id in concluded and (
+            not legacy_closing or entry.text == LEGACY_PROBE_DONE_ACK
+        ):
             return True
-        if entry.kind == "user" or (
-            entry.kind == "marker" and entry.marker_type == "probe-handoff"
+        if (
+            entry.tool_name in QUESTION_SCHEMAS
+            and isinstance(entry.details, dict)
+            and (
+                (entry.is_error and entry.details.get("question_recovery") is True)
+                or (
+                    not entry.is_error
+                    and entry.details.get("kind") in ("quiz", "ask", "explain")
+                    and not entry.details.get("dismissed")
+                )
+            )
         ):
             return False
     return False

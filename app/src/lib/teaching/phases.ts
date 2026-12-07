@@ -28,7 +28,6 @@ export function phaseTimeline(entries: Entry[]) {
 	const timeline: Phase[] = [];
 	const calls = new Set<string>();
 	let phase: Phase = 'probe';
-	let owed = false;
 	let teachAt = -1;
 	for (const [index, entry] of entries.entries()) {
 		if (entry.kind === 'assistant') {
@@ -45,19 +44,13 @@ export function phaseTimeline(entries: Entry[]) {
 			!entry.is_error &&
 			asObject(entry.details)?.ok !== false
 		) {
-			owed = true;
 			if (phase === 'probe') {
 				phase = 'plan';
 				teachAt = teachStepIndex(entries, index + 1);
 			}
-		} else if (
-			entry.kind === 'user' ||
-			(entry.kind === 'marker' && entry.marker_type === 'probe-handoff')
-		) {
-			owed = false;
 		}
 		if (index === teachAt) phase = 'teach';
 		timeline.push(phase);
 	}
-	return { timeline, teachAt, owed };
+	return { timeline, teachAt };
 }

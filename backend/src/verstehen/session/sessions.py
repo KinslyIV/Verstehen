@@ -1,6 +1,6 @@
 import asyncio
 import time
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +30,7 @@ from verstehen.store.session_files import (
 )
 from verstehen.store.sessions import IMAGE_HASH, Session, SessionKind, SessionsStore
 from verstehen.store.settings import ModelPick
+from verstehen.teaching.phases import handoff_owed
 from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
@@ -84,6 +85,7 @@ class SessionService:
         session_files_store: SessionFilesStore | None = None,
         files_available: bool = False,
         pinned_image_hashes: Callable[[], set[str]] | None = None,
+        restore_handoff: Callable[[str], Awaitable[None]] | None = None,
     ):
         self.sessions_store = sessions_store
         self.entries_store = entries_store
@@ -101,6 +103,7 @@ class SessionService:
         self.graph_store = graph_store
         self.images_lock = images_lock
         self.pinned_image_hashes = pinned_image_hashes
+        self.restore_handoff = restore_handoff
         self._create_locks: dict[str, asyncio.Lock] = {}
 
     async def list(self) -> List[ListedSession]:
@@ -246,6 +249,21 @@ class SessionService:
         return session
 
     async def get(self, session_id: str) -> SessionSnapshot | Refused:
+        snapshot = await self._read_snapshot(session_id)
+        if (
+            self.restore_handoff is not None
+            and isinstance(snapshot, SessionSnapshot)
+            and snapshot.session.kind == "teach"
+            and not snapshot.turn_in_flight
+            and not snapshot.compacting
+            and snapshot.turn_error is None
+            and handoff_owed(snapshot.entries)
+        ):
+            await self.restore_handoff(session_id)
+            return await self._read_snapshot(session_id)
+        return snapshot
+
+    async def _read_snapshot(self, session_id: str) -> SessionSnapshot | Refused:
         runtime = self.runtimes.get(session_id)
         async with runtime.lock:
             session = await self.sessions_store.get(session_id)

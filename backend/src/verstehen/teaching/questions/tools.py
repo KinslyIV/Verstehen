@@ -201,6 +201,12 @@ class ConversationToolErrors(AbstractCapability[None]):
                 if problems is not None:
                     result.metadata = {"tool": result.tool_name, "problems": problems}
                 elif (
+                    result.tool_name == "probe_done"
+                    and isinstance(result.metadata, dict)
+                    and result.metadata.get("ok") is False
+                ):
+                    result.outcome = "failed"
+                elif (
                     result.outcome in ("retried", "failed") and result.metadata is None
                 ):
                     result.metadata = {}
