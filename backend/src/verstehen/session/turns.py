@@ -1127,25 +1127,29 @@ class TurnService:
     ) -> None:
         runtime = self.runtimes.get(session_id)
         error_text: str | None = None
+        notify = True
         try:
             await self.delivery_service.restore(session_id)
             result = await self.start(
                 session_id, TurnInput(type="handoff"), for_handoff=True
             )
-            if isinstance(result, Refused) and not (
-                result.status == 403
-                and result.reason.get("code") == "background_not_allowed"
-            ):
-                error_text = (
-                    str(result.reason.get("error", "")) or "Probe handoff failed"
-                )
+            if isinstance(result, Refused):
+                if (
+                    result.status == 403
+                    and result.reason.get("code") == "background_not_allowed"
+                ):
+                    notify = probe_run is not None
+                else:
+                    error_text = (
+                        str(result.reason.get("error", "")) or "Probe handoff failed"
+                    )
         except asyncio.CancelledError:
             raise
         except Exception as error:
             error_text = str(error)
         finally:
             await self.release_handoff_reservation(
-                runtime, session_id, probe_run, error_text
+                runtime, session_id, probe_run, error_text, notify=notify
             )
 
     async def release_handoff_reservation(
@@ -1154,6 +1158,8 @@ class TurnService:
         session_id: str,
         probe_run: TurnRun | None,
         error_text: str | None = None,
+        *,
+        notify: bool = True,
     ) -> None:
         async with runtime.lock:
             if not runtime.handoff_starting:
@@ -1163,9 +1169,10 @@ class TurnService:
                 if probe_run is not None:
                     probe_run.publish(TurnEvent(type="error", error_text=error_text))
             runtime.end_handoff()
-        self.notifications.publish(
-            Notification(type="turn-settled", session_id=session_id, kind="teach")
-        )
+        if notify:
+            self.notifications.publish(
+                Notification(type="turn-settled", session_id=session_id, kind="teach")
+            )
 
     async def pump_deliveries(self, session_id: str) -> None:
         try:

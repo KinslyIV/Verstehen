@@ -134,10 +134,20 @@ def test_probe_handoff_waits_for_background_consent_and_starts_once_when_enabled
                 delivery,
             )
 
+            events: list[str] = []
+            original_publish = service.notifications.publish
+
+            def capture(event):
+                events.append(event.type)
+                original_publish(event)
+
+            service.notifications.publish = capture
+
             await sessions.get(session_id)
             await jobs.list(session_id)
             await delivery.pump_all()
             assert requests == 0
+            assert "turn-settled" not in events
             assert service.runtimes.get(session_id).failure is None
             assert handoff_owed(await service.entries_store.list(session_id))
 
@@ -183,6 +193,20 @@ def test_legacy_send_to_user_closing_recovers_probe_handoff(tmp_path: Path):
                 ),
                 ToolResultEntry(
                     tool_call_id="send-1",
+                    tool_name="send_to_user",
+                    text="Delivered.",
+                ),
+                AssistantEntry(
+                    parts=[
+                        ToolCallPart(
+                            tool_call_id="send-2",
+                            tool_name="send_to_user",
+                            arguments={"message": "Ready to plan."},
+                        )
+                    ]
+                ),
+                ToolResultEntry(
+                    tool_call_id="send-2",
                     tool_name="send_to_user",
                     text="Delivered.",
                 ),

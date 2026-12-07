@@ -131,7 +131,7 @@ def handoff_owed(entries: Sequence[Entry]) -> bool:
     start = end
     while start and tail[start - 1].kind == "tool_result":
         start -= 1
-    if _is_send_to_user_batch(tail, start, end):
+    while _is_send_to_user_batch(tail, start, end):
         legacy_closing = True
         end = start - 1
         start = end
