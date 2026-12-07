@@ -109,7 +109,8 @@ export interface DockHeightElements {
 export function syncDockHeight(
 	{ block, viewport, body, card }: DockHeightElements,
 	columnHeight: number,
-	expanded: boolean
+	expanded: boolean,
+	beforeScrollModeChange?: (scrollWholeContent: boolean) => (() => void) | void
 ) {
 	const region = expanded ? card.querySelector<HTMLElement>(DOCK_HEIGHT_REGION) : null;
 	const cardStyle = getComputedStyle(card);
@@ -127,6 +128,11 @@ export function syncDockHeight(
 		questionMinContentHeight: region ? minContentHeight(region) : 0,
 		...(region ? { questionNaturalHeight: naturalRegionHeight(region, height(region)) } : {})
 	});
+	const wasWhole = viewport.style.overflowY === 'auto';
+	const after =
+		budget.scrollWholeContent !== wasWhole
+			? beforeScrollModeChange?.(budget.scrollWholeContent)
+			: undefined;
 	if (budget.questionMaxHeight === null) viewport.style.removeProperty('--dock-max-h');
 	else
 		viewport.style.setProperty(
@@ -135,6 +141,7 @@ export function syncDockHeight(
 		);
 	viewport.style.maxHeight = `${budget.viewportMaxHeight}px`;
 	viewport.style.overflowY = budget.scrollWholeContent ? 'auto' : 'visible';
+	after?.();
 	return budget;
 }
 

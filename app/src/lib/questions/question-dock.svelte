@@ -136,6 +136,7 @@
 	let switchPosition: { anchors: Anchor[]; focused: Element | null } | null = null;
 	let readingPosition: Anchor[] | null = null;
 	let holdingPosition = false;
+	let stopHeightHold: (() => void) | null = null;
 	const request = $derived(expanded ? layoutRequest : null);
 	const adapting = $derived(request !== null);
 	const layoutState = new QuestionLayoutState(() => ({
@@ -170,24 +171,60 @@
 	const columns = $derived(layoutState.layout?.kind === 'columns' ? layoutState.layout : null);
 	const arrangement = $derived(columns ? 'columns' : 'stacked');
 
+	$effect(() => () => stopHeightHold?.());
+
 	/** The card scrolls inside the transcript's height: caps follow every size change that moves them. */
 	$effect(() => {
 		void arrangement;
 		const [block, frame, content, panel] = [root?.parentElement, viewport, body, card];
 		if (!block || !frame || !content || !panel) return;
 		if (!columnHeight) return clearDockHeight(frame);
+		let raf = 0;
 		const measure = () =>
 			syncDockHeight(
 				{ block, viewport: frame, body: content, card: panel },
 				columnHeight,
-				expanded
+				expanded,
+				(toWhole) => {
+					if (!expanded || !questionPart || holdingPosition || switchPosition) return;
+					const anchors = captureReadingPosition(questionPart, optionsPart, !toWhole && !!columns);
+					const focused = visibleFocused(panel);
+					if (!anchors.length && !focused) return;
+					return () => {
+						stopHeightHold?.();
+						holdingPosition = true;
+						stopHeightHold = holdAcrossSwitch(
+							panel,
+							() => {
+								restoreReadingPosition(anchors);
+								if (focused && panel.ownerDocument.activeElement === focused) revealFocused(panel);
+							},
+							{
+								onStop: () => {
+									holdingPosition = false;
+									stopHeightHold = null;
+								}
+							}
+						);
+					};
+				}
 			);
+		const schedule = () => {
+			if (raf) return;
+			raf = requestAnimationFrame(() => {
+				raf = 0;
+				measure();
+			});
+		};
 		measure();
-		const observer = new ResizeObserver(measure);
+		const observer = new ResizeObserver(schedule);
 		for (const element of [block, frame, content, panel, panel.querySelector(DOCK_HEIGHT_REGION)]) {
 			if (element) observer.observe(element);
 		}
-		return () => observer.disconnect();
+		return () => {
+			if (raf) cancelAnimationFrame(raf);
+			observer.disconnect();
+		};
 	});
 
 	$effect(() => onlayout?.(layoutState.layout));
@@ -213,6 +250,8 @@
 		const { anchors, focused } = position;
 		const root = card;
 		if (!anchors.length && !focused) return;
+		stopHeightHold?.();
+		stopHeightHold = null;
 		holdingPosition = true;
 		return holdAcrossSwitch(
 			root,

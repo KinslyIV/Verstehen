@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'vitest';
+import '../../routes/layout.css';
 import { render } from 'vitest-browser-svelte';
 import QuestionDock from './question-dock.svelte';
 import { parseQuestionInput } from './question-input.js';
@@ -142,4 +143,54 @@ test('a_dock_in_a_short_transcript_scrolls_its_whole_card_with_the_thinking_fiel
 		columnHeight: 900
 	});
 	await expect.poll(() => viewport.style.overflowY).toBe('visible');
+});
+
+test('shortening_to_whole_card_scroll_keeps_the_reading_position_and_focused_thinking_field', async () => {
+	const paragraphs = Array.from(
+		{ length: 14 },
+		(_, i) =>
+			`Paragraph ${i + 1}. The company records every delivery in a ledger for the morning route.`
+	).join('\n\n');
+	const question = parseQuestionInput('probe', { ...probeArguments, question: paragraphs })!;
+	const baseProps = {
+		question,
+		expanded: true,
+		busy: false,
+		modelMenuOpen: false,
+		onexpand: () => {},
+		onstop: () => {},
+		onsubmit: () => {}
+	};
+	const screen = await render(QuestionDock, { ...baseProps, columnHeight: 520 });
+	const viewport = screen.container.querySelector<HTMLElement>('[data-dock-viewport]')!;
+	const area = screen.container.querySelector<HTMLElement>('[data-dock-scroll-area]')!;
+	await expect.poll(() => viewport.style.overflowY).toBe('visible');
+	await expect.poll(() => area.scrollHeight > area.clientHeight).toBe(true);
+
+	const p8 = screen.getByText(/Paragraph 8\./).element();
+	area.scrollTop += p8.getBoundingClientRect().top - area.getBoundingClientRect().top;
+	await expect.poll(() => area.scrollTop).toBeGreaterThan(0);
+
+	// Shrink into whole-card scrolling: Paragraph 8 stays inside the viewport rather than jumping back.
+	await screen.rerender({ ...baseProps, columnHeight: 200 });
+	await expect.poll(() => viewport.style.overflowY).toBe('auto');
+	await expect.poll(() => viewport.scrollTop).toBeGreaterThan(0);
+	const inBox = (box: DOMRect, el: Element) => {
+		const r = el.getBoundingClientRect();
+		return r.bottom > box.top && r.top < box.bottom;
+	};
+	expect(inBox(viewport.getBoundingClientRect(), p8)).toBe(true);
+
+	// Grow back to capped inner scrolling: Paragraph 8 stays in view inside the inner area.
+	await screen.rerender({ ...baseProps, columnHeight: 520 });
+	await expect.poll(() => viewport.style.overflowY).toBe('visible');
+	await expect.poll(() => area.scrollTop).toBeGreaterThan(0);
+	expect(inBox(area.getBoundingClientRect(), p8)).toBe(true);
+
+	// Focusing Your thinking before switching to whole-card scroll keeps the editor revealed.
+	const thinking = screen.getByRole('textbox', { name: 'Your thinking' }).element() as HTMLElement;
+	thinking.focus();
+	await screen.rerender({ ...baseProps, columnHeight: 200 });
+	await expect.poll(() => viewport.style.overflowY).toBe('auto');
+	expect(inBox(viewport.getBoundingClientRect(), thinking)).toBe(true);
 });
