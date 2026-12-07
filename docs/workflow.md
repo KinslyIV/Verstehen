@@ -60,17 +60,13 @@ place that names the roles and models; AGENTS.md and plans link here.
   than `make verify-live`, the user's real data, credentials. Anything that needs one is skipped
   and reported.
 
-- **User decisions (2026-11-22), 9-area test separation and 49-flow verification suite:**
-  backend pytest files (`backend/tests/<area>/`), frontend Vitest globs, and Playwright verify
-  flows (`app/verify/<area>/`) are separated into the 9 architecture areas (`session`, `teaching`,
-  `jobs`, `sidechat`, `graph`, `providers`, `store`, `sync`, `shell`), enforced by
-  `tools/test_areas.py --check`. `AREA='...'` scopes `make check`, `make test`, `make verify`, and
-  `make verify-run` to one or more areas. Area-scoped pytest runs skip `@pytest.mark.slow` (real
-  CLI subprocess and headless Chromium tests) unless `SLOW=1` is passed; full `make check` runs
-  all areas including `slow`. The Playwright suite is trimmed from 72 to 49 flows: flows run once
-  in the default dark theme (only `shell-layout` and `settings` check themes), redundant layout
-  and settings flows are consolidated into `shell-layout` and `settings` while component and error
-  permutations live in Vitest, and `session-performance*` flows are removed from the suite. Milestone C and M10 add three flows, bringing the total to 52, and Milestone D adds `mobile-pair` and six phone flows for 59.
+- **Test areas.** Backend pytest files (`backend/tests/<area>/`), frontend Vitest globs, and
+  Playwright verify flows (`app/verify/<area>/`) are split into 11 areas (`session`, `teaching`,
+  `jobs`, `sidechat`, `graph`, `providers`, `store`, `sync`, `plugins`, `terminal`, `shell`),
+  enforced by `tools/test_areas.py --check`. `AREA='...'` scopes `make check`, `make test`,
+  `make verify`, and `make verify-run`. Area-scoped pytest runs skip `@pytest.mark.slow` unless
+  `SLOW=1`; full `make check` runs everything. Flows run once in the dark theme; only
+  `shell-layout` and `settings` check themes.
 - **User decision (2026-11-21), workers:** locally, Playwright uses 1 worker on machines with
   4 or fewer CPU threads (Pixal), and at most 3 elsewhere; CI uses Playwright's default.
   Six local workers on the laptop made `composer-steer`, `session-rename-delete`, and

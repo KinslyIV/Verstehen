@@ -102,7 +102,7 @@ Frontend, `app/src/lib/`:
   returning metadata streamed to `PrepareSessionCard`. Bundled `teaching/prompts/chat/guide.md` is
   unnumbered so `FRAGMENT_RE` ignores it while PyInstaller collects it and `self_check.py` verifies
   both numbered `chat/*.md` fragments and `guide.md`.
-- **Settings proposals** ([plan](../plans/chat-settings-proposals.md)): `propose_settings_change`
+- **Settings proposals**: `propose_settings_change`
   writes nothing. It refuses changes outside the allowlist in code, validates the rest against the
   live settings, saved catalog, prompt fragments, and MCP servers, and returns `{summary, items}`
   as the tool result's metadata (streamed live), each item with its `change`, a `snapshot` of what
