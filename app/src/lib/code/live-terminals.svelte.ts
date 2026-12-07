@@ -1,4 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
+import type { LiveXterm } from './live-xterm.svelte.js';
 import { reconcileCodeSession, type ReconciledLayout } from '#lib/api/client.js';
 import {
 	createTab,
@@ -25,8 +26,82 @@ interface Sync {
 	done: Promise<void>;
 }
 
+const MAX_LIVE_XTERM_SESSIONS = 5;
+const liveXterms = new SvelteMap<string, SvelteMap<string, LiveXterm>>();
+const viewedSessions = new SvelteMap<string, { mounts: number }>();
 const liveSessions = new SvelteMap<string, LiveCodeSession>();
 const syncs = new SvelteMap<string, Sync>();
+
+function disposeSessionXterms(sessionId: string): void {
+	const terminals = liveXterms.get(sessionId);
+	liveXterms.delete(sessionId);
+	for (const terminal of terminals?.values() ?? []) terminal.dispose();
+}
+
+function evictUnmountedSessions(): void {
+	for (const [sessionId, view] of viewedSessions) {
+		if (viewedSessions.size <= MAX_LIVE_XTERM_SESSIONS) break;
+		if (view.mounts > 0) continue;
+		viewedSessions.delete(sessionId);
+		disposeSessionXterms(sessionId);
+	}
+}
+
+export function mountCodeSession(sessionId: string): () => void {
+	const view = viewedSessions.get(sessionId) ?? { mounts: 0 };
+	view.mounts++;
+	viewedSessions.delete(sessionId);
+	viewedSessions.set(sessionId, view);
+	evictUnmountedSessions();
+	return () => {
+		view.mounts--;
+		evictUnmountedSessions();
+	};
+}
+
+export function getLiveXterm(
+	sessionId: string,
+	terminalId: string,
+	Xterm: typeof LiveXterm
+): LiveXterm {
+	let terminals = liveXterms.get(sessionId);
+	if (!terminals) {
+		terminals = new SvelteMap();
+		liveXterms.set(sessionId, terminals);
+	}
+	let terminal = terminals.get(terminalId);
+	if (!terminal) {
+		terminal = new Xterm(terminalId, (code) => paneExited(sessionId, terminalId, code));
+		terminals.set(terminalId, terminal);
+	}
+	return terminal;
+}
+
+function paneExited(sessionId: string, terminalId: string, code: number | null): void {
+	const live = liveSessions.get(sessionId);
+	const pane = live?.layout.tabs
+		.flatMap((tab) => tab.panes)
+		.find((pane) => pane.terminalId === terminalId);
+	if (!pane) return;
+	if (code === 0) {
+		editLayout(sessionId, (layout) => closePaneById(layout, pane.id));
+		void syncLayout(sessionId);
+	} else {
+		editLayout(sessionId, (layout) => markPaneExited(layout, pane.id, code));
+	}
+}
+
+function disposeRemovedXterms(sessionId: string, layout: CodeLayoutState): void {
+	const terminals = liveXterms.get(sessionId);
+	if (!terminals) return;
+	const kept = new Set(layout.tabs.flatMap((tab) => tab.panes.map((pane) => pane.terminalId)));
+	for (const [id, terminal] of terminals) {
+		if (kept.has(id)) continue;
+		terminals.delete(id);
+		terminal.dispose();
+	}
+	if (terminals.size === 0) liveXterms.delete(sessionId);
+}
 
 export function getLiveCodeSession(sessionId: string): LiveCodeSession | undefined {
 	return liveSessions.get(sessionId);
@@ -34,6 +109,7 @@ export function getLiveCodeSession(sessionId: string): LiveCodeSession | undefin
 
 export function startLiveCodeSession(sessionId: string, folder: string, layout: CodeLayoutState) {
 	liveSessions.set(sessionId, { folder, layout, error: null });
+	disposeRemovedXterms(sessionId, layout);
 }
 
 /** Start from the server's restore answer; a session never saved gets one shell tab, sent at once. */
@@ -53,6 +129,8 @@ export function startRestoredCodeSession(
 
 export function forgetCodeSession(sessionId: string): void {
 	liveSessions.delete(sessionId);
+	viewedSessions.delete(sessionId);
+	disposeSessionXterms(sessionId);
 }
 
 /** Replace the session's layout in place; call `syncLayout` to send it. */
@@ -63,7 +141,9 @@ export function editLayout(
 	const live = liveSessions.get(sessionId);
 	if (!live) return;
 	const layout = update(live.layout);
-	if (layout !== live.layout) liveSessions.set(sessionId, { ...live, layout });
+	if (layout === live.layout) return;
+	liveSessions.set(sessionId, { ...live, layout });
+	disposeRemovedXterms(sessionId, layout);
 }
 
 /** Apply the answer; panes whose shell exited 0 are closed and the shorter layout is sent. */

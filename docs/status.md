@@ -5,10 +5,14 @@
 
 ## Where we are
 
-**LH catch-up, Teaching, Practice & Side-chat (PR 1).** A clean probe assessment ends the
-Prober turn and starts the Teacher. Session and job reads and pending deliveries recover an
-owed handoff. Practice can display learner images, side-chat context labels learner notes,
-and empty output-limit replies offer Retry.
+- **LH catch-up, Teaching, Practice & Side-chat (PR #87).** A clean probe assessment ends the
+  Prober turn and starts the Teacher. Session and job reads and pending deliveries recover an
+  owed handoff. Practice can display learner images, side-chat context labels learner notes,
+  and empty output-limit replies offer Retry.
+- **Code terminal keepalive** (`t3/code-terminal-keepalive`, [plan](plans/code-terminal-keepalive.md)):
+  terminals keep their output and connections across tab and session switches. The cache holds
+  five recently viewed sessions. Settings → Terminal includes **Screen reader support**, off by
+  default. A pane sends its fitted size on connect so the PTY takes it before replay.
 
 - **ChatGPT refused-login fix** (`fix/chatgpt-refused-login`): a revoked refresh token now shows "sign in again" instead of "could not be reached" (the token endpoint's 4xx is caught on the account's client).
 - **macOS (v0.3.6)** builds a tested Apple Silicon disk image on GitHub Actions and attaches it on tagged releases. Code sessions use the native Unix PTY backend on macOS and Linux. The Mac app is ad hoc signed.

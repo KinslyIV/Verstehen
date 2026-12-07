@@ -1,12 +1,17 @@
 import { access } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { test, expect } from '../fixtures';
-import { loneMarkerRows } from '../terminal';
+import { expectPrompt, loneMarkerRows } from '../terminal';
 
 test.use({ script: 'verify/scripts/health.json', fakeFolderPicker: 'temp' });
 
 test('code-session', async ({ page, projectFolder }) => {
 	test.setTimeout(60_000);
+	const terminalSockets: string[] = [];
+	page.on('websocket', (socket) => {
+		if (new URL(socket.url()).pathname.startsWith('/api/terminals/'))
+			terminalSockets.push(socket.url());
+	});
 	await page.goto('/');
 	await page.getByTestId('sidebar-new-code').click();
 	await expect(page.getByTestId('recent-code-folders')).toBeVisible();
@@ -21,7 +26,7 @@ test('code-session', async ({ page, projectFolder }) => {
 	await expect(page.getByTestId('phase-chip')).toHaveCount(0);
 	const panes = page.locator('[data-terminal-pane]');
 	await expect(panes).toHaveCount(1);
-	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	await expectPrompt(panes.first(), basename(projectFolder));
 
 	await panes.first().click();
 	await page.keyboard.type('echo hi && touch .verify-hi');
@@ -37,6 +42,28 @@ test('code-session', async ({ page, projectFolder }) => {
 		.toBe(true);
 	await page.screenshot({
 		path: test.info().outputPath('code-terminal.png'),
+		animations: 'disabled'
+	});
+
+	await page.keyboard.type("printf 'keepalive-%s\\n' output");
+	await page.keyboard.press('Enter');
+	await expect(panes.first().locator('.xterm-rows')).toContainText('keepalive-output');
+	const sessionUrl = page.url();
+	const sessionPath = new URL(sessionUrl).pathname;
+	expect(terminalSockets).toHaveLength(1);
+	await page.getByTestId('sidebar-new-code').click();
+	await page.getByTestId('choose-code-folder').click();
+	await expect(page).not.toHaveURL(sessionUrl);
+	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');
+	const beforeSessionReturn = terminalSockets.length;
+	await page.locator(`a[href="${sessionPath}"]`).click();
+	await expect(page).toHaveURL(sessionUrl);
+	const returnedPane = panes.filter({ has: page.locator('.xterm') }).first();
+	expect(await returnedPane.getAttribute('data-terminal-ready')).toBe('true');
+	await expect(panes.first().locator('.xterm-rows')).toContainText('keepalive-output');
+	expect(terminalSockets).toHaveLength(beforeSessionReturn);
+	await page.screenshot({
+		path: test.info().outputPath('code-session-return.png'),
 		animations: 'disabled'
 	});
 
@@ -77,9 +104,12 @@ test('code-session', async ({ page, projectFolder }) => {
 	await expect(page.locator('[data-terminal-pane]').first()).toContainText('project');
 	await page.screenshot({ path: test.info().outputPath('code-tabs.png'), animations: 'disabled' });
 
+	const beforeTabReturn = terminalSockets.length;
 	await page.getByTestId('code-tab').first().getByRole('button').first().click();
 	await expect(panes).toHaveCount(2);
 	await expect(panes.first()).toContainText('hi');
+	await expect(panes.nth(1)).toHaveAttribute('data-terminal-ready', 'true');
+	expect(terminalSockets).toHaveLength(beforeTabReturn);
 
 	const sessionId = page.url().match(/\/session\/([^/?#]+)/)![1]!;
 	const running = async () => {
@@ -195,7 +225,7 @@ test('code-session', async ({ page, projectFolder }) => {
 	await page.keyboard.type('sleep 1; exit 0');
 	await page.keyboard.press('Enter');
 	await secondTab.click();
-	await page.waitForTimeout(2000);
+	await expect.poll(async () => (await running()).length).toBe(2);
 	await page.reload();
 	await expect(page.getByTestId('code-tab')).toHaveCount(2);
 	await expect(panes.first()).toHaveAttribute('data-terminal-ready', 'true');

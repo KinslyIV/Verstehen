@@ -55,6 +55,7 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                 "font_size": 13,
                 "ligatures": False,
                 "gpu_rendering": False,
+                "screen_reader": False,
                 "colors": None,
             },
             "models": {"strong": None, "cheap": None, "vision": None},
@@ -164,6 +165,7 @@ def test_settings_writes_validate_catalog_vision_and_whole_fields(tmp_path: Path
                 "font_size": 13,
                 "ligatures": False,
                 "gpu_rendering": False,
+                "screen_reader": False,
                 "colors": None,
             },
             "models": {"strong": None, "cheap": None, "vision": None},
@@ -304,6 +306,7 @@ def test_patching_only_the_terminal_group_keeps_other_settings_changed_since(
             "font_size": 14,
             "ligatures": True,
             "gpu_rendering": True,
+            "screen_reader": False,
             "colors": None,
         }
         assert (
@@ -325,6 +328,7 @@ def test_terminal_settings_round_trip_validate_and_default_a_blank_font(tmp_path
             "font_size": 16,
             "ligatures": True,
             "gpu_rendering": False,
+            "screen_reader": False,
             "colors": None,
         }
         assert saved.json()["terminal"] == expected
@@ -338,6 +342,23 @@ def test_terminal_settings_round_trip_validate_and_default_a_blank_font(tmp_path
             )
             assert bad.status_code == 400
         assert client.get("/api/settings").json()["terminal"]["font_size"] == 16
+
+
+def test_terminal_screen_reader_defaults_off_and_round_trips(tmp_path: Path):
+    with configured_client(tmp_path) as client:
+        terminal = client.get("/api/settings").json()["terminal"]
+        assert terminal["screen_reader"] is False
+        for enabled in (True, False):
+            saved = client.patch(
+                "/api/settings",
+                json={"terminal": {**terminal, "screen_reader": enabled}},
+            )
+            assert saved.status_code == 200
+            assert saved.json()["terminal"]["screen_reader"] is enabled
+            assert (
+                client.get("/api/settings").json()["terminal"]["screen_reader"]
+                is enabled
+            )
 
 
 TERMINAL_COLORS = {
