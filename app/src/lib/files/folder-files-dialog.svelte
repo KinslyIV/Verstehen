@@ -1,0 +1,150 @@
+<script lang="ts">
+	import { Folder, LoaderCircle, TriangleAlert, X } from '@lucide/svelte';
+	import {
+		attachFolderFiles,
+		detachFolderFile,
+		getFolderFiles,
+		pickSessionFiles,
+		pickSessionFolder,
+		type AttachedItem
+	} from '#lib/api/client.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import FileIcon from './file-icon.svelte';
+
+	let { folder, onclose }: { folder: { id: string; name: string }; onclose: () => void } = $props();
+	let items = $state.raw<AttachedItem[]>();
+	let busy = $state(false);
+	let error = $state<string>();
+	let loadFailed = $state(false);
+
+	const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
+	async function change(action: () => Promise<{ attachments: AttachedItem[] }>) {
+		busy = true;
+		error = undefined;
+		try {
+			items = (await action()).attachments;
+			window.dispatchEvent(
+				new CustomEvent('verstehen:folder-files-changed', { detail: folder.id })
+			);
+		} catch (cause) {
+			error = messageOf(cause);
+		} finally {
+			busy = false;
+		}
+	}
+
+	const attachFolder = () =>
+		change(async () => {
+			const path = await pickSessionFolder();
+			return path ? attachFolderFiles(folder.id, [path]) : { attachments: items ?? [] };
+		});
+
+	const attachFiles = () =>
+		change(async () => {
+			const paths = await pickSessionFiles();
+			return paths.length ? attachFolderFiles(folder.id, paths) : { attachments: items ?? [] };
+		});
+
+	function load() {
+		loadFailed = false;
+		error = undefined;
+		getFolderFiles(folder.id).then(
+			(state) => (items = state.attachments),
+			(cause) => {
+				error = messageOf(cause);
+				loadFailed = true;
+			}
+		);
+	}
+
+	$effect(load);
+</script>
+
+<Dialog.Root open onOpenChange={(open) => !open && onclose()}>
+	<Dialog.Content
+		class="sm:max-w-lg"
+		aria-label="Files of {folder.name}"
+		data-testid="folder-files-dialog"
+	>
+		<Dialog.Header>
+			<Dialog.Title class="truncate text-sm">{folder.name}</Dialog.Title>
+			<Dialog.Description>
+				Sessions in this folder and its subfolders can read these.
+			</Dialog.Description>
+		</Dialog.Header>
+		{#if error}
+			<p role="alert" class="rounded-sm bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+				{error}
+			</p>
+		{/if}
+		<ul class="flex max-h-72 flex-col gap-0.5 overflow-y-auto" data-testid="folder-files-list">
+			{#if items === undefined && loadFailed}
+				<li class="py-1">
+					<Button variant="outline" size="sm" onclick={load}>Retry</Button>
+				</li>
+			{:else if items === undefined}
+				<li class="flex items-center gap-1.5 py-1 text-xs text-muted-foreground">
+					<LoaderCircle class="size-3 animate-spin" aria-hidden="true" /> Loading…
+				</li>
+			{:else}
+				{#each items as item (item.path)}
+					<li
+						class="group flex items-center gap-2 rounded-sm px-1.5 py-1 hover:bg-accent"
+						data-testid="folder-file-item"
+					>
+						{#if item.kind === 'folder'}
+							<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+						{:else}
+							<FileIcon kind={item.preview} />
+						{/if}
+						<span class="min-w-0 flex-1">
+							<span class="block truncate text-sm font-medium">{item.name}</span>
+							<span class="block truncate text-xs text-muted-foreground" title={item.path}>
+								{item.path}
+							</span>
+						</span>
+						{#if !item.exists}
+							<span
+								class="flex shrink-0 items-center gap-1 text-xs text-destructive"
+								title="Missing on disk"
+							>
+								<TriangleAlert class="size-3" aria-hidden="true" /> Missing
+							</span>
+						{/if}
+						<button
+							type="button"
+							class="shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-40"
+							aria-label="Detach {item.name}"
+							disabled={busy}
+							onclick={() => void change(() => detachFolderFile(folder.id, item.path))}
+						>
+							<X class="size-3" aria-hidden="true" />
+						</button>
+					</li>
+				{:else}
+					<li class="py-2 text-xs text-muted-foreground">Nothing attached yet.</li>
+				{/each}
+			{/if}
+		</ul>
+		<Dialog.Footer>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={busy || items === undefined}
+				onclick={() => void attachFolder()}
+			>
+				+ Folder
+			</Button>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={busy || items === undefined}
+				onclick={() => void attachFiles()}
+			>
+				+ File
+			</Button>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>

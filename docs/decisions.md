@@ -21,6 +21,29 @@ alternative, and the consequence, until the user reviews them at the end of the 
   stop holding xterm scrollback buffers after 10 minutes away, at the cost of a brief scrollback
   replay when returning after a longer break; trivial to adjust in one constant.
 
+**Folder files ([plan](plans/folder-files.md)):**
+
+- **Inheritance covers the folder and every ancestor**, nearest first, after the session's own
+  attachments, de-duplicated by path. Alternative: only the folder a session sits in. Consequence:
+  materials on a parent folder reach sessions in all its subfolders.
+- **Instruction lines carry only paths, no folder names.** Alternative: label inherited lines with
+  their folder. Consequence: renaming a folder never invalidates a session's prompt cache.
+- **The window event is `verstehen:folder-files-changed`**, like the app's other window events.
+  Alternative: the bare name in the plan. Consequence: none beyond the name.
+- **Folder-file cleanup lives in `write_ledger`**, and `replace_contents` (LearnHarness re-import)
+  clears every row. Alternative: clean up in the delete actions only. Consequence: every local
+  ledger write that drops a folder cleans its row, and a re-import never inherits old attachments.
+- **The panel's `inherited` groups are not de-duplicated across folders**; the effective roots
+  are. Alternative: show a path only under its nearest folder. Consequence: a path attached to a
+  folder and its parent appears in both groups.
+- **Inherited folders start collapsed in the Files panel.** Alternative: open them like a fresh
+  session attachment. Consequence: one click to expand.
+- **Detaching a folder root does not rewrite the saved tabs of the sessions below it**; reads prune
+  them. Alternative: prune and save every affected session's viewer state. Consequence: if the
+  same root is reattached before the session is opened, its old tab comes back, readable again.
+- **Opening a citation re-reads the session's roots first.** Alternative: keep roots current while
+  the panel is closed. Consequence: one small request per citation click.
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
@@ -181,6 +204,15 @@ alternative, and the consequence, until the user reviews them at the end of the 
   Markdown / code / image viewers, **Ask** + **Side chat** selection actions, and structured
   `UserEntry.references` rendered as read-only citation cards (they do not open the file).
   Visual PDF snipping waits for Step 2.
+- **Folder attachments are read live from the folder chain:** a session reads the attachments of
+  its folder and every ancestor when it needs them. Alternative: copy them into the session when
+  it is created. Consequence: moving a session into or out of a folder changes its files at once.
+- **Inherited roots cannot be detached from a session:** Alternative: a per-session hide.
+  Consequence: remove them from the folder instead; the session's own attachments detach as before.
+- **Folder files are laptop-only and never synced**, like session files. Alternative: sync them.
+  Consequence: other devices show no **Files…** item and no inherited roots.
+- **Orphan rows from sync-deleted folders are ignored, not cleaned.** Alternative: sweep them.
+  Consequence: a few unused rows can stay; deleting a folder locally removes its row at once.
 
 ### Providers and models
 

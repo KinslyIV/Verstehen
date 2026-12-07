@@ -13,6 +13,12 @@
 
 	import type { FileReference } from '#lib/api/client.js';
 
+	const REFRESH_EVENTS = [
+		'verstehen:folder-files-changed',
+		'verstehen:graph-changed',
+		'verstehen:sessions-changed'
+	];
+
 	let {
 		files,
 		canAsk = false,
@@ -31,10 +37,17 @@
 	let documentEl = $state<HTMLElement | null>(null);
 	const active = $derived(files.tabs.find((tab) => tab.path === files.activePath));
 	const activeKind = $derived(active ? previewKindFromPath(active.path) : undefined);
-	const empty = $derived(files.loaded && !files.attachments.length && !files.tabs.length);
+	const empty = $derived(
+		files.loaded && !files.attachments.length && !files.inherited.length && !files.tabs.length
+	);
 
 	$effect(() => {
-		void files.load();
+		void files.refresh();
+		const refresh = () => void files.refresh();
+		for (const name of REFRESH_EVENTS) window.addEventListener(name, refresh);
+		return () => {
+			for (const name of REFRESH_EVENTS) window.removeEventListener(name, refresh);
+		};
 	});
 </script>
 

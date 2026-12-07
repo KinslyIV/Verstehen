@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as api from '#lib/api/client.js';
-import { SessionFilesController } from './store.svelte.js';
+import { SessionFilesController, directoryKey } from './store.svelte.js';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
@@ -24,8 +24,17 @@ const file = {
 const other = { path: '/lib', kind: 'folder', name: 'lib', exists: true } as const;
 const state = (
 	attachments: api.AttachedItem[] = [folder],
-	viewer_state: api.SessionViewerState = { tree_open: true }
-): api.SessionFilesState => ({ attachments, viewer_state });
+	viewer_state: api.SessionViewerState = { tree_open: true },
+	inherited: api.InheritedItem[] = []
+): api.SessionFilesState => ({ attachments, inherited, viewer_state });
+const shelfRoot: api.InheritedItem = {
+	path: '/shelf',
+	kind: 'folder',
+	name: 'shelf',
+	exists: true,
+	folder_id: 'f1',
+	folder_name: 'Shelf'
+};
 
 async function loaded(initial = state()) {
 	vi.mocked(api.getSessionFiles).mockResolvedValue(initial);
@@ -59,14 +68,18 @@ test('attaching_a_folder_lists_its_first_level_and_attaching_files_adds_them', a
 	const files = await loaded(state([]));
 	vi.mocked(api.pickSessionFolder).mockResolvedValue('/notes');
 	vi.mocked(api.attachSessionFiles).mockResolvedValue(state([folder]));
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([folder]));
 	vi.mocked(api.listSessionFileTree).mockResolvedValue([
 		{ name: 'a.md', path: '/notes/a.md', kind: 'file', preview: 'markdown' }
 	]);
 	await files.attachFolder();
 	expect(api.attachSessionFiles).toHaveBeenCalledWith('s1', ['/notes']);
-	expect(files.directories.get('/notes')).toMatchObject({ status: 'ready' });
+	expect(files.directories.get(directoryKey('/notes', '/notes'))).toMatchObject({
+		status: 'ready'
+	});
 	vi.mocked(api.pickSessionFiles).mockResolvedValue(['/books/a.pdf']);
 	vi.mocked(api.attachSessionFiles).mockResolvedValue(state([folder, file]));
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([folder, file]));
 	await files.attachFiles();
 	expect(files.attachments.map((item) => item.path)).toEqual(['/notes', '/books/a.pdf']);
 });
@@ -97,6 +110,7 @@ test('directories_are_listed_once_and_cached_until_the_root_is_detached', async 
 		'sub'
 	]);
 	vi.mocked(api.detachSessionFile).mockResolvedValue(state([], { tabs: [], tree_open: true }));
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([], { tabs: [], tree_open: true }));
 	await files.detach('/notes');
 	expect(files.directories.size).toBe(0);
 	expect(files.attachments).toEqual([]);
@@ -264,4 +278,126 @@ test('detach_saves_the_reading_position_when_the_save_before_it_failed', async (
 		expect.objectContaining({ tabs: [{ path: '/books/a.pdf', page: 4 }] })
 	);
 	expect(vi.mocked(api.saveSessionViewerState).mock.calls.length).toBeGreaterThanOrEqual(2);
+});
+
+test('refreshing_adopts_inherited_roots_and_closes_tabs_that_lost_their_root', async () => {
+	const files = await loaded(
+		state([], { tabs: [{ path: '/shelf/a.md' }], active_path: '/shelf/a.md', tree_open: true }, [
+			shelfRoot
+		])
+	);
+	expect(files.inherited).toEqual([shelfRoot]);
+	vi.mocked(api.getSessionFiles).mockResolvedValue(
+		state([], { tabs: [{ path: '/shelf/a.md' }], active_path: '/shelf/a.md', tree_open: true })
+	);
+	await files.refresh();
+	expect(files.inherited).toEqual([]);
+	expect(files.tabs).toEqual([]);
+	expect(files.activePath).toBeNull();
+});
+
+test('citations_open_files_inside_inherited_roots', async () => {
+	const files = await loaded(state([], { tree_open: true }, [shelfRoot]));
+	await files.openCitation('/shelf/a.md');
+	expect(files.notice).toBeNull();
+	expect(files.activePath).toBe('/shelf/a.md');
+});
+
+test('opening_a_citation_re_reads_the_roots_so_a_new_folder_root_is_found', async () => {
+	const files = await loaded(state([], { tree_open: true }));
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([], { tree_open: true }, [shelfRoot]));
+	await files.openCitation('/shelf/a.md');
+	expect(files.notice).toBeNull();
+	expect(files.activePath).toBe('/shelf/a.md');
+});
+
+test('a_slower_older_refresh_never_overwrites_a_newer_one', async () => {
+	const files = await loaded(state([], { tree_open: true }));
+	const answers: ((value: api.SessionFilesState) => void)[] = [];
+	vi.mocked(api.getSessionFiles).mockImplementation(
+		() => new Promise((resolve) => answers.push(resolve))
+	);
+	const older = files.refresh();
+	const newer = files.refresh();
+	answers[1](state([], { tree_open: true }, [shelfRoot]));
+	await newer;
+	answers[0](state([], { tree_open: true }));
+	await older;
+	expect(files.inherited).toEqual([shelfRoot]);
+});
+
+test('a_successful_refresh_clears_an_earlier_refresh_error_and_a_stale_failure_never_sets_one', async () => {
+	const files = await loaded(state([], { tree_open: true }));
+	vi.mocked(api.getSessionFiles).mockRejectedValueOnce(new Error('Offline'));
+	await files.refresh();
+	expect(files.error).toBe('Offline');
+	vi.mocked(api.getSessionFiles).mockResolvedValueOnce(state([], { tree_open: true }));
+	await files.refresh();
+	expect(files.error).toBeNull();
+	const answers: [(value: api.SessionFilesState) => void, (cause: Error) => void][] = [];
+	vi.mocked(api.getSessionFiles).mockImplementation(
+		() => new Promise((resolve, reject) => answers.push([resolve, reject]))
+	);
+	const older = files.refresh();
+	const newer = files.refresh();
+	answers[1][0](state([], { tree_open: true }));
+	await newer;
+	answers[0][1](new Error('Offline'));
+	await older;
+	expect(files.error).toBeNull();
+});
+
+test('a_vanished_inherited_root_forgets_its_cached_listings_and_expansion', async () => {
+	const files = await loaded(state([], { tree_open: true }, [shelfRoot]));
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/shelf', '/shelf');
+	expect(files.directories.has(directoryKey('/shelf', '/shelf'))).toBe(true);
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([], { tree_open: true }));
+	await files.refresh();
+	expect(files.directories.has(directoryKey('/shelf', '/shelf'))).toBe(false);
+	expect(files.expanded.has(directoryKey('/shelf', '/shelf'))).toBe(false);
+});
+
+test('an_attach_response_never_overwrites_a_newer_refresh_of_the_inherited_roots', async () => {
+	const files = await loaded(state([], { tree_open: true }));
+	vi.mocked(api.pickSessionFolder).mockResolvedValue('/notes');
+	vi.mocked(api.attachSessionFiles).mockResolvedValue(state([folder], { tree_open: true }, []));
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	const answers: ((value: api.SessionFilesState) => void)[] = [];
+	vi.mocked(api.getSessionFiles).mockImplementation(
+		() => new Promise((resolve) => answers.push(resolve))
+	);
+	const older = files.refresh();
+	const attaching = files.attachFolder();
+	await vi.advanceTimersByTimeAsync(0);
+	answers[1](state([folder], { tree_open: true }, [shelfRoot]));
+	await attaching;
+	answers[0](state([folder], { tree_open: true }));
+	await older;
+	expect(files.inherited).toEqual([shelfRoot]);
+	expect(files.attachments).toEqual([folder]);
+});
+
+test('a_listing_through_a_vanished_root_is_not_reused_by_another_root_over_the_same_path', async () => {
+	const nested = { ...other, path: '/shelf/sub', name: 'sub' };
+	const files = await loaded(state([nested], { tree_open: true }, [shelfRoot]));
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/shelf', '/shelf/sub');
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([nested], { tree_open: true }));
+	await files.refresh();
+	vi.mocked(api.listSessionFileTree).mockClear();
+	await files.toggleDir('/shelf/sub', '/shelf/sub');
+	expect(api.listSessionFileTree).toHaveBeenCalledWith('s1', '/shelf/sub', '', expect.anything());
+});
+
+test('a_listing_that_finishes_after_its_root_vanished_is_dropped', async () => {
+	const files = await loaded(state([], { tree_open: true }, [shelfRoot]));
+	let finish!: (entries: api.TreeEntry[]) => void;
+	vi.mocked(api.listSessionFileTree).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+	const listing = files.toggleDir('/shelf', '/shelf');
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([], { tree_open: true }));
+	await files.refresh();
+	finish([]);
+	await listing;
+	expect(files.directories.size).toBe(0);
 });

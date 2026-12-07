@@ -1,8 +1,8 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-07 (graph labels split between whole characters; adaptive question
-> layout and reading position ported).
+> PRs. Last update: 2026-12-07 (folder files; graph labels split between whole characters; adaptive
+> question layout and reading position ported).
 
 ## Where we are
 
@@ -12,9 +12,13 @@
 - **`dev` is ahead of `main`** with Code terminal keepalive (PR #86) plus the 2-session live
   cache cap and 10-minute idle eviction timer, the LH catch-up for
   teaching (PR #87), prompts, worker caps and side chat (PR #89), and providers, graph and file
-  safety (PR #92), idle memory cleanup (PR #88), the context-update order fix (PR #91), and the
-  graph label and adaptive question layout ports (LH `8ff4e990`; `a1442fe5`, `f9d51783`,
-  `22c51bdc`, `09d2caa3`).
+  safety (PR #92), idle memory cleanup (PR #88), the context-update order fix (PR #91), folder
+  files (PR #95), and the graph label and adaptive question layout ports (LH `8ff4e990`;
+  `a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`).
+- **Folder files** ([plan](plans/folder-files.md), PR #95): a sidebar folder's **Files…** attaches
+  folders and files that every Teaching, Practice, and Chat session in it and its subfolders can
+  read, live. Its orchestrator decisions wait for your review in
+  [decisions](decisions.md#waiting-for-your-review).
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
 
 ## Next

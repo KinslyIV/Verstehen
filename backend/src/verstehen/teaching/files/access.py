@@ -313,14 +313,13 @@ async def session_source_access(
     session_id: str | None,
     data_dir: Path,
 ) -> SourceAccess:
-    """Build the access policy fresh: global File access plus the session's attached paths."""
+    """Build the access policy fresh: global File access plus the session's own and folder-inherited paths."""
     settings = await settings_store.read_file_access()
-    record = (
-        await session_files_store.get(session_id)
+    attachments = (
+        await session_files_store.roots(session_id)
         if session_files_store and session_id
-        else None
+        else []
     )
-    attachments = record.attachments if record else []
     return await asyncio.to_thread(
         SourceAccess,
         settings,

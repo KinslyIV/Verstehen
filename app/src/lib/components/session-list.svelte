@@ -19,6 +19,7 @@
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import CoverageMenuBlock from '#lib/graph/coverage-menu-block.svelte';
 	import { extractsToGraph } from '#lib/graph/session-kinds.js';
+	import FolderFilesDialog from '#lib/files/folder-files-dialog.svelte';
 	import DeleteSessionDialog from '#lib/graph/delete-session-dialog.svelte';
 	import { SourceDirectoryReader } from '#lib/graph/source-directory.svelte.js';
 	import SourceDragRow from '#lib/graph/source-drag-row.svelte';
@@ -81,6 +82,7 @@
 	const shown = $derived(treeRows.flatMap((row) => (row.type === 'session' ? [row.session] : [])));
 	const walkedId = $derived(walked === null ? null : (shown[walked]?.id ?? null));
 	let deleting = $state<SessionItem | null>(null);
+	let filesFolder = $state<{ id: string; name: string } | null>(null);
 	let renaming = $state<string | null>(null);
 	let renamingFolder = $state<string | null>(null);
 	let creatingIn = $state<{ parentId: string | null } | null>(null);
@@ -394,6 +396,7 @@
 				onstartrename={() => (renamingFolder = row.folder.id)}
 				onnewsubfolder={() => startSubfolder(row.folder.id)}
 				onnewsession={(mode) => startSessionIn(row.folder.id, mode)}
+				onfiles={() => (filesFolder = { id: row.folder.id, name: row.folder.name })}
 				ondelete={() => deleteFolder(row.folder.id)}
 				ondragitem={(item) => drop.drag(item)}
 			/>
@@ -430,4 +433,7 @@
 		}}
 		ondeleted={(id) => void removed(id)}
 	/>
+{/if}
+{#if filesFolder}
+	<FolderFilesDialog folder={filesFolder} onclose={() => (filesFolder = null)} />
 {/if}

@@ -102,7 +102,7 @@ def count_contents(database_path: Path) -> ContentCounts:
 
 
 async def replace_contents(database: Database, contents: StoreContents) -> None:
-    """Delete every session, usage row, and graph table row, then write `contents`, atomically."""
+    """Delete every session, usage row, folder attachment, and graph table row, then write `contents`, atomically."""
     async with database.transaction() as connection:
         for query in (PAIRED_LAPTOP, ACTIVE_DEVICES):
             async with connection.execute(query) as cursor:
@@ -110,6 +110,7 @@ async def replace_contents(database: Database, contents: StoreContents) -> None:
                     raise ReplacementWhileSyncedError()
         await connection.execute("DELETE FROM sessions")
         await connection.execute("DELETE FROM usage")
+        await connection.execute("DELETE FROM folder_files")
         for table in GRAPH_TABLES:
             await connection.execute(f"DELETE FROM {table}")
         await connection.execute("UPDATE graph_revision SET revision = 0")
