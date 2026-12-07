@@ -1,0 +1,46 @@
+name: Linux packages
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: make app-deb
+      - name: Upload the tested .deb
+        uses: actions/upload-artifact@v7
+        with:
+          name: verstehen-debian-amd64
+          path: dist/verstehen_*_amd64.deb
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  rpm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: make app-rpm
+      - name: Upload the tested .rpm
+        uses: actions/upload-artifact@v7
+        with:
+          name: verstehen-fedora-x86_64
+          path: dist/verstehen-*.x86_64.rpm
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
