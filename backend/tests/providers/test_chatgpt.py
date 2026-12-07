@@ -23,7 +23,7 @@ from pydantic_ai.providers.openai_chatgpt import (
 from verstehen.app import create_app
 from verstehen.config import Settings
 from verstehen.providers.accounts import AccountsService, AccountUnavailable
-from verstehen.providers.chatgpt.adapter import ChatGPTAccountAdapter
+from verstehen.providers.chatgpt.adapter import SIGN_IN_REASON, ChatGPTAccountAdapter
 from verstehen.providers.chatgpt.client import AccountProvider, catalog_model
 from verstehen.providers.chatgpt.credentials import (
     AccountCredentialSource,
@@ -487,6 +487,121 @@ def test_inference_authorization_failure_persists_sign_in_state(
                     await Agent(model).run("Hello")
             assert failure.value.state == "needs_sign_in"
             assert (await adapter.accounts())[0].state == "needs_sign_in"
+        finally:
+            await adapter.close()
+
+    asyncio.run(scenario())
+
+
+def expired_credentials() -> OpenAIChatGPTCredentials:
+    expired = credentials()
+    expired.access_token = jwt(exp=1, sub="one")
+    return expired
+
+
+def refresh_outcome(
+    tmp_path: Path, token_response: httpx2.Response
+) -> tuple[list[httpx2.Request], AccountUnavailable, str | None]:
+    async def scenario():
+        store = CredentialsStore(tmp_path)
+        stored = store.sign_in(expired_credentials())
+        requests = []
+
+        def response(request: httpx2.Request):
+            requests.append(request)
+            if request.url.host == "auth.openai.com":
+                return token_response
+            return httpx2.Response(token_response.status_code)
+
+        adapter = ChatGPTAccountAdapter(
+            store, lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(response))
+        )
+        try:
+            with pytest.raises(AccountUnavailable) as failure:
+                await adapter.models((await adapter.accounts())[0])
+            return requests, failure.value, store.get(stored.id).reason
+        finally:
+            await adapter.close()
+
+    return asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("code", ["invalid_grant", "invalid_client"])
+def test_refused_token_renewal_needs_sign_in_and_stops_the_request(
+    tmp_path: Path, code: str
+):
+    requests, failure, reason = refresh_outcome(
+        tmp_path, httpx2.Response(400, json={"error": code})
+    )
+    assert [r.url.host for r in requests] == ["auth.openai.com"]
+    assert failure.state == "needs_sign_in" and failure.reason == SIGN_IN_REASON
+    assert reason == SIGN_IN_REASON
+
+
+@pytest.mark.parametrize("status", [429, 500])
+def test_token_renewal_server_error_or_rate_limit_stays_retryable(
+    tmp_path: Path, status: int
+):
+    requests, failure, reason = refresh_outcome(
+        tmp_path, httpx2.Response(status, json={"error": "invalid_grant"})
+    )
+    assert failure.state == "unavailable" and "could not be reached" in failure.reason
+    assert reason is None
+
+
+def test_refused_token_renewal_stops_an_inference_request(tmp_path: Path):
+    async def scenario():
+        store = CredentialsStore(tmp_path)
+        stored = store.sign_in(expired_credentials())
+        requests = []
+
+        def response(request: httpx2.Request):
+            requests.append(request)
+            return httpx2.Response(400, json={"error": "invalid_grant"})
+
+        adapter = ChatGPTAccountAdapter(
+            store, lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(response))
+        )
+        try:
+            account = (await adapter.accounts())[0]
+            model = await adapter.build_model(
+                account, ModelPick(account=account.id, model="gpt-5")
+            )
+            with pytest.raises(AccountUnavailable) as failure:
+                await Agent(model).run("Hello")
+            assert failure.value.state == "needs_sign_in"
+            assert failure.value.reason == SIGN_IN_REASON
+            assert [r.url.host for r in requests] == ["auth.openai.com"]
+            assert store.get(stored.id).reason == SIGN_IN_REASON
+        finally:
+            await adapter.close()
+
+    asyncio.run(scenario())
+
+
+def test_replaced_account_refused_renewal_does_not_mark_the_new_sign_in(
+    tmp_path: Path,
+):
+    async def scenario():
+        store = CredentialsStore(tmp_path)
+        stored = store.sign_in(expired_credentials())
+        adapter = ChatGPTAccountAdapter(
+            store,
+            lambda: httpx2.AsyncClient(
+                transport=httpx2.MockTransport(
+                    lambda request: httpx2.Response(
+                        400, json={"error": "invalid_grant"}
+                    )
+                )
+            ),
+        )
+        try:
+            provider = adapter.provider(stored.id)
+            store.sign_in(credentials())
+            adapter.invalidate(stored.id)
+            with pytest.raises(AccountUnavailable):
+                await provider.client.get("/models", cast_to=dict)
+            assert store.get(stored.id).reason is None
         finally:
             await adapter.close()
 

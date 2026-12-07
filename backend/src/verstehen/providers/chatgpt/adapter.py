@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -16,7 +17,10 @@ if TYPE_CHECKING:
     from verstehen.providers.chatgpt.client import AccountProvider
     from verstehen.providers.chatgpt.credentials import AccountCredentialSource
 
+logger = logging.getLogger(__name__)
+
 SIGN_IN_REASON = "ChatGPT authorization expired. Sign in again."
+TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token"
 
 
 class ChatGPTAccountAdapter:
@@ -65,11 +69,36 @@ class ChatGPTAccountAdapter:
             source = AccountCredentialSource(self.credentials_store, account_id)
             source.ensure_available()
             client = self.client_factory()
+            client.event_hooks["response"].append(
+                lambda response: self.refusal_check(source, response)
+            )
             self.clients.append(client)
             self.providers[account_id] = AccountProvider(source, client)
         provider = self.providers[account_id]
         provider.source.ensure_available()
         return provider
+
+    async def refusal_check(
+        self, source: AccountCredentialSource, response: httpx2.Response
+    ) -> None:
+        """Mark the account for sign-in when OpenAI refuses its token renewal (4xx but 429)."""
+        request = response.request
+        refused = 400 <= response.status_code < 500 and response.status_code != 429
+        if not (refused and request.method == "POST" and str(request.url) == TOKEN_URL):
+            return
+        if source.invalidated:
+            return
+        await response.aread()
+        try:
+            code = response.json().get("error")
+        except ValueError, AttributeError:
+            code = None
+        logger.warning(
+            "ChatGPT refused the login renewal: HTTP %s, error %s",
+            response.status_code,
+            code if isinstance(code, str) else "unknown",
+        )
+        self.credentials_store.mark_unavailable(source.account_id, SIGN_IN_REASON)
 
     def forget_models(self) -> None:
         self.catalogs.clear()
