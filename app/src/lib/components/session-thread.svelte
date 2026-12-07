@@ -81,7 +81,9 @@
 		for (let i = controller.entries.length - 1; i >= 0; i--) {
 			const entry = controller.entries[i]!;
 			if (entry.kind !== 'assistant') continue;
-			const hasThinking = entry.parts.some((part) => part.type === 'thinking' && part.thinking);
+			const hasThinking = entry.parts.some(
+				(part) => part.type === 'thinking' && part.thinking.trim().length > 0
+			);
 			const prose = responseProse(
 				entry,
 				results.get(entry.entry_id!),
@@ -357,7 +359,7 @@
 					<CoverageRing
 						sessionId={id}
 						coverage={controller.record.coverage}
-						onextract={() => controller.scheduleCoverage()}
+						onextract={() => controller.refreshCoverage()}
 					/>{/if}
 			</div>{/if}
 		<Scroller.Provider
@@ -421,6 +423,7 @@
 									{@const thinking = entry.parts
 										.filter((part) => part.type === 'thinking')
 										.map((part) => part.thinking)
+										.filter((text) => text.trim().length > 0)
 										.join('\n\n')}
 									{@const streaming = entry.entry_id === controller.streamingEntryId}
 									{@const prose = responseProse(entry, results.get(entry.entry_id!), streaming)}

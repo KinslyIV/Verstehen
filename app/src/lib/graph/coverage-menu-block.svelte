@@ -1,26 +1,46 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { getSessionCoverage, type SessionCoverage } from '#lib/api/client.js';
 	import { formatTokens } from './costs.js';
 	import { coverageState } from './coverage.js';
 	import ExtractNowButton from './extract-now-button.svelte';
+	import { runPolledRead } from './serial-read.js';
 
 	let { sessionId }: { sessionId: string } = $props();
 	let coverage = $state<SessionCoverage | null>(null);
+	let statusReadFailed = $state(false);
 	const view = $derived(coverage && coverageState(coverage, false));
 
-	async function load() {
-		try {
-			coverage = await getSessionCoverage(sessionId);
-		} catch {
-			coverage = null;
-		}
-	}
+	let load: () => Promise<void> = () => Promise.resolve();
 
-	onMount(() => {
-		void load();
-		window.addEventListener('verstehen:extractions-changed', load);
-		return () => window.removeEventListener('verstehen:extractions-changed', load);
+	$effect(() => {
+		const id = sessionId;
+		coverage = null;
+		statusReadFailed = false;
+		const controller = new AbortController();
+		let disposed = false;
+		const poll = runPolledRead(
+			async () => {
+				try {
+					const next = await getSessionCoverage(id, controller.signal);
+					if (disposed) return;
+					statusReadFailed = false;
+					coverage = next;
+				} catch {
+					if (!disposed) statusReadFailed = true;
+				}
+			},
+			() => coverage?.running === true
+		);
+		load = poll.load;
+		const onExtractionsChanged = () => void poll.load();
+		void poll.load();
+		window.addEventListener('verstehen:extractions-changed', onExtractionsChanged);
+		return () => {
+			disposed = true;
+			poll.stop();
+			controller.abort();
+			window.removeEventListener('verstehen:extractions-changed', onExtractionsChanged);
+		};
 	});
 </script>
 
@@ -52,7 +72,9 @@
 			testid="ctx-extract"
 			failure={coverage.failure_reason}
 			unreadable={coverage.unreadable_reason}
-			onstarted={load}
+			lastFoldedAt={coverage.last_folded_at}
+			statusError={statusReadFailed ? 'Could not refresh extraction status.' : null}
+			onstarted={() => load()}
 		/>
 	</div>
 {/if}

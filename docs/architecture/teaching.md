@@ -47,6 +47,8 @@ Frontend, `app/src/lib/`:
 - **Learner file paths.** Directory traversal uses Linux's `O_PATH` or macOS's `O_SEARCH` with
   descriptor-relative opens to reach files through searchable directories while refusing symlinks.
   Protected path comparisons fold case and normalize Unicode for case-insensitive volumes.
+  `read` returns a bounded preview when a file's first line alone is over the output limit;
+  `ls`, `find`, and `grep` refuse a limit below 1; `**` in a glob matches whole directories only.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.

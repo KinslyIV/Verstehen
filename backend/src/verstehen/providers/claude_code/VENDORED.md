@@ -28,6 +28,9 @@ Local patches to upstream files:
    Claude Code's own `<system-reminder>` on the live final frame, so multi-turn and tool-loop
    history hits prompt cache instead of being rewritten every step.
 
+8. `_transport.py`: report refusal details from stream deltas and handle refusal-only SDK
+   assistant messages when the CLI emits no native stream.
+
 App-owned files (not upstream): `adapter.py`, `binary.py`, and `context.py`.
 The adapter always supplies the discovered absolute CLI path and every lockdown option itself:
 `tools=[]`, `max_turns=1`, `setting_sources=[]`, `skills=[]`, `strict_mcp_config=True`,

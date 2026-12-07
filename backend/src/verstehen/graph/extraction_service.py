@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
 from contextlib import (
@@ -7,7 +8,7 @@ from contextlib import (
     asynccontextmanager,
     contextmanager,
 )
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -36,17 +37,62 @@ from verstehen.graph.prompts import (
     EXTRACTOR_INSTRUCTIONS,
     NOTES_EXTRACTOR_INSTRUCTIONS,
 )
+from verstehen.providers.accounts import AccountUnavailable
 from verstehen.providers.policy import ProviderPolicy, RequestPurpose
 from verstehen.providers.resolve import ResolutionError, ResolverService
 from verstehen.providers.usage import UsageModel
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.entries import EntriesStore, Entry, EntryUsage
 from verstehen.store.graph import CoverageEntry, GraphStore, NotesSource, timestamp
-from verstehen.store.sessions import SessionsStore
+from verstehen.store.sessions import Session, SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.usage import UsageStore
 
 logger = logging.getLogger(__name__)
+MAX_FAILURE_REASONS = 200
+
+
+def format_extraction_error(error: object) -> str:
+    if isinstance(error, ResolutionError):
+        return str(error.envelope()["error"])
+    if isinstance(error, AccountUnavailable):
+        return error.reason
+    if isinstance(error, GraphRefused) and error.code == "background_not_allowed":
+        return "Extraction requires background use. Enable it for the selected connection in Providers."
+    raw = str(error) if isinstance(error, (Exception, str)) else ""
+    if re.search(
+        r"background use (?:is off|disabled)|background_not_allowed", raw, re.I
+    ):
+        return "Extraction requires background use. Enable it for the selected connection in Providers."
+    if re.search(r"never submitted findings", raw, re.I):
+        return "The extractor did not submit findings. Try running extraction again."
+    if re.search(r"never submitted a review", raw, re.I):
+        return "The auditor did not submit a review. Try running extraction again."
+    if re.search(r"429|rate.?limit|quota|usage limit", raw, re.I):
+        return "Extraction was rate-limited by the provider. Try again later."
+    if re.search(
+        r"401|403|unauthorized|forbidden|authentication|invalid.?api.?key|expired|permission is missing|authorization could not be refreshed",
+        raw,
+        re.I,
+    ):
+        return "Extraction authentication failed. Check your provider credentials in Settings."
+    if re.search(
+        r"timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|network|fetch failed",
+        raw,
+        re.I,
+    ):
+        return "Extraction failed due to a network or provider timeout. Try again."
+    if re.search(
+        r"context.?length|maximum context|too many tokens|prompt is too long",
+        raw,
+        re.I,
+    ):
+        return "Extraction exceeded the model's context limit. Try lowering the extraction chunk size."
+    if re.search(r"model.*not found|unknown model|catalog|unavailable", raw, re.I):
+        return (
+            "The selected extraction model is unavailable. Check your model settings."
+        )
+    return "Extraction failed. Try again."
 
 
 def log_failure(task: asyncio.Task[EmissionStats]) -> None:
@@ -71,7 +117,9 @@ class RunningExtraction(BaseModel):
     kind: Literal["chat", "notes"]
     title: str
     part: ExtractionPart | None = None
-    phase: Literal["extracting", "waiting", "auditing", "merging"] = "extracting"
+    phase: Literal["queued", "extracting", "waiting", "auditing", "merging"] = (
+        "extracting"
+    )
     started_at: int
     usage: dict[str, StageUsage] = Field(default_factory=dict)
 
@@ -136,7 +184,7 @@ class ExtractionService:
         )
         self.usage_store, self.admission, self.changed = usage_store, admission, changed
         self.provider_events = provider_events
-        self.tasks: dict[str, asyncio.Task[EmissionStats]] = {}
+        self.tasks: dict[str, asyncio.Task[Any]] = {}
         self.runs: dict[str, RunningExtraction] = {}
         self.failure_reasons: dict[str, str] = {}
         self.audit_lock = asyncio.Lock()
@@ -240,6 +288,7 @@ class ExtractionService:
         def cleanup(finished: asyncio.Task[EmissionStats]) -> None:
             if self.tasks.get(source) is finished:
                 self.tasks.pop(source, None)
+                self.runs.pop(source, None)
                 self.changed()
 
         task.add_done_callback(cleanup)
@@ -248,7 +297,7 @@ class ExtractionService:
 
     async def start(
         self, session_id: str, purpose: RequestPurpose = "foreground"
-    ) -> asyncio.Task[EmissionStats]:
+    ) -> asyncio.Task[EmissionStats] | None:
         if self.running(session_id):
             raise GraphRefused(
                 "An extraction run is already in flight for this session", 409
@@ -260,29 +309,113 @@ class ExtractionService:
             raise GraphRefused(
                 f"{session.kind.capitalize()} sessions do not run graph extraction", 400
             )
-        await self.ready(purpose)
-        task = self.launch(session_id, lambda: self.run_session(session_id, purpose))
-        self.failure_reasons.pop(session_id, None)
-        task.add_done_callback(log_failure)
-        task.add_done_callback(
-            lambda finished: self.recheck_skipped(session_id, finished)
+        if self.closing or session_id in self.deleting:
+            raise GraphRefused("Extraction is shutting down", 503)
+        if self.graph_deletions:
+            raise GraphRefused("Graph deletion is in progress", 409, "graph_deleting")
+        if self.running(session_id):
+            raise GraphRefused(
+                "An extraction run is already in flight for this session", 409
+            )
+
+        self.last_started_at = max(int(time.time() * 1000), self.last_started_at + 1)
+        self.runs[session_id] = RunningExtraction(
+            id=session_id,
+            session_id=session_id,
+            kind="chat",
+            title=session.title,
+            phase="queued",
+            started_at=self.last_started_at,
         )
-        return task
+
+        async def current_coverage() -> SessionCoverage | None:
+            current = await self.sessions_store.get(session_id)
+            if current is None:
+                return None
+            return await (
+                self.code_coverage(session_id)
+                if current.kind == "code"
+                else self.coverage(session_id)
+            )
+
+        async def prepare() -> tuple[bool, SessionCoverage | None]:
+            cov = await current_coverage()
+            if cov is None or cov.uncovered_count == 0:
+                return cov is not None, cov
+            await self.ready(purpose)
+            cov = await current_coverage()
+            return cov is not None, cov
+
+        prep: asyncio.Task[tuple[bool, SessionCoverage | None]] = asyncio.create_task(
+            prepare()
+        )
+        self.tasks[session_id] = prep
+
+        def cleanup_prep(finished: asyncio.Task[Any]) -> None:
+            if finished.cancelled():
+                self.skipped_triggers.discard(session_id)
+            if (
+                finished.cancelled() or finished.exception() is not None
+            ) and self.tasks.get(session_id) is finished:
+                self.tasks.pop(session_id, None)
+                self.runs.pop(session_id, None)
+                self.changed()
+
+        prep.add_done_callback(cleanup_prep)
+        self.changed()
+        handed_off = False
+        try:
+            try:
+                exists, cov = await prep
+            except asyncio.CancelledError:
+                if (caller := asyncio.current_task()) and caller.cancelling():
+                    raise
+                return None
+            if not exists or cov is None or self.closing or session_id in self.deleting:
+                return None
+            self.failure_reasons.pop(session_id, None)
+            if cov.uncovered_count == 0:
+                return None
+            self.tasks.pop(session_id, None)
+            task = self.launch(
+                session_id, lambda: self.run_session(session_id, purpose)
+            )
+            handed_off = True
+            task.add_done_callback(log_failure)
+            task.add_done_callback(
+                lambda finished: self.recheck_skipped(session_id, finished)
+            )
+            return task
+        finally:
+            if not handed_off:
+                if self.tasks.get(session_id) is prep:
+                    self.tasks.pop(session_id, None)
+                self.runs.pop(session_id, None)
+                self.changed()
+                if prep.done() and not prep.cancelled() and prep.exception():
+                    self.recheck_deferred(session_id)
 
     def recheck_skipped(
         self, session_id: str, finished: asyncio.Task[EmissionStats]
     ) -> None:
         """A Code turn that arrived during a run gets its threshold checked once when the run settles."""
+        if finished.cancelled():
+            self.skipped_triggers.discard(session_id)
+        else:
+            self.recheck_deferred(session_id)
+
+    def recheck_deferred(self, session_id: str) -> None:
         if session_id not in self.skipped_triggers:
             return
         self.skipped_triggers.discard(session_id)
-        if finished.cancelled() or self.closing:
+        if self.closing:
             return
         recheck = asyncio.create_task(self.trigger(session_id))
         self.rechecks.add(recheck)
         recheck.add_done_callback(self.rechecks.discard)
 
     async def trigger(self, session_id: str) -> None:
+        session: Session | None = None
         try:
             settings = await self.settings_store.read()
             session = await self.sessions_store.get(session_id)
@@ -311,59 +444,109 @@ class ExtractionService:
                 await self.start(session_id, "background")
         except ResolutionError, GraphRefused:
             logger.info("Automatic extraction skipped for %s", session_id)
-        except Exception:
+        except Exception as error:
             logger.exception("Extraction trigger failed for %s", session_id)
+            if session is not None and session_id not in self.failure_reasons:
+                self.record_failure(session_id, format_extraction_error(error))
+
+    def record_failure(self, session_id: str, reason: str) -> None:
+        self.failure_reasons.pop(session_id, None)
+        self.failure_reasons[session_id] = reason
+        while len(self.failure_reasons) > MAX_FAILURE_REASONS:
+            self.failure_reasons.pop(next(iter(self.failure_reasons)))
+        self.changed()
 
     async def run_session(
         self, session_id: str, purpose: RequestPurpose
     ) -> EmissionStats:
-        session = await self.sessions_store.get(session_id)
-        if session is None:
-            return EmissionStats()
-        ledger = await self.graph_store.read()
-        if session.kind == "code":
-            messages, _ = await self.code_messages(session_id)
-            cov = await asyncio.to_thread(
-                code_coverage_of, messages, ledger.coverage, session_id
-            )
-            instructions = CODE_EXTRACTOR_INSTRUCTIONS
-        else:
-            cov = coverage_of(
-                await self.entries_store.list(session_id), ledger.coverage, session_id
-            )
-            instructions = EXTRACTOR_INSTRUCTIONS
-        budget = (await self.settings_store.read()).graph.extraction_chunk_tokens
-        batches = batch_runs(cov.slots, cov.uncovered, budget)
-        stats = EmissionStats()
-        for i, batch in enumerate(batches):
-            try:
-                merged = await self.run_batch(
+        try:
+            session = await self.sessions_store.get(session_id)
+            if session is None:
+                return EmissionStats()
+            ledger = await self.graph_store.read()
+            if session.kind == "code":
+                messages, _ = await self.code_messages(session_id)
+                cov = await asyncio.to_thread(
+                    code_coverage_of, messages, ledger.coverage, session_id
+                )
+                instructions = CODE_EXTRACTOR_INSTRUCTIONS
+            else:
+                cov = coverage_of(
+                    await self.entries_store.list(session_id),
+                    ledger.coverage,
                     session_id,
-                    session.title,
-                    "# "
-                    + session.title
-                    + "\n\n"
-                    + "\n\n".join(line for s in batch for line in s.lines),
-                    purpose,
-                    instructions,
-                    part=ExtractionPart(i=i + 1, n=len(batches))
-                    if len(batches) > 1
-                    else None,
-                    slots=batch,
-                    code=session.kind == "code",
                 )
-                stats.add(merged)
+                instructions = EXTRACTOR_INSTRUCTIONS
+            budget = (await self.settings_store.read()).graph.extraction_chunk_tokens
+            batches = batch_runs(cov.slots, cov.uncovered, budget)
+            stats = EmissionStats()
+            succeeded = 0
+            failed = 0
+            last_error: str | None = None
+            try:
+                for i, batch in enumerate(batches):
+                    try:
+                        merged = await self.run_batch(
+                            session_id,
+                            session.title,
+                            "# "
+                            + session.title
+                            + "\n\n"
+                            + "\n\n".join(line for s in batch for line in s.lines),
+                            purpose,
+                            instructions,
+                            part=ExtractionPart(i=i + 1, n=len(batches))
+                            if len(batches) > 1
+                            else None,
+                            slots=batch,
+                            code=session.kind == "code",
+                        )
+                        stats.add(merged)
+                        succeeded += 1
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as error:
+                        logger.exception(
+                            "Extraction batch failed for %s; remains uncovered",
+                            session_id,
+                        )
+                        failed += 1
+                        last_error = format_extraction_error(error)
             except asyncio.CancelledError:
-                raise
-            except Exception as error:
-                logger.exception(
-                    "Extraction batch failed for %s; remains uncovered", session_id
+                await self.record_batch_failures(
+                    session_id, failed, len(batches), succeeded, last_error
                 )
-                reason = getattr(error, "reason", None)
-                if isinstance(reason, str):
-                    self.failure_reasons[session_id] = reason
-                    self.changed()
-        return stats
+                raise
+            await self.record_batch_failures(
+                session_id, failed, len(batches), succeeded, last_error
+            )
+            return stats
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            if await self.sessions_store.get(session_id) is not None:
+                self.record_failure(session_id, format_extraction_error(error))
+            raise
+        finally:
+            self.runs.pop(session_id, None)
+            self.changed()
+
+    async def record_batch_failures(
+        self,
+        session_id: str,
+        failed: int,
+        total: int,
+        succeeded: int,
+        last_error: str | None,
+    ) -> None:
+        if last_error is None or await self.sessions_store.get(session_id) is None:
+            return
+        summary = (
+            f"Partial extraction: {failed} of {total} batches failed. {last_error}"
+            if succeeded
+            else last_error
+        )
+        self.record_failure(session_id, summary)
 
     async def import_notes(self, file_path: str, text: str) -> EmissionStats:
         from hashlib import sha256
@@ -383,6 +566,16 @@ class ExtractionService:
         stats = EmissionStats()
         failures: list[str] = []
         succeeded = 0
+        self.last_started_at = max(int(time.time() * 1000), self.last_started_at + 1)
+        self.runs[source] = RunningExtraction(
+            id=source,
+            session_id=source,
+            kind="notes",
+            title=file_path,
+            phase="queued",
+            started_at=self.last_started_at,
+        )
+        self.changed()
         try:
             await self.ready("foreground")
             now = timestamp()
@@ -425,6 +618,9 @@ class ExtractionService:
             return stats
         except asyncio.CancelledError as error:
             raise NotesImportError("aborted", stats, "Notes import aborted") from error
+        finally:
+            self.runs.pop(source, None)
+            self.changed()
 
     async def run_batch(
         self,
@@ -451,6 +647,8 @@ class ExtractionService:
             part=part,
             started_at=self.last_started_at,
         )
+        if key != source:
+            self.runs.pop(source, None)
         self.runs[key] = run
         self.changed()
 

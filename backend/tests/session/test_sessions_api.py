@@ -180,5 +180,5 @@ def test_code_sessions_cannot_be_created_through_the_session_route_or_run_turns(
         extraction = client.post(
             "/api/graph/coverage/extract", json={"session_id": session_id}
         )
-        assert extraction.status_code == 503
-        assert extraction.json()["code"] == "models_not_configured"
+        assert extraction.status_code == 200
+        assert extraction.json() == {"started": False}

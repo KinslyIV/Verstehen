@@ -83,14 +83,15 @@ def file_tools(
             ),
         ] = "",
         limit: Annotated[
-            int,
+            int | None,
             Field(
+                ge=1,
                 strict=True,
                 description="Maximum number of entries to return (default: 500)",
             ),
-        ] = 500,
+        ] = None,
     ) -> ToolReturn[str]:
-        text = await run("ls", lambda access: list_sources(access, path, limit))
+        text = await run("ls", lambda access: list_sources(access, path, limit or 500))
         return ToolReturn(text, metadata=text)
 
     async def find(
@@ -108,15 +109,16 @@ def file_tools(
             ),
         ] = "",
         limit: Annotated[
-            int,
+            int | None,
             Field(
+                ge=1,
                 strict=True,
                 description="Maximum total results across all roots (default: 1000)",
             ),
-        ] = 1000,
+        ] = None,
     ) -> ToolReturn[str]:
         text = await run(
-            "find", lambda access: find_sources(access, path, pattern, limit)
+            "find", lambda access: find_sources(access, path, pattern, limit or 1000)
         )
         return ToolReturn(text, metadata=text)
 

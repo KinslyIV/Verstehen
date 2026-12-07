@@ -706,15 +706,23 @@ export async function deleteSources(body: {
 export async function deleteGraphNode(id: string): Promise<void> {
 	await requestSettled(`/api/graph/nodes/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
-/** Starts a manual extraction; a 409 means one is already running and counts as started. */
-export async function extractCoverage(sessionId: string): Promise<void> {
+/** Starts a manual extraction; distinguishes 202 started, 200 nothing uncovered, and 409 already running. */
+export async function extractCoverage(
+	sessionId: string
+): Promise<{ started: boolean; running: boolean }> {
 	try {
-		await requestSettled('/api/graph/coverage/extract', {
+		const response = await request('/api/graph/coverage/extract', {
 			method: 'POST',
 			body: JSON.stringify({ session_id: sessionId })
 		});
+		const body = (await response.json().catch(() => null)) as { started?: unknown } | null;
+		const started = body?.started === true || response.status === 202;
+		return { started, running: started };
 	} catch (cause) {
-		if (!(cause instanceof ApiError && cause.status === 409)) throw cause;
+		if (cause instanceof ApiError && cause.status === 409) {
+			return { started: false, running: true };
+		}
+		throw cause;
 	}
 }
 export async function abortExtraction(source: string): Promise<void> {

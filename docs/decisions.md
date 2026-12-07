@@ -106,11 +106,9 @@ None right now.
 - **The graph has its own page**, `/graph`, from the sidebar; LH's home is the graph. Picks work on
   both the new-session screen and the graph page, with one selection.
 - **The page settles the layout**, not the server after each merge.
-- **Refreshes come from events**, not LH's 2-second polls.
-- **Extract now** refuses up front when no model is usable (LH accepts with `202` and logs a
-  later refusal), and is the button text in both the popover and the session menu.
-- **Notes imports** check model readiness before registering the source or folders (LH registers
-  the folder and source first, then returns a per-file configuration refusal).
+- **The graph page refreshes from events**, not LH's 2-second polls. Coverage surfaces poll every
+  2 seconds only while their last read says a run is active, as in LH.
+- **Extract now** is the button text in both the popover and the session menu.
 - **Deleting a session** waits up to ten seconds for its extraction to stop, then asks you to try
   again; without a `mode` it keeps the graph.
 - **Nodes can also be deleted from the detail card**, besides right-click.
@@ -192,6 +190,12 @@ None right now.
   visibility-filtered `models` list. LH accepts only the latter. In either format Verstehen
   keeps models only when its model metadata recognizes the ID.
 - **Setup adds accounts in a nested Settings → Accounts dialog**, not its own connect step.
+- **A Claude Code stream the CLI drops and retries is not rolled back** (LH `e3cfff6e`). The
+  Python SDK drops `abandoned_blocks`, and streamed text has already reached the learner, so the
+  turn can fail instead of finishing on the CLI's retry.
+- **A Claude Code refusal keeps its category and explanation only from `message_delta`** (LH
+  `68078340` also reads the assistant frame). The SDK parser drops `stop_details` there; the
+  learner then gets the generic refusal text.
 
 ### Plugins
 

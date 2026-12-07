@@ -27,7 +27,9 @@ from verstehen.store.settings import (
     SettingsStore,
 )
 from verstehen.teaching.files.access import SourceAccess
+from verstehen.teaching.files.read import read_source
 from verstehen.teaching.files.search import find_sources, grep_sources, list_sources
+from verstehen.teaching.files.tools import file_tools
 
 
 @pytest.fixture
@@ -456,3 +458,115 @@ def test_file_tools_never_open_learnharness_import_backups(
             grep_sources(access, str(root), "SECRET", None, False, False, 0, 10)
             == "No matches found"
         )
+
+
+def test_read_truncates_oversized_first_line_at_utf8_boundary_and_advances_offset(
+    tmp_path: Path, learner_home: Path
+):
+    single = learner_home / "single-long.txt"
+    single.write_text("a" * 60_000)
+    single_out = read_source(
+        single, 1, None, tmp_path, accepts_images=False
+    ).return_value
+    assert isinstance(single_out, str)
+    assert single_out.splitlines()[0] == "a" * 51_200
+    assert (
+        "[Showing line 1 of 1 (truncated at 50.0KB limit; remainder of line omitted).]"
+        in single_out
+    )
+    assert "Use offset=" not in single_out
+
+    multi = learner_home / "multi-long.txt"
+    multi.write_text("a" + "😀" * 15_000 + "\nsecond line\nthird line")
+    first_out = read_source(multi, 1, None, tmp_path, accepts_images=False).return_value
+    assert isinstance(first_out, str)
+    head = first_out.splitlines()[0]
+    assert head == "a" + "😀" * 12_799
+    assert len(head.encode("utf-8")) <= 51_200
+    assert "\ufffd" not in first_out
+    assert (
+        "[Showing line 1 of 3 (truncated at 50.0KB limit; remainder of line omitted). Use offset=2 to continue.]"
+        in first_out
+    )
+    second_out = read_source(
+        multi, 2, None, tmp_path, accepts_images=False
+    ).return_value
+    assert second_out == "second line\nthird line"
+
+    later = learner_home / "later-long.txt"
+    later.write_text("first line\n" + "b" * 60_000 + "\nlast line")
+    later_out = read_source(later, 2, 1, tmp_path, accepts_images=False).return_value
+    assert isinstance(later_out, str)
+    assert later_out.splitlines()[0] == "b" * 51_200
+    assert (
+        "[Showing line 2 of 3 (truncated at 50.0KB limit; remainder of line omitted). Use offset=3 to continue.]"
+        in later_out
+    )
+
+
+def test_ls_and_find_reject_nonpositive_limits_in_schema_and_validation(
+    tmp_path: Path, learner_home: Path
+):
+    (learner_home / "lesson.md").write_text("learner notes\n")
+
+    async def scenario():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            settings_store = SettingsStore(database)
+            tools = {
+                tool.name: tool
+                for tool in file_tools(settings_store, tmp_path, accepts_images=False)
+            }
+            for name in ("ls", "find"):
+                tool = tools[name]
+                schema = tool.function_schema.json_schema
+                assert schema["properties"]["limit"]["minimum"] == 1
+                base: dict[str, object] = {"path": str(learner_home)}
+                if name == "find":
+                    base["pattern"] = "*.md"
+                for bad_limit in (0, -1):
+                    with pytest.raises(Exception, match="limit"):
+                        tool.function_schema.validator.validate_python(
+                            {**base, "limit": bad_limit}
+                        )
+                for good_limit in (None, 1):
+                    args = dict(base)
+                    if good_limit is not None:
+                        args["limit"] = good_limit
+                    validated = tool.function_schema.validator.validate_python(args)
+                    result = await tool.function(**validated)
+                    assert result.return_value.splitlines()[0] == "lesson.md"
+
+    asyncio.run(scenario())
+
+
+def test_globstar_preserves_directory_boundaries(tmp_path: Path, learner_home: Path):
+    access = SourceAccess(FileAccessSettings(restricted=False), tmp_path, learner_home)
+    for folder in ("notes", "mynotes", "deep/notes", "deep/mynotes"):
+        target = learner_home / folder
+        target.mkdir(parents=True)
+        (target / "lesson.md").write_text("source marker\n")
+    for pattern in ("**/notes/*.md", "notes/*.md", "/**/notes/*.md"):
+        found = sorted(
+            find_sources(access, str(learner_home), pattern, 100).splitlines()
+        )
+        assert found == ["deep/notes/lesson.md", "notes/lesson.md"]
+        searched = sorted(
+            grep_sources(
+                access, str(learner_home), "marker", pattern, False, False, 0, 100
+            ).splitlines()
+        )
+        assert searched == [
+            "deep/notes/lesson.md:1: source marker",
+            "notes/lesson.md:1: source marker",
+        ]
+
+    for folder in ("src", "src/deep", "src/deep/more"):
+        target = learner_home / folder
+        target.mkdir(parents=True)
+        (target / "test.ts").write_text("example\n")
+        (target / "contest.ts").write_text("example\n")
+    found_ts = sorted(
+        find_sources(access, str(learner_home), "src/**/test.ts", 100).splitlines()
+    )
+    assert found_ts == ["src/deep/more/test.ts", "src/deep/test.ts", "src/test.ts"]

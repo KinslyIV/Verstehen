@@ -847,6 +847,53 @@ def test_narration_guard_credits_only_prior_delivery_in_response_and_blocks_at_m
     asyncio.run(scenario())
 
 
+def test_narration_guard_holds_sibling_question_when_same_response_send_to_user_fails_validation():
+    async def scenario():
+        requests = 0
+        reasons: list[str] = []
+
+        async def stream(messages: list, info: AgentInfo):
+            nonlocal requests
+            requests += 1
+            reasons.append(str(messages[-1].parts))
+            question = DeltaToolCall(
+                name="quiz", json_args=json.dumps(QUIZ), tool_call_id=f"q-{requests}"
+            )
+            if requests == 1:
+                yield {
+                    0: DeltaToolCall(
+                        name="send_to_user",
+                        json_args='{"message":"   "}',
+                        tool_call_id="d-1",
+                    )
+                }
+                yield {1: question}
+            else:
+                yield {
+                    0: DeltaToolCall(
+                        name="send_to_user",
+                        json_args='{"message":"Commentary"}',
+                        tool_call_id="d-2",
+                    )
+                }
+                yield {1: question}
+
+        agent = build_teacher(
+            FunctionModel(stream_function=stream),
+            "teacher",
+            plan_nodes=lambda: ["period"],
+            deliver_prose=True,
+        )
+        async with agent.iter("Teach me.") as run:
+            async for _node in run:
+                pass
+            assert run.result is not None
+        assert sum(NARRATION_BLOCK_REASON in reason for reason in reasons) == 1
+        assert requests == 2
+
+    asyncio.run(scenario())
+
+
 def test_plan_marker_preserves_same_response_question_and_next_turn_answer(
     tmp_path: Path,
 ):

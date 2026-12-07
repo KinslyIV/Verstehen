@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 SIGN_IN_REASON = "ChatGPT authorization expired. Sign in again."
+REQUEST_TOO_LARGE_REASON = (
+    "ChatGPT request exceeded the size limit (HTTP 413). "
+    "Start a new session or use smaller images. No API-key fallback was used."
+)
+REQUEST_TOO_LARGE_RE = re.compile(
+    r"\b413\b|payload too large|request too large|entity too large|body too large|request_too_large",
+    re.IGNORECASE,
+)
 TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token"
 
 
@@ -145,6 +154,12 @@ class ChatGPTAccountAdapter:
             oauth_error = body.get("error", body.get("code"))
         if isinstance(oauth_error, dict):
             oauth_error = oauth_error.get("code")
+        if (
+            status == 413
+            or oauth_error == "request_too_large"
+            or REQUEST_TOO_LARGE_RE.search(str(error))
+        ):
+            return AccountUnavailable(REQUEST_TOO_LARGE_REASON, "unavailable")
         if status in (401, 403) or oauth_error == "invalid_grant":
             self.credentials_store.mark_unavailable(account_id, SIGN_IN_REASON)
             return AccountUnavailable(SIGN_IN_REASON)
