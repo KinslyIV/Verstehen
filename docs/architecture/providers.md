@@ -85,7 +85,8 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   request still settles them. A Retry then delivers it once. This is the decided behavior.
 - **Claude Code** uses the installed `claude` (PATH, then LH's known folders). States:
   `not_installed`, `too_old` (below 2.1.259), `untested`, `tested` (2.1.327). Models `opus`,
-  `sonnet`, `haiku`. The system prompt is only our instructions, and our code always passes the
+  `sonnet`, `haiku`, with versioned display names read from CLI init metadata (falling back to
+  `Claude Opus` / `Claude Sonnet` / `Claude Haiku`). The system prompt is only our instructions, and our code always passes the
   full lockdown options. Context limits come only from the CLI's runtime report. The Claude Code
   login is personal use only; Verstehen is never distributed with it.
 - **ChatGPT** uses Pydantic AI's `openai-chatgpt` provider: browser OAuth on the loopback port

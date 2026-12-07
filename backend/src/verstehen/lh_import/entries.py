@@ -113,7 +113,7 @@ def convert_thinking(block: lh.ThinkingBlock, provider: str) -> ThinkingPart:
 
 def convert_usage(usage: lh.MessageUsage) -> EntryUsage:
     return EntryUsage(
-        input_tokens=usage.input,
+        input_tokens=usage.input + usage.cache_read + usage.cache_write,
         output_tokens=usage.output,
         cache_read_tokens=usage.cache_read,
         cache_write_tokens=usage.cache_write,

@@ -94,7 +94,7 @@ def saved_history(*, tokens: int = 35_000) -> list[Entry]:
 def test_context_anchors_on_newest_valid_usage_and_only_counts_the_tail():
     latest = reply()
     latest.usage = EntryUsage(
-        input_tokens=10,
+        input_tokens=42,
         output_tokens=4,
         cache_read_tokens=30,
         cache_write_tokens=2,

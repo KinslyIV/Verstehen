@@ -199,6 +199,24 @@ def input_frames(desired: dict[str, JsonValue]) -> list[dict[str, JsonValue]]:
     for frame in frames[:-1]:
         if frame["type"] == "user":
             frame["shouldQuery"] = False
+    for frame in reversed(frames[:-1]):
+        message = object_value(frame["message"])
+        blocks = message["content"]
+        assert isinstance(blocks, list)
+        for index in range(len(blocks) - 1, -1, -1):
+            block = blocks[index]
+            if isinstance(block, dict) and block.get("type") not in (
+                "thinking",
+                "redacted_thinking",
+            ):
+                if "cache_control" not in block:
+                    updated = list(blocks)
+                    updated[index] = {
+                        **block,
+                        "cache_control": {"type": "ephemeral", "ttl": "1h"},
+                    }
+                    frame["message"] = {**message, "content": updated}
+                return frames
     return frames
 
 

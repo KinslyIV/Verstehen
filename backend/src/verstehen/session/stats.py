@@ -82,8 +82,11 @@ def cache_hit_rate(records: list[UsageRecord]) -> float | None:
             or record.cache_write_tokens < 0
         ):
             return None
+        cached = record.cache_read_tokens + record.cache_write_tokens
         prompt += (
-            record.input_tokens + record.cache_read_tokens + record.cache_write_tokens
+            record.input_tokens + cached
+            if record.input_tokens < cached
+            else record.input_tokens
         )
         reads += record.cache_read_tokens
     return reads / prompt if reads > 0 and prompt > 0 else None
