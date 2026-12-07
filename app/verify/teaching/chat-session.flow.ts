@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures';
 
 test.use({ script: 'verify/scripts/chat-session.json' });
 
-test('chat-session', async ({ page, request, seedGraph, allowTeardownAborts }) => {
+test('chat-session', async ({ page, request, seedGraph }) => {
 	const seededTeach = await request.post('/api/sessions', {
 		data: { title: 'Intro to Slope', kind: 'teach' }
 	});
@@ -136,7 +136,7 @@ test('chat-session', async ({ page, request, seedGraph, allowTeardownAborts }) =
 		animations: 'disabled'
 	});
 
-	await allowTeardownAborts(['/api/sync/status'], () => page.goto('/session/new?mode=chat'));
+	await page.goto('/session/new?mode=chat');
 	const kindToggle = page.getByTestId('session-kind-toggle');
 	await expect(kindToggle).toBeVisible();
 	const toggleBox = (await kindToggle.boundingBox())!;
@@ -149,7 +149,7 @@ test('chat-session', async ({ page, request, seedGraph, allowTeardownAborts }) =
 
 	// Return to desktop viewport and click "Start teaching →" on the Launch Card.
 	await page.setViewportSize({ width: 1280, height: 800 });
-	await allowTeardownAborts(['/api/sync/status'], () => page.goto(`/session/${chatId}`));
+	await page.goto(`/session/${chatId}`);
 	await expect(card).toBeVisible();
 	await card.getByTestId('prepare-session-start').click();
 	await expect(page).toHaveURL(new RegExp(`/session/(?!new|${chatId})[^/]+$`));
@@ -166,7 +166,7 @@ test('chat-session', async ({ page, request, seedGraph, allowTeardownAborts }) =
 	});
 
 	// Settings → Prompts shows the Chat section alongside Teacher, Prober, Practice, and Shared.
-	await allowTeardownAborts(['/api/sync/status'], () => page.goto('/settings?section=prompts'));
+	await page.goto('/settings?section=prompts');
 	for (const section of ['teacher', 'prober', 'practice', 'chat', 'shared']) {
 		await expect(page.getByTestId(`prompt-section-${section}`)).toBeVisible();
 	}

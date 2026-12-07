@@ -3,17 +3,14 @@ import { test, expect } from '../fixtures';
 
 test.use({ script: 'verify/scripts/chat-settings-proposal.json', pluginsEnabled: true });
 
-test('chat-settings-proposal', async ({ page, request, allowTeardownAborts }) => {
+test('chat-settings-proposal', async ({ page, request }) => {
 	const enabled = await request.put('/api/plugins/mcp-servers/enabled', {
 		data: { enabled: true }
 	});
 	expect(enabled.ok()).toBe(true);
 	const shot = (target: Page, name: string) =>
 		target.screenshot({ path: test.info().outputPath(name), animations: 'disabled' });
-	const visit = (url: string) =>
-		allowTeardownAborts(['/api/sync/status', '/api/settings', '/api/settings/search-keys'], () =>
-			page.goto(url)
-		);
+	const visit = (url: string) => page.goto(url);
 
 	await page.goto('/session/new?mode=chat');
 	await page

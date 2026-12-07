@@ -8,6 +8,11 @@ export default defineConfig({
 	workers: process.env.CI ? undefined : os.availableParallelism() <= 4 ? 1 : 3,
 	retries: 0,
 	preserveOutput: 'always',
-	use: { ...devices['Desktop Chrome'], channel: 'chromium', headless: true, trace: 'on' },
+	use: {
+		...devices['Desktop Chrome'],
+		channel: 'chromium',
+		headless: true,
+		trace: 'retain-on-failure'
+	},
 	reporter: 'list'
 });

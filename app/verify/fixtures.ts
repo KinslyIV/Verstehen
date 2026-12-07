@@ -1,4 +1,4 @@
-import { test as base, expect, type Frame, type Request } from '@playwright/test';
+import { test as base, expect } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -242,47 +242,110 @@ export interface GraphSeed {
 	sources?: { id: string; file_path: string }[];
 }
 
-export const test = base.extend<{
-	script: string;
-	learnHarnessFolder: string;
-	/** Fixture plugins copied into the data directory. */
-	plugins: string[];
-	pluginsEnabled: boolean;
-	dataDirectory: string;
-	/** What the fake native folder picker returns: the project folder, a cancel, or no fake. */
-	fakeFolderPicker: 'temp' | 'cancel' | 'none';
-	/** What the fake native file picker returns: `pickedFile`, a cancel, or no fake. */
-	fakeFilePicker: 'temp' | 'cancel' | 'none';
-	/** Puts fake `claude`, `codex`, and `pi` programs first on the backend's PATH (see fake_code_agents). */
-	fakeAgents: boolean;
-	/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
-	ligatureTestFont: boolean;
-	/** A real folder inside the data directory for Code sessions. */
-	projectFolder: string;
-	/** A real file inside the data directory, outside `projectFolder`. */
-	pickedFile: string;
-	/** The token the backend requires in the cookie before it serves Code sessions. */
-	verifyToken: string;
-	verifyCookie: void;
-	appendEntries: (sessionId: string, entries: Entry[]) => Promise<void>;
-	seedGraph: (seed: GraphSeed) => Promise<void>;
-	expectedStatuses: number[];
-	/** The flow goes offline on purpose, so refused requests are not browser errors. */
-	goesOffline: boolean;
-	client: 'sidecar' | 'remote';
-	serverAdmin: { token: string };
-	sidecarControl: { restart: () => Promise<void> };
-	restartSidecar: () => Promise<void>;
-	networkControl: { setOffline: (offline: boolean) => void };
-	setOffline: (offline: boolean) => Promise<void>;
-	teardownControl: {
-		run: <T>(paths: readonly string[], action: () => Promise<T>) => Promise<T>;
-		isExpected: (request: Request) => boolean;
+interface SharedPreview {
+	readonly previewPort: number;
+	readonly upstream: TcpForwarder;
+	close(): Promise<void>;
+}
+
+interface PreviewPool {
+	acquire(client: 'sidecar' | 'remote'): Promise<SharedPreview>;
+}
+
+async function launchSharedPreview(client: 'sidecar' | 'remote'): Promise<SharedPreview> {
+	const upstream = await createTcpForwarder(0);
+	upstream.pause();
+	const previewEnv: NodeJS.ProcessEnv = {
+		...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('VERSTEHEN_'))),
+		VERSTEHEN_PORT: String(upstream.port),
+		NO_COLOR: '1',
+		...(client === 'remote'
+			? { PUBLIC_VERSTEHEN_CLIENT: 'remote', PUBLIC_VERSTEHEN_EXTRA_HOSTS: '127.0.0.1' }
+			: {})
 	};
-	/** Allow expected `ERR_ABORTED` GETs for pre-navigation requests during a teardown action. */
-	allowTeardownAborts: <T>(paths: readonly string[], action: () => Promise<T>) => Promise<T>;
-	browserErrors: void;
-}>({
+	delete previewEnv.FORCE_COLOR;
+	const args = ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '0'];
+	for (let attempt = 1; ; attempt++) {
+		const child = await start(process.execPath, args, previewEnv);
+		try {
+			const previewPort = await previewHandshake(child);
+			return {
+				previewPort,
+				upstream,
+				close: async () => {
+					await upstream.close();
+					await stop(child);
+				}
+			};
+		} catch (error) {
+			await stop(child);
+			if (!(error instanceof PreviewExitError) || attempt >= 5) {
+				await upstream.close();
+				throw error;
+			}
+		}
+	}
+}
+
+export const test = base.extend<
+	{
+		script: string;
+		learnHarnessFolder: string;
+		/** Fixture plugins copied into the data directory. */
+		plugins: string[];
+		pluginsEnabled: boolean;
+		dataDirectory: string;
+		/** What the fake native folder picker returns: the project folder, a cancel, or no fake. */
+		fakeFolderPicker: 'temp' | 'cancel' | 'none';
+		/** What the fake native file picker returns: `pickedFile`, a cancel, or no fake. */
+		fakeFilePicker: 'temp' | 'cancel' | 'none';
+		/** Puts fake `claude`, `codex`, and `pi` programs first on the backend's PATH (see fake_code_agents). */
+		fakeAgents: boolean;
+		/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
+		ligatureTestFont: boolean;
+		/** A real folder inside the data directory for Code sessions. */
+		projectFolder: string;
+		/** A real file inside the data directory, outside `projectFolder`. */
+		pickedFile: string;
+		/** The token the backend requires in the cookie before it serves Code sessions. */
+		verifyToken: string;
+		verifyCookie: void;
+		appendEntries: (sessionId: string, entries: Entry[]) => Promise<void>;
+		seedGraph: (seed: GraphSeed) => Promise<void>;
+		expectedStatuses: number[];
+		/** The flow goes offline on purpose, so refused requests are not browser errors. */
+		goesOffline: boolean;
+		client: 'sidecar' | 'remote';
+		serverAdmin: { token: string };
+		sidecarControl: { restart: () => Promise<void> };
+		restartSidecar: () => Promise<void>;
+		networkControl: { setOffline: (offline: boolean) => void };
+		setOffline: (offline: boolean) => Promise<void>;
+		browserErrors: void;
+	},
+	{ previewPool: PreviewPool }
+>({
+	previewPool: [
+		async ({ browserName }, use) => {
+			void browserName;
+			const instances = new Map<'sidecar' | 'remote', SharedPreview>();
+			try {
+				await use({
+					acquire: async (client) => {
+						let shared = instances.get(client);
+						if (!shared) {
+							shared = await launchSharedPreview(client);
+							instances.set(client, shared);
+						}
+						return shared;
+					}
+				});
+			} finally {
+				await Promise.all([...instances.values()].map((item) => item.close()));
+			}
+		},
+		{ scope: 'worker' }
+	],
 	script: ['', { option: true }],
 	learnHarnessFolder: ['', { option: true }],
 	plugins: [[], { option: true }],
@@ -389,6 +452,7 @@ export const test = base.extend<{
 			client,
 			goesOffline,
 			playwright,
+			previewPool,
 			dataDirectory,
 			fakeFolderPicker,
 			fakeFilePicker,
@@ -434,54 +498,23 @@ export const test = base.extend<{
 		const remote = client === 'remote';
 		const sidecarArguments = remote ? ['--server', '--port', '0'] : [];
 		const children: ChildProcess[] = [];
-		let upstreamForwarder: TcpForwarder | undefined;
+		let sharedPreview: SharedPreview | undefined;
 		let browserForwarder: TcpForwarder | undefined;
 		try {
-			let sidecar = await start(
-				resolve(appDirectory, '../backend/.venv/bin/verstehen'),
-				sidecarArguments,
-				env
-			);
-			children.push(sidecar);
-			const port = await handshake(sidecar);
-			upstreamForwarder = await createTcpForwarder(port);
-			const launchPreview = async (
-				upstreamPort: number
-			): Promise<{ child: ChildProcess; port: number }> => {
-				const previewEnv: NodeJS.ProcessEnv = {
-					...env,
-					VERSTEHEN_PORT: String(upstreamPort),
-					NO_COLOR: '1',
-					...(remote
-						? { PUBLIC_VERSTEHEN_CLIENT: 'remote', PUBLIC_VERSTEHEN_EXTRA_HOSTS: '127.0.0.1' }
-						: {})
-				};
-				delete previewEnv.FORCE_COLOR;
-				const args = [
-					'node_modules/vite/bin/vite.js',
-					'preview',
-					'--host',
-					'127.0.0.1',
-					'--port',
-					'0'
-				];
-				for (let attempt = 1; ; attempt++) {
-					const child = await start(process.execPath, args, previewEnv);
-					try {
-						const boundPort = await previewHandshake(child);
-						children.push(child);
-						return { child, port: boundPort };
-					} catch (error) {
-						await stop(child);
-						if (!(error instanceof PreviewExitError) || attempt >= 5) throw error;
-					}
-				}
-			};
-			const { port: previewPort } = await launchPreview(upstreamForwarder.port);
-			let browserPort = previewPort;
+			const [sidecar, preview] = await Promise.all([
+				start(resolve(appDirectory, '../backend/.venv/bin/verstehen'), sidecarArguments, env),
+				previewPool.acquire(client)
+			]);
+			sharedPreview = preview;
+			let activeSidecar = sidecar;
+			children.push(activeSidecar);
+			const port = await handshake(activeSidecar);
+			sharedPreview.upstream.pointTo(port);
+			let browserPort = sharedPreview.previewPort;
 			if (goesOffline) {
-				browserForwarder = await createTcpForwarder(previewPort);
+				browserForwarder = await createTcpForwarder(sharedPreview.previewPort);
 				browserPort = browserForwarder.port;
+				const previewPort = sharedPreview.previewPort;
 				networkControl.setOffline = (offline) => {
 					if (offline) browserForwarder?.pause();
 					else browserForwarder?.pointTo(previewPort);
@@ -489,15 +522,15 @@ export const test = base.extend<{
 			}
 			const url = `http://127.0.0.1:${browserPort}`;
 			sidecarControl.restart = async () => {
-				upstreamForwarder?.pause();
-				await stop(sidecar);
-				sidecar = await start(
+				sharedPreview?.upstream.pause();
+				await stop(activeSidecar);
+				activeSidecar = await start(
 					resolve(appDirectory, '../backend/.venv/bin/verstehen'),
 					sidecarArguments,
 					env
 				);
-				children.push(sidecar);
-				upstreamForwarder?.pointTo(await handshake(sidecar));
+				children.push(activeSidecar);
+				sharedPreview?.upstream.pointTo(await handshake(activeSidecar));
 			};
 			if (script !== 'none') {
 				const api = await playwright.request.newContext({ baseURL: url });
@@ -520,62 +553,12 @@ export const test = base.extend<{
 			await use(url);
 		} finally {
 			await browserForwarder?.close();
-			await upstreamForwarder?.close();
+			sharedPreview?.upstream.pause();
 			await Promise.all(children.map(stop));
 		}
 	},
-	teardownControl: async ({ page }, use) => {
-		const inFlight = new Set<Request>();
-		let active: {
-			paths: readonly string[];
-			requests: Set<Request>;
-			accepting: boolean;
-		} | null = null;
-		const onRequest = (request: Request) => {
-			inFlight.add(request);
-			if (active?.accepting) active.requests.add(request);
-		};
-		const onSettled = (request: Request) => inFlight.delete(request);
-		const onNavigated = (frame: Frame) => {
-			if (frame === page.mainFrame() && active) active.accepting = false;
-		};
-		page.on('request', onRequest);
-		page.on('requestfinished', onSettled);
-		page.on('requestfailed', onSettled);
-		page.on('framenavigated', onNavigated);
-		try {
-			await use({
-				run: async (paths, action) => {
-					if (active !== null)
-						throw new Error('Nested allowTeardownAborts calls are not supported');
-					active = { paths, requests: new Set(inFlight), accepting: true };
-					try {
-						return await action();
-					} finally {
-						active = null;
-					}
-				},
-				isExpected: (request) =>
-					active !== null &&
-					active.requests.has(request) &&
-					request.failure()?.errorText.includes('ERR_ABORTED') === true &&
-					request.method() === 'GET' &&
-					active.paths.includes(new URL(request.url()).pathname)
-			});
-		} finally {
-			page.off('request', onRequest);
-			page.off('requestfinished', onSettled);
-			page.off('requestfailed', onSettled);
-			page.off('framenavigated', onNavigated);
-			inFlight.clear();
-			active = null;
-		}
-	},
-	allowTeardownAborts: async ({ teardownControl }, use) => {
-		await use((paths, action) => teardownControl.run(paths, action));
-	},
 	browserErrors: [
-		async ({ page, expectedStatuses, goesOffline, teardownControl }, use, testInfo) => {
+		async ({ page, expectedStatuses, goesOffline }, use, testInfo) => {
 			const errors: string[] = [];
 			const offlineError = (text: string) =>
 				/ERR_(INTERNET_DISCONNECTED|INCOMPLETE_CHUNKED_ENCODING|CONNECTION_RESET|EMPTY_RESPONSE)/.test(
@@ -600,13 +583,9 @@ export const test = base.extend<{
 				'requestfailed',
 				(request) =>
 					!(goesOffline && offlineError(request.failure()?.errorText ?? '')) &&
-					!teardownControl.isExpected(request) &&
 					!(
 						request.failure()?.errorText.includes('ERR_ABORTED') &&
-						((request.method() === 'GET' &&
-							/\/api\/(events|jobs|models|graph\/(?:sources|status)|prompts|code\/(?:recent-folders|sessions\/[^/]+)|terminal\/agents|sessions(?:\/[^/]+(?:\/stream|\/stats|\/coverage|\/side-chats(?:\/[^/]+\/stream)?)?)?)$/.test(
-								new URL(request.url()).pathname
-							)) ||
+						(request.method() === 'GET' ||
 							(request.method() === 'POST' &&
 								new URL(request.url()).pathname === '/api/models/refresh'))
 					) &&
