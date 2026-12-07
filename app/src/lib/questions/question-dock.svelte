@@ -136,6 +136,7 @@
 	let switchPosition: { anchors: Anchor[]; focused: Element | null } | null = null;
 	let readingPosition: Anchor[] | null = null;
 	let holdingPosition = false;
+	let holdingArrangement = false;
 	let stopHeightHold: (() => void) | null = null;
 	const request = $derived(expanded ? layoutRequest : null);
 	const adapting = $derived(request !== null);
@@ -186,12 +187,12 @@
 				columnHeight,
 				expanded,
 				(toWhole) => {
-					if (!expanded || !questionPart || holdingPosition || switchPosition) return;
+					if (!expanded || !questionPart || holdingArrangement || switchPosition) return;
+					stopHeightHold?.();
 					const anchors = captureReadingPosition(questionPart, optionsPart, !toWhole && !!columns);
 					const focused = visibleFocused(frame);
 					if (!anchors.length && !focused) return;
 					return () => {
-						stopHeightHold?.();
 						holdingPosition = true;
 						stopHeightHold = holdAcrossSwitch(
 							frame,
@@ -253,13 +254,19 @@
 		stopHeightHold?.();
 		stopHeightHold = null;
 		holdingPosition = true;
+		holdingArrangement = true;
 		return holdAcrossSwitch(
 			host,
 			() => {
 				restoreReadingPosition(anchors);
 				if (focused && host.ownerDocument.activeElement === focused) revealFocused(host);
 			},
-			{ onStop: () => (holdingPosition = false) }
+			{
+				onStop: () => {
+					holdingPosition = false;
+					holdingArrangement = false;
+				}
+			}
 		);
 	});
 
