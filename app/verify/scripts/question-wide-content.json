@@ -1,0 +1,33 @@
+[
+	{
+		"text": "Here is a check before we go on.",
+		"tool_calls": [
+			{
+				"name": "probe",
+				"arguments": {
+					"question": "What does this comprehension compute?\n\n```python\nresult = [transform(item) for item in collection if predicate(item) and other_check(item) and check(item)]\n```",
+					"options": [
+						{
+							"label": "The transformed items that pass every check",
+							"value": "filtered"
+						},
+						{
+							"label": "Every item, transformed",
+							"value": "all"
+						},
+						{
+							"label": "Only the first item that passes",
+							"value": "first"
+						}
+					],
+					"correctAnswer": "filtered",
+					"explanation": "Only items passing every check are transformed and kept."
+				}
+			}
+		]
+	},
+	{
+		"text": "Thanks, that is a useful answer.",
+		"delay_ms": 300
+	}
+]
