@@ -58,3 +58,13 @@ test('detaching_an_item_removes_it_and_announces_the_change', async () => {
 	expect(changed).toHaveBeenCalledOnce();
 	window.removeEventListener('verstehen:folder-files-changed', changed);
 });
+
+test('attach_buttons_stay_disabled_until_the_first_read_settles', async () => {
+	let finish!: (state: { attachments: api.AttachedItem[] }) => void;
+	vi.mocked(api.getFolderFiles).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+	render(FolderFilesDialog, { folder, onclose: () => {} });
+	await expect.element(page.getByRole('button', { name: '+ Folder' })).toBeDisabled();
+	await expect.element(page.getByRole('button', { name: '+ File' })).toBeDisabled();
+	finish({ attachments: [notes] });
+	await expect.element(page.getByRole('button', { name: '+ Folder' })).toBeEnabled();
+});

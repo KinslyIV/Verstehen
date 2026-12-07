@@ -754,3 +754,20 @@ def test_a_fresh_read_drops_tabs_whose_inherited_root_is_gone(
         client.get(f"/api/files/sessions/{session_id}").json()["viewer_state"]["tabs"]
         == []
     )
+
+
+def test_a_tab_closed_by_a_detach_stays_closed_after_reattaching(
+    client: TestClient, session_id: str, library: Path
+):
+    attach(client, session_id, library)
+    tab = str(library / "notes" / "ch1.md")
+    client.put(
+        f"/api/files/sessions/{session_id}/state",
+        json={"tabs": [{"path": tab}], "active_path": tab, "tree_open": True},
+    )
+    detached = client.delete(
+        f"/api/files/sessions/{session_id}/attachments", params={"path": str(library)}
+    )
+    assert detached.json()["viewer_state"]["tabs"] == []
+    reattached = attach(client, session_id, library)
+    assert reattached.json()["viewer_state"]["tabs"] == []

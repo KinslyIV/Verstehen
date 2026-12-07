@@ -331,11 +331,14 @@ class SessionFilesService:
             saved = await self._save_attachments(session_id, kept)
             if isinstance(saved, Refused):
                 return saved
+            record = await self.session_files_store.get(session_id)
             roots = await self.session_files_store.roots(session_id)
-            remaining = prune_viewer_state(saved.viewer_state, roots)
-            if remaining == saved.viewer_state:
-                return saved
-            await self.session_files_store.save_viewer_state(session_id, remaining)
+            if record:
+                remaining = prune_viewer_state(record.viewer_state, roots)
+                if remaining != record.viewer_state:
+                    await self.session_files_store.save_viewer_state(
+                        session_id, remaining
+                    )
             return await self._state(session_id)
 
     async def list_tree(

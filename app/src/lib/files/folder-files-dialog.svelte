@@ -117,10 +117,20 @@
 			{/if}
 		</ul>
 		<Dialog.Footer>
-			<Button variant="outline" size="sm" disabled={busy} onclick={() => void attachFolder()}>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={busy || items === undefined}
+				onclick={() => void attachFolder()}
+			>
 				+ Folder
 			</Button>
-			<Button variant="outline" size="sm" disabled={busy} onclick={() => void attachFiles()}>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={busy || items === undefined}
+				onclick={() => void attachFiles()}
+			>
 				+ File
 			</Button>
 		</Dialog.Footer>

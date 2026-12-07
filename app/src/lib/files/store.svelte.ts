@@ -23,6 +23,9 @@ export type DirectoryState =
 	| { status: 'ready'; entries: TreeEntry[] }
 	| { status: 'error'; message: string };
 
+/** The key of a directory listing or its expansion: the same path under two roots is two entries. */
+export const directoryKey = (root: string, directory: string) => `${root}\0${directory}`;
+
 export type TabPosition = Partial<Pick<OpenFileTab, 'page' | 'zoom' | 'scroll_top'>>;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -47,7 +50,7 @@ export class SessionFilesController {
 	readonly directories = new SvelteMap<string, DirectoryState>();
 	readonly expanded = new SvelteSet<string>();
 	private loading: Promise<void> | undefined;
-	/** Counts root reads and edits, so a slower, older read is discarded. */
+	/** Counts root reads, so a slower, older read is discarded. */
 	private rootRequests = 0;
 	private dirty = false;
 	private lastSaveError: string | null = null;
@@ -98,8 +101,12 @@ export class SessionFilesController {
 		return [...this.attachments, ...this.inherited];
 	}
 
+	private hasRoot(path: string): boolean {
+		return this.roots.some((root) => root.path === path);
+	}
+
 	private forgetDirectoriesOutsideRoots(): void {
-		const outside = (path: string) => !isInsideRoots(path, this.roots);
+		const outside = (key: string) => !this.hasRoot(key.split('\0')[0]);
 		for (const key of [...this.directories.keys()]) if (outside(key)) this.directories.delete(key);
 		for (const key of [...this.expanded]) if (outside(key)) this.expanded.delete(key);
 	}
@@ -148,30 +155,29 @@ export class SessionFilesController {
 	private async attach(paths: string[]): Promise<void> {
 		await this.load();
 		const state = await attachSessionFiles(this.sessionId, paths);
-		this.rootRequests++;
 		this.attachments = state.attachments;
-		this.inherited = state.inherited;
 		for (const item of state.attachments) {
-			if (item.kind === 'folder' && item.exists && !this.directories.has(item.path))
+			if (
+				item.kind === 'folder' &&
+				item.exists &&
+				!this.directories.has(directoryKey(item.path, item.path))
+			)
 				await this.toggleDir(item.path, item.path);
 		}
+		await this.refresh();
 	}
 
 	detach(path: string): Promise<void> {
 		return this.guarded(async () => {
 			await this.flush();
 			const state = await detachSessionFile(this.sessionId, path);
-			this.rootRequests++;
 			this.attachments = state.attachments;
-			this.inherited = state.inherited;
 			this.tabs = this.tabs.filter((tab) => isInsideRoots(tab.path, this.roots));
 			if (!this.tabs.some((tab) => tab.path === this.activePath))
 				this.activePath = this.tabs[0]?.path ?? null;
 			if (this.dirty || this.differsFromSaved(state.viewer_state)) this.saveSoon(0);
-			for (const key of [...this.directories.keys()])
-				if (key === path || key.startsWith(path + '/')) this.directories.delete(key);
-			for (const key of [...this.expanded])
-				if (key === path || key.startsWith(path + '/')) this.expanded.delete(key);
+			this.forgetDirectoriesOutsideRoots();
+			await this.refresh();
 		});
 	}
 
@@ -189,21 +195,22 @@ export class SessionFilesController {
 	}
 
 	async expandDir(root: string, directory: string): Promise<void> {
-		if (this.directories.get(directory)?.status === 'ready') return;
-		this.directories.set(directory, { status: 'loading' });
+		const key = directoryKey(root, directory);
+		if (this.directories.get(key)?.status === 'ready') return;
+		this.directories.set(key, { status: 'loading' });
 		const rel = directory === root ? '' : directory.slice(root.length + 1);
 		try {
 			const entries = await listSessionFileTree(this.sessionId, root, rel, this.lifetime.signal);
-			this.directories.set(directory, { status: 'ready', entries });
+			if (this.hasRoot(root)) this.directories.set(key, { status: 'ready', entries });
 		} catch (cause) {
-			if (!this.lifetime.signal.aborted)
-				this.directories.set(directory, { status: 'error', message: messageOf(cause) });
+			if (!this.lifetime.signal.aborted && this.hasRoot(root))
+				this.directories.set(key, { status: 'error', message: messageOf(cause) });
 		}
 	}
 
 	async toggleDir(root: string, directory: string): Promise<void> {
-		if (this.expanded.delete(directory)) return;
-		this.expanded.add(directory);
+		if (this.expanded.delete(directoryKey(root, directory))) return;
+		this.expanded.add(directoryKey(root, directory));
 		await this.expandDir(root, directory);
 	}
 

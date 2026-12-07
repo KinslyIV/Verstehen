@@ -8,7 +8,7 @@
 		X
 	} from '@lucide/svelte';
 	import FileIcon from './file-icon.svelte';
-	import type { SessionFilesController } from './store.svelte.js';
+	import { directoryKey, type SessionFilesController } from './store.svelte.js';
 	import { previewKindFromPath } from './preview.js';
 	import type { AttachedItem, InheritedItem, TreeEntry } from '#lib/api/client.js';
 
@@ -29,7 +29,7 @@
 </script>
 
 {#snippet directoryRows(root: string, directory: string, depth: number, chain: string[])}
-	{@const state = files.directories.get(directory)}
+	{@const state = files.directories.get(directoryKey(root, directory))}
 	{#if state?.status === 'loading'}
 		<p
 			class="flex items-center gap-1.5 py-1 text-xs text-muted-foreground"
@@ -58,17 +58,17 @@
 			type="button"
 			class={rowClass}
 			style:padding-left="{depth * 12 + 6}px"
-			aria-expanded={files.expanded.has(entry.path)}
+			aria-expanded={files.expanded.has(directoryKey(root, entry.path))}
 			onclick={() => void files.toggleDir(root, entry.path)}
 		>
-			{#if files.expanded.has(entry.path)}<ChevronDown
+			{#if files.expanded.has(directoryKey(root, entry.path))}<ChevronDown
 					class="size-3 shrink-0"
 					aria-hidden="true"
 				/>{:else}<ChevronRight class="size-3 shrink-0" aria-hidden="true" />{/if}
 			<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 			<span class="truncate">{entry.name}</span>
 		</button>
-		{#if files.expanded.has(entry.path) && !chain.includes(entry.path)}{@render directoryRows(
+		{#if files.expanded.has(directoryKey(root, entry.path)) && !chain.includes(entry.path)}{@render directoryRows(
 				root,
 				entry.path,
 				depth + 1,
@@ -100,10 +100,10 @@
 				type="button"
 				class={rowClass}
 				disabled={!item.exists}
-				aria-expanded={files.expanded.has(item.path)}
+				aria-expanded={files.expanded.has(directoryKey(item.path, item.path))}
 				onclick={() => void files.toggleDir(item.path, item.path)}
 			>
-				{#if files.expanded.has(item.path)}<ChevronDown
+				{#if files.expanded.has(directoryKey(item.path, item.path))}<ChevronDown
 						class="size-3 shrink-0"
 						aria-hidden="true"
 					/>{:else}<ChevronRight class="size-3 shrink-0" aria-hidden="true" />{/if}
@@ -140,7 +140,7 @@
 			</button>
 		{/if}
 	</div>
-	{#if item.kind === 'folder' && files.expanded.has(item.path)}
+	{#if item.kind === 'folder' && files.expanded.has(directoryKey(item.path, item.path))}
 		{@render directoryRows(item.path, item.path, 1, [])}
 	{/if}
 {/snippet}
