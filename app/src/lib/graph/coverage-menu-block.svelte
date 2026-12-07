@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { getSessionCoverage, type SessionCoverage } from '#lib/api/client.js';
 	import { formatTokens } from './costs.js';
 	import { coverageState } from './coverage.js';
@@ -7,20 +6,72 @@
 
 	let { sessionId }: { sessionId: string } = $props();
 	let coverage = $state<SessionCoverage | null>(null);
+	let statusReadFailed = $state(false);
 	const view = $derived(coverage && coverageState(coverage, false));
 
-	async function load() {
-		try {
-			coverage = await getSessionCoverage(sessionId);
-		} catch {
-			coverage = null;
-		}
+	interface LoadState {
+		sessionId: string;
+		active: Promise<void> | null;
+		queued: Promise<void> | null;
+		controller: AbortController;
+		disposed: boolean;
 	}
 
-	onMount(() => {
+	let currentLoadState: LoadState | null = null;
+
+	function load(): Promise<void> {
+		const state = currentLoadState;
+		if (!state || state.disposed) return Promise.resolve();
+		if (state.queued) return state.queued;
+
+		const read = async () => {
+			if (state.disposed || currentLoadState !== state) return;
+			state.queued = null;
+			try {
+				const next = await getSessionCoverage(state.sessionId, state.controller.signal);
+				if (state.disposed || currentLoadState !== state) return;
+				statusReadFailed = false;
+				coverage = next;
+			} catch {
+				if (state.disposed || currentLoadState !== state) return;
+				statusReadFailed = true;
+			}
+		};
+
+		const startRead = () => {
+			const active = read().finally(() => {
+				if (state.active === active) state.active = null;
+			});
+			state.active = active;
+			return active;
+		};
+
+		if (!state.active) return startRead();
+		state.queued = state.active.then(startRead);
+		return state.queued;
+	}
+
+	$effect(() => {
+		const id = sessionId;
+		coverage = null;
+		statusReadFailed = false;
+		const state: LoadState = {
+			sessionId: id,
+			active: null,
+			queued: null,
+			controller: new AbortController(),
+			disposed: false
+		};
+		currentLoadState = state;
+		const onExtractionsChanged = () => void load();
 		void load();
-		window.addEventListener('verstehen:extractions-changed', load);
-		return () => window.removeEventListener('verstehen:extractions-changed', load);
+		window.addEventListener('verstehen:extractions-changed', onExtractionsChanged);
+		return () => {
+			state.disposed = true;
+			state.controller.abort();
+			if (currentLoadState === state) currentLoadState = null;
+			window.removeEventListener('verstehen:extractions-changed', onExtractionsChanged);
+		};
 	});
 </script>
 
@@ -52,6 +103,8 @@
 			testid="ctx-extract"
 			failure={coverage.failure_reason}
 			unreadable={coverage.unreadable_reason}
+			lastFoldedAt={coverage.last_folded_at}
+			statusError={statusReadFailed ? 'Could not refresh extraction status.' : null}
 			onstarted={load}
 		/>
 	</div>

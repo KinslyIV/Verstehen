@@ -136,6 +136,7 @@
 					testid="coverage-extract"
 					failure={coverage.failure_reason}
 					unreadable={coverage.unreadable_reason}
+					lastFoldedAt={coverage.last_folded_at}
 					class="mt-3 w-full"
 					onstarted={onextract}
 				/>

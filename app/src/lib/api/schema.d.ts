@@ -3077,7 +3077,7 @@ export interface components {
 			 * @default extracting
 			 * @enum {string}
 			 */
-			phase: 'extracting' | 'waiting' | 'auditing' | 'merging';
+			phase: 'queued' | 'extracting' | 'waiting' | 'auditing' | 'merging';
 			/** Started At */
 			started_at: number;
 			/** Usage */
@@ -6001,6 +6001,15 @@ export interface operations {
 			};
 		};
 		responses: {
+			/** @description OK */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ExtractionStarted'];
+				};
+			};
 			/** @description Successful Response */
 			202: {
 				headers: {

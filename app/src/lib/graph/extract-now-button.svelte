@@ -10,6 +10,8 @@
 		class: className,
 		failure,
 		unreadable,
+		lastFoldedAt = null,
+		statusError = null,
 		onstarted
 	}: {
 		sessionId: string;
@@ -19,36 +21,55 @@
 		class?: string;
 		failure?: string | null;
 		unreadable?: string | null;
-		onstarted?: () => void;
+		lastFoldedAt?: string | null;
+		statusError?: string | null;
+		onstarted?: () => void | Promise<void>;
 	} = $props();
 	let requesting = $state(false);
 	let refusal = $state<string | null>(null);
-	let problem = $derived(busy || complete ? null : (refusal ?? failure));
-	let message = $derived(busy ? null : (problem ?? unreadable));
+	let problem = $derived(
+		busy || requesting ? null : (refusal ?? statusError ?? (complete ? null : failure))
+	);
+	let message = $derived(busy || requesting ? null : (problem ?? unreadable));
 	/** Bumped when coverage reports newer state, so an older refusal is discarded. */
 	let attempt = 0;
+	let previousSessionId: string | undefined;
+	let previousFailure: string | null | undefined;
+	let previousFoldedAt: string | null | undefined;
 	$effect(() => {
-		if (busy || complete || failure) {
+		const normalizedFailure = failure ?? null;
+		const normalizedFoldedAt = lastFoldedAt ?? null;
+		const sessionChanged = previousSessionId !== undefined && previousSessionId !== sessionId;
+		const serverChanged =
+			previousFailure !== undefined &&
+			(previousFailure !== normalizedFailure || previousFoldedAt !== normalizedFoldedAt);
+		previousSessionId = sessionId;
+		previousFailure = normalizedFailure;
+		previousFoldedAt = normalizedFoldedAt;
+		if (sessionChanged || busy || complete || serverChanged) {
 			attempt += 1;
 			refusal = null;
 		}
 	});
 
 	async function start() {
+		if (requesting) return;
 		const current = ++attempt;
 		requesting = true;
 		refusal = null;
+		let nextRefusal: string | null = null;
 		try {
 			await extractCoverage(sessionId);
 		} catch (cause) {
-			if (current === attempt)
-				refusal =
-					cause instanceof ApiError
-						? (cause.reason ?? cause.message)
-						: 'Extraction could not start.';
+			nextRefusal =
+				cause instanceof ApiError ? (cause.reason ?? cause.message) : 'Extraction could not start.';
 		} finally {
-			requesting = false;
-			onstarted?.();
+			try {
+				await onstarted?.();
+			} finally {
+				if (current === attempt && nextRefusal !== null) refusal = nextRefusal;
+				requesting = false;
+			}
 		}
 	}
 </script>

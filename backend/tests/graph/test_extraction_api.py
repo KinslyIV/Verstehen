@@ -489,3 +489,48 @@ def test_non_teach_session_omits_coverage_and_refuses_manual_extraction(
         )
         assert response.status_code == 400
         assert response.json()["error"] == expected_error
+
+
+def test_manual_extract_returns_200_when_nothing_uncovered_409_during_readiness_and_503_on_error(
+    tmp_path: Path, monkeypatch
+):
+    script = tmp_path / "script.json"
+    script.write_text("[]")
+    app = create_app(Settings(tmp_path, fake_model_script=script))
+    with TestClient(app, headers={"host": "localhost"}) as client:
+        assert (
+            client.put(
+                "/api/settings",
+                json={"models": {"cheap": {"account": "fake", "model": "fake"}}},
+            ).status_code
+            == 200
+        )
+        empty_id = client.post("/api/sessions", json={}).json()["id"]
+        no_work = client.post(
+            "/api/graph/coverage/extract", json={"session_id": empty_id}
+        )
+        assert no_work.status_code == 200
+        assert no_work.json() == {"started": False}
+
+        session_id = client.post("/api/sessions", json={}).json()["id"]
+        assert client.portal is not None
+
+        async def seed():
+            await app.state.session_service.entries_store.append(
+                session_id, [AssistantEntry(parts=[TextPart(text="Teaching")])]
+            )
+
+        client.portal.call(seed)
+
+        async def fail_ready(purpose):
+            raise RuntimeError("429 quota exceeded secret_token_xyz")
+
+        monkeypatch.setattr(app.state.extraction_service, "ready", fail_ready)
+        errored = client.post(
+            "/api/graph/coverage/extract", json={"session_id": session_id}
+        )
+        assert errored.status_code == 503
+        assert errored.json() == {
+            "error": "Extraction was rate-limited by the provider. Try again later."
+        }
+        assert "secret_token_xyz" not in errored.text
