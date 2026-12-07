@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from verstehen.store.entries import (
     UserEntry,
 )
 from verstehen.store.settings import Settings
+from verstehen.teaching.prober import build_prober
 from verstehen.teaching.prompts import PROMPTS_DIR, compose_instructions
 from verstehen.teaching.questions.inputs import (
     DismissInput,
@@ -565,6 +567,34 @@ def test_option_letter_sentence_is_appended_once_to_option_question_tools(name):
     )
     assert OPTION_LETTER_DESCRIPTION not in DESCRIPTIONS["recall"]
     assert OPTION_LETTER_DESCRIPTION not in DESCRIPTIONS["explain"]
+
+
+def test_blocking_question_tools_do_not_tell_the_model_to_wait_or_end_its_turn():
+    legacy = re.compile(
+        "pause until|wait for the answer|end your turn|one question per turn|its own turn",
+        re.IGNORECASE,
+    )
+
+    async def scenario():
+        offered = {}
+
+        async def stream(messages: list, info: AgentInfo):
+            offered.update({tool.name: tool for tool in info.function_tools})
+            yield "Done."
+
+        model = FunctionModel(stream_function=stream)
+        for quizzing in ("choice", "free"):
+            await build_prober(model, "", quizzing=quizzing).run("Probe.")
+            await build_teacher(model, "", quizzing=quizzing).run("Teach.")
+        for name in ("ask_user_question", "probe", "recall", "quiz", "explain"):
+            tool = offered[name]
+            assert not legacy.search(tool.description or ""), name
+            assert not legacy.search(json.dumps(tool.parameters_json_schema)), name
+        assert (offered["ask_user_question"].description or "").startswith(
+            "Ask the learner a single question. NOT graded"
+        )
+
+    asyncio.run(scenario())
 
 
 def test_answer_to_non_pending_call_is_400_and_saves_nothing(tmp_path: Path):

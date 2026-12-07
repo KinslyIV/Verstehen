@@ -62,7 +62,11 @@ from verstehen.teaching.plan.tree import (
     create_tree,
     derive_plan_statuses,
 )
-from verstehen.teaching.prober import PROBE_DONE_ACK_TEXT
+from verstehen.teaching.prober import (
+    PROBE_DESCRIPTION,
+    PROBE_DONE_ACK_TEXT,
+    build_prober,
+)
 from verstehen.teaching.questions.pending import (
     dangling_question_of,
     needs_continuation,
@@ -147,6 +151,36 @@ def tagged(node_id: str, tool_name: str = "quiz") -> AssistantEntry:
             )
         ]
     )
+
+
+def test_probe_done_asks_for_an_evidence_led_assessment_and_ends_the_turn():
+    async def scenario():
+        offered = []
+
+        async def stream(messages: list, info: AgentInfo):
+            offered.extend(t for t in info.function_tools if t.name == "probe_done")
+            yield "Done."
+
+        await build_prober(FunctionModel(stream_function=stream), "").run("Probe.")
+        tool = offered[0]
+        assert tool.description == PROBE_DESCRIPTION
+        assert "A topic request alone isn't that evidence." in PROBE_DESCRIPTION
+        assert (
+            "don't force a miss once the learner has demonstrated" in PROBE_DESCRIPTION
+        )
+        assert PROBE_DESCRIPTION.endswith(
+            "Calling it cleanly ends your turn immediately and hands off to the teaching phase "
+            "— do not send a duplicate closing summary."
+        )
+        assert (
+            "every strand the lesson depends on is bracketed" not in PROBE_DESCRIPTION
+        )
+        schema = json.dumps(tool.parameters_json_schema, ensure_ascii=False)
+        assert "distinguish untested bounds from observed gaps." in schema
+        assert "with what the evidence shows and what still needs checking." in schema
+        assert "the learner's goal and where teaching should start." in schema
+
+    asyncio.run(scenario())
 
 
 def test_probe_done_refuses_while_question_is_pending(tmp_path: Path):

@@ -278,6 +278,85 @@ def test_submit_heals_stringified_arrays_and_retries_unknown_endpoints(tmp_path)
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("max_turns", [None, 3])
+def test_submit_agent_has_no_default_turn_cap_and_honors_an_explicit_one(
+    tmp_path, max_turns
+):
+    async def scenario():
+        calls = 0
+
+        async def respond(messages, info):
+            nonlocal calls
+            calls += 1
+            if calls <= 6:
+                return tool_response("explore", {})
+            return tool_response("submit_findings", {"propositions": [], "chains": []})
+
+        async with pipeline(tmp_path, respond) as service:
+            resolved = await service.resolver_service.resolve("extractor")
+            run = run_submit_agent(
+                resolved,
+                UsageModel(resolved, service.usage_store, "source", "extractor"),
+                admission,
+                "extractor",
+                "instructions",
+                "source",
+                findings_tool(set(), {"m1"}),
+                max_turns=max_turns,
+            )
+            if max_turns is None:
+                assert (await run).propositions == []
+                assert calls == 7
+            else:
+                with pytest.raises(RuntimeError, match="never submitted findings"):
+                    await run
+                assert calls == max_turns
+
+    asyncio.run(scenario())
+
+
+def test_pipeline_extractor_and_auditor_run_past_their_former_turn_caps(tmp_path):
+    async def scenario():
+        calls = {"extractor": 0, "auditor": 0}
+
+        async def respond(messages, info):
+            role = script_role.get()
+            calls[role] += 1
+            if calls[role] <= {"extractor": 5, "auditor": 17}[role]:
+                return tool_response("explore", {})
+            if role == "extractor":
+                prompt = str(messages[0].parts[-1].content)
+                mid = prompt.split("TEACHER [")[1].split("]")[0]
+                return tool_response(
+                    "submit_findings",
+                    {
+                        "propositions": [
+                            {
+                                "id": "p1",
+                                "name": "Claim",
+                                "statement": "True",
+                                "messageId": mid,
+                            }
+                        ],
+                        "chains": [],
+                    },
+                )
+            return tool_response("submit_review", {"links": []})
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="Some teaching")])]
+            )
+            await (await service.start(session.id))
+            assert calls == {"extractor": 6, "auditor": 18}
+            assert [
+                n.name for n in get_graph(await service.graph_store.read()).nodes
+            ] == ["Claim"]
+
+    asyncio.run(scenario())
+
+
 def test_session_anchor_validation_and_notes_strip_stray_anchors():
     async def scenario():
         tool = findings_tool(set(), {"m1"})
