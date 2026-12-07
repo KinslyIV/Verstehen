@@ -18,13 +18,11 @@
 	import { cn } from '#lib/utils.js';
 	import {
 		closePane,
-		closePaneById,
 		closeTab,
 		createTab,
 		emptyLayout,
 		MAX_LAYOUT_TABS,
 		dismissPaneNotice,
-		markPaneExited,
 		selectTab,
 		setSplitRatio,
 		splitPane,
@@ -35,6 +33,7 @@
 	import {
 		editLayout,
 		getLiveCodeSession,
+		mountCodeSession,
 		startRestoredCodeSession,
 		syncLayout
 	} from './live-terminals.svelte.js';
@@ -88,12 +87,6 @@
 
 	function removePane(tabId: string, paneId: string) {
 		change((current) => closePane(current, tabId, paneId));
-	}
-
-	/** A clean exit closes the pane like its close button; any other exit keeps it, marked. */
-	function paneExited(paneId: string, code: number | null) {
-		if (code === 0) change((current) => closePaneById(current, paneId));
-		else change((current) => markPaneExited(current, paneId, code), false);
 	}
 
 	function removeTab(tabId: string) {
@@ -209,6 +202,7 @@
 	}
 
 	onMount(() => {
+		const unmountSession = mountCodeSession(id);
 		disposed = false;
 		panel?.setCodeControls?.(controls);
 		void restore();
@@ -220,6 +214,7 @@
 		];
 		for (const name of events) window.addEventListener(name, coverageEvent);
 		return () => {
+			unmountSession();
 			for (const name of events) window.removeEventListener(name, coverageEvent);
 			clearTimeout(coverageTimer);
 			disposed = true;
@@ -402,10 +397,10 @@
 						<div class="min-h-0 min-w-0" style:flex={`${activeTab.ratio} 1 0px`}>
 							{#key first.id}
 								<TerminalPane
+									sessionId={id}
 									pane={first}
 									split={true}
 									onclose={() => removePane(activeTab.id, first.id)}
-									onexited={(code) => paneExited(first.id, code)}
 									ondismissnotice={() =>
 										change((current) => dismissPaneNotice(current, first.id), false)}
 								/>
@@ -431,10 +426,10 @@
 						<div class="min-h-0 min-w-0" style:flex={`${1 - activeTab.ratio} 1 0px`}>
 							{#key second.id}
 								<TerminalPane
+									sessionId={id}
 									pane={second}
 									split={true}
 									onclose={() => removePane(activeTab.id, second.id)}
-									onexited={(code) => paneExited(second.id, code)}
 									ondismissnotice={() =>
 										change((current) => dismissPaneNotice(current, second.id), false)}
 								/>
@@ -445,10 +440,10 @@
 						<div class="h-full min-h-0 min-w-0 flex-1">
 							{#key only.id}
 								<TerminalPane
+									sessionId={id}
 									pane={only}
 									split={false}
 									onclose={() => removePane(activeTab.id, only.id)}
-									onexited={(code) => paneExited(only.id, code)}
 									ondismissnotice={() =>
 										change((current) => dismissPaneNotice(current, only.id), false)}
 								/>

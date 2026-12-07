@@ -288,33 +288,6 @@ test('the_add_tab_button_is_disabled_at_the_tab_limit', async () => {
 		.toHaveAttribute('title', 'At most 16 tabs');
 });
 
-test('a_clean_exit_closes_the_pane_like_its_close_button_and_saves_the_layout', async () => {
-	const screen = await readyPage();
-	await screen.getByRole('button', { name: 'Exit pane pane-1 cleanly' }).click();
-	await expect.element(screen.getByTestId('code-empty')).toBeVisible();
-	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
-	expect(paneCount(sentLayout(0))).toBe(0);
-});
-
-test('a_clean_exit_in_a_split_collapses_it_and_leaves_the_other_pane', async () => {
-	const screen = await readyPage();
-	await screen.getByTestId('code-split-right').click();
-	await screen.getByTestId('code-split-right-agent-shell').click();
-	await expect.element(screen.getByTestId('stub-pane').nth(1)).toBeVisible();
-	vi.mocked(reconcileCodeSession).mockClear();
-	await screen.getByRole('button', { name: 'Exit pane pane-1 cleanly' }).click();
-	await vi.waitFor(() => expect(screen.getByTestId('stub-pane').elements()).toHaveLength(1));
-	await vi.waitFor(() => expect(reconcileCodeSession).toHaveBeenCalledTimes(1));
-	expect(paneCount(sentLayout(0))).toBe(1);
-});
-
-test('a_non_zero_exit_keeps_the_pane_marked_exited_and_saves_nothing', async () => {
-	const screen = await readyPage();
-	await screen.getByRole('button', { name: 'Exit pane pane-1 with 3' }).click();
-	await expect.element(screen.getByTestId('stub-pane')).toHaveAttribute('data-exited', '3');
-	expect(reconcileCodeSession).not.toHaveBeenCalled();
-});
-
 test('the_top_bar_shows_the_coverage_ring_and_rereads_coverage_when_a_turn_settles', async () => {
 	const screen = await readyPage();
 	const ring = screen.getByTestId('coverage-ring');
