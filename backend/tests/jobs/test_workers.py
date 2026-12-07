@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -845,9 +846,8 @@ def test_researcher_has_no_default_step_cap_and_honors_an_explicit_one(max_steps
     model, requests = counted(
         *([call("web_search", query="q")] for _ in range(UNCAPPED_TOOL_TURNS)), brief
     )
-    result = asyncio.run(
-        run_researcher(ResearchInput(question="q"), model, max_steps=max_steps)
-    )
+    run = partial(run_researcher, ResearchInput(question="q"), model)
+    result = asyncio.run(run() if max_steps is None else run(max_steps=max_steps))
     if max_steps is None:
         assert result.brief == brief
         assert len(requests) == UNCAPPED_TOOL_TURNS + 1
@@ -869,10 +869,9 @@ def test_visual_maker_has_no_default_iteration_cap_and_honors_an_explicit_one(
         [call("render_svg")],
         "A red circle.",
     )
+    run = partial(run_visual_maker, VisualInput(brief="circle"), model)
     result = asyncio.run(
-        run_visual_maker(
-            VisualInput(brief="circle"), model, max_iterations=max_iterations
-        )
+        run() if max_iterations is None else run(max_iterations=max_iterations)
     )
     if max_iterations is None:
         assert result.svg == SVG and result.notes == "A red circle."
@@ -895,13 +894,14 @@ def test_pdf_reader_has_no_default_iteration_cap_and_honors_an_explicit_one(
         [call("pdf_extract", pages="1")],
         "Read (p. 1). Pages consulted: 1",
     )
+    run = partial(
+        run_pdf_reader,
+        PdfInput(path=str(path), question="q"),
+        model,
+        access=source_access(tmp_path),
+    )
     result = asyncio.run(
-        run_pdf_reader(
-            PdfInput(path=str(path), question="q"),
-            model,
-            access=source_access(tmp_path),
-            max_iterations=max_iterations,
-        )
+        run() if max_iterations is None else run(max_iterations=max_iterations)
     )
     if max_iterations is None:
         assert result.brief == "Read (p. 1). Pages consulted: 1"
@@ -923,14 +923,10 @@ def test_demo_builder_has_no_default_step_cap_and_honors_an_explicit_one(max_ste
         *([call("run_demo")] for _ in range(UNCAPPED_TOOL_TURNS)),
         "Try the demo.",
     )
-    result = asyncio.run(
-        run_demo_builder(
-            DemoInput(title="Demo", brief="x"),
-            model,
-            runner=runner,
-            max_steps=max_steps,
-        )
+    run = partial(
+        run_demo_builder, DemoInput(title="Demo", brief="x"), model, runner=runner
     )
+    result = asyncio.run(run() if max_steps is None else run(max_steps=max_steps))
     assert result.html == "<p>demo</p>"
     if max_steps is None:
         assert result.notes == "Try the demo."

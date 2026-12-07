@@ -58,7 +58,7 @@ Open the knowledge graph from **Knowledge graph** in the left sidebar (`/graph`)
 ## settings-accounts
 
 **Settings → Accounts** (`/settings?section=accounts`):
-- **Claude Code**: Uses the locally installed `claude` CLI subscription (`opus`, `sonnet`, `haiku`). Shows installation state, binary path, version, and an **Allow background use** toggle (controls whether automatic extraction, compaction, and background jobs may use Claude Code).
+- **Claude Code**: Uses the locally installed `claude` CLI subscription (`opus`, `sonnet`, `haiku`, `fable`). Shows installation state, binary path, version, and an **Allow background use** toggle (controls whether automatic extraction, compaction, and background jobs may use Claude Code).
 - **ChatGPT**: Connects one or more ChatGPT Plus/Pro/Team accounts via OAuth sign-in. Supports **Add account**, **Sign in again**, **Remove**, and an **Allow background use** toggle.
 - On a remote/mobile client, Accounts is read-only and managed from the laptop under **Settings → Sync**.
 

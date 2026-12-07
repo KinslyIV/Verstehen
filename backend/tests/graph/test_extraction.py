@@ -1,6 +1,7 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -294,7 +295,8 @@ def test_submit_agent_has_no_default_turn_cap_and_honors_an_explicit_one(
 
         async with pipeline(tmp_path, respond) as service:
             resolved = await service.resolver_service.resolve("extractor")
-            run = run_submit_agent(
+            submit = partial(
+                run_submit_agent,
                 resolved,
                 UsageModel(resolved, service.usage_store, "source", "extractor"),
                 admission,
@@ -302,8 +304,8 @@ def test_submit_agent_has_no_default_turn_cap_and_honors_an_explicit_one(
                 "instructions",
                 "source",
                 findings_tool(set(), {"m1"}),
-                max_turns=max_turns,
             )
+            run = submit() if max_turns is None else submit(max_turns=max_turns)
             if max_turns is None:
                 assert (await run).propositions == []
                 assert calls == 7
