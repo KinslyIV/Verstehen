@@ -84,6 +84,19 @@ jobs:
           name: verify-output
           path: app/verify-output
 
+  ci:
+    if: always()
+    needs: [check-backend, check-frontend, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required jobs
+        run: |
+          if [ "${{ needs.check-backend.result }}" != "success" ] \
+            || [ "${{ needs.check-frontend.result }}" != "success" ] \
+            || [ "${{ needs.verify.result }}" != "success" ]; then
+            exit 1
+          fi
+
   android-debug:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
