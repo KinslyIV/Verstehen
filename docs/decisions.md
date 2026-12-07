@@ -148,7 +148,7 @@ None right now.
   `research`/`pdf` jobs, and a 1-click `prepare_session` Launch Card that creates and starts a
   clean Teaching or Practice session only when clicked. It never writes a setting:
   `propose_settings_change` shows an allowlisted set of changes that only the learner's **Apply**
-  writes ([plan](plans/chat-settings-proposals.md)).
+  writes.
 
 ### Code sessions
 

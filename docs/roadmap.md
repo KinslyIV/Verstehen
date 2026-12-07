@@ -13,7 +13,7 @@ step and its open questions are in [status](status.md); how each area works is i
   background workers, practice sessions, the activity dock, session search, themes, prompt
   overrides, and the subscription and CLI bridges (Claude Code, ChatGPT, later API keys, a custom
   endpoint, Copilot, Grok).
-- **Plugins** (branch `plugins`, [plan](plans/plugins.md)): the first version is built: discovery,
+- **Plugins:** the first version is built: discovery,
   backend and frontend activation, the bridge, agent hooks, views, actions, settings, and `ctx.ui`.
   The MCP Servers branch introduces the first core plugin shipped with the desktop app.
 - **Deferred:** the rest of the plugin API (plugin questions, problems, workers, jobs, the knowledge
@@ -24,7 +24,7 @@ step and its open questions are in [status](status.md); how each area works is i
 
 ## Done
 
-All of this is merged into `main`.
+All of this is merged into `main` (`v0.3.7`), except where marked.
 
 - **M1 Walking skeleton.** Repository and checks (`make check`, comment and migration checks,
   import-linter, ESLint boundaries), the FastAPI backend with its token check, the SQLite store with migrations, the fake model and `make verify`, the empty layout,
@@ -53,69 +53,48 @@ All of this is merged into `main`.
 - **M9 Knowledge graph.** Graph ledgers and read-time merging, the extractor → auditor → merge
   pipeline, coverage, notes imports, deletion modes, the `/graph` page with LH's canvas renderer,
   the chains table, picks, the coverage ring, and Settings → Graph.
-- **Since M9:** CI on GitHub-hosted runners and tag-driven Arch releases (AGPL-3.0-only), the
-  Claude Code download removed in favour of an install link, faster checks, and the
-  docs redesign.
+- **Since M9, in `main`:**
+  - **Releases and packaging:** CI, tag-driven Arch releases and a signed Android `.apk`, an Apple
+    Silicon disk image, and the Qt shell (PySide6 + QtWebEngine replaced Tauri).
+  - **M10 Practice sessions:** the practitioner agent, practice dock and cards, LearnHarness
+    practice import.
+  - **Mobile app and two-way sync:** server mode, per-device pairing, laptop ↔ server sync, server
+    install and update from Settings → Sync, the Android app ([sync](architecture/sync.md)).
+  - **M11a:** sidebar folders, title search, graph folder filter, stats bar, prompt editor.
+  - **LearnHarness data import**, **desktop responsiveness**, **UX polish** (folder drag-and-drop,
+    transcript width, zoom popups, turn minimap), **faster lesson opening**, **chat smoothness**.
+  - **General Chat agent** with settings proposals, and the **MCP Servers** core plugin.
+  - **Plugins** (first version, desktop only).
+  - **Code sessions:** terminals, and Claude Code, Codex, and pi as Code agents whose
+    conversations reach the graph.
+  - **Session files and document viewer**, **composer images**, **option letters**, **PyMuPDF**
+    and PDF figure annotation, **Pele** diagrams.
+- **In `dev`, not yet in `main`:** Code terminal keepalive (PR #86), LH catch-up for teaching
+  (PR #87), prompts, worker caps and side chat (PR #89), and providers, graph and file safety
+  (PR #92), idle memory cleanup (PR #88), and the context-update order fix (PR #91).
 
 ## Next
 
-1. **Qt shell** (branch `qt-shell`, built and ready for review; [plan](plans/qt-shell.md)). PySide6 +
-   QtWebEngine replaces Tauri: one process with the window on the main thread and FastAPI, which
-   serves the app, on a thread; demo checks run in the app's own Chromium; WebKitGTK workarounds
-   are gone; off-screen transcript rows are `content-visibility` placeholders and far demo frames
-   unload. Left: the memory and retention check and the hand checks on the laptop (see the known
-   gap below).
-2. **Release `0.2.0` (`dev` → `main`).** Already merged into `dev` and queued for `0.2.0` on
-   `main`: `chatgpt-catalog-cache`, docs redesign (PR #4), slim verification (PR #5),
-   `reasoning-resend` (PR #3), worker and extraction simplifications (PR #7, PR #10),
-   `learnharness-import` (PR #9; `verstehen import-learnharness <folder> [--dry-run]`),
-   **M10 Practice sessions** (PR #14; practitioner agent with `problem` and `conclude`,
-   `0010_practice_sessions.sql`, practice dock, sidebar/graph entry points, and LearnHarness
-   practice import), **Mobile app (Android) and two-way sync Milestones A–D** (PR #12–#17;
-   local-first laptop ↔ Tailscale server sync, Settings → Sync SSH install/update/rollback,
-   Capacitor Android `.apk` with `/pair`, phone/tablet layouts, `/graph` touch, phone Settings, and
-   SSE recovery), **Desktop responsiveness** (PR #18; early shell paint, saved model catalogs,
-   Thinking slider, lighter reads, and prompt editor), **M11a** (PR #19;
-   [plan](plans/m11-folders-search-stats.md), shared sidebar folders, graph folder filter, sidebar
-   title search, stats bar, 90% quiz confidence, and prompt editor follow-ups), and **Python 3.15
-   + PEP 810 lazy imports** (PR #20). `release/0.2.0` bumps the version to `0.2.0` and refreshes
-   [status](status.md) and this roadmap ahead of merging `dev` into `main`.
-3. **M11b Smaller features and later providers.** Remaining items from the
+1. **Release `dev` → `main`** with green CI, then tag the next version.
+2. **M11b Smaller features and later providers.** Remaining items from the
    [LH catch-up list](#lh-catch-up); the activity dock (the right panel's Activity tab is a
    placeholder until then); themes as shadcn theme variables; API keys, a custom endpoint, Copilot
    (Pydantic AI has a device-code flow), and Grok (Pydantic AI's `xai` is API-key only, so a
    subscription login would be our own code).
-4. **General Chat agent** (branch `t3/general-chat-agent`, built and ready for review;
-   [plan](plans/chat-agent.md)). A third session kind (`kind = "chat"`, **Chat**) with read-only
-   inspection of prompts, non-secret settings, sessions, folders, knowledge-graph nodes/chains, past
-   transcripts, and a bundled app guide, plus learner-file and `research`/`pdf` tools and a 1-click
-   Launch Card (`prepare_session`) to start a clean Teaching (Prober) or Practice session.
-   Verstehen-only (no LearnHarness counterpart).
-
-5. **Code sessions** ([plan](plans/code-sessions.md), step 1 merged in PR #56–#58). A fourth session kind (`kind = "code"`, **Code**): a project folder
-   with tabbed terminals (shell, Claude Code, Codex), one split per tab, running terminals that
-   survive reloads, Settings → Terminal (font, size, ligatures), never synced. Verstehen-only; see
-   [terminal](architecture/terminal.md). **Step 2, the Code agent** (2a merged in PR #61, 2b in PR #62): the
-   teaching philosophy and knowledge base injected at launch, resumed agent conversations, and
-   extraction into the graph (what was explained in the conversation; no mastery levels).
-   Follow-ups: *suggest a lesson* (a Launch Card from coding), marking code-born ideas in the
-   graph, and the [session terminal](plans/session-terminal.md) (a shell tab in Teaching,
-   Practice, and Chat sessions).
-
-6. **Session files & document viewer** (Step 1 merged in PR #64 into `dev`). Attach local folders and individual files to Teaching, Practice, and Chat sessions,
-   browse a collapsible file tree and open tabs in a desktop-only `Files` right-panel tab, view
-   PDFs (PDF.js with search, TOC, and **Ask p. N**), Markdown, plain text/code, and images with
-   persisted reading position, select text to **Ask** or **Side chat**, and grant session-scoped read
-   access to the tutor. Verstehen-only; general learner image attachments are in [composer-images](plans/composer-images.md) and visual drag-box PDF snipping remains deferred.
+3. **Session terminal** ([plan](plans/session-terminal.md), approved): a shell tab in Teaching,
+   Practice, and Chat sessions.
+4. **Code follow-ups:** *suggest a lesson* (a Launch Card from coding) and marking code-born ideas
+   in the graph.
+5. **Hand checks on the laptop** listed in [known gaps](#known-gaps).
 
 ## Backlog
 
 Not scheduled; picked up later, each with its own plan.
 
-1. **Small LH catch-up (check first).** Graph labels split between whole characters
-   (`8ff4e990`), imported model metadata validated (`1f77ebc9`), and plan diagram labels laid out
-   with the real font (`120c964f` and its follow-ups). Check what Verstehen already does, port
-   the rest.
+1. **Small LH catch-up.** Graph labels split between whole characters (`8ff4e990`): not ported,
+   a direct port. Plan diagram labels laid out with the real font (`120c964f` and its follow-ups):
+   Verstehen still sizes boxes from a per-letter chart and caps labels at about 14 px; port the
+   measurement and the cap fix, not the font-change handling (Appearance has no font picker).
 2. **Adaptive question layout and reading position** (`a1442fe5`, `f9d51783`, `22c51bdc`,
    `09d2caa3`). Question cards widen for wide content and switch to question | answers columns.
    Large (about 1,800 lines in LH); needs an approved plan.
@@ -147,14 +126,14 @@ are known gaps until a milestone ports them or a decision records the difference
 | Transcript width setting and adaptive question layout, reading position kept (`a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`) | Transcript width already built (Settings → Appearance); adaptive question layout and reading position port later |
 | Long transcript rendering, latest learner turn exempt (`f715f6f2`, `7ff1505b`) | port later (matches the known gap below) |
 | Session stats refresh without the transcript (`3077538c`) | M11a (separate stats route) |
-| Plan diagram labels: real-font layout, caps, scaling, font changes, layout reuse (`120c964f`, `25922a5a`, `4c500181`, `a2a1b1a5`, `eca98d22`, `3a8d4d9f`, `c3d36827`) | port later (check first) |
-| Graph labels split between whole characters (`8ff4e990`) | port later (check first) |
+| Plan diagram labels: real-font layout, caps, scaling, font changes, layout reuse (`120c964f`, `25922a5a`, `4c500181`, `a2a1b1a5`, `eca98d22`, `3a8d4d9f`, `c3d36827`) | port later: measurement and the label cap ([backlog](#backlog)) |
+| Graph labels split between whole characters (`8ff4e990`) | port later ([backlog](#backlog)) |
 | Copy TeX from display equations; TeX omission healing in code blocks (`44bae34a`, `399d6a74`) | Copy TeX already equivalent (`nodes.svelte`); TeX healing is LH's rich-code-blocks plugin, deferred with the plugin API |
 | Background agents: implicit turn caps removed (`c7dd027b`) | Ported ([jobs](architecture/jobs.md), [graph](architecture/graph.md)); explicit caps remain a test seam |
 | Claude Code: parked processes handed off between worker requests, late errors can't restore retired continuations, Fable in the model list (`62a2da58`, `4070d53d`, `39babf15`) | Fable ported ([providers](architecture/providers.md)); the process handoff and continuation fixes do not apply: each request is one stateless `claude` query with no parked process |
 | PDF figure annotation from learner PDFs (`00316ab1`, `6123decd`, `f20aff1c`, `3e6aafcc`) | ported ([jobs](architecture/jobs.md)) |
 | Prompt editor per segment and its fixes (`53f92387`, `f3f7f74f`, `6b1d2d14`, `7b685346`) | M11a task 6 (Settings → Prompts follow-ups; built) |
-| Manual model catalog refresh; imported model metadata validated (`1cfb7ea2`, `1f77ebc9`) | already equivalent (`POST /api/models`); validation check first |
+| Manual model catalog refresh; imported model metadata validated (`1cfb7ea2`, `1f77ebc9`) | already equivalent (`POST /api/models`); the validation does not apply: Verstehen imports no remote catalog, and ChatGPT models come only from Pydantic AI's bundled metadata |
 | Startup announcements (`7f8ac6b3`, `93133de6`, `ecff87ca`, `710d10d8`, `dd773e4b`) | not ported (LH's own release channel) |
 | Activity task card stop button (`c0291f4b`) | with the activity dock |
 | Drawing pad (`f2cb91b0` and its fixes) | not ported (not in scope) |
@@ -195,6 +174,11 @@ merges.
   its 200 ms width slide resized the page on every frame, so a PDF beside it re-rendered and a
   terminal resized its PTY each step. A slide could come back if the page resizes only once, at
   the end. Dragging the right panel's divider over a PDF or terminal has the same per-step cost.
+- **Other hand checks pending on the laptop:** session files (Wayland file and folder dialogs, a
+  large textbook PDF, dark invert, text selection, and **Ask**), live external MCP servers in the
+  installed app, sidebar folder drag-and-drop in the installed app, GPU terminal rendering as the
+  default after a few days of use, one real ChatGPT turn on the imported "Learning SIFT" session,
+  and a fresh `make verify-live` (blocked by quota since 2026-11-26).
 - **Code extraction depends on each CLI's transcript format**, which is not a public contract:
   fixture tests cover the observed records, and a changed format shows *unreadable transcript*
   instead of passing silently. Claude Code deletes transcripts after 30 days
