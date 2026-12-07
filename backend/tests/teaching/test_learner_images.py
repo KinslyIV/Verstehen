@@ -175,8 +175,9 @@ def test_protected_and_canonical_escape_paths_are_refused(tmp_path: Path):
         check_learner_image(".env", access)
 
 
-def test_show_image_schema_and_teacher_only_wiring_and_text_only_replay(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize("kind", ["teach", "practice"])
+def test_show_image_schema_wiring_and_text_only_replay(
+    tmp_path: Path, monkeypatch, kind
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
 
@@ -188,7 +189,13 @@ def test_show_image_schema_and_teacher_only_wiring_and_text_only_replay(
         async def stream(messages: list, info: AgentInfo):
             nonlocal requests
             requests += 1
-            assert "show_image" in {tool.name for tool in info.function_tools}
+            description = next(
+                tool.description
+                for tool in info.function_tools
+                if tool.name == "show_image"
+            )
+            assert description is not None
+            assert ("call visual" in description) == (kind == "teach")
             if requests == 1:
                 yield {
                     0: DeltaToolCall(
@@ -228,7 +235,12 @@ def test_show_image_schema_and_teacher_only_wiring_and_text_only_replay(
                 },
                 "required": ["path"],
             }
-            await service.entries_store.append(session_id, probe_assessment())
+            if kind == "practice":
+                session_id = (
+                    await service.sessions_store.create("Practice", kind=kind)
+                ).id
+            else:
+                await service.entries_store.append(session_id, probe_assessment())
             await completed(await start(service, session_id))
             entries = await service.entries_store.list(session_id)
             result = next(

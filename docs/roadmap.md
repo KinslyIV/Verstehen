@@ -108,29 +108,46 @@ All of this is merged into `main`.
    persisted reading position, select text to **Ask** or **Side chat**, and grant session-scoped read
    access to the tutor. Verstehen-only; general learner image attachments are in [composer-images](plans/composer-images.md) and visual drag-box PDF snipping remains deferred.
 
+## Backlog
+
+Not scheduled; picked up later, each with its own plan.
+
+1. **Small LH catch-up (check first).** Graph labels split between whole characters
+   (`8ff4e990`), imported model metadata validated (`1f77ebc9`), and plan diagram labels laid out
+   with the real font (`120c964f` and its follow-ups). Check what Verstehen already does, port
+   the rest.
+2. **Adaptive question layout and reading position** (`a1442fe5`, `f9d51783`, `22c51bdc`,
+   `09d2caa3`). Question cards widen for wide content and switch to question | answers columns.
+   Large (about 1,800 lines in LH); needs an approved plan.
+3. **Flaky flows** `graph-canvas` and `job-demo` (see Known gaps).
+
 ## LH catch-up
 
 The specification moved from LearnHarness `cb25c8e` to `069a6a11` (2026-11-23). Every behavior
-change in between, grouped, with its status here. **Port later** items are known gaps until a
-milestone ports them or a decision records the difference.
+change in between and selected fixes from later releases are listed below. **Port later** items
+are known gaps until a milestone ports them or a decision records the difference.
 
 | LH change (commits) | Status |
 |---|---|
+| Clean probe stop and lost handoff recovery (`81f71805`, `0aecb368`) | Ported ([session](architecture/session.md)) |
+| Show local images in practice (`590dfb24`) | Ported ([teaching](architecture/teaching.md)) |
+| Side-chat notes label and delivery tool wording (`4f2a705a`, `b9a6c3de`) | Ported ([side chat](architecture/sidechat.md)) |
+| Retry empty output-limit replies (`27111a0f`) | Ported ([session](architecture/session.md)) |
 | Shared sidebar folders and graph folder filter (`76f04ab3`, `81d7206d`, `bfd6c408`, `d3633312`, `d4e6fca8`, `97454cba`, `252b587f`, `6493a4b2`, `80803ce3`) | M11a |
 | Delete a sidebar folder with its sessions (`0f6c47d0`, `7c65e370`) | not ported ([decision](decisions.md#frontend)) |
 | Compact session sidebar setting (`530cc9f0`) | not ported ([decision](decisions.md#frontend)) |
-| Probing: evidence-led bracketing, plan-changing probes, independence from quizzing (`c4f5a09f`, `ca196470`, `6842bd02`) | port later (prompt text) |
-| Questions: blocking-tool wait instructions removed, reasoning read across answer modes, confidence calibration (`d2214b4c`, `0a8c0445`) | port later (prompt text) |
+| Probing: evidence-led bracketing, plan-changing probes, independence from quizzing (`c4f5a09f`, `ca196470`, `6842bd02`) | Ported ([teaching](architecture/teaching.md)) |
+| Questions: blocking-tool wait instructions removed, reasoning read across answer modes, confidence calibration (`d2214b4c`, `0a8c0445`) | Ported ([teaching](architecture/teaching.md)) |
 | Single-select option letters, historical letters, centered marks (`c3ff55ff`, `7fa9e1fc`) | ported |
-| Side chat: dock selection mode, answers matched to the preceding question call (`55482a9b`, `60b831d5`) | port later (check first) |
-| Transcript width setting and adaptive question layout, reading position kept (`a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`) | port later |
+| Side chat: dock selection mode, answers matched to the preceding question call (`55482a9b`, `60b831d5`) | Ported ([side chat](architecture/sidechat.md)); dock selection mode was already equivalent |
+| Transcript width setting and adaptive question layout, reading position kept (`a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`) | Transcript width already built (Settings → Appearance); adaptive question layout and reading position port later |
 | Long transcript rendering, latest learner turn exempt (`f715f6f2`, `7ff1505b`) | port later (matches the known gap below) |
 | Session stats refresh without the transcript (`3077538c`) | M11a (separate stats route) |
 | Plan diagram labels: real-font layout, caps, scaling, font changes, layout reuse (`120c964f`, `25922a5a`, `4c500181`, `a2a1b1a5`, `eca98d22`, `3a8d4d9f`, `c3d36827`) | port later (check first) |
 | Graph labels split between whole characters (`8ff4e990`) | port later (check first) |
 | Copy TeX from display equations; TeX omission healing in code blocks (`44bae34a`, `399d6a74`) | Copy TeX already equivalent (`nodes.svelte`); TeX healing is LH's rich-code-blocks plugin, deferred with the plugin API |
-| Background agents: implicit turn caps removed (`c7dd027b`) | port later (workers use request limits) |
-| Claude Code: parked processes handed off between worker requests, late errors can't restore retired continuations, Fable in the model list (`62a2da58`, `4070d53d`, `39babf15`) | port later (check first) |
+| Background agents: implicit turn caps removed (`c7dd027b`) | Ported ([jobs](architecture/jobs.md), [graph](architecture/graph.md)); explicit caps remain a test seam |
+| Claude Code: parked processes handed off between worker requests, late errors can't restore retired continuations, Fable in the model list (`62a2da58`, `4070d53d`, `39babf15`) | Fable ported ([providers](architecture/providers.md)); the process handoff and continuation fixes do not apply: each request is one stateless `claude` query with no parked process |
 | PDF figure annotation from learner PDFs (`00316ab1`, `6123decd`, `f20aff1c`, `3e6aafcc`) | ported ([jobs](architecture/jobs.md)) |
 | Prompt editor per segment and its fixes (`53f92387`, `f3f7f74f`, `6b1d2d14`, `7b685346`) | M11a task 6 (Settings → Prompts follow-ups; built) |
 | Manual model catalog refresh; imported model metadata validated (`1cfb7ea2`, `1f77ebc9`) | already equivalent (`POST /api/models`); validation check first |
@@ -199,7 +216,8 @@ merges.
   `teaching-handoff`,
   `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
-  5 of 5 runs alone). On the laptop, `composer-steer`, `session-rename-delete`,
+  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07), `graph-canvas`
+  (30 s test timeout in the same full run; both were its first two flows and passed when rerun). On the laptop, `composer-steer`, `session-rename-delete`,
   and `question-ask` each failed with 6 local Playwright workers but passed alone; local workers
   are now capped at 3 (2026-11-21). The `session-rename-delete` fixture race is fixed on
   `reasoning-resend`: its initial Send assertion could match before the opening turn started,
@@ -233,6 +251,8 @@ merges.
   Vitest's browser mode fails to connect to Chromium. Both passed once the load dropped
   (2026-11-21). Playwright's sidecar handshake also missed its 15 s deadline when the M10 flows
   and `make check` ran together on Pixal (2026-11-22).
+- **Chat settings test timeout.** The offline settings test now isolates title generation so its
+  streaming-only model runs only the chat turn.
 - **Long single paragraphs stream slowly.** One huge paragraph re-parses as one block, as in LH;
   smooth sustained streaming is not established.
 - **Account sign-in doesn't wake a session** waiting on background consent; the next event does.

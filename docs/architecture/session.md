@@ -74,6 +74,8 @@ Frontend, `app/src/`:
 - **Write-ahead.** The input is saved before inference, so a crash never loses what the learner
   sent. A refusal from `validate`, `model_gate`, or the claim saves nothing; an exception in a
   later stage (for example `build_agent`) returns 500 after the input is already saved.
+- **No request cap**, as in LH: a turn passes `UsageLimits(request_limit=None)` (Pydantic AI
+  would otherwise stop it at 50 model requests); Stop is the learner's way out.
 - **One turn per session.** A second input gets 409; the controller waits a bounded time and
   retries the same input.
 - **Saved without a turn:** an answer that leaves sibling questions unanswered is saved and no
@@ -84,10 +86,18 @@ Frontend, `app/src/`:
   handoff is owed, deferring `turn-settled` until the handoff claim is taken or its start fails)
   → start an owed handoff → kick compaction → pump deliveries → trigger extraction. If the save
   throws, the error is remembered and published, and the claim is released anyway.
+- **Recovering an owed probe handoff.** An idle teaching session recovers a saved conclusion
+  when read or when its jobs are listed. A pending job delivery checks for the same handoff
+  before starting its wake. The runtime lock reserves one Teacher turn, and the saved handoff
+  marker prevents redelivery. A startup failure is shown with Retry, which can start the owed
+  handoff again.
 - **Streaming.** `TurnRun.publish` buffers events and coalesces `message_update`s; a subscriber
   that attaches late replays the log, so a reload mid-turn reattaches without resending input.
   `message_end` carries the tool results the UI must show live (teaching tools, job dispatches,
   errors).
+- **Output limits.** A length-truncated foreground response with only thinking, whitespace,
+  or an empty body saves a retryable error with guidance to lower the thinking level. Responses
+  with text or tool calls keep their existing length handling.
 - **Retry** drops the failed reply and its results from the projection (`retry_drops`); it never
   crosses a compaction, except the one its own side-chat budget failure caused.
 - **Dismissal** (`POST …/dismiss`) saves a skip, or with `problem_call_id` a `problem-dismissed`
@@ -208,6 +218,8 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   `is_call_tools_node` (so tool calls reach the UI before execution completes), streams
   `completed_tool_call_ids` as individual tools finish within that step, and `end_response` stamps
   `reply.created_at` to UTC completion time.
+  A `context_update` arrives just after the next reply's `message_start`, so the controller
+  places its entries before the streaming reply, matching the saved order.
 - Notifications: `turn-started`, `turn-settled`, `chats-changed`, `compaction-changed`
   ([API and events](api-and-events.md)).
 - Transcript UX (`session-thread.svelte`, `working-status.ts`, `message-meta.ts`,
@@ -236,15 +248,10 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
 
 - **"Not running" must mean "saved".** Publish `turn-settled` only after the entries are saved and
   the claim is released; the UI refetches on it.
-- **An owed handoff starts before the settle kick.** Starting the compaction kick first widened the
-  idle window in which the UI also sends `handoff` (a duplicate-handoff 400).
 - **Readers of a session's tail skip compaction markers** (pending question, dismissal pause,
   continuation, handoff, failure banner). Retry is the exception.
 - **Older ChatGPT replies have no reasoning item id** and may store the API-reported model name.
   Their thinking is omitted from replay; newly saved replies keep the requested identity and id.
-- **Handoff reservation prevents the duplicate-handoff race.** Releasing the probe claim used to
-  briefly expose `turn_in_flight = false` and publish `turn-settled` before `start("handoff")`
-  claimed the teacher turn, allowing the UI's `synchronize()` to send a competing `POST /input`
-  (`handoff`) that failed with 400 `"No probe handoff is owed"`. Keeping `handoff_starting`
-  reserved through the transition preserves `turn_in_flight = true` and pauses SSE `/turn`
-  listeners on `handoff_ready` until the handoff claims `runtime.run` or releases on failure.
+- **Reserve the handoff before publishing settlement.** The reservation keeps
+  `turn_in_flight = true` and holds stream listeners on `handoff_ready` until the Teacher claims
+  the turn or the start fails. The frontend follows the server-started turn.

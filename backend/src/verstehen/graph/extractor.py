@@ -125,7 +125,7 @@ async def run_submit_agent(
     prompt: str,
     submit: SubmitTool,
     extra_tools: list[SubmitTool] | None = None,
-    max_turns: int = 4,
+    max_turns: int | None = None,
     on_usage: Callable[[EntryUsage], None] | None = None,
 ) -> Any:
     tools = {t.name: t for t in [*(extra_tools or []), submit]}
@@ -137,7 +137,9 @@ async def run_submit_agent(
     ]
     token = script_role.set(role)
     try:
-        for _ in range(max_turns):
+        turns = 0
+        while max_turns is None or turns < max_turns:
+            turns += 1
             async with admission():
                 async with model.request_stream(
                     messages, resolved.settings, params

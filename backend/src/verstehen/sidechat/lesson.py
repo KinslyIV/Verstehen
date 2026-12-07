@@ -210,7 +210,7 @@ def answered_question_markdown(
         lines.append(f"The learner's stated confidence: {answer.confidence:g}%.")
     thinking = answer.thinking if answer.thinking is not None else answer.note
     if thinking and thinking.strip():
-        lines.append(f"*The learner's thinking:* {thinking.strip()}")
+        lines.append(f"*The learner's notes:* {thinking.strip()}")
     if answer.explanation:
         lines.append(f"**Explanation shown to the learner:** {answer.explanation}")
     if answer.committed:
@@ -243,7 +243,7 @@ def practice_thinking_markdown(entry: MarkerEntry) -> str | None:
     text = entry.details.get("text") if isinstance(entry.details, dict) else None
     if not isinstance(text, str) or not text.strip():
         return None
-    return f"### Learner (thinking on the problem)\n\n{text.strip()}"
+    return f"### Learner (notes on the problem)\n\n{text.strip()}"
 
 
 def outcome_label(outcome: str) -> str:
@@ -281,13 +281,23 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
         )
     else:
         start = 0
-    calls = {
-        part.tool_call_id: part
-        for entry in entries
-        if entry.kind == "assistant"
-        for part in entry.parts
-        if isinstance(part, ToolCallPart)
-    }
+    calls: dict[str, ToolCallPart] = {}
+    answered_calls: dict[int, ToolCallPart] = {}
+    for index, entry in enumerate(entries):
+        if entry.kind == "assistant":
+            calls.update(
+                (part.tool_call_id, part)
+                for part in entry.parts
+                if isinstance(part, ToolCallPart)
+            )
+        elif (
+            entry.kind == "tool_result"
+            and not entry.is_error
+            and entry.tool_name in QUESTION_SCHEMAS
+            and (call := calls.get(entry.tool_call_id)) is not None
+            and call.tool_name == entry.tool_name
+        ):
+            answered_calls[index] = call
     open_questions = {
         call.part.tool_call_id
         for call in question_calls_of(entries)
@@ -311,7 +321,7 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
         ):
             if text := problem_markdown(calls.get(entry.tool_call_id), is_open=True):
                 blocks.append(text)
-    for entry in entries[start:]:
+    for index, entry in enumerate(entries[start:], start):
         if entry.kind == "user" and (entry.text.strip() or entry.images):
             text = format_user_entry_text(entry, include_image_note=True).strip()
             blocks.append(f"### Learner\n\n{text}")
@@ -333,7 +343,7 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
         elif entry.kind == "tool_result" and not entry.is_error:
             call = calls.get(entry.tool_call_id)
             if entry.tool_name in QUESTION_SCHEMAS:
-                if text := answered_question_markdown(entry, call):
+                if text := answered_question_markdown(entry, answered_calls.get(index)):
                     blocks.append(text)
             elif entry.tool_name == PRACTICE_PROBLEM_TOOL:
                 if text := problem_markdown(

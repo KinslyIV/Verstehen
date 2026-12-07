@@ -63,6 +63,7 @@ class ScriptReply(BaseModel):
             and not self.tool_calls
             and self.thinking is None
             and self.error is None
+            and self.stop_reason != "length"
         ):
             raise ValueError(
                 "A reply needs text, thinking, an error, or at least one tool call."
@@ -145,6 +146,14 @@ def fake_model(script_path: Path) -> FunctionModel:
     async def stream(
         reply: ScriptReply, number: int, messages: list[ModelMessage], info: AgentInfo
     ) -> AsyncIterator[str | DeltaToolCalls | DeltaThinkingCalls]:
+        if (
+            reply.stop_reason == "length"
+            and reply.thinking is None
+            and not reply.text
+            and not reply.tool_calls
+            and reply.error is None
+        ):
+            yield {}
         if reply.thinking is not None:
             size = max(1, len(reply.thinking) // 3)
             for start in range(0, max(1, len(reply.thinking)), size):

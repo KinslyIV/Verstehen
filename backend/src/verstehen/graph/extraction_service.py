@@ -742,8 +742,7 @@ class ExtractionService:
             prompt,
             submit,
             tools,
-            16 if role == "auditor" else 4,
-            on_usage,
+            on_usage=on_usage,
         )
 
     def abort(self, source: str) -> bool:

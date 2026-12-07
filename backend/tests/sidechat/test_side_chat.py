@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -23,7 +24,11 @@ from verstehen.sidechat.inputs import (
     SideChatInputError,
     parse_side_ask_input,
 )
-from verstehen.sidechat.lesson import seeded_shuffle, side_chat_lesson_document
+from verstehen.sidechat.lesson import (
+    displayed_options,
+    seeded_shuffle,
+    side_chat_lesson_document,
+)
 from verstehen.sidechat.segments import (
     side_entry_points,
     side_segment_id,
@@ -264,6 +269,119 @@ def test_an_older_answer_is_lettered_only_for_a_matching_single_select_call():
     assert "A." not in answered_document(call, shifted)
 
 
+def posed_ask(when: str, multi: bool, call_id: str = "call_0") -> AssistantEntry:
+    return AssistantEntry(
+        parts=[
+            ToolCallPart(
+                tool_name="ask_user_question",
+                tool_call_id=call_id,
+                arguments={
+                    "question": f"{when} question",
+                    "options": [
+                        {"label": f"{when} {n}"} for n in ("one", "two", "three")
+                    ],
+                    **({"multiSelect": "true"} if multi else {}),
+                },
+            )
+        ]
+    )
+
+
+def answered_ask(when: str, tool: str = "ask_user_question") -> ToolResultEntry:
+    answer = QuestionAnswer(
+        kind="ask",
+        question_text=f"{when} question",
+        dont_know=False,
+        options=[
+            OptionSnapshot(index=i, label=f"{when} {n}")
+            for i, n in enumerate(("one", "two", "three"), 1)
+        ],
+        answers=[],
+        answered_at="now",
+    )
+    return ToolResultEntry(
+        tool_call_id="call_0",
+        tool_name=tool,
+        text="answered",
+        details=answer.model_dump(mode="json", exclude_none=True),
+    )
+
+
+@pytest.mark.parametrize("older_multi", [True, False])
+def test_each_answer_pairs_with_the_question_call_before_it_when_an_id_is_reused(
+    older_multi,
+):
+    older = answered_ask("Older")
+    history = [
+        posed_ask("Older", older_multi),
+        older,
+        posed_ask("Later", not older_multi),
+        answered_ask("Later"),
+    ]
+    cut = new_compaction_marker("PRIVATE SUMMARY", older, history[0], 1, "fake")
+    for entries in (history, [*history, cut]):
+        lines = side_chat_lesson_document(entries).splitlines()
+        assert ("- Older one" if older_multi else "- A. Older one") in lines
+        assert ("- A. Later one" if older_multi else "- Later one") in lines
+
+
+def test_an_answer_never_pairs_with_a_later_call_or_one_from_another_tool():
+    later_call = side_chat_lesson_document(
+        [answered_ask("Older"), posed_ask("Later", False)]
+    )
+    assert "- Older one" in later_call.splitlines()
+    other_tool = side_chat_lesson_document(
+        [posed_ask("Older", False), answered_ask("Older", tool="recall")]
+    )
+    assert "- Older one" in other_tool.splitlines()
+    assert "A. Older one" not in other_tool
+
+
+@pytest.mark.parametrize("tool", ["quiz", "probe", "ask_user_question"])
+def test_encoded_multi_select_keeps_open_and_answered_options_numbered_like_the_dock(
+    tool,
+):
+    options = [{"label": f"Option {n}", "value": str(n)} for n in range(1, 5)]
+    call = ToolCallPart(
+        tool_name=tool,
+        tool_call_id=f"encoded-multi-{tool}",
+        arguments={
+            "question": "Pick all that apply",
+            "options": json.dumps(options),
+            "multiSelect": "true",
+            "correctAnswer": ["1", "2"],
+            "explanation": "SECRET-EXPLANATION",
+        },
+    )
+    posed = AssistantEntry(parts=[call])
+    displayed, order = displayed_options(call)
+    assert order is None and sorted(displayed) == [o["label"] for o in options]
+    open_document = side_chat_lesson_document([posed])
+    assert not re.search(
+        r"^- [A-Z]\. |SECRET-EXPLANATION|\*\(correct\)\*", open_document, re.M
+    )
+    assert (
+        "\n".join(f"{i}. {label}" for i, label in enumerate(displayed, 1))
+        in open_document
+    )
+
+    answer = QuestionAnswer(
+        kind="ask" if tool == "ask_user_question" else "quiz",
+        question_text="Pick all that apply",
+        dont_know=False,
+        options=[
+            OptionSnapshot(index=i, label=label) for i, label in enumerate(displayed, 1)
+        ],
+        answers=[OptionAnswer(index=1, label=displayed[0], value=displayed[0])],
+        answered_at="now",
+    )
+    answered_document = side_chat_lesson_document(
+        [posed, new_answer_result(question_calls_of([posed])[0], answer)]
+    )
+    assert not re.search(r"^- [A-Z]\. ", answered_document, re.M)
+    assert f"- {displayed[0]} *(chosen by the learner)*" in answered_document
+
+
 def test_answered_question_includes_the_full_answer_verdict_and_confidence():
     entries = [question()]
     document = side_chat_lesson_document([*entries, answered(entries)])
@@ -274,7 +392,7 @@ def test_answered_question_includes_the_full_answer_verdict_and_confidence():
             "- 4 *(chosen by the learner)*\n- 1 *(correct)*",
             "Verdict: incorrect.",
             "The learner's stated confidence: 70%.",
-            "*The learner's thinking:* my thinking",
+            "*The learner's notes:* my thinking",
             "**Explanation shown to the learner:** secret explanation",
             "**The teacher's committed answer, shown to the learner:** the key",
         ]
@@ -1030,7 +1148,7 @@ def test_side_chat_lesson_document_redacts_open_problem_and_reveals_on_conclude(
     )
     assert "SECRET_SOLUTION_2X_PLUS_5" not in compacted_doc
     assert (
-        "### Learner (thinking on the problem)\n\nIs the derivative of $x^2$ just $2x$?"
+        "### Learner (notes on the problem)\n\nIs the derivative of $x^2$ just $2x$?"
         in compacted_doc
     )
 

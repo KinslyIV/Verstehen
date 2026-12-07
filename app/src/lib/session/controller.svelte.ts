@@ -271,8 +271,7 @@ export class SessionController {
 			questionCallsOf(this.saved).length > 0
 		)
 			return;
-		if (phaseTimeline(this.saved).owed) await this.submit({ type: 'handoff' });
-		else if (!this.automaticContinuationBlocked && needsContinuation(this.saved))
+		if (!this.automaticContinuationBlocked && needsContinuation(this.saved))
 			await this.submit({ type: 'continue' });
 	}
 
@@ -306,7 +305,9 @@ export class SessionController {
 			(entry) => ![...this.saved, ...this.live].some((known) => known.entry_id === entry.entry_id)
 		);
 		if (!added.length) return;
-		this.live = [...this.live, ...added];
+		const streaming = this.live.findIndex((entry) => entry.entry_id === this.streamingEntryId);
+		const at = streaming < 0 ? this.live.length : streaming;
+		this.live = this.live.toSpliced(at, 0, ...added);
 		this.entries = [...this.saved, ...this.live];
 	}
 
@@ -585,8 +586,7 @@ export class SessionController {
 		clearDraft = true,
 		sent: ReadyImage[] = []
 	): Promise<void> {
-		if (input.type !== 'continue' && input.type !== 'handoff')
-			this.automaticContinuationBlocked = false;
+		if (input.type !== 'continue') this.automaticContinuationBlocked = false;
 		const text = input.type === 'text' ? (input.text ?? '') : '';
 		const thinkingId = input.type === 'thinking' ? input.problem_call_id : undefined;
 		const thinking = thinkingId ? this.thinkingDrafts.get(thinkingId) : undefined;
@@ -608,12 +608,6 @@ export class SessionController {
 					await postInput(this.id, input, this.lifetime.signal);
 					break;
 				} catch (error) {
-					if (input.type === 'handoff' && error instanceof ApiError && error.status === 409) break;
-					if (input.type === 'handoff' && error instanceof ApiError && error.status === 400) {
-						const latest = await this.refresh();
-						if (!phaseTimeline(latest.entries).owed || questionCallsOf(latest.entries).length)
-							break;
-					}
 					if (!(error instanceof ApiError) || error.status !== 409 || Date.now() >= deadline)
 						throw error;
 					do {

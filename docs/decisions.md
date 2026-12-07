@@ -183,8 +183,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Side chat reads open questions like the dock** (`prepare_question_arguments`), so JSON-string
   arguments and `multiSelect: "true"` now show and letter correctly. Alternative: the old raw-dict
   reading, which dropped those questions.
-- **Not fixed: side chat pairs answers with calls by ID**, so a reused call ID could mislabel an
-  older answer. Pre-existing and the separate LH catch-up item `60b831d5`.
 
 **General Chat agent (implementation):**
 
@@ -610,8 +608,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
   input is saved before dispatch; if the request fails, a Retry delivers it once. LH stages and
   retries as foreground instead.
 - **Wakes** are triggered by events (settled turn, finished job, any session change, finished
-  compaction, settings save, jobs poll), never while a probe handoff is owed. Signing in is not a
-  trigger.
+  compaction, settings save, jobs poll). A pending delivery shares an owed probe handoff's wake
+  when its background policy allows it. Signing in is not a trigger.
 - **The compaction marker is appended** at the end of the log, with `last_summarized_entry_id`;
   readers of a session's tail skip it (Retry still stops at it). LH inserts it in place.
 - **No "include reasoning" compaction switch.** Same-model ChatGPT replies with signed thinking,
@@ -621,8 +619,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Titles** are written by the cheap model, as a foreground call started with the first message.
   The last title to arrive wins, even over a rename; a failure keeps the current title, no retry.
   LH only cuts the first message.
-- **The owed handoff is derived** from the entries, so a restart doesn't lose it, and a learner
-  message sent before it starts cancels it.
+- **Legacy probe closings.** A trailing closing reply after the old `probe_done` acknowledgment
+  can still owe a handoff. Earlier Verstehen releases saved that reply before starting the Teacher.
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
 

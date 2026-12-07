@@ -28,6 +28,7 @@ MODEL_NAMES = {
     "opus": "Claude Opus",
     "sonnet": "Claude Sonnet",
     "haiku": "Claude Haiku",
+    "fable": "Claude Fable",
 }
 RESOLVED_MODEL_PATTERN = re.compile(
     r"^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(?:\[.*\])?$"

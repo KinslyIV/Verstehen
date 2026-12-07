@@ -191,6 +191,21 @@ test('a_clean_problem_ack_never_owes_a_continuation', () => {
 	expect(needsContinuation([{ kind: 'user', text: 'x' }, ...pose()])).toBe(false);
 });
 
+test('a_later_learner_answer_owes_a_continuation_after_probe_done', () => {
+	const question = questionBatch('one');
+	const assessment = {
+		type: 'tool_call',
+		tool_name: 'probe_done',
+		tool_call_id: 'assessment',
+		arguments: {}
+	} as const;
+	const owner = { ...question, parts: [assessment, ...question.parts] };
+	const result = { ...ack('assessment', 'probe_done'), details: { ok: true } };
+	const answer = { ...questionResult('one'), details: { kind: 'quiz' } };
+	expect(needsContinuation([owner, answer, result])).toBe(false);
+	expect(needsContinuation([owner, result, answer])).toBe(true);
+});
+
 test('a_problem_pose_with_sibling_results_never_owes_a_continuation', () => {
 	const [poseCall, poseAck] = pose();
 	const batch = {

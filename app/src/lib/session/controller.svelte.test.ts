@@ -283,49 +283,11 @@ const probeDone: api.Entry[] = [
 	}
 ];
 
-test('mount_sends_a_saved_owed_handoff_once_before_continue', async () => {
+test('a_saved_probe_assessment_leaves_the_handoff_to_the_server', async () => {
 	vi.mocked(api.getSession).mockResolvedValue(record(probeDone));
 	await controller.load();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'handoff' },
-		expect.any(AbortSignal)
-	);
-});
-
-test('sync_sends_an_owed_handoff_when_the_turn_and_question_clear', async () => {
-	await controller.load();
-	vi.mocked(api.getSession).mockResolvedValueOnce({ ...record(probeDone), turn_error: 'Failed' });
-	await controller.synchronize();
-	vi.mocked(api.getSession).mockResolvedValueOnce(record([...probeDone, questionBatch('open')]));
 	await controller.synchronize();
 	expect(api.postInput).not.toHaveBeenCalled();
-	vi.mocked(api.getSession).mockResolvedValue(
-		record([
-			...probeDone,
-			questionBatch('open'),
-			{ ...questionResult('open'), details: { dismissed: true } }
-		])
-	);
-	await controller.synchronize();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'handoff' },
-		expect.any(AbortSignal)
-	);
-});
-
-test('sync_recovers_an_owed_handoff_after_a_transient_input_error', async () => {
-	vi.mocked(api.getSession).mockResolvedValue(record(probeDone));
-	vi.mocked(api.postInput).mockRejectedValueOnce(new Error('Connection interrupted'));
-	await controller.load();
-	expect(controller.error).toBe('Connection interrupted');
-	await controller.synchronize();
-	expect(controller.error).toBeNull();
-	expect(vi.mocked(api.postInput).mock.calls.map(([, input]) => input)).toEqual([
-		{ type: 'handoff' },
-		{ type: 'handoff' }
-	]);
 });
 
 test('mount_attaches_to_a_running_turn_then_follows_the_server_started_handoff', async () => {
@@ -530,6 +492,31 @@ test('queued_steer_clears_when_context_update_lands_it', async () => {
 		return true;
 	});
 	await controller.attach();
+});
+
+test('a_context_update_lands_before_the_response_that_reads_it', async () => {
+	const ask = { ...questionBatch('about-figure'), entry_id: 'ask' };
+	const figure: api.Entry = {
+		kind: 'marker',
+		entry_id: 'steer_visual',
+		marker_type: 'subagent-steer',
+		content: 'Figure ready',
+		display: true
+	};
+	let liveOrder: (string | undefined)[] = [];
+	vi.mocked(api.getSession).mockResolvedValue(record([], true));
+	vi.mocked(api.streamTurn).mockImplementation(async (_, receive) => {
+		receive({ type: 'message_start', message: { ...ask, parts: [] } });
+		receive({ type: 'context_update', entries: [figure] });
+		receive({ type: 'message_update', message: ask });
+		liveOrder = controller.entries.map((entry) => entry.entry_id);
+		receive({ type: 'message_end', message: ask });
+		vi.mocked(api.getSession).mockResolvedValue(record([figure, ask]));
+		return true;
+	});
+	await controller.load();
+	await expect.poll(() => controller.busy).toBe(false);
+	expect(liveOrder).toEqual([figure.entry_id, ask.entry_id]);
 });
 
 test('invert_switch_writes_the_silent_view_and_survives_record_reload', async () => {

@@ -24,7 +24,15 @@
 
 	onMount(() => {
 		if (!remote) void models.start();
-		return onAndroidBack();
+		const stopBack = onAndroidBack();
+		const onVisibility = () => {
+			if (document.visibilityState === 'hidden') scheduleCleanup();
+		};
+		document.addEventListener('visibilitychange', onVisibility);
+		return () => {
+			document.removeEventListener('visibilitychange', onVisibility);
+			stopBack();
+		};
 	});
 
 	$effect(() => {
