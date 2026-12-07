@@ -22,7 +22,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/lib/api/connection.ts` | `ServerConnection`, the storage behind it (Capacitor Preferences on Android, `localStorage` for headless flows), the client mode, and server-address rules |
 | `src/routes/lesson-test-harness.svelte`, `session-thread-test-page.svelte` | wrappers for component tests |
 | `src/lib/code/`, `lib/components/settings-terminal.svelte` | Code sessions: the page (with its `CoverageRing`), xterm.js panes, tabs and split, the Settings → Terminal section ([terminal](terminal.md)). A remote client lists no Code sessions and, opening one by link, sees *Open on the laptop* instead of the page. |
-| `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps), `files-panel.svelte`, `file-tree.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, and `file-selection-ask.svelte` (the **Ask** and **Side chat** toolbar). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily with its worker from the same origin; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
+| `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps), `files-panel.svelte`, `file-tree.svelte` (own roots, then **From {folder}** groups of inherited roots without detach; the panel refetches on `folder-files-changed`, `graph-changed`, and `sessions-changed`), `folder-files-dialog.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, and `file-selection-ask.svelte` (the **Ask** and **Side chat** toolbar). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily with its worker from the same origin; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
 | `src/lib/markdown/` | LH's unified/remark stack parses and sanitizes Streamdown-style blocks of assistant Markdown. Supports math, Shiki code, and Mermaid diagrams rendered by Pele. Learner text stays plain. |
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
@@ -57,7 +57,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   snapshot; a failed read keeps the last directory, and with none the list is flat and offers no
   folder controls. Folder rows (`sidebar-folder-row.svelte`) only open or close on click; the open
   set is saved in `localStorage` (`verstehen-sidebar-open-folders`). Right-click or long-press opens
-  Rename, New subfolder, New teaching here, New practice here, New chat here, and Delete, which is enabled only when `folderHoldsNoSources` and then
+  Rename, New subfolder, **Files…** (hidden on remote clients: `folder-files-dialog.svelte` lists, attaches, and detaches the folder's roots, then fires `verstehen:folder-files-changed`), New teaching here, New practice here, New chat here, and Delete, which is enabled only when `folderHoldsNoSources` and then
   sends `delete-folder-tree` for that folder; the server recomputes the subtree in its transaction
   and removes all of it or answers 409. Drag payload and drop
   rules are Chains' (`SourceDrop`, shared with the chains table); `layout.coarse` turns `draggable`
@@ -72,8 +72,14 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   (`layout/transcript-width.svelte.ts`) keeps it per device in `localStorage`
   (`verstehen-transcript-width`) and sets `--verstehen-transcript-max` on `<html>`; a script in
   `app.html` sets it before first paint. The lesson thread's header and transcript cap their column
-  with it (`layout.css`); as in LearnHarness, the composer, question and practice docks, stats bar,
-  and new-session screen keep their fixed `max-w-3xl`. A missing or invalid stored value means Full.
+  with it (`layout.css`); as in LearnHarness, the composer, practice dock, and new-session screen keep
+  their fixed `max-w-3xl`. The question dock and stats bar follow `--verstehen-dock-max` when an
+  open question widens (see Adapt question layout below). A missing or invalid stored value means Full.
+- **Adapt question layout:** Settings → Appearance → **Adapt question layout** (after Transcript width)
+  is a switch, on by default. `AdaptiveQuestionLayout` (`layout/adaptive-question-layout.svelte.ts`)
+  keeps it per device in `localStorage` (`verstehen-adaptive-question-layout`, `off` when disabled).
+  Off keeps question cards at the default width, stacked; the layout itself is in
+  [teaching](teaching.md#how-it-works).
 - **Scroll to bottom:** the thread's `<Scroller.Button>` is always mounted (also while a turn or a
   question is pending) and shows only while scrolled away from the end; the turn minimap rail is
   documented in [session](session.md#turn-minimap).
@@ -112,7 +118,8 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   the tail changes. Settled text reuses memoized math, tool-content, and block parses (`memoized`).
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
-  navigation, finished turn, or closed PDF, which returns freed memory to the system. An open code fence keeps its last Shiki colors under the newly
+  navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
+  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. An open code fence keeps its last Shiki colors under the newly
   typed text, and a Mermaid block keeps its last valid diagram until it settles (then shows any error).
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell

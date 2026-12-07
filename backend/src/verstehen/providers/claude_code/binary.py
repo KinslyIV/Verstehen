@@ -72,7 +72,8 @@ async def inspect_binary() -> BinaryStatus:
             )
             stdout, _ = await process.communicate()
         match = re.fullmatch(
-            r"(\d+\.\d+\.\d+)(?:\s+\(Claude Code\))?", stdout.decode().strip()
+            r"(?:claude )?(\d+\.\d+\.\d+)(?:\.\d+)?(?:\s+\(Claude Code\))?",
+            stdout.decode().strip(),
         )
         if process.returncode != 0 or match is None:
             raise ValueError("Cannot determine the Claude Code version.")

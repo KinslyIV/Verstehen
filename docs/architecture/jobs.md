@@ -41,6 +41,8 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   side about 1600 px at no more than 300 dpi. The maker's `crop_page` re-renders a region (page
   fractions rounded to 4 decimals, clamped, at least 16 px) and discards any SVG; only the last
   crop of a reply stays in the model's history. The result records the page and final crop.
+  A blank `image` path counts as no image. The `pdf` tool refuses a missing or non-regular file
+  before creating a job, and renders pages with their long side at most 2048 px.
 - **The annotated picture is saved only on success, atomically against abort.** `finish` writes it
   to `<data dir>/images/` when the result has an SVG and the job is still running, then commits the
   done update, both under the runner's one image lock; a cancel waits for the write and the commit.
@@ -50,22 +52,26 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   Deleting a session removes its unreferenced images under the same lock, after any publish commits.
 - **Workers are background requests.** Each run asks `ProviderPolicy.admit("background")`; a refusal
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
+- **No turn cap**, as in LH: workers run with `UsageLimits(request_limit=None)` (Pydantic AI would
+  otherwise stop at 50 requests); `max_steps` / `max_iterations` remain as an optional cap for tests.
 - **Three delivery paths**, all with the deterministic marker id, so delivery happens once:
   1. a running turn takes the marker in its next context update (never while a question is
      pending);
   2. behind a question, it becomes eligible again once the answer starts a turn (still subject to
      background consent);
-  3. an idle session gets a `steers` wake turn from `DeliveryService.pump`.
-- **When a wake may start:** no turn or compaction runs, no question or dismissal pause or
-  recovery is pending, and no probe handoff is owed. Wakes are triggered by events, not polling:
+  3. an idle session gets a wake from `DeliveryService.pump`. An owed probe handoff starts
+     planning and carries queued deliveries when policy allows. Otherwise the wake uses `steers`.
+- **When a wake may start:** no turn or compaction runs and no question, dismissal pause, or
+  question recovery is pending. Wakes are triggered by events:
   a settled turn, a finished job, `chats-changed`, `compaction-changed` (finished), a settings
   save, and `GET /api/jobs`.
 - **Composer steers** (`POST /api/sessions/{id}/steer`) queue in memory and land in the running
   turn's next context update, as in LH. A restart drops them.
 - **Once means once saved.** The deterministic id deduplicates saved markers; a request that fails
   at dispatch still leaves its marker saved, and a Retry delivers it once.
-- **Recovery.** `GET /api/jobs` runs the sweep at most once every 30 seconds: interrupted jobs re-run
-  (except in a session with an active turn) and saved deliveries are restored. A shutdown leaves running jobs `running` so the next sweep picks them up.
+- **Recovery.** Reading a session's jobs recovers any owed probe handoff. The job-list sweep runs
+  at most once every 30 seconds, reruns interrupted jobs in idle sessions, and restores saved
+  deliveries. A shutdown leaves running jobs `running` so the next sweep picks them up.
 - **Demo security.** Demo HTML runs in `<iframe sandbox="allow-scripts" srcdoc>` without
   `allow-same-origin`. The app CSP is relaxed (`'unsafe-inline'` and `https:`, set by FastAPI in
   desktop mode: [API and events](api-and-events.md#access)) so demos can load their CDN scripts and

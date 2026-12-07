@@ -21,7 +21,8 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
 | `side_chats.py` | `SideChatsStore`: threads and exchanges |
 | `graph.py` | `GraphStore`: the graph ledgers; every mutation advances the revision and notifies after commit |
-| `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; never synced |
+| `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; `inherited` and `roots` add the folder chain's attachments (targeted reads of the placement, folders, and `folder_files`); never synced |
+| `folder_files.py` | `FolderFilesStore`: a sidebar folder's attached paths (saving checks the folder exists); `delete_folder_files` runs in the graph transaction that removes folders; never synced |
 | `code_sessions.py` | `CodeSessionsStore`: a Code session's folder and layout, recent folders; `CodeAgentConversationsStore`: each agent pane's resume row and the session's conversation history; never synced ([terminal](terminal.md)) |
 | `usage.py` | `UsageStore`: one row per billed call |
 | `devices.py` | `Device` and `DevicesStore`: paired devices, SHA-256-hashed bearer tokens, throttled `last_seen_at`, and revocation |
@@ -47,9 +48,12 @@ over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_
 | `code_agent_conversations` | 0014 | the conversation each Code agent pane resumes (`session_id`, `pane_id`, agent, conversation id, transcript path); deleted with the pane or session; never synced |
 | `code_agent_conversation_history` | 0015 | every conversation a Code session has had (`PRIMARY KEY (session_id, conversation_id)`), recorded by the same hook as the resume row and changed by neither closing a pane nor `/clear`; the migration copies the 0014 rows, one per conversation (earliest timestamp, the latest pane's agent and pane, the latest non-null transcript path); extraction and coverage read it; deleted with the session; never synced |
 | `session_files` | 0016 | `session_id` (cascade delete), `attachments` and `viewer_state` JSON, `updated_at`; local only. The migration also raised the schema version because `UserEntry.references` now syncs inside entries, so older peers are refused at the handshake |
+| `folder_files` | 0020 | `folder_id` (no foreign key: folders live in the graph ledger), `attachments` JSON, `updated_at`; local only. Rows are deleted when `write_ledger` sees a folder removed locally; folders removed by sync leave rows that are ignored |
 | `side_exchanges.images` | 0017 | a JSON array of `UserImage` (`sha256`, `extension`, `width`, `height`) per side-chat exchange, `[]` by default. `UserEntry.images` lives in the entry's JSON payload, so entries need no column. The migration raised the schema version because both sync inside their rows: older peers are refused at the handshake |
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
+
+How sync uses these tables is in [sync](sync.md).
 
 `SyncStore.configure` to a different URL, and `clear_config` (disconnect), reset all server-specific
 sync metadata (cursors, `sync_versions`, baselines, `sync_prompt_state` so prompt overrides are re-emitted, `last_sync_at`, `pushed` flags; `clear_config` also

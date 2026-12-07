@@ -75,6 +75,7 @@ from verstehen.providers.search_keys import SearchKeysService
 from verstehen.providers.service import ProviderService
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.files import SessionFilesService
+from verstehen.session.folder_files import FolderFilesService
 from verstehen.session.jobs import JobService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
@@ -92,6 +93,7 @@ from verstehen.store.code_sessions import (
 from verstehen.store.database import DATABASE_FILE, open_database
 from verstehen.store.devices import DevicesStore
 from verstehen.store.entries import EntriesStore
+from verstehen.store.folder_files import FolderFilesStore
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
@@ -181,6 +183,9 @@ def create_app(
                 app.state.session_files_store,
                 settings.data_dir,
             )
+            app.state.folder_files_service = FolderFilesService(
+                FolderFilesStore(database), settings.data_dir
+            )
             app.state.code_agent_conversations_store = CodeAgentConversationsStore(
                 database
             )
@@ -237,6 +242,9 @@ def create_app(
 
             async def wake_session(session_id: str) -> None:
                 await turn_service.pump_deliveries(session_id)
+
+            async def restore_handoff(session_id: str) -> None:
+                await turn_service.delivery_service.restore_handoff(session_id)
 
             def jobs_changed(session_id: str) -> None:
                 notifications.publish(
@@ -347,6 +355,7 @@ def create_app(
                 terminal_service=terminal_service,
                 session_files_store=app.state.session_files_store,
                 files_available=code_token(settings) is not None,
+                restore_handoff=restore_handoff,
                 pinned_image_hashes=lambda: (
                     app.state.upload_pins.live_hashes()
                     | (

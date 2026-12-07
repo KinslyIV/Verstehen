@@ -12,6 +12,7 @@ export const terminalSettings = $state({
 	fontSize: 13,
 	ligatures: false,
 	gpuRendering: false,
+	screenReader: false,
 	colors: null as TerminalColors | null
 });
 
@@ -30,6 +31,7 @@ function apply(settings: Settings) {
 	terminalSettings.fontSize = settings.terminal?.font_size ?? 13;
 	terminalSettings.ligatures = settings.terminal?.ligatures ?? false;
 	terminalSettings.gpuRendering = settings.terminal?.gpu_rendering ?? false;
+	terminalSettings.screenReader = settings.terminal?.screen_reader ?? false;
 	terminalSettings.colors = settings.terminal?.colors ?? null;
 }
 

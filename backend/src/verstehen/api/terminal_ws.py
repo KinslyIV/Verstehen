@@ -28,6 +28,22 @@ def _silence_task_exception(task: asyncio.Task[Any]) -> None:
         task.exception()
 
 
+def _resize(terminal: PtyProcess, cols: int, rows: int) -> None:
+    try:
+        terminal.resize(rows=rows, cols=cols)
+    except TerminalRefused:
+        pass
+
+
+def _resize_from_query(terminal: PtyProcess, websocket: WebSocket) -> None:
+    try:
+        cols = int(websocket.query_params.get("cols", ""))
+        rows = int(websocket.query_params.get("rows", ""))
+    except ValueError:
+        return
+    _resize(terminal, cols, rows)
+
+
 def _handle_text_frame(terminal: PtyProcess, text: str) -> None:
     try:
         payload = json.loads(text)
@@ -43,10 +59,7 @@ def _handle_text_frame(terminal: PtyProcess, text: str) -> None:
         and isinstance(rows, int)
         and not isinstance(rows, bool)
     ):
-        try:
-            terminal.resize(rows=rows, cols=cols)
-        except TerminalRefused:
-            pass
+        _resize(terminal, cols, rows)
 
 
 @router.websocket("/api/terminals/{terminal_id}/ws")
@@ -68,6 +81,7 @@ async def terminal_websocket(
         await websocket.accept()
     except WebSocketDisconnect:
         return
+    _resize_from_query(terminal, websocket)
     try:
         subscription = terminal_service.attach(terminal_id)
     except TerminalRefused:

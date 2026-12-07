@@ -17,6 +17,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	dismissQuestion: vi.fn(),
 	getJobs: vi.fn(),
 	getExtractionStatus: async () => [],
+	getSessionCoverage: vi.fn(),
 	getSettings: async () => ({}),
 	steerSession: vi.fn(),
 	setArtifactView: vi.fn(),
@@ -282,49 +283,11 @@ const probeDone: api.Entry[] = [
 	}
 ];
 
-test('mount_sends_a_saved_owed_handoff_once_before_continue', async () => {
+test('a_saved_probe_assessment_leaves_the_handoff_to_the_server', async () => {
 	vi.mocked(api.getSession).mockResolvedValue(record(probeDone));
 	await controller.load();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'handoff' },
-		expect.any(AbortSignal)
-	);
-});
-
-test('sync_sends_an_owed_handoff_when_the_turn_and_question_clear', async () => {
-	await controller.load();
-	vi.mocked(api.getSession).mockResolvedValueOnce({ ...record(probeDone), turn_error: 'Failed' });
-	await controller.synchronize();
-	vi.mocked(api.getSession).mockResolvedValueOnce(record([...probeDone, questionBatch('open')]));
 	await controller.synchronize();
 	expect(api.postInput).not.toHaveBeenCalled();
-	vi.mocked(api.getSession).mockResolvedValue(
-		record([
-			...probeDone,
-			questionBatch('open'),
-			{ ...questionResult('open'), details: { dismissed: true } }
-		])
-	);
-	await controller.synchronize();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'handoff' },
-		expect.any(AbortSignal)
-	);
-});
-
-test('sync_recovers_an_owed_handoff_after_a_transient_input_error', async () => {
-	vi.mocked(api.getSession).mockResolvedValue(record(probeDone));
-	vi.mocked(api.postInput).mockRejectedValueOnce(new Error('Connection interrupted'));
-	await controller.load();
-	expect(controller.error).toBe('Connection interrupted');
-	await controller.synchronize();
-	expect(controller.error).toBeNull();
-	expect(vi.mocked(api.postInput).mock.calls.map(([, input]) => input)).toEqual([
-		{ type: 'handoff' },
-		{ type: 'handoff' }
-	]);
 });
 
 test('mount_attaches_to_a_running_turn_then_follows_the_server_started_handoff', async () => {
@@ -529,6 +492,31 @@ test('queued_steer_clears_when_context_update_lands_it', async () => {
 		return true;
 	});
 	await controller.attach();
+});
+
+test('a_context_update_lands_before_the_response_that_reads_it', async () => {
+	const ask = { ...questionBatch('about-figure'), entry_id: 'ask' };
+	const figure: api.Entry = {
+		kind: 'marker',
+		entry_id: 'steer_visual',
+		marker_type: 'subagent-steer',
+		content: 'Figure ready',
+		display: true
+	};
+	let liveOrder: (string | undefined)[] = [];
+	vi.mocked(api.getSession).mockResolvedValue(record([], true));
+	vi.mocked(api.streamTurn).mockImplementation(async (_, receive) => {
+		receive({ type: 'message_start', message: { ...ask, parts: [] } });
+		receive({ type: 'context_update', entries: [figure] });
+		receive({ type: 'message_update', message: ask });
+		liveOrder = controller.entries.map((entry) => entry.entry_id);
+		receive({ type: 'message_end', message: ask });
+		vi.mocked(api.getSession).mockResolvedValue(record([figure, ask]));
+		return true;
+	});
+	await controller.load();
+	await expect.poll(() => controller.busy).toBe(false);
+	expect(liveOrder).toEqual([figure.entry_id, ask.entry_id]);
 });
 
 test('invert_switch_writes_the_silent_view_and_survives_record_reload', async () => {
@@ -1049,4 +1037,53 @@ test('a_raced_steer_409_keeps_images_in_the_composer_when_the_model_takes_none',
 	expect(controller.images.uploaded).toEqual([stored]);
 	expect(controller.queuedSteers).toEqual([]);
 	models.reset();
+});
+test('refreshing_coverage_resolves_after_the_read_is_applied_to_the_record', async () => {
+	await controller.load();
+	const coverage = {
+		total_messages: 2,
+		covered_count: 2,
+		uncovered_count: 0,
+		covered_tokens: 10,
+		uncovered_tokens: 0,
+		running: false,
+		last_folded_at: null,
+		failure_reason: null,
+		unreadable_reason: null
+	};
+	vi.mocked(api.getSessionCoverage).mockResolvedValue(coverage);
+	await controller.refreshCoverage();
+	expect(controller.record?.coverage).toEqual(coverage);
+});
+
+test('a_failed_completion_read_is_polled_every_two_seconds_until_the_ring_settles', async () => {
+	await controller.load();
+	const coverage = (running: boolean) => ({
+		total_messages: 2,
+		covered_count: 1,
+		uncovered_count: 1,
+		covered_tokens: 10,
+		uncovered_tokens: 5,
+		running,
+		last_folded_at: null,
+		failure_reason: null,
+		unreadable_reason: null
+	});
+	vi.mocked(api.getSessionCoverage)
+		.mockResolvedValueOnce(coverage(true))
+		.mockRejectedValueOnce(new Error('503 unavailable'))
+		.mockResolvedValue(coverage(false));
+	vi.useFakeTimers();
+	try {
+		await controller.refreshCoverage();
+		await controller.refreshCoverage();
+		expect(controller.record?.coverage?.running).toBe(true);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(controller.record?.coverage?.running).toBe(false);
+		const reads = vi.mocked(api.getSessionCoverage).mock.calls.length;
+		await vi.advanceTimersByTimeAsync(10000);
+		expect(api.getSessionCoverage).toHaveBeenCalledTimes(reads);
+	} finally {
+		vi.useRealTimers();
+	}
 });

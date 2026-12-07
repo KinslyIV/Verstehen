@@ -79,6 +79,8 @@ export type ReconciledLayout = components['schemas']['ReconciledLayout'];
 export type ProposalOutcome = components['schemas']['ProposalOutcome'];
 export type SessionFilesState = components['schemas']['SessionFilesState'];
 export type AttachedItem = components['schemas']['AttachedItem'];
+export type InheritedItem = components['schemas']['InheritedItem'];
+export type FolderFilesState = components['schemas']['FolderFilesState'];
 export type TreeEntry = components['schemas']['TreeEntry'];
 export type OpenFileTab = components['schemas']['OpenFileTab'];
 export type SessionViewerState = components['schemas']['SessionViewerState'];
@@ -245,6 +247,25 @@ export async function attachSessionFiles(id: string, paths: string[]): Promise<S
 export async function detachSessionFile(id: string, path: string): Promise<SessionFilesState> {
 	return (
 		await request(`${filesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
+			method: 'DELETE'
+		})
+	).json();
+}
+const folderFilesPath = (id: string) => `/api/files/folders/${encodeURIComponent(id)}`;
+export async function getFolderFiles(id: string, signal?: AbortSignal): Promise<FolderFilesState> {
+	return (await request(folderFilesPath(id), { signal })).json();
+}
+export async function attachFolderFiles(id: string, paths: string[]): Promise<FolderFilesState> {
+	return (
+		await request(`${folderFilesPath(id)}/attachments`, {
+			method: 'POST',
+			body: JSON.stringify({ paths })
+		})
+	).json();
+}
+export async function detachFolderFile(id: string, path: string): Promise<FolderFilesState> {
+	return (
+		await request(`${folderFilesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
 			method: 'DELETE'
 		})
 	).json();
@@ -706,15 +727,23 @@ export async function deleteSources(body: {
 export async function deleteGraphNode(id: string): Promise<void> {
 	await requestSettled(`/api/graph/nodes/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
-/** Starts a manual extraction; a 409 means one is already running and counts as started. */
-export async function extractCoverage(sessionId: string): Promise<void> {
+/** Starts a manual extraction; distinguishes 202 started, 200 nothing uncovered, and 409 already running. */
+export async function extractCoverage(
+	sessionId: string
+): Promise<{ started: boolean; running: boolean }> {
 	try {
-		await requestSettled('/api/graph/coverage/extract', {
+		const response = await request('/api/graph/coverage/extract', {
 			method: 'POST',
 			body: JSON.stringify({ session_id: sessionId })
 		});
+		const body = (await response.json().catch(() => null)) as { started?: unknown } | null;
+		const started = body?.started === true || response.status === 202;
+		return { started, running: started };
 	} catch (cause) {
-		if (!(cause instanceof ApiError && cause.status === 409)) throw cause;
+		if (cause instanceof ApiError && cause.status === 409) {
+			return { started: false, running: true };
+		}
+		throw cause;
 	}
 }
 export async function abortExtraction(source: string): Promise<void> {
@@ -871,9 +900,13 @@ export async function listTerminalAgents(signal?: AbortSignal): Promise<Terminal
 export async function listTerminalFonts(signal?: AbortSignal): Promise<string[]> {
 	return (await (await request('/api/terminal/fonts', { signal })).json()).families;
 }
-export function terminalWebSocketUrl(terminalId: string): string {
+export function terminalWebSocketUrl(
+	terminalId: string,
+	size?: { cols: number; rows: number }
+): string {
 	const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-	return `${protocol}//${window.location.host}/api/terminals/${encodeURIComponent(terminalId)}/ws`;
+	const path = `${protocol}//${window.location.host}/api/terminals/${encodeURIComponent(terminalId)}/ws`;
+	return size ? `${path}?cols=${size.cols}&rows=${size.rows}` : path;
 }
 
 export async function getTerminalFontFile(

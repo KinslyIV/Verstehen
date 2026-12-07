@@ -487,6 +487,10 @@ export const test = base.extend<
 			env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;
 			env.CODEX_HOME = resolve(dataDirectory, 'codex-home');
 		}
+		const zshConfig = resolve(dataDirectory, 'zsh');
+		await mkdir(zshConfig, { recursive: true });
+		await writeFile(resolve(zshConfig, '.zshrc'), "PROMPT='%1~ %# '\n");
+		env.ZDOTDIR = zshConfig;
 		if (ligatureTestFont) {
 			const fontsConfig = resolve(dataDirectory, 'fonts.conf');
 			await writeFile(

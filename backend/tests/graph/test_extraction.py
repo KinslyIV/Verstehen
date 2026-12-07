@@ -1,6 +1,7 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -23,9 +24,11 @@ from verstehen.graph.coverage import (
 )
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import (
+    MAX_FAILURE_REASONS,
     ExtractionService,
     NotesImportError,
     chunk_notes,
+    format_extraction_error,
 )
 from verstehen.graph.extractor import (
     findings_tool,
@@ -64,11 +67,26 @@ from verstehen.store.entries import (
     ToolResultEntry,
     UserEntry,
 )
-from verstehen.store.graph import CoverageEntry, GraphNode, GraphStore, ProvenancePoint
+from verstehen.store.graph import (
+    CoverageEntry,
+    GraphNode,
+    GraphStore,
+    NotesSource,
+    ProvenancePoint,
+    SourcePlacement,
+)
 from verstehen.store.migrate import migrate
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import GraphSettings, ModelPick, Settings, SettingsStore
 from verstehen.store.usage import UsageStore
+
+
+async def start_run(
+    service: ExtractionService, session_id: str
+) -> "asyncio.Task[EmissionStats]":
+    task = await service.start(session_id)
+    assert task is not None
+    return task
 
 
 @asynccontextmanager
@@ -278,6 +296,86 @@ def test_submit_heals_stringified_arrays_and_retries_unknown_endpoints(tmp_path)
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("max_turns", [None, 3])
+def test_submit_agent_has_no_default_turn_cap_and_honors_an_explicit_one(
+    tmp_path, max_turns
+):
+    async def scenario():
+        calls = 0
+
+        async def respond(messages, info):
+            nonlocal calls
+            calls += 1
+            if calls <= 6:
+                return tool_response("explore", {})
+            return tool_response("submit_findings", {"propositions": [], "chains": []})
+
+        async with pipeline(tmp_path, respond) as service:
+            resolved = await service.resolver_service.resolve("extractor")
+            submit = partial(
+                run_submit_agent,
+                resolved,
+                UsageModel(resolved, service.usage_store, "source", "extractor"),
+                admission,
+                "extractor",
+                "instructions",
+                "source",
+                findings_tool(set(), {"m1"}),
+            )
+            run = submit() if max_turns is None else submit(max_turns=max_turns)
+            if max_turns is None:
+                assert (await run).propositions == []
+                assert calls == 7
+            else:
+                with pytest.raises(RuntimeError, match="never submitted findings"):
+                    await run
+                assert calls == max_turns
+
+    asyncio.run(scenario())
+
+
+def test_pipeline_extractor_and_auditor_run_past_their_former_turn_caps(tmp_path):
+    async def scenario():
+        calls = {"extractor": 0, "auditor": 0}
+
+        async def respond(messages, info):
+            role = script_role.get()
+            calls[role] += 1
+            if calls[role] <= {"extractor": 5, "auditor": 17}[role]:
+                return tool_response("explore", {})
+            if role == "extractor":
+                prompt = str(messages[0].parts[-1].content)
+                mid = prompt.split("TEACHER [")[1].split("]")[0]
+                return tool_response(
+                    "submit_findings",
+                    {
+                        "propositions": [
+                            {
+                                "id": "p1",
+                                "name": "Claim",
+                                "statement": "True",
+                                "messageId": mid,
+                            }
+                        ],
+                        "chains": [],
+                    },
+                )
+            return tool_response("submit_review", {"links": []})
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="Some teaching")])]
+            )
+            await (await start_run(service, session.id))
+            assert calls == {"extractor": 6, "auditor": 18}
+            assert [
+                n.name for n in get_graph(await service.graph_store.read()).nodes
+            ] == ["Claim"]
+
+    asyncio.run(scenario())
+
+
 def test_session_anchor_validation_and_notes_strip_stray_anchors():
     async def scenario():
         tool = findings_tool(set(), {"m1"})
@@ -388,7 +486,7 @@ def test_pipeline_links_aliases_and_saves_coverage_and_usage(tmp_path):
                         provenance=[ProvenancePoint(session_id="old")],
                     )
                 )
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
             graph = get_graph(await service.graph_store.read())
             assert len(graph.nodes) == 1
             assert graph.nodes[0].name == "Original"
@@ -449,7 +547,7 @@ def test_a_session_deleted_just_before_the_merge_writes_nothing_to_the_graph(
 
             service.graph_store.transaction_with_session_ids = deleted_first
 
-            task = await service.start(session.id)
+            task = await start_run(service, session.id)
             await asyncio.gather(task, return_exceptions=True)
 
             ledger = await service.graph_store.read()
@@ -497,7 +595,7 @@ def test_failed_batch_stays_uncovered_and_later_batches_continue_with_digest(tmp
                     for text in ["GOOD", "FAIL", "LATER"]
                 ],
             )
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
             coverage = await service.coverage(session.id)
             assert coverage.covered_count == 2 and coverage.uncovered_count == 1
             assert "THE GRAPH SO FAR" not in prompts[0]
@@ -525,12 +623,12 @@ def test_run_failure_reason_is_reported_in_coverage_until_the_next_start(tmp_pat
             await service.entries_store.append(
                 session.id, [AssistantEntry(parts=[TextPart(text="x" * 2100)])]
             )
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
             assert (await service.coverage(session.id)).failure_reason == (
                 "Sign in again."
             )
             denied = False
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
             assert (await service.coverage(session.id)).failure_reason is None
 
     asyncio.run(scenario())
@@ -572,25 +670,33 @@ def test_failure_reason_survives_a_conflict_that_appears_during_readiness(tmp_pa
 
         async with pipeline(tmp_path, respond) as service:
             session = await service.sessions_store.create("Lesson")
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="Teaching")])]
+            )
             service.failure_reasons[session.id] = "Sign in again."
             checking, release = asyncio.Event(), asyncio.Event()
+            refuse_ready = False
 
             async def ready(purpose):
                 checking.set()
                 await release.wait()
-
-            async def wait():
-                await asyncio.Event().wait()
-                return EmissionStats()
+                if refuse_ready:
+                    raise ResolutionError("No model configured", missing=["cheap"])
 
             service.ready = ready
             starting = asyncio.create_task(service.start(session.id))
             await checking.wait()
-            service.launch(session.id, wait)
+            assert service.running(session.id)
+            assert [r.phase for r in service.statuses()] == ["queued"]
+            with pytest.raises(GraphRefused) as conflict:
+                await service.start(session.id)
+            assert conflict.value.status == 409
+            refuse_ready = True
             release.set()
-            with pytest.raises(GraphRefused) as refused:
+            with pytest.raises(ResolutionError):
                 await starting
-            assert refused.value.status == 409
+            assert not service.running(session.id)
+            assert not service.statuses()
             assert service.failure_reasons[session.id] == "Sign in again."
 
     asyncio.run(scenario())
@@ -619,9 +725,9 @@ def test_two_sources_audit_one_at_a_time_and_abort_cancels_waiter(tmp_path):
                 await service.entries_store.append(
                     session.id, [AssistantEntry(parts=[TextPart(text="Teaching")])]
                 )
-            first = await service.start(sessions[0].id)
+            first = await start_run(service, sessions[0].id)
             await first_audit.wait()
-            second = await service.start(sessions[1].id)
+            second = await start_run(service, sessions[1].id)
             for _ in range(100):
                 if any(
                     r.session_id == sessions[1].id and r.phase == "waiting"
@@ -1081,7 +1187,7 @@ def test_background_consent_blocks_automatic_extraction_and_foreground_remains_a
             )
             await service.trigger(session.id)
             assert not service.running()
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
             assert (await service.coverage(session.id)).uncovered_count == 0
 
     asyncio.run(scenario())
@@ -1427,7 +1533,7 @@ def test_code_session_extracts_conversation_prose_and_never_tool_output(tmp_path
             before = await service.code_coverage(session.id)
             assert (before.total_messages, before.uncovered_count) == (4, 4)
 
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
 
             assert system == [CODE_EXTRACTOR_INSTRUCTIONS]
             assert "LEARNER [c-u1] Why does a Python generator not run" in prompts[0]
@@ -1451,12 +1557,12 @@ def test_a_deleted_transcript_is_skipped_and_its_coverage_rows_are_kept(tmp_path
             await record_conversation(
                 service, session.id, "p1", "claude", "conv-1", transcript
             )
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
             rows = (await service.graph_store.read()).coverage
 
             transcript.unlink()
             gone = await service.code_coverage(session.id)
-            await (await service.start(session.id))
+            assert await service.start(session.id) is None
 
             assert (gone.total_messages, gone.uncovered_count) == (0, 0)
             assert (await service.graph_store.read()).coverage == rows
@@ -1491,7 +1597,7 @@ def test_the_tail_of_a_closed_pane_and_a_cleared_conversation_is_still_extracted
             await service.conversations_store.delete_other_panes(session.id, ["p2"])
             assert await service.conversations_store.get(session.id, "p1") is None
 
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
 
             assert len(prompts) == 1
             assert "LEARNER [c-u1]" in prompts[0] and "LEARNER [msg_u1]" in prompts[0]
@@ -1523,7 +1629,7 @@ def test_an_unreadable_transcript_is_reported_and_the_others_are_still_extracted
                 copy_fixture(tmp_path, "codex.jsonl", "codex.jsonl"),
             )
 
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
 
             assert len(prompts) == 1 and "LEARNER [msg_u1]" in prompts[0]
             coverage = await service.code_coverage(session.id)
@@ -1553,7 +1659,7 @@ def test_code_coverage_reports_an_unreadable_transcript_without_any_run(tmp_path
                 "conv-2",
                 copy_fixture(tmp_path, "codex.jsonl", "codex.jsonl"),
             )
-            await (await service.start(session.id))
+            await (await start_run(service, session.id))
             covered = await service.code_coverage(session.id)
             assert covered.uncovered_count == 0
             assert covered.unreadable_reason is not None
@@ -1660,6 +1766,137 @@ def test_a_code_turn_that_arrives_during_a_run_is_checked_when_the_run_settles(
     asyncio.run(scenario())
 
 
+def test_a_code_turn_deferred_behind_a_failed_manual_preparation_is_rechecked(
+    tmp_path,
+):
+    async def scenario():
+        prompts, system = [], []
+        async with pipeline(tmp_path, code_extractor(prompts, system)) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text(long_agent_line("first"))
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            checking, release = asyncio.Event(), asyncio.Event()
+            original_ready = service.ready
+
+            async def failing_ready(purpose):
+                checking.set()
+                await release.wait()
+                service.ready = original_ready
+                raise ResolutionError("No model configured", missing=["cheap"])
+
+            service.ready = failing_ready
+            manual = asyncio.create_task(service.start(session.id))
+            await checking.wait()
+            await service.trigger(session.id)
+            release.set()
+            with pytest.raises(ResolutionError):
+                await manual
+            while service.running() or service.rechecks:
+                await asyncio.sleep(0.01)
+
+            assert len(prompts) == 1
+            assert (await service.code_coverage(session.id)).uncovered_count == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_code_turn_deferred_behind_a_cancelled_preparation_is_forgotten(tmp_path):
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text(long_agent_line("first"))
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            checking = asyncio.Event()
+
+            async def blocked_ready(purpose):
+                checking.set()
+                await asyncio.Event().wait()
+
+            service.ready = blocked_ready
+            manual = asyncio.create_task(service.start(session.id))
+            await checking.wait()
+            await service.trigger(session.id)
+            assert session.id in service.skipped_triggers
+            service.tasks[session.id].cancel()
+            await manual
+
+            assert session.id not in service.skipped_triggers
+
+    asyncio.run(scenario())
+
+
+def test_a_code_turn_deferred_behind_a_cancelled_run_is_forgotten(tmp_path):
+    async def scenario():
+        started = asyncio.Event()
+        answer = code_extractor([], [])
+
+        async def respond(messages, info):
+            started.set()
+            await asyncio.Event().wait()
+            return await answer(messages, info)
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("app", kind="code")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            transcript = tmp_path / "claude.jsonl"
+            transcript.write_text(long_agent_line("first"))
+            await record_conversation(
+                service, session.id, "p1", "claude", "conv-1", transcript
+            )
+            run = await service.start(session.id)
+            assert run is not None
+            await started.wait()
+            await service.trigger(session.id)
+            assert session.id in service.skipped_triggers
+            run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
+            await asyncio.sleep(0)
+
+            assert session.id not in service.skipped_triggers
+            assert not service.rechecks
+
+    asyncio.run(scenario())
+
+
+def test_an_unexpected_background_preparation_failure_is_recorded_without_replacing_an_earlier_one(
+    tmp_path,
+):
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+
+            async def unreadable(session_id, messages=None):
+                raise RuntimeError("database is locked")
+
+            service.coverage = unreadable
+            await service.trigger(session.id)
+            recorded = service.failure_reasons[session.id]
+            assert "database is locked" not in recorded
+
+            service.failure_reasons[session.id] = "Sign in again."
+            await service.trigger(session.id)
+            assert service.failure_reasons[session.id] == "Sign in again."
+
+    asyncio.run(scenario())
+
+
 def test_a_teaching_turn_that_arrives_during_a_run_starts_no_second_extraction(
     tmp_path,
 ):
@@ -1760,3 +1997,428 @@ def test_code_prompt_is_built_from_the_shared_pieces():
     assert "THE GOAL: capture the knowledge that came up" in (
         prompts.CODE_EXTRACTOR_INSTRUCTIONS
     )
+
+
+def test_format_extraction_error_classifies_and_sanitizes_failures():
+    assert (
+        format_extraction_error(ResolutionError("No model configured", ["cheap"]))
+        == "No model configured — set up your models first"
+    )
+    assert (
+        format_extraction_error(AccountUnavailable("Sign in again."))
+        == "Sign in again."
+    )
+    assert (
+        format_extraction_error(
+            GraphRefused("Policy denied", 403, "background_not_allowed")
+        )
+        == "Extraction requires background use. Enable it for the selected connection in Providers."
+    )
+    assert (
+        format_extraction_error(RuntimeError("the extractor never submitted findings"))
+        == "The extractor did not submit findings. Try running extraction again."
+    )
+    assert (
+        format_extraction_error(RuntimeError("the auditor never submitted a review"))
+        == "The auditor did not submit a review. Try running extraction again."
+    )
+    assert (
+        format_extraction_error(RuntimeError("HTTP 429 rate limit Bearer sk-secret"))
+        == "Extraction was rate-limited by the provider. Try again later."
+    )
+    assert (
+        format_extraction_error(RuntimeError("401 unauthorized invalid_api_key sk-123"))
+        == "Extraction authentication failed. Check your provider credentials in Settings."
+    )
+    assert (
+        format_extraction_error(RuntimeError("ETIMEDOUT network fetch failed"))
+        == "Extraction failed due to a network or provider timeout. Try again."
+    )
+    assert (
+        format_extraction_error(RuntimeError("maximum context length exceeded"))
+        == "Extraction exceeded the model's context limit. Try lowering the extraction chunk size."
+    )
+    assert (
+        format_extraction_error(RuntimeError("model_not_found unknown model"))
+        == "The selected extraction model is unavailable. Check your model settings."
+    )
+    generic = format_extraction_error(
+        RuntimeError("boom Authorization: Bearer eyJsecret sk-proj-abc123")
+    )
+    assert generic == "Extraction failed. Try again."
+    assert "eyJsecret" not in generic and "sk-proj" not in generic
+
+
+def test_run_session_records_sanitized_partial_outer_and_capped_failures(tmp_path):
+    async def scenario():
+        mode = "findings"
+
+        async def respond(messages, info):
+            if mode == "findings":
+                raise RuntimeError("the extractor never submitted findings")
+            if mode == "review":
+                if script_role.get() == "extractor":
+                    prompt = str(messages[0].parts[-1].content)
+                    mid = prompt.split("TEACHER [")[1].split("]")[0]
+                    return tool_response(
+                        "submit_findings",
+                        {
+                            "propositions": [
+                                {
+                                    "id": "p1",
+                                    "name": "C",
+                                    "statement": "S",
+                                    "messageId": mid,
+                                }
+                            ],
+                            "chains": [],
+                        },
+                    )
+                raise RuntimeError("the auditor never submitted a review")
+            if mode == "partial":
+                if script_role.get() == "extractor":
+                    prompt = str(messages[0].parts[-1].content)
+                    if "FAIL" in prompt:
+                        raise RuntimeError("429 quota exceeded Bearer secret_tok")
+                    mid = prompt.split("TEACHER [")[1].split("]")[0]
+                    return tool_response(
+                        "submit_findings",
+                        {
+                            "propositions": [
+                                {
+                                    "id": "p1",
+                                    "name": "C",
+                                    "statement": "S",
+                                    "messageId": mid,
+                                }
+                            ],
+                            "chains": [],
+                        },
+                    )
+                return tool_response("submit_review", {"links": []})
+            if script_role.get() == "extractor":
+                return tool_response(
+                    "submit_findings", {"propositions": [], "chains": []}
+                )
+            return tool_response("submit_review", {"links": []})
+
+        async with pipeline(tmp_path, respond) as service:
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            s1 = await service.sessions_store.create("One")
+            await service.entries_store.append(
+                s1.id, [AssistantEntry(parts=[TextPart(text="x" * 2100)])]
+            )
+            await service.run_session(s1.id, "foreground")
+            assert (
+                service.failure_reasons[s1.id]
+                == "The extractor did not submit findings. Try running extraction again."
+            )
+
+            mode = "review"
+            await service.run_session(s1.id, "foreground")
+            assert (
+                service.failure_reasons[s1.id]
+                == "The auditor did not submit a review. Try running extraction again."
+            )
+
+            s2 = await service.sessions_store.create("Two")
+            await service.entries_store.append(
+                s2.id,
+                [
+                    AssistantEntry(parts=[TextPart(text=t + "x" * 2100)])
+                    for t in ["GOOD", "FAIL"]
+                ],
+            )
+            mode = "partial"
+            stats = await service.run_session(s2.id, "foreground")
+            assert stats.nodes == 1
+            err = service.failure_reasons[s2.id]
+            assert err.startswith("Partial extraction: 1 of 2 batches failed. ")
+            assert "rate-limited" in err and "secret_tok" not in err
+
+            mode = "ok"
+            task = await service.start(s2.id)
+            assert task is not None
+            await task
+            assert s2.id not in service.failure_reasons
+
+            # Outer run_session failure records error, but deleted session skips recording.
+            original_read = service.graph_store.read
+
+            async def fail_read():
+                raise RuntimeError("context length overflow")
+
+            service.graph_store.read = fail_read
+            with pytest.raises(RuntimeError):
+                await service.run_session(s2.id, "foreground")
+            assert "context limit" in service.failure_reasons[s2.id]
+
+            service.failure_reasons.pop(s1.id, None)
+
+            async def delete_and_fail_read():
+                await service.sessions_store.delete(s1.id)
+                raise RuntimeError("context length overflow")
+
+            service.graph_store.read = delete_and_fail_read
+            with pytest.raises(RuntimeError):
+                await service.run_session(s1.id, "foreground")
+            assert s1.id not in service.failure_reasons
+            service.graph_store.read = original_read
+
+            for i in range(MAX_FAILURE_REASONS + 5):
+                service.record_failure(f"cap_{i}", f"err_{i}")
+            assert len(service.failure_reasons) == MAX_FAILURE_REASONS
+            assert "cap_0" not in service.failure_reasons
+            assert f"cap_{MAX_FAILURE_REASONS + 4}" in service.failure_reasons
+
+    asyncio.run(scenario())
+
+
+def test_abort_during_start_readiness_cancels_cleanly_and_returns_none(tmp_path):
+    async def scenario():
+        async def respond(messages, info):
+            raise AssertionError("no model calls")
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="Teaching")])]
+            )
+            checking, release = asyncio.Event(), asyncio.Event()
+
+            async def ready(purpose):
+                checking.set()
+                await release.wait()
+
+            service.ready = ready
+            starting = asyncio.create_task(service.start(session.id))
+            await checking.wait()
+            assert service.running(session.id)
+            assert service.abort(session.id) is True
+            release.set()
+            assert await starting is None
+            assert not service.running(session.id)
+            assert not service.statuses()
+            assert session.id not in service.failure_reasons
+
+    asyncio.run(scenario())
+
+
+def test_aborting_an_admitted_run_before_it_executes_clears_its_queued_status(
+    tmp_path,
+):
+    async def scenario():
+        async def respond(messages, info):
+            raise AssertionError("no model calls")
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="Teaching")])]
+            )
+            run = await start_run(service, session.id)
+            assert service.abort(session.id) is True
+            await asyncio.gather(run, return_exceptions=True)
+
+            assert not service.running(session.id)
+            assert not service.statuses()
+
+    asyncio.run(scenario())
+
+
+def test_a_fully_covered_session_starts_nothing_without_checking_readiness(tmp_path):
+    async def scenario():
+        async def respond(messages, info):
+            raise AssertionError("no model calls")
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+
+            async def ready(purpose):
+                raise TimeoutError("provider timed out")
+
+            service.ready = ready
+            assert await service.start(session.id) is None
+            assert not service.running(session.id)
+            assert session.id not in service.failure_reasons
+
+    asyncio.run(scenario())
+
+
+def test_notes_import_refusals_and_placement_retention(tmp_path):
+    async def scenario():
+        mode = "ok"
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def respond(messages, info):
+            if mode == "abort":
+                started.set()
+                await release.wait()
+            if script_role.get() == "auditor":
+                return tool_response("submit_review", {"links": []})
+            if mode == "partial" and "FAIL" in str(messages[0].parts[-1].content):
+                raise RuntimeError("failed chunk")
+            return tool_response(
+                "submit_findings",
+                {
+                    "propositions": [{"id": "p1", "name": "Idea", "statement": "True"}],
+                    "chains": [],
+                },
+            )
+
+        async with pipeline(tmp_path, respond) as service:
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            nested = "Course/Sub/notes.md"
+
+            # 1. Refusals during readiness leave folders, placements, and sources empty.
+            original_resolve = service.resolver_service.resolve
+
+            async def unconfigured(role, session=None):
+                raise ResolutionError("No model configured", missing=["cheap"])
+
+            service.resolver_service.resolve = unconfigured
+            with pytest.raises(ResolutionError):
+                await service.import_notes(nested, "Body")
+
+            async def unavailable(role, session=None):
+                raise ResolutionError("The selected model is no longer offered.")
+
+            service.resolver_service.resolve = unavailable
+            with pytest.raises(ResolutionError):
+                await service.import_notes(nested, "Body")
+
+            async def background_denied(purpose):
+                raise GraphRefused("Denied", 403, "background_not_allowed")
+
+            original_ready = service.ready
+            service.ready = background_denied
+            with pytest.raises(GraphRefused):
+                await service.import_notes(nested, "Body")
+
+            checking, release_ready = asyncio.Event(), asyncio.Event()
+
+            async def hanging_ready(purpose):
+                checking.set()
+                await release_ready.wait()
+
+            service.ready = hanging_ready
+            service.resolver_service.resolve = original_resolve
+            pending = asyncio.create_task(service.import_notes(nested, "Body"))
+            await checking.wait()
+            src_id = next(iter(service.tasks))
+            assert service.abort(src_id) is True
+            release_ready.set()
+            with pytest.raises(NotesImportError) as aborted_ready:
+                await pending
+            assert aborted_ready.value.outcome == "aborted"
+
+            ledger = await service.graph_store.read()
+            assert ledger.organization.folders == []
+            assert ledger.organization.placements == {}
+            assert ledger.sources == []
+
+            # 2. Admitted import that fails partially retains its nested folder placement.
+            service.ready = original_ready
+            mode = "partial"
+            with pytest.raises(NotesImportError) as partial_err:
+                await service.import_notes(
+                    "Partial/Sub/notes.md",
+                    "GOOD" + "x" * 2100 + "\nFAIL" + "x" * 2100,
+                )
+            assert partial_err.value.outcome == "partial"
+            ledger = await service.graph_store.read()
+            folder = next(
+                f for f in ledger.organization.folders if f.import_path == "Partial/Sub"
+            )
+            partial_id = next(
+                s.id for s in ledger.sources if s.file_path == "Partial/Sub/notes.md"
+            )
+            assert ledger.organization.placements[partial_id].folder_id == folder.id
+
+            # 3. Admitted import aborted mid-extraction retains its nested folder placement.
+            mode = "abort"
+            running = asyncio.create_task(
+                service.import_notes("Aborted/Sub/notes.md", "Some text")
+            )
+            await started.wait()
+            aborted_id = next(
+                s.id
+                for s in (await service.graph_store.read()).sources
+                if s.file_path == "Aborted/Sub/notes.md"
+            )
+            assert service.abort(aborted_id) is True
+            release.set()
+            with pytest.raises(NotesImportError) as aborted_mid:
+                await running
+            assert aborted_mid.value.outcome == "aborted"
+            ledger = await service.graph_store.read()
+            abort_folder = next(
+                f for f in ledger.organization.folders if f.import_path == "Aborted/Sub"
+            )
+            assert (
+                ledger.organization.placements[aborted_id].folder_id == abort_folder.id
+            )
+
+            # 4. Legacy unplaced source stays at root on reimport without creating folders.
+            mode = "ok"
+            legacy_path = "Legacy/Old/notes.md"
+            from hashlib import sha256
+
+            legacy_id = "src_" + sha256(legacy_path.encode()).hexdigest()[:12]
+            async with service.graph_store.transaction() as tx:
+                tx.sources.append(
+                    NotesSource(
+                        id=legacy_id,
+                        file_path=legacy_path,
+                        imported_at="2026-10-30T00:00:00+00:00",
+                    )
+                )
+            await service.import_notes(legacy_path, "Updated text")
+            ledger = await service.graph_store.read()
+            assert ledger.organization.placements[legacy_id] == SourcePlacement(
+                folder_id=None
+            )
+            assert not any(
+                (f.import_path or "").startswith("Legacy")
+                for f in ledger.organization.folders
+            )
+
+    asyncio.run(scenario())
+
+
+def test_cancelling_a_later_batch_keeps_failures_from_settled_batches(tmp_path):
+    async def scenario():
+        hanging = asyncio.Event()
+
+        async def respond(messages, info):
+            prompt = str(messages[0].parts[-1].content)
+            if "FAIL" in prompt:
+                raise RuntimeError("429 quota exceeded")
+            hanging.set()
+            await asyncio.Event().wait()
+            raise AssertionError("unreachable")
+
+        async with pipeline(tmp_path, respond) as service:
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            session = await service.sessions_store.create("One")
+            await service.entries_store.append(
+                session.id,
+                [
+                    AssistantEntry(parts=[TextPart(text=t + "x" * 2100)])
+                    for t in ["FAIL", "HANG"]
+                ],
+            )
+            task = asyncio.create_task(service.run_session(session.id, "foreground"))
+            await hanging.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert "rate-limited" in service.failure_reasons[session.id]
+
+    asyncio.run(scenario())

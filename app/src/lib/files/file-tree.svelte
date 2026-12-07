@@ -8,17 +8,28 @@
 		X
 	} from '@lucide/svelte';
 	import FileIcon from './file-icon.svelte';
-	import type { SessionFilesController } from './store.svelte.js';
+	import { directoryKey, type SessionFilesController } from './store.svelte.js';
 	import { previewKindFromPath } from './preview.js';
-	import type { AttachedItem, TreeEntry } from '#lib/api/client.js';
+	import type { AttachedItem, InheritedItem, TreeEntry } from '#lib/api/client.js';
 
 	let { files }: { files: SessionFilesController } = $props();
+	const groups = $derived(
+		files.inherited.reduce<{ folderId: string; name: string; items: InheritedItem[] }[]>(
+			(found, item) => {
+				const group = found.find((candidate) => candidate.folderId === item.folder_id);
+				if (group) group.items.push(item);
+				else found.push({ folderId: item.folder_id, name: item.folder_name, items: [item] });
+				return found;
+			},
+			[]
+		)
+	);
 	const rowClass =
 		'flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-accent';
 </script>
 
 {#snippet directoryRows(root: string, directory: string, depth: number, chain: string[])}
-	{@const state = files.directories.get(directory)}
+	{@const state = files.directories.get(directoryKey(root, directory))}
 	{#if state?.status === 'loading'}
 		<p
 			class="flex items-center gap-1.5 py-1 text-xs text-muted-foreground"
@@ -47,17 +58,17 @@
 			type="button"
 			class={rowClass}
 			style:padding-left="{depth * 12 + 6}px"
-			aria-expanded={files.expanded.has(entry.path)}
+			aria-expanded={files.expanded.has(directoryKey(root, entry.path))}
 			onclick={() => void files.toggleDir(root, entry.path)}
 		>
-			{#if files.expanded.has(entry.path)}<ChevronDown
+			{#if files.expanded.has(directoryKey(root, entry.path))}<ChevronDown
 					class="size-3 shrink-0"
 					aria-hidden="true"
 				/>{:else}<ChevronRight class="size-3 shrink-0" aria-hidden="true" />{/if}
 			<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 			<span class="truncate">{entry.name}</span>
 		</button>
-		{#if files.expanded.has(entry.path) && !chain.includes(entry.path)}{@render directoryRows(
+		{#if files.expanded.has(directoryKey(root, entry.path)) && !chain.includes(entry.path)}{@render directoryRows(
 				root,
 				entry.path,
 				depth + 1,
@@ -82,17 +93,17 @@
 	</button>
 {/snippet}
 
-{#snippet attachedRow(item: AttachedItem)}
+{#snippet attachedRow(item: AttachedItem, detachable: boolean)}
 	<div class="group flex items-center" data-testid="attached-item" title={item.path}>
 		{#if item.kind === 'folder'}
 			<button
 				type="button"
 				class={rowClass}
 				disabled={!item.exists}
-				aria-expanded={files.expanded.has(item.path)}
+				aria-expanded={files.expanded.has(directoryKey(item.path, item.path))}
 				onclick={() => void files.toggleDir(item.path, item.path)}
 			>
-				{#if files.expanded.has(item.path)}<ChevronDown
+				{#if files.expanded.has(directoryKey(item.path, item.path))}<ChevronDown
 						class="size-3 shrink-0"
 						aria-hidden="true"
 					/>{:else}<ChevronRight class="size-3 shrink-0" aria-hidden="true" />{/if}
@@ -118,22 +129,35 @@
 				<TriangleAlert class="size-3" aria-hidden="true" /> Missing
 			</span>
 		{/if}
-		<button
-			type="button"
-			class="shrink-0 rounded-sm p-1 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100"
-			aria-label="Detach {item.name}"
-			onclick={() => void files.detach(item.path)}
-		>
-			<X class="size-3" aria-hidden="true" />
-		</button>
+		{#if detachable}
+			<button
+				type="button"
+				class="shrink-0 rounded-sm p-1 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100"
+				aria-label="Detach {item.name}"
+				onclick={() => void files.detach(item.path)}
+			>
+				<X class="size-3" aria-hidden="true" />
+			</button>
+		{/if}
 	</div>
-	{#if item.kind === 'folder' && files.expanded.has(item.path)}
+	{#if item.kind === 'folder' && files.expanded.has(directoryKey(item.path, item.path))}
 		{@render directoryRows(item.path, item.path, 1, [])}
 	{/if}
 {/snippet}
 
 <nav class="flex flex-col gap-0.5 p-1.5" aria-label="Attached files" data-testid="file-tree">
 	{#each files.attachments as item (item.path)}
-		{@render attachedRow(item)}
+		{@render attachedRow(item, true)}
+	{/each}
+	{#each groups as group (group.folderId)}
+		<p
+			class="truncate px-1.5 pt-2 text-[11px] font-medium text-muted-foreground"
+			data-testid="inherited-group"
+		>
+			From {group.name}
+		</p>
+		{#each group.items as item (item.path)}
+			{@render attachedRow(item, false)}
+		{/each}
 	{/each}
 </nav>

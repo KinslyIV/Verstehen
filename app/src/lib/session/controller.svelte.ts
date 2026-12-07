@@ -33,6 +33,7 @@ import { acceptsImages } from '#lib/models/picks.js';
 import { ComposerImages, TEXT_ONLY_NOTICE, type ReadyImage } from './composer-images.svelte.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { MAX_REFERENCES } from '#lib/files/file-selection.js';
+import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
@@ -270,8 +271,7 @@ export class SessionController {
 			questionCallsOf(this.saved).length > 0
 		)
 			return;
-		if (phaseTimeline(this.saved).owed) await this.submit({ type: 'handoff' });
-		else if (!this.automaticContinuationBlocked && needsContinuation(this.saved))
+		if (!this.automaticContinuationBlocked && needsContinuation(this.saved))
 			await this.submit({ type: 'continue' });
 	}
 
@@ -305,7 +305,9 @@ export class SessionController {
 			(entry) => ![...this.saved, ...this.live].some((known) => known.entry_id === entry.entry_id)
 		);
 		if (!added.length) return;
-		this.live = [...this.live, ...added];
+		const streaming = this.live.findIndex((entry) => entry.entry_id === this.streamingEntryId);
+		const at = streaming < 0 ? this.live.length : streaming;
+		this.live = this.live.toSpliced(at, 0, ...added);
 		this.entries = [...this.saved, ...this.live];
 	}
 
@@ -584,8 +586,7 @@ export class SessionController {
 		clearDraft = true,
 		sent: ReadyImage[] = []
 	): Promise<void> {
-		if (input.type !== 'continue' && input.type !== 'handoff')
-			this.automaticContinuationBlocked = false;
+		if (input.type !== 'continue') this.automaticContinuationBlocked = false;
 		const text = input.type === 'text' ? (input.text ?? '') : '';
 		const thinkingId = input.type === 'thinking' ? input.problem_call_id : undefined;
 		const thinking = thinkingId ? this.thinkingDrafts.get(thinkingId) : undefined;
@@ -607,12 +608,6 @@ export class SessionController {
 					await postInput(this.id, input, this.lifetime.signal);
 					break;
 				} catch (error) {
-					if (input.type === 'handoff' && error instanceof ApiError && error.status === 409) break;
-					if (input.type === 'handoff' && error instanceof ApiError && error.status === 400) {
-						const latest = await this.refresh();
-						if (!phaseTimeline(latest.entries).owed || questionCallsOf(latest.entries).length)
-							break;
-					}
 					if (!(error instanceof ApiError) || error.status !== 409 || Date.now() >= deadline)
 						throw error;
 					do {
@@ -668,21 +663,29 @@ export class SessionController {
 			if (!(error instanceof ApiError) || error.status !== 409) this.fail(error);
 		}
 	}
-	/** Refetches only the coverage when an extraction or graph change may have moved it. */
-	scheduleCoverage(): void {
-		clearTimeout(this.coverageTimer);
-		this.coverageTimer = setTimeout(async () => {
+	/** Rereads the coverage, one read at a time, so the newest answer lands last. */
+	private readonly coveragePoll = runPolledRead(
+		async () => {
 			try {
 				const coverage = await getSessionCoverage(this.id, this.lifetime.signal);
 				this.patchRecord({ coverage });
 			} catch {
-				/* The next refresh carries the coverage. */
+				/* The poll or the next refresh carries the coverage. */
 			}
-		}, 250);
+		},
+		() => this.record?.coverage?.running === true
+	);
+	readonly refreshCoverage = () => this.coveragePoll.load();
+
+	/** Refetches only the coverage when an extraction or graph change may have moved it. */
+	scheduleCoverage(): void {
+		clearTimeout(this.coverageTimer);
+		this.coverageTimer = setTimeout(() => void this.refreshCoverage(), 250);
 	}
 
 	dispose(): void {
 		clearTimeout(this.coverageTimer);
+		this.coveragePoll.stop();
 		this.jobs.dispose();
 		this.side.dispose();
 		this.files?.dispose();

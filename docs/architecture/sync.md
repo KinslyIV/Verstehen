@@ -1,0 +1,142 @@
+# Sync
+
+Owns two-way sync between the laptop and an always-on Linux server, and the laptop's setup of that
+server over SSH. The laptop stays local-first (its own SQLite, files, and PDFs, and it works
+offline); the Android app is a thin client of the server and has no data of its own.
+
+Verstehen-only: LearnHarness has no sync, server mode, or mobile app.
+
+## Code map
+
+Backend, `backend/src/verstehen/`:
+
+| File | What it holds |
+|---|---|
+| `sync/service.py` | `SyncService` (laptop only): the pull-then-push cycle, its triggers (local writes, the server's event stream, a fallback timer), deferral while a session is busy, `configure` and `disconnect` |
+| `store/sync.py` | `SyncStore`: sync state, the changelog queries, the initial snapshot, applying pulled changes on the laptop (`apply_pulled_changes`, with fork-on-conflict) and pushed changes on the server (`apply_server_push`), and marking pushes accepted |
+| `store/sync_log.py` | what syncs (`SYNCED_SETTINGS_KEYS`, `SESSION_OWNED_ENTITIES`, graph ledger tables), `append_sync_log`, tombstones |
+| `sync/images.py` | image refs found inside synced rows, and verified blob reads and writes |
+| `sync/prompts.py`, `sync/prompt_overrides.py` | prompt override files: scanning, safe paths, writes with rollback if the database commit fails; `PromptOverridesService` edits them under the lock shared with sync |
+| `sync/provision.py` | server setup: `ServerInstallService` (SSH install and update with rollback), `ServerProxy` (laptop → server management calls), `ServerOAuthService` (server ChatGPT sign-in through an SSH tunnel), known_hosts checks |
+| `api/sync.py` | server routes: `POST /api/sync/push`, `GET /api/sync/pull`, image upload |
+| `api/sync_status.py`, `api/server_setup.py` | laptop routes: sync status, configure, disconnect, sync now; server install, host trust, connect, server sign-in |
+| `api/auth.py`, `store/devices.py` | pairing codes and per-device tokens (server mode) |
+
+Frontend, `app/src/lib/`: `components/settings-sync.svelte` (Settings → Sync on the laptop),
+`components/settings-connection.svelte` (Settings → Connection on the phone),
+`components/sync-badge.svelte`, `api/connection.ts`, and `routes/pair/`. The phone's remote mode is
+in [frontend shell](frontend-shell.md); routes and auth are in [API and events](api-and-events.md).
+
+## The topology
+
+- **The laptop runs the full app and syncs to one server.** It keeps working offline and catches up
+  when the server is reachable again.
+- **The server is the same backend in server mode** (`verstehen --server`), a systemd user service
+  on a Linux machine on the user's Tailscale network. It runs turns, workers, and extraction for
+  the phone with its own provider sign-ins, and is the hub every device syncs through.
+- **The phone talks only to the server**, directly to its Tailscale address over HTTP.
+- **Every device has its own token.** A server stores only SHA-256 hashes, and each device can be
+  revoked on its own. New devices pair with an 8-character code that lasts 5 minutes and is used
+  once; 5 failed redemptions in 5 minutes block pairing for a while.
+
+## What syncs
+
+- **Sessions and their content:** sessions, entries, side threads and exchanges, artifact views
+  (figure invert switches), usage, and **finished** jobs (`done` or `error`; a running job stays with
+  the device running it).
+- **The knowledge graph:** every ledger table, node positions, and sidebar folder placements.
+- **Settings in `SYNCED_SETTINGS_KEYS`:** graph, agent (including the prompt switches), background,
+  tools, worker concurrency, search engine, quizzing, compaction limit.
+- **Prompt override files** under `<data dir>/prompts/` (regular `.md` files only; symlinks are
+  skipped).
+- **Images** referenced by synced rows, as blobs uploaded and downloaded beside them.
+- **Code sessions only as a stub** (id, title, kind, timestamps): the folder, layout, terminals,
+  agent conversations, and transcripts stay on the laptop that made it. See
+  [store](store.md).
+- **Never synced:** `credentials.json` (account tokens and the sync token), the Claude Code login,
+  any setting not in the list above (file access, demo browser, terminal), the saved model catalog,
+  plugins and their data, session files and viewer state, and per-browser UI state in
+  `localStorage`.
+
+## How a change travels
+
+- **Every synced write appends to `sync_log` in the same transaction**, with the device's own
+  `origin_seq`. A commit then calls `Database.on_sync_write`: on the laptop that schedules a sync
+  (debounced 0.3 s); on the server it publishes `sync-changed` to connected devices.
+- **The server orders everything.** A pushed change gets the server's `change_seq` (`server_seq`)
+  when the server logs it. A repeated push (same device and `origin_seq`) is answered with the
+  first result, so retries are safe.
+- **One cycle is pull, then push** (`sync_now`, one at a time):
+  1. Retry any deferred sessions, and record prompt files changed on disk since the last scan.
+  2. Pull pages from `GET /api/sync/pull?since=<cursor>` until `has_more` is false: download missing
+     image blobs first, then apply the page in one transaction and advance the cursor.
+  3. Push unpushed rows in batches: upload referenced blobs first, then `POST /api/sync/push`. The
+     server answers with each change's `server_seq`, and the laptop marks those rows pushed.
+- **Three triggers start a cycle:** a local write, a `sync-changed` event on the laptop's long-lived
+  `GET /api/events` stream to the server (reconnecting after 5, 15, 30, then 60 s), and a fallback
+  timer every 60 s.
+- **Both sides must run the same schema.** A different migration level is refused with 409
+  `schema_mismatch`, and Settings → Sync asks to update the server. A change to what sync sends
+  therefore needs a migration, even an empty one ([decisions](decisions.md#constraints)).
+- **A rejected token** (401) stops sync with an error until the device is paired again.
+
+## Who wins
+
+- **Append-only rows merge:** entries, side threads and exchanges, usage, and graph ledger rows are
+  inserted if absent, so both devices' additions survive.
+- **Mutable rows take the latest the server received** (`LWW_ENTITIES`: the session row, settings,
+  artifact views, graph positions, folder placements, prompt overrides). `sync_versions` remembers
+  each row's last applied `server_seq`, and an older one is ignored.
+- **A session written on two devices while offline is forked, not merged.** When a pull brings new
+  entries (or a delete) for a session that still has unpushed local entries, the laptop first copies
+  its own timeline to a new session titled `<Title> (Laptop copy)`, then applies the remote changes
+  to the original. Nothing is lost, and each copy reads as one coherent lesson.
+- **Deletes win and stay deleted.** A session delete leaves a tombstone, so late rows for it are
+  ignored on every device; its stored `sync_log` rows are hidden on read, not deleted, so origin
+  sequence numbers never repeat. A folder deleted on one device while another moved something into
+  it leaves the moved items unfiled.
+
+## Busy sessions
+
+- **A session is never changed under a running turn or compaction.** On the laptop, pulled changes
+  for a busy session are queued in memory and applied when its turn settles or its compaction ends;
+  the pull cursor stays before the earliest queued change, so a restart pulls them again.
+- **The laptop doesn't push a busy session's rows**, and the server refuses changes for a session
+  busy on the server (`deferred_session_ids`); both are sent in a later cycle.
+
+## Changing servers
+
+- **Connecting to a different server, or disconnecting, resets everything learned from the old
+  one** (cursors, versions, pushed flags, prompt hashes). Local data stays and is pushed to the next
+  server as an initial snapshot (`seed_initial_snapshot`, folders before their children).
+  Tombstones are kept.
+- **Disconnect revokes this device on the server** when it answers within 5 s, then forgets the
+  token.
+- **A server switch can't mix connections.** Each configure and disconnect bumps
+  `connection_generation`; install, update, server sign-in, and proxied calls take the URL, token,
+  and generation together (`capture_connection`) and stop if the generation moved.
+
+## Server setup from the laptop
+
+Settings → Sync installs or updates the server over SSH (`ServerInstallService`, one run at a
+time):
+
+1. **Connect:** the host key is checked against `~/.ssh/known_hosts` (an unknown key asks the
+   learner to trust its fingerprint; a mismatched or revoked one stops). A password is used once,
+   in memory, never saved.
+2. **Lock and check:** a remote `install.lock` keeps two laptops from installing at once; the host
+   must be Linux with a systemd user manager (linger is turned on when possible).
+3. **Install:** ensure `uv`, upload the server wheel, build a Python 3.14 venv under
+   `~/.local/share/verstehen-server/`, and write `verstehen-server.service`.
+4. **Start and verify:** start the service, check it is the new deployment and healthy over
+   Tailscale HTTP.
+5. **Pair:** mint a device token for the laptop (an update keeps a working one) and connect sync.
+
+- **An update keeps a rollback.** The old venv and unit stay as `venv.prev` and `unit.prev` until
+  the new service is healthy; a failed start, health check, or lost connection restores them,
+  unless the database already has migrations the old version doesn't know.
+- **An interrupted run leaves the lock and backups in place** on purpose, and later installs refuse
+  until they are cleared over SSH, so the only good backup is never overwritten.
+- **Server ChatGPT sign-in** runs the ChatGPT login on the server through a temporary SSH tunnel of
+  port 1455, so the browser on the laptop completes it. Claude Code on the server is installed and
+  signed in by hand.

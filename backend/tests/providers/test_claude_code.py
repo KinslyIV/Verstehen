@@ -5,11 +5,18 @@ import sys
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, StreamEvent
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ProcessError,
+    ResultError,
+    ResultMessage,
+    StreamEvent,
+)
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import UserError
+from pydantic_ai.exceptions import ContentFilterError, UserError
 from pydantic_ai.messages import InstructionPart, ModelRequest
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.toolsets import AbstractToolset
@@ -100,6 +107,46 @@ def test_version_states(tmp_path: Path, monkeypatch, caplog, version, state):
         )
 
 
+@pytest.mark.parametrize(
+    ("output", "expected_version", "expected_state"),
+    [
+        ("claude 2.1.330.1781", "2.1.330", "untested"),
+        ("2.1.330.1781 (Claude Code)", "2.1.330", "untested"),
+        ("claude 2.1.327", "2.1.327", "tested"),
+        ("claude 2.1.258.9999", "2.1.258", "too_old"),
+    ],
+)
+def test_version_parsing_accepts_claude_prefix_and_four_part_build(
+    tmp_path: Path, monkeypatch, output: str, expected_version: str, expected_state: str
+):
+    path = executable(tmp_path / "claude", f"print({output!r})")
+    monkeypatch.setattr(binary, "resolve_binary", lambda: path)
+    status = asyncio.run(binary.inspect_binary())
+    assert status.version == expected_version
+    assert status.state == expected_state
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "claude 2.1.330.1781.9",
+        "claude-code 2.1.330",
+        "2.1.330.beta",
+        "claude  2.1.330",
+    ],
+)
+def test_version_parsing_rejects_malformed_outputs(
+    tmp_path: Path, monkeypatch, output: str
+):
+    path = executable(tmp_path / "claude", f"print({output!r})")
+    monkeypatch.setattr(binary, "resolve_binary", lambda: path)
+    status = asyncio.run(binary.inspect_binary())
+    assert status.state == "not_installed"
+    assert status.reason == (
+        "Cannot determine the Claude Code version. Reinstall Claude Code."
+    )
+
+
 def test_context_summary_uses_control_messages_only_and_cleans_process(tmp_path: Path):
     report = tmp_path / "report.json"
     path = executable(
@@ -180,11 +227,12 @@ def test_adapter_refreshes_without_mutating_account_and_uses_runtime_only(
         account = (await adapter.accounts())[0]
         before = account.model_dump()
         models = await adapter.models(account)
-        assert [model.id for model in models] == ["opus", "sonnet", "haiku"]
+        assert [model.id for model in models] == ["opus", "sonnet", "haiku", "fable"]
         assert [model.name for model in models] == [
             "Claude Opus 5.5",
             "Claude Sonnet 5.5",
             "Claude Haiku 5.5",
+            "Claude Fable",
         ]
         await adapter.models(account)
         assert len(discovered_calls) == 1
@@ -202,6 +250,10 @@ def test_adapter_refreshes_without_mutating_account_and_uses_runtime_only(
             account, ModelPick(account=account.id, model="haiku", thinking_level="max")
         )
         assert isinstance(model, ClaudeCodeModel)
+        fable = await adapter.build_model(
+            account, ModelPick(account=account.id, model="fable")
+        )
+        assert isinstance(fable, ClaudeCodeModel) and fable.model_name == "fable"
         assert await adapter.context_limit(account, "haiku") == 123456
         assert await adapter.context_limit(account, "haiku") == 123456
         assert len(calls) == 1
@@ -254,6 +306,7 @@ def test_discover_model_names_reads_versioned_cli_labels_and_falls_back(
         "opus": "Claude Opus 5.5",
         "sonnet": "Claude Sonnet 4",
         "haiku": "Claude Haiku 4.5",
+        "fable": "Claude Fable 5.2",
     }
 
     async def empty(path: Path):
@@ -314,7 +367,13 @@ def test_concurrent_model_lookups_share_probe_and_cache_failures(
         results = await asyncio.gather(*tasks)
         assert probes == 1
         assert all(
-            [m.name for m in r] == ["Claude Opus", "Claude Sonnet", "Claude Haiku"]
+            [m.name for m in r]
+            == [
+                "Claude Opus",
+                "Claude Sonnet",
+                "Claude Haiku",
+                "Claude Fable",
+            ]
             for r in results
         )
         # Cached failure is not retried on ordinary lookups until forget_models().
@@ -767,3 +826,151 @@ def test_input_frames_adds_1h_cache_breakpoint_on_last_cacheable_replayed_block(
     assert isinstance(final_blocks, list) and isinstance(final_blocks[0], dict)
     assert "cache_control" not in final_blocks[0]
     assert "cache_control" not in reply_block
+
+
+@pytest.mark.parametrize(
+    ("stop_details", "expected_message"),
+    [
+        (
+            {"category": "cyber", "explanation": "Policy violation"},
+            "The model refused to complete the request (cyber): Policy violation",
+        ),
+        (
+            {"category": "cyber", "explanation": "  "},
+            "The model refused to complete the request (cyber)",
+        ),
+        (
+            {"explanation": "Policy violation"},
+            "The model refused to complete the request: Policy violation",
+        ),
+        ({}, "The model refused to complete the request."),
+        (None, "The model refused to complete the request."),
+    ],
+)
+def test_streamed_refusals_surface_stop_details(
+    tmp_path: Path, monkeypatch, stop_details, expected_message: str
+):
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def query(prompt, options):
+        async for _ in prompt:
+            pass
+        delta: dict[str, JsonValue] = {"stop_reason": "refusal", "stop_sequence": None}
+        if stop_details is not None:
+            delta["stop_details"] = stop_details
+        events = [
+            {
+                "type": "message_start",
+                "message": {
+                    "id": "test",
+                    "type": "message",
+                    "role": "assistant",
+                    "model": "haiku",
+                    "content": [],
+                    "stop_reason": None,
+                    "stop_sequence": None,
+                    "usage": {"input_tokens": 1, "output_tokens": 0},
+                },
+            },
+            {
+                "type": "message_delta",
+                "delta": delta,
+                "usage": {"output_tokens": 0},
+            },
+            {"type": "message_stop"},
+        ]
+        for event in events:
+            yield StreamEvent(uuid="event", session_id="test", event=event)
+        yield next(e for e in sdk_events() if isinstance(e, ResultMessage))
+
+    monkeypatch.setattr(_transport, "inspect_cli", info)
+    monkeypatch.setattr(_transport, "_query", query)
+
+    async def run():
+        model = ClaudeCodeModel(
+            "haiku",
+            sdk_options=lockdown_options(tmp_path / "claude", str(tmp_path), "low"),
+        )
+        with pytest.raises(ContentFilterError) as exc_info:
+            await Agent(model).run("Hello")
+        assert str(exc_info.value) == expected_message
+
+    asyncio.run(run())
+
+
+def test_non_streamed_assistant_refusal_raises_content_filter_error(
+    tmp_path: Path, monkeypatch
+):
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def query(prompt, options):
+        async for _ in prompt:
+            pass
+        yield AssistantMessage(content=[], model="haiku", stop_reason="refusal")
+        yield next(e for e in sdk_events() if isinstance(e, ResultMessage))
+
+    monkeypatch.setattr(_transport, "inspect_cli", info)
+    monkeypatch.setattr(_transport, "_query", query)
+
+    async def run():
+        model = ClaudeCodeModel(
+            "haiku",
+            sdk_options=lockdown_options(tmp_path / "claude", str(tmp_path), "low"),
+        )
+        with pytest.raises(ContentFilterError) as exc_info:
+            await Agent(model).run("Hello")
+        assert str(exc_info.value) == "The model refused to complete the request."
+
+    asyncio.run(run())
+
+
+def test_refusal_takes_precedence_over_later_result_error(tmp_path: Path, monkeypatch):
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def query(prompt, options):
+        async for _ in prompt:
+            pass
+        yield AssistantMessage(content=[], model="haiku", stop_reason="refusal")
+        raise ResultError("Claude SDK error", data={"is_error": True})
+
+    monkeypatch.setattr(_transport, "inspect_cli", info)
+    monkeypatch.setattr(_transport, "_query", query)
+
+    async def run():
+        model = ClaudeCodeModel(
+            "haiku",
+            sdk_options=lockdown_options(tmp_path / "claude", str(tmp_path), "low"),
+        )
+        with pytest.raises(ContentFilterError):
+            await Agent(model).run("Hello")
+
+    asyncio.run(run())
+
+
+def test_refusal_takes_precedence_over_a_nonzero_exit_without_a_result(
+    tmp_path: Path, monkeypatch
+):
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def query(prompt, options):
+        async for _ in prompt:
+            pass
+        yield AssistantMessage(content=[], model="haiku", stop_reason="refusal")
+        raise ProcessError("Command failed", exit_code=1)
+
+    monkeypatch.setattr(_transport, "inspect_cli", info)
+    monkeypatch.setattr(_transport, "_query", query)
+
+    async def run():
+        model = ClaudeCodeModel(
+            "haiku",
+            sdk_options=lockdown_options(tmp_path / "claude", str(tmp_path), "low"),
+        )
+        with pytest.raises(ContentFilterError):
+            await Agent(model).run("Hello")
+
+    asyncio.run(run())

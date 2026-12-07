@@ -12,7 +12,11 @@ from verstehen.api.deps import get_extraction_service
 from verstehen.api.sessions import ApiError
 from verstehen.graph.costs import GraphCostSummary
 from verstehen.graph.errors import GraphRefused
-from verstehen.graph.extraction_service import NotesImportError, RunningExtraction
+from verstehen.graph.extraction_service import (
+    NotesImportError,
+    RunningExtraction,
+    format_extraction_error,
+)
 from verstehen.graph.merge import EmissionStats
 from verstehen.graph.notes import (
     MAX_IMPORT_BODY_BYTES,
@@ -197,7 +201,7 @@ async def extraction_status(request: Request):
     "/coverage/extract",
     response_model=ExtractionStarted,
     status_code=202,
-    responses={503: {"model": ApiError}},
+    responses={200: {"model": ExtractionStarted}, 503: {"model": ApiError}},
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -226,12 +230,16 @@ async def extract_coverage(request: Request):
             return JSONResponse(
                 {"error": "Body must be {session_id: string}"}, status_code=400
             )
-        await get_extraction_service(request).start(session_id)
+        task = await get_extraction_service(request).start(session_id)
+        if task is None:
+            return JSONResponse({"started": False}, status_code=200)
         return ExtractionStarted()
     except GraphRefused as error:
         return refusal(error)
     except ResolutionError as error:
         return JSONResponse(error.envelope(), status_code=503)
+    except Exception as error:
+        return JSONResponse({"error": format_extraction_error(error)}, status_code=503)
 
 
 @router.post("/extractions/{source}/abort", response_model=ExtractionAborted)

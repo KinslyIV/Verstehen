@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from verstehen.session.results import Refused
 from verstehen.store.session_files import (
     AttachedPath,
+    InheritedPath,
     SessionFilesStore,
     SessionViewerState,
 )
@@ -164,8 +165,14 @@ class AttachedItem(BaseModel):
     preview: PreviewKind | None = None
 
 
+class InheritedItem(AttachedItem):
+    folder_id: str
+    folder_name: str
+
+
 class SessionFilesState(BaseModel):
     attachments: list[AttachedItem]
+    inherited: list[InheritedItem]
     viewer_state: SessionViewerState
 
 
@@ -209,6 +216,14 @@ def attached_item(attachment: AttachedPath) -> AttachedItem:
         name=path.name or attachment.path,
         exists=attachment_exists(attachment),
         preview=preview_kind(path) if attachment.kind == "file" else None,
+    )
+
+
+def inherited_item(inherited: InheritedPath) -> InheritedItem:
+    return InheritedItem(
+        **attached_item(inherited).model_dump(),
+        folder_id=inherited.folder_id,
+        folder_name=inherited.folder_name,
     )
 
 
@@ -316,10 +331,14 @@ class SessionFilesService:
             saved = await self._save_attachments(session_id, kept)
             if isinstance(saved, Refused):
                 return saved
-            remaining = prune_viewer_state(saved.viewer_state, kept)
-            if remaining == saved.viewer_state:
-                return saved
-            await self.session_files_store.save_viewer_state(session_id, remaining)
+            record = await self.session_files_store.get(session_id)
+            roots = await self.session_files_store.roots(session_id)
+            if record:
+                remaining = prune_viewer_state(record.viewer_state, roots)
+                if remaining != record.viewer_state:
+                    await self.session_files_store.save_viewer_state(
+                        session_id, remaining
+                    )
             return await self._state(session_id)
 
     async def list_tree(
@@ -329,16 +348,16 @@ class SessionFilesService:
         refused = await self._check_session(session_id)
         if refused:
             return refused
-        attachments = await self._attachments(session_id)
-        return await asyncio.to_thread(self._list_tree, attachments, root, rel)
+        roots = await self.session_files_store.roots(session_id)
+        return await asyncio.to_thread(self._list_tree, roots, root, rel)
 
     async def read_content(self, session_id: str, path: str) -> FileContent | Refused:
         """Read an attached file whole, refusing protected, unsupported, binary, or oversized ones."""
         refused = await self._check_session(session_id)
         if refused:
             return refused
-        attachments = await self._attachments(session_id)
-        return await asyncio.to_thread(self._read_content, attachments, path)
+        roots = await self.session_files_store.roots(session_id)
+        return await asyncio.to_thread(self._read_content, roots, path)
 
     async def read_pasted_image(self, path: str) -> FileContent | Refused:
         """Read an image file whose path the learner pasted, wherever it is on the laptop."""
@@ -354,9 +373,9 @@ class SessionFilesService:
         if invalid:
             return Refused(400, {"error": invalid})
         async with self._session_lock(session_id):
-            attachments = await self._attachments(session_id)
+            roots = await self.session_files_store.roots(session_id)
             await self.session_files_store.save_viewer_state(
-                session_id, prune_viewer_state(state, attachments)
+                session_id, prune_viewer_state(state, roots)
             )
             return await self._state(session_id)
 
@@ -521,12 +540,19 @@ class SessionFilesService:
     async def _state(self, session_id: str) -> SessionFilesState:
         record = await self.session_files_store.get(session_id)
         attachments = record.attachments if record else []
-        items = await asyncio.to_thread(
-            lambda: [attached_item(item) for item in attachments]
+        inherited = await self.session_files_store.inherited(session_id)
+        items, inherited_items = await asyncio.to_thread(
+            lambda: (
+                [attached_item(item) for item in attachments],
+                [inherited_item(item) for item in inherited],
+            )
         )
+        viewer_state = record.viewer_state if record else SessionViewerState()
+        roots = [*attachments, *inherited]
         return SessionFilesState(
             attachments=items,
-            viewer_state=record.viewer_state if record else SessionViewerState(),
+            inherited=inherited_items,
+            viewer_state=prune_viewer_state(viewer_state, roots),
         )
 
 

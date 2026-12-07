@@ -29,7 +29,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 | File | What it holds |
 |---|---|
 | `graph-page.svelte`, `controller.svelte.ts` | the page and its data: the snapshot and render settings load together, costs and status after the first paint; `graph-changed` refetches the snapshot and costs unless the page's own position save made it; `sessions-changed` retitles clusters from `GET /api/graph/titles`; `extractions-changed` refreshes the extraction status |
-| `canvas.ts`, `graph-canvas.svelte` | the TypeScript port of LH's Canvas 2D renderer with a d3-zoom camera; the live d3-force simulation is built on the first node press or physics change, and `pickNode` hit-tests without allocating |
+| `canvas.ts`, `graph-canvas.svelte` | the TypeScript port of LH's Canvas 2D renderer with a d3-zoom camera; the live d3-force simulation is built on the first node press or physics change, and `pickNode` hit-tests without allocating; node and region labels wrap and ellipsize between whole graphemes (`Intl.Segmenter`), so emoji, flags, and accents never split |
 | `layout.ts`, `layout-settle.ts` | the d3-force layout and the page-side settle |
 | `chain-table*.ts/.svelte`, `source-*.svelte`, `source-*.ts`, `tree-*.ts` | the chains table, folders, drag moves (`source-drop.svelte.ts`, shared with the sidebar), the sidebar tree builder in `source-organization.ts`, keyboard navigation |
 | `graph-folder-filter.svelte`, `graph-folder-selection.svelte.ts`, `search.ts` | the folder filter: the funnel popover, its remembered choice, and the visibility ids that combine it with the node search |
@@ -43,6 +43,11 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 - **Extraction.** When a turn settles, `ExtractionService.trigger` runs if extraction is on, enough
   teacher prose is uncovered (`graph.extraction_chunk_tokens`, default 4,096), and background
   consent allows it. **Extract now** and notes imports are foreground.
+- **Starting a run.** `ExtractionService.start` holds the source with a `queued` row (abortable) while
+  it checks coverage, then model readiness, then coverage again; nothing uncovered starts nothing.
+  A failed start or run records a sanitized `failure_reason` (`format_extraction_error`, at most 200
+  sessions), and an aborted batch keeps the failures of batches that already settled. Refused notes
+  imports never enter the source tree.
 - **Code sessions extract like teaching sessions.** `ExtractionService.run_session`, `coverage`, `trigger`, and
   Extract now treat a `code` session like a `teach` one, with its prose from `code_messages` (the conversation
   history of [terminal](terminal.md), read as a stream and hashed off the event loop: `LEARNER [id] …` and `AGENT [id] …` lines, thinking, tool calls, and tool
@@ -65,7 +70,9 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   and Code alike.
 - **Pipeline.** For each batch: the extractor proposes propositions and chains; the auditor reviews
   them against BM25 candidates; the merge applies the verdicts deterministically and commits with
-  the coverage or checkpoint. Audit and merge are serialized app-wide (FIFO).
+  the coverage or checkpoint. Audit and merge are serialized app-wide (FIFO). Neither agent has a
+  turn cap (LH `c7dd027b`); `run_submit_agent` loops until a submission is accepted (a rejected one goes back to the model
+  as a tool error) and fails if the model stops without one.
 - **Stored as ledgers, merged on read.** A node's first row is its identity; later assertions are
   link rows. `GET /api/graph` merges identities, aliases, and chains at read time, as LH does.
 - **The page settles the layout.** The server only stores positions. When nodes lack one and

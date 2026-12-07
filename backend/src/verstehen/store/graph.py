@@ -10,6 +10,7 @@ from aiosqlite import Connection
 from pydantic import BaseModel, Field
 
 from verstehen.store.database import Database
+from verstehen.store.folder_files import delete_folder_files
 from verstehen.store.sync_log import (
     append_sync_log,
     is_code_session,
@@ -262,6 +263,7 @@ async def write_ledger(
         removed_folders = {folder.id for folder in previous.organization.folders} - {
             folder.id for folder in ledger.organization.folders
         }
+        await delete_folder_files(connection, removed_folders)
         payloads = [folder.model_dump_json() for folder in ledger.organization.folders]
         await _replace_ledger_table(
             connection,

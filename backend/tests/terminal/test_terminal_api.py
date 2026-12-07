@@ -1370,6 +1370,46 @@ def test_a_websocket_resize_outside_the_bounds_is_ignored(
         assert (terminal.rows, terminal.cols) == (30, 100)
 
 
+def test_websocket_connect_resizes_the_pty_before_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        _, terminal_id = _create_desktop_code_session(client, tmp_path)
+        terminal = app.state.terminal_service.get(terminal_id)
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        with client.websocket_connect(
+            f"/api/terminals/{terminal_id}/ws?cols=61&rows=30",
+            headers={"host": HOST, "origin": ORIGIN},
+        ) as ws:
+            start = receive_replay_start(ws)
+            assert (start["cols"], start["rows"]) == (80, 30)
+            assert (terminal.cols, terminal.rows) == (61, 30)
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["cols=61", "rows=30", "cols=61.5&rows=30", "cols=0&rows=30", "cols=61&rows=1001"],
+)
+def test_websocket_connect_ignores_invalid_or_incomplete_sizes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, query: str
+):
+    _configure_clean_shell(monkeypatch, tmp_path)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), desktop=True, token=TOKEN))
+    with TestClient(app, base_url=ORIGIN) as client:
+        _, terminal_id = _create_desktop_code_session(client, tmp_path)
+        terminal = app.state.terminal_service.get(terminal_id)
+        client.cookies.set(TOKEN_COOKIE, TOKEN)
+        with client.websocket_connect(
+            f"/api/terminals/{terminal_id}/ws?{query}",
+            headers={"host": HOST, "origin": ORIGIN},
+        ) as ws:
+            start = receive_replay_start(ws)
+            assert (start["cols"], start["rows"]) == (80, 24)
+            assert (terminal.cols, terminal.rows) == (80, 24)
+
+
 def test_output_whose_send_failed_is_live_again_for_the_next_attach(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -1447,11 +1487,10 @@ def test_a_wide_prompt_queued_before_a_narrow_reattach_is_announced_and_settled_
         while b"__WIDE_QUEUED__" not in terminal._scrollback.snapshot():
             assert time.monotonic() < deadline
             time.sleep(0.02)
-        terminal.resize(rows=24, cols=61)
         client.cookies.set(TOKEN_COOKIE, TOKEN)
         headers = {"host": HOST, "origin": ORIGIN}
         with client.websocket_connect(
-            f"/api/terminals/{terminal_id}/ws", headers=headers
+            f"/api/terminals/{terminal_id}/ws?cols=61&rows=24", headers=headers
         ) as ws:
             start = receive_replay_start(ws)
             assert (start["cols"], start["undelivered"]) == (127, True)

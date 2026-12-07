@@ -85,15 +85,18 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   request still settles them. A Retry then delivers it once. This is the decided behavior.
 - **Claude Code** uses the installed `claude` (PATH, then LH's known folders). States:
   `not_installed`, `too_old` (below 2.1.259), `untested`, `tested` (2.1.327). Models `opus`,
-  `sonnet`, `haiku`, with versioned display names read from CLI init metadata (falling back to
-  `Claude Opus` / `Claude Sonnet` / `Claude Haiku`). The system prompt is only our instructions, and our code always passes the
-  full lockdown options. Context limits come only from the CLI's runtime report. The Claude Code
-  login is personal use only; Verstehen is never distributed with it.
+  `sonnet`, `haiku`, `fable`, with versioned display names read from CLI init metadata (falling back
+  to `Claude Opus` / `Claude Sonnet` / `Claude Haiku` / `Claude Fable`). The system prompt is only our instructions, and our code always passes the
+  full lockdown options. Context limits come only from the CLI's runtime report. Version
+  detection accepts four-part and `claude`-prefixed versions. A refusal ends the stream with its
+  `stop_details` category and explanation, ahead of any later result or process error. The Claude
+  Code login is personal use only; Verstehen is never distributed with it.
 - **ChatGPT** uses Pydantic AI's `openai-chatgpt` provider: browser OAuth on the loopback port
   1455, one pending sign-in at a time, five-minute expiry. Models come from the account's
   `/v1/models`, kept only when Pydantic AI's model data knows them. The adapter accepts
   the visibility-filtered `models` list and the public API's `data` list, which uses the model
-  ID as its display label. A refused login renewal (any 4xx except 429 from the token endpoint)
+  ID as its display label. A stateless request keeps its newest images within 30 MiB and replaces
+  older ones with a note; an HTTP 413 surfaces as "request too large". A refused login renewal (any 4xx except 429 from the token endpoint)
   marks the account "sign in again" and logs OpenAI's error code; server errors, 429, and network
   failures stay retryable. The list is cached per account
   (one shared fetch per miss, failures not cached) and used by every refresh and every resolution;

@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import '../../routes/layout.css';
 import { userEvent } from 'vitest/browser';
 import { questionBatch } from '#lib/questions/question-fixtures.js';
 import { render } from 'vitest-browser-svelte';
@@ -82,6 +83,53 @@ test('saved_thread_renders_plain_learner_text_markdown_and_collapsed_thinking', 
 		.toHaveAttribute('aria-expanded', 'false');
 	await screen.getByRole('button', { name: "AGENT'S THINKING" }).click();
 	await expect.element(screen.getByText('Consider slope.')).toBeVisible();
+});
+test('empty_and_whitespace_only_settled_thinking_parts_do_not_render_reasoning_rows', async () => {
+	vi.mocked(api.getSession).mockResolvedValue({
+		side_segments: { by_entry: {}, entry_points: {}, current: null },
+		id: 'one',
+		title: 'Algebra',
+		kind: 'teach',
+		turn_in_flight: false,
+		turn_error: null,
+		entries: [
+			{
+				kind: 'assistant',
+				entry_id: 'a1',
+				stop_reason: 'stop',
+				parts: [
+					{ type: 'thinking', thinking: '', redacted: false },
+					{ type: 'text', text: 'One empty thinking.' }
+				]
+			},
+			{
+				kind: 'assistant',
+				entry_id: 'a2',
+				stop_reason: 'stop',
+				parts: [
+					{ type: 'thinking', thinking: '', redacted: false },
+					{ type: 'thinking', thinking: '', redacted: false },
+					{ type: 'text', text: 'Two empty thinkings.' }
+				]
+			},
+			{
+				kind: 'assistant',
+				entry_id: 'a3',
+				stop_reason: 'stop',
+				parts: [
+					{ type: 'thinking', thinking: '  \n\t ', redacted: false },
+					{ type: 'text', text: 'Whitespace thinking.' }
+				]
+			}
+		]
+	});
+	const screen = await render(SessionThread, { id: 'one' });
+	await expect.element(screen.getByText('One empty thinking.', { exact: true })).toBeVisible();
+	await expect.element(screen.getByText('Two empty thinkings.', { exact: true })).toBeVisible();
+	await expect.element(screen.getByText('Whitespace thinking.', { exact: true })).toBeVisible();
+	await expect
+		.element(screen.getByRole('button', { name: "AGENT'S THINKING" }))
+		.not.toBeInTheDocument();
 });
 test('a_remote_client_opening_a_code_session_is_told_to_open_it_on_the_laptop', async () => {
 	connection.mode = 'remote';

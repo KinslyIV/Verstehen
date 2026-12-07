@@ -1,6 +1,27 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { test, expect } from '../fixtures';
 
-test.use({ script: 'verify/scripts/practice-session.json' });
+test.use({
+	script: async ({ client }, use, info) => {
+		const replies = JSON.parse(
+			await readFile(new URL('../scripts/practice-session.json', import.meta.url), 'utf8')
+		);
+		replies[0].tool_calls.unshift({
+			name: 'show_image',
+			arguments: {
+				path: fileURLToPath(
+					new URL('../../android/app/src/main/res/mipmap-mdpi/ic_launcher.png', import.meta.url)
+				),
+				caption: 'Practice reference image'
+			}
+		});
+		const script = info.outputPath(`practice-session-${client}-script.json`);
+		await mkdir(info.outputDir, { recursive: true });
+		await writeFile(script, JSON.stringify(replies));
+		await use(script);
+	}
+});
 
 test('practice-session', async ({ page, request }) => {
 	await page.goto('/session/new?mode=practice');
@@ -17,6 +38,8 @@ test('practice-session', async ({ page, request }) => {
 	await expect(page.getByTestId('coverage-ring')).toHaveCount(0);
 	await expect(page.getByTestId('problem-card')).toHaveCount(1);
 	await expect(page.getByRole('link', { name: /Problem waiting/ })).toBeVisible();
+	const image = page.getByRole('img', { name: 'Practice reference image' });
+	await expect(image).toBeVisible();
 	await page.screenshot({ path: test.info().outputPath('posed.png'), animations: 'disabled' });
 
 	// The problem has a tick on the turn rail that jumps to its card.
@@ -30,6 +53,7 @@ test('practice-session', async ({ page, request }) => {
 	// Reloading an open problem keeps the dock and starts no continue turn.
 	await page.reload();
 	await expect(dock).toContainText('Differentiate');
+	await expect(image).toBeVisible();
 	const reloaded = await (await request.get(`/api/sessions/${id}`)).json();
 	expect(reloaded.turn_in_flight).toBe(false);
 	expect(

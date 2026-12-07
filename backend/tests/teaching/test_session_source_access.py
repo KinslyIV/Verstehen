@@ -8,6 +8,8 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from backend.tests.session.test_turns import completed, start, turn_service_context
 from verstehen.jobs.runner import JobRecord
+from verstehen.store.folder_files import FolderFilesStore
+from verstehen.store.graph import GraphStore, SourceFolder, SourcePlacement
 from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.settings import FileAccessSettings
 from verstehen.teaching.files.access import (
@@ -351,3 +353,64 @@ def test_attached_roots_are_never_resolved_by_name_after_opening(
     assert access.unavailable == 0
     assert folder not in resolved and file not in resolved
     assert access.folders == [folder] and access.files == [file]
+
+
+async def place_in_folder(graph: GraphStore, session_id: str, folder_id: str | None):
+    async with graph.transaction() as ledger:
+        if folder_id and not ledger.organization.folders:
+            ledger.organization.folders = [
+                SourceFolder(
+                    id="shelf", name="Shelf", parent_id=None, created_at="2026-12-02"
+                ),
+                SourceFolder(
+                    id="row", name="Row", parent_id="shelf", created_at="2026-12-02"
+                ),
+            ]
+        ledger.organization.placements[session_id] = SourcePlacement(
+            folder_id=folder_id
+        )
+
+
+def test_folder_files_reach_tools_and_instructions_and_follow_a_move(
+    tmp_path: Path, home: Path
+):
+    course = home / "course"
+    course.mkdir()
+    (course / "note.txt").write_text("from the folder")
+
+    async def scenario():
+        async with turn_service_context(tmp_path) as (service, session_id):
+            database = service.sessions_store.database
+            files = SessionFilesStore(database)
+            service.session_files_store = files
+            graph = GraphStore(database)
+            settings = await service.settings_store.read()
+            settings.file_access = FileAccessSettings(restricted=True)
+            await service.settings_store.write(settings)
+            await place_in_folder(graph, session_id, "row")
+            assert await FolderFilesStore(database).save(
+                "shelf", [AttachedPath(path=str(course), kind="folder")]
+            )
+
+            async def readable() -> bool:
+                access = await session_source_access(
+                    service.settings_store, files, session_id, tmp_path
+                )
+                try:
+                    access.resolve(str(course / "note.txt"))
+                except ValueError:
+                    return False
+                return True
+
+            assert await readable()
+            assert await service.attached_files_block(session_id) == (
+                "\n\n---\n\n## Attached session files\n"
+                "These local paths are attached to this session. Inspect them read-only "
+                "with ls, read, find, grep, pdf and visual.\n"
+                f"- Folder: {course}"
+            )
+            await place_in_folder(graph, session_id, None)
+            assert not await readable()
+            assert await service.attached_files_block(session_id) == ""
+
+    asyncio.run(scenario())

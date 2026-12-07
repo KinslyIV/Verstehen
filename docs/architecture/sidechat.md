@@ -30,9 +30,12 @@ message), `selection-ask.svelte` and `selection.ts` (select text → Ask, with a
 - **Practice sessions:** `practice-thinking` and `practice-next` markers end a segment like a
   learner message, and a `problem` call is a visible entry point. The document shows the open
   problem without its model solution, even when it was posed before a compaction; past problems
-  show their thinking traces, revealed solution, and conclusion.
+  show their submitted notes, revealed solution, and conclusion. Submitted question reasoning
+  is labeled “The learner's notes” in the helper's lesson document.
 - **The lesson document** starts at the active compaction's kept entry and leaves out the private
-  summary; an open question from before the cut stays in it.
+  summary; an open question from before the cut stays in it. Each answer pairs with the question
+  call before it, not a later reuse of its `tool_call_id`, and open options and `multiSelect` are
+  read through the same parser as the dock.
 - **Options are lettered like the cards.** Open single-select questions list `- A. label` in the
   displayed (shuffled for quizzes) order, answered ones prefix `A. ` to each lettered option (saved
   `option_order`, else the older-answer rule in [teaching](teaching.md)); other questions keep

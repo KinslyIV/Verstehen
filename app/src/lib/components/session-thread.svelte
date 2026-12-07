@@ -33,6 +33,15 @@
 	import { workingStatus } from '#lib/session/working-status.js';
 	import { copyableAssistantText, formatMessageTime } from '#lib/session/message-meta.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { adaptiveQuestionLayout } from '#lib/layout/adaptive-question-layout.svelte.js';
+	import { transcriptWidth } from '#lib/layout/transcript-width.svelte.js';
+	import {
+		dockContainerMax,
+		layoutFontKey,
+		questionCardGeometry,
+		rootRem,
+		type QuestionLayout
+	} from '#lib/questions/question-layout.js';
 	import { cn } from '#lib/utils.js';
 	import MessageCopyButton from './message-copy-button.svelte';
 	import PhaseDivider from '#lib/teaching/phase-divider.svelte';
@@ -81,7 +90,9 @@
 		for (let i = controller.entries.length - 1; i >= 0; i--) {
 			const entry = controller.entries[i]!;
 			if (entry.kind !== 'assistant') continue;
-			const hasThinking = entry.parts.some((part) => part.type === 'thinking' && part.thinking);
+			const hasThinking = entry.parts.some(
+				(part) => part.type === 'thinking' && part.thinking.trim().length > 0
+			);
 			const prose = responseProse(
 				entry,
 				results.get(entry.entry_id!),
@@ -139,6 +150,47 @@
 	let reservedFor: string | undefined;
 	let folderNotice = $state<string | null>(null);
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
+	let columnWidth = $state(0);
+	let columnHeight = $state(0);
+	let rem = $state(16);
+	let fontKey = $state('');
+	let questionLayout = $state.raw<QuestionLayout | null>(null);
+	const geometry = $derived(questionCardGeometry(rem));
+	/** The question card's budget: the transcript column less the dock's chrome; off on the phone. */
+	const layoutRequest = $derived(
+		adaptiveQuestionLayout.enabled && layout.tier !== 'phone' && columnWidth > 0
+			? {
+					available: Math.max(
+						dockContainerMax(columnWidth, rem, transcriptWidth.rem) - geometry.chrome,
+						0
+					),
+					base: geometry.base,
+					floor: geometry.floor,
+					key: fontKey
+				}
+			: null
+	);
+	const dockMax = $derived(
+		questionLayout && questionLayout.width + geometry.chrome > geometry.container
+			? questionLayout.width + geometry.chrome
+			: null
+	);
+
+	/** The transcript column's width and the reading font, which the question card's layout follows. */
+	$effect(() => {
+		const column = viewport;
+		if (!column) return;
+		const sync = () => {
+			columnWidth = column.clientWidth;
+			columnHeight = column.clientHeight;
+			rem = rootRem(document);
+			fontKey = layoutFontKey(getComputedStyle(document.body));
+		};
+		sync();
+		const observer = new ResizeObserver(sync);
+		observer.observe(column);
+		return () => observer.disconnect();
+	});
 
 	/** The transcript's bottom reserve: the dock's tallest height while one question or problem owns it. */
 	$effect(() => {
@@ -357,7 +409,7 @@
 					<CoverageRing
 						sessionId={id}
 						coverage={controller.record.coverage}
-						onextract={() => controller.scheduleCoverage()}
+						onextract={() => controller.refreshCoverage()}
 					/>{/if}
 			</div>{/if}
 		<Scroller.Provider
@@ -421,6 +473,7 @@
 									{@const thinking = entry.parts
 										.filter((part) => part.type === 'thinking')
 										.map((part) => part.thinking)
+										.filter((text) => text.trim().length > 0)
 										.join('\n\n')}
 									{@const streaming = entry.entry_id === controller.streamingEntryId}
 									{@const prose = responseProse(entry, results.get(entry.entry_id!), streaming)}
@@ -551,7 +604,7 @@
 									<Scroller.Item
 										messageId={tickIds.has(entry.entry_id!) ? entry.entry_id : undefined}
 									>
-										<AnsweredCard {...card} />
+										<AnsweredCard {...card} cacheId={entry.entry_id} />
 									</Scroller.Item>
 								{/if}
 								{#each Array(dividers.momentsAfter.get(entry.entry_id!) ?? 0).keys() as moment (moment)}
@@ -678,6 +731,7 @@
 				bind:clientHeight={dockHeight}
 				{@attach forwardDockWheel(() => viewport)}
 				class="pointer-events-auto relative bg-background"
+				style:--verstehen-dock-max={dockMax === null ? undefined : `${dockMax}px`}
 			>
 				<div
 					aria-hidden="true"
@@ -686,7 +740,7 @@
 				{#if folderNotice}<div
 						role="status"
 						data-testid="session-folder-notice"
-						class="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-6 pb-1 text-xs text-muted-foreground max-md:px-4"
+						class="mx-auto flex w-full max-w-[var(--verstehen-dock-max,48rem)] items-center justify-between gap-3 px-6 pb-1 text-xs text-muted-foreground max-md:px-4"
 					>
 						<span>{folderNotice}</span>
 						<Button
@@ -702,7 +756,7 @@
 					</div>{/if}
 				{#if controller.error}<div
 						role="alert"
-						class="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 text-sm text-destructive max-md:px-4"
+						class="mx-auto flex w-full max-w-[var(--verstehen-dock-max,48rem)] items-center gap-3 px-6 text-sm text-destructive max-md:px-4"
 					>
 						<span>{controller.error}</span>{#if !pending && !controller.retryBlocked}<Button
 								variant="outline"
@@ -736,6 +790,10 @@
 							onstop={() => void controller.stop()}
 							onworking={(text) => (controller.working = text)}
 							{models}
+							layoutId={pending.key}
+							{layoutRequest}
+							onlayout={(next) => (questionLayout = next)}
+							{columnHeight}
 						/>
 					{/key}
 				{:else if controller.activeProblem}
@@ -751,6 +809,7 @@
 							onsubmit={() => void controller.sendThinking()}
 							onstop={() => void controller.stop()}
 							{models}
+							{columnHeight}
 						/>
 					{/key}
 				{:else}

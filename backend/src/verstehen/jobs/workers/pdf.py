@@ -66,8 +66,6 @@ EXTRACT_DESCRIPTION = "Extract text from pages (spec: 'all', '1-5', '1,3,7', '3'
 RENDER_DESCRIPTION = "Render pages to images and show them to you for visual reading (equations, diagrams, layout). DPI: 100 text, 150 default, 200 dense small print. Max 6 pages per call."
 SEARCH_DESCRIPTION = "Search the PDF's text by keyword or regex (case-insensitive); returns hits with context lines. Use for long documents before reading anything at length."
 
-MAX_ITERATIONS = 14
-
 
 async def run_pdf_reader(
     input: PdfInput,
@@ -76,7 +74,7 @@ async def run_pdf_reader(
     access: SourceAccess,
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
-    max_iterations: int = MAX_ITERATIONS,
+    max_iterations: int | None = None,
 ) -> PdfResult:
     path = input.path
     read: set[int] = set()
@@ -92,7 +90,7 @@ async def run_pdf_reader(
         )
 
     try:
-        resolved = access.resolve(path)
+        resolved = access.resolve(path.strip())
         path = str(resolved)
         await run_cpu(probe_pdf, resolved)
     except Exception as error:
@@ -222,7 +220,7 @@ async def run_pdf_reader(
             worker_tool(render, "pdf_render", RENDER_DESCRIPTION),
             worker_tool(search, "pdf_search", SEARCH_DESCRIPTION),
         ],
-        retries=max_iterations,
+        retries=max_iterations if max_iterations is not None else 14,
     )
     usage = RunUsage()
     limits = UsageLimits(request_limit=max_iterations)

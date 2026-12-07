@@ -1,3 +1,9 @@
+<script lang="ts" module>
+	import type { TerminalAgent } from '#lib/api/client.js';
+
+	let knownAgents: TerminalAgent[] = [{ kind: 'shell', label: 'Shell' }];
+</script>
+
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { Popover } from 'bits-ui';
@@ -9,22 +15,20 @@
 		listTerminalAgents,
 		restoreCodeSession,
 		type PaneKind,
-		type SessionCoverage,
-		type TerminalAgent
+		type SessionCoverage
 	} from '#lib/api/client.js';
 	import CoverageRing from '#lib/graph/coverage-ring.svelte';
+	import { runPolledRead } from '#lib/graph/serial-read.js';
 	import OpenOnLaptop from './open-on-laptop.svelte';
 	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
 	import { cn } from '#lib/utils.js';
 	import {
 		closePane,
-		closePaneById,
 		closeTab,
 		createTab,
 		emptyLayout,
 		MAX_LAYOUT_TABS,
 		dismissPaneNotice,
-		markPaneExited,
 		selectTab,
 		setSplitRatio,
 		splitPane,
@@ -35,6 +39,7 @@
 	import {
 		editLayout,
 		getLiveCodeSession,
+		mountCodeSession,
 		startRestoredCodeSession,
 		syncLayout
 	} from './live-terminals.svelte.js';
@@ -44,7 +49,7 @@
 	const panel = getPlanPanel();
 
 	let folder = $state<string | null>(null);
-	let agents = $state<TerminalAgent[]>([{ kind: 'shell', label: 'Shell' }]);
+	let agents = $state<TerminalAgent[]>(knownAgents);
 	let loading = $state(true);
 	let restoreError = $state<string | null>(null);
 	let hostedElsewhere = $state(false);
@@ -54,8 +59,6 @@
 	let dragging = $state(false);
 	let disposed = false;
 	let coverage = $state<SessionCoverage | null>(null);
-	let coverageInFlight = false;
-	let coverageQueued = false;
 	let coverageTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const live = $derived(getLiveCodeSession(id));
@@ -88,12 +91,6 @@
 
 	function removePane(tabId: string, paneId: string) {
 		change((current) => closePane(current, tabId, paneId));
-	}
-
-	/** A clean exit closes the pane like its close button; any other exit keeps it, marked. */
-	function paneExited(paneId: string, code: number | null) {
-		if (code === 0) change((current) => closePaneById(current, paneId));
-		else change((current) => markPaneExited(current, paneId, code), false);
 	}
 
 	function removeTab(tabId: string) {
@@ -146,26 +143,19 @@
 		change((layout) => setSplitRatio(layout, tabId, current + delta));
 	}
 
-	/** Rereads coverage with one request in flight and at most one follow-up, so the newest answer lands last. */
-	async function loadCoverage() {
-		if (coverageInFlight) {
-			coverageQueued = true;
-			return;
-		}
-		coverageInFlight = true;
-		try {
-			const next = await getSessionCoverage(id);
-			if (!disposed) coverage = next;
-		} catch {
-			/* The next event carries the coverage. */
-		} finally {
-			coverageInFlight = false;
-			if (coverageQueued && !disposed) {
-				coverageQueued = false;
-				void loadCoverage();
+	/** Rereads coverage one request at a time, so the newest answer lands last. */
+	const coveragePoll = runPolledRead(
+		async () => {
+			try {
+				const next = await getSessionCoverage(id);
+				if (!disposed) coverage = next;
+			} catch {
+				/* The poll or the next event carries the coverage. */
 			}
-		}
-	}
+		},
+		() => coverage?.running === true
+	);
+	const loadCoverage = coveragePoll.load;
 
 	function coverageEvent(event: Event) {
 		const detail = (event as CustomEvent<unknown>).detail;
@@ -181,7 +171,9 @@
 		const abort = new AbortController();
 		restoreAbort = abort;
 		restoreError = null;
-		loading = true;
+		const known = getLiveCodeSession(id);
+		folder = known?.folder ?? folder;
+		loading = known === undefined;
 		try {
 			const [detail, available] = await Promise.all([
 				getCodeSession(id, abort.signal),
@@ -190,6 +182,7 @@
 			if (disposed || abort.signal.aborted) return;
 			folder = detail.folder;
 			agents = available.length ? available : [{ kind: 'shell', label: 'Shell' }];
+			knownAgents = agents;
 			if (!getLiveCodeSession(id)) {
 				const restored = await restoreCodeSession(id, abort.signal);
 				if (disposed || abort.signal.aborted) return;
@@ -209,6 +202,7 @@
 	}
 
 	onMount(() => {
+		const unmountSession = mountCodeSession(id);
 		disposed = false;
 		panel?.setCodeControls?.(controls);
 		void restore();
@@ -220,8 +214,10 @@
 		];
 		for (const name of events) window.addEventListener(name, coverageEvent);
 		return () => {
+			unmountSession();
 			for (const name of events) window.removeEventListener(name, coverageEvent);
 			clearTimeout(coverageTimer);
+			coveragePoll.stop();
 			disposed = true;
 			restoreAbort?.abort();
 			panel?.setCodeControls?.(null);
@@ -315,7 +311,7 @@
 			</Popover.Portal>
 		</Popover.Root>
 		<div class="ml-auto flex shrink-0 items-center gap-1">
-			<CoverageRing sessionId={id} {coverage} onextract={() => void loadCoverage()} />
+			<CoverageRing sessionId={id} {coverage} onextract={loadCoverage} />
 			{@render splitMenu('right', 'Split right', Columns2)}
 			{@render splitMenu('down', 'Split down', Rows2)}
 		</div>
@@ -402,10 +398,10 @@
 						<div class="min-h-0 min-w-0" style:flex={`${activeTab.ratio} 1 0px`}>
 							{#key first.id}
 								<TerminalPane
+									sessionId={id}
 									pane={first}
 									split={true}
 									onclose={() => removePane(activeTab.id, first.id)}
-									onexited={(code) => paneExited(first.id, code)}
 									ondismissnotice={() =>
 										change((current) => dismissPaneNotice(current, first.id), false)}
 								/>
@@ -431,10 +427,10 @@
 						<div class="min-h-0 min-w-0" style:flex={`${1 - activeTab.ratio} 1 0px`}>
 							{#key second.id}
 								<TerminalPane
+									sessionId={id}
 									pane={second}
 									split={true}
 									onclose={() => removePane(activeTab.id, second.id)}
-									onexited={(code) => paneExited(second.id, code)}
 									ondismissnotice={() =>
 										change((current) => dismissPaneNotice(current, second.id), false)}
 								/>
@@ -445,10 +441,10 @@
 						<div class="h-full min-h-0 min-w-0 flex-1">
 							{#key only.id}
 								<TerminalPane
+									sessionId={id}
 									pane={only}
 									split={false}
 									onclose={() => removePane(activeTab.id, only.id)}
-									onexited={(code) => paneExited(only.id, code)}
 									ondismissnotice={() =>
 										change((current) => dismissPaneNotice(current, only.id), false)}
 								/>
