@@ -171,6 +171,8 @@
 		const abort = new AbortController();
 		restoreAbort = abort;
 		restoreError = null;
+		hostedElsewhere = false;
+		panel?.setCodeHostedElsewhere?.(false);
 		const known = getLiveCodeSession(id);
 		folder = known?.folder ?? folder;
 		loading = known === undefined;
@@ -194,6 +196,7 @@
 			if (cause instanceof ApiError && cause.code === 'code_session_not_local') {
 				hostedElsewhere = true;
 				panel?.setCodeControls?.(null);
+				panel?.setCodeHostedElsewhere?.(true);
 				return;
 			}
 			restoreError = cause instanceof Error ? cause.message : 'Could not open Code session.';
@@ -221,6 +224,7 @@
 			disposed = true;
 			restoreAbort?.abort();
 			panel?.setCodeControls?.(null);
+			panel?.setCodeHostedElsewhere?.(false);
 		};
 	});
 </script>

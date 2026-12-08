@@ -8,6 +8,7 @@ from typing import BinaryIO, Literal
 from pydantic import BaseModel
 
 from verstehen.session.results import Refused
+from verstehen.store.code_sessions import CodeSessionsStore
 from verstehen.store.session_files import (
     AttachedPath,
     InheritedPath,
@@ -280,11 +281,13 @@ class SessionFilesService:
         session_files_store: SessionFilesStore,
         data_dir: Path,
         home: Path | None = None,
+        code_sessions_store: CodeSessionsStore | None = None,
     ):
         self.sessions_store = sessions_store
         self.session_files_store = session_files_store
         self.data_dir = data_dir
         self.home = home or Path.home()
+        self.code_sessions_store = code_sessions_store
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _session_lock(self, session_id: str) -> asyncio.Lock:
@@ -522,8 +525,18 @@ class SessionFilesService:
         session = await self.sessions_store.get(session_id)
         if session is None:
             return Refused(404, {"error": "Session not found."})
-        if session.kind == "code":
-            return Refused(400, {"error": "Code sessions do not have attached files."})
+        if (
+            session.kind == "code"
+            and self.code_sessions_store is not None
+            and await self.code_sessions_store.get(session_id) is None
+        ):
+            return Refused(
+                409,
+                {
+                    "error": "This Code session's terminals run on another device",
+                    "code": "code_session_not_local",
+                },
+            )
         return None
 
     async def _attachments(self, session_id: str) -> list[AttachedPath]:

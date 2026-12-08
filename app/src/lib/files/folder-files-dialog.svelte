@@ -10,6 +10,7 @@
 	} from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import CopyPathButton from './copy-path-button.svelte';
 	import FileIcon from './file-icon.svelte';
 
 	let { folder, onclose }: { folder: { id: string; name: string }; onclose: () => void } = $props();
@@ -113,6 +114,7 @@
 								<TriangleAlert class="size-3" aria-hidden="true" /> Missing
 							</span>
 						{/if}
+						<CopyPathButton path={item.path} name={item.name} class="hover:bg-background" />
 						<button
 							type="button"
 							class="shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-40"

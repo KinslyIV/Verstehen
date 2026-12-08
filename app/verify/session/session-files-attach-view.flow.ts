@@ -13,11 +13,13 @@ test.use({
 
 test('session-files-attach-view', async ({
 	page,
+	context,
 	request,
 	projectFolder,
 	pickedFile
 }, testInfo) => {
 	test.setTimeout(90_000);
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await writePdf(resolve(projectFolder, 'lecture.pdf'), [
 		'Limits describe approach.',
 		'Derivatives measure change.'
@@ -54,6 +56,15 @@ test('session-files-attach-view', async ({
 	await expect(fileTreeRow(page, 'extra.txt')).toHaveCount(0);
 	await fileTreeRow(page, 'sub').click();
 	await expect(fileTreeRow(page, 'extra.txt')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Copy path of sub' }).click({ force: true });
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+		resolve(projectFolder, 'sub')
+	);
+	await page.getByRole('button', { name: 'Copy path of extra.txt' }).click({ force: true });
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+		resolve(projectFolder, 'sub', 'extra.txt')
+	);
 
 	await fileTreeRow(page, 'notes.md').click();
 	const markdown = page.getByTestId('markdown-viewer');

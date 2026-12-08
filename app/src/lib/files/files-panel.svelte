@@ -21,6 +21,7 @@
 
 	let {
 		files,
+		emptyMessage = 'Attach a folder or file to read it here beside the lesson. Your tutor can read it too.',
 		canAsk = false,
 		askDisabledReason,
 		canSideChat = false,
@@ -28,6 +29,7 @@
 		onsidechat
 	}: {
 		files: SessionFilesController;
+		emptyMessage?: string;
 		canAsk?: boolean;
 		askDisabledReason?: string;
 		canSideChat?: boolean;
@@ -134,7 +136,7 @@
 		>
 			<FolderOpen class="size-6 text-muted-foreground" aria-hidden="true" />
 			<p class="max-w-xs text-sm text-muted-foreground">
-				Attach a folder or file to read it here beside the lesson. Your tutor can read it too.
+				{emptyMessage}
 			</p>
 			<div class="flex gap-2">{@render attachButtons('outline', 'sm')}</div>
 		</div>
@@ -179,8 +181,10 @@
 								onstatechange={update}
 								onclose={close}
 								canAskPage={canAsk}
-								onaskpage={(page) =>
-									onask?.({ path: active.path, name: fileName(active.path), page, quote: null })}
+								onaskpage={onask
+									? (page) =>
+											onask({ path: active.path, name: fileName(active.path), page, quote: null })
+									: undefined}
 							/>
 						{:else}
 							<p

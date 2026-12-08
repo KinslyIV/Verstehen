@@ -509,16 +509,18 @@
 			>
 				<Moon aria-hidden="true" />
 			</Button>
-			<Button
-				class="ml-auto"
-				variant="outline"
-				size="xs"
-				data-testid="pdf-ask-page"
-				disabled={!canAskPage}
-				onclick={() => onaskpage?.(currentPage)}
-			>
-				<MessageSquarePlus aria-hidden="true" />Ask p. {currentPage}
-			</Button>
+			{#if onaskpage}
+				<Button
+					class="ml-auto"
+					variant="outline"
+					size="xs"
+					data-testid="pdf-ask-page"
+					disabled={!canAskPage}
+					onclick={() => onaskpage(currentPage)}
+				>
+					<MessageSquarePlus aria-hidden="true" />Ask p. {currentPage}
+				</Button>
+			{/if}
 		</div>
 		{#if searchOpen}
 			<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1 text-xs">

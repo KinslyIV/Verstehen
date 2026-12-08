@@ -79,3 +79,20 @@ test('a_failed_first_read_stops_loading_and_retry_reads_again', async () => {
 	await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
 	await expect.element(page.getByRole('button', { name: '+ Folder' })).toBeEnabled();
 });
+
+test('copy_path_copies_the_attached_items_full_path', async () => {
+	const writeText = vi.fn(async () => {});
+	Object.defineProperty(navigator, 'clipboard', {
+		configurable: true,
+		value: { writeText }
+	});
+	render(FolderFilesDialog, { folder, onclose: () => {} });
+	await expect.element(page.getByText('notes', { exact: true })).toBeVisible();
+
+	await page.getByRole('button', { name: 'Copy path of notes' }).click();
+	expect(writeText).toHaveBeenLastCalledWith('/notes');
+	await expect.element(page.getByRole('button', { name: 'Copied path of notes' })).toBeVisible();
+
+	await page.getByRole('button', { name: 'Copy path of lost.pdf' }).click();
+	expect(writeText).toHaveBeenLastCalledWith('/lost.pdf');
+});

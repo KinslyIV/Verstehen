@@ -7,6 +7,7 @@
 		TriangleAlert,
 		X
 	} from '@lucide/svelte';
+	import CopyPathButton from './copy-path-button.svelte';
 	import FileIcon from './file-icon.svelte';
 	import { directoryKey, type SessionFilesController } from './store.svelte.js';
 	import { previewKindFromPath } from './preview.js';
@@ -26,6 +27,7 @@
 	);
 	const rowClass =
 		'flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-accent';
+	const hoverAction = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
 </script>
 
 {#snippet directoryRows(root: string, directory: string, depth: number, chain: string[])}
@@ -54,20 +56,23 @@
 
 {#snippet entryRow(root: string, entry: TreeEntry, depth: number, chain: string[])}
 	{#if entry.kind === 'folder'}
-		<button
-			type="button"
-			class={rowClass}
-			style:padding-left="{depth * 12 + 6}px"
-			aria-expanded={files.expanded.has(directoryKey(root, entry.path))}
-			onclick={() => void files.toggleDir(root, entry.path)}
-		>
-			{#if files.expanded.has(directoryKey(root, entry.path))}<ChevronDown
-					class="size-3 shrink-0"
-					aria-hidden="true"
-				/>{:else}<ChevronRight class="size-3 shrink-0" aria-hidden="true" />{/if}
-			<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-			<span class="truncate">{entry.name}</span>
-		</button>
+		<div class="group flex items-center" title={entry.path}>
+			<button
+				type="button"
+				class={rowClass}
+				style:padding-left="{depth * 12 + 6}px"
+				aria-expanded={files.expanded.has(directoryKey(root, entry.path))}
+				onclick={() => void files.toggleDir(root, entry.path)}
+			>
+				{#if files.expanded.has(directoryKey(root, entry.path))}<ChevronDown
+						class="size-3 shrink-0"
+						aria-hidden="true"
+					/>{:else}<ChevronRight class="size-3 shrink-0" aria-hidden="true" />{/if}
+				<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+				<span class="truncate">{entry.name}</span>
+			</button>
+			<CopyPathButton path={entry.path} name={entry.name} class={hoverAction} />
+		</div>
 		{#if files.expanded.has(directoryKey(root, entry.path)) && !chain.includes(entry.path)}{@render directoryRows(
 				root,
 				entry.path,
@@ -80,17 +85,20 @@
 {/snippet}
 
 {#snippet fileRow(path: string, name: string, preview: TreeEntry['preview'], depth: number)}
-	<button
-		type="button"
-		class="{rowClass} {files.activePath === path ? 'bg-accent text-foreground' : ''}"
-		style:padding-left="{depth * 12 + 6}px"
-		title={path}
-		aria-current={files.activePath === path ? 'true' : undefined}
-		onclick={() => files.openTab(path)}
-	>
-		<FileIcon kind={preview ?? previewKindFromPath(path)} />
-		<span class="truncate">{name}</span>
-	</button>
+	<div class="group flex items-center">
+		<button
+			type="button"
+			class="{rowClass} {files.activePath === path ? 'bg-accent text-foreground' : ''}"
+			style:padding-left="{depth * 12 + 6}px"
+			title={path}
+			aria-current={files.activePath === path ? 'true' : undefined}
+			onclick={() => files.openTab(path)}
+		>
+			<FileIcon kind={preview ?? previewKindFromPath(path)} />
+			<span class="truncate">{name}</span>
+		</button>
+		<CopyPathButton {path} {name} class={hoverAction} />
+	</div>
 {/snippet}
 
 {#snippet attachedRow(item: AttachedItem, detachable: boolean)}
@@ -129,10 +137,11 @@
 				<TriangleAlert class="size-3" aria-hidden="true" /> Missing
 			</span>
 		{/if}
+		<CopyPathButton path={item.path} name={item.name} class={hoverAction} />
 		{#if detachable}
 			<button
 				type="button"
-				class="shrink-0 rounded-sm p-1 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100"
+				class="shrink-0 rounded-sm p-1 text-muted-foreground {hoverAction} hover:bg-accent hover:text-foreground"
 				aria-label="Detach {item.name}"
 				onclick={() => void files.detach(item.path)}
 			>
