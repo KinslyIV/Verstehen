@@ -182,6 +182,7 @@ def create_app(
                 sessions_store,
                 app.state.session_files_store,
                 settings.data_dir,
+                code_sessions_store=app.state.code_sessions_store,
             )
             app.state.folder_files_service = FolderFilesService(
                 FolderFilesStore(database), settings.data_dir

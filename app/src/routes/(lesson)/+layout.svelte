@@ -67,16 +67,38 @@
 	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
 	let codeControls = $state.raw<Snippet | null>(null);
+	let codeFilesAvailable = $state(false);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
 	const onPluginView = $derived(page.route.id === '/(lesson)/plugin/[id]/[view]');
 	const onSession = $derived(page.route.id === '/(lesson)/session/[id]');
 	const inSession = $derived(onSession || (!onGraph && !onPluginView && !!watched));
 	const isCodeSession = $derived(watched?.isCode ?? false);
-	const sessionFiles = $derived(desktopClient && !isCodeSession ? watched?.files : null);
-	const tabs = $derived(sessionFiles ? [...baseTabs, filesTab] : baseTabs);
-	const shownTab = $derived(tabs.some((tab) => tab.value === activeTab) ? activeTab : 'plan');
-	const noPanel = $derived(onGraph || onPluginView || isCodeSession);
-	const shownPhoneTab = $derived(phone && !noPanel ? phoneTab : null);
+	const codePanelAllowed = $derived(desktopClient && codeFilesAvailable);
+	const sessionFiles = $derived(
+		isCodeSession
+			? codePanelAllowed
+				? watched?.files
+				: null
+			: desktopClient
+				? watched?.files
+				: null
+	);
+	const tabs = $derived(
+		isCodeSession
+			? sessionFiles
+				? [filesTab]
+				: []
+			: sessionFiles
+				? [...baseTabs, filesTab]
+				: baseTabs
+	);
+	const shownTab = $derived(
+		tabs.some((tab) => tab.value === activeTab) ? activeTab : (tabs[0]?.value ?? 'plan')
+	);
+	const noPanel = $derived(onGraph || onPluginView || (isCodeSession && !codePanelAllowed));
+	const shownPhoneTab = $derived(
+		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
+	);
 	const pluginViewName = $derived(
 		plugins.runtimes.get(page.params.id ?? '')?.views.find((view) => view.id === page.params.view)
 			?.name
@@ -127,8 +149,12 @@
 	setPlanPanel({
 		watch(controller) {
 			watched = controller;
+			codeFilesAvailable = false;
 			return () => {
-				if (watched === controller) watched = undefined;
+				if (watched === controller) {
+					watched = undefined;
+					codeFilesAvailable = false;
+				}
 			};
 		},
 		open: openTab,
@@ -149,6 +175,9 @@
 		},
 		setCodeControls(controls) {
 			codeControls = controls;
+		},
+		setCodeFilesAvailable(available) {
+			codeFilesAvailable = available;
 		}
 	});
 
@@ -228,13 +257,16 @@
 	{#if sessionFiles}
 		{#key sessionFiles.sessionId}<FilesPanel
 				files={sessionFiles}
-				canAsk={watched?.canAddComposerReference ?? false}
+				emptyMessage={isCodeSession
+					? 'Attach a folder or file to read it here beside your terminals.'
+					: undefined}
+				canAsk={!isCodeSession && (watched?.canAddComposerReference ?? false)}
 				askDisabledReason={watched?.pendingQuestion || watched?.activeProblem
 					? 'Finish or dismiss question first'
 					: 'Max 5 quotes'}
-				canSideChat={Boolean(watched?.record?.side_segments.current)}
-				onask={(reference) => watched?.addReference(reference)}
-				onsidechat={openSideChatWithQuote}
+				canSideChat={!isCodeSession && Boolean(watched?.record?.side_segments.current)}
+				onask={isCodeSession ? undefined : (reference) => watched?.addReference(reference)}
+				onsidechat={isCodeSession ? undefined : openSideChatWithQuote}
 			/>{/key}
 	{/if}
 {/snippet}
@@ -339,7 +371,8 @@
 						data-testid="phone-lesson"
 						onclick={() => showPhoneTab(null)}
 					>
-						<ArrowLeft class="size-4" /> Lesson
+						<ArrowLeft class="size-4" />
+						{isCodeSession ? 'Code' : 'Lesson'}
 					</Button>
 				{/if}
 				{#if !shownPhoneTab && inSession && watched?.record}
@@ -476,7 +509,10 @@
 							minSize={tablet ? 35 : 20}
 							maxSize={65}
 						>
-							<aside class="h-full bg-sidebar/30" aria-label="Plan and activity">
+							<aside
+								class="h-full bg-sidebar/30"
+								aria-label={isCodeSession ? 'Files' : 'Plan and activity'}
+							>
 								<Tabs.Root
 									value={shownTab}
 									onValueChange={(value) => (activeTab = value)}
@@ -495,18 +531,20 @@
 											</Tabs.Trigger>
 										{/each}
 									</Tabs.List>
-									<Tabs.Content value="plan" class="flex min-h-0 flex-1 flex-col">
-										{@render planBody()}
-									</Tabs.Content>
-									<Tabs.Content value="jobs" class="min-h-0 flex-1">
-										{@render jobsBody()}
-									</Tabs.Content>
-									<Tabs.Content value="activity" class="min-h-0 flex-1">
-										{@render activityBody()}
-									</Tabs.Content>
-									<Tabs.Content value="side-chat" class="min-h-0 flex-1">
-										{@render sideChatBody()}
-									</Tabs.Content>
+									{#if !isCodeSession}
+										<Tabs.Content value="plan" class="flex min-h-0 flex-1 flex-col">
+											{@render planBody()}
+										</Tabs.Content>
+										<Tabs.Content value="jobs" class="min-h-0 flex-1">
+											{@render jobsBody()}
+										</Tabs.Content>
+										<Tabs.Content value="activity" class="min-h-0 flex-1">
+											{@render activityBody()}
+										</Tabs.Content>
+										<Tabs.Content value="side-chat" class="min-h-0 flex-1">
+											{@render sideChatBody()}
+										</Tabs.Content>
+									{/if}
 									{#if sessionFiles}
 										<Tabs.Content value="files" class="min-h-0 flex-1">
 											{@render filesBody()}

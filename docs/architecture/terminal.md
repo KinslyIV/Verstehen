@@ -162,8 +162,11 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 
 - **One top bar.** `code-page.svelte` hands its controls to the app's top bar (`setCodeControls` on
   the plan-panel context): folder badge (full path as tooltip), tabs, **+** (Shell, Claude Code, Codex, Pi
-  from `/api/terminal/agents`), and split buttons. A Code session has no composer, model controls,
-  stats bar, or right panel. The sidebar has **Code** in the header, the filter, and a folder menu
+  from `/api/terminal/agents`), and split buttons. A Code session has no composer, model controls, or
+  stats bar; on local desktop sessions, the top-bar right-panel toggle opens a **Files**-only right panel
+  (explicit attachments plus inherited sidebar-folder roots, viewer-only with no Plan, Jobs, Side chat,
+  Activity, Ask/quote actions, or Code agent prompt/MCP injection; hidden for remote clients and
+  `code_session_not_local` stubs). The sidebar has **Code** in the header, the filter, and a folder menu
   entry; all hidden for remote clients.
 - **Tabs and one split.** `layout.ts` holds the reducer: a tab has one or two panes (right or down,
   draggable ratio 0.15 to 0.85), closing a pane collapses the split, closing the last tab leaves an
@@ -245,11 +248,12 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 
 Backend `backend/tests/terminal/` (real shells: echo, resize, exit, `close_session`, `close_all`,
 lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts), `backend/tests/store/test_code_sessions.py`,
+`backend/tests/session/test_session_files_api.py`, `backend/tests/store/test_folder_files.py`,
 `backend/tests/sync/test_sync.py`, `backend/tests/shell/folder_picker_probe.py` (offscreen Qt). The
 fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` was generated for this repo
-(AGPL). Frontend lifecycle tests live in `live-xterm.svelte.test.ts`. The `code-session` and
-`code-terminal-settings` flows cover switching sessions and terminal accessibility settings
-([feature map](../feature-map.md#code-sessions)).
+(AGPL). Frontend lifecycle tests live in `live-xterm.svelte.test.ts`. The `code-session`,
+`code-session-files`, and `code-terminal-settings` flows cover switching sessions, the Files panel,
+and terminal accessibility settings ([feature map](../feature-map.md#code-sessions)).
 
 ## Traps
 

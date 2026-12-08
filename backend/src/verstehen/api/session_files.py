@@ -35,6 +35,7 @@ router = APIRouter(
         400: {"model": ApiError},
         403: {"model": ApiError},
         404: {"model": ApiError},
+        409: {"model": ApiError},
     }
 )
 

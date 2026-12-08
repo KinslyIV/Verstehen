@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-07 (folder files; graph labels split between whole characters; adaptive
+> PRs. Last update: 2026-12-08 (Code session Files panel and Copy path; folder files; graph labels split between whole characters; adaptive
 > question layout and reading position ported).
 
 ## Where we are
@@ -19,6 +19,10 @@
   folders and files that every Teaching, Practice, and Chat session in it and its subfolders can
   read, live. Its orchestrator decisions wait for your review in
   [decisions](decisions.md#waiting-for-your-review).
+- **Code session Files panel & Copy path:** local desktop Code sessions now get a viewer-only
+  **Files** right-panel tab (explicit attachments plus inherited sidebar-folder roots, with no Side
+  chat, Ask/quote buttons, or Code agent prompt/MCP injection), and all sessions and folder-files
+  dialogs have a **Copy path** button on every attached or browsed file and folder.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
 
 ## Next

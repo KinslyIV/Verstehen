@@ -11,7 +11,8 @@ test.use({
 	viewport: { width: 1600, height: 900 }
 });
 
-test('folder-files-attach', async ({ page, request, projectFolder }, testInfo) => {
+test('folder-files-attach', async ({ page, context, request, projectFolder }, testInfo) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await writeFile(resolve(projectFolder, 'notes.md'), '# Shelf notes\n\nShared by the folder.\n');
 	const created = await request.post('/api/graph/sources', {
 		data: { action: 'create-folder', name: 'Shelf', parent_id: null }
@@ -29,6 +30,8 @@ test('folder-files-attach', async ({ page, request, projectFolder }, testInfo) =
 	await expect(dialog).toContainText('Sessions in this folder and its subfolders can read these.');
 	await dialog.getByRole('button', { name: '+ Folder' }).click();
 	await expect(dialog.getByTestId('folder-file-item')).toHaveCount(1);
+	await dialog.getByRole('button', { name: `Copy path of ${basename(projectFolder)}` }).click();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(projectFolder);
 	await page.screenshot({ path: testInfo.outputPath('dialog.png'), animations: 'disabled' });
 	await page.keyboard.press('Escape');
 	await expect(dialog).toHaveCount(0);

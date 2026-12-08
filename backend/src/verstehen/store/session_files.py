@@ -83,12 +83,12 @@ class SessionFilesStore:
         )
 
     async def inherited(self, session_id: str) -> list[InheritedPath]:
-        """Roots attached to the session's folder and its ancestors, nearest first; none for code."""
+        """Roots attached to the session's folder and its ancestors, nearest first."""
         async with self.database.read() as connection:
             async with connection.execute(
                 "SELECT json_extract(p.payload, '$.folder_id') "
                 "FROM graph_source_placements p JOIN sessions s ON s.id = p.id "
-                "WHERE p.id = ? AND s.kind != 'code'",
+                "WHERE p.id = ?",
                 (session_id,),
             ) as cursor:
                 placement = await cursor.fetchone()

@@ -150,14 +150,63 @@ def test_a_pasted_path_that_is_unsafe_or_not_a_readable_image_is_refused(
         assert response.json()["error"]
 
 
-def test_unknown_and_code_sessions_are_refused(
+def test_unknown_and_non_local_code_sessions_are_refused_while_local_code_sessions_work(
     client: TestClient, tmp_path: Path, library: Path
 ):
     assert client.get("/api/files/sessions/missing").status_code == 404
     assert attach(client, "missing", library).status_code == 404
-    code = client.post("/api/code/sessions", json={"folder": str(tmp_path)})
+
+    project = tmp_path / "project"
+    project.mkdir()
+    code = client.post("/api/code/sessions", json={"folder": str(project)})
     assert code.status_code == 200
-    assert client.get(f"/api/files/sessions/{code.json()['id']}").status_code == 400
+    code_id = code.json()["id"]
+
+    initial = client.get(f"/api/files/sessions/{code_id}")
+    assert initial.status_code == 200
+    assert initial.json()["attachments"] == []
+
+    attached = attach(client, code_id, library)
+    assert attached.status_code == 200
+    assert [item["path"] for item in attached.json()["attachments"]] == [str(library)]
+    assert tree(client, code_id, library).status_code == 200
+    assert content(client, code_id, library / "notes" / "ch1.md").status_code == 200
+
+    tab_path = str(library / "notes" / "ch1.md")
+    saved = client.put(
+        f"/api/files/sessions/{code_id}/state",
+        json={"tabs": [{"path": tab_path}], "active_path": tab_path, "tree_open": True},
+    )
+    assert saved.status_code == 200
+    assert [item["path"] for item in saved.json()["viewer_state"]["tabs"]] == [tab_path]
+
+    detached = client.delete(
+        f"/api/files/sessions/{code_id}/attachments", params={"path": str(library)}
+    )
+    assert detached.status_code == 200
+    assert detached.json()["attachments"] == []
+    assert detached.json()["viewer_state"]["tabs"] == []
+
+    folder_id = make_folder(client, "Course")
+    attach_folder(client, folder_id, library)
+    move_session(client, code_id, folder_id)
+    inherited = client.get(f"/api/files/sessions/{code_id}").json()
+    assert [(item["name"], item["folder_name"]) for item in inherited["inherited"]] == [
+        ("library", "Course")
+    ]
+    assert content(client, code_id, library / "notes" / "ch1.md").status_code == 200
+
+    sessions_store = cast(
+        FastAPI, client.app
+    ).state.session_files_service.sessions_store
+    assert client.portal is not None
+    remote_code = client.portal.call(
+        lambda: sessions_store.create("Remote code", kind="code")
+    )
+    refused = client.get(f"/api/files/sessions/{remote_code.id}")
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "code_session_not_local"
+    assert attach(client, remote_code.id, library).status_code == 409
 
 
 def test_attach_detach_and_dedupe_keep_the_disk_untouched(

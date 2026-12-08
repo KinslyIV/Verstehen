@@ -171,7 +171,9 @@
 		const abort = new AbortController();
 		restoreAbort = abort;
 		restoreError = null;
+		hostedElsewhere = false;
 		const known = getLiveCodeSession(id);
+		panel?.setCodeFilesAvailable?.(known !== undefined);
 		folder = known?.folder ?? folder;
 		loading = known === undefined;
 		try {
@@ -180,6 +182,7 @@
 				listTerminalAgents(abort.signal).catch(() => [{ kind: 'shell' as const, label: 'Shell' }])
 			]);
 			if (disposed || abort.signal.aborted) return;
+			panel?.setCodeFilesAvailable?.(true);
 			folder = detail.folder;
 			agents = available.length ? available : [{ kind: 'shell', label: 'Shell' }];
 			knownAgents = agents;
@@ -194,6 +197,7 @@
 			if (cause instanceof ApiError && cause.code === 'code_session_not_local') {
 				hostedElsewhere = true;
 				panel?.setCodeControls?.(null);
+				panel?.setCodeFilesAvailable?.(false);
 				return;
 			}
 			restoreError = cause instanceof Error ? cause.message : 'Could not open Code session.';
@@ -221,6 +225,7 @@
 			disposed = true;
 			restoreAbort?.abort();
 			panel?.setCodeControls?.(null);
+			panel?.setCodeFilesAvailable?.(false);
 		};
 	});
 </script>

@@ -138,7 +138,7 @@ export class SessionController {
 	);
 	readonly jobs: JobsFeed;
 	readonly side: SideChatFeed;
-	/** The attached files and viewer; desktop clients only, never for Code sessions. */
+	/** The attached files and viewer; desktop clients only. */
 	files = $state.raw<SessionFilesController | null>(null);
 	/** The open question's unsubmitted text, mirrored by the dock for side asks. */
 	working = '';
@@ -173,8 +173,7 @@ export class SessionController {
 		this.runAcceptsImages = record.turn_in_flight
 			? (record.running_accepts_images ?? this.runAcceptsImages)
 			: null;
-		if (!this.files && record.kind !== 'code' && clientMode() !== 'remote')
-			this.files = new SessionFilesController(this.id);
+		if (!this.files && clientMode() !== 'remote') this.files = new SessionFilesController(this.id);
 		this.saved = record.entries;
 		this.live = this.live.filter(
 			(entry) => !ids.has(entry.entry_id) && (record.turn_in_flight || entry.kind !== 'tool_result')

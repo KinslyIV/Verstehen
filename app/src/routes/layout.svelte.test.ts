@@ -10,21 +10,33 @@ import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 import appHtml from '../app.html?raw';
 
-const { gotoCalls, renameRequests, sessionRequests, itemRequests, subscribers, navigated } =
-	vi.hoisted(() => ({
-		gotoCalls: vi.fn(),
-		renameRequests: vi.fn(async (id: string, title: string) => ({ id, title })),
-		sessionRequests: vi.fn(async () => []),
-		itemRequests: vi.fn(async (id: string) => ({
-			id,
-			title: 'Algebra',
-			kind: 'teach',
-			updated_at: '2026-01-01T00:00:00Z',
-			busy: false
-		})),
-		subscribers: new Set<(event: Notification) => void>(),
-		navigated: new Set<(navigation: unknown) => void>()
-	}));
+const {
+	gotoCalls,
+	renameRequests,
+	sessionRequests,
+	itemRequests,
+	sessionFilesRequests,
+	subscribers,
+	navigated
+} = vi.hoisted(() => ({
+	gotoCalls: vi.fn(),
+	renameRequests: vi.fn(async (id: string, title: string) => ({ id, title })),
+	sessionRequests: vi.fn(async () => []),
+	itemRequests: vi.fn(async (id: string) => ({
+		id,
+		title: 'Algebra',
+		kind: 'teach',
+		updated_at: '2026-01-01T00:00:00Z',
+		busy: false
+	})),
+	sessionFilesRequests: vi.fn(async () => ({
+		attachments: [],
+		inherited: [],
+		viewer_state: { tabs: [], active_path: null, tree_open: true }
+	})),
+	subscribers: new Set<(event: Notification) => void>(),
+	navigated: new Set<(navigation: unknown) => void>()
+}));
 
 vi.mock('$app/navigation', () => ({
 	goto: async (...args: unknown[]) => {
@@ -34,74 +46,94 @@ vi.mock('$app/navigation', () => ({
 		navigated.add(callback);
 	}
 }));
-vi.mock('#lib/api/client.js', async (original) => ({
-	...(await original<typeof import('#lib/api/client.js')>()),
-	getSession: async (id: string) => ({
-		id,
-		title: id === 'two' ? 'Geometry' : 'Algebra',
-		kind: 'teach',
-		turn_in_flight: false,
-		turn_error: null,
-		side_segments: { by_entry: { a: 'a' }, entry_points: { a: 'a' }, current: 'a' },
-		entries: [
-			{
-				kind: 'assistant',
-				entry_id: 'a',
-				stop_reason: 'stop',
-				parts: [{ type: 'text', text: 'Slope is rise over run.' }]
-			}
-		]
-	}),
-	getJobs: async () => ({ jobs: [], turn_in_flight: false }),
-	getExtractionStatus: async () => [],
-	getSideChats: async () => ({ threads: [], answering: {} }),
-	getModels: async () => ({ accounts: [], slots: {} }),
-	refreshModels: async () => {},
-	listChatGPTAccounts: async () => [],
-	getClaudeCode: async () => ({ state: 'not_installed', tested_version: '2.1.327' }),
-	getSettings: async () => ({ models: {}, background: { chatgpt: true, claude_code: true } }),
-	getSyncStatus: async () => ({
-		enabled: false,
-		device_id: 'dev-1',
-		server_url: null,
-		status: 'disabled',
-		last_pushed_seq: 0,
-		last_pulled_seq: 0,
-		last_error: null,
-		last_sync_at: null,
-		pending_changes: 0,
-		deferred_sessions: [],
-		ssh_user: null,
-		ssh_port: null,
-		server_device_id: null,
-		device_identity_missing: false
-	}),
-	getServerInstallStatus: async () => ({
-		state: 'idle',
-		mode: 'install',
-		steps: [],
-		logs: [],
-		host_key: null,
-		error: null,
-		error_code: null
-	}),
-	listSessions: sessionRequests,
-	getSessionItem: itemRequests,
-	renameSession: renameRequests,
-	streamNotifications: (
-		receive: (event: Notification) => void,
-		signal: AbortSignal,
-		opened?: () => void
-	) =>
-		new Promise<void>((resolve) => {
-			subscribers.add(receive);
-			opened?.();
-			signal.addEventListener('abort', () => {
-				subscribers.delete(receive);
-				resolve();
-			});
-		})
-}));
+vi.mock('#lib/api/client.js', async (original) => {
+	const actual = await original<typeof import('#lib/api/client.js')>();
+	return {
+		...actual,
+		getSession: async (id: string) => ({
+			id,
+			title: id === 'two' ? 'Geometry' : id.startsWith('code-') ? 'Code App' : 'Algebra',
+			kind: id.startsWith('code-') ? 'code' : 'teach',
+			turn_in_flight: false,
+			turn_error: null,
+			side_segments: id.startsWith('code-')
+				? { by_entry: {}, entry_points: {}, current: null }
+				: { by_entry: { a: 'a' }, entry_points: { a: 'a' }, current: 'a' },
+			entries: id.startsWith('code-')
+				? []
+				: [
+						{
+							kind: 'assistant',
+							entry_id: 'a',
+							stop_reason: 'stop',
+							parts: [{ type: 'text', text: 'Slope is rise over run.' }]
+						}
+					]
+		}),
+		getCodeSession: async (id: string) => {
+			if (id === 'code-remote')
+				throw new actual.ApiError(
+					409,
+					'code_session_not_local',
+					'This Code session runs on another device'
+				);
+			return { id, title: 'Code App', folder: '/work/app', layout: null, terminals: [] };
+		},
+		restoreCodeSession: async () => ({ layout: { tabs: [], activeTabId: null }, panes: [] }),
+		listTerminalAgents: async () => [{ kind: 'shell', label: 'Shell' }],
+		getSessionCoverage: async () => ({ covered: 0, total: 0, running: false }),
+		getSessionFiles: sessionFilesRequests,
+		getJobs: async () => ({ jobs: [], turn_in_flight: false }),
+		getExtractionStatus: async () => [],
+		getSideChats: async () => ({ threads: [], answering: {} }),
+		getModels: async () => ({ accounts: [], slots: {} }),
+		refreshModels: async () => {},
+		listChatGPTAccounts: async () => [],
+		getClaudeCode: async () => ({ state: 'not_installed', tested_version: '2.1.327' }),
+		getSettings: async () => ({ models: {}, background: { chatgpt: true, claude_code: true } }),
+		getSyncStatus: async () => ({
+			enabled: false,
+			device_id: 'dev-1',
+			server_url: null,
+			status: 'disabled',
+			last_pushed_seq: 0,
+			last_pulled_seq: 0,
+			last_error: null,
+			last_sync_at: null,
+			pending_changes: 0,
+			deferred_sessions: [],
+			ssh_user: null,
+			ssh_port: null,
+			server_device_id: null,
+			device_identity_missing: false
+		}),
+		getServerInstallStatus: async () => ({
+			state: 'idle',
+			mode: 'install',
+			steps: [],
+			logs: [],
+			host_key: null,
+			error: null,
+			error_code: null
+		}),
+		listSessions: sessionRequests,
+		getSessionItem: itemRequests,
+		renameSession: renameRequests,
+		streamNotifications: (
+			receive: (event: Notification) => void,
+			signal: AbortSignal,
+			opened?: () => void
+		) =>
+			new Promise<void>((resolve) => {
+				subscribers.add(receive);
+				opened?.();
+				signal.addEventListener('abort', () => {
+					subscribers.delete(receive);
+					resolve();
+				});
+			})
+	};
+});
 
 declare module 'vitest/browser' {
 	interface BrowserCommands {
@@ -123,6 +155,7 @@ beforeEach(() => {
 	returnPath.reset();
 	sessionRequests.mockClear();
 	itemRequests.mockClear();
+	sessionFilesRequests.mockClear();
 	navigated.clear();
 	localStorage.clear();
 	document.cookie = 'sidebar_state=; path=/; max-age=0';
@@ -424,4 +457,37 @@ test('settings_dialog_closes_on_escape_when_opened_above_an_existing_dialog', as
 	} finally {
 		underlying.remove();
 	}
+});
+
+test('code_session_shows_only_the_files_right_panel_and_ignores_ctrl_j', async () => {
+	await render(Lesson, { sessionId: 'code-local' });
+	const toggle = page.getByRole('button', { name: 'Toggle right panel' });
+	await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+
+	await userEvent.keyboard('{Control>}j{/Control}');
+	await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
+
+	await toggle.click();
+	await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
+	const panel = page.getByRole('complementary', { name: 'Files' });
+	await expect.element(panel).toBeVisible();
+	await expect.element(panel.getByRole('tab', { name: 'Files', exact: true })).toBeVisible();
+	for (const label of ['Plan', 'Jobs', 'Side chat', 'Activity'])
+		await expect
+			.element(panel.getByRole('tab', { name: label, exact: true }))
+			.not.toBeInTheDocument();
+	await expect
+		.element(panel.getByText('Attach a folder or file to read it here beside your terminals.'))
+		.toBeVisible();
+});
+
+test('non_local_code_session_hides_the_files_panel_and_toggle', async () => {
+	localStorage.setItem('verstehen-right-panel-open', 'true');
+	await render(Lesson, { sessionId: 'code-remote' });
+	await expect.element(page.getByText(/Open on the laptop/)).toBeVisible();
+	expect(sessionFilesRequests).not.toHaveBeenCalled();
+	await expect
+		.element(page.getByRole('button', { name: 'Toggle right panel' }))
+		.not.toBeInTheDocument();
+	await expect.element(page.getByRole('complementary')).not.toBeInTheDocument();
 });

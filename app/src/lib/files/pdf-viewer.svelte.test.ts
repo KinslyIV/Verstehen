@@ -85,6 +85,12 @@ test('pages_render_a_canvas_and_an_aligned_text_layer_with_page_numbers', async 
 	expect(screen.container.querySelectorAll('[data-testid="pdf-page"]')).toHaveLength(3);
 });
 
+test('omitting_onaskpage_hides_the_ask_page_button', async () => {
+	const screen = await mount();
+	await expect.element(screen.getByTestId('pdf-page-input')).toBeVisible();
+	await expect.element(screen.getByTestId('pdf-ask-page')).not.toBeInTheDocument();
+});
+
 test('jumping_to_a_page_and_asking_about_it_use_the_current_page', async () => {
 	const onaskpage = vi.fn();
 	const onstatechange = vi.fn();

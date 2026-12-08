@@ -22,7 +22,10 @@ test('code-session', async ({ page, projectFolder }) => {
 	await expect(page.getByTestId('code-pane-close')).toHaveCount(0);
 	await expect(page.getByTestId('code-tab').first()).toHaveText('Shell');
 	await expect(page.getByPlaceholder('What do you want to learn?')).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
+		'aria-expanded',
+		'false'
+	);
 	await expect(page.getByTestId('phase-chip')).toHaveCount(0);
 	const panes = page.locator('[data-terminal-pane]');
 	await expect(panes).toHaveCount(1);
