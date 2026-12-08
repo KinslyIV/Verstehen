@@ -29,7 +29,7 @@
 	aria-label={copied ? `Copied path of ${name}` : `Copy path of ${name}`}
 	title={copied ? 'Copied' : `Copy path (${path})`}
 	class={cn(
-		'shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground',
+		'inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground coarse:size-11',
 		className,
 		copied && 'opacity-100'
 	)}

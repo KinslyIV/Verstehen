@@ -11,8 +11,8 @@ export interface PlanPanel {
 	attachFolder?: () => void;
 	/** The Code page's folder badge, tabs, and buttons, shown in the app's top bar. */
 	setCodeControls?: (controls: Snippet | null) => void;
-	/** Marks whether a Code session's files and terminals live on another device. */
-	setCodeHostedElsewhere?: (hostedElsewhere: boolean) => void;
+	/** Enables the Files panel once a Code session is confirmed local to this device. */
+	setCodeFilesAvailable?: (available: boolean) => void;
 }
 
 const planPanelKey = Symbol('plan panel');

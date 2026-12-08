@@ -195,15 +195,19 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Session files & document viewer
 
-- **In-app document tree & viewer (Step 1, implemented, PR #64):** Verstehen-only
-  (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with no attached
-  file tree or in-app document viewer). Teaching, Practice, and Chat sessions gain a desktop-only
-  `Files` tab in the right panel (widened to max 65%), live laptop-only attached folders and
-  individual files stored in local SQLite (`session_files`, never synced) with persisted open tabs
-  and reading position, session-scoped `SourceAccess` and path awareness, embedded PDF.js /
-  Markdown / code / image viewers, **Ask** + **Side chat** selection actions, and structured
-  `UserEntry.references` rendered as read-only citation cards (they do not open the file).
-  Visual PDF snipping waits for Step 2.
+- **In-app document tree & viewer (Step 1, implemented, PR #64; extended to Code sessions & Copy path):**
+  Verstehen-only (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with
+  no attached file tree or in-app document viewer). Teaching, Practice, Chat, and local desktop Code
+  sessions gain a desktop-only `Files` tab in the right panel (widened to max 65%), live
+  laptop-only attached folders and individual files stored in local SQLite (`session_files`, never
+  synced) with persisted open tabs and reading position, embedded PDF.js / Markdown / code / image
+  viewers, and **Copy path** on every attached, inherited, subfolder, and file row (plus the folder
+  Files dialog). Teaching, Practice, and Chat sessions also expose session-scoped `SourceAccess` and
+  path awareness, **Ask** + **Side chat** selection actions, and structured `UserEntry.references`
+  rendered as read-only citation cards (they do not open the file); Code sessions keep `Files`
+  viewer-only (explicit attachments plus inherited sidebar-folder roots, no Side chat, Ask/quote
+  buttons, or Code agent prompt/MCP wiring, and hidden on remote clients and `code_session_not_local`
+  stubs). Visual PDF snipping waits for Step 2.
 - **Folder attachments are read live from the folder chain:** a session reads the attachments of
   its folder and every ancestor when it needs them. Alternative: copy them into the session when
   it is created. Consequence: moving a session into or out of a folder changes its files at once.

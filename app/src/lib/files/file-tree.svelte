@@ -27,7 +27,8 @@
 	);
 	const rowClass =
 		'flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-accent';
-	const hoverAction = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
+	const hoverAction =
+		'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 coarse:opacity-100';
 </script>
 
 {#snippet directoryRows(root: string, directory: string, depth: number, chain: string[])}
@@ -141,7 +142,7 @@
 		{#if detachable}
 			<button
 				type="button"
-				class="shrink-0 rounded-sm p-1 text-muted-foreground {hoverAction} hover:bg-accent hover:text-foreground"
+				class="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground {hoverAction} hover:bg-accent hover:text-foreground coarse:size-11"
 				aria-label="Detach {item.name}"
 				onclick={() => void files.detach(item.path)}
 			>

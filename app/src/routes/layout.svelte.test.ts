@@ -10,21 +10,33 @@ import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 import appHtml from '../app.html?raw';
 
-const { gotoCalls, renameRequests, sessionRequests, itemRequests, subscribers, navigated } =
-	vi.hoisted(() => ({
-		gotoCalls: vi.fn(),
-		renameRequests: vi.fn(async (id: string, title: string) => ({ id, title })),
-		sessionRequests: vi.fn(async () => []),
-		itemRequests: vi.fn(async (id: string) => ({
-			id,
-			title: 'Algebra',
-			kind: 'teach',
-			updated_at: '2026-01-01T00:00:00Z',
-			busy: false
-		})),
-		subscribers: new Set<(event: Notification) => void>(),
-		navigated: new Set<(navigation: unknown) => void>()
-	}));
+const {
+	gotoCalls,
+	renameRequests,
+	sessionRequests,
+	itemRequests,
+	sessionFilesRequests,
+	subscribers,
+	navigated
+} = vi.hoisted(() => ({
+	gotoCalls: vi.fn(),
+	renameRequests: vi.fn(async (id: string, title: string) => ({ id, title })),
+	sessionRequests: vi.fn(async () => []),
+	itemRequests: vi.fn(async (id: string) => ({
+		id,
+		title: 'Algebra',
+		kind: 'teach',
+		updated_at: '2026-01-01T00:00:00Z',
+		busy: false
+	})),
+	sessionFilesRequests: vi.fn(async () => ({
+		attachments: [],
+		inherited: [],
+		viewer_state: { tabs: [], active_path: null, tree_open: true }
+	})),
+	subscribers: new Set<(event: Notification) => void>(),
+	navigated: new Set<(navigation: unknown) => void>()
+}));
 
 vi.mock('$app/navigation', () => ({
 	goto: async (...args: unknown[]) => {
@@ -70,11 +82,7 @@ vi.mock('#lib/api/client.js', async (original) => {
 		restoreCodeSession: async () => ({ layout: { tabs: [], activeTabId: null }, panes: [] }),
 		listTerminalAgents: async () => [{ kind: 'shell', label: 'Shell' }],
 		getSessionCoverage: async () => ({ covered: 0, total: 0, running: false }),
-		getSessionFiles: async () => ({
-			attachments: [],
-			inherited: [],
-			viewer_state: { tabs: [], active_path: null, tree_open: true }
-		}),
+		getSessionFiles: sessionFilesRequests,
 		getJobs: async () => ({ jobs: [], turn_in_flight: false }),
 		getExtractionStatus: async () => [],
 		getSideChats: async () => ({ threads: [], answering: {} }),
@@ -147,6 +155,7 @@ beforeEach(() => {
 	returnPath.reset();
 	sessionRequests.mockClear();
 	itemRequests.mockClear();
+	sessionFilesRequests.mockClear();
 	navigated.clear();
 	localStorage.clear();
 	document.cookie = 'sidebar_state=; path=/; max-age=0';
@@ -473,8 +482,10 @@ test('code_session_shows_only_the_files_right_panel_and_ignores_ctrl_j', async (
 });
 
 test('non_local_code_session_hides_the_files_panel_and_toggle', async () => {
+	localStorage.setItem('verstehen-right-panel-open', 'true');
 	await render(Lesson, { sessionId: 'code-remote' });
 	await expect.element(page.getByText(/Open on the laptop/)).toBeVisible();
+	expect(sessionFilesRequests).not.toHaveBeenCalled();
 	await expect
 		.element(page.getByRole('button', { name: 'Toggle right panel' }))
 		.not.toBeInTheDocument();

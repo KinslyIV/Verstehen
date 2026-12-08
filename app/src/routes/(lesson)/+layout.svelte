@@ -67,13 +67,13 @@
 	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
 	let codeControls = $state.raw<Snippet | null>(null);
-	let codeHostedElsewhere = $state(false);
+	let codeFilesAvailable = $state(false);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
 	const onPluginView = $derived(page.route.id === '/(lesson)/plugin/[id]/[view]');
 	const onSession = $derived(page.route.id === '/(lesson)/session/[id]');
 	const inSession = $derived(onSession || (!onGraph && !onPluginView && !!watched));
 	const isCodeSession = $derived(watched?.isCode ?? false);
-	const codePanelAllowed = $derived(desktopClient && !codeHostedElsewhere);
+	const codePanelAllowed = $derived(desktopClient && codeFilesAvailable);
 	const sessionFiles = $derived(
 		isCodeSession
 			? codePanelAllowed
@@ -149,11 +149,11 @@
 	setPlanPanel({
 		watch(controller) {
 			watched = controller;
-			codeHostedElsewhere = false;
+			codeFilesAvailable = false;
 			return () => {
 				if (watched === controller) {
 					watched = undefined;
-					codeHostedElsewhere = false;
+					codeFilesAvailable = false;
 				}
 			};
 		},
@@ -176,8 +176,8 @@
 		setCodeControls(controls) {
 			codeControls = controls;
 		},
-		setCodeHostedElsewhere(hosted) {
-			codeHostedElsewhere = hosted;
+		setCodeFilesAvailable(available) {
+			codeFilesAvailable = available;
 		}
 	});
 

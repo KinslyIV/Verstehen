@@ -117,7 +117,7 @@
 						<CopyPathButton path={item.path} name={item.name} class="hover:bg-background" />
 						<button
 							type="button"
-							class="shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-40"
+							class="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-40 coarse:size-11"
 							aria-label="Detach {item.name}"
 							disabled={busy}
 							onclick={() => void change(() => detachFolderFile(folder.id, item.path))}
