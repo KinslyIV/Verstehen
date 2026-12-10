@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-08 (Code session Files panel and Copy path; folder files; graph labels split between whole characters; adaptive
+> PRs. Last update: 2026-12-10 (Code session Files panel and Copy path; folder files; graph labels split between whole characters; adaptive
 > question layout and reading position ported).
 
 ## Where we are
@@ -23,6 +23,8 @@
   **Files** right-panel tab (explicit attachments plus inherited sidebar-folder roots, with no Side
   chat, Ask/quote buttons, or Code agent prompt/MCP injection), and all sessions and folder-files
   dialogs have a **Copy path** button on every attached or browsed file and folder.
+- **Files manual refresh:** the toolbar’s **Refresh files** updates roots, expanded folders, and
+  the active document from disk while keeping tabs and reading positions.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
 - **Idle cache cleanup:** navigation and hidden windows release global Markdown caches after five
   quiet seconds, before desktop GC; finished turns retain settled caches for reading.

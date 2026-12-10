@@ -401,3 +401,172 @@ test('a_listing_that_finishes_after_its_root_vanished_is_dropped', async () => {
 	await listing;
 	expect(files.directories.size).toBe(0);
 });
+
+test('manual_refresh_relists_expanded_directories_in_place_and_forgets_collapsed_caches', async () => {
+	const files = await loaded();
+	const sub: api.TreeEntry = { name: 'sub', path: '/notes/sub', kind: 'folder' };
+	vi.mocked(api.listSessionFileTree).mockResolvedValueOnce([sub]).mockResolvedValueOnce([]);
+	await files.toggleDir('/notes', '/notes');
+	await files.toggleDir('/notes', '/notes/sub');
+	await files.toggleDir('/notes', '/notes/sub');
+	const original = files.directories.get(directoryKey('/notes', '/notes'));
+	let finish!: (entries: api.TreeEntry[]) => void;
+	vi.mocked(api.listSessionFileTree).mockReturnValueOnce(
+		new Promise((resolve) => (finish = resolve))
+	);
+	const refreshing = files.refreshAll();
+	await vi.advanceTimersByTimeAsync(0);
+	expect(files.refreshing).toBe(true);
+	expect(files.directories.get(directoryKey('/notes', '/notes'))).toBe(original);
+	expect(files.directories.has(directoryKey('/notes', '/notes/sub'))).toBe(false);
+	await files.refreshAll();
+	finish([sub]);
+	await refreshing;
+	expect(files.refreshing).toBe(false);
+	expect(files.reloadToken).toBe(1);
+	vi.mocked(api.listSessionFileTree).mockResolvedValueOnce([
+		{ name: 'new.txt', path: '/notes/sub/new.txt', kind: 'file' }
+	]);
+	await files.toggleDir('/notes', '/notes/sub');
+	expect(files.directories.get(directoryKey('/notes', '/notes/sub'))).toMatchObject({
+		entries: [{ name: 'new.txt' }]
+	});
+});
+
+test('manual_refresh_prunes_deleted_expanded_subtrees_before_listing_children', async () => {
+	const files = await loaded();
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	for (const path of ['/notes/sub/deep', '/notes/sub', '/notes'])
+		await files.toggleDir('/notes', path);
+	vi.mocked(api.listSessionFileTree).mockClear();
+	await files.refreshAll();
+	expect(api.listSessionFileTree).toHaveBeenCalledTimes(1);
+	expect([...files.expanded]).toEqual([directoryKey('/notes', '/notes')]);
+	expect([...files.directories.keys()]).toEqual([directoryKey('/notes', '/notes')]);
+});
+
+test('manual_refresh_reads_roots_and_relists_expanded_children_shallowest_first', async () => {
+	const files = await loaded();
+	const sub: api.TreeEntry = { name: 'sub', path: '/notes/sub', kind: 'folder' };
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/notes', '/notes/sub');
+	await files.toggleDir('/notes', '/notes');
+	vi.mocked(api.listSessionFileTree)
+		.mockClear()
+		.mockResolvedValueOnce([sub])
+		.mockResolvedValueOnce([]);
+	vi.mocked(api.getSessionFiles).mockResolvedValue(
+		state([folder], { tree_open: true }, [shelfRoot])
+	);
+	await files.refreshAll();
+	expect(files.inherited).toEqual([shelfRoot]);
+	expect(vi.mocked(api.listSessionFileTree).mock.calls.map((call) => call[2])).toEqual(['', 'sub']);
+});
+
+test('manual_refresh_forgets_missing_roots_and_detached_roots', async () => {
+	const files = await loaded(state([folder, other]));
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/notes', '/notes');
+	await files.toggleDir('/lib', '/lib');
+	files.openTab('/lib/a.md');
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([{ ...folder, exists: false }]));
+	vi.mocked(api.listSessionFileTree).mockClear();
+	await files.refreshAll();
+	expect(files.attachments[0].exists).toBe(false);
+	expect(files.tabs).toEqual([]);
+	expect(files.directories.size).toBe(0);
+	expect(files.expanded.size).toBe(0);
+	expect(api.listSessionFileTree).not.toHaveBeenCalled();
+});
+
+test('automatic_refresh_preserves_cached_directories_and_does_not_reload_viewers', async () => {
+	const files = await loaded();
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/notes', '/notes');
+	const listing = files.directories.get(directoryKey('/notes', '/notes'));
+	await files.refresh();
+	expect(files.reloadToken).toBe(0);
+	expect(files.directories.get(directoryKey('/notes', '/notes'))).toBe(listing);
+	expect(api.listSessionFileTree).toHaveBeenCalledTimes(1);
+});
+
+test('failed_root_refresh_preserves_tree_and_document_and_releases_the_refresh_guard', async () => {
+	const files = await loaded();
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/notes', '/notes');
+	vi.mocked(api.getSessionFiles).mockRejectedValueOnce(new Error('Offline'));
+	await files.refreshAll();
+	expect(files.error).toBe('Offline');
+	expect(files.refreshing).toBe(false);
+	expect(files.reloadToken).toBe(0);
+	expect(files.directories.size).toBe(1);
+	await files.refreshAll();
+	expect(files.error).toBeNull();
+	expect(files.reloadToken).toBe(1);
+});
+
+test('disposing_during_manual_refresh_drops_the_listing_and_skips_document_reload', async () => {
+	const files = await loaded();
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/notes', '/notes');
+	let finish!: (entries: api.TreeEntry[]) => void;
+	vi.mocked(api.listSessionFileTree).mockReturnValueOnce(
+		new Promise((resolve) => (finish = resolve))
+	);
+	const refreshing = files.refreshAll();
+	await vi.advanceTimersByTimeAsync(0);
+	files.dispose();
+	finish([{ name: 'new.txt', path: '/notes/new.txt', kind: 'file' }]);
+	await refreshing;
+	expect(files.reloadToken).toBe(0);
+	expect(files.refreshing).toBe(false);
+	expect(files.directories.get(directoryKey('/notes', '/notes'))).toEqual({
+		status: 'ready',
+		entries: []
+	});
+});
+
+test('content_urls_bypass_viewer_caches_only_after_manual_refresh', () => {
+	expect(api.sessionFileContentUrl('s1', '/notes/a.png')).toBe(
+		'/api/files/sessions/s1/content?path=%2Fnotes%2Fa.png'
+	);
+	expect(api.sessionFileContentUrl('s1', '/notes/a.png', 2)).toBe(
+		'/api/files/sessions/s1/content?path=%2Fnotes%2Fa.png&v=2'
+	);
+});
+
+test('manual_refresh_wins_over_an_older_directory_listing', async () => {
+	const files = await loaded();
+	let finish!: (entries: api.TreeEntry[]) => void;
+	vi.mocked(api.listSessionFileTree).mockReturnValueOnce(
+		new Promise((resolve) => (finish = resolve))
+	);
+	const listing = files.toggleDir('/notes', '/notes');
+	vi.mocked(api.listSessionFileTree).mockResolvedValueOnce([
+		{ name: 'fresh.txt', path: '/notes/fresh.txt', kind: 'file' }
+	]);
+	await files.refreshAll();
+	finish([]);
+	await listing;
+	expect(files.directories.get(directoryKey('/notes', '/notes'))).toMatchObject({
+		entries: [{ name: 'fresh.txt' }]
+	});
+});
+
+test('manual_refresh_drops_a_directory_detached_while_its_listing_is_pending', async () => {
+	const files = await loaded();
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/notes', '/notes');
+	let finish!: (entries: api.TreeEntry[]) => void;
+	vi.mocked(api.listSessionFileTree).mockReturnValueOnce(
+		new Promise((resolve) => (finish = resolve))
+	);
+	const refreshing = files.refreshAll();
+	await vi.advanceTimersByTimeAsync(0);
+	vi.mocked(api.getSessionFiles).mockResolvedValue(state([]));
+	await files.refresh();
+	finish([]);
+	await refreshing;
+	expect(files.directories.size).toBe(0);
+	expect(files.expanded.size).toBe(0);
+});

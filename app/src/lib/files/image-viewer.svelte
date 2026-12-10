@@ -3,8 +3,12 @@
 	import FileError from './file-error.svelte';
 	import { fileName } from './preview.js';
 
-	let { sessionId, path, onclose }: { sessionId: string; path: string; onclose: () => void } =
-		$props();
+	let {
+		sessionId,
+		path,
+		reloadToken = 0,
+		onclose
+	}: { sessionId: string; path: string; reloadToken?: number; onclose: () => void } = $props();
 	let failed = $state(false);
 </script>
 
@@ -17,7 +21,7 @@
 {:else}
 	<div class="flex h-full items-center justify-center overflow-auto p-4" data-testid="image-viewer">
 		<img
-			src={sessionFileContentUrl(sessionId, path)}
+			src={sessionFileContentUrl(sessionId, path, reloadToken)}
 			alt={fileName(path)}
 			class="max-h-full max-w-full rounded-md border bg-muted/30 object-contain"
 			onerror={() => (failed = true)}

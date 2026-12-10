@@ -212,6 +212,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   viewer-only (explicit attachments plus inherited sidebar-folder roots, no Side chat, Ask/quote
   buttons, or Code agent prompt/MCP wiring, and hidden on remote clients and `code_session_not_local`
   stubs). Visual PDF snipping waits for Step 2.
+- **Manual Refresh files:** re-read roots, refresh the expanded tree, and reload the active viewer
+  with saved reading positions; image/PDF URLs bypass browser caches. Automatic root refreshes stay
+  lightweight. Disk changes appear on demand, without a filesystem watcher.
 - **Folder attachments are read live from the folder chain:** a session reads the attachments of
   its folder and every ancestor when it needs them. Alternative: copy them into the session when
   it is created. Consequence: moving a session into or out of a folder changes its files at once.
