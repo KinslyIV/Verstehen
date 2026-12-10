@@ -32,7 +32,7 @@ test('aborting_while_the_document_is_loading_destroys_the_loading_task_and_worke
 	expect(mocks.destroy).toHaveBeenCalledTimes(1);
 });
 
-test('url_loading_uses_credentials_and_streaming_with_an_owned_worker', async () => {
+test('url_loading_uses_credentials_and_range_fetching_with_an_owned_worker', async () => {
 	const { openPdfDocument } = await import('./pdf-loader.js');
 	const task = {
 		promise: Promise.resolve({}),
@@ -44,7 +44,7 @@ test('url_loading_uses_credentials_and_streaming_with_an_owned_worker', async ()
 		expect.objectContaining({
 			url: '/api/files/sessions/s1/content?path=book.pdf',
 			disableAutoFetch: true,
-			disableStream: false,
+			disableStream: true,
 			withCredentials: true,
 			worker: mocks.worker
 		})

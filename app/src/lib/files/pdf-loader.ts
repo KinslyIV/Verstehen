@@ -34,7 +34,7 @@ export async function openPdfDocument(
 	try {
 		task = pdfjs.getDocument({
 			...(typeof source === 'string'
-				? { url: source, disableAutoFetch: true, disableStream: false, withCredentials: true }
+				? { url: source, disableAutoFetch: true, disableStream: true, withCredentials: true }
 				: { data: source }),
 			worker,
 			cMapUrl: '/pdfjs/cmaps/',
