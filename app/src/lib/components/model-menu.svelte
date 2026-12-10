@@ -162,18 +162,20 @@
 			<p class="pt-3 text-center text-xs text-muted-foreground">No thinking levels</p>
 		{/if}
 	</div>
-	<div class="flex h-14 items-center justify-between gap-3 border-t px-4">
-		<p role="status" class="line-clamp-2 min-w-0 text-xs text-muted-foreground" title={status}>
-			{status ?? ''}
-		</p>
-		{#if ondefault}<Button
-				variant="outline"
-				size="sm"
-				class="shrink-0"
-				disabled={busy || !pick || tab !== 'strong'}
-				onclick={ondefault}
-			>
-				Set as default
-			</Button>{/if}
-	</div>
+	{#if status || ondefault}
+		<div class="flex h-14 items-center justify-between gap-3 border-t px-4">
+			<p role="status" class="line-clamp-2 min-w-0 text-xs text-muted-foreground" title={status}>
+				{status ?? ''}
+			</p>
+			{#if ondefault}<Button
+					variant="outline"
+					size="sm"
+					class="shrink-0"
+					disabled={busy || !pick || tab !== 'strong'}
+					onclick={ondefault}
+				>
+					Set as default
+				</Button>{/if}
+		</div>
+	{/if}
 </div>

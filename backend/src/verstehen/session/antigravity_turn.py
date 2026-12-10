@@ -2,17 +2,22 @@ import asyncio
 import base64
 import contextlib
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import mcp_types as types
-from pydantic_ai import Agent
+from pydantic_ai import Agent, RunContext
+from pydantic_ai.capabilities import AbstractCapability, WrapToolExecuteHandler
+from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import (
     BinaryContent,
     FunctionToolResultEvent,
     ModelMessage,
     ToolReturnPart,
+)
+from pydantic_ai.messages import (
+    ToolCallPart as ModelToolCallPart,
 )
 from pydantic_ai.models.function import (
     AgentInfo,
@@ -64,10 +69,31 @@ if TYPE_CHECKING:
     from verstehen.session.turns import ReplyProgress, TurnService, TurnState
 
 CANCEL_GRACE_SECONDS = 3.0
+TOOL_TIMEOUT_SECONDS = 170.0
 UNMATCHED_CALL = "No tool call is waiting for this request."
 NO_TOOL_RESULT = "The tool call ended without returning a result."
 NO_REPLY = "Antigravity ended its turn without replying."
 STOP_LENGTH = "max_tokens"
+
+
+class AntigravityToolTimeout(AbstractCapability[None]):
+    async def wrap_tool_execute(
+        self,
+        ctx: RunContext[None],
+        *,
+        call: ModelToolCallPart,
+        tool_def: ToolDefinition,
+        args: dict[str, Any],
+        handler: WrapToolExecuteHandler,
+    ) -> Any:
+        deadline = asyncio.timeout(TOOL_TIMEOUT_SECONDS)
+        try:
+            async with deadline:
+                return await handler(args)
+        except TimeoutError as error:
+            if not deadline.expired():
+                raise
+            raise ToolFailed("The tool took too long to finish.") from error
 
 
 @dataclass
@@ -263,6 +289,7 @@ class AgyTurn(AgyListener):
                 "Host the requested tools.",
                 model=FunctionModel(stream_function=self.tool_requests),
                 usage_limits=UsageLimits(request_limit=None),
+                capabilities=[AntigravityToolTimeout()],
             ) as agent_run:
                 async for node in agent_run:
                     if Agent.is_call_tools_node(node):
@@ -549,17 +576,24 @@ class AgyTurn(AgyListener):
         """When a reply's last tool call has its result, hand `agy` what arrived meanwhile as a new prompt."""
         if self.announced or not self.reply_finished():
             return
-        self.end_reply()
         try:
-            blocks = await self.take_updates()
+            blocks = await self.take_updates(before_save=self.end_reply)
         except ValueError as error:
             self.finished.put_nowait(error)
             return
         if blocks:
             await self.send_prompt(blocks)
 
-    async def take_updates(self) -> list[Block]:
-        taken = await self.turns.take_context_updates(self.state)
+    async def take_updates(
+        self, *, before_save: Callable[[], None] | None = None
+    ) -> list[Block]:
+        taken = await self.turns.take_context_updates(
+            self.state,
+            pending_entries=[self.progress.reply, *self.progress.results]
+            if self.progress.reply is not None
+            else (),
+            before_save=before_save,
+        )
         assert self.state.resolved is not None
         return render_messages(
             [

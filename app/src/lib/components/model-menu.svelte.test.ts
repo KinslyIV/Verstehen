@@ -66,3 +66,20 @@ test('the_cheap_and_vision_tabs_never_list_antigravity', async () => {
 		screen.unmount();
 	}
 });
+
+test('an_antigravity_pick_has_no_empty_footer_but_keeps_refresh_status', async () => {
+	const props = {
+		catalog,
+		kind: 'chat' as const,
+		pick: { account: 'antigravity', model: 'gemini-4-neon', thinking_level: 'low' as const },
+		ontab: vi.fn(),
+		onpick: vi.fn()
+	};
+	const screen = await render(ModelMenu, props);
+	await expect.element(page.getByRole('status')).not.toBeInTheDocument();
+	await expect
+		.element(page.getByRole('button', { name: 'Set as default' }))
+		.not.toBeInTheDocument();
+	await screen.rerender({ ...props, refreshing: true });
+	await expect.element(page.getByRole('status')).toHaveTextContent('Refreshing models…');
+});

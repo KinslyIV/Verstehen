@@ -16,6 +16,7 @@ test('antigravity-chat', async ({ page, request }) => {
 	await menu.getByRole('button', { name: 'Gemini 4 Neon', exact: true }).click();
 	await expect(menuButton).toHaveText(/Gemini 4 Neon/);
 	await expect(menu.getByRole('button', { name: 'Set as default' })).toHaveCount(0);
+	await expect(menu.getByRole('status')).toHaveCount(0);
 	await page.screenshot({ path: test.info().outputPath('chat-menu.png'), animations: 'disabled' });
 	await page.keyboard.press('Escape');
 

@@ -108,6 +108,47 @@ def test_an_agy_that_wants_a_sign_in_makes_the_account_need_one(fake_agy):
     asyncio.run(scenario())
 
 
+def test_initialize_failure_is_an_account_refresh_error_and_other_models_are_saved(
+    tmp_path: Path, fake_agy
+):
+    script = tmp_path / "script.json"
+    script.write_text("[]")
+    app = create_app(
+        Settings(
+            tmp_path,
+            fake_model_script=script,
+            agy_command=fake_agy("--initialize-error"),
+        )
+    )
+    with TestClient(app, base_url="http://localhost") as client:
+        assert client.post("/api/models/refresh").status_code == 204
+        accounts = client.get("/api/models").json()["accounts"]
+        agy = next(entry for entry in accounts if entry["account"]["id"] == ACCOUNT_ID)
+        assert "Antigravity refused initialization" in agy["refresh_error"]
+        assert "Initialization failed" in agy["refresh_error"]
+        assert agy["models"] == []
+        assert any(entry["models"] for entry in accounts if entry != agy)
+
+
+def test_first_successful_refresh_saves_the_ready_account_with_its_models(
+    tmp_path: Path, fake_agy
+):
+    script = tmp_path / "script.json"
+    script.write_text("[]")
+    settings = Settings(tmp_path, fake_model_script=script, agy_command=fake_agy())
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        assert client.post("/api/models/refresh").status_code == 204
+        accounts = client.get("/api/models").json()["accounts"]
+        agy = next(entry for entry in accounts if entry["account"]["id"] == ACCOUNT_ID)
+        assert agy["account"]["state"] == "ready"
+        assert agy["models"] and agy["refresh_error"] is None
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        accounts = client.get("/api/models").json()["accounts"]
+        agy = next(entry for entry in accounts if entry["account"]["id"] == ACCOUNT_ID)
+        assert agy["account"]["state"] == "ready"
+        assert agy["models"]
+
+
 def test_the_executable_is_found_on_path_or_in_local_bin(tmp_path: Path):
     local = tmp_path / ".local/bin"
     local.mkdir(parents=True)
@@ -265,13 +306,31 @@ def test_startup_has_one_deadline_and_tears_down_the_process(
     from verstehen.providers.antigravity import client
 
     closed = []
+    deadlines = []
+    reached = []
     close = client.AgyProcess.close
+    request = client.AgyProcess.request
+    timeout = asyncio.timeout
+
+    def track_timeout(delay):
+        deadline = timeout(delay)
+        if delay == client.START_SECONDS:
+            deadlines.append(deadline)
+        return deadline
+
+    async def expire_at_phase(self, method, params):
+        if method == phase:
+            reached.append(method)
+            assert len(deadlines) == 1
+            deadlines[0].reschedule(asyncio.get_running_loop().time())
+        return await request(self, method, params)
 
     async def track_close(self):
         await close(self)
         closed.append(self)
 
-    monkeypatch.setattr(client, "START_SECONDS", 0.3)
+    monkeypatch.setattr(asyncio, "timeout", track_timeout)
+    monkeypatch.setattr(client.AgyProcess, "request", expire_at_phase)
     monkeypatch.setattr(client.AgyProcess, "close", track_close)
 
     async def scenario():
@@ -283,6 +342,7 @@ def test_startup_has_one_deadline_and_tears_down_the_process(
                 model_id="gemini-4-neon-low",
             )
         assert len(closed) == 1
+        assert reached == [phase] and deadlines[0].expired()
         assert closed[0].process.returncode is not None
         assert closed[0].directory is None
 

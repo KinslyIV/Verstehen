@@ -139,6 +139,14 @@ class ProviderService:
         previous = self.catalog_store.get(account.id)
         try:
             models = await adapter.models(account) if account.usable else []
+            account = next(
+                (
+                    current
+                    for current in await adapter.accounts()
+                    if current.id == account.id
+                ),
+                account,
+            )
             entry = AccountCatalog(
                 account=account, models=models, refreshed_at=datetime.now(UTC)
             )

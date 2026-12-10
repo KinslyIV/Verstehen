@@ -33,7 +33,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **One Pydantic AI run hosts our tools for each ACP turn.** Its `FunctionModel` captures the
   instructions and tools, then forwards waiting MCP calls as batches. Alternative: a run per
   call. Consequence: `for_run` toolsets keep their state and retries across calls; the owning
-  task enters, cancels and cleans up the run.
+  task enters, cancels and cleans up the run. A turn-only capability limits every tool execution,
+  including plugin toolsets, to 170 seconds. Alternative: let `agy` time out at 180 seconds.
+  Consequence: execution is cancelled and a tool failure returns before the MCP timeout, so later
+  calls can run without waiting for the timed-out tool.
 - **The Chat agent for Antigravity is built without `ContextUpdates`.** `AgyTurn` takes steers,
   job results, and side updates itself at `agy`'s step boundaries. Alternative: reuse the
   capability. Consequence: the same delivery points, in one more place.

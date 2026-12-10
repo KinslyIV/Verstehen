@@ -30,6 +30,9 @@ class Options:
         self.stall = ""
         self.tool_timeout = 60.0
         self.no_usage = False
+        self.initialize_error = False
+        self.tool_result_only = False
+        self.stop_reason = "end_turn"
         index = 0
         while index < len(arguments):
             argument = arguments[index]
@@ -40,6 +43,13 @@ class Options:
                 self.sign_in_required = True
             elif argument == "--no-usage":
                 self.no_usage = True
+            elif argument == "--initialize-error":
+                self.initialize_error = True
+            elif argument == "--tool-result-only":
+                self.tool_result_only = True
+            elif argument == "--stop-reason":
+                self.stop_reason = arguments[index + 1]
+                index += 1
             elif argument == "--stall":
                 self.stall = arguments[index + 1]
                 index += 1
@@ -142,6 +152,15 @@ class Agent:
         if method == options.stall:
             await asyncio.Event().wait()
         if method == "initialize":
+            if options.initialize_error:
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "error": {"code": -32603, "message": "Initialization failed"},
+                    }
+                )
+                return
             send(
                 {
                     "jsonrpc": "2.0",
@@ -200,6 +219,9 @@ class Agent:
                 if h["name"] == "Authorization"
             )
             self.mcp = {"url": server["url"], "token": token}
+            discovery = await asyncio.to_thread(
+                mcp_request, server["url"], token, "server/discover", {}, 0
+            )
             initialized = await asyncio.to_thread(
                 mcp_request,
                 server["url"],
@@ -223,7 +245,12 @@ class Agent:
             self.tools = {
                 tool["name"] for tool in listed.get("result", {}).get("tools", [])
             }
-            record("discovered", initialized=initialized, tools=sorted(self.tools))
+            record(
+                "discovered",
+                discovery=discovery,
+                initialized=initialized,
+                tools=sorted(self.tools),
+            )
         send(
             {
                 "jsonrpc": "2.0",
@@ -267,9 +294,9 @@ class Agent:
                     pass
         if not run.replied:
             run.replied = True
-            reason = "cancelled" if run.cancelled else "end_turn"
+            reason = "cancelled" if run.cancelled else options.stop_reason
             result: dict = {"stopReason": reason}
-            if reason == "end_turn" and not options.no_usage:
+            if reason != "cancelled" and not options.no_usage:
                 result["usage"] = {
                     "inputTokens": self.used,
                     "outputTokens": 7,
@@ -400,7 +427,7 @@ class Agent:
                 "status": "failed" if failed else "completed",
             }
         )
-        if not run.superseded:
+        if not run.superseded and not options.tool_result_only:
             self.say(
                 "agent_message_chunk",
                 f"{name} {'failed' if failed else 'returned'}: {text[:200]}\n",

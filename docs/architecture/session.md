@@ -140,14 +140,18 @@ are the shared ones.
   calls arriving during execution wait for the next batch. Toolsets keep their run state and
   retries. Plugin admission, validation, errors, images (`ToolReturnPart.files`), and `details`
   use the normal tool machinery; saved results come from execution, not ACP. Every accepted call
-  receives one result, including ACP failures, fatal execution errors and cancellation.
+  receives one result, including ACP failures, fatal execution errors and cancellation. An
+  Antigravity-only capability cancels tool execution after 170 seconds and returns a tool failure
+  before `agy`'s 180-second MCP timeout, including for plugin toolsets; later tools can still run.
 - **Matching.** An MCP request carries no ACP call id, so it belongs to the oldest permitted,
   unstarted ACP call with the same tool name and arguments, else the same name; with none it is
   refused. `agy`'s own tools are rejected at `session/request_permission` and never saved.
 - **Replies** are cut as in the normal loop. Steers, job results, and side updates are taken when
-  the last running tool call of a reply finishes: the reply ends, the updates go out as a new
-  `session/prompt` written to ACP before the MCP result returns; its response stays in the turn
-  loop. **Stop** revokes the token, cancels and awaits handlers and the tool run, and bounds the
+  the last running tool call of a reply finishes. With actual updates, the reply ends before
+  those updates are saved and sent as a new `session/prompt`, written to ACP before the MCP result
+  returns. Without updates, the reply stays open until the next chunk or call, or prompt completion;
+  final usage and stop reason are then known before `message_end`. **Stop** revokes the token,
+  cancels and awaits handlers and the tool run, and bounds the
   cancel send plus prompt completion by three seconds before killing and tearing down the process.
   Slow toolset teardown is awaited without cancelling it a second time. The reply is saved `aborted`. Chat prompts have no progress deadline.
 - **Usage and context.** One usage record per finished `session/prompt`; the last reply's entry

@@ -114,11 +114,14 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   models are not priced and accept images. Target admission checks account metadata before
   fetching models, including unavailable accounts; Chat settings proposals carry the same metadata.
   Startup has a 30-second deadline; requests without tools have a 10-minute total deadline.
+  An ACP initialization error becomes an account refresh error, so other accounts still refresh.
+  A successful refresh saves the post-handshake account state with its models.
   Verstehen never reads `agy`'s login files: it only runs
   the unmodified harness and speaks ACP to it. A turn is run by `agy` itself (see
   [session](session.md)); `AntigravityModel` only answers requests without tools (compaction, side
   questions) with a fresh process per request, and refuses function or output tools. The model
-  menu lists it only for a Chat session's Main tab (no Set as default), a new session drops the
+  menu lists it only for a Chat session's Main tab (no Set as default, and no empty footer when
+  there is no status to show), a new session drops the
   pick when its mode stops being Chat, and it alone does not complete model setup. Fake-script mode
   adds it only when `VERSTEHEN_AGY_COMMAND` names a (fake) `agy`.
 - **Context limit:** the runtime report, then Pydantic AI's model data, else unknown. The user never

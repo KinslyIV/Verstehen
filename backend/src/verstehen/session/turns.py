@@ -902,10 +902,16 @@ class TurnService:
                 extra_capabilities=capabilities,
             )
 
-    async def take_context_updates(self, state: TurnState) -> list[ContextEntry]:
+    async def take_context_updates(
+        self,
+        state: TurnState,
+        *,
+        pending_entries: Sequence[Entry] = (),
+        before_save: Callable[[], None] | None = None,
+    ) -> list[ContextEntry]:
         assert state.run is not None and state.resolved is not None
         delivery = state.runtime.delivery
-        history = [*state.entries, *state.saved]
+        history = [*state.entries, *state.saved, *pending_entries]
         jobs_allowed = bool(delivery.pending_markers()) and (
             await self.provider_policy.admit("background", state.resolved.account)
         )
@@ -922,6 +928,8 @@ class TurnService:
             raise ValueError(SIDE_CONTEXT_BUDGET_ERROR)
         taken.extend(side_question)
         if taken:
+            if before_save is not None:
+                before_save()
             state.saved.extend(taken)
             state.run.publish(TurnEvent(type="context_update", entries=taken))
         return taken

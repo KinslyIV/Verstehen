@@ -18,7 +18,9 @@
 - **Antigravity in Chat** ([plan](plans/antigravity-chat.md)): a Google Antigravity (`agy`) model
   can be picked for Chat sessions only; `agy` runs the loop and calls our tools over MCP. Built and
   verified offline, including MCP discovery during `session/new`, persistent plugin tool runs,
-  bounded Stop/startup, compaction reseeding and steering during tool execution. Full Chat behavior
+  bounded Stop/startup, 170-second tool deadlines, compaction reseeding and steering during tool
+  execution. Tool-only replies retain final usage and stop reason; account refresh saves the
+  post-handshake state, and the model menu omits an empty footer. Full Chat behavior
   with the real `agy` still needs the hand check in the plan; this repair runs no real models.
   Its decisions wait in [decisions](decisions.md#waiting-for-your-review).
 - **Folder files** ([plan](plans/folder-files.md), PR #95): a sidebar folder's **Files…** attaches

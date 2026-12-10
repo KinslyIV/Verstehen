@@ -196,9 +196,12 @@ class AgyProcess:
         except OSError as error:
             raise AgyError(f"Cannot start Antigravity: {error}") from error
         self.connection.add_observer(self.observe_write)
-        await self.request(
-            "initialize", {"protocolVersion": 1, "clientCapabilities": {}}
-        )
+        try:
+            await self.request(
+                "initialize", {"protocolVersion": 1, "clientCapabilities": {}}
+            )
+        except RequestError as error:
+            raise AgyError(f"Antigravity refused initialization: {error}") from error
         servers = (
             []
             if mcp is None

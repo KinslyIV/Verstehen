@@ -157,6 +157,7 @@ def test_a_turn_saves_replies_tool_results_and_usage(tmp_path: Path, fake_agy):
             assert started["mcp"][0]["url"].endswith("/api/antigravity/mcp")
             assert logged(tmp_path, "set_model")[0]["model"] == "gemini-4-neon-low"
             discovered = logged(tmp_path, "discovered")[0]
+            assert "error" in discovered["discovery"]
             assert (
                 discovered["initialized"]["result"]["protocolVersion"] == "2025-11-25"
             )
@@ -241,6 +242,15 @@ def test_a_steer_reaches_agy_after_the_running_tool_and_is_saved_in_order(
 ):
     running = asyncio.Event()
     release = asyncio.Event()
+    histories = []
+    side_updates = turns_module.TurnService.side_updates
+
+    async def track_side_updates(self, history, state, threads=None):
+        if any(entry.kind == "tool_result" for entry in history):
+            histories.append(kinds(history))
+        return await side_updates(self, history, state, threads)
+
+    monkeypatch.setattr(turns_module.TurnService, "side_updates", track_side_updates)
 
     async def hold() -> str:
         running.set()
@@ -292,6 +302,7 @@ def test_a_steer_reaches_agy_after_the_running_tool_and_is_saved_in_order(
                 i for i, item in enumerate(sequence) if item["event"] == "tool_result"
             )
             assert steer_index < result_index
+            assert histories == [["user", "assistant", "tool_result", "user"]]
 
     asyncio.run(scenario())
 
@@ -612,6 +623,47 @@ def test_an_mcp_timeout_gets_one_error_result_and_cancels_the_execution(
     asyncio.run(scenario())
 
 
+def test_a_tool_deadline_cancels_execution_and_later_plugin_tools_still_run(
+    tmp_path: Path, fake_agy, monkeypatch: pytest.MonkeyPatch
+):
+    import verstehen.session.antigravity_turn as turn_module
+
+    cancelled = asyncio.Event()
+    side_effects = []
+
+    async def hold() -> str:
+        try:
+            await asyncio.sleep(30)
+            side_effects.append("late")
+        finally:
+            cancelled.set()
+        return "done"
+
+    async def next_tool() -> str:
+        assert cancelled.is_set()
+        side_effects.append("next")
+        return "next tool ran"
+
+    monkeypatch.setattr(turn_module, "TOOL_TIMEOUT_SECONDS", 0.1)
+    add_toolset(monkeypatch, FunctionToolset([hold, next_tool]))
+
+    async def scenario():
+        async with running_app(tmp_path, fake_agy()) as app:
+            session_id = await new_chat(app)
+            await say(app, session_id, "CALL hold {}\nCALL next_tool {}")
+            saved = await entries(app, session_id)
+            results = [entry for entry in saved if entry.kind == "tool_result"]
+            assert len(results) == 2
+            assert results[0].is_error and "took too long" in results[0].text
+            assert not results[1].is_error and results[1].text == "next tool ran"
+            assert side_effects == ["next"]
+            responses = logged(tmp_path, "tool_result")
+            assert responses[0]["response"]["result"]["isError"]
+            assert "error" not in responses[0]["response"]
+
+    asyncio.run(scenario())
+
+
 def test_a_fatal_tool_error_reaches_the_turn_and_gets_one_result(
     tmp_path: Path, fake_agy, monkeypatch: pytest.MonkeyPatch
 ):
@@ -668,6 +720,39 @@ def test_context_size_is_published_before_message_end(
             assert reply.usage.output_tokens == (7 if with_usage else 0)
             saved = (await entries(app, session_id))[-1]
             assert saved.usage == reply.usage
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("stop_reason", ["end_turn", "max_tokens"])
+def test_a_final_tool_reply_publishes_final_usage_and_stop_reason(
+    tmp_path: Path, fake_agy, stop_reason: str
+):
+    async def scenario():
+        async with running_app(
+            tmp_path, fake_agy("--tool-result-only", "--stop-reason", stop_reason)
+        ) as app:
+            session_id = await new_chat(app)
+            result = await app.state.turn_service.start(
+                session_id,
+                TurnInput(type="text", text=f"SAY {LONG}\nCALL list_prompts {{}}"),
+            )
+            assert isinstance(result, Continue) and result.state.run is not None
+            ended = []
+            async for event in result.state.run.subscribe():
+                if event.type == "message_end":
+                    ended.append(event.message)
+            assert len(ended) == 1
+            reply = ended[0]
+            assert isinstance(reply, AssistantEntry) and reply.usage is not None
+            assert reply.usage.context_tokens == 31
+            assert reply.usage.output_tokens == 7
+            assert reply.usage.reasoning_tokens == 3
+            assert reply.stop_reason == (
+                "length" if stop_reason == "max_tokens" else "stop"
+            )
+            saved = (await entries(app, session_id))[1]
+            assert saved == reply
 
     asyncio.run(scenario())
 

@@ -91,7 +91,8 @@ or forwarding its tokens, modifying it, or using it as a raw model behind our ow
 - **Replies are cut as today:** one `AssistantEntry` collects thinking, text, and tool calls; the
   first chunk or call after its calls all have results ends it and starts the next.
 - **Tools:** the turn's Chat tools and plugin toolsets (the ones `build_chat` gets) are listed and
-  executed through Pydantic AI's toolset code, so plugin admission, argument validation, and
+  executed through Pydantic AI's toolset code, with a 170-second execution deadline before `agy`'s
+  180-second MCP timeout, so plugin admission, argument validation, and
   `ConversationToolErrors` behave as now. Plugin instructions are part of the agent body. A result
   becomes MCP content (text and images); `ModelRetry` and `ToolFailed` become MCP errors. The saved
   `ToolResultEntry` (with `details`) comes from our execution, not from ACP.
@@ -103,8 +104,10 @@ or forwarding its tokens, modifying it, or using it as a raw model behind our ow
 - **MCP endpoint:** one route like `CodeMcpEndpoint` (in `AGENT_PATHS`, POST only, stateless). The
   bearer token is random per conversation, compared safely, and works only while its turn runs.
 - **Steers, job results, side updates** (`take_context_updates`): taken at `agy`'s step boundaries,
-  as now. When the last running tool call of a reply finishes: end the reply, take updates, send
-  them as a new `session/prompt`, **then** return the MCP result. A steer that arrives after the last
+  as now. When the last running tool call of a reply finishes: take updates; if any, end the reply
+  before saving them, send them as a new `session/prompt`, **then** return the MCP result.
+  Without updates the reply stays
+  open until the next chunk or call, or prompt completion. A steer that arrives after the last
   step stays queued, exactly as today.
 - **Stop:** `session/cancel`, wait briefly, else kill the process. The reply is saved `aborted`;
   unfinished tool executions are cancelled.
@@ -165,7 +168,8 @@ A single Pydantic AI run hosts tools throughout each ACP turn, retaining plugin 
 It only dispatches the calls chosen by `agy`. Startup shares a 30-second deadline; one-shot model
 requests share a 10-minute deadline; Chat prompts rely on Stop, whose cancel/write and prompt wait
 share three seconds. Token revocation and awaited tool cleanup happen on both Stop and turn end.
-The offline fake performs initialize (2025-11-25) and tools/list during session creation and refuses
+The offline fake sends authenticated server/discover (tolerating an error), then initialize
+(2025-11-25) and tools/list during session creation and refuses
 calls to unlisted tools. Regressions cover server/browser callbacks, timeouts, permission selection,
 terminal error results, binary images, context without usage, the idle-close race, compaction reseeding,
 and a steer submitted while a tool is executing. The UI flow holds a plugin tool until after steering.
