@@ -74,6 +74,22 @@ test('session-files-attach-view', async ({
 	await expect
 		.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth))
 		.toBeGreaterThan(0);
+	await writeFile(resolve(projectFolder, 'sub', 'new.txt'), 'Added on disk.\n');
+	await writeFile(
+		resolve(projectFolder, 'notes.md'),
+		'# Notes\n\nUpdated on disk.\n\nEnergy: $E = mc^2$\n\n![Diagram](./diagram.png)\n'
+	);
+	await expect(fileTreeRow(page, 'new.txt')).toHaveCount(0);
+	await expect(markdown).not.toContainText('Updated on disk.');
+	await page.getByRole('button', { name: 'Refresh files' }).click();
+	await expect(fileTreeRow(page, 'new.txt')).toBeVisible();
+	await expect(markdown).toContainText('Updated on disk.');
+	await expect(markdown.locator('.katex')).toBeVisible();
+	await expect
+		.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth))
+		.toBeGreaterThan(0);
+	await expect(page.getByRole('button', { name: /^Copied path of / })).toHaveCount(0);
+	await page.mouse.move(700, 450);
 	await page.screenshot({
 		path: testInfo.outputPath('files-markdown.png'),
 		animations: 'disabled'

@@ -9,6 +9,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
 	getSessionFiles: vi.fn(),
 	readSessionFileText: vi.fn(),
+	listSessionFileTree: vi.fn(),
 	saveSessionViewerState: vi.fn(async (_id, state) => ({
 		attachments: [],
 		inherited: [],
@@ -66,4 +67,32 @@ test('viewer_only_mode_hides_selection_toolbar_even_when_text_is_selected', asyn
 
 	await expect.element(page.getByTestId('file-selection-toolbar')).not.toBeInTheDocument();
 	selection.removeAllRanges();
+});
+
+test('refresh_button_reloads_the_active_document_and_expanded_tree', async () => {
+	vi.mocked(api.getSessionFiles).mockResolvedValue({
+		attachments: [{ path: '/notes', kind: 'folder', name: 'notes', exists: true }],
+		inherited: [],
+		viewer_state: {
+			tabs: [{ path: '/notes/a.md', scroll_top: 0 }],
+			active_path: '/notes/a.md',
+			tree_open: true
+		}
+	});
+	vi.mocked(api.readSessionFileText).mockResolvedValue('Original document');
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	const files = new SessionFilesController('s1');
+	await files.load();
+	await files.toggleDir('/notes', '/notes');
+	render(FilesPanel, { files });
+	await expect.element(page.getByTestId('markdown-viewer')).toHaveTextContent('Original document');
+	vi.mocked(api.readSessionFileText).mockResolvedValue('Updated document');
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([
+		{ name: 'new.txt', path: '/notes/new.txt', kind: 'file' }
+	]);
+	await page.getByRole('button', { name: 'Refresh files' }).click();
+	await expect.element(page.getByTestId('markdown-viewer')).toHaveTextContent('Updated document');
+	await expect.element(page.getByRole('button', { name: 'new.txt', exact: true })).toBeVisible();
+	expect(files.tabs[0].scroll_top).toBe(0);
+	await expect.element(page.getByRole('button', { name: 'Refresh files' })).toBeEnabled();
 });
