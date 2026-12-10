@@ -24,6 +24,8 @@
   chat, Ask/quote buttons, or Code agent prompt/MCP injection), and all sessions and folder-files
   dialogs have a **Copy path** button on every attached or browsed file and folder.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
+- **Idle cache cleanup:** navigation and hidden windows release global Markdown caches after five
+  quiet seconds, before desktop GC; finished turns retain settled caches for reading.
 
 ## Next
 

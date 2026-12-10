@@ -1,8 +1,13 @@
+import { registerCacheCleanup } from '#lib/layout/idle-cleanup.js';
 import katex from 'katex';
 import type { MathMarkup } from 'pele';
 import { LruCache } from './lru';
 
 const cache = new LruCache<string, { idPrefix: string; svg: string }>(100);
+
+registerCacheCleanup((evictCaches) => {
+	if (evictCaches) cache.clear();
+});
 
 function newIdPrefix(): string {
 	return `verstehen-mermaid-${crypto.randomUUID()}`;

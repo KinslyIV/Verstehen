@@ -1,8 +1,13 @@
+import { registerCacheCleanup } from '#lib/layout/idle-cleanup.js';
 import { codeToTokens, bundledLanguages } from 'shiki';
 import { plainLines, type HighlightedCode } from './code-lines';
 import { LruCache } from './lru';
 
 const tokenCache = new LruCache<string, HighlightedCode['lines']>(200);
+
+registerCacheCleanup((evictCaches) => {
+	if (evictCaches) tokenCache.clear();
+});
 const cacheKey = (source: string, language: string) => `${language}\0${source}`;
 
 /** The highlight for exactly this code if it was computed before, so remounts do not flash. */

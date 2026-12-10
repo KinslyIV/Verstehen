@@ -119,8 +119,12 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
-  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. An open code fence keeps its last Shiki colors under the newly
-  typed text, and a Mermaid block keeps its last valid diagram until it settles (then shows any error).
+  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. Every cleanup clears
+  streaming Markdown trees. Navigation and hiding the window also request eviction of settled HAST,
+  Shiki tokens, memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later
+  quiet cleanup request preserves pending eviction; finished turns keep settled caches for reading.
+  Cache callbacks run even in browsers without exposed GC. An open code fence keeps its last Shiki
+  colors under the newly typed text, and a Mermaid block keeps its last valid diagram until it settles (then shows any error).
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell
   (`desktop/shell.py`) owns the first and last screens: the window is visible at once with a quiet
