@@ -570,3 +570,55 @@ test('manual_refresh_drops_a_directory_detached_while_its_listing_is_pending', a
 	expect(files.directories.size).toBe(0);
 	expect(files.expanded.size).toBe(0);
 });
+
+test('manual_refresh_continues_when_an_automatic_root_refresh_supersedes_its_root_read', async () => {
+	const files = await loaded();
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([
+		{ name: 'old.md', path: '/notes/old.md', kind: 'file' }
+	]);
+	await files.toggleDir('/notes', '/notes');
+
+	let finishManualRoot!: (value: api.SessionFilesState) => void;
+	let finishAutoRoot!: (value: api.SessionFilesState) => void;
+	vi.mocked(api.getSessionFiles)
+		.mockReturnValueOnce(new Promise((resolve) => (finishManualRoot = resolve)))
+		.mockReturnValueOnce(new Promise((resolve) => (finishAutoRoot = resolve)));
+	vi.mocked(api.listSessionFileTree).mockResolvedValueOnce([
+		{ name: 'updated.md', path: '/notes/updated.md', kind: 'file' }
+	]);
+
+	const manual = files.refreshAll();
+	const auto = files.refresh();
+	finishManualRoot(state([folder]));
+	finishAutoRoot(state([folder]));
+	await Promise.all([manual, auto]);
+
+	expect(files.reloadToken).toBe(1);
+	expect(files.directories.get(directoryKey('/notes', '/notes'))).toEqual({
+		status: 'ready',
+		entries: [{ name: 'updated.md', path: '/notes/updated.md', kind: 'file' }]
+	});
+});
+
+test('manual_refresh_forgets_expanded_subfolders_hidden_under_a_collapsed_parent', async () => {
+	const files = await loaded();
+	vi.mocked(api.listSessionFileTree)
+		.mockResolvedValueOnce([{ name: 'sub', path: '/notes/sub', kind: 'folder' }])
+		.mockResolvedValueOnce([{ name: 'deep', path: '/notes/sub/deep', kind: 'folder' }])
+		.mockResolvedValueOnce([{ name: 'leaf.txt', path: '/notes/sub/deep/leaf.txt', kind: 'file' }]);
+	await files.toggleDir('/notes', '/notes');
+	await files.toggleDir('/notes', '/notes/sub');
+	await files.toggleDir('/notes', '/notes/sub/deep');
+	await files.toggleDir('/notes', '/notes/sub');
+
+	vi.mocked(api.listSessionFileTree).mockClear();
+	vi.mocked(api.listSessionFileTree).mockResolvedValueOnce([
+		{ name: 'sub', path: '/notes/sub', kind: 'folder' }
+	]);
+	await files.refreshAll();
+
+	expect(api.listSessionFileTree).toHaveBeenCalledTimes(1);
+	expect(api.listSessionFileTree).toHaveBeenCalledWith('s1', '/notes', '', expect.any(AbortSignal));
+	expect(files.expanded.has(directoryKey('/notes', '/notes/sub/deep'))).toBe(false);
+	expect(files.directories.has(directoryKey('/notes', '/notes/sub/deep'))).toBe(false);
+});
