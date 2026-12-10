@@ -33,6 +33,12 @@ The insert statements shared with the LearnHarness import live in each store mod
 over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_thread`,
 `insert_side_exchange`, `set_inverted`, `insert_usage`); the stores call the same functions.
 
+The app lifespan starts a five-minute memory cleanup task (`memory.py`): `Database.shrink_memory()`
+executes `PRAGMA shrink_memory` under the connection lock, then Python GC runs and glibc's
+`malloc_trim(0)` returns free native heap pages on Linux. Missing glibc is a no-op. Shutdown
+cancels and awaits the task before closing the database. This is periodic cleanup, including during
+active sessions; it does not evict live application state.
+
 ## Tables
 
 | Table | Migration | Holds |

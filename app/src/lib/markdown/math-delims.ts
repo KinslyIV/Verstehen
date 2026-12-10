@@ -1,3 +1,4 @@
+import { registerCacheCleanup } from '#lib/layout/idle-cleanup.js';
 import { readContentSpans } from './content-reader';
 import { memoized } from './lru';
 const escaped = (text: string, i: number) => {
@@ -88,3 +89,7 @@ export class StreamingMathDelimiters {
 
 /** `transformMathDelimiters` for finished text, which reopened sessions convert again and again. */
 export const transformSettledMathDelimiters = memoized(transformMathDelimiters, 512);
+
+registerCacheCleanup((evictCaches) => {
+	if (evictCaches) transformSettledMathDelimiters.clear();
+});

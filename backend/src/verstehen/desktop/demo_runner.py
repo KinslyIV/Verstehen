@@ -238,6 +238,7 @@ class DemoCheck(QObject):
         self._done = False
         self._probing = False
         self.profile = QWebEngineProfile()
+        self.profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.NoCache)
         self.profile.installUrlSchemeHandler(
             SCHEME, DemoPageHandler(html, self.profile)
         )

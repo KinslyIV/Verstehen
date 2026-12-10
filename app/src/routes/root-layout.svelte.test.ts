@@ -1,4 +1,5 @@
 import { createRawSnippet } from 'svelte';
+import { afterNavigate } from '$app/navigation';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
@@ -48,8 +49,18 @@ test('hiding_the_window_schedules_idle_cleanup_and_stops_after_unmount', async (
 
 	setVisibility('hidden');
 	expect(scheduleCleanup).toHaveBeenCalledTimes(1);
+	expect(scheduleCleanup).toHaveBeenCalledWith({ evictCaches: true });
 
 	await screen.unmount();
 	setVisibility('hidden');
 	expect(scheduleCleanup).toHaveBeenCalledTimes(1);
+	expect(scheduleCleanup).toHaveBeenCalledWith({ evictCaches: true });
+});
+
+test('navigation_schedules_cache_eviction', async () => {
+	const children = createRawSnippet(() => ({ render: () => '<div></div>' }));
+	await render(RootLayout, { children, data: {} as never, params: {} as never });
+	const callback = vi.mocked(afterNavigate).mock.lastCall![0];
+	callback({ to: null } as Parameters<typeof callback>[0]);
+	expect(scheduleCleanup).toHaveBeenCalledWith({ evictCaches: true });
 });

@@ -21,6 +21,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
   stop holding xterm scrollback buffers after 10 minutes away, at the cost of a brief scrollback
   replay when returning after a longer break; trivial to adjust in one constant.
 
+- **Demo profiles remain isolated, with no HTTP cache:** sharing one profile would require routing
+  each document and attributing intercepted failures to the right concurrent check. Separate
+  profiles preserve that isolation and release their resources when each check ends.
+
 **Folder files ([plan](plans/folder-files.md)):**
 
 - **Inheritance covers the folder and every ancestor**, nearest first, after the session's own

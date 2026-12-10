@@ -1,8 +1,9 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ValidationError
+from starlette.background import BackgroundTask
 
 from verstehen.api.deps import (
     get_file_picker,
@@ -12,6 +13,7 @@ from verstehen.api.deps import (
 )
 from verstehen.api.sessions import ApiError
 from verstehen.session.files import (
+    FileStream,
     SessionFilesService,
     SessionFilesState,
     TreeEntry,
@@ -178,12 +180,42 @@ async def list_session_file_tree(
 async def get_session_file_content(
     session_id: str,
     path: str,
+    request: Request,
     session_files_service: SessionFilesServiceDependency,
 ):
-    result = await session_files_service.read_content(session_id, path)
+    result = await session_files_service.read_content(
+        session_id, path, request.headers.get("range")
+    )
     if isinstance(result, Refused):
         return refusal(result)
-    return Response(result.data, media_type=result.media_type, headers=CONTENT_HEADERS)
+    headers = {**CONTENT_HEADERS, "Accept-Ranges": "bytes"}
+    if isinstance(result, FileStream):
+        headers["Content-Length"] = str(result.size)
+        return StreamingResponse(
+            pdf_chunks(result),
+            media_type=result.media_type,
+            headers=headers,
+            background=BackgroundTask(result.stream.close),
+        )
+    return Response(
+        result.data,
+        status_code=result.status,
+        media_type=result.media_type,
+        headers={**headers, **result.headers},
+    )
+
+
+def pdf_chunks(content: FileStream):
+    try:
+        remaining = content.size
+        while remaining:
+            chunk = content.stream.read(min(64 * 1024, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+    finally:
+        content.stream.close()
 
 
 @router.post(

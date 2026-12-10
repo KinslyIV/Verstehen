@@ -1,3 +1,4 @@
+import { registerCacheCleanup } from '#lib/layout/idle-cleanup.js';
 import { Lexer } from 'marked';
 import { memoized } from './lru';
 
@@ -70,6 +71,10 @@ function parseBlocks(markdown: string): Block[] {
 	return hasFootnotes(markdown) ? [{ raw: markdown, type: 'footnotes' }] : lexIntoBlocks(markdown);
 }
 const parseSettledBlocks = memoized(parseBlocks, 512);
+
+registerCacheCleanup((evictCaches) => {
+	if (evictCaches) parseSettledBlocks.clear();
+});
 
 export function parseMarkdownIntoBlocks(markdown: string): string[] {
 	return rawOf(parseBlocks(markdown));

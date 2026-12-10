@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from verstehen.desktop.links import navigation_for
-from verstehen.desktop.pages import failure_page, starting_page
+from verstehen.desktop.pages import failure_page
 from verstehen.desktop.server import DesktopServer, ServerStartupError
 
 ORIGIN = "http://127.0.0.1:28420"
@@ -53,8 +53,7 @@ def test_the_window_stays_on_its_own_origin_and_frames_load_freely():
     assert navigation_for(ORIGIN + "/", None, is_main_frame=True) == "block"
 
 
-def test_the_starting_and_failure_pages_say_what_happened():
-    assert "Starting Verstehen…" in starting_page()
+def test_the_failure_page_says_what_happened():
     failure = failure_page("<boom>", Path("/data/logs/verstehen.log"))
     assert "Verstehen couldn't start" in failure
     assert "&lt;boom&gt;" in failure
@@ -113,6 +112,22 @@ def run_probe(
 
 
 @pytest.mark.slow
+def test_startup_uses_a_native_overlay_until_the_app_loads(tmp_path: Path):
+    spa = tmp_path / "spa"
+    spa.mkdir()
+    (spa / "index.html").write_text("<body>app loaded</body>")
+    result = run_probe(PROBE, tmp_path, spa, "1", "app loaded")
+    assert result["startup_url"] == ""
+    assert result["startup_text"] == "Starting Verstehen…"
+    assert result["startup_visible"] is True
+    assert result["startup_covers_view"] is True
+    assert result["startup_visible_during_load"] is True
+    assert result["startup_removed"] is True
+    assert result["page_background"] == "#09090b"
+    assert result["navigations"] == [result["origin"] + "/"]
+
+
+@pytest.mark.slow
 def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
     spa = tmp_path / "spa"
     spa.mkdir()
@@ -141,6 +156,8 @@ def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
     assert result["text"] == "health 200"
     assert result["has_icon"] is True
     assert result["wheel_scroll_lines"] == 6
+    assert result["cache_limit"] == 8 * 1024 * 1024
+    assert result["unused_features"] == [False, False, False]
     assert result["can_copy"] is True
     assert result["can_paste"] is False
     assert result["opened"] == ["https://code.claude.com/docs/en/setup"]
@@ -171,6 +188,8 @@ def test_the_window_shows_why_the_server_did_not_start(tmp_path: Path):
     )
     assert "Verstehen couldn't start" in result["text"]
     assert "verstehen.log" in result["text"]
+    assert result["startup_removed"] is True
+    assert result["startup_removed_on_failure"] is True
 
 
 @pytest.mark.slow
@@ -300,14 +319,63 @@ def test_desktop_file_picker_returns_paths_and_empty_list_on_cancel(tmp_path: Pa
     }
 
 
+@pytest.mark.parametrize(
+    "existing",
+    [
+        "",
+        "--no-sandbox",
+        "--no-sandbox --renderer-process-limit=1",
+        "--no-sandbox --js-flags=--trace-gc",
+        '--no-sandbox --js-flags="--trace-gc --use-strict"',
+    ],
+)
 def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
     monkeypatch: pytest.MonkeyPatch,
+    existing: str,
 ):
+    import shlex
+
     from verstehen.desktop.shell import expose_page_gc
 
-    monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+    monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", existing)
     expose_page_gc()
-    assert (
-        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"]
-        == "--disable-gpu --js-flags=--expose-gc"
-    )
+    first = os.environ["QTWEBENGINE_CHROMIUM_FLAGS"]
+    expose_page_gc()
+    assert os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] == first
+    flags = shlex.split(first)
+    if "--no-sandbox" in existing:
+        assert "--no-sandbox" in flags
+    assert "--disable-gpu" not in flags
+    assert "--single-process" not in flags
+    js_flags = [f for f in flags if f.startswith("--js-flags=")]
+    assert len(js_flags) == 1
+    assert js_flags[0].endswith("--expose-gc,--optimize-for-size")
+    if "--trace-gc" in existing:
+        assert "--trace-gc" in js_flags[0]
+    if "--use-strict" in existing:
+        assert "--use-strict" in js_flags[0]
+    for flag in (
+        "--disable-back-forward-cache",
+        "--renderer-process-limit=1",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-extensions",
+        "--disable-sync",
+    ):
+        assert flags.count(flag) == 1
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_heap_defaults_are_linux_only_and_preserve_overrides(monkeypatch, platform):
+    from verstehen.desktop.shell import configure_heap_limits
+
+    monkeypatch.setattr(sys, "platform", platform)
+    for key in ("MALLOC_ARENA_MAX", "MALLOC_TRIM_THRESHOLD_"):
+        monkeypatch.delenv(key, raising=False)
+    configure_heap_limits()
+    expected = {"MALLOC_ARENA_MAX": "2", "MALLOC_TRIM_THRESHOLD_": "131072"}
+    for key, value in expected.items():
+        assert os.environ.get(key) == (value if platform == "linux" else None)
+        monkeypatch.setenv(key, "custom")
+    configure_heap_limits()
+    assert all(os.environ[key] == "custom" for key in expected)

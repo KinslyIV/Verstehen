@@ -21,7 +21,7 @@ Backend, `backend/src/verstehen/session/`:
 | `delivery.py` | `DeliveryService`: restores saved deliveries and starts wake turns for idle sessions |
 | `compactions.py` | `CompactionService`: one summary task per runtime, the turn gate and the settle kick |
 | `folder_files.py` | `FolderFilesService`: attach and detach for a sidebar folder's roots (same validation and 64 limit as `files.py`), `404` for an unknown folder |
-| `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`, refusing non-local synced Code stubs with `409 code_session_not_local`), one-level lazy tree listing, content reads confined to attached roots (`O_NOFOLLOW`, regular files, size caps), and viewer-state saves; routes in `api/session_files.py` |
+| `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`, refusing non-local synced Code stubs with `409 code_session_not_local`), one-level lazy tree listing, content reads and single byte ranges confined to attached roots (`O_NOFOLLOW`, regular files, size caps; full PDFs stream in 64 KiB chunks), and viewer-state saves; routes in `api/session_files.py` |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
 | `stats.py` | `StatsService` and `session_stats`: the stats route's numbers, folded from the saved entries and the session's usage rows |

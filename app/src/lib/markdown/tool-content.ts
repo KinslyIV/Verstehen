@@ -1,3 +1,4 @@
+import { registerCacheCleanup } from '#lib/layout/idle-cleanup.js';
 import {
 	canParseTex,
 	knownTexCommand,
@@ -69,3 +70,7 @@ export const recoverToolContent = memoized(
 	(text: string) => healOverescapedCommands(restoreMathEscapes(recoverDocumentLayout(text))),
 	512
 );
+
+registerCacheCleanup((evictCaches) => {
+	if (evictCaches) recoverToolContent.clear();
+});

@@ -43,3 +43,14 @@ test('memoized_reuses_results_and_recomputes_inputs_it_dropped', () => {
 	upper('a');
 	expect(compute).toHaveBeenCalledTimes(4);
 });
+
+test('memoized_clear_releases_results_and_recomputes_them', () => {
+	const compute = vi.fn((text: string) => ({ text }));
+	const cached = memoized(compute, 2);
+	const first = cached('a');
+	expect(cached('a')).toBe(first);
+	cached.clear();
+	expect(cached('a')).toEqual(first);
+	expect(cached('a')).not.toBe(first);
+	expect(compute).toHaveBeenCalledTimes(2);
+});

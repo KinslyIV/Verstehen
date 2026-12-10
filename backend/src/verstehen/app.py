@@ -1,6 +1,6 @@
 import asyncio
 import importlib.metadata
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -59,6 +59,7 @@ from verstehen.jobs.workers.browser import (
     playwright_runner_provider,
 )
 from verstehen.jobs.workers.headless import DemoRunner
+from verstehen.memory import trim_memory
 from verstehen.plugins.core import CORE_PLUGINS
 from verstehen.plugins.service import PluginService
 from verstehen.providers.accounts import AccountAdapter, AccountsService
@@ -573,11 +574,15 @@ def create_app(
                 derive_graph=nodes_and_chains,
             )
             app.state.code_mcp = code_mcp
+            memory_trimmer = asyncio.create_task(trim_memory(database))
             try:
                 await plugin_service.discover()
                 async with code_mcp.router.lifespan_context(code_mcp):
                     yield
             finally:
+                memory_trimmer.cancel()
+                with suppress(asyncio.CancelledError):
+                    await memory_trimmer
                 settled_watcher.cancel()
                 await terminal_service.close_all()
                 await runtimes.close()

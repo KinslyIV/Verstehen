@@ -1,7 +1,9 @@
 import asyncio
 import math
 import os
+import re
 from contextlib import ExitStack
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
 
@@ -189,6 +191,28 @@ class FileContent(BaseModel):
     data: bytes
     media_type: str
     preview: PreviewKind
+    status: int = 200
+    headers: dict[str, str] = {}
+
+
+@dataclass
+class FileStream:
+    stream: BinaryIO
+    size: int
+    media_type: str
+
+
+def byte_range(value: str, size: int) -> tuple[int, int] | None:
+    match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", value)
+    if not match or not size:
+        return None
+    first, last = match.groups()
+    if not first:
+        length = int(last or "0")
+        return (max(0, size - length), size - 1) if length else None
+    start = int(first)
+    end = min(int(last), size - 1) if last else size - 1
+    return (start, end) if start <= end else None
 
 
 def real_path(path: str | Path) -> Path:
@@ -354,13 +378,15 @@ class SessionFilesService:
         roots = await self.session_files_store.roots(session_id)
         return await asyncio.to_thread(self._list_tree, roots, root, rel)
 
-    async def read_content(self, session_id: str, path: str) -> FileContent | Refused:
-        """Read an attached file whole, refusing protected, unsupported, binary, or oversized ones."""
+    async def read_content(
+        self, session_id: str, path: str, range_header: str | None = None
+    ) -> FileContent | FileStream | Refused:
+        """Read an attached file or byte range, preserving access and preview restrictions."""
         refused = await self._check_session(session_id)
         if refused:
             return refused
         roots = await self.session_files_store.roots(session_id)
-        return await asyncio.to_thread(self._read_content, roots, path)
+        return await asyncio.to_thread(self._read_content, roots, path, range_header)
 
     async def read_pasted_image(self, path: str) -> FileContent | Refused:
         """Read an image file whose path the learner pasted, wherever it is on the laptop."""
@@ -463,8 +489,8 @@ class SessionFilesService:
         return None
 
     def _read_content(
-        self, attachments: list[AttachedPath], path: str
-    ) -> FileContent | Refused:
+        self, attachments: list[AttachedPath], path: str, range_header: str | None
+    ) -> FileContent | FileStream | Refused:
         if not Path(path).is_absolute():
             return Refused(400, {"error": "The file path must be absolute."})
         real = real_path(path)
@@ -477,10 +503,59 @@ class SessionFilesService:
         if kind == "unsupported":
             return Refused(415, {"error": "Preview not supported for this file type."})
         limit = PREVIEW_SIZE_LIMITS[kind]
+        media_type = (
+            IMAGE_MEDIA_TYPES[real.suffix.lower()]
+            if kind == "image"
+            else DOCUMENT_MEDIA_TYPES[kind]
+        )
+        data: bytes | None = None
         try:
             with ExitStack() as stack:
                 stream = open_attached_file(stack, attachments, real)
-                data = stream.read(limit + 1)
+                size = os.fstat(stream.fileno()).st_size
+                if size > limit:
+                    return Refused(
+                        413,
+                        {"error": f"That file is larger than {limit // MEGABYTE} MiB."},
+                    )
+                if kind in TEXT_KINDS:
+                    data = stream.read(limit + 1)
+                    if len(data) > limit:
+                        return Refused(
+                            413,
+                            {
+                                "error": f"That file is larger than {limit // MEGABYTE} MiB."
+                            },
+                        )
+                    if b"\0" in data:
+                        return Refused(
+                            415, {"error": "Preview not supported for binary files."}
+                        )
+                if range_header is not None:
+                    selected = byte_range(range_header, size)
+                    if selected is None:
+                        return FileContent(
+                            data=b"",
+                            media_type=media_type,
+                            preview=kind,
+                            status=416,
+                            headers={"Content-Range": f"bytes */{size}"},
+                        )
+                    start, end = selected
+                    stream.seek(start)
+                    return FileContent(
+                        data=stream.read(end - start + 1),
+                        media_type=media_type,
+                        preview=kind,
+                        status=206,
+                        headers={"Content-Range": f"bytes {start}-{end}/{size}"},
+                    )
+                if kind == "pdf":
+                    return FileStream(
+                        os.fdopen(os.dup(stream.fileno()), "rb"), size, media_type
+                    )
+                if data is None:
+                    data = stream.read(limit + 1)
         except FileNotFoundError:
             return Refused(404, {"error": "That file no longer exists."})
         except OSError, ValueError:
@@ -489,13 +564,6 @@ class SessionFilesService:
             return Refused(
                 413, {"error": f"That file is larger than {limit // MEGABYTE} MiB."}
             )
-        if kind in TEXT_KINDS and b"\0" in data:
-            return Refused(415, {"error": "Preview not supported for binary files."})
-        media_type = (
-            IMAGE_MEDIA_TYPES[real.suffix.lower()]
-            if kind == "image"
-            else DOCUMENT_MEDIA_TYPES[kind]
-        )
         return FileContent(data=data, media_type=media_type, preview=kind)
 
     def _read_pasted_image(self, path: str) -> FileContent | Refused:

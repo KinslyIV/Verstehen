@@ -21,12 +21,32 @@ STARTUP_TIMEOUT_SECONDS = 30
 
 
 def main() -> int:
+    desktop_shell.expose_page_gc()
     app = QApplication(sys.argv)
     shell = DesktopShell(app)
+    navigations: list[str] = []
+    shell.page.urlChanged.connect(lambda url: navigations.append(url.toString()))
     shell.show()
+    overlay = shell.view.starting_overlay
+    assert overlay is not None
     result: dict[str, object] = {
-        "backend_loaded_when_shown": "verstehen.app" in sys.modules
+        "backend_loaded_when_shown": "verstehen.app" in sys.modules,
+        "startup_url": shell.page.url().toString(),
+        "startup_text": overlay.text(),
+        "startup_visible": overlay.isVisible(),
     }
+    shell.view.resize(960, 640)
+    result["startup_covers_view"] = overlay.geometry() == shell.view.rect()
+    shell.page.loadStarted.connect(
+        lambda: result.update(
+            startup_visible_during_load=shell.view.starting_overlay is not None
+        )
+    )
+    shell.server_failed.connect(
+        lambda _: result.update(
+            startup_removed_on_failure=shell.view.starting_overlay is None
+        )
+    )
     shell.start_server()
     opened: list[str] = []
     asked: list[str] = []
@@ -39,6 +59,9 @@ def main() -> int:
     desktop_shell.choose_save_path = choose_save_path
 
     def probe() -> None:
+        result["navigations"] = navigations
+        result["startup_removed"] = shell.view.starting_overlay is None
+        result["page_background"] = shell.page.backgroundColor().name()
         result["backend_loaded_after_start"] = "verstehen.app" in sys.modules
         result["origin"] = shell.page.origin
         result["opened"] = opened
@@ -47,6 +70,11 @@ def main() -> int:
         result["url"] = shell.page.url().toString()
         settings = shell.page.settings()
         attribute = QWebEngineSettings.WebAttribute
+        result["cache_limit"] = shell.profile.httpCacheMaximumSize()
+        result["unused_features"] = [
+            settings.testAttribute(getattr(attribute, name))
+            for name in ("PdfViewerEnabled", "PluginsEnabled", "DnsPrefetchEnabled")
+        ]
         result["can_copy"] = settings.testAttribute(
             attribute.JavascriptCanAccessClipboard
         )

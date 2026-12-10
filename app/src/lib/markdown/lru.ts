@@ -39,12 +39,16 @@ export class LruCache<K, V> {
 }
 
 /** Wraps a pure one-argument function so the last `maxSize` distinct inputs reuse their result. */
-export function memoized<K, V>(compute: (key: K) => V, maxSize: number): (key: K) => V {
+export function memoized<K, V>(
+	compute: (key: K) => V,
+	maxSize: number
+): ((key: K) => V) & { clear(): void } {
 	const cache = new LruCache<K, V>(maxSize);
-	return (key) => {
+	const result = (key: K) => {
 		if (cache.has(key)) return cache.get(key) as V;
 		const value = compute(key);
 		cache.set(key, value);
 		return value;
 	};
+	return Object.assign(result, { clear: () => cache.clear() });
 }
