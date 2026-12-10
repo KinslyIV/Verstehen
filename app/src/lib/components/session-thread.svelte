@@ -708,6 +708,7 @@
 		{/snippet}
 		{#snippet models()}<ModelControls
 				sessionId={id}
+				kind={controller.record?.kind}
 				pick={controller.record?.model_account && controller.record?.model_id
 					? {
 							account: controller.record.model_account,

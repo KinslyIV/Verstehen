@@ -1,6 +1,6 @@
 # Providers and models
 
-Owns where model calls go: accounts (Claude Code and any number of ChatGPT accounts), the model
+Owns where model calls go: accounts (Claude Code, Google Antigravity for Chat sessions, and any number of ChatGPT accounts), the model
 catalog, the three slots and the role map, model resolution, background consent, per-call usage,
 and the fake model used by tests and verify flows.
 
@@ -21,6 +21,7 @@ Backend, `backend/src/verstehen/providers/`:
 | `usage.py` | `UsageModel`: wraps every request, saves a `usage` row per call through `UsageStore` |
 | `claude_code/` | `ClaudeCodeAccountAdapter` and binary discovery (`binary.py`), plus the vendored `ClaudeCodeModel` (`model.py`, `_transport.py`, `_request.py`; see `VENDORED.md`) |
 | `chatgpt/` | `ChatGPTAccountAdapter` (with each account's model list cached for the process's lifetime), the lazily loaded provider/model wrappers (`client.py`: `AccountProvider`, `AccountModel`, `catalog_model`), the browser sign-in (`ChatGPTSignInService`), the credential source |
+| `antigravity/` | `AntigravityAccountAdapter` (account states, the catalog grouped from `agy`'s model list), `binary.py` (`agy` on `PATH` or `~/.local/bin`), `client.py` (`AgyProcess`: one `agy acp` process over ACP stdio, the only place that imports the `acp` package), `model.py` (`AntigravityModel`, requests without tools), `render.py` (history as a labelled transcript) |
 | `credentials.py` | `CredentialsStore`: the private atomic `<data dir>/credentials.json` (0600) for ChatGPT tokens and search keys |
 | `search_keys.py` | Tavily and Brave key status and storage |
 | `fake.py` | `FakeAccountAdapter` and the scripted streaming model, enabled only by `VERSTEHEN_FAKE_MODEL_SCRIPT` |
@@ -30,7 +31,7 @@ Frontend, `app/src/lib/`: `models/catalog.svelte.ts` (`ModelCatalogState`, the o
 catalog: read, refresh, stale-read guard), `components/model-menu.svelte` (the account rail, models,
 and a full-width Thinking slider under them, shared by the composer, Settings, and setup; one fixed size), `components/model-controls.svelte`
 (popover, shortcuts, which target a pick writes; `tabs={false}` is Settings' slot picker),
-`models/picks.ts` (pure selection rules), `components/settings-models.svelte` (slot pickers and the
+`models/picks.ts` (pure selection rules, including which accounts serve a session kind), `components/settings-models.svelte` (slot pickers and the
 manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog.svelte`.
 
 ## How it works
@@ -75,7 +76,7 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   accounts discovery no longer reports. An unreadable file reads as empty.
 - **Resolution is fresh every request** and never falls back. An unusable pick returns 503
   `model_unavailable` with the reason; Send keeps the draft and opens the menu.
-- **Background consent** is one switch per provider, Claude Code included, on by default. The
+- **Background consent** is one switch per provider, Claude Code and Antigravity included, on by default. The
   policy is asked *before* automatic input is added (wake turns, context updates, workers,
   extraction), so nothing has to be staged and rolled back as in LH. At dispatch the ChatGPT
   credential hook checks only the account itself (it still exists, wasn't replaced, and its
@@ -104,6 +105,25 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   refresh button forces a fetch (`POST /api/models/refresh?force=true`). Each account has its own
   refresh lock; the dispatch hook checks the account still exists, has consent, and wasn't
   replaced.
+- **Google Antigravity serves Chat sessions only.** The account (id `antigravity`) runs the
+  installed `agy acp`; `Account.session_kinds = ["chat"]` says so, and the server refuses it with a
+  400 for every slot and default (`normalize_slot`) and, unless the session is Chat, at session
+  create and `set_model`. States: `not_installed`, `untested` until the first model listing, then
+  `ready`, or `needs_sign_in` when `agy` refuses `session/new` for authentication; no process runs
+  at app start. The catalog groups `agy`'s `<model>-<level>` ids into one model with thinking levels;
+  models are not priced and accept images. Target admission checks account metadata before
+  fetching models, including unavailable accounts; Chat settings proposals carry the same metadata.
+  Startup has a 30-second deadline; requests without tools have a 10-minute total deadline.
+  An ACP initialization error becomes an account refresh error, so other accounts still refresh.
+  A successful refresh saves the post-handshake account state with its models.
+  Verstehen never reads `agy`'s login files: it only runs
+  the unmodified harness and speaks ACP to it. A turn is run by `agy` itself (see
+  [session](session.md)); `AntigravityModel` only answers requests without tools (compaction, side
+  questions) with a fresh process per request, and refuses function or output tools. The model
+  menu lists it only for a Chat session's Main tab (no Set as default, and no empty footer when
+  there is no status to show), a new session drops the
+  pick when its mode stops being Chat, and it alone does not complete model setup. Fake-script mode
+  adds it only when `VERSTEHEN_AGY_COMMAND` names a (fake) `agy`.
 - **Context limit:** the runtime report, then Pydantic AI's model data, else unknown. The user never
   enters it.
 

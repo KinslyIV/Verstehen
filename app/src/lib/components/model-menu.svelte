@@ -1,13 +1,21 @@
 <script lang="ts">
-	import { Check, Sparkles, Bot } from '@lucide/svelte';
-	import type { ModelCatalog, ModelPick } from '#lib/api/client.js';
-	import { modelTabs, modelFor, pickModel, levelName, type ModelTab } from '#lib/models/picks.js';
+	import { Check, Sparkles, Bot, Orbit } from '@lucide/svelte';
+	import type { ModelCatalog, ModelPick, SessionKind } from '#lib/api/client.js';
+	import {
+		modelTabs,
+		modelFor,
+		pickModel,
+		levelName,
+		tabAccounts,
+		type ModelTab
+	} from '#lib/models/picks.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Slider } from '#lib/components/ui/slider/index.js';
 	let {
 		catalog,
 		pick,
 		tab = 'strong',
+		kind,
 		ontab,
 		onpick,
 		ondefault,
@@ -19,6 +27,7 @@
 		catalog: ModelCatalog;
 		pick?: ModelPick | null;
 		tab?: ModelTab;
+		kind?: SessionKind;
 		ontab: (tab: ModelTab) => void;
 		onpick: (pick: ModelPick) => void;
 		ondefault?: () => void;
@@ -28,9 +37,9 @@
 		refreshing?: boolean;
 	} = $props();
 	let selectedAccount = $state<string>();
+	let accounts = $derived(tabAccounts(catalog, tab, kind));
 	let account = $derived(
-		catalog.accounts.find((item) => item.account.id === (selectedAccount ?? pick?.account)) ??
-			catalog.accounts[0]
+		accounts.find((item) => item.account.id === (selectedAccount ?? pick?.account)) ?? accounts[0]
 	);
 	let models = $derived(
 		account?.models.filter((model) => tab !== 'vision' || model.accepts_images) ?? []
@@ -75,15 +84,17 @@
 		class="grid h-[min(15rem,40vh)] grid-cols-[minmax(7rem,0.9fr)_minmax(8rem,1.1fr)] grid-rows-1"
 	>
 		<div class="space-y-1 overflow-y-auto border-r bg-muted/20 p-2" aria-label="Accounts">
-			{#each catalog.accounts as item (item.account.id)}
+			{#each accounts as item (item.account.id)}
 				<Button
 					variant={account?.account.id === item.account.id ? 'secondary' : 'ghost'}
 					class="h-auto w-full justify-start px-2 py-2 text-left text-xs whitespace-normal"
 					onclick={() => (selectedAccount = item.account.id)}
 				>
-					{#if item.account.kind === 'chatgpt'}<Sparkles class="size-4 shrink-0" />{:else}<Bot
+					{#if item.account.kind === 'chatgpt'}<Sparkles
 							class="size-4 shrink-0"
-						/>{/if}
+						/>{:else if item.account.kind === 'antigravity'}<Orbit
+							class="size-4 shrink-0"
+						/>{:else}<Bot class="size-4 shrink-0" />{/if}
 					<span class="min-w-0 wrap-anywhere">
 						{item.account.kind === 'chatgpt'
 							? `ChatGPT · ${item.account.label}`
@@ -91,7 +102,7 @@
 					</span>
 				</Button>
 			{/each}
-			{#if !catalog.accounts.length}<p class="p-2 text-xs text-muted-foreground">
+			{#if !accounts.length}<p class="p-2 text-xs text-muted-foreground">
 					Connect an account in Settings.
 				</p>{/if}
 		</div>
@@ -151,18 +162,20 @@
 			<p class="pt-3 text-center text-xs text-muted-foreground">No thinking levels</p>
 		{/if}
 	</div>
-	<div class="flex h-14 items-center justify-between gap-3 border-t px-4">
-		<p role="status" class="line-clamp-2 min-w-0 text-xs text-muted-foreground" title={status}>
-			{status ?? ''}
-		</p>
-		{#if ondefault}<Button
-				variant="outline"
-				size="sm"
-				class="shrink-0"
-				disabled={busy || !pick || tab !== 'strong'}
-				onclick={ondefault}
-			>
-				Set as default
-			</Button>{/if}
-	</div>
+	{#if status || ondefault}
+		<div class="flex h-14 items-center justify-between gap-3 border-t px-4">
+			<p role="status" class="line-clamp-2 min-w-0 text-xs text-muted-foreground" title={status}>
+				{status ?? ''}
+			</p>
+			{#if ondefault}<Button
+					variant="outline"
+					size="sm"
+					class="shrink-0"
+					disabled={busy || !pick || tab !== 'strong'}
+					onclick={ondefault}
+				>
+					Set as default
+				</Button>{/if}
+		</div>
+	{/if}
 </div>

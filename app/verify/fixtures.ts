@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 const runFile = promisify(execFile);
 const appDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fakeAgentsDirectory = resolve(appDirectory, '../backend/tests/fixtures/fake_code_agents');
+const fakeAgy = resolve(appDirectory, '../backend/tests/fixtures/fake_agy/fake_agy.py');
 
 async function start(
 	command: string,
@@ -301,6 +302,8 @@ export const test = base.extend<
 		fakeFilePicker: 'temp' | 'cancel' | 'none';
 		/** Puts fake `claude`, `codex`, and `pi` programs first on the backend's PATH (see fake_code_agents). */
 		fakeAgents: boolean;
+		/** Offers the scripted stand-in for `agy` (fake_agy) as the Antigravity account. */
+		fakeAntigravity: boolean;
 		/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
 		ligatureTestFont: boolean;
 		/** A real folder inside the data directory for Code sessions. */
@@ -354,6 +357,7 @@ export const test = base.extend<
 	fakeFolderPicker: ['none', { option: true }],
 	fakeFilePicker: ['none', { option: true }],
 	fakeAgents: [false, { option: true }],
+	fakeAntigravity: [false, { option: true }],
 	ligatureTestFont: [false, { option: true }],
 	goesOffline: [false, { option: true }],
 	client: ['sidecar', { option: true }],
@@ -458,6 +462,7 @@ export const test = base.extend<
 			fakeFilePicker,
 			pickedFile,
 			fakeAgents,
+			fakeAntigravity,
 			ligatureTestFont,
 			projectFolder,
 			verifyToken,
@@ -481,7 +486,8 @@ export const test = base.extend<
 			...(fakeFilePicker === 'none'
 				? {}
 				: { VERSTEHEN_FAKE_FILE_PICKER: fakeFilePicker === 'temp' ? pickedFile : '' }),
-			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) })
+			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) }),
+			...(fakeAntigravity ? { VERSTEHEN_AGY_COMMAND: fakeAgy } : {})
 		});
 		if (fakeAgents) {
 			env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;

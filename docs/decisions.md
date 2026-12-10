@@ -25,6 +25,42 @@ alternative, and the consequence, until the user reviews them at the end of the 
   each document and attributing intercepted failures to the right concurrent check. Separate
   profiles preserve that isolation and release their resources when each check ends.
 
+**Antigravity in Chat ([plan](plans/antigravity-chat.md)):**
+
+- **ACP is spoken with the SDK's low-level `Connection` and a raw handler**, not its typed agent
+  client. Alternative: the typed client. Consequence: `agy`'s `_meta` and call details reach us
+  unchanged, at the cost of reading plain dicts.
+- **One Pydantic AI run hosts our tools for each ACP turn.** Its `FunctionModel` captures the
+  instructions and tools, then forwards waiting MCP calls as batches. Alternative: a run per
+  call. Consequence: `for_run` toolsets keep their state and retries across calls; the owning
+  task enters, cancels and cleans up the run. A turn-only capability limits every tool execution,
+  including plugin toolsets, to 170 seconds. Alternative: let `agy` time out at 180 seconds.
+  Consequence: execution is cancelled and a tool failure returns before the MCP timeout, so later
+  calls can run without waiting for the timed-out tool.
+- **The Chat agent for Antigravity is built without `ContextUpdates`.** `AgyTurn` takes steers,
+  job results, and side updates itself at `agy`'s step boundaries. Alternative: reuse the
+  capability. Consequence: the same delivery points, in one more place.
+- **The Chat-only rule is `Account.session_kinds`**, refused with a 400 (`ResolutionError.status`).
+  Alternative: a per-model flag. Consequence: every model of the account is Chat only.
+- **The MCP base URL is set in `VerstehenServer.startup`**, once the port and bound host are
+  known (loopback callback for loopback or wildcard binds). Alternative: a fixed loopback URL.
+  Consequence: callbacks also work when the server binds a specific network interface.
+- **The function model only hosts our tools.** `agy` still runs its own loop and chooses every
+  call; it is never used as a raw model behind Pydantic AI's loop (the Antigravity terms).
+  Alternative: calling tool functions directly. Consequence: normal tool admission and retry
+  handling remain in Pydantic AI without taking over `agy`'s decisions.
+- **Tests are isolated from the host `agy`** by an autouse `no_real_agy` fixture; the fake `agy`
+  is a wrapper script per test. Alternative: trusting `PATH`. Consequence: no test can start the
+  real one.
+- **No Install button for Antigravity**, since its install page is unknown. Alternative: a guessed
+  link. Consequence: Settings shows "not installed" with only text.
+- **New-session model selection derives an effective pick for the current mode.** Mode buttons
+  also clear an incompatible pick. Alternative: an effect after rendering. Consequence: display,
+  image admission and session creation always use a compatible pick, with no effect writing state.
+- **An idle `agy` process is closed after 5 minutes.** Alternative: keep it for the app's life.
+  Consequence: about 250 MB is freed per idle chat; the next message restarts it (about 2 s) and
+  sends the history again.
+
 **Folder files ([plan](plans/folder-files.md)):**
 
 - **Inheritance covers the folder and every ancestor**, nearest first, after the session's own
@@ -244,6 +280,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **A Claude Code refusal keeps its category and explanation only from `message_delta`** (LH
   `68078340` also reads the assistant frame). The SDK parser drops `stop_details` there; the
   learner then gets the generic refusal text.
+
+- **Google Antigravity** is a Chat-only account that runs the unmodified `agy acp` over ACP; LH
+  has no Antigravity account. `agy` runs the agent loop and calls our tools over MCP. Teaching
+  and Practice cannot use it.
 
 ### Plugins
 

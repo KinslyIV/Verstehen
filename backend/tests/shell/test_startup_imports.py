@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 HEAVY_MODULES = (
+    "acp",
     "anthropic",
     "claude_agent_sdk",
     "openai",
@@ -64,6 +65,20 @@ from verstehen.providers.claude_code.adapter import ClaudeCodeAccountAdapter, lo
 
 for name in ("claude_agent_sdk", "anthropic"):
     assert name not in sys.modules, f"{name} loaded on adapter import"
+"""
+    _run_python(code, tmp_path)
+
+
+def test_antigravity_adapter_defers_the_acp_sdk_until_it_starts_a_process(
+    tmp_path: Path,
+):
+    code = """
+import sys
+from verstehen.providers.antigravity.adapter import AntigravityAccountAdapter
+from verstehen.providers.antigravity.client import AgyProcess
+from verstehen.providers.antigravity.model import AntigravityModel
+
+assert "acp" not in sys.modules, "acp loaded on adapter import"
 """
     _run_python(code, tmp_path)
 

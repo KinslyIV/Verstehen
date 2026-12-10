@@ -12,7 +12,7 @@ from verstehen.providers.accounts import (
 )
 from verstehen.providers.catalog import CatalogModel, context_limit
 from verstehen.store.model_identity import ModelIdentity
-from verstehen.store.sessions import Session
+from verstehen.store.sessions import Session, SessionKind
 from verstehen.store.settings import ModelPick, SettingsStore, SlotName
 
 ModelRole = Literal[
@@ -48,11 +48,21 @@ ROLE_SLOT: dict[ModelRole, SlotName] = {
 NO_IMAGES_ERROR = "The current model does not accept images"
 
 
+def chat_only_reason(account: Account) -> str:
+    return f"{account.label} models can only be used in Chat sessions."
+
+
 class ResolutionError(Exception):
-    def __init__(self, reason: str, missing: list[SlotName] | None = None):
+    def __init__(
+        self,
+        reason: str,
+        missing: list[SlotName] | None = None,
+        status: int = 503,
+    ):
         super().__init__(reason)
         self.reason = reason
         self.missing = missing
+        self.status = status
 
     def envelope(self) -> dict[str, object]:
         if self.missing is not None:
@@ -106,12 +116,20 @@ class ResolverService:
         self.accounts_service = accounts_service
 
     async def selection(
-        self, pick: ModelPick
+        self,
+        pick: ModelPick,
+        *,
+        session_kind: SessionKind | None = None,
+        slot: bool = False,
     ) -> tuple[Account, AccountAdapter, CatalogModel]:
         found = await self.accounts_service.find(pick.account)
         if found is None:
             raise ResolutionError("The selected account was removed or is unavailable.")
         account, adapter = found
+        if (slot and account.session_kinds is not None) or (
+            session_kind is not None and not account.serves(session_kind)
+        ):
+            raise ResolutionError(chat_only_reason(account), status=400)
         if not account.usable:
             raise ResolutionError(
                 account.reason or "The selected account needs sign-in."
@@ -130,8 +148,10 @@ class ResolverService:
     async def catalog_model(self, pick: ModelPick) -> CatalogModel:
         return (await self.selection(pick))[2]
 
-    async def normalize(self, pick: ModelPick) -> ModelPick:
-        model = await self.catalog_model(pick)
+    async def normalize(
+        self, pick: ModelPick, session_kind: SessionKind | None = None
+    ) -> ModelPick:
+        _, _, model = await self.selection(pick, session_kind=session_kind)
         return pick.model_copy(
             update={"thinking_level": model.populate_level(pick.thinking_level)}
         )

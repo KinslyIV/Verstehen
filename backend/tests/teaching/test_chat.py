@@ -338,7 +338,13 @@ def test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials(
         for acc in parsed["accounts"]:
             assert set(acc.keys()) == {"id", "label", "kind", "usable"}
         (account,) = parsed["model_catalog"]
-        assert set(account) == {"account_id", "label", "usable", "models"}
+        assert set(account) == {
+            "account_id",
+            "label",
+            "usable",
+            "models",
+            "session_kinds",
+        }
         assert [model["id"] for model in account["models"]] == ["gpt-test"]
         for model in account["models"]:
             assert set(model) == {

@@ -27,7 +27,11 @@
 	import Composer from './composer.svelte';
 	import ModelControls from './model-controls.svelte';
 	import SetupDialog from './setup-dialog.svelte';
-	import { acceptsImages as modelAcceptsImages, slotsComplete } from '#lib/models/picks.js';
+	import {
+		acceptsImages as modelAcceptsImages,
+		pickServes,
+		slotsComplete
+	} from '#lib/models/picks.js';
 	import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 	const toggleClass = (active: boolean) =>
 		cn(
@@ -48,6 +52,9 @@
 	const folderId = $derived(page.url.searchParams.get('folder') ?? undefined);
 	const sessionPath = (mode: NewSessionMode) =>
 		`${resolve('/(lesson)/session/new')}${newSessionQuery(mode, folderId)}`;
+	function changeMode(mode: NewSessionMode) {
+		if (!pickServes(modelCatalog.catalog, pick, mode)) pick = null;
+	}
 	let pick = $state<ModelPick | null>(null);
 	let setup = $state(false);
 	let menu = $state(false);
@@ -59,7 +66,8 @@
 	let recentFolders = $state<string[]>([]);
 	let attachedPaths = $state<string[]>([]);
 	const images = new ComposerImages();
-	const acceptsImages = $derived(modelAcceptsImages(modelCatalog.catalog, pick));
+	const effectivePick = $derived(pickServes(modelCatalog.catalog, pick, kind) ? pick : null);
+	const acceptsImages = $derived(modelAcceptsImages(modelCatalog.catalog, effectivePick));
 	onDestroy(() => images.clear());
 	let created:
 		| { text: string; id: string; kind: Exclude<NewSessionMode, 'code'>; folderId?: string }
@@ -171,7 +179,7 @@
 					folderId,
 					...(await createSession(
 						text.trim(),
-						pick,
+						effectivePick,
 						graphContext,
 						kind,
 						folderId,
@@ -224,6 +232,7 @@
 		>
 			<Button
 				href={sessionPath('teach')}
+				onclick={() => changeMode('teach')}
 				variant="ghost"
 				size="xs"
 				data-sveltekit-replacestate
@@ -235,6 +244,7 @@
 			</Button>
 			<Button
 				href={sessionPath('practice')}
+				onclick={() => changeMode('practice')}
 				variant="ghost"
 				size="xs"
 				data-sveltekit-replacestate
@@ -246,6 +256,7 @@
 			</Button>
 			<Button
 				href={sessionPath('chat')}
+				onclick={() => changeMode('chat')}
 				variant="ghost"
 				size="xs"
 				data-sveltekit-replacestate
@@ -258,6 +269,7 @@
 			{#if desktopClient}
 				<Button
 					href={sessionPath('code')}
+					onclick={() => changeMode('code')}
 					variant="ghost"
 					size="xs"
 					data-sveltekit-replacestate
@@ -373,7 +385,8 @@
 			onsend={() => void start()}
 		>
 			{#snippet models()}<ModelControls
-					{pick}
+					pick={effectivePick}
+					{kind}
 					onpick={(value) => {
 						pick = value;
 						created = undefined;

@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-10 (Code session Files panel and Copy path; folder files; graph labels split between whole characters; adaptive
+> PRs. Last update: 2026-12-10 (Antigravity in Chat; Code session Files panel and Copy path; folder files; graph labels split between whole characters; adaptive
 > question layout and reading position ported).
 
 ## Where we are
@@ -15,6 +15,10 @@
   safety (PR #92), idle memory cleanup (PR #88), the context-update order fix (PR #91), folder
   files (PR #95), and the graph label and adaptive question layout ports (LH `8ff4e990`;
   `a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`).
+- **Antigravity in Chat** ([plan](plans/antigravity-chat.md)): a Google Antigravity (`agy`) model
+  can be picked for Chat sessions only. Verified offline against a fake `agy`; a real Chat turn
+  still needs a hand check. Its decisions wait in
+  [decisions](decisions.md#waiting-for-your-review).
 - **Folder files** ([plan](plans/folder-files.md), PR #95): a sidebar folder's **Files…** attaches
   folders and files that every Teaching, Practice, and Chat session in it and its subfolders can
   read, live. Its orchestrator decisions wait for your review in

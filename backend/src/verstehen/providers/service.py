@@ -10,7 +10,10 @@ from verstehen.providers.accounts import (
     AccountUnavailable,
 )
 from verstehen.providers.catalog_store import AccountCatalog, ModelCatalogStore
-from verstehen.providers.resolve import ResolutionError, ResolverService
+from verstehen.providers.resolve import (
+    ResolutionError,
+    ResolverService,
+)
 from verstehen.store.settings import (
     ModelPick,
     ModelSlots,
@@ -65,7 +68,7 @@ class ProviderService:
         return await self.set_slot("strong", pick)
 
     async def normalize_slot(self, slot: str, pick: ModelPick) -> ModelPick:
-        model = await self.resolver_service.catalog_model(pick)
+        _, _, model = await self.resolver_service.selection(pick, slot=True)
         if slot == "vision" and not model.accepts_images:
             raise ResolutionError(
                 "The vision slot requires a model that accepts images."
@@ -136,6 +139,14 @@ class ProviderService:
         previous = self.catalog_store.get(account.id)
         try:
             models = await adapter.models(account) if account.usable else []
+            account = next(
+                (
+                    current
+                    for current in await adapter.accounts()
+                    if current.id == account.id
+                ),
+                account,
+            )
             entry = AccountCatalog(
                 account=account, models=models, refreshed_at=datetime.now(UTC)
             )

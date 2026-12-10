@@ -48,6 +48,8 @@ def subscription_provider(account: str) -> str | None:
     """The plan label of a subscription account, or None for an unpriced one."""
     if account == "claude_code":
         return "CLI"
+    if account == "antigravity":
+        return "Antigravity"
     return "ChatGPT" if account.startswith("chatgpt:") else None
 
 

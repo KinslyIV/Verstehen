@@ -6,15 +6,23 @@
 		setModelSlot,
 		setDefaultModel,
 		setSessionModel,
-		type ModelPick
+		type ModelPick,
+		type SessionKind
 	} from '#lib/api/client.js';
 	import { models } from '#lib/models/catalog.svelte.js';
-	import { modelFor, modelLabel, cycleLevel, type ModelTab } from '#lib/models/picks.js';
+	import {
+		canBeDefault,
+		modelFor,
+		modelLabel,
+		cycleLevel,
+		type ModelTab
+	} from '#lib/models/picks.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ModelMenu from './model-menu.svelte';
 	let {
 		pick,
 		sessionId,
+		kind,
 		onpick,
 		notice,
 		open = $bindable(false),
@@ -27,6 +35,7 @@
 	}: {
 		pick?: ModelPick | null;
 		sessionId?: string;
+		kind?: SessionKind;
 		onpick: (pick: ModelPick) => void;
 		notice?: string | null;
 		open?: boolean;
@@ -134,9 +143,12 @@
 						{catalog}
 						pick={selection}
 						{tab}
+						{kind}
 						ontab={(value) => (tab = value)}
 						onpick={(value) => void apply(value)}
-						ondefault={tabs || tab === 'strong' ? () => void makeDefault() : undefined}
+						ondefault={(tabs || tab === 'strong') && canBeDefault(catalog, main)
+							? () => void makeDefault()
+							: undefined}
 						{busy}
 						notice={notice ?? error ?? models.error}
 						showTabs={tabs}

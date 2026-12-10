@@ -7,13 +7,14 @@ from starlette.responses import JSONResponse
 from starlette.websockets import WebSocket
 
 from verstehen.config import TOKEN_COOKIE, Settings, code_token
+from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH
 from verstehen.session.files import FILES_UNAVAILABLE
 from verstehen.store.devices import DevicesStore
 from verstehen.terminal.code_agent import AGENT_TURN_PATH, CODE_MCP_PATH
 
 SERVER_EXEMPT_PATHS = {"/api/health", "/api/auth/pair"}
 CODE_PATH_PREFIXES = ("/api/code", "/api/terminal", "/api/terminals")
-AGENT_PATHS = (CODE_MCP_PATH, AGENT_TURN_PATH)
+AGENT_PATHS = (CODE_MCP_PATH, AGENT_TURN_PATH, ANTIGRAVITY_MCP_PATH)
 FILES_PATH_PREFIX = "/api/files"
 CODE_UNAVAILABLE = "Code sessions are only available in the desktop app."
 

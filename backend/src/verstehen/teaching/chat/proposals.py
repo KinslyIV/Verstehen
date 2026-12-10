@@ -557,6 +557,10 @@ def check_model_slot(change: ModelSlotChange, live: LiveState) -> Checked:
             f"Account {change.account!r} is not in the saved model catalog. Saved "
             f"accounts: {', '.join(accounts) or 'none (refresh Settings → Models)'}."
         )
+    if account.session_kinds is not None:
+        raise ProposalRefused(
+            f"{account.label} models can only be used in Chat sessions."
+        )
     if not account.usable:
         raise ProposalRefused(f"Account {change.account!r} is not usable right now.")
     models = {model.id: model for model in account.models}
