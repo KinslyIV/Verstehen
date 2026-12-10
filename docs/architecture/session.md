@@ -14,7 +14,10 @@ Backend, `backend/src/verstehen/session/`:
 | File | What it holds |
 |---|---|
 | `sessions.py` | `SessionService`: list and one list row, create (with an optional graph context), get the snapshot, coverage alone, rename, set model, delete, abort, streams |
-| `turns.py` | `TurnService`: the turn stages (`validate` → `model_gate` → `compaction_gate` → `claim_and_write_ahead` → `build_agent` → `run_background`), `run`, `settle`, dismissal |
+| `turns.py` | `TurnService`: the turn stages (`validate` → `model_gate` → `compaction_gate` → `claim_and_write_ahead` → `build_agent` → `run_background`), `run` (picks `run_agent` or the Antigravity loop), `settle`, dismissal |
+| `antigravity.py` | `AntigravityService`: the live `agy` conversations (process, ACP session, what it has seen), reuse or reseed, 5-minute idle close, MCP token lookup |
+| `antigravity_turn.py` | `AgyTurn`: one Chat turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
+| `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our Chat and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
 | `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, ~100 ms coalescing), `RuntimeRegistry` |
 | `projection.py` | `to_llm_messages`: the one place deciding what the model sees; `retry_drops` and `side_budget_retry_drops` |
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
@@ -122,6 +125,35 @@ Frontend, `app/src/`:
 - **Titles.** The first accepted text input starts a foreground cheap-slot call in parallel with
   the turn. A successful title replaces the current one, including a rename made before it
   arrived; a failure keeps whatever title the session has, with no retry.
+
+## Chat turns on Google Antigravity
+
+A Chat session whose model is Antigravity skips the Pydantic AI loop: `TurnService.run` hands the
+turn to `AgyTurn`, and `agy` runs the loop itself. Saving, `TurnEvent`s, `settle`, and compaction
+are the shared ones.
+
+- **Tools.** `agy` calls the Chat tools and plugin tools over `POST /api/antigravity/mcp`
+  (stateless streamable HTTP, `AGENT_PATHS`, no cookie). The bearer token is random per
+  conversation, compared safely, and valid only while its turn runs. Each call is executed through
+  Pydantic AI's toolset code (a one-call `FunctionModel`), so plugin admission, argument
+  validation, `ToolFailed`, and `details` behave as in the normal loop; the saved `ToolResultEntry`
+  comes from our execution, not from ACP.
+- **Matching.** An MCP request carries no ACP call id, so it belongs to the oldest permitted,
+  unstarted ACP call with the same tool name and arguments, else the same name; with none it is
+  refused. `agy`'s own tools are rejected at `session/request_permission` and never saved.
+- **Replies** are cut as in the normal loop. Steers, job results, and side updates are taken when
+  the last running tool call of a reply finishes: the reply ends, the updates go out as a new
+  `session/prompt`, then the MCP result returns. **Stop** sends `session/cancel`, then kills the
+  process; the reply is saved `aborted`.
+- **Usage and context.** One usage record per finished `session/prompt`; the last reply's entry
+  usage carries the context size from `usage_update` so compaction and the meter stay right.
+- **Conversations.** Entries stay the source of truth. A live conversation is reused (only the new
+  messages are sent) when the model, thinking level, instructions, and tools are unchanged, the last
+  turn ended normally, and the projected history starts with what it has seen. Otherwise (restart,
+  Retry, model change, compaction) a fresh process gets the history rendered as text before the new
+  message. It closes after 5 idle minutes, on session delete, and at shutdown. A crash ends the
+  reply with `error`; ACP `session/resume` is not used.
+- **MCP base URL.** `VerstehenServer.startup` tells the service the listening port.
 
 ## Turn minimap
 

@@ -154,6 +154,8 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **Antigravity in Chat is untried with the real `agy`.** Everything is checked against a fake
+  one. Hand-check on the laptop: a Chat turn with tools, parallel calls, images, Stop, and a steer.
 - **Long transcript rendering.** Off-screen rows are `content-visibility` placeholders on the
   Chromium-based desktop, so layout and paint skip them, but every row's DOM nodes still mount on
   open. Confirm the open time of a long lesson on the laptop.

@@ -25,6 +25,34 @@ alternative, and the consequence, until the user reviews them at the end of the 
   each document and attributing intercepted failures to the right concurrent check. Separate
   profiles preserve that isolation and release their resources when each check ends.
 
+**Antigravity in Chat ([plan](plans/antigravity-chat.md)):**
+
+- **ACP is spoken with the SDK's low-level `Connection` and a raw handler**, not its typed agent
+  client. Alternative: the typed client. Consequence: `agy`'s `_meta` and call details reach us
+  unchanged, at the cost of reading plain dicts.
+- **Our tools run per MCP call through a one-call `FunctionModel`**, so Pydantic AI's toolset code
+  does admission, validation, and errors. Alternative: calling the tool functions directly.
+  Consequence: plugin tools behave exactly as in the normal loop; a little indirection.
+- **The Chat agent for Antigravity is built without `ContextUpdates`.** `AgyTurn` takes steers,
+  job results, and side updates itself at `agy`'s step boundaries. Alternative: reuse the
+  capability. Consequence: the same delivery points, in one more place.
+- **The Chat-only rule is `Account.session_kinds`**, refused with a 400 (`ResolutionError.status`).
+  Alternative: a per-model flag. Consequence: every model of the account is Chat only.
+- **The MCP base URL is set in `VerstehenServer.startup`**, once the port is known. Alternative:
+  a fixed port. Consequence: the app must be started through that server class.
+- **A driver-model design was rejected:** `agy` runs its own loop; Verstehen never uses it as a
+  raw model behind its own agent loop (the Antigravity terms).
+- **Tests are isolated from the host `agy`** by an autouse `no_real_agy` fixture; the fake `agy`
+  is a wrapper script per test. Alternative: trusting `PATH`. Consequence: no test can start the
+  real one.
+- **No Install button for Antigravity**, since its install page is unknown. Alternative: a guessed
+  link. Consequence: Settings shows "not installed" with only text.
+- **A new-session Antigravity pick is dropped by an `$effect`** when the mode leaves Chat.
+  Alternative: clearing it in each mode switch handler. Consequence: one rule, but it runs after
+  render.
+- **Commit trailers name Opus 5.5**, as the task text asked, although a session reminder named
+  Sonnet 5.5.
+
 **Folder files ([plan](plans/folder-files.md)):**
 
 - **Inheritance covers the folder and every ancestor**, nearest first, after the session's own
@@ -241,6 +269,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **A Claude Code refusal keeps its category and explanation only from `message_delta`** (LH
   `68078340` also reads the assistant frame). The SDK parser drops `stop_details` there; the
   learner then gets the generic refusal text.
+
+- **Google Antigravity** is a Chat-only account that runs the unmodified `agy acp` over ACP; LH
+  has no Antigravity account. `agy` runs the agent loop and calls our tools over MCP. Teaching
+  and Practice cannot use it.
 
 ### Plugins
 
