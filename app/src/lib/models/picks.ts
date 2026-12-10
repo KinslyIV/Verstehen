@@ -1,4 +1,11 @@
-import type { CatalogModel, ModelCatalog, ModelPick, ModelSlots } from '#lib/api/client.js';
+import type {
+	Account,
+	CatalogModel,
+	ModelCatalog,
+	ModelPick,
+	ModelSlots,
+	SessionKind
+} from '#lib/api/client.js';
 
 export type ModelTab = 'strong' | 'cheap' | 'vision';
 export const modelTabs = [
@@ -43,12 +50,35 @@ export function modelLabel(catalog: ModelCatalog | undefined, pick?: ModelPick |
 	const level = pick.thinking_level;
 	return level ? `${name} · ${levelName(level)}` : name;
 }
+/** An account usable in every session kind and as a default; Antigravity is Chat-only. */
+export const unrestricted = (account: Account): boolean => !account.session_kinds;
+/** The accounts a menu tab lists: Main in a session also lists those that serve its kind. */
+export function tabAccounts(catalog: ModelCatalog, tab: ModelTab, kind?: SessionKind) {
+	return catalog.accounts.filter(
+		({ account }) =>
+			unrestricted(account) ||
+			(tab === 'strong' && !!kind && !!account.session_kinds?.includes(kind))
+	);
+}
+export function pickServes(
+	catalog: ModelCatalog | undefined,
+	pick: ModelPick | null | undefined,
+	kind: SessionKind
+): boolean {
+	const account = catalog?.accounts.find((item) => item.account.id === pick?.account)?.account;
+	return !account || unrestricted(account) || !!account.session_kinds?.includes(kind);
+}
+export function canBeDefault(catalog: ModelCatalog | undefined, pick?: ModelPick | null): boolean {
+	const account = catalog?.accounts.find((item) => item.account.id === pick?.account)?.account;
+	return !account || unrestricted(account);
+}
 export function setupStage(
 	catalog: ModelCatalog | undefined,
 	settled = true
 ): 'loading' | 'failed' | 'connect' | 'models' {
 	if (!catalog) return 'loading';
-	if (catalog.accounts.some((item) => item.models.length > 0)) return 'models';
+	if (catalog.accounts.some((item) => unrestricted(item.account) && item.models.length > 0))
+		return 'models';
 	if (catalog.accounts.some((item) => item.refresh_error)) return 'failed';
 	return settled ? 'connect' : 'loading';
 }

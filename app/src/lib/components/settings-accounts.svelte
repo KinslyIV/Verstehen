@@ -22,6 +22,9 @@
 	const readOnly = clientMode() === 'remote';
 	let accounts = $state<Account[]>([]);
 	let claude = $state<BinaryStatus>();
+	let antigravity = $derived(
+		models.catalog?.accounts.find((item) => item.account.kind === 'antigravity')?.account
+	);
 	let settings = $state<Settings>();
 	let error = $state<string | null>(null);
 	let pending = $state<string | null>(null);
@@ -70,6 +73,7 @@
 	}
 	onMount(() => {
 		void refresh();
+		void models.load();
 		const timer = setInterval(() => void poll(), 1000);
 		const stopReconnect = onReconnect(() => {
 			if (settings) return;
@@ -111,7 +115,7 @@
 			busy = false;
 		}
 	}
-	async function background(provider: 'chatgpt' | 'claude_code', checked: boolean) {
+	async function background(provider: 'chatgpt' | 'claude_code' | 'antigravity', checked: boolean) {
 		if (busy || !settings) return;
 		const previous = settings;
 		settings = {
@@ -119,6 +123,7 @@
 			background: {
 				chatgpt: settings.background?.chatgpt ?? true,
 				claude_code: settings.background?.claude_code ?? true,
+				antigravity: settings.background?.antigravity ?? true,
 				[provider]: checked
 			}
 		};
@@ -130,6 +135,7 @@
 				background: {
 					chatgpt: current.background?.chatgpt ?? true,
 					claude_code: current.background?.claude_code ?? true,
+					antigravity: current.background?.antigravity ?? true,
 					[provider]: checked
 				}
 			});
@@ -253,5 +259,38 @@
 				</Switch.Root>
 			</div>{/if}
 	</section>
+	{#if antigravity}<section class="space-y-4 border-t pt-6" aria-label="Antigravity account">
+			<h3 class="font-medium">Google Antigravity</h3>
+			<div class="rounded-lg border p-4">
+				<div class="flex justify-between text-sm">
+					<span>{stateLabels[antigravity.state] ?? antigravity.state}</span><span
+						class="text-muted-foreground"
+					>
+						Chat sessions only
+					</span>
+				</div>
+				{#if antigravity.reason}<p class="mt-2 text-xs leading-5 text-muted-foreground">
+						{antigravity.reason}
+					</p>{/if}
+				{#if antigravity.state === 'ready' || antigravity.state === 'untested'}<p
+						class="mt-2 text-xs text-muted-foreground"
+					>
+						Uses your Antigravity login. Run agy to sign in.
+					</p>{/if}
+			</div>
+			{#if settings}<div class="flex items-center justify-between text-sm">
+					<span id="antigravity-background">Allow background use</span><Switch.Root
+						aria-labelledby="antigravity-background"
+						checked={settings.background?.antigravity ?? true}
+						disabled={busy || readOnly}
+						onCheckedChange={(value) => void background('antigravity', value)}
+						class="h-5 w-9 rounded-full bg-muted p-0.5 data-[state=checked]:bg-primary"
+					>
+						<Switch.Thumb
+							class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
+						/>
+					</Switch.Root>
+				</div>{/if}
+		</section>{/if}
 	{#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
 </div>
