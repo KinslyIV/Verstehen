@@ -24,6 +24,9 @@
   chat, Ask/quote buttons, or Code agent prompt/MCP injection), and all sessions and folder-files
   dialogs have a **Copy path** button on every attached or browsed file and folder.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
+- **Desktop startup:** a native Qt starting overlay avoids a temporary HTML renderer; Chromium
+  disables the Back-Forward Cache and requests one renderer. Offscreen shell checks cover startup,
+  failures, DevTools, downloads, and link blocking; live laptop memory remains a hand check.
 
 ## Next
 

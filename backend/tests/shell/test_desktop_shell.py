@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from verstehen.desktop.links import navigation_for
-from verstehen.desktop.pages import failure_page, starting_page
+from verstehen.desktop.pages import failure_page
 from verstehen.desktop.server import DesktopServer, ServerStartupError
 
 ORIGIN = "http://127.0.0.1:28420"
@@ -53,8 +53,7 @@ def test_the_window_stays_on_its_own_origin_and_frames_load_freely():
     assert navigation_for(ORIGIN + "/", None, is_main_frame=True) == "block"
 
 
-def test_the_starting_and_failure_pages_say_what_happened():
-    assert "Starting Verstehen…" in starting_page()
+def test_the_failure_page_says_what_happened():
     failure = failure_page("<boom>", Path("/data/logs/verstehen.log"))
     assert "Verstehen couldn't start" in failure
     assert "&lt;boom&gt;" in failure
@@ -110,6 +109,22 @@ def run_probe(
     )
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout.splitlines()[-1])
+
+
+@pytest.mark.slow
+def test_startup_uses_a_native_overlay_until_the_app_loads(tmp_path: Path):
+    spa = tmp_path / "spa"
+    spa.mkdir()
+    (spa / "index.html").write_text("<body>app loaded</body>")
+    result = run_probe(PROBE, tmp_path, spa, "1", "app loaded")
+    assert result["startup_url"] == ""
+    assert result["startup_text"] == "Starting Verstehen…"
+    assert result["startup_visible"] is True
+    assert result["startup_covers_view"] is True
+    assert result["startup_visible_during_load"] is True
+    assert result["startup_removed"] is True
+    assert result["page_background"] == "#09090b"
+    assert result["navigations"] == [result["origin"] + "/"]
 
 
 @pytest.mark.slow
@@ -171,6 +186,8 @@ def test_the_window_shows_why_the_server_did_not_start(tmp_path: Path):
     )
     assert "Verstehen couldn't start" in result["text"]
     assert "verstehen.log" in result["text"]
+    assert result["startup_removed"] is True
+    assert result["startup_removed_on_failure"] is True
 
 
 @pytest.mark.slow
@@ -300,14 +317,24 @@ def test_desktop_file_picker_returns_paths_and_empty_list_on_cancel(tmp_path: Pa
     }
 
 
-def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
+@pytest.mark.parametrize(
+    "existing", ["", "--disable-gpu", "--renderer-process-limit=1"]
+)
+def test_chromium_reclaims_memory_and_preserves_flags_without_duplicates(
     monkeypatch: pytest.MonkeyPatch,
+    existing: str,
 ):
     from verstehen.desktop.shell import expose_page_gc
 
-    monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+    monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", existing)
     expose_page_gc()
-    assert (
-        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"]
-        == "--disable-gpu --js-flags=--expose-gc"
-    )
+    flags = os.environ["QTWEBENGINE_CHROMIUM_FLAGS"]
+    expose_page_gc()
+    assert os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] == flags
+    assert flags.startswith(existing)
+    for flag in (
+        "--js-flags=--expose-gc",
+        "--disable-back-forward-cache",
+        "--renderer-process-limit=1",
+    ):
+        assert flags.split().count(flag) == 1
