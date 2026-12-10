@@ -4,6 +4,7 @@ import asyncio
 import json
 
 from PySide6.QtCore import QMetaObject, Qt
+from PySide6.QtWebEngineCore import QWebEngineProfile
 from shiboken6 import isValid
 
 from verstehen.desktop.demo_runner import DesktopDemoRunner, run_with_demo_runner
@@ -17,6 +18,8 @@ async def stop_a_running_check(runner: DesktopDemoRunner, stop) -> dict[str, obj
         await asyncio.sleep(0.05)
     (check,) = runner.checks.values()
     page, profile = check.page, check.profile
+    assert profile.isOffTheRecord()
+    assert profile.httpCacheType() == QWebEngineProfile.HttpCacheType.NoCache
     await asyncio.sleep(3)
     was_running = len(runner.checks) == 1 and isValid(page)
     stop(task)

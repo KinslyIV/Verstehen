@@ -1,5 +1,6 @@
 import json
 import os
+import shlex
 import signal
 import sys
 import threading
@@ -77,6 +78,12 @@ class ShellPage(QWebEnginePage):
         self.settings().setAttribute(
             QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True
         )
+        for attribute in (
+            QWebEngineSettings.WebAttribute.PdfViewerEnabled,
+            QWebEngineSettings.WebAttribute.PluginsEnabled,
+            QWebEngineSettings.WebAttribute.DnsPrefetchEnabled,
+        ):
+            self.settings().setAttribute(attribute, False)
         self.newWindowRequested.connect(self._open_requested_window)
 
     def show_html(self, content: str) -> None:
@@ -138,6 +145,7 @@ class DesktopShell(QObject):
         self.demo_runner = DesktopDemoRunner()
         self.profile = QWebEngineProfile("verstehen", self)
         self.profile.setPersistentStoragePath(str(self._data_dir / "webengine"))
+        self.profile.setHttpCacheMaximumSize(8 * 1024 * 1024)
         self.profile.setCachePath(str(self._data_dir / "webengine-cache"))
         self.view = ShellView(self)
         self.folder_picker = DesktopFolderPicker(self.view)
@@ -267,14 +275,41 @@ def quit_on_signals(app: QApplication) -> None:
 
 
 def expose_page_gc() -> None:
-    """Let the page collect garbage when it goes quiet; Chromium otherwise keeps freed memory."""
-    flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --js-flags=--expose-gc".strip()
+    """Expose page GC and disable browser services the desktop app does not use."""
+    flags = shlex.split(os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", ""))
+    js_flags = []
+    other_flags = []
+    for flag in flags:
+        if flag.startswith("--js-flags="):
+            js_flags.extend(flag.removeprefix("--js-flags=").replace(",", " ").split())
+        else:
+            other_flags.append(flag)
+    for flag in ("--expose-gc", "--optimize-for-size"):
+        if flag not in js_flags:
+            js_flags.append(flag)
+    for flag in (
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-extensions",
+        "--disable-sync",
+    ):
+        if flag not in other_flags:
+            other_flags.append(flag)
+    other_flags.append("--js-flags=" + ",".join(js_flags))
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = shlex.join(other_flags)
+
+
+def configure_heap_limits() -> None:
+    """Let Linux child processes inherit bounded glibc arenas, respecting user overrides."""
+    if sys.platform == "linux":
+        os.environ.setdefault("MALLOC_ARENA_MAX", "2")
+        os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
 
 
 def run_desktop() -> int:
     """Open the desktop window and run until it closes."""
     os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
+    configure_heap_limits()
     expose_page_gc()
     register_demo_scheme()
     app = QApplication(sys.argv)

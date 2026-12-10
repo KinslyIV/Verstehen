@@ -90,7 +90,7 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 - **The Qt demo runner** (`desktop/demo_runner.py`) runs on the Qt main thread while jobs run on
   the server thread: a queued signal starts the check, and an asyncio future carries the result
   back through `call_soon_threadsafe`. Cancelling the waiter aborts the check and deletes its page;
-  closing the app aborts every check. Each check gets its own off-the-record profile and page,
+  closing the app aborts every check. Each check gets its own off-the-record profile with HTTP caching disabled and its own page,
   hosted in a `QWebEngineView` that is shown but never on screen (1280x720, Playwright's
   viewport), so animation frames, timers and `document.visibilityState` behave as in a visible page.
   The demo loads from a `verstehen-demo:` scheme handler (opaque origin, no size limit), a request

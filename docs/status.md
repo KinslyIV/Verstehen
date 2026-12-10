@@ -25,6 +25,11 @@
   dialogs have a **Copy path** button on every attached or browsed file and folder.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
 
+- **Desktop/backend memory:** the desktop HTTP cache is capped at 8 MiB, unused browser services
+  are disabled, and demo checks keep isolated profiles without HTTP caches. Linux Chromium children
+  inherit bounded glibc heap defaults; backend Python/SQLite/native cleanup runs every five minutes.
+  Live desktop memory savings remain to be measured.
+
 ## Next
 
 1. Release `dev` → `main` with green CI (`ci` and `android-debug`), then tag the next version.

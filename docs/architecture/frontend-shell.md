@@ -116,7 +116,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   rewritten, snapping when the stream ends or reduced motion is set); `BlockSplitter` re-lexes only
   from the last non-blank block; finished blocks keep their cached HAST (`LruCache`) and DOM while
   the tail changes. Settled text reuses memoized math, tool-content, and block parses (`memoized`).
-- **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
+- **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc,--optimize-for-size`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
   terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. An open code fence keeps its last Shiki colors under the newly
@@ -131,7 +131,12 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   ([API and events](api-and-events.md#access)). `SinglePageFiles` sends `Cache-Control: no-cache`
   on `index.html` and non-immutable files so upgrades never serve a stale build from the persistent
   HTTP cache, while `_app/immutable/*` keeps `public, max-age=31536000, immutable`. The persistent
-  web profile lives under `<data dir>/webengine` and `webengine-cache`. The page may write to
+  web profile lives under `<data dir>/webengine` and `webengine-cache`, with an 8 MiB HTTP cache.
+  The native PDF viewer, browser plugins and DNS prefetch are disabled (the app uses PDF.js).
+  Chromium background networking, component updates, extensions and sync are disabled.
+  Before QApplication, Linux defaults `MALLOC_ARENA_MAX=2` and
+  `MALLOC_TRIM_THRESHOLD_=131072` are set for child processes, preserving user overrides;
+  they do not reconfigure glibc already initialized in the Python process. The page may write to
   the clipboard (`JavascriptCanAccessClipboard`, for the Copy buttons) but not read it; without
   that attribute `navigator.clipboard.writeText` never settles in QtWebEngine.
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and
