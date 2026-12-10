@@ -70,6 +70,11 @@ def main() -> int:
         result["url"] = shell.page.url().toString()
         settings = shell.page.settings()
         attribute = QWebEngineSettings.WebAttribute
+        result["cache_limit"] = shell.profile.httpCacheMaximumSize()
+        result["unused_features"] = [
+            settings.testAttribute(getattr(attribute, name))
+            for name in ("PdfViewerEnabled", "PluginsEnabled", "DnsPrefetchEnabled")
+        ]
         result["can_copy"] = settings.testAttribute(
             attribute.JavascriptCanAccessClipboard
         )

@@ -33,6 +33,11 @@
   disables the Back-Forward Cache and requests one renderer. Offscreen shell checks cover startup,
   failures, DevTools, downloads, and link blocking; live laptop memory remains a hand check.
 
+- **Desktop/backend memory:** the desktop HTTP cache is capped at 8 MiB, unused browser services
+  are disabled, and demo checks keep isolated profiles without HTTP caches. Linux Chromium children
+  inherit bounded glibc heap defaults; backend Python/SQLite/native cleanup runs every five minutes.
+  Live desktop memory savings remain to be measured.
+
 ## Next
 
 1. Release `dev` → `main` with green CI (`ci` and `android-debug`), then tag the next version.

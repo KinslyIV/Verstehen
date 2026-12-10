@@ -156,6 +156,8 @@ def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
     assert result["text"] == "health 200"
     assert result["has_icon"] is True
     assert result["wheel_scroll_lines"] == 6
+    assert result["cache_limit"] == 8 * 1024 * 1024
+    assert result["unused_features"] == [False, False, False]
     assert result["can_copy"] is True
     assert result["can_paste"] is False
     assert result["opened"] == ["https://code.claude.com/docs/en/setup"]
@@ -318,23 +320,62 @@ def test_desktop_file_picker_returns_paths_and_empty_list_on_cancel(tmp_path: Pa
 
 
 @pytest.mark.parametrize(
-    "existing", ["", "--disable-gpu", "--renderer-process-limit=1"]
+    "existing",
+    [
+        "",
+        "--no-sandbox",
+        "--no-sandbox --renderer-process-limit=1",
+        "--no-sandbox --js-flags=--trace-gc",
+        '--no-sandbox --js-flags="--trace-gc --use-strict"',
+    ],
 )
-def test_chromium_reclaims_memory_and_preserves_flags_without_duplicates(
+def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
     monkeypatch: pytest.MonkeyPatch,
     existing: str,
 ):
+    import shlex
+
     from verstehen.desktop.shell import expose_page_gc
 
     monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", existing)
     expose_page_gc()
-    flags = os.environ["QTWEBENGINE_CHROMIUM_FLAGS"]
+    first = os.environ["QTWEBENGINE_CHROMIUM_FLAGS"]
     expose_page_gc()
-    assert os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] == flags
-    assert flags.startswith(existing)
+    assert os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] == first
+    flags = shlex.split(first)
+    if "--no-sandbox" in existing:
+        assert "--no-sandbox" in flags
+    assert "--disable-gpu" not in flags
+    assert "--single-process" not in flags
+    js_flags = [f for f in flags if f.startswith("--js-flags=")]
+    assert len(js_flags) == 1
+    assert js_flags[0].endswith("--expose-gc,--optimize-for-size")
+    if "--trace-gc" in existing:
+        assert "--trace-gc" in js_flags[0]
+    if "--use-strict" in existing:
+        assert "--use-strict" in js_flags[0]
     for flag in (
-        "--js-flags=--expose-gc",
         "--disable-back-forward-cache",
         "--renderer-process-limit=1",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-extensions",
+        "--disable-sync",
     ):
-        assert flags.split().count(flag) == 1
+        assert flags.count(flag) == 1
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_heap_defaults_are_linux_only_and_preserve_overrides(monkeypatch, platform):
+    from verstehen.desktop.shell import configure_heap_limits
+
+    monkeypatch.setattr(sys, "platform", platform)
+    for key in ("MALLOC_ARENA_MAX", "MALLOC_TRIM_THRESHOLD_"):
+        monkeypatch.delenv(key, raising=False)
+    configure_heap_limits()
+    expected = {"MALLOC_ARENA_MAX": "2", "MALLOC_TRIM_THRESHOLD_": "131072"}
+    for key, value in expected.items():
+        assert os.environ.get(key) == (value if platform == "linux" else None)
+        monkeypatch.setenv(key, "custom")
+    configure_heap_limits()
+    assert all(os.environ[key] == "custom" for key in expected)
