@@ -154,13 +154,9 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
-- **Antigravity Chat still needs a complete real `agy` hand check.** Offline regressions now
-  reproduce its MCP discovery during `session/new`. Check a Chat turn with tools, parallel calls,
-  images, Stop, and a steer on the laptop; this repair makes no real-model calls.
-- **Antigravity startup test timing race repaired.** A scoped batch expired the old 0.3-second
-  test deadline before subprocess assignment, while an isolated run reached the intended phase.
-  The test now expires the one shared startup deadline at each targeted ACP phase and checks
-  process/workspace cleanup; it no longer races subprocess startup against a tiny wall-clock limit.
+- **Antigravity Chat still needs a complete real `agy` hand check.** Only its start,
+  sign-in, model list, and tool discovery were checked for real. Try a Chat turn with tools,
+  parallel calls, images, Stop, and a steer on the laptop.
 - **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
   `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found

@@ -57,8 +57,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **New-session model selection derives an effective pick for the current mode.** Mode buttons
   also clear an incompatible pick. Alternative: an effect after rendering. Consequence: display,
   image admission and session creation always use a compatible pick, with no effect writing state.
-- **Commit trailers name Opus 5.5**, as the task text asked, although a session reminder named
-  Sonnet 5.5.
+- **An idle `agy` process is closed after 5 minutes.** Alternative: keep it for the app's life.
+  Consequence: about 250 MB is freed per idle chat; the next message restarts it (about 2 s) and
+  sends the history again.
 
 **Folder files ([plan](plans/folder-files.md)):**
 

@@ -70,6 +70,7 @@ if TYPE_CHECKING:
 
 CANCEL_GRACE_SECONDS = 3.0
 TOOL_TIMEOUT_SECONDS = 170.0
+TOOL_TOO_SLOW = "The tool took too long to finish."
 UNMATCHED_CALL = "No tool call is waiting for this request."
 NO_TOOL_RESULT = "The tool call ended without returning a result."
 NO_REPLY = "Antigravity ended its turn without replying."
@@ -77,6 +78,11 @@ STOP_LENGTH = "max_tokens"
 
 
 class AntigravityToolTimeout(AbstractCapability[None]):
+    """End each tool at its call's deadline, so `agy` gets a result before its own timeout."""
+
+    def __init__(self, calls: dict[str, AcpCall]):
+        self.calls = calls
+
     async def wrap_tool_execute(
         self,
         ctx: RunContext[None],
@@ -86,14 +92,17 @@ class AntigravityToolTimeout(AbstractCapability[None]):
         args: dict[str, Any],
         handler: WrapToolExecuteHandler,
     ) -> Any:
-        deadline = asyncio.timeout(TOOL_TIMEOUT_SECONDS)
+        ends_at = self.calls[call.tool_call_id].ends_at
+        if asyncio.get_running_loop().time() >= ends_at:
+            raise ToolFailed(TOOL_TOO_SLOW)
+        deadline = asyncio.timeout_at(ends_at)
         try:
             async with deadline:
                 return await handler(args)
         except TimeoutError as error:
             if not deadline.expired():
                 raise
-            raise ToolFailed("The tool took too long to finish.") from error
+            raise ToolFailed(TOOL_TOO_SLOW) from error
 
 
 @dataclass
@@ -137,6 +146,7 @@ class AcpCall:
     args: dict[str, Any]
     started: bool = False
     done: bool = False
+    ends_at: float = 0.0
     result: asyncio.Future[types.CallToolResult] | None = None
 
 
@@ -157,7 +167,6 @@ class AgyTurn(AgyListener):
     calls: dict[str, AcpCall] = field(default_factory=dict)
     announced: set[str] = field(default_factory=set)
     handlers: set[asyncio.Task[Any]] = field(default_factory=set)
-    background: set[asyncio.Task[None]] = field(default_factory=set)
     prompts: set[asyncio.Task[PromptResult]] = field(default_factory=set)
     finished: asyncio.Queue[asyncio.Task[PromptResult] | BaseException] = field(
         default_factory=asyncio.Queue
@@ -226,7 +235,7 @@ class AgyTurn(AgyListener):
                 self.tool_host.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self.tool_host
-            await self.terminal_calls()
+            self.terminal_calls()
             self.finish_reply()
             projected = to_llm_messages(
                 [*self.state.entries, *self.state.saved], **self.message_options
@@ -242,18 +251,18 @@ class AgyTurn(AgyListener):
             if conversation is not None:
                 conversation.tools = None
                 conversation.listener.turn = None
-            tasks = [self.tool_host, *self.handlers, *self.background]
+            tasks = [self.tool_host, *self.handlers]
             for task in tasks:
                 if not task.cancelling():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            await self.terminal_calls()
+            self.terminal_calls()
 
     async def stop(self) -> None:
         """Revoke access, then bound cancel and prompt completion together before killing `agy`."""
         self.stopping = True
         self.conversation.tools = None
-        for task in [self.tool_host, *self.handlers, *self.background]:
+        for task in [self.tool_host, *self.handlers]:
             if task is not None and not task.cancelling():
                 task.cancel()
         try:
@@ -289,7 +298,7 @@ class AgyTurn(AgyListener):
                 "Host the requested tools.",
                 model=FunctionModel(stream_function=self.tool_requests),
                 usage_limits=UsageLimits(request_limit=None),
-                capabilities=[AntigravityToolTimeout()],
+                capabilities=[AntigravityToolTimeout(self.calls)],
             ) as agent_run:
                 async for node in agent_run:
                     if Agent.is_call_tools_node(node):
@@ -300,7 +309,7 @@ class AgyTurn(AgyListener):
         except Exception as error:
             self.stopping = True
             self.finished.put_nowait(error)
-            await self.terminal_calls(str(error))
+            self.terminal_calls(str(error))
             raise
         finally:
             self.surface_ready.set()
@@ -317,9 +326,10 @@ class AgyTurn(AgyListener):
                 text="This tool cannot run here.",
                 is_error=True,
             )
-        await self.record(call, entry)
-        if call.result is not None and not call.result.done():
-            call.result.set_result(mcp_result(entry, part))
+        self.record(call, entry)
+        if not self.stopping:
+            await self.after_step()
+        self.answer(call, mcp_result(entry, part))
 
     async def tool_requests(
         self, messages: list[ModelMessage], info: AgentInfo
@@ -341,15 +351,14 @@ class AgyTurn(AgyListener):
             for index, call in enumerate(batch)
         }
 
-    async def terminal_calls(self, error: str = NO_TOOL_RESULT) -> None:
+    def terminal_calls(self, error: str = NO_TOOL_RESULT) -> None:
         for call in self.calls.values():
             if not call.done:
                 entry = ToolResultEntry(
                     tool_call_id=call.id, tool_name=call.name, text=error, is_error=True
                 )
-                await self.record(call, entry)
-                if call.result is not None and not call.result.done():
-                    call.result.set_result(mcp_result(entry, None))
+                self.record(call, entry)
+                self.answer(call, mcp_result(entry, None))
 
     async def wait_for_prompts(self) -> None:
         while self.in_flight:
@@ -515,9 +524,8 @@ class AgyTurn(AgyListener):
             text=NO_TOOL_RESULT,
             is_error=True,
         )
-        task = asyncio.create_task(self.record(call, entry))
-        self.background.add(task)
-        task.add_done_callback(self.background.discard)
+        self.record(call, entry)
+        self.answer(call, mcp_result(entry, None))
 
     def mcp_tools(self) -> list[types.Tool]:
         return [
@@ -551,26 +559,27 @@ class AgyTurn(AgyListener):
         handler = asyncio.current_task()
         assert handler is not None
         self.handlers.add(handler)
-        call.result = asyncio.get_running_loop().create_future()
+        loop = asyncio.get_running_loop()
+        call.ends_at = loop.time() + TOOL_TIMEOUT_SECONDS
+        call.result = loop.create_future()
         self.pending.put_nowait(call)
         try:
             return await asyncio.shield(call.result)
         finally:
             self.handlers.discard(handler)
 
-    async def record(self, call: AcpCall, entry: ToolResultEntry) -> None:
-        if call.done:
-            return
+    @staticmethod
+    def answer(call: AcpCall, result: types.CallToolResult) -> None:
+        if call.result is not None and not call.result.done():
+            call.result.set_result(result)
+
+    def record(self, call: AcpCall, entry: ToolResultEntry) -> None:
         call.done = True
         self.announced.discard(call.id)
         self.progress.results.append(entry)
         self.publish([result.tool_call_id for result in self.progress.results])
         assert self.state.run is not None
         self.state.run.flush()
-        if not self.stopping:
-            await self.after_step()
-        if entry.is_error and call.result is not None and not call.result.done():
-            call.result.set_result(mcp_result(entry, None))
 
     async def after_step(self) -> None:
         """When a reply's last tool call has its result, hand `agy` what arrived meanwhile as a new prompt."""

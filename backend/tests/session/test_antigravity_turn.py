@@ -664,6 +664,32 @@ def test_a_tool_deadline_cancels_execution_and_later_plugin_tools_still_run(
     asyncio.run(scenario())
 
 
+def test_a_tool_waiting_behind_another_until_its_deadline_never_runs(
+    tmp_path: Path, fake_agy, monkeypatch: pytest.MonkeyPatch
+):
+    import verstehen.session.antigravity_turn as turn_module
+
+    side_effects = []
+
+    async def waited() -> str:
+        side_effects.append("ran")
+        return "ran"
+
+    add_toolset(monkeypatch, FunctionToolset([waited]))
+    monkeypatch.setattr(turn_module, "TOOL_TIMEOUT_SECONDS", -1)
+
+    async def scenario():
+        async with running_app(tmp_path, fake_agy()) as app:
+            session_id = await new_chat(app)
+            await say(app, session_id, "CALL waited {}")
+            saved = await entries(app, session_id)
+            result = next(entry for entry in saved if entry.kind == "tool_result")
+            assert result.is_error and "took too long" in result.text
+            assert side_effects == []
+
+    asyncio.run(scenario())
+
+
 def test_a_fatal_tool_error_reaches_the_turn_and_gets_one_result(
     tmp_path: Path, fake_agy, monkeypatch: pytest.MonkeyPatch
 ):

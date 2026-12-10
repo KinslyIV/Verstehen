@@ -141,7 +141,7 @@ are the shared ones.
   retries. Plugin admission, validation, errors, images (`ToolReturnPart.files`), and `details`
   use the normal tool machinery; saved results come from execution, not ACP. Every accepted call
   receives one result, including ACP failures, fatal execution errors and cancellation. An
-  Antigravity-only capability cancels tool execution after 170 seconds and returns a tool failure
+  Antigravity-only capability ends a tool 170 seconds after its MCP request with a tool failure
   before `agy`'s 180-second MCP timeout, including for plugin toolsets; later tools can still run.
 - **Matching.** An MCP request carries no ACP call id, so it belongs to the oldest permitted,
   unstarted ACP call with the same tool name and arguments, else the same name; with none it is
