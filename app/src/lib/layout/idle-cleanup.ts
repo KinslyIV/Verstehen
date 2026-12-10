@@ -7,8 +7,11 @@ let evictionPending = false;
 type ExposedGc = (options: typeof LAST_RESORT) => void;
 
 /** Registers a module cache cleanup; settled caches clear only when `evictCaches` is true. */
-export function registerCacheCleanup(cleanup: (evictCaches: boolean) => void): void {
+export function registerCacheCleanup(cleanup: (evictCaches: boolean) => void): () => void {
 	cacheCleanups.add(cleanup);
+	return () => {
+		cacheCleanups.delete(cleanup);
+	};
 }
 
 /** Releases cache references after five quiet seconds, then returns freed desktop memory to the system. */

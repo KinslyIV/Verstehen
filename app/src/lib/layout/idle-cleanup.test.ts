@@ -1,21 +1,25 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { parseMarkdown } from '../markdown/pipeline';
+import { registerCacheCleanup, scheduleCleanup } from './idle-cleanup';
+
+let unregister: (() => void) | undefined;
 
 beforeEach(() => {
-	vi.resetModules();
 	vi.useFakeTimers();
 	vi.stubGlobal('gc', undefined);
 });
 
 afterEach(() => {
+	unregister?.();
+	unregister = undefined;
 	vi.clearAllTimers();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
 
-test('cleanup_waits_for_five_quiet_seconds_and_runs_before_gc', async () => {
-	const { registerCacheCleanup, scheduleCleanup } = await import('./idle-cleanup');
+test('cleanup_waits_for_five_quiet_seconds_and_runs_before_gc', () => {
 	const calls: string[] = [];
-	registerCacheCleanup(() => calls.push('cache'));
+	unregister = registerCacheCleanup(() => calls.push('cache'));
 	const collect = vi.fn(() => calls.push('gc'));
 	vi.stubGlobal('gc', collect);
 	scheduleCleanup();
@@ -28,19 +32,17 @@ test('cleanup_waits_for_five_quiet_seconds_and_runs_before_gc', async () => {
 	expect(collect).toHaveBeenCalledWith({ type: 'major', execution: 'sync', flavor: 'last-resort' });
 });
 
-test('quiet_cleanup_runs_without_exposed_gc_and_preserves_settled_caches', async () => {
-	const { registerCacheCleanup, scheduleCleanup } = await import('./idle-cleanup');
+test('quiet_cleanup_runs_without_exposed_gc_and_preserves_settled_caches', () => {
 	const cleanup = vi.fn();
-	registerCacheCleanup(cleanup);
+	unregister = registerCacheCleanup(cleanup);
 	scheduleCleanup();
 	vi.advanceTimersByTime(5_000);
 	expect(cleanup).toHaveBeenCalledExactlyOnceWith(false);
 });
 
-test('eviction_survives_later_quiet_requests_and_resets_after_cleanup', async () => {
-	const { registerCacheCleanup, scheduleCleanup } = await import('./idle-cleanup');
+test('eviction_survives_later_quiet_requests_and_resets_after_cleanup', () => {
 	const cleanup = vi.fn();
-	registerCacheCleanup(cleanup);
+	unregister = registerCacheCleanup(cleanup);
 	scheduleCleanup({ evictCaches: true });
 	vi.advanceTimersByTime(3_000);
 	scheduleCleanup();
@@ -51,11 +53,7 @@ test('eviction_survives_later_quiet_requests_and_resets_after_cleanup', async ()
 	expect(cleanup.mock.calls).toEqual([[true], [false]]);
 });
 
-test('markdown_releases_streaming_trees_on_quiet_cleanup_and_settled_trees_on_eviction', async () => {
-	vi.useRealTimers();
-	const { parseMarkdown } = await import('../markdown/pipeline');
-	const { scheduleCleanup } = await import('./idle-cleanup');
-	vi.useFakeTimers();
+test('markdown_releases_streaming_trees_on_quiet_cleanup_and_settled_trees_on_eviction', () => {
 	const source = '**idle cleanup**';
 	const streaming = parseMarkdown(source);
 	const settled = parseMarkdown(source, false);
