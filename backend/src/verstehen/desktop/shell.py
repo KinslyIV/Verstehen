@@ -4,6 +4,7 @@ import shlex
 import signal
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -152,6 +153,18 @@ class ShellView(QWebEngineView):
         super().closeEvent(event)
 
 
+class DevToolsView(QWebEngineView):
+    """A DevTools window that detaches and disposes its renderer when closed."""
+
+    def __init__(self, on_close: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_close = on_close
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._on_close()
+        super().closeEvent(event)
+
+
 class DesktopShell(QObject):
     """The Qt window: it shows the starting screen, starts the server, then loads the app."""
 
@@ -271,15 +284,30 @@ class DesktopShell(QObject):
 
     def dispose(self) -> None:
         """Delete the pages before the profile, as Qt requires."""
-        if self.devtools is not None:
-            self.devtools.deleteLater()
+        self._detach_devtools()
         self.page.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def _enable_devtools(self) -> None:
-        self.devtools = QWebEngineView()
+        QShortcut(QKeySequence("F12"), self.view, self._open_devtools)
+
+    def _open_devtools(self) -> None:
+        if self.devtools is not None:
+            self.devtools.show()
+            self.devtools.raise_()
+            self.devtools.activateWindow()
+            return
+        self.devtools = DevToolsView(self._detach_devtools)
+        self.devtools.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         self.page.setDevToolsPage(self.devtools.page())
-        QShortcut(QKeySequence("F12"), self.view, self.devtools.show)
+        self.devtools.show()
+
+    def _detach_devtools(self) -> None:
+        devtools, self.devtools = self.devtools, None
+        if devtools is None:
+            return
+        self.page.setDevToolsPage(None)  # type: ignore[arg-type]
+        devtools.deleteLater()
 
 
 def quit_on_signals(app: QApplication) -> None:
@@ -312,9 +340,8 @@ def expose_page_gc() -> None:
             js_flags.extend(flag.removeprefix("--js-flags=").replace(",", " ").split())
         else:
             other_flags.append(flag)
-    for flag in ("--expose-gc", "--optimize-for-size"):
-        if flag not in js_flags:
-            js_flags.append(flag)
+    if "--expose-gc" not in js_flags:
+        js_flags.append("--expose-gc")
     for flag in (
         "--disable-back-forward-cache",
         "--renderer-process-limit=1",

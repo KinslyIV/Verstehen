@@ -30,14 +30,18 @@
 - **Files manual refresh:** the toolbar’s **Refresh files** updates roots, expanded folders, and
   the active document from disk while keeping tabs and reading positions.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
-- **Idle cache cleanup:** navigation and hidden windows release global Markdown caches after five
-  quiet seconds, before desktop GC; finished turns retain settled caches for reading.
+- **Idle cache cleanup:** hidden windows release global Markdown caches after five quiet seconds,
+  before desktop GC; navigation and finished turns retain settled caches for fast session switching
+  and reading.
 - **PDF viewer memory:** attached PDFs load by URL with safe byte ranges and
-  bounded backend streaming. Pages render near the viewport at at most 2× pixel density;
-  unloading releases canvases and PDF.js page caches, and closing destroys the document worker.
+  bounded backend streaming. Pages render within a two-page buffer (unloaded beyond three) at at
+  most 2× pixel density; unloading releases canvases and PDF.js page caches, and closing destroys
+  the document worker.
 - **Desktop startup:** a native Qt starting overlay avoids a temporary HTML renderer; Chromium
-  disables the Back-Forward Cache and requests one renderer. Offscreen shell checks cover startup,
-  failures, DevTools, downloads, and link blocking; live laptop memory remains a hand check.
+  disables the Back-Forward Cache and requests one renderer. With `VERSTEHEN_DEVTOOLS=1`, DevTools
+  attach lazily on F12 and detach/dispose on close so no idle DevTools renderer stays alive.
+  Offscreen shell checks cover startup, failures, DevTools, downloads, and link blocking; live
+  laptop memory remains a hand check.
 
 - **Desktop/backend memory:** the desktop HTTP cache is capped at 8 MiB, unused browser services
   are disabled, and demo checks keep isolated profiles without HTTP caches. Linux Chromium children

@@ -60,8 +60,8 @@
 		onaskpage?: (page: number) => void;
 	} = $props();
 
-	const RENDER_BUFFER = 1;
-	const UNLOAD_DISTANCE = 2;
+	const RENDER_BUFFER = 2;
+	const UNLOAD_DISTANCE = 3;
 	const SEARCH_DELAY_MS = 250;
 
 	type RenderedPage = {

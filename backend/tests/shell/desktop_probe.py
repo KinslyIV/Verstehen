@@ -83,16 +83,30 @@ def main() -> int:
             "JSON.stringify(window.refusedLinks)",
             lambda links: result.update(refused_links=json.loads(links)),
         )
-        if shell.devtools is not None:
+        result["devtools_before_f12"] = shell.devtools is not None
+        if os.environ.get("VERSTEHEN_DEVTOOLS") == "1":
             shell.view.activateWindow()
             QTest.keyClick(shell.view, Qt.Key.Key_F12)
             QTimer.singleShot(2000, record_devtools)
-        QTimer.singleShot(3000, finish)
+        QTimer.singleShot(3500, finish)
 
     def record_devtools() -> None:
         assert shell.devtools is not None
         result["devtools_shown"] = shell.devtools.isVisible()
         result["devtools_url"] = shell.devtools.url().toString()
+        shell.devtools.close()
+        result["devtools_detached_on_close"] = (
+            shell.devtools is None and shell.page.devToolsPage() is None
+        )
+        shell.view.activateWindow()
+        QTimer.singleShot(200, reopen_devtools)
+
+    def reopen_devtools() -> None:
+        shell.view.activateWindow()
+        QTest.keyClick(shell.view, Qt.Key.Key_F12)
+        result["devtools_reopened"] = (
+            shell.devtools is not None and shell.devtools.isVisible()
+        )
 
     def finish() -> None:
         result["asked"] = asked

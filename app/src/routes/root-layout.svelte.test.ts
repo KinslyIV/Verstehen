@@ -57,10 +57,10 @@ test('hiding_the_window_schedules_idle_cleanup_and_stops_after_unmount', async (
 	expect(scheduleCleanup).toHaveBeenCalledWith({ evictCaches: true });
 });
 
-test('navigation_schedules_cache_eviction', async () => {
+test('navigation_schedules_quiet_cleanup_without_evicting_settled_caches', async () => {
 	const children = createRawSnippet(() => ({ render: () => '<div></div>' }));
 	await render(RootLayout, { children, data: {} as never, params: {} as never });
 	const callback = vi.mocked(afterNavigate).mock.lastCall![0];
 	callback({ to: null } as Parameters<typeof callback>[0]);
-	expect(scheduleCleanup).toHaveBeenCalledWith({ evictCaches: true });
+	expect(scheduleCleanup).toHaveBeenCalledExactlyOnceWith();
 });
