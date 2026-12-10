@@ -288,8 +288,8 @@ export async function saveSessionViewerState(
 	).json();
 }
 /** The same-origin URL the viewer's `<img>` loads an attached file from. */
-export const sessionFileContentUrl = (id: string, path: string) =>
-	`${filesPath(id)}/content?path=${encodeURIComponent(path)}`;
+export const sessionFileContentUrl = (id: string, path: string, reloadToken = 0) =>
+	`${filesPath(id)}/content?path=${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
 export async function readSessionFileText(
 	id: string,
 	path: string,

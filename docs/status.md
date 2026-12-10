@@ -16,13 +16,9 @@
   files (PR #95), and the graph label and adaptive question layout ports (LH `8ff4e990`;
   `a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`).
 - **Antigravity in Chat** ([plan](plans/antigravity-chat.md)): a Google Antigravity (`agy`) model
-  can be picked for Chat sessions only; `agy` runs the loop and calls our tools over MCP. Built and
-  verified offline, including MCP discovery during `session/new`, persistent plugin tool runs,
-  bounded Stop/startup, 170-second tool deadlines, compaction reseeding and steering during tool
-  execution. Tool-only replies retain final usage and stop reason; account refresh saves the
-  post-handshake state, and the model menu omits an empty footer. Full Chat behavior
-  with the real `agy` still needs the hand check in the plan; this repair runs no real models.
-  Its decisions wait in [decisions](decisions.md#waiting-for-your-review).
+  can be picked for Chat sessions only. Verified offline against a fake `agy`; a real Chat turn
+  still needs a hand check. Its decisions wait in
+  [decisions](decisions.md#waiting-for-your-review).
 - **Folder files** ([plan](plans/folder-files.md), PR #95): a sidebar folder's **Files…** attaches
   folders and files that every Teaching, Practice, and Chat session in it and its subfolders can
   read, live. Its orchestrator decisions wait for your review in
@@ -31,6 +27,8 @@
   **Files** right-panel tab (explicit attachments plus inherited sidebar-folder roots, with no Side
   chat, Ask/quote buttons, or Code agent prompt/MCP injection), and all sessions and folder-files
   dialogs have a **Copy path** button on every attached or browsed file and folder.
+- **Files manual refresh:** the toolbar’s **Refresh files** updates roots, expanded folders, and
+  the active document from disk while keeping tabs and reading positions.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
 - **Idle cache cleanup:** navigation and hidden windows release global Markdown caches after five
   quiet seconds, before desktop GC; finished turns retain settled caches for reading.

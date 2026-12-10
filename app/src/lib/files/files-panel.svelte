@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FilePlus, FolderOpen, FolderPlus, PanelLeft, X } from '@lucide/svelte';
+	import { FilePlus, FolderOpen, FolderPlus, PanelLeft, RefreshCw, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
 	import CodeViewer from './code-viewer.svelte';
@@ -74,6 +74,17 @@
 			<PanelLeft aria-hidden="true" />
 		</Button>
 		{@render attachButtons('ghost', 'xs')}
+		<Button
+			class="ml-auto"
+			variant="ghost"
+			size="icon-xs"
+			aria-label="Refresh files"
+			title="Refresh files"
+			disabled={files.busy || files.refreshing}
+			onclick={() => void files.refreshAll()}
+		>
+			<RefreshCw class={files.refreshing ? 'animate-spin' : ''} aria-hidden="true" />
+		</Button>
 	</div>
 	{#if files.error}
 		<p
@@ -149,12 +160,13 @@
 			{/if}
 			<section bind:this={documentEl} class="min-w-0 flex-1" aria-label="Document">
 				{#if active}
-					{#key active.path}
+					{#key `${active.path}\0${files.reloadToken}`}
 						{@const kind = previewKindFromPath(active.path)}
 						{@const close = () => files.closeTab(active.path)}
 						{@const update = (position: object) => files.updateTabPosition(active.path, position)}
 						{#if kind === 'markdown'}
 							<MarkdownViewer
+								reloadToken={files.reloadToken}
 								sessionId={files.sessionId}
 								path={active.path}
 								scrollTop={active.scroll_top}
@@ -170,9 +182,15 @@
 								onclose={close}
 							/>
 						{:else if kind === 'image'}
-							<ImageViewer sessionId={files.sessionId} path={active.path} onclose={close} />
+							<ImageViewer
+								reloadToken={files.reloadToken}
+								sessionId={files.sessionId}
+								path={active.path}
+								onclose={close}
+							/>
 						{:else if kind === 'pdf'}
 							<PdfViewer
+								reloadToken={files.reloadToken}
 								sessionId={files.sessionId}
 								path={active.path}
 								page={active.page}

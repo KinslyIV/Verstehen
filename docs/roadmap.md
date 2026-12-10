@@ -215,7 +215,10 @@ merges.
   `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
   5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07), `graph-canvas`
-  (30 s test timeout in the same full run; both were its first two flows and passed when rerun). On the laptop, `composer-steer`, `session-rename-delete`,
+  (30 s test timeout in the same full run; both were its first two flows and passed when rerun),
+  and `question-layout-reading-position` (`before.top` read `-12.5` instead of `>= 0` once during a
+  full `make verify` on `feat/files-panel-refresh`, 2026-12-10, and passed on rerun; untouched on
+  that branch). On the laptop, `composer-steer`, `session-rename-delete`,
   and `question-ask` each failed with 6 local Playwright workers but passed alone; local workers
   are now capped at 3 (2026-11-21). The `session-rename-delete` fixture race is fixed on
   `reasoning-resend`: its initial Send assertion could match before the opening turn started,

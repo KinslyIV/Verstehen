@@ -39,6 +39,7 @@
 	let {
 		sessionId,
 		path,
+		reloadToken = 0,
 		page = null,
 		zoom = null,
 		jumpToken = 0,
@@ -49,6 +50,7 @@
 	}: {
 		sessionId: string;
 		path: string;
+		reloadToken?: number;
 		page?: number | null;
 		zoom?: number | null;
 		jumpToken?: number;
@@ -109,7 +111,7 @@
 		status = 'loading';
 		void (async () => {
 			try {
-				const url = sessionFileContentUrl(sessionId, path);
+				const url = sessionFileContentUrl(sessionId, path, reloadToken);
 				try {
 					opened = await openPdfDocument(url, controller.signal);
 				} catch (cause) {
