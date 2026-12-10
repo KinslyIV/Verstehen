@@ -470,6 +470,7 @@ def create_app(
                         account_id=entry.account.id,
                         label=entry.account.label,
                         usable=entry.account.usable,
+                        session_kinds=entry.account.session_kinds,
                         models=[
                             ChatCatalogModel.model_validate(model, from_attributes=True)
                             for model in entry.models
@@ -663,6 +664,8 @@ def create_app(
         """Reject API requests that fail the launch mode’s access policy."""
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
+            if path == ANTIGRAVITY_MCP_PATH:
+                return await call_next(request)
             if is_agent_path(path):
                 if code_token(settings) is None:
                     return JSONResponse({"error": CODE_UNAVAILABLE}, status_code=404)

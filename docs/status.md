@@ -17,8 +17,10 @@
   `a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`).
 - **Antigravity in Chat** ([plan](plans/antigravity-chat.md)): a Google Antigravity (`agy`) model
   can be picked for Chat sessions only; `agy` runs the loop and calls our tools over MCP. Built and
-  verified only against a fake `agy`; the real `agy` is untried (see the plan's last section). Its
-  decisions wait in [decisions](decisions.md#waiting-for-your-review).
+  verified offline, including MCP discovery during `session/new`, persistent plugin tool runs,
+  bounded Stop/startup, compaction reseeding and steering during tool execution. Full Chat behavior
+  with the real `agy` still needs the hand check in the plan; this repair runs no real models.
+  Its decisions wait in [decisions](decisions.md#waiting-for-your-review).
 - **Folder files** ([plan](plans/folder-files.md), PR #95): a sidebar folder's **Files…** attaches
   folders and files that every Teaching, Practice, and Chat session in it and its subfolders can
   read, live. Its orchestrator decisions wait for your review in

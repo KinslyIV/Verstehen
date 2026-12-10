@@ -53,3 +53,37 @@ def test_only_a_running_turn_is_found_by_its_token():
     existing.tools = tools  # type: ignore[assignment]
     assert service.tools_for_token("token") is tools
     assert service.tools_for_token("other") is None
+
+
+def test_callback_url_uses_the_bound_address():
+    service = AntigravityService()
+    for host, expected in (
+        ("127.0.0.1", "127.0.0.1"),
+        ("127.0.0.2", "127.0.0.1"),
+        ("0.0.0.0", "127.0.0.1"),
+        ("::", "127.0.0.1"),
+        ("192.0.2.5", "192.0.2.5"),
+        ("2001:db8::5", "[2001:db8::5]"),
+    ):
+        service.set_api_port(1234, host)
+        assert service.base_url == f"http://{expected}:1234"
+
+
+def test_a_queued_idle_close_cannot_remove_a_claimed_conversation():
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+
+    async def scenario():
+        existing = conversation([])
+        existing.agy.close = AsyncMock()
+        existing.agy.kill = Mock()
+        service = service_with(existing)
+        service.keep("s1", existing)
+        service.close_later("s1", existing)
+        service.begin(existing)
+        await asyncio.gather(*service.closing_tasks)
+        assert service.conversations["s1"] is existing
+        existing.agy.kill.assert_not_called()
+        existing.agy.close.assert_not_called()
+
+    asyncio.run(scenario())

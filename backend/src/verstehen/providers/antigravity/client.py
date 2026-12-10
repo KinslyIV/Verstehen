@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from acp import RequestError
-    from acp.connection import Connection
+    from acp.connection import Connection, StreamEvent
 
+START_SECONDS = 30.0
 LINE_LIMIT = 16 * 1024 * 1024
 AGENT_NAME = "verstehen"
 SERVER_NAME = "verstehen"
@@ -137,6 +138,7 @@ class AgyProcess:
         self.stack = AsyncExitStack()
         self.connection: Connection | None = None
         self.directory: Path | None = None
+        self.prompt_writes: dict[asyncio.Task[Any], asyncio.Event] = {}
 
     @classmethod
     async def start(
@@ -145,10 +147,15 @@ class AgyProcess:
         instructions: str,
         listener: AgyListener,
         mcp: McpServer | None = None,
+        *,
+        model_id: str | None = None,
     ) -> AgyProcess:
         agy = cls(listener)
         try:
-            await agy.launch(command, instructions, mcp)
+            async with asyncio.timeout(START_SECONDS):
+                await agy.launch(command, instructions, mcp)
+                if model_id is not None:
+                    await agy.set_model(model_id)
         except BaseException:
             await agy.close()
             raise
@@ -188,6 +195,7 @@ class AgyProcess:
             )
         except OSError as error:
             raise AgyError(f"Cannot start Antigravity: {error}") from error
+        self.connection.add_observer(self.observe_write)
         await self.request(
             "initialize", {"protocolVersion": 1, "clientCapabilities": {}}
         )
@@ -264,7 +272,11 @@ class AgyProcess:
             self.listener.context_used(token_count(update.get("used")))
 
     async def permission(self, params: dict[str, Any]) -> dict[str, Any]:
-        allowed = await self.listener.permit(tool_call_of(params.get("toolCall") or {}))
+        options = params.get("options") or []
+        can_allow = any(item.get("kind") == "allow_once" for item in options)
+        allowed = can_allow and await self.listener.permit(
+            tool_call_of(params.get("toolCall") or {})
+        )
         kind = "allow_once" if allowed else "reject_once"
         option = next(
             (item for item in params.get("options") or [] if item.get("kind") == kind),
@@ -287,15 +299,35 @@ class AgyProcess:
                 f"Antigravity refused the model {model_id}: {error}"
             ) from error
 
-    async def prompt(self, blocks: list[dict[str, Any]]) -> PromptResult:
+    def observe_write(self, event: StreamEvent) -> None:
+        if (
+            event.direction.value == "outgoing"
+            and event.message.get("method") == "session/prompt"
+        ):
+            task = asyncio.current_task()
+            if (
+                task is not None
+                and (written := self.prompt_writes.get(task)) is not None
+            ):
+                written.set()
+
+    async def prompt(
+        self, blocks: list[dict[str, Any]], written: asyncio.Event | None = None
+    ) -> PromptResult:
         from acp import RequestError
 
+        task = asyncio.current_task()
+        if written is not None and task is not None:
+            self.prompt_writes[task] = written
         try:
             raw = await self.request(
                 "session/prompt", {"sessionId": self.session_id, "prompt": blocks}
             )
         except RequestError as error:
             raise AgyError(f"Antigravity failed: {error}") from error
+        finally:
+            if task is not None:
+                self.prompt_writes.pop(task, None)
         return prompt_result(raw)
 
     async def cancel(self) -> None:
@@ -312,6 +344,7 @@ class AgyProcess:
             self.process.kill()
 
     async def close(self) -> None:
+        self.kill()
         try:
             await self.stack.aclose()
         finally:

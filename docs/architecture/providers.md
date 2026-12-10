@@ -111,7 +111,10 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   create and `set_model`. States: `not_installed`, `untested` until the first model listing, then
   `ready`, or `needs_sign_in` when `agy` refuses `session/new` for authentication; no process runs
   at app start. The catalog groups `agy`'s `<model>-<level>` ids into one model with thinking levels;
-  models are not priced and accept images. Verstehen never reads `agy`'s login files: it only runs
+  models are not priced and accept images. Target admission checks account metadata before
+  fetching models, including unavailable accounts; Chat settings proposals carry the same metadata.
+  Startup has a 30-second deadline; requests without tools have a 10-minute total deadline.
+  Verstehen never reads `agy`'s login files: it only runs
   the unmodified harness and speaks ACP to it. A turn is run by `agy` itself (see
   [session](session.md)); `AntigravityModel` only answers requests without tools (compaction, side
   questions) with a fresh process per request, and refuses function or output tools. The model

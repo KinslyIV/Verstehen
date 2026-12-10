@@ -256,3 +256,160 @@ def test_background_use_follows_the_antigravity_switch(tmp_path: Path):
 
 def test_antigravity_usage_is_labelled_as_a_subscription_plan():
     assert subscription_provider(ACCOUNT_ID) == "Antigravity"
+
+
+@pytest.mark.parametrize("phase", ["initialize", "session/new", "session/set_model"])
+def test_startup_has_one_deadline_and_tears_down_the_process(
+    fake_agy, monkeypatch: pytest.MonkeyPatch, phase: str
+):
+    from verstehen.providers.antigravity import client
+
+    closed = []
+    close = client.AgyProcess.close
+
+    async def track_close(self):
+        await close(self)
+        closed.append(self)
+
+    monkeypatch.setattr(client, "START_SECONDS", 0.3)
+    monkeypatch.setattr(client.AgyProcess, "close", track_close)
+
+    async def scenario():
+        with pytest.raises(TimeoutError):
+            await client.AgyProcess.start(
+                fake_agy("--stall", phase),
+                "test",
+                client.AgyListener(),
+                model_id="gemini-4-neon-low",
+            )
+        assert len(closed) == 1
+        assert closed[0].process.returncode is not None
+        assert closed[0].directory is None
+
+    asyncio.run(scenario())
+
+
+def test_a_one_shot_request_has_a_total_deadline(
+    fake_agy, monkeypatch: pytest.MonkeyPatch
+):
+    from verstehen.providers.antigravity import model
+
+    monkeypatch.setattr(model, "REQUEST_SECONDS", 0.3)
+
+    async def scenario():
+        agy = model.AntigravityModel(
+            fake_agy("--stall", "session/prompt"), "gemini-4-neon", "low"
+        )
+        with pytest.raises(TimeoutError):
+            await Agent(agy).run("SAY hello")
+
+    asyncio.run(scenario())
+
+
+def test_permission_without_allow_once_never_accepts_the_call():
+    from verstehen.providers.antigravity.client import AgyListener, AgyProcess
+
+    class Listener(AgyListener):
+        accepted = False
+
+        async def permit(self, call):
+            self.accepted = True
+            return True
+
+    listener = Listener()
+    agy = AgyProcess(listener)
+    response = asyncio.run(
+        agy.permission(
+            {
+                "toolCall": {"toolCallId": "c1", "name": "mcp_verstehen_list_prompts"},
+                "options": [{"optionId": "deny", "kind": "reject_once"}],
+            }
+        )
+    )
+    assert not listener.accepted
+    assert response["outcome"] == {"outcome": "selected", "optionId": "deny"}
+
+
+@pytest.mark.parametrize("state", ["not_installed", "needs_sign_in", "untested"])
+def test_forbidden_targets_are_refused_before_any_model_listing(
+    tmp_path: Path, fake_agy, monkeypatch: pytest.MonkeyPatch, state: str
+):
+    async def accounts(self):
+        return [
+            Account(
+                id="antigravity",
+                kind="antigravity",
+                label="Antigravity",
+                state=state,
+                session_kinds=["chat"],
+            )
+        ]
+
+    async def models(self, account):
+        pytest.fail("A forbidden target must not fetch models")
+
+    monkeypatch.setattr(AntigravityAccountAdapter, "accounts", accounts)
+    monkeypatch.setattr(AntigravityAccountAdapter, "models", models)
+    settings = Settings(tmp_path, agy_command=fake_agy())
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        for kind in ("teach", "practice"):
+            assert (
+                client.post(
+                    "/api/sessions", json={"kind": kind, "model": PICK}
+                ).status_code
+                == 400
+            )
+            session_id = client.post("/api/sessions", json={"kind": kind}).json()["id"]
+            assert (
+                client.patch(
+                    f"/api/sessions/{session_id}", json={"model": PICK}
+                ).status_code
+                == 400
+            )
+        for slot in ("strong", "cheap", "vision"):
+            assert (
+                client.put(f"/api/settings/models/{slot}", json=PICK).status_code == 400
+            )
+        assert client.post("/api/settings/default-model", json=PICK).status_code == 400
+        assert (
+            client.put("/api/settings", json={"models": {"strong": PICK}}).status_code
+            == 400
+        )
+
+
+def test_a_settings_proposal_cannot_put_a_chat_only_account_in_a_global_slot(
+    tmp_path: Path,
+):
+    from verstehen.teaching.chat import ChatAccountCatalog, ChatCatalogModel
+    from verstehen.teaching.chat.proposals import (
+        LiveState,
+        ModelSlotChange,
+        ProposalRefused,
+        check_model_slot,
+    )
+
+    account = ChatAccountCatalog(
+        account_id="antigravity",
+        label="Antigravity",
+        usable=True,
+        models=[ChatCatalogModel(id="gemini-4-neon", name="Neon")],
+        session_kinds=["chat"],
+    )
+    live = LiveState(
+        settings=StoredSettings(),
+        prompt_switches={},
+        data_dir=tmp_path,
+        catalog=[account],
+        mcp=None,
+    )
+    for slot in ("strong", "cheap", "vision"):
+        change = ModelSlotChange.model_validate(
+            {
+                "type": "model_slot",
+                "slot": slot,
+                "account": "antigravity",
+                "model": "gemini-4-neon",
+            }
+        )
+        with pytest.raises(ProposalRefused, match="only be used in Chat"):
+            check_model_slot(change, live)

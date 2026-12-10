@@ -24,6 +24,7 @@ from .adapter import agy_model_id
 from .client import AgyError, AgyListener, AgyProcess, AgyUsage, PromptResult
 from .render import render_prompt, split_tail
 
+REQUEST_SECONDS = 600.0
 SYSTEM = "antigravity"
 END = None
 STOP_REASONS = {"end_turn": "stop", "max_tokens": "length"}
@@ -166,23 +167,26 @@ class AntigravityModel(Model):
             raise UserError(
                 "Antigravity models run their own agent loop and cannot be given tools here."
             )
-        queue = ChunkQueue()
-        agy = await AgyProcess.start(
-            self.command,
-            request_instructions(messages, model_request_parameters),
-            queue,
-        )
-        prompt: asyncio.Task[PromptResult] | None = None
-        try:
-            await agy.set_model(agy_model_id(self.base_model, self.thinking_level))
-            history, new = split_tail(messages)
-            prompt = asyncio.create_task(agy.prompt(render_prompt(history, new)))
-            prompt.add_done_callback(lambda _: queue.chunks.put_nowait(END))
-            yield AgyStreamedResponse(
-                model_request_parameters, self.base_model, queue, prompt
+        async with asyncio.timeout(REQUEST_SECONDS):
+            queue = ChunkQueue()
+            agy = await AgyProcess.start(
+                self.command,
+                request_instructions(messages, model_request_parameters),
+                queue,
+                model_id=agy_model_id(self.base_model, self.thinking_level),
             )
-        finally:
-            if prompt is not None and not prompt.done():
-                agy.kill()
-                prompt.cancel()
-            await asyncio.shield(agy.close())
+            prompt: asyncio.Task[PromptResult] | None = None
+            try:
+                history, new = split_tail(messages)
+                prompt = asyncio.create_task(agy.prompt(render_prompt(history, new)))
+                prompt.add_done_callback(lambda _: queue.chunks.put_nowait(END))
+                yield AgyStreamedResponse(
+                    model_request_parameters, self.base_model, queue, prompt
+                )
+            finally:
+                if prompt is not None and not prompt.done():
+                    agy.kill()
+                    prompt.cancel()
+                await asyncio.shield(agy.close())
+                if prompt is not None:
+                    await asyncio.gather(prompt, return_exceptions=True)

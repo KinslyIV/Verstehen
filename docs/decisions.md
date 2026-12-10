@@ -30,26 +30,30 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **ACP is spoken with the SDK's low-level `Connection` and a raw handler**, not its typed agent
   client. Alternative: the typed client. Consequence: `agy`'s `_meta` and call details reach us
   unchanged, at the cost of reading plain dicts.
-- **Our tools run per MCP call through a one-call `FunctionModel`**, so Pydantic AI's toolset code
-  does admission, validation, and errors. Alternative: calling the tool functions directly.
-  Consequence: plugin tools behave exactly as in the normal loop; a little indirection.
+- **One Pydantic AI run hosts our tools for each ACP turn.** Its `FunctionModel` captures the
+  instructions and tools, then forwards waiting MCP calls as batches. Alternative: a run per
+  call. Consequence: `for_run` toolsets keep their state and retries across calls; the owning
+  task enters, cancels and cleans up the run.
 - **The Chat agent for Antigravity is built without `ContextUpdates`.** `AgyTurn` takes steers,
   job results, and side updates itself at `agy`'s step boundaries. Alternative: reuse the
   capability. Consequence: the same delivery points, in one more place.
 - **The Chat-only rule is `Account.session_kinds`**, refused with a 400 (`ResolutionError.status`).
   Alternative: a per-model flag. Consequence: every model of the account is Chat only.
-- **The MCP base URL is set in `VerstehenServer.startup`**, once the port is known. Alternative:
-  a fixed port. Consequence: the app must be started through that server class.
-- **A driver-model design was rejected:** `agy` runs its own loop; Verstehen never uses it as a
-  raw model behind its own agent loop (the Antigravity terms).
+- **The MCP base URL is set in `VerstehenServer.startup`**, once the port and bound host are
+  known (loopback callback for loopback or wildcard binds). Alternative: a fixed loopback URL.
+  Consequence: callbacks also work when the server binds a specific network interface.
+- **The function model only hosts our tools.** `agy` still runs its own loop and chooses every
+  call; it is never used as a raw model behind Pydantic AI's loop (the Antigravity terms).
+  Alternative: calling tool functions directly. Consequence: normal tool admission and retry
+  handling remain in Pydantic AI without taking over `agy`'s decisions.
 - **Tests are isolated from the host `agy`** by an autouse `no_real_agy` fixture; the fake `agy`
   is a wrapper script per test. Alternative: trusting `PATH`. Consequence: no test can start the
   real one.
 - **No Install button for Antigravity**, since its install page is unknown. Alternative: a guessed
   link. Consequence: Settings shows "not installed" with only text.
-- **A new-session Antigravity pick is dropped by an `$effect`** when the mode leaves Chat.
-  Alternative: clearing it in each mode switch handler. Consequence: one rule, but it runs after
-  render.
+- **New-session model selection derives an effective pick for the current mode.** Mode buttons
+  also clear an incompatible pick. Alternative: an effect after rendering. Consequence: display,
+  image admission and session creation always use a compatible pick, with no effect writing state.
 - **Commit trailers name Opus 5.5**, as the task text asked, although a session reminder named
   Sonnet 5.5.
 

@@ -31,7 +31,7 @@ from verstehen.providers.resolve import (
 )
 from verstehen.providers.usage import UsageModel, response_usage
 from verstehen.session.antigravity import AntigravityService
-from verstehen.session.antigravity_turn import AgyTurn, describe_agent
+from verstehen.session.antigravity_turn import AgyTurn
 from verstehen.session.cause import is_background_cause
 from verstehen.session.compactions import CompactionService
 from verstehen.session.context_updates import ContextEntry, ContextUpdates
@@ -691,7 +691,6 @@ class TurnService:
                 self,
                 state,
                 state.agent,
-                await describe_agent(state.agent),
                 self.antigravity_service,
                 state.resolved.model,
             )

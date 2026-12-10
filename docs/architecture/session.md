@@ -134,26 +134,35 @@ are the shared ones.
 
 - **Tools.** `agy` calls the Chat tools and plugin tools over `POST /api/antigravity/mcp`
   (stateless streamable HTTP, `AGENT_PATHS`, no cookie). The bearer token is random per
-  conversation, compared safely, and valid only while its turn runs. Each call is executed through
-  Pydantic AI's toolset code (a one-call `FunctionModel`), so plugin admission, argument
-  validation, `ToolFailed`, and `details` behave as in the normal loop; the saved `ToolResultEntry`
-  comes from our execution, not from ACP.
+  conversation, compared safely, and live before `session/new` discovers tools, through the end
+  of its turn. The route is available in desktop, browser and server modes, with its own bearer
+  check. One Pydantic AI run captures instructions and tools, then hosts MCP calls in batches;
+  calls arriving during execution wait for the next batch. Toolsets keep their run state and
+  retries. Plugin admission, validation, errors, images (`ToolReturnPart.files`), and `details`
+  use the normal tool machinery; saved results come from execution, not ACP. Every accepted call
+  receives one result, including ACP failures, fatal execution errors and cancellation.
 - **Matching.** An MCP request carries no ACP call id, so it belongs to the oldest permitted,
   unstarted ACP call with the same tool name and arguments, else the same name; with none it is
   refused. `agy`'s own tools are rejected at `session/request_permission` and never saved.
 - **Replies** are cut as in the normal loop. Steers, job results, and side updates are taken when
   the last running tool call of a reply finishes: the reply ends, the updates go out as a new
-  `session/prompt`, then the MCP result returns. **Stop** sends `session/cancel`, then kills the
-  process; the reply is saved `aborted`.
+  `session/prompt` written to ACP before the MCP result returns; its response stays in the turn
+  loop. **Stop** revokes the token, cancels and awaits handlers and the tool run, and bounds the
+  cancel send plus prompt completion by three seconds before killing and tearing down the process.
+  Slow toolset teardown is awaited without cancelling it a second time. The reply is saved `aborted`. Chat prompts have no progress deadline.
 - **Usage and context.** One usage record per finished `session/prompt`; the last reply's entry
-  usage carries the context size from `usage_update` so compaction and the meter stay right.
+  usage is set before `message_end` and carries context size from `usage_update`, even if the
+  prompt result omits usage, so compaction and the meter stay right.
 - **Conversations.** Entries stay the source of truth. A live conversation is reused (only the new
   messages are sent) when the model, thinking level, instructions, and tools are unchanged, the last
   turn ended normally, and the projected history starts with what it has seen. Otherwise (restart,
   Retry, model change, compaction) a fresh process gets the history rendered as text before the new
   message. It closes after 5 idle minutes, on session delete, and at shutdown. A crash ends the
   reply with `error`; ACP `session/resume` is not used.
-- **MCP base URL.** `VerstehenServer.startup` tells the service the listening port.
+- **MCP base URL.** `VerstehenServer.startup` supplies the bound host and listening port;
+  loopback and wildcard binds use `127.0.0.1`, otherwise callbacks use the bound host.
+- **Startup and idle close.** Launch, initialize, `session/new` and model selection share a
+  30-second deadline. A queued idle close checks idleness again immediately before removal.
 
 ## Turn minimap
 

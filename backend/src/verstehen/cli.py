@@ -57,7 +57,7 @@ class VerstehenServer(uvicorn.Server):
             if terminal_service is not None:
                 terminal_service.set_api_port(port)
             if antigravity_service is not None:
-                antigravity_service.set_api_port(port)
+                antigravity_service.set_api_port(port, self.config.host)
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         app = self.config.app

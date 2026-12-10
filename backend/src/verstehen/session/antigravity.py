@@ -1,5 +1,6 @@
 import asyncio
 import hmac
+import ipaddress
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -80,12 +81,26 @@ class AntigravityService:
         self.idle_seconds = idle_seconds
         self.base_url: str | None = None
         self.conversations: dict[str, Conversation] = {}
+        self.starting: dict[str, McpTools] = {}
         self.closing_tasks: set[asyncio.Task[None]] = set()
 
-    def set_api_port(self, port: int) -> None:
-        self.base_url = f"http://127.0.0.1:{port}"
+    def set_api_port(self, port: int, host: str = "127.0.0.1") -> None:
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            callback_host = host
+        else:
+            callback_host = (
+                "127.0.0.1" if address.is_loopback or address.is_unspecified else host
+            )
+        if ":" in callback_host:
+            callback_host = f"[{callback_host}]"
+        self.base_url = f"http://{callback_host}:{port}"
 
     def tools_for_token(self, token: str) -> McpTools | None:
+        for candidate, tools in self.starting.items():
+            if hmac.compare_digest(candidate.encode(), token.encode()):
+                return tools
         for conversation in self.conversations.values():
             if conversation.tools is not None and hmac.compare_digest(
                 conversation.token.encode(), token.encode()
@@ -118,25 +133,25 @@ class AntigravityService:
         return conversation
 
     async def start(
-        self, session_id: str, command: Path, key: ConversationKey
+        self, session_id: str, command: Path, key: ConversationKey, tools: McpTools
     ) -> Conversation:
         await self.close_session(session_id)
         if self.base_url is None:
             raise AgyError("The app's local address isn't known yet.")
         token = secrets.token_urlsafe(32)
         listener = TurnListener()
-        agy = await AgyProcess.start(
-            command,
-            key.instructions,
-            listener,
-            McpServer(f"{self.base_url}{ANTIGRAVITY_MCP_PATH}", token),
-        )
+        self.starting[token] = tools
         try:
-            await agy.set_model(key.model_id)
-        except BaseException:
-            await agy.close()
-            raise
-        conversation = Conversation(key, token, agy, listener)
+            agy = await AgyProcess.start(
+                command,
+                key.instructions,
+                listener,
+                McpServer(f"{self.base_url}{ANTIGRAVITY_MCP_PATH}", token),
+                model_id=key.model_id,
+            )
+            conversation = Conversation(key, token, agy, listener, tools=tools)
+        finally:
+            self.starting.pop(token, None)
         self.conversations[session_id] = conversation
         return conversation
 
@@ -154,11 +169,16 @@ class AntigravityService:
         )
 
     def close_later(self, session_id: str, conversation: Conversation) -> None:
-        task = asyncio.create_task(self.discard(session_id, conversation))
+        task = asyncio.create_task(self.discard_idle(session_id, conversation))
         self.closing_tasks.add(task)
         task.add_done_callback(self.closing_tasks.discard)
 
+    async def discard_idle(self, session_id: str, conversation: Conversation) -> None:
+        if conversation.clean and conversation.idle is not None:
+            await self.discard(session_id, conversation)
+
     async def discard(self, session_id: str, conversation: Conversation) -> None:
+        conversation.tools = None
         if self.conversations.get(session_id) is conversation:
             del self.conversations[session_id]
         if conversation.idle is not None:

@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import contextlib
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -11,7 +12,6 @@ from pydantic_ai.messages import (
     BinaryContent,
     FunctionToolResultEvent,
     ModelMessage,
-    ModelResponse,
     ToolReturnPart,
 )
 from pydantic_ai.models.function import (
@@ -65,7 +65,7 @@ if TYPE_CHECKING:
 
 CANCEL_GRACE_SECONDS = 3.0
 UNMATCHED_CALL = "No tool call is waiting for this request."
-NOT_RUN = "The tool call ended before it ran."
+NO_TOOL_RESULT = "The tool call ended without returning a result."
 NO_REPLY = "Antigravity ended its turn without replying."
 STOP_LENGTH = "max_tokens"
 
@@ -78,24 +78,6 @@ class AgentSurface:
     tools: list[ToolDefinition]
 
 
-async def describe_agent(agent: QuestionAgent) -> AgentSurface:
-    """Run the agent once against a model that reports what it was given and answers at once."""
-    seen: list[AgentSurface] = []
-
-    async def report(
-        messages: list[ModelMessage], info: AgentInfo
-    ) -> AsyncIterator[str]:
-        seen.append(AgentSurface(info.instructions or "", list(info.function_tools)))
-        yield "ok"
-
-    await agent.run(
-        "Describe yourself.",
-        model=FunctionModel(stream_function=report),
-        usage_limits=UsageLimits(request_limit=None),
-    )
-    return seen[0]
-
-
 def conversation_key(model_id: str, surface: AgentSurface) -> ConversationKey:
     tools = [
         (tool.name, tool.description, tool.parameters_json_schema)
@@ -104,25 +86,13 @@ def conversation_key(model_id: str, surface: AgentSurface) -> ConversationKey:
     return ConversationKey(model_id, surface.instructions, json.dumps(tools))
 
 
-def single_call(name: str, args: dict[str, Any], call_id: str) -> FunctionModel:
-    async def respond(
-        messages: list[ModelMessage], info: AgentInfo
-    ) -> AsyncIterator[str | DeltaToolCalls]:
-        if any(isinstance(message, ModelResponse) for message in messages):
-            yield "done"
-        else:
-            yield {0: DeltaToolCall(name, json.dumps(args), tool_call_id=call_id)}
-
-    return FunctionModel(stream_function=respond)
-
-
 def mcp_result(
     entry: ToolResultEntry, part: ToolReturnPart | None
 ) -> types.CallToolResult:
     content: list[types.TextContent | types.ImageContent] = [
         types.TextContent(text=entry.text)
     ]
-    items = part.content if part is not None and isinstance(part.content, list) else []
+    items = part.files if part is not None else []
     for item in items:
         if isinstance(item, BinaryContent) and item.media_type.startswith("image/"):
             content.append(
@@ -141,6 +111,7 @@ class AcpCall:
     args: dict[str, Any]
     started: bool = False
     done: bool = False
+    result: asyncio.Future[types.CallToolResult] | None = None
 
 
 @dataclass(eq=False)
@@ -152,9 +123,9 @@ class AgyTurn(AgyListener):
     turns: TurnService
     state: TurnState
     agent: QuestionAgent
-    surface: AgentSurface
     service: AntigravityService
     model: AntigravityModel
+    surface: AgentSurface = field(init=False)
     progress: ReplyProgress = field(init=False)
     conversation: Conversation = field(init=False)
     calls: dict[str, AcpCall] = field(default_factory=dict)
@@ -170,6 +141,10 @@ class AgyTurn(AgyListener):
     records: int = 0
     last_reply: AssistantEntry | None = None
     final: PromptResult | None = None
+    pending: asyncio.Queue[AcpCall] = field(default_factory=asyncio.Queue)
+    surface_ready: asyncio.Event = field(default_factory=asyncio.Event)
+    tool_host: asyncio.Task[None] | None = None
+    stopping: bool = False
 
     @property
     def tool_names(self) -> set[str]:
@@ -187,61 +162,167 @@ class AgyTurn(AgyListener):
 
     async def run(self, progress: ReplyProgress) -> None:
         self.progress = progress
-        session_id = self.state.session_id
-        key = conversation_key(
-            agy_model_id(self.model.base_model, self.model.thinking_level), self.surface
-        )
-        messages = to_llm_messages(self.state.entries, **self.message_options)
-        message_keys = [message_key(message) for message in messages]
-        reused = self.service.reusable(
-            session_id, key, message_keys, self.state.dropped
-        )
-        if reused is None:
-            self.conversation = await self.service.start(
-                session_id, self.model.command, key
-            )
-            history, new = split_tail(messages)
-            blocks = render_prompt(history, new)
-        else:
-            self.conversation = reused
-            blocks = render_messages(messages[len(reused.seen) :], labelled=False)
-        conversation = self.conversation
-        self.service.begin(conversation)
-        conversation.listener.turn = self
-        conversation.tools = self
+        self.tool_host = asyncio.create_task(self.host_tools())
+        conversation: Conversation | None = None
         try:
+            await self.surface_ready.wait()
+            if self.tool_host.done():
+                await self.tool_host
+            session_id = self.state.session_id
+            key = conversation_key(
+                agy_model_id(self.model.base_model, self.model.thinking_level),
+                self.surface,
+            )
+            messages = to_llm_messages(self.state.entries, **self.message_options)
+            message_keys = [message_key(message) for message in messages]
+            reused = self.service.reusable(
+                session_id, key, message_keys, self.state.dropped
+            )
+            if reused is None:
+                self.conversation = await self.service.start(
+                    session_id, self.model.command, key, self
+                )
+                history, new = split_tail(messages)
+                blocks = render_prompt(history, new)
+            else:
+                self.conversation = reused
+                blocks = render_messages(messages[len(reused.seen) :], labelled=False)
+            conversation = self.conversation
+            self.service.begin(conversation)
+            conversation.listener.turn = self
+            conversation.tools = self
             updates = await self.take_updates()
-            self.send_prompt([*blocks, *updates])
+            await self.send_prompt([*blocks, *updates])
             await self.wait_for_prompts()
+            conversation.tools = None
+            self.stopping = True
+            if not self.tool_host.done():
+                self.tool_host.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.tool_host
+            await self.terminal_calls()
             self.finish_reply()
+            projected = to_llm_messages(
+                [*self.state.entries, *self.state.saved], **self.message_options
+            )
+            conversation.seen = [message_key(message) for message in projected]
+            self.service.keep(session_id, conversation)
         except BaseException:
-            await self.stop()
+            if conversation is not None:
+                await self.stop()
             raise
         finally:
-            conversation.listener.turn = None
-            conversation.tools = None
-            for task in [*self.handlers, *self.background]:
-                task.cancel()
-        projected = to_llm_messages(
-            [*self.state.entries, *self.state.saved], **self.message_options
-        )
-        conversation.seen = [message_key(message) for message in projected]
-        self.service.keep(session_id, conversation)
+            self.stopping = True
+            if conversation is not None:
+                conversation.tools = None
+                conversation.listener.turn = None
+            tasks = [self.tool_host, *self.handlers, *self.background]
+            for task in tasks:
+                if not task.cancelling():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await self.terminal_calls()
 
     async def stop(self) -> None:
-        """Ask `agy` to stop, give it a moment, and end its process: a stopped conversation isn't reused."""
-        await self.conversation.agy.cancel()
-        if self.prompts:
-            await asyncio.wait(self.prompts, timeout=CANCEL_GRACE_SECONDS)
-        await self.service.discard(self.state.session_id, self.conversation)
+        """Revoke access, then bound cancel and prompt completion together before killing `agy`."""
+        self.stopping = True
+        self.conversation.tools = None
+        for task in [self.tool_host, *self.handlers, *self.background]:
+            if task is not None and not task.cancelling():
+                task.cancel()
+        try:
+            async with asyncio.timeout(CANCEL_GRACE_SECONDS):
+                await self.conversation.agy.cancel()
+                if self.prompts:
+                    await asyncio.gather(*self.prompts, return_exceptions=True)
+        except TimeoutError, AgyError, ConnectionError:
+            pass
+        finally:
+            await self.service.discard(self.state.session_id, self.conversation)
+            for task in self.prompts:
+                task.cancel()
+            await asyncio.gather(*self.prompts, return_exceptions=True)
 
-    def send_prompt(self, blocks: list[Block]) -> None:
+    async def send_prompt(self, blocks: list[Block]) -> None:
         self.in_flight += 1
+        written = asyncio.Event()
         task = asyncio.create_task(
-            self.conversation.agy.prompt(strip_trailing_newlines(blocks))
+            self.conversation.agy.prompt(strip_trailing_newlines(blocks), written)
         )
         self.prompts.add(task)
         task.add_done_callback(self.finished.put_nowait)
+        task.add_done_callback(lambda _: written.set())
+        await written.wait()
+        if task.done():
+            task.result()
+
+    async def host_tools(self) -> None:
+        """Keep toolsets in one run; the function model only forwards MCP calls to our tools."""
+        try:
+            async with self.agent.iter(
+                "Host the requested tools.",
+                model=FunctionModel(stream_function=self.tool_requests),
+                usage_limits=UsageLimits(request_limit=None),
+            ) as agent_run:
+                async for node in agent_run:
+                    if Agent.is_call_tools_node(node):
+                        async with node.stream(agent_run.ctx) as events:
+                            async for event in events:
+                                if isinstance(event, FunctionToolResultEvent):
+                                    await self.tool_returned(event.part)
+        except Exception as error:
+            self.stopping = True
+            self.finished.put_nowait(error)
+            await self.terminal_calls(str(error))
+            raise
+        finally:
+            self.surface_ready.set()
+
+    async def tool_returned(self, part: ToolReturnPart) -> None:
+        call = self.calls.get(part.tool_call_id)
+        if call is None or call.done:
+            return
+        entry = saved_tool_result(part)
+        if entry is None:
+            entry = ToolResultEntry(
+                tool_call_id=call.id,
+                tool_name=call.name,
+                text="This tool cannot run here.",
+                is_error=True,
+            )
+        await self.record(call, entry)
+        if call.result is not None and not call.result.done():
+            call.result.set_result(mcp_result(entry, part))
+
+    async def tool_requests(
+        self, messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | DeltaToolCalls]:
+        if not self.surface_ready.is_set():
+            self.surface = AgentSurface(
+                info.instructions or "", list(info.function_tools)
+            )
+            self.surface_ready.set()
+        while True:
+            batch = [await self.pending.get()]
+            while not self.pending.empty():
+                batch.append(self.pending.get_nowait())
+            batch = [call for call in batch if not call.done]
+            if batch:
+                break
+        yield {
+            index: DeltaToolCall(call.name, json.dumps(call.args), tool_call_id=call.id)
+            for index, call in enumerate(batch)
+        }
+
+    async def terminal_calls(self, error: str = NO_TOOL_RESULT) -> None:
+        for call in self.calls.values():
+            if not call.done:
+                entry = ToolResultEntry(
+                    tool_call_id=call.id, tool_name=call.name, text=error, is_error=True
+                )
+                await self.record(call, entry)
+                if call.result is not None and not call.result.done():
+                    call.result.set_result(mcp_result(entry, None))
 
     async def wait_for_prompts(self) -> None:
         while self.in_flight:
@@ -285,23 +366,25 @@ class AgyTurn(AgyListener):
         if result.stop_reason not in ("end_turn", STOP_LENGTH):
             raise AgyError("Antigravity stopped before finishing.")
         reply = self.progress.reply
-        if reply is not None:
-            if result.stop_reason == STOP_LENGTH:
-                reply.stop_reason = "length"
-            self.end_reply()
-        if self.last_reply is None or not self.last_reply.parts:
+        target = reply or self.last_reply
+        if target is None or not target.parts:
             raise AgyError(NO_REPLY)
         if result.stop_reason == STOP_LENGTH:
-            self.last_reply.stop_reason = "length"
-        if result.usage is not None:
-            output = result.usage.output_tokens
-            self.last_reply.usage = EntryUsage(
+            target.stop_reason = "length"
+        if self.used or result.usage is not None:
+            output = result.usage.output_tokens if result.usage else 0
+            target.usage = EntryUsage(
                 input_tokens=max(self.used - output, 0),
                 output_tokens=output,
-                cache_read_tokens=result.usage.cache_read_tokens,
-                cache_write_tokens=result.usage.cache_write_tokens,
-                reasoning_tokens=result.usage.reasoning_tokens,
+                cache_read_tokens=result.usage.cache_read_tokens if result.usage else 0,
+                cache_write_tokens=result.usage.cache_write_tokens
+                if result.usage
+                else 0,
+                reasoning_tokens=result.usage.reasoning_tokens if result.usage else 0,
             )
+
+        if reply is not None:
+            self.end_reply()
 
     def reply_finished(self) -> bool:
         reply = self.progress.reply
@@ -314,6 +397,8 @@ class AgyTurn(AgyListener):
     def end_reply(self) -> None:
         reply = self.progress.reply
         assert reply is not None and self.state.run is not None
+        if reply.usage is None and self.used:
+            reply.usage = EntryUsage(input_tokens=self.used)
         self.turns.end_response(
             self.state.run, self.state.saved, reply, self.progress.results
         )
@@ -391,11 +476,17 @@ class AgyTurn(AgyListener):
 
     def tool_update(self, tool_call_id: str, status: str) -> None:
         call = self.calls.get(tool_call_id)
-        if call is None or call.started or call.done or status != "failed":
+        if call is None:
+            if status in ("failed", "completed"):
+                self.announced.discard(tool_call_id)
             return
-        call.done = True
+        if call.done or status != "failed":
+            return
         entry = ToolResultEntry(
-            tool_call_id=call.id, tool_name=call.name, text=NOT_RUN, is_error=True
+            tool_call_id=call.id,
+            tool_name=call.name,
+            text=NO_TOOL_RESULT,
+            is_error=True,
         )
         task = asyncio.create_task(self.record(call, entry))
         self.background.add(task)
@@ -433,44 +524,26 @@ class AgyTurn(AgyListener):
         handler = asyncio.current_task()
         assert handler is not None
         self.handlers.add(handler)
+        call.result = asyncio.get_running_loop().create_future()
+        self.pending.put_nowait(call)
         try:
-            part = await self.execute(call)
+            return await asyncio.shield(call.result)
         finally:
             self.handlers.discard(handler)
-        entry = saved_tool_result(part) if part is not None else None
-        if entry is None:
-            entry = ToolResultEntry(
-                tool_call_id=call.id,
-                tool_name=call.name,
-                text="This tool cannot run here.",
-                is_error=True,
-            )
-        result = mcp_result(entry, part)
-        await self.record(call, entry)
-        return result
-
-    async def execute(self, call: AcpCall) -> ToolReturnPart | None:
-        async with self.agent.iter(
-            "Run the requested tool.",
-            model=single_call(call.name, call.args, call.id),
-            usage_limits=UsageLimits(request_limit=None),
-        ) as agent_run:
-            async for node in agent_run:
-                if Agent.is_call_tools_node(node):
-                    async with node.stream(agent_run.ctx) as events:
-                        async for event in events:
-                            if isinstance(event, FunctionToolResultEvent):
-                                return event.part  # type: ignore[return-value]
-        return None
 
     async def record(self, call: AcpCall, entry: ToolResultEntry) -> None:
+        if call.done:
+            return
         call.done = True
         self.announced.discard(call.id)
         self.progress.results.append(entry)
         self.publish([result.tool_call_id for result in self.progress.results])
         assert self.state.run is not None
         self.state.run.flush()
-        await self.after_step()
+        if not self.stopping:
+            await self.after_step()
+        if entry.is_error and call.result is not None and not call.result.done():
+            call.result.set_result(mcp_result(entry, None))
 
     async def after_step(self) -> None:
         """When a reply's last tool call has its result, hand `agy` what arrived meanwhile as a new prompt."""
@@ -483,7 +556,7 @@ class AgyTurn(AgyListener):
             self.finished.put_nowait(error)
             return
         if blocks:
-            self.send_prompt(blocks)
+            await self.send_prompt(blocks)
 
     async def take_updates(self) -> list[Block]:
         taken = await self.turns.take_context_updates(self.state)

@@ -1,8 +1,13 @@
 import { test, expect } from '../fixtures';
 
-test.use({ script: 'verify/scripts/antigravity-chat.json', fakeAntigravity: true });
+test.use({
+	script: 'verify/scripts/antigravity-chat.json',
+	fakeAntigravity: true,
+	plugins: ['antigravity-tools']
+});
 
 test('antigravity-chat', async ({ page, request }) => {
+	await request.put('/api/plugins/antigravity-tools/enabled', { data: { enabled: true } });
 	await page.goto('/session/new?mode=chat');
 	const menuButton = page.getByRole('button', { name: 'Choose model', exact: true });
 	await menuButton.click();
@@ -57,13 +62,19 @@ test('antigravity-chat', async ({ page, request }) => {
 	// A message sent while a tool is pending steers the running turn.
 	await page
 		.getByRole('textbox', { name: 'What do you want to learn?' })
-		.fill('SAY Waiting.\nSLEEP 2\nCALL list_prompts {}');
+		.fill('SAY Waiting.\nCALL hold_for_steer {}');
 	await page.getByRole('button', { name: 'Send', exact: true }).click();
 	await expect(page.getByText('Waiting.', { exact: true })).toBeVisible();
+	await expect
+		.poll(async () => (await request.post('/api/plugins/antigravity-tools/call/status')).json())
+		.toBe(true);
 	await page
 		.getByRole('textbox', { name: 'What do you want to learn?' })
 		.fill('SAY Steer received.');
+	const steered = page.waitForResponse((response) => response.url().endsWith('/steer'));
 	await page.getByRole('button', { name: 'Send', exact: true }).click();
+	expect((await steered).ok()).toBe(true);
+	await request.post('/api/plugins/antigravity-tools/call/release');
 	await expect(page.locator('p', { hasText: 'Steer received.' })).toBeVisible();
 	await page.screenshot({ path: test.info().outputPath('steer.png'), animations: 'disabled' });
 

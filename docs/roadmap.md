@@ -154,8 +154,14 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
-- **Antigravity in Chat is untried with the real `agy`.** Everything is checked against a fake
-  one. Hand-check on the laptop: a Chat turn with tools, parallel calls, images, Stop, and a steer.
+- **Antigravity Chat still needs a complete real `agy` hand check.** Offline regressions now
+  reproduce its MCP discovery during `session/new`. Check a Chat turn with tools, parallel calls,
+  images, Stop, and a steer on the laptop; this repair makes no real-model calls.
+- **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
+  `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
+  `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
+  every used dependency, with no late optimization or reload. The suspected optimizer cause is
+  unproven; no dependency was speculatively prebundled and no test was weakened or retried.
 - **Long transcript rendering.** Off-screen rows are `content-visibility` placeholders on the
   Chromium-based desktop, so layout and paint skip them, but every row's DOM nodes still mount on
   open. Confirm the open time of a long lesson on the laptop.

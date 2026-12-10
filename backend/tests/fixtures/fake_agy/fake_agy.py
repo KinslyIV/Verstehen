@@ -27,6 +27,9 @@ class Options:
         self.log = None
         self.sign_in_required = False
         self.agent = "verstehen"
+        self.stall = ""
+        self.tool_timeout = 60.0
+        self.no_usage = False
         index = 0
         while index < len(arguments):
             argument = arguments[index]
@@ -35,6 +38,14 @@ class Options:
                 index += 1
             elif argument == "--sign-in-required":
                 self.sign_in_required = True
+            elif argument == "--no-usage":
+                self.no_usage = True
+            elif argument == "--stall":
+                self.stall = arguments[index + 1]
+                index += 1
+            elif argument == "--tool-timeout":
+                self.tool_timeout = float(arguments[index + 1])
+                index += 1
             elif argument == "--agent":
                 self.agent = arguments[index + 1]
                 index += 1
@@ -73,7 +84,9 @@ def mcp_request(
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(
+            request, timeout=options.tool_timeout if method == "tools/call" else 60
+        ) as response:
             raw = response.read().decode()
     except urllib.error.HTTPError as error:
         return {"error": {"code": error.code, "message": error.read().decode()}}
@@ -95,6 +108,7 @@ class Agent:
     def __init__(self) -> None:
         self.session_id = str(uuid.uuid4())
         self.mcp: dict | None = None
+        self.tools: set[str] = set()
         self.run: Run | None = None
         self.loop_lock = asyncio.Lock()
         self.answers: dict[str, asyncio.Future] = {}
@@ -125,6 +139,8 @@ class Agent:
             return
         params = message.get("params") or {}
         request_id = message.get("id")
+        if method == options.stall:
+            await asyncio.Event().wait()
         if method == "initialize":
             send(
                 {
@@ -184,6 +200,30 @@ class Agent:
                 if h["name"] == "Authorization"
             )
             self.mcp = {"url": server["url"], "token": token}
+            initialized = await asyncio.to_thread(
+                mcp_request,
+                server["url"],
+                token,
+                "initialize",
+                {
+                    "protocolVersion": "2025-11-25",
+                    "capabilities": {},
+                    "clientInfo": {"name": "fake-agy", "version": "0"},
+                },
+                1,
+            )
+            listed = await asyncio.to_thread(
+                mcp_request,
+                server["url"],
+                token,
+                "tools/list",
+                {},
+                2,
+            )
+            self.tools = {
+                tool["name"] for tool in listed.get("result", {}).get("tools", [])
+            }
+            record("discovered", initialized=initialized, tools=sorted(self.tools))
         send(
             {
                 "jsonrpc": "2.0",
@@ -229,7 +269,7 @@ class Agent:
             run.replied = True
             reason = "cancelled" if run.cancelled else "end_turn"
             result: dict = {"stopReason": reason}
-            if reason == "end_turn":
+            if reason == "end_turn" and not options.no_usage:
                 result["usage"] = {
                     "inputTokens": self.used,
                     "outputTokens": 7,
@@ -302,6 +342,9 @@ class Agent:
     async def call(self, run: Run, rest: str, foreign: bool = False) -> None:
         name, _, raw_args = rest.partition(" ")
         args = json.loads(raw_args or "{}")
+        if not foreign and name not in self.tools:
+            self.say("agent_message_chunk", f"Tool {name} was not listed.\n")
+            return
         self.call_counter += 1
         call_id = f"call_{self.call_counter}"
         acp_name = name if foreign else f"mcp_verstehen_{name}"
@@ -328,14 +371,19 @@ class Agent:
             **{**call, "sessionUpdate": "tool_call_update", "status": "in_progress"}
         )
         assert self.mcp is not None
-        response = await asyncio.to_thread(
-            mcp_request,
-            self.mcp["url"],
-            self.mcp["token"],
-            "tools/call",
-            {"name": name, "arguments": args},
-            self.call_counter,
-        )
+        response: dict
+        try:
+            response = await asyncio.to_thread(
+                mcp_request,
+                self.mcp["url"],
+                self.mcp["token"],
+                "tools/call",
+                {"name": name, "arguments": args},
+                self.call_counter,
+            )
+        except TimeoutError:
+            response = {"error": {"message": "MCP request timed out"}}
+        record("tool_result", name=name, response=response)
         result = response.get("result") or {}
         failed = "error" in response or bool(result.get("isError"))
         text = " ".join(

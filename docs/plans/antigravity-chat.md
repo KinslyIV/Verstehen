@@ -156,3 +156,17 @@ no Antigravity; Settings shows the account. One feature-map entry.
 
 Full Verstehen prompts and tools at scale, parallel calls, and images over ACP. Real-model calls are
 not allowed during implementation.
+
+
+## Review repairs (2026-12-10)
+
+MCP discovery runs during `session/new`; the token and tool surface must already be live then.
+A single Pydantic AI run hosts tools throughout each ACP turn, retaining plugin state and retries.
+It only dispatches the calls chosen by `agy`. Startup shares a 30-second deadline; one-shot model
+requests share a 10-minute deadline; Chat prompts rely on Stop, whose cancel/write and prompt wait
+share three seconds. Token revocation and awaited tool cleanup happen on both Stop and turn end.
+The offline fake performs initialize (2025-11-25) and tools/list during session creation and refuses
+calls to unlisted tools. Regressions cover server/browser callbacks, timeouts, permission selection,
+terminal error results, binary images, context without usage, the idle-close race, compaction reseeding,
+and a steer submitted while a tool is executing. The UI flow holds a plugin tool until after steering.
+The model-menu frame-detachment cause remains unproven after one cold-cache run; see Known gaps.
