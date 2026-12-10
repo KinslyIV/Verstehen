@@ -1,14 +1,15 @@
 import '../../routes/layout.css';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
 import PdfViewer from './pdf-viewer.svelte';
+import { openPdfDocument } from './pdf-loader.js';
 import { highlightPageMatches } from './pdf-search.js';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
-	readSessionFileBytes: vi.fn()
+	sessionFileContentUrl: vi.fn()
 }));
 
 const defaultTexts = ['Intro needle alpha', 'Second page text', 'Third page needle'];
@@ -16,7 +17,7 @@ const defaultTexts = ['Intro needle alpha', 'Second page text', 'Third page need
 /** A minimal valid PDF: one line of Helvetica text per page and a bookmark per page 1 and 3. */
 function buildPdf(
 	texts: string[] = defaultTexts,
-	pageAttributes = '',
+	pageAttributes: string | ((index: number) => string) = '',
 	contentOf = (text: string) => `BT /F1 24 Tf 50 700 Td (${text}) Tj ET`
 ): Uint8Array {
 	const pageTexts = texts;
@@ -32,7 +33,7 @@ function buildPdf(
 	pageTexts.forEach((text, index) => {
 		const content = contentOf(text);
 		add(
-			`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${4 + index * 2} 0 R ${pageAttributes} >>`
+			`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${4 + index * 2} 0 R ${typeof pageAttributes === 'function' ? pageAttributes(index) : pageAttributes} >>`
 		);
 		add(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
 	});
@@ -55,6 +56,19 @@ function buildPdf(
 	return new TextEncoder().encode(text);
 }
 
+const urls: string[] = [];
+function pdfUrl(bytes: Uint8Array): string {
+	const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
+	urls.push(url);
+	return url;
+}
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+	for (const url of urls.splice(0)) URL.revokeObjectURL(url);
+});
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	document.querySelector('style[data-pdf-test]')?.remove();
@@ -63,7 +77,7 @@ beforeEach(() => {
 		'<style data-pdf-test>body, body > div:not([style]) { height: 700px }</style>'
 	);
 	localStorage.removeItem('verstehen-pdf-invert');
-	vi.mocked(api.readSessionFileBytes).mockResolvedValue(buildPdf());
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(pdfUrl(buildPdf()));
 });
 
 function mount(props: Partial<Parameters<typeof render<typeof PdfViewer>>[1]> = {}) {
@@ -147,7 +161,9 @@ test('the_outline_lists_bookmarks_and_jumps_to_their_page', async () => {
 });
 
 test('a_damaged_pdf_shows_an_error_with_retry_and_close', async () => {
-	vi.mocked(api.readSessionFileBytes).mockResolvedValue(new TextEncoder().encode('not a pdf'));
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(new TextEncoder().encode('not a pdf'))
+	);
 	const screen = await mount();
 	await expect.element(screen.getByTestId('file-error')).toBeVisible();
 	await expect.element(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
@@ -160,7 +176,9 @@ const spanRect = (screen: { container: Element }, page = 1) =>
 		?.getBoundingClientRect();
 
 test('a_rotated_page_keeps_its_text_layer_inside_the_rotated_page', async () => {
-	vi.mocked(api.readSessionFileBytes).mockResolvedValue(buildPdf(['Rotated words'], '/Rotate 90'));
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(['Rotated words'], '/Rotate 90'))
+	);
 	const screen = await mount({ zoom: 1 });
 	const layer = () => screen.container.querySelector<HTMLElement>('.textLayer');
 	await expect.poll(() => layer()?.querySelector('span'), { timeout: 10_000 }).toBeTruthy();
@@ -176,7 +194,9 @@ test('a_rotated_page_keeps_its_text_layer_inside_the_rotated_page', async () => 
 });
 
 test('a_user_unit_page_scales_its_text_layer_by_the_unit', async () => {
-	vi.mocked(api.readSessionFileBytes).mockResolvedValue(buildPdf(['Unit words'], '/UserUnit 2'));
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(['Unit words'], '/UserUnit 2'))
+	);
 	const screen = await mount({ zoom: 1 });
 	await expect.poll(() => spanRect(screen)?.width ?? 0, { timeout: 10_000 }).toBeGreaterThan(0);
 	const layer = screen.container.querySelector<HTMLElement>('.textLayer')!;
@@ -188,12 +208,14 @@ test('a_user_unit_page_scales_its_text_layer_by_the_unit', async () => {
 });
 
 test('search_highlights_every_match_and_steps_between_matches_on_one_page', async () => {
-	vi.mocked(api.readSessionFileBytes).mockResolvedValue(
-		buildPdf(
-			['x'],
-			'',
-			() =>
-				'BT /F1 24 Tf 50 700 Td (find me) Tj ET BT /F1 24 Tf 50 300 Td (then find me again) Tj ET'
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(
+			buildPdf(
+				['x'],
+				'',
+				() =>
+					'BT /F1 24 Tf 50 700 Td (find me) Tj ET BT /F1 24 Tf 50 300 Td (then find me again) Tj ET'
+			)
 		)
 	);
 	const screen = await mount({ zoom: 1 });
@@ -212,11 +234,13 @@ test('search_highlights_every_match_and_steps_between_matches_on_one_page', asyn
 });
 
 test('stepping_to_a_match_in_the_far_column_scrolls_it_into_horizontal_view', async () => {
-	vi.mocked(api.readSessionFileBytes).mockResolvedValue(
-		buildPdf(
-			['x'],
-			'',
-			() => 'BT /F1 24 Tf 50 700 Td (find) Tj ET BT /F1 24 Tf 480 700 Td (find) Tj ET'
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(
+			buildPdf(
+				['x'],
+				'',
+				() => 'BT /F1 24 Tf 50 700 Td (find) Tj ET BT /F1 24 Tf 480 700 Td (find) Tj ET'
+			)
 		)
 	);
 	const screen = await mount({ zoom: 3 });
@@ -258,3 +282,54 @@ test('search_highlights_correctly_when_lowercasing_expands_characters_like_turki
 	expect(layer.querySelector('mark.pdf-match')?.textContent).toBe('İSTANBUL');
 	layer.remove();
 });
+
+test('opening_a_long_pdf_fetches_only_nearby_pages_and_unloading_releases_canvases', async () => {
+	const probe = await openPdfDocument(buildPdf());
+	const getPage = vi.spyOn(Object.getPrototypeOf(probe), 'getPage');
+	const pdfPage = await probe.getPage(1);
+	const cleanup = vi.spyOn(Object.getPrototypeOf(pdfPage), 'cleanup');
+	getPage.mockClear();
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(Array.from({ length: 30 }, (_, i) => `Page ${i + 1}`)))
+	);
+	vi.stubGlobal('devicePixelRatio', 4);
+	const screen = await mount({ zoom: 1 });
+	const canvas = () =>
+		screen.container.querySelector<HTMLCanvasElement>('[data-page-number="1"] canvas');
+	await expect.poll(() => canvas()?.width, { timeout: 10_000 }).toBe(1224);
+	const firstCanvas = canvas()!;
+	expect(getPage.mock.calls.every(([number]) => typeof number === 'number' && number < 10)).toBe(
+		true
+	);
+	await screen.getByTestId('pdf-page-input').fill('25');
+	await userEvent.keyboard('{Enter}');
+	await expect.poll(() => firstCanvas.width).toBe(0);
+	expect(firstCanvas.height).toBe(0);
+	expect(cleanup).toHaveBeenCalled();
+	await probe.loadingTask.destroy();
+});
+
+test('pages_with_different_dimensions_update_their_placeholder_when_rendered', async () => {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(defaultTexts, (index) => (index === 1 ? '/Rotate 90' : '')))
+	);
+	const screen = await mount({ zoom: 1 });
+	const second = () => screen.container.querySelector<HTMLElement>('[data-page-number="2"]');
+	await expect.poll(() => second()?.querySelector('canvas'), { timeout: 10_000 }).toBeTruthy();
+	await expect.poll(() => second()!.getBoundingClientRect().width).toBe(792);
+	expect(second()!.getBoundingClientRect().height).toBe(612);
+});
+
+for (const [status, message] of [
+	[403, 'That file cannot be read.'],
+	[404, 'That file no longer exists.'],
+	[413, 'That file is larger than 64 MiB.'],
+	[415, 'Preview not supported for this file type.']
+] as const) {
+	test(`http_${status}_shows_a_clear_file_error`, async () => {
+		vi.spyOn(window, 'fetch').mockResolvedValue(new Response('{}', { status }));
+		vi.mocked(api.sessionFileContentUrl).mockReturnValue('/test-pdf-refused');
+		const screen = await mount();
+		await expect.element(screen.getByText(message, { exact: false })).toBeVisible();
+	});
+}

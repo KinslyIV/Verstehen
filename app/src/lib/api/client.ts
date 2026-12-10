@@ -297,14 +297,6 @@ export async function readSessionFileText(
 ): Promise<string> {
 	return (await request(sessionFileContentUrl(id, path), { signal })).text();
 }
-export async function readSessionFileBytes(
-	id: string,
-	path: string,
-	signal?: AbortSignal
-): Promise<Uint8Array> {
-	const response = await request(sessionFileContentUrl(id, path), { signal });
-	return new Uint8Array(await response.arrayBuffer());
-}
 export async function getSession(id: string, signal?: AbortSignal): Promise<SessionDetail> {
 	return (await request(sessionPath(id), { signal })).json();
 }

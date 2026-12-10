@@ -25,6 +25,10 @@
   dialogs have a **Copy path** button on every attached or browsed file and folder.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
 
+- **PDF viewer memory:** attached PDFs load by URL with safe byte ranges and
+  bounded backend streaming. Pages render near the viewport at at most 2× pixel density;
+  unloading releases canvases and PDF.js page caches, and closing destroys the document worker.
+
 ## Next
 
 1. Release `dev` → `main` with green CI (`ci` and `android-debug`), then tag the next version.

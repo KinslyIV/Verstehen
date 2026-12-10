@@ -10,10 +10,10 @@
 		Search,
 		X
 	} from '@lucide/svelte';
-	import type { PDFDocumentProxy } from 'pdfjs-dist';
+	import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 	import { tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { readSessionFileBytes } from '#lib/api/client.js';
+	import { sessionFileContentUrl } from '#lib/api/client.js';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FileError from './file-error.svelte';
@@ -58,12 +58,13 @@
 		onaskpage?: (page: number) => void;
 	} = $props();
 
-	const RENDER_BUFFER = 2;
-	const UNLOAD_DISTANCE = 4;
+	const RENDER_BUFFER = 1;
+	const UNLOAD_DISTANCE = 2;
 	const SEARCH_DELAY_MS = 250;
 
 	type RenderedPage = {
 		scale: number;
+		pdfPage?: PDFPageProxy;
 		cancelled: boolean;
 		ready?: boolean;
 		task?: { cancel: () => void };
@@ -108,11 +109,21 @@
 		status = 'loading';
 		void (async () => {
 			try {
-				const bytes = await readSessionFileBytes(sessionId, path, controller.signal);
+				const url = sessionFileContentUrl(sessionId, path);
 				try {
-					opened = await openPdfDocument(bytes, controller.signal);
+					opened = await openPdfDocument(url, controller.signal);
 				} catch (cause) {
 					if (controller.signal.aborted) return;
+					const httpStatus = cause instanceof Error && 'status' in cause ? cause.status : null;
+					const httpErrors: Record<number, string> = {
+						403: 'That file cannot be read. It may no longer be attached to this session.',
+						404: 'That file no longer exists.',
+						413: 'That file is larger than 64 MiB.',
+						415: 'Preview not supported for this file type.'
+					};
+					if (typeof httpStatus === 'number' && httpErrors[httpStatus]) {
+						throw new Error(httpErrors[httpStatus], { cause });
+					}
 					const locked = cause instanceof Error && cause.name === 'PasswordException';
 					throw new Error(
 						locked
@@ -125,13 +136,9 @@
 					void opened.loadingTask.destroy();
 					return;
 				}
-				const pages = await Promise.all(
-					Array.from({ length: opened.numPages }, (_, index) => opened!.getPage(index + 1))
-				);
-				const pageSizes = pages.map((pdfPage) => {
-					const { width, height } = pdfPage.getViewport({ scale: 1 });
-					return { width, height };
-				});
+				const firstPage = await opened.getPage(1);
+				const { width, height } = firstPage.getViewport({ scale: 1 });
+				const pageSizes = Array.from({ length: opened.numPages }, () => ({ width, height }));
 				const bookmarks = (await opened.getOutline()) as OutlineItem[] | null;
 				if (controller.signal.aborted) return;
 				textIndex = new PdfTextIndex(opened);
@@ -208,9 +215,17 @@
 		rendered.set(number, entry);
 		try {
 			const [pdfjs, pdfPage] = await Promise.all([loadPdfJs(), doc.getPage(number)]);
-			if (entry.cancelled) return;
+			if (entry.cancelled) {
+				if (!rendered.has(number)) pdfPage.cleanup();
+				return;
+			}
+			entry.pdfPage = pdfPage;
+			const { width, height } = pdfPage.getViewport({ scale: 1 });
+			if (sizes[number - 1]?.width !== width || sizes[number - 1]?.height !== height) {
+				sizes = sizes.map((size, index) => (index === number - 1 ? { width, height } : size));
+			}
 			const viewport = pdfPage.getViewport({ scale: entry.scale });
-			const ratio = window.devicePixelRatio || 1;
+			const ratio = Math.min(window.devicePixelRatio || 1, 2);
 			const canvas = document.createElement('canvas');
 			canvas.width = Math.floor(viewport.width * ratio);
 			canvas.height = Math.floor(viewport.height * ratio);
@@ -244,7 +259,7 @@
 				if (mark) scrollMarkIntoView(mark);
 			}
 		} catch {
-			if (!entry.cancelled) rendered.delete(number);
+			if (!entry.cancelled) unloadPage(number);
 		}
 	}
 
@@ -292,7 +307,13 @@
 		entry.cancelled = true;
 		entry.task?.cancel();
 		entry.textLayer?.cancel();
-		pageEls[number - 1]?.replaceChildren();
+		const element = pageEls[number - 1];
+		for (const canvas of element?.querySelectorAll('canvas') ?? []) {
+			canvas.width = 0;
+			canvas.height = 0;
+		}
+		element?.replaceChildren();
+		entry.pdfPage?.cleanup();
 		rendered.delete(number);
 	}
 

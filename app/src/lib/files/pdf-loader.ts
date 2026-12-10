@@ -1,4 +1,4 @@
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 
 export type OutlineItem = {
 	title: string;
@@ -24,29 +24,51 @@ export function loadPdfJs(): Promise<PdfJs> {
 
 /** Opens a PDF; aborting the signal destroys the loading task, even while it is still pending. */
 export async function openPdfDocument(
-	data: Uint8Array,
+	source: string | Uint8Array,
 	signal?: AbortSignal
 ): Promise<PDFDocumentProxy> {
 	const pdfjs = await loadPdfJs();
 	signal?.throwIfAborted();
-	const task = pdfjs.getDocument({
-		data,
-		cMapUrl: '/pdfjs/cmaps/',
-		cMapPacked: true,
-		standardFontDataUrl: '/pdfjs/standard_fonts/',
-		iccUrl: '/pdfjs/iccs/',
-		wasmUrl: '/pdfjs/wasm/'
-	});
-	const destroy = () => void task.destroy();
-	signal?.addEventListener('abort', destroy, { once: true });
+	const worker = new pdfjs.PDFWorker();
+	let task: PDFDocumentLoadingTask;
+	try {
+		task = pdfjs.getDocument({
+			...(typeof source === 'string'
+				? { url: source, disableAutoFetch: true, disableStream: false, withCredentials: true }
+				: { data: source }),
+			worker,
+			cMapUrl: '/pdfjs/cmaps/',
+			cMapPacked: true,
+			standardFontDataUrl: '/pdfjs/standard_fonts/',
+			iccUrl: '/pdfjs/iccs/',
+			wasmUrl: '/pdfjs/wasm/'
+		});
+	} catch (cause) {
+		worker.destroy();
+		throw cause;
+	}
+
+	const destroyTask = task.destroy.bind(task);
+	let destruction: Promise<void> | undefined;
+	task.destroy = () => {
+		destruction ??= (async () => {
+			signal?.removeEventListener('abort', abort);
+			try {
+				await destroyTask();
+			} finally {
+				worker.destroy();
+			}
+		})();
+		return destruction;
+	};
+	const abort = () => void task.destroy().catch(() => {});
+	signal?.addEventListener('abort', abort, { once: true });
 	try {
 		const document = await task.promise;
 		signal?.throwIfAborted();
 		return document;
 	} catch (cause) {
-		destroy();
+		await task.destroy();
 		throw cause;
-	} finally {
-		signal?.removeEventListener('abort', destroy);
 	}
 }
