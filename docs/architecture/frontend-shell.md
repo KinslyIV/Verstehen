@@ -22,7 +22,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/lib/api/connection.ts` | `ServerConnection`, the storage behind it (Capacitor Preferences on Android, `localStorage` for headless flows), the client mode, and server-address rules |
 | `src/routes/lesson-test-harness.svelte`, `session-thread-test-page.svelte` | wrappers for component tests |
 | `src/lib/code/`, `lib/components/settings-terminal.svelte` | Code sessions: the page (with its `CoverageRing`), xterm.js panes, tabs and split, the Settings → Terminal section ([terminal](terminal.md)). A remote client lists no Code sessions and, opening one by link, sees *Open on the laptop* instead of the page. |
-| `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps, manual refresh), `files-panel.svelte` (omits selection Ask/Side chat and PDF `Ask p. N` when callbacks aren't passed, as in Code sessions), `file-tree.svelte` (own roots, then **From {folder}** groups of inherited roots without detach; the panel refetches on `folder-files-changed`, `graph-changed`, and `sessions-changed`), `copy-path-button.svelte` (copies any root, subfolder, or file path in `file-tree.svelte` and `folder-files-dialog.svelte`), `folder-files-dialog.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, and `file-selection-ask.svelte` (the **Ask** and **Side chat** toolbar). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily from the same origin. Each open PDF owns a worker destroyed on close/abort, loads by URL with HTTP ranges and streaming, estimates page dimensions from page 1, and updates them lazily. Rendering keeps a one-page buffer and unloads beyond two pages, caps pixel density at 2×, clears canvas backing stores, and cleans PDF.js pages on unload; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
+| `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps, manual refresh), `files-panel.svelte` (omits selection Ask/Side chat and PDF `Ask p. N` when callbacks aren't passed, as in Code sessions), `file-tree.svelte` (own roots, then **From {folder}** groups of inherited roots without detach; the panel refetches on `folder-files-changed`, `graph-changed`, and `sessions-changed`), `copy-path-button.svelte` (copies any root, subfolder, or file path in `file-tree.svelte` and `folder-files-dialog.svelte`), `folder-files-dialog.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, and `file-selection-ask.svelte` (the **Ask** and **Side chat** toolbar). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily from the same origin. Each open PDF owns a worker destroyed on close/abort, loads by URL with HTTP ranges and streaming, estimates page dimensions from page 1, and updates them lazily. Rendering keeps a two-page buffer and unloads beyond three pages, caps pixel density at 2×, clears canvas backing stores, and cleans PDF.js pages on unload; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
 | `src/lib/markdown/` | LH's unified/remark stack parses and sanitizes Streamdown-style blocks of assistant Markdown. Supports math, Shiki code, and Mermaid diagrams rendered by Pele. Learner text stays plain. |
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
@@ -116,15 +116,16 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   rewritten, snapping when the stream ends or reduced motion is set); `BlockSplitter` re-lexes only
   from the last non-blank block; finished blocks keep their cached HAST (`LruCache`) and DOM while
   the tail changes. Settled text reuses memoized math, tool-content, and block parses (`memoized`).
-- **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc,--optimize-for-size`, and
+- **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
   terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. Every cleanup clears
-  streaming Markdown trees. Navigation and hiding the window also request eviction of settled HAST,
-  Shiki tokens, memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later
-  quiet cleanup request preserves pending eviction; finished turns keep settled caches for reading.
-  Cache callbacks run even in browsers without exposed GC. An open code fence keeps its last Shiki
-  colors under the newly typed text, and a Mermaid block keeps its last valid diagram until it settles (then shows any error).
+  streaming Markdown trees. Hiding the window also requests eviction of settled HAST, Shiki tokens,
+  memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later quiet cleanup
+  request preserves pending eviction; navigation and finished turns keep settled caches for fast
+  session switching and reading. Cache callbacks run even in browsers without exposed GC. An open
+  code fence keeps its last Shiki colors under the newly typed text, and a Mermaid block keeps its
+  last valid diagram until it settles (then shows any error).
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell
   (`desktop/shell.py`) owns the first and last screens: the window is visible at once with a quiet
@@ -156,9 +157,11 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   the download.
 - **Wheel distance:** the shell sets 6 lines per wheel notch, so a notch scrolls 120 px as in
   Chromium; Qt's default of 3 lines gives 60 px.
-- **DevTools and icon:** DevTools exist only when the app starts with `VERSTEHEN_DEVTOOLS=1`; F12
-  opens them in their own window, which closes with the app. The window icon comes from the
-  package icons (`VERSTEHEN_ICONS_DIR`, else `packaging/icons`).
+- **DevTools and icon:** `VERSTEHEN_DEVTOOLS=1` binds F12 without creating DevTools up front.
+  Pressing F12 lazily creates and attaches the DevTools window; closing that window detaches and
+  destroys it so its renderer exits, and pressing F12 opens a fresh one. Any open DevTools window
+  closes with the app. The window icon comes from the package icons (`VERSTEHEN_ICONS_DIR`, else
+  `packaging/icons`).
 - **Off-screen rows:** each transcript row is a `content-visibility: auto` placeholder
   (`message-scroller-item.svelte`, intrinsic size 10 rem) so a long lesson mounts fast; LearnHarness
   renders every row ([decisions](../decisions.md)). Chromium anchors the scroll position as

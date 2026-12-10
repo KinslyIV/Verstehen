@@ -19,7 +19,7 @@
 
 	afterNavigate(({ to }) => {
 		if (to?.url) returnPath.remember(to.url);
-		scheduleCleanup({ evictCaches: true });
+		scheduleCleanup();
 	});
 
 	onMount(() => {

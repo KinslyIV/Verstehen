@@ -176,8 +176,11 @@ def test_f12_opens_devtools_only_when_enabled_and_they_close_with_the_window(
     spa.mkdir()
     (spa / "index.html").write_text("<body>app loaded</body>")
     result = run_probe(PROBE, tmp_path, spa, "6", "app loaded", VERSTEHEN_DEVTOOLS="1")
+    assert result["devtools_before_f12"] is False
     assert result["devtools_shown"] is True
     assert result["devtools_url"].startswith("devtools://")
+    assert result["devtools_detached_on_close"] is True
+    assert result["devtools_reopened"] is True
     assert result["devtools_closed_with_window"] is True
 
 
@@ -349,7 +352,8 @@ def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
     assert "--single-process" not in flags
     js_flags = [f for f in flags if f.startswith("--js-flags=")]
     assert len(js_flags) == 1
-    assert js_flags[0].endswith("--expose-gc,--optimize-for-size")
+    assert js_flags[0].endswith("--expose-gc")
+    assert "--optimize-for-size" not in js_flags[0]
     if "--trace-gc" in existing:
         assert "--trace-gc" in js_flags[0]
     if "--use-strict" in existing:
