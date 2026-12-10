@@ -820,3 +820,157 @@ def test_a_tab_closed_by_a_detach_stays_closed_after_reattaching(
     assert detached.json()["viewer_state"]["tabs"] == []
     reattached = attach(client, session_id, library)
     assert reattached.json()["viewer_state"]["tabs"] == []
+
+
+@pytest.mark.parametrize(
+    ("range_header", "expected"),
+    [
+        ("bytes=0-3", b"%PDF"),
+        ("bytes=9-", b"fake"),
+        ("bytes=-4", b"fake"),
+        ("bytes=9-999", b"fake"),
+    ],
+)
+def test_content_serves_single_ranges_with_hardened_headers(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+    range_header: str,
+    expected: bytes,
+):
+    attach(client, session_id, library)
+    response = client.get(
+        f"/api/files/sessions/{session_id}/content",
+        params={"path": str(library / "paper.pdf")},
+        headers={"Range": range_header},
+    )
+    assert response.status_code == 206
+    assert response.content == expected
+    assert response.headers["accept-ranges"] == "bytes"
+    assert response.headers["content-length"] == str(len(expected))
+    start = 0 if range_header == "bytes=0-3" else 9
+    assert (
+        response.headers["content-range"]
+        == f"bytes {start}-{start + len(expected) - 1}/13"
+    )
+    for key, value in SECURITY_HEADERS.items():
+        assert response.headers[key] == value
+
+
+@pytest.mark.parametrize(
+    "range_header",
+    [
+        "bytes=99-",
+        "bytes=4-2",
+        "bytes=-0",
+        "bytes=-",
+        "bytes=0-1,4-5",
+        "items=0-3",
+        "bytes=x-3",
+        "bytes=" + "9" * 5000 + "-",
+    ],
+)
+def test_invalid_ranges_return_416_with_the_file_size(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+    range_header: str,
+):
+    attach(client, session_id, library)
+    response = client.get(
+        f"/api/files/sessions/{session_id}/content",
+        params={"path": str(library / "paper.pdf")},
+        headers={"Range": range_header},
+    )
+    assert response.status_code == 416
+    assert response.headers["content-range"] == "bytes */13"
+
+
+def test_ranges_keep_size_binary_and_attachment_checks(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    attach(client, session_id, library)
+    monkeypatch.setitem(PREVIEW_SIZE_LIMITS, "pdf", 2)
+    (library / "binary.txt").write_bytes(b"abc\0def")
+    outside = tmp_path / "outside.pdf"
+    outside.write_bytes(b"secret")
+    (library / "escape.pdf").symlink_to(outside)
+    for path, status in [
+        (library / "paper.pdf", 413),
+        (library / "binary.txt", 415),
+        (library / "escape.pdf", 403),
+        (outside, 403),
+    ]:
+        response = client.get(
+            f"/api/files/sessions/{session_id}/content",
+            params={"path": str(path)},
+            headers={"Range": "bytes=0-1"},
+        )
+        assert response.status_code == status
+
+
+def test_pdf_range_reads_only_the_requested_slice(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from verstehen.session import files
+
+    attach(client, session_id, library)
+    original = files.open_attached_file
+    reads = []
+
+    class TrackedFile:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def fileno(self):
+            return self.stream.fileno()
+
+        def seek(self, offset):
+            return self.stream.seek(offset)
+
+        def read(self, size):
+            reads.append(size)
+            return self.stream.read(size)
+
+    def tracked_open(*args):
+        return TrackedFile(original(*args))
+
+    monkeypatch.setattr(files, "open_attached_file", tracked_open)
+    response = client.get(
+        f"/api/files/sessions/{session_id}/content",
+        params={"path": str(library / "paper.pdf")},
+        headers={"Range": "bytes=2-4"},
+    )
+    assert response.status_code == 206
+    assert response.content == b"DF-"
+    assert reads == [3]
+
+
+def test_full_pdf_response_streams_in_bounded_chunks_and_closes_the_file(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+):
+    from verstehen.api.session_files import pdf_chunks
+    from verstehen.session.files import FileStream
+
+    path = library / "paper.pdf"
+    data = b"%PDF" + b"x" * (200 * 1024)
+    path.write_bytes(data)
+    attach(client, session_id, library)
+    response = content(client, session_id, path)
+    assert response.content == data
+    assert response.headers["content-length"] == str(len(data))
+    assert response.headers["accept-ranges"] == "bytes"
+    stream = path.open("rb")
+    chunks = pdf_chunks(FileStream(stream, len(data), "application/pdf"))
+    assert len(next(chunks)) == 64 * 1024
+    chunks.close()
+    assert stream.closed

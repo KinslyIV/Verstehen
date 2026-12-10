@@ -27,6 +27,10 @@
 - **Idle cache cleanup:** navigation and hidden windows release global Markdown caches after five
   quiet seconds, before desktop GC; finished turns retain settled caches for reading.
 
+- **PDF viewer memory:** attached PDFs load by URL with safe byte ranges and
+  bounded backend streaming. Pages render near the viewport at at most 2× pixel density;
+  unloading releases canvases and PDF.js page caches, and closing destroys the document worker.
+
 ## Next
 
 1. Release `dev` → `main` with green CI (`ci` and `android-debug`), then tag the next version.
