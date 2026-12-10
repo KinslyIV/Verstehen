@@ -59,7 +59,7 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                 "colors": None,
             },
             "models": {"strong": None, "cheap": None, "vision": None},
-            "background": {"chatgpt": True, "claude_code": True},
+            "background": {"chatgpt": True, "claude_code": True, "antigravity": True},
             "quizzing": "choice",
             "tools": {"research": True, "demo": True, "visual": True, "pdf": True},
             "worker_request_concurrency": None,
@@ -70,7 +70,8 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
         }
         assert client.post("/api/models/refresh").status_code == 204
         saved = client.get("/api/models").json()
-        assert saved["accounts"][0].pop("refreshed_at") is not None
+        for item in saved["accounts"]:
+            assert item.pop("refreshed_at") is not None
         assert saved == {
             "accounts": [
                 {
@@ -80,10 +81,23 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                         "label": "Claude Code",
                         "state": "not_installed",
                         "reason": "Install Claude Code, then run claude to sign in.",
+                        "session_kinds": None,
                     },
                     "models": [],
                     "refresh_error": None,
-                }
+                },
+                {
+                    "account": {
+                        "id": "antigravity",
+                        "kind": "antigravity",
+                        "label": "Google Antigravity",
+                        "state": "not_installed",
+                        "reason": "Install Google Antigravity (agy), then sign in by running agy.",
+                        "session_kinds": ["chat"],
+                    },
+                    "models": [],
+                    "refresh_error": None,
+                },
             ],
             "slots": settings["models"],
         }
@@ -113,6 +127,7 @@ def test_fake_script_exposes_catalog_but_does_not_configure_slots(tmp_path: Path
             "label": "Scripted model",
             "state": "ready",
             "reason": None,
+            "session_kinds": None,
         }
         models = catalog["accounts"][0]["models"]
         assert models[0]["thinking_levels"] == ["low", "medium", "high"]
@@ -169,7 +184,7 @@ def test_settings_writes_validate_catalog_vision_and_whole_fields(tmp_path: Path
                 "colors": None,
             },
             "models": {"strong": None, "cheap": None, "vision": None},
-            "background": {"chatgpt": True, "claude_code": True},
+            "background": {"chatgpt": True, "claude_code": True, "antigravity": True},
             "quizzing": "choice",
             "tools": {"research": True, "demo": True, "visual": True, "pdf": True},
             "worker_request_concurrency": None,

@@ -50,6 +50,7 @@ class BackgroundSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     chatgpt: bool = True
     claude_code: bool = True
+    antigravity: bool = True
 
 
 FILE_ACCESS_UNREADABLE = (

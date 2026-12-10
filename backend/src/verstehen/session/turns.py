@@ -7,9 +7,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter
+from pydantic import BaseModel, Field
 from pydantic_ai import Agent
-from pydantic_ai.messages import FunctionToolResultEvent, ModelResponse, ToolReturnPart
+from pydantic_ai.messages import FunctionToolResultEvent, ModelResponse
 from pydantic_ai.usage import UsageLimits
 
 from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
@@ -20,6 +20,7 @@ from verstehen.jobs.runner import JobRunner
 from verstehen.plugins.mcp_servers import read_mcp_access
 from verstehen.plugins.service import PluginService
 from verstehen.plugins.toolsets import PluginToolsets
+from verstehen.providers.antigravity.model import AntigravityModel
 from verstehen.providers.events import log_provider_event
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import (
@@ -29,6 +30,8 @@ from verstehen.providers.resolve import (
     ResolverService,
 )
 from verstehen.providers.usage import UsageModel, response_usage
+from verstehen.session.antigravity import AntigravityService
+from verstehen.session.antigravity_turn import AgyTurn, describe_agent
 from verstehen.session.cause import is_background_cause
 from verstehen.session.compactions import CompactionService
 from verstehen.session.context_updates import ContextEntry, ContextUpdates
@@ -42,6 +45,7 @@ from verstehen.session.projection import (
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, SessionRuntime, TurnRun
 from verstehen.session.titles import TitleService
+from verstehen.session.tool_results import saved_tool_result
 from verstehen.sidechat.delivery import (
     SIDE_CONTEXT_BUDGET_ERROR,
     side_context_fits,
@@ -123,10 +127,9 @@ from verstehen.teaching.questions.pending import (
     has_unresolved_question,
     needs_continuation,
 )
-from verstehen.teaching.questions.tools import QUESTION_PLACEHOLDER, QuestionAgent
+from verstehen.teaching.questions.tools import QuestionAgent
 from verstehen.teaching.teacher import build_teacher
 
-JSON = TypeAdapter(JsonValue)
 EMPTY_LENGTH_ERROR = (
     "The model hit an output limit before this response produced a reply. "
     "Lower the thinking level if supported. If Retry isn't available, send a new message to continue."
@@ -169,6 +172,14 @@ class TurnInput(BaseModel):
 
 
 @dataclass
+class ReplyProgress:
+    """The reply being built and the results of its tool calls so far, read by the turn's failure paths."""
+
+    reply: AssistantEntry | None = None
+    results: list[ToolResultEntry] = field(default_factory=list)
+
+
+@dataclass
 class TurnState:
     """Carry one input through turn stages and its background run.
     Entries, the claimed run, and the agent are filled as preparation advances.
@@ -182,6 +193,7 @@ class TurnState:
     resolved: ResolvedModel | None = None
     run: TurnRun | None = None
     agent: QuestionAgent | None = None
+    agy: AgyTurn | None = None
     response: AssistantEntry | None = None
     saved_without_turn: bool = False
     saved: list[Entry] = field(default_factory=list)
@@ -254,7 +266,9 @@ class TurnService:
         terminal_available: bool = False,
         session_files_store: SessionFilesStore | None = None,
         images_lock: asyncio.Lock | None = None,
+        antigravity_service: AntigravityService | None = None,
     ):
+        self.antigravity_service = antigravity_service
         self.images_lock = images_lock or asyncio.Lock()
         self.session_files_store = session_files_store
         self.terminal_available = terminal_available
@@ -670,6 +684,17 @@ class TurnService:
             plugins,
             mcp_running=mcp_running,
         )
+        if state.resolved.kind == "antigravity":
+            assert self.antigravity_service is not None
+            assert isinstance(state.resolved.model, AntigravityModel)
+            state.agy = AgyTurn(
+                self,
+                state,
+                state.agent,
+                await describe_agent(state.agent),
+                self.antigravity_service,
+                state.resolved.model,
+            )
         return Continue(state)
 
     async def attached_files_block(self, session_id: str) -> str:
@@ -722,10 +747,16 @@ class TurnService:
             self.data_dir,
             self.session_files_store,
         )
-        updates = ContextUpdates(
-            lambda: self.take_context_updates(state),
-            self.data_dir,
-            accepts_images=state.resolved.accepts_images,
+        capabilities = (
+            ()
+            if state.resolved.kind == "antigravity"
+            else (
+                ContextUpdates(
+                    lambda: self.take_context_updates(state),
+                    self.data_dir,
+                    accepts_images=state.resolved.accepts_images,
+                ),
+            )
         )
         if role == "chat":
 
@@ -765,7 +796,7 @@ class TurnService:
                     *job_tools(dispatcher, settings.tools, prober=True),
                 ),
                 extra_toolsets=(plugins,) if plugins is not None else (),
-                extra_capabilities=(updates,),
+                extra_capabilities=capabilities,
             )
         if role == "practice":
 
@@ -803,7 +834,7 @@ class TurnService:
                     *job_tools(dispatcher, ToolSettings(), prober=True),
                 ),
                 extra_toolsets=(plugins,) if plugins is not None else (),
-                extra_capabilities=(updates,),
+                extra_capabilities=capabilities,
             )
         elif role == "prober":
 
@@ -838,7 +869,7 @@ class TurnService:
                 ),
                 extra_toolsets=(plugins,) if plugins is not None else (),
                 deliver_prose=deliver,
-                extra_capabilities=(updates,),
+                extra_capabilities=capabilities,
             )
         else:
             tree = current_plan(state.entries)
@@ -869,7 +900,7 @@ class TurnService:
                 ),
                 extra_toolsets=(plugins,) if plugins is not None else (),
                 deliver_prose=deliver,
-                extra_capabilities=(updates,),
+                extra_capabilities=capabilities,
             )
 
     async def take_context_updates(self, state: TurnState) -> list[ContextEntry]:
@@ -934,104 +965,114 @@ class TurnService:
                 break
         return Continue(state)
 
+    async def run_agent(self, state: TurnState, progress: ReplyProgress) -> None:
+        """The Pydantic AI loop: each model request is a reply, each tool batch its results."""
+        assert state.run is not None and state.agent is not None
+        run = state.run
+        entries = state.saved
+        results = progress.results
+        reply = progress.reply
+        assert state.resolved is not None
+        model = state.resolved.identity
+        history = to_llm_messages(
+            state.entries,
+            model=model,
+            drops=state.dropped,
+            data_dir=self.data_dir,
+            accepts_images=state.resolved.accepts_images,
+        )
+        async with state.agent.iter(
+            message_history=history, usage_limits=UsageLimits(request_limit=None)
+        ) as agent_run:
+            async for node in agent_run:
+                if Agent.is_model_request_node(node):
+                    if reply is not None:
+                        self.end_response(run, entries, reply, results)
+                    reply = self.start_response(run)
+                    state.response = reply
+                    results = []
+                    progress.reply = reply
+                    progress.results = results
+                    async with node.stream(agent_run.ctx) as stream:
+                        async for event in stream:
+                            log_provider_event(self.provider_events, event)
+                            update_response(reply, stream.response, model)
+                            run.publish(
+                                TurnEvent(
+                                    type="message_update",
+                                    message=reply.model_copy(deep=True),
+                                )
+                            )
+                        update_response(reply, stream.response, model)
+                    if reply.stop_reason == "length" and not any(
+                        isinstance(part, ToolCallPart)
+                        or (isinstance(part, TextPart) and part.text.strip())
+                        for part in reply.parts
+                    ):
+                        reply.stop_reason = "error"
+                        reply.error_text = EMPTY_LENGTH_ERROR
+                        break
+                elif Agent.is_call_tools_node(node):
+                    assert reply is not None
+                    update_response(reply, node.model_response, model)
+                    completed_ids: list[str] = []
+                    run.publish(
+                        TurnEvent(
+                            type="message_update",
+                            message=reply.model_copy(deep=True),
+                        )
+                    )
+                    run.flush()
+                    async with node.stream(agent_run.ctx) as events:
+                        async for event in events:
+                            if isinstance(event, FunctionToolResultEvent):
+                                result = saved_tool_result(event.part)
+                                if result is not None:
+                                    results.append(result)
+                                    completed_ids.append(result.tool_call_id)
+                                    run.publish(
+                                        TurnEvent(
+                                            type="message_update",
+                                            message=reply.model_copy(deep=True),
+                                            completed_tool_call_ids=list(completed_ids),
+                                        )
+                                    )
+                                    run.flush()
+                    update_response(reply, node.model_response, model)
+                    if state.role == "prober" and any(
+                        is_clean_probe_result(result) for result in results
+                    ):
+                        break
+
     async def run(self, state: TurnState) -> None:
         assert state.run is not None and state.agent is not None
         run = state.run
         run.started = True
-        entries = state.saved
-        results: list[ToolResultEntry] = []
-        reply: AssistantEntry | None = None
+        progress = ReplyProgress()
         try:
             if run.aborted:
                 raise asyncio.CancelledError
-            assert state.resolved is not None
-            model = state.resolved.identity
-            history = to_llm_messages(
-                state.entries,
-                model=model,
-                drops=state.dropped,
-                data_dir=self.data_dir,
-                accepts_images=state.resolved.accepts_images,
-            )
-            async with state.agent.iter(
-                message_history=history, usage_limits=UsageLimits(request_limit=None)
-            ) as agent_run:
-                async for node in agent_run:
-                    if Agent.is_model_request_node(node):
-                        if reply is not None:
-                            self.end_response(run, entries, reply, results)
-                        reply = self.start_response(run)
-                        state.response = reply
-                        results = []
-                        async with node.stream(agent_run.ctx) as stream:
-                            async for event in stream:
-                                log_provider_event(self.provider_events, event)
-                                update_response(reply, stream.response, model)
-                                run.publish(
-                                    TurnEvent(
-                                        type="message_update",
-                                        message=reply.model_copy(deep=True),
-                                    )
-                                )
-                            update_response(reply, stream.response, model)
-                        if reply.stop_reason == "length" and not any(
-                            isinstance(part, ToolCallPart)
-                            or (isinstance(part, TextPart) and part.text.strip())
-                            for part in reply.parts
-                        ):
-                            reply.stop_reason = "error"
-                            reply.error_text = EMPTY_LENGTH_ERROR
-                            break
-                    elif Agent.is_call_tools_node(node):
-                        assert reply is not None
-                        update_response(reply, node.model_response, model)
-                        completed_ids: list[str] = []
-                        run.publish(
-                            TurnEvent(
-                                type="message_update",
-                                message=reply.model_copy(deep=True),
-                            )
-                        )
-                        run.flush()
-                        async with node.stream(agent_run.ctx) as events:
-                            async for event in events:
-                                if isinstance(event, FunctionToolResultEvent):
-                                    result = saved_tool_result(event.part)
-                                    if result is not None:
-                                        results.append(result)
-                                        completed_ids.append(result.tool_call_id)
-                                        run.publish(
-                                            TurnEvent(
-                                                type="message_update",
-                                                message=reply.model_copy(deep=True),
-                                                completed_tool_call_ids=list(
-                                                    completed_ids
-                                                ),
-                                            )
-                                        )
-                                        run.flush()
-                        update_response(reply, node.model_response, model)
-                        if state.role == "prober" and any(
-                            is_clean_probe_result(result) for result in results
-                        ):
-                            break
+            if state.agy is not None:
+                await state.agy.run(progress)
+            else:
+                await self.run_agent(state, progress)
         except asyncio.CancelledError:
             task = asyncio.current_task()
             if task is not None:
                 task.uncancel()
-            reply = reply or self.start_response(run)
-            reply.stop_reason = "aborted"
+            progress.reply = progress.reply or self.start_response(run)
+            progress.reply.stop_reason = "aborted"
         except Exception as error:
-            reply = reply or self.start_response(run)
-            reply.stop_reason = "error"
-            reply.error_text = str(error)
+            progress.reply = progress.reply or self.start_response(run)
+            progress.reply.stop_reason = "error"
+            progress.reply.error_text = str(error)
         run.finishing = True
-        if reply is not None:
+        if progress.reply is not None:
             if run.aborted:
-                reply.stop_reason = "aborted"
-            self.end_response(run, entries, reply, results)
+                progress.reply.stop_reason = "aborted"
+            self.end_response(run, state.saved, progress.reply, progress.results)
         try:
-            await self.settle(state, entries)
+            await self.settle(state, state.saved)
         except Exception as error:
             state.runtime.remember_failure(str(error))
             run.publish(TurnEvent(type="error", error_text=str(error)))
@@ -1252,22 +1293,3 @@ def update_response(
     reply.usage = response_usage(response)
     if response.finish_reason == "length":
         reply.stop_reason = "length"
-
-
-def saved_tool_result(part: ToolReturnPart) -> ToolResultEntry | None:
-    text = part.model_response_str(wrap_if_error=False)
-    if (
-        isinstance(part.content, list)
-        and isinstance(part.metadata, dict)
-        and "image" in part.metadata
-    ):
-        text = next((value for value in part.content if isinstance(value, str)), text)
-    if part.outcome == "success" and part.metadata == QUESTION_PLACEHOLDER:
-        return None
-    return ToolResultEntry(
-        tool_call_id=part.tool_call_id,
-        tool_name=part.tool_name,
-        text=text,
-        is_error=part.outcome != "success",
-        details=JSON.validate_python(part.metadata),
-    )

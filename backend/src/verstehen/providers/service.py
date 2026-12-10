@@ -10,7 +10,11 @@ from verstehen.providers.accounts import (
     AccountUnavailable,
 )
 from verstehen.providers.catalog_store import AccountCatalog, ModelCatalogStore
-from verstehen.providers.resolve import ResolutionError, ResolverService
+from verstehen.providers.resolve import (
+    ResolutionError,
+    ResolverService,
+    chat_only_reason,
+)
 from verstehen.store.settings import (
     ModelPick,
     ModelSlots,
@@ -65,7 +69,9 @@ class ProviderService:
         return await self.set_slot("strong", pick)
 
     async def normalize_slot(self, slot: str, pick: ModelPick) -> ModelPick:
-        model = await self.resolver_service.catalog_model(pick)
+        account, _, model = await self.resolver_service.selection(pick)
+        if account.session_kinds is not None:
+            raise ResolutionError(chat_only_reason(account), status=400)
         if slot == "vision" and not model.accepts_images:
             raise ResolutionError(
                 "The vision slot requires a model that accepts images."

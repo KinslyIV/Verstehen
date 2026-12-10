@@ -44,6 +44,8 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
     "graph": ("src/lib/graph/*.test.ts",),
     "providers": (
         "src/lib/models/*.test.ts",
+        "src/lib/components/model-menu.svelte.test.ts",
+        "src/lib/components/settings-accounts.svelte.test.ts",
         "src/lib/components/setup-dialog.svelte.test.ts",
     ),
     "store": (),

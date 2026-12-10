@@ -4,6 +4,7 @@ version = "0.3.8"
 license = "AGPL-3.0-only"
 requires-python = "==3.14.*"
 dependencies = [
+    "agent-client-protocol==1.1.0",
     "aiosqlite>=0.22.1",
     "asyncssh>=2.19.0",
     "claude-agent-sdk>=0.2.185",

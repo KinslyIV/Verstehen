@@ -23,6 +23,7 @@ from verstehen.api.access import (
     is_files_path,
     request_refusal,
 )
+from verstehen.api.antigravity_mcp import AntigravityMcpEndpoint
 from verstehen.api.auth import PairingCodeManager
 from verstehen.api.auth import router as auth_router
 from verstehen.api.chatgpt import router as chatgpt_router
@@ -63,6 +64,7 @@ from verstehen.memory import trim_memory
 from verstehen.plugins.core import CORE_PLUGINS
 from verstehen.plugins.service import PluginService
 from verstehen.providers.accounts import AccountAdapter, AccountsService
+from verstehen.providers.antigravity.adapter import AntigravityAccountAdapter
 from verstehen.providers.catalog_store import ModelCatalogStore
 from verstehen.providers.chatgpt.adapter import ChatGPTAccountAdapter
 from verstehen.providers.chatgpt.callback_port import CallbackPort
@@ -74,6 +76,8 @@ from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import ResolverService
 from verstehen.providers.search_keys import SearchKeysService
 from verstehen.providers.service import ProviderService
+from verstehen.session.antigravity import AntigravityService
+from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH, antigravity_mcp_app
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
@@ -217,10 +221,16 @@ def create_app(
             )
             app.state.claude_code_adapter = claude_code_adapter
             app.state.chatgpt_sign_in_service = chatgpt_sign_in_service
+            antigravity_adapter = AntigravityAccountAdapter(settings.agy_command)
+            antigravity_service = AntigravityService()
+            app.state.antigravity_service = antigravity_service
             adapters: list[AccountAdapter] = (
-                [FakeAccountAdapter(settings.fake_model_script)]
+                [
+                    FakeAccountAdapter(settings.fake_model_script),
+                    *([antigravity_adapter] if settings.agy_command else []),
+                ]
                 if settings.fake_model_script
-                else [chatgpt_adapter, claude_code_adapter]
+                else [chatgpt_adapter, claude_code_adapter, antigravity_adapter]
             )
             accounts_service = AccountsService(adapters)
             resolver_service = ResolverService(settings_store, accounts_service)
@@ -358,6 +368,7 @@ def create_app(
                 session_files_store=app.state.session_files_store,
                 files_available=code_token(settings) is not None,
                 restore_handoff=restore_handoff,
+                antigravity_service=antigravity_service,
                 pinned_image_hashes=lambda: (
                     app.state.upload_pins.live_hashes()
                     | (
@@ -492,6 +503,7 @@ def create_app(
                 terminal_available=code_token(settings) is not None,
                 session_files_store=app.state.session_files_store,
                 images_lock=job_runner.images_lock,
+                antigravity_service=antigravity_service,
             )
 
             app.state.job_service = JobService(
@@ -574,10 +586,15 @@ def create_app(
                 derive_graph=nodes_and_chains,
             )
             app.state.code_mcp = code_mcp
+            antigravity_mcp = antigravity_mcp_app()
+            app.state.antigravity_mcp = antigravity_mcp
             memory_trimmer = asyncio.create_task(trim_memory(database))
             try:
                 await plugin_service.discover()
-                async with code_mcp.router.lifespan_context(code_mcp):
+                async with (
+                    code_mcp.router.lifespan_context(code_mcp),
+                    antigravity_mcp.router.lifespan_context(antigravity_mcp),
+                ):
                     yield
             finally:
                 memory_trimmer.cancel()
@@ -586,6 +603,7 @@ def create_app(
                 settled_watcher.cancel()
                 await terminal_service.close_all()
                 await runtimes.close()
+                await antigravity_service.close()
                 await plugin_service.close()
                 await server_oauth_service.close()
                 await server_install_service.close()
@@ -719,6 +737,9 @@ def create_app(
     app.include_router(code_router)
     app.include_router(code_agent_router)
     app.router.routes.append(Route(CODE_MCP_PATH, endpoint=CodeMcpEndpoint()))
+    app.router.routes.append(
+        Route(ANTIGRAVITY_MCP_PATH, endpoint=AntigravityMcpEndpoint())
+    )
     app.include_router(terminal_ws_router)
     app.include_router(settings_proposals_router)
     app.include_router(images_router)

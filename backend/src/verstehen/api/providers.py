@@ -46,7 +46,7 @@ async def write_settings(
         await request.app.state.turn_service.delivery_service.pump_all()
         return saved
     except ResolutionError as error:
-        return JSONResponse(error.envelope(), status_code=503)
+        return JSONResponse(error.envelope(), status_code=error.status)
 
 
 @router.get("/api/models", response_model=ModelCatalog)
@@ -71,7 +71,7 @@ async def set_default_model(
     try:
         return await provider_service.set_default(body)
     except ResolutionError as error:
-        return JSONResponse(error.envelope(), status_code=503)
+        return JSONResponse(error.envelope(), status_code=error.status)
 
 
 @router.put("/api/settings/models/{slot}", response_model=ModelPick)
@@ -86,4 +86,4 @@ async def put_model_slot(
         await request.app.state.turn_service.delivery_service.pump_all()
         return saved
     except ResolutionError as error:
-        return JSONResponse(error.envelope(), status_code=503)
+        return JSONResponse(error.envelope(), status_code=error.status)

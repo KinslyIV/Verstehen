@@ -11,6 +11,7 @@ from verstehen.graph.coverage import SessionCoverage
 from verstehen.graph.deletion import DeleteMode, delete_sources_traces
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.providers.resolve import ResolutionError, ResolverService
+from verstehen.session.antigravity import AntigravityService
 from verstehen.session.events import Notification, Notifications, TurnEvent
 from verstehen.session.files import FILES_UNAVAILABLE, validate_attached_paths
 from verstehen.session.projection import failed_response_at_end
@@ -86,7 +87,9 @@ class SessionService:
         files_available: bool = False,
         pinned_image_hashes: Callable[[], set[str]] | None = None,
         restore_handoff: Callable[[str], Awaitable[None]] | None = None,
+        antigravity_service: AntigravityService | None = None,
     ):
+        self.antigravity_service = antigravity_service
         self.sessions_store = sessions_store
         self.entries_store = entries_store
         self.runtimes = runtimes
@@ -201,9 +204,9 @@ class SessionService:
             attachments = validated
         if pick is not None:
             try:
-                pick = await self.resolver_service.normalize(pick)
+                pick = await self.resolver_service.normalize(pick, kind)
             except ResolutionError as error:
-                return Refused(503, error.envelope())
+                return Refused(error.status, error.envelope())
         else:
             pick = (await self.resolver_service.settings_store.read()).models.strong
         title = title_from_prompt(title or "") or "Untitled session"
@@ -354,9 +357,9 @@ class SessionService:
         if "thinking_level" not in pick.model_fields_set:
             pick = pick.model_copy(update={"thinking_level": session.thinking_level})
         try:
-            pick = await self.resolver_service.normalize(pick)
+            pick = await self.resolver_service.normalize(pick, session.kind)
         except ResolutionError as error:
-            return Refused(503, error.envelope())
+            return Refused(error.status, error.envelope())
         if not await self.sessions_store.set_model(session_id, pick):
             return Refused(404, {"error": "Not found"})
         self.notifications.publish(
@@ -434,6 +437,8 @@ class SessionService:
             self.side_chat_service.stop_all(session_id)
         if kind == "code" and self.terminal_service is not None:
             await self.terminal_service.close_session(session_id)
+        if self.antigravity_service is not None:
+            await self.antigravity_service.close_session(session_id)
         self.extraction_service.forget_failure(session_id)
         runtime.mark_deleted()
         runtime.delivery.clear()

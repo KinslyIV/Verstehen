@@ -1674,7 +1674,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'fake' | 'claude_code' | 'chatgpt';
+			kind: 'fake' | 'claude_code' | 'chatgpt' | 'antigravity';
 			/** Label */
 			label: string;
 			/**
@@ -1684,6 +1684,8 @@ export interface components {
 			state: string;
 			/** Reason */
 			reason?: string | null;
+			/** Session Kinds */
+			session_kinds?: ('teach' | 'practice' | 'chat' | 'code')[] | null;
 		};
 		/**
 		 * AccountCatalog
@@ -1788,6 +1790,11 @@ export interface components {
 			 * @default true
 			 */
 			claude_code: boolean;
+			/**
+			 * Antigravity
+			 * @default true
+			 */
+			antigravity: boolean;
 		};
 		/** BinaryStatus */
 		BinaryStatus: {
