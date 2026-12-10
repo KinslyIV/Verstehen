@@ -26,10 +26,12 @@
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
 - **Idle cache cleanup:** navigation and hidden windows release global Markdown caches after five
   quiet seconds, before desktop GC; finished turns retain settled caches for reading.
-
 - **PDF viewer memory:** attached PDFs load by URL with safe byte ranges and
   bounded backend streaming. Pages render near the viewport at at most 2× pixel density;
   unloading releases canvases and PDF.js page caches, and closing destroys the document worker.
+- **Desktop startup:** a native Qt starting overlay avoids a temporary HTML renderer; Chromium
+  disables the Back-Forward Cache and requests one renderer. Offscreen shell checks cover startup,
+  failures, DevTools, downloads, and link blocking; live laptop memory remains a hand check.
 
 ## Next
 

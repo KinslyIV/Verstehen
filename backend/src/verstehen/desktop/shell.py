@@ -16,7 +16,15 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QCloseEvent, QDesktopServices, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import (
+    QCloseEvent,
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QKeySequence,
+    QResizeEvent,
+    QShortcut,
+)
 from PySide6.QtNetwork import QNetworkCookie
 from PySide6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
@@ -26,13 +34,13 @@ from PySide6.QtWebEngineCore import (
     QWebEngineSettings,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QWidget
 
 from verstehen.config import TOKEN_COOKIE, resolve_data_dir
 from verstehen.desktop.demo_runner import DesktopDemoRunner, register_demo_scheme
 from verstehen.desktop.folder_picker import DesktopFilePicker, DesktopFolderPicker
 from verstehen.desktop.links import navigation_for
-from verstehen.desktop.pages import failure_page, starting_page
+from verstehen.desktop.pages import failure_page
 from verstehen.desktop.server import DesktopServer, ServerStartupError
 
 WINDOW_SIZE = (1280, 800)
@@ -115,6 +123,22 @@ class ShellView(QWebEngineView):
     def __init__(self, shell: "DesktopShell") -> None:
         super().__init__()
         self._shell = shell
+        self.starting_overlay: QLabel | None = QLabel("Starting Verstehen…", self)
+        self.starting_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.starting_overlay.setStyleSheet(
+            "background: #09090b; color: #a1a1aa; font-size: 14px;"
+        )
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self.starting_overlay is not None:
+            self.starting_overlay.setGeometry(self.rect())
+
+    def hide_starting_overlay(self) -> None:
+        if self.starting_overlay is not None:
+            self.starting_overlay.hide()
+            self.starting_overlay.deleteLater()
+            self.starting_overlay = None
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._shell.close()
@@ -149,6 +173,8 @@ class DesktopShell(QObject):
             file_picker=self.file_picker,
         )
         self.page = ShellPage(self.profile, self)
+        self.page.setBackgroundColor(QColor("#09090b"))
+        self.page.loadFinished.connect(self.view.hide_starting_overlay)
         self.view.setPage(self.page)
         self.view.setWindowTitle("Verstehen")
         self.view.setWindowIcon(window_icon())
@@ -162,8 +188,9 @@ class DesktopShell(QObject):
         self.server_exited.connect(self._server_exited)
 
     def show(self) -> None:
-        self.page.show_html(starting_page())
         self.view.show()
+        if self.view.starting_overlay is not None:
+            self.view.starting_overlay.raise_()
 
     def start_server(self) -> None:
         """Start the server and wait for health off the Qt thread; the result returns by signal."""
@@ -198,6 +225,7 @@ class DesktopShell(QObject):
 
     @Slot(str)
     def _show_failure(self, reason: str) -> None:
+        self.view.hide_starting_overlay()
         log_path = self._data_dir / "logs" / "verstehen.log"
         self.page.show_html(failure_page(reason, log_path))
 
@@ -267,9 +295,16 @@ def quit_on_signals(app: QApplication) -> None:
 
 
 def expose_page_gc() -> None:
-    """Let the page collect garbage when it goes quiet; Chromium otherwise keeps freed memory."""
+    """Expose page GC and avoid keeping dormant renderers after navigation."""
     flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --js-flags=--expose-gc".strip()
+    for flag in (
+        "--js-flags=--expose-gc",
+        "--disable-back-forward-cache",
+        "--renderer-process-limit=1",
+    ):
+        if flag not in flags.split():
+            flags = f"{flags} {flag}".strip()
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = flags
 
 
 def run_desktop() -> int:

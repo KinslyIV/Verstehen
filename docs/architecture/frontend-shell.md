@@ -128,12 +128,15 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 - **Qt shell:** the page is a same-origin SPA that FastAPI serves in desktop mode, so the client
   uses relative URLs with no connection lookup, no token header, and no CORS. The shell
   (`desktop/shell.py`) owns the first and last screens: the window is visible at once with a quiet
-  "Starting Verstehen…" page, and a start that fails or takes over 30 s shows a "couldn't start"
-  page with the reason and the log path (`desktop/pages.py`). The app loads only after the server
-  is healthy and the token is set as an HttpOnly, SameSite=Strict cookie in the window's cookie
-  store, so the page never sees the token. The app's CSP is sent by FastAPI
-  ([API and events](api-and-events.md#access)). `SinglePageFiles` sends `Cache-Control: no-cache`
-  on `index.html` and non-immutable files so upgrades never serve a stale build from the persistent
+  "Starting Verstehen…" native Qt overlay. A start that fails or takes over 30 s shows a
+  "couldn't start" page with the reason and log path (`desktop/pages.py`). The app loads after
+  the server is healthy; the overlay resizes with the view and is deleted when loading finishes
+  (immediately on startup failure). The page background stays dark during loading. Normal startup never loads
+  an HTML `data:` page. Chromium disables the Back-Forward Cache and requests a renderer process
+  limit of one, preserving existing flags alongside exposed page GC. The token is set as an
+  HttpOnly, SameSite=Strict cookie in the window's cookie store, so the page never sees the token.
+  The app's CSP is sent by FastAPI ([API and events](api-and-events.md#access)). `SinglePageFiles`
+  sends `Cache-Control: no-cache` on `index.html` and non-immutable files so upgrades never serve a stale build from the persistent
   HTTP cache, while `_app/immutable/*` keeps `public, max-age=31536000, immutable`. The persistent
   web profile lives under `<data dir>/webengine` and `webengine-cache`. The page may write to
   the clipboard (`JavascriptCanAccessClipboard`, for the Copy buttons) but not read it; without

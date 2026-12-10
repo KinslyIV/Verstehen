@@ -8,10 +8,6 @@ PAGE_STYLE = (
 )
 
 
-def starting_page() -> str:
-    return f"<style>{PAGE_STYLE}</style><p role='status'>Starting Verstehen…</p>"
-
-
 def failure_page(reason: str, log_path: Path) -> str:
     message = html.escape(f"The server didn't start: {reason}. See {log_path}")
     return (
