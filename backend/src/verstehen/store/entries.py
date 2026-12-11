@@ -58,6 +58,18 @@ MAX_USER_IMAGES = 5
 MAX_REFERENCE_QUOTE_CHARS = 4_000
 
 
+def trimmed_quote(quote: str | None) -> str | None:
+    quote = quote.strip() if quote else None
+    if not quote:
+        return None
+    units = len(quote.encode("utf-16-le", errors="surrogatepass")) // 2
+    if units > MAX_REFERENCE_QUOTE_CHARS:
+        raise ValueError(
+            f"quote must be at most {MAX_REFERENCE_QUOTE_CHARS} characters"
+        )
+    return quote
+
+
 class FileReference(BaseModel):
     """A passage of an attached file the learner quoted into a message."""
 
@@ -70,16 +82,47 @@ class FileReference(BaseModel):
 
     @field_validator("quote")
     @classmethod
-    def trimmed_quote(cls, quote: str | None) -> str | None:
-        quote = quote.strip() if quote else None
-        if not quote:
-            return None
-        units = len(quote.encode("utf-16-le", errors="surrogatepass")) // 2
-        if units > MAX_REFERENCE_QUOTE_CHARS:
-            raise ValueError(
-                f"quote must be at most {MAX_REFERENCE_QUOTE_CHARS} characters"
+    def trimmed(cls, quote: str | None) -> str | None:
+        return trimmed_quote(quote)
+
+
+class LessonReference(BaseModel):
+    """A passage of an earlier tutor message the learner quoted into a message."""
+
+    model_config = ConfigDict(revalidate_instances="always")
+
+    entry_id: str = Field(min_length=1)
+    quote: str
+
+    @field_validator("quote")
+    @classmethod
+    def trimmed(cls, quote: str) -> str:
+        if (trimmed := trimmed_quote(quote)) is None:
+            raise ValueError("quote must not be empty")
+        return trimmed
+
+
+Reference = FileReference | LessonReference
+REFERENCES = TypeAdapter(list[Reference])
+
+
+def format_references(references: Sequence[Reference]) -> str:
+    """The quoted passages as the blocks written above the learner's words; empty without references."""
+    blocks = []
+    for reference in references:
+        if isinstance(reference, LessonReference):
+            blocks.append(
+                f'[Quoted from an earlier tutor message]\n"{reference.quote}"'
             )
-        return quote
+            continue
+        label = f"[Referenced file: {reference.path}"
+        if reference.page is not None:
+            label += f", p. {reference.page}"
+        block = label + "]"
+        if reference.quote:
+            block += f'\n"{reference.quote}"'
+        blocks.append(block)
+    return "\n\n".join(blocks)
 
 
 class UserImage(BaseModel):
@@ -96,7 +139,7 @@ class UserImage(BaseModel):
 class UserEntry(EntryBase):
     kind: Literal["user"] = "user"
     text: str
-    references: list[FileReference] = Field(
+    references: list[Reference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES, exclude_if=lambda v: not v
     )
     images: list[UserImage] = Field(
@@ -125,15 +168,7 @@ def format_user_entry_text(
     entry: UserEntry, *, include_image_note: bool = False
 ) -> str:
     """The learner's text with quoted file references (and optionally an image note) written above it."""
-    blocks = []
-    for reference in entry.references:
-        label = f"[Referenced file: {reference.path}"
-        if reference.page is not None:
-            label += f", p. {reference.page}"
-        block = label + "]"
-        if reference.quote:
-            block += f'\n"{reference.quote}"'
-        blocks.append(block)
+    blocks = [format_references(entry.references)] if entry.references else []
     if include_image_note and entry.images:
         blocks.append(image_count_note(len(entry.images)))
     if not blocks:

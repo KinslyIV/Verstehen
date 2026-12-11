@@ -2,9 +2,8 @@
 	import MessageCopyButton from '#lib/components/message-copy-button.svelte';
 	import * as Bubble from '#lib/components/ui/bubble/index.js';
 	import * as Message from '#lib/components/ui/message/index.js';
-	import type { FileReference, UserImage } from '#lib/api/client.js';
-	import FileIcon from '#lib/files/file-icon.svelte';
-	import { previewKindFromPath } from '#lib/files/preview.js';
+	import type { Reference, UserImage } from '#lib/api/client.js';
+	import ReferenceCard from '#lib/references/reference-card.svelte';
 	import { formatMessageTime } from '#lib/session/message-meta.js';
 	import MessageImages from '#lib/session/message-images.svelte';
 
@@ -12,56 +11,22 @@
 		content,
 		createdAt,
 		references = [],
-		images = [],
-		onopenreference
+		images = []
 	}: {
 		content: string;
 		createdAt?: string;
-		references?: FileReference[];
+		references?: Reference[];
 		images?: UserImage[];
-		onopenreference?: (reference: FileReference) => void;
 	} = $props();
 	const time = $derived(formatMessageTime(createdAt));
 	const imageOnly = $derived(!content.trim() && images.length > 0);
 </script>
 
-{#snippet citation(reference: FileReference)}
-	<FileIcon kind={previewKindFromPath(reference.path)} />
-	<span class="flex min-w-0 flex-col text-left">
-		<span class="truncate font-medium">
-			{reference.name}{#if reference.page}<span
-					class="ml-1.5 rounded-sm bg-muted px-1 text-muted-foreground"
-				>
-					p. {reference.page}
-				</span>{/if}
-		</span>
-		{#if reference.quote}<span class="line-clamp-2 text-muted-foreground">
-				{reference.quote}
-			</span>{/if}
-	</span>
-{/snippet}
-
 <Message.Root align="end">
 	<div class="flex w-full min-w-0 flex-col items-end gap-1">
 		<MessageImages {images} />
 		{#each references as reference, index (index)}
-			{@const cardClass =
-				'flex max-w-full min-w-0 items-start gap-1.5 rounded-lg border bg-card px-2.5 py-1.5 text-xs'}
-			{#if onopenreference}
-				<button
-					type="button"
-					data-testid="message-reference"
-					title="Open {reference.name}{reference.page ? ` (p. ${reference.page})` : ''}"
-					class="{cardClass} transition-colors hover:bg-accent"
-					onclick={() => onopenreference(reference)}
-				>
-					{@render citation(reference)}
-				</button>
-			{:else}
-				<div data-testid="message-reference" title={reference.path} class={cardClass}>
-					{@render citation(reference)}
-				</div>
-			{/if}
+			<ReferenceCard {reference} />
 		{/each}
 		{#if !imageOnly}
 			<Message.Content>

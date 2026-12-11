@@ -5,6 +5,7 @@ const allAgents = [
 	{ id: 'prober', label: 'Prober' },
 	{ id: 'practice', label: 'Practice' },
 	{ id: 'chat', label: 'Chat' },
+	{ id: 'side_chat', label: 'Side Chat' },
 	{ id: 'code', label: 'Code' }
 ] as const;
 
@@ -33,7 +34,7 @@ function joinNames(names: string[]): string {
 	return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
 }
 
-/** Teacher, Prober, Practice, Chat, Code (desktop only), then each shared fragment once with the agents that use it. */
+/** List each agent, then show each shared fragment once with the agents that use it. */
 export function sectionedSegments(view: PromptSegments, desktop: boolean): PromptSection[] {
 	const agents = allAgents.filter(({ id }) => id !== 'code' || desktop);
 	const shared = new Map<string, PromptSegment>();
@@ -42,7 +43,7 @@ export function sectionedSegments(view: PromptSegments, desktop: boolean): Promp
 			if (segment.shared && !shared.has(segment.path)) shared.set(segment.path, segment);
 	return [
 		...agents.map(({ id, label }) => ({
-			id,
+			id: id.replace('_', '-'),
 			label,
 			segments: view[id].filter((segment) => !segment.shared)
 		})),

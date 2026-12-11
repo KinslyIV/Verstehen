@@ -28,6 +28,7 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
     "session": (
         "src/lib/session/*.test.ts",
         "src/lib/files/*.test.ts",
+        "src/lib/references/*.test.ts",
         "src/lib/components/composer.svelte.test.ts",
         "src/lib/components/session-thread.svelte.test.ts",
     ),

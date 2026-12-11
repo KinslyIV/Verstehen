@@ -159,9 +159,8 @@ def chat_tools(
                     )
                 return {
                     "note": (
-                        "Settings → Prompts in the UI edits Teacher, Prober, Practice, Chat, Code "
-                        "(desktop app only), Extraction, and Shared segments. side-chat/* segments are also listed here and "
-                        "can be overridden via files in <data_dir>/prompts/side-chat/."
+                        "Settings → Prompts in the UI edits Teacher, Prober, Practice, Chat, Side Chat, Code "
+                        "(desktop app only), Extraction, and Shared segments."
                     ),
                     "segments": rows,
                 }

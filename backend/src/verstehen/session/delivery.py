@@ -9,7 +9,7 @@ from verstehen.providers.resolve import NO_IMAGES_ERROR
 from verstehen.session.events import Notifications
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, TurnRun
-from verstehen.store.entries import EntriesStore, FileReference, UserEntry, UserImage
+from verstehen.store.entries import EntriesStore, Reference, UserEntry, UserImage
 from verstehen.store.jobs import JobsStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.sync import SyncStore
@@ -147,7 +147,7 @@ class DeliveryService:
         session_id: str,
         steer_id: str,
         text: str,
-        references: list[FileReference] | None = None,
+        references: list[Reference] | None = None,
         images: list[UserImage] | None = None,
     ) -> None | Refused:
         runtime = self.runtimes.get(session_id)

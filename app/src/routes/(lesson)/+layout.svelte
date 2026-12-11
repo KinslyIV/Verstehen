@@ -266,10 +266,8 @@
 				emptyMessage={isCodeSession
 					? 'Attach a folder or file to read it here beside your terminals.'
 					: undefined}
-				canAsk={!isCodeSession && (watched?.canAddComposerReference ?? false)}
-				askDisabledReason={watched?.pendingQuestion || watched?.activeProblem
-					? 'Finish or dismiss question first'
-					: 'Max 5 quotes'}
+				canAsk={!isCodeSession && (watched?.canAddReference ?? false)}
+				askDisabledReason="Max 5 quotes"
 				canSideChat={!isCodeSession && Boolean(watched?.record?.side_segments.current)}
 				onask={isCodeSession ? undefined : (reference) => watched?.addReference(reference)}
 				onsidechat={isCodeSession ? undefined : openSideChatWithQuote}

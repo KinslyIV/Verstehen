@@ -21,7 +21,7 @@ Backend, `backend/src/verstehen/sidechat/`:
 
 Frontend, `app/src/lib/sidechat/`: `feed.svelte.ts` (threads, drafts, streams), `side-chat-panel.svelte`
 (the right panel's Side chat tab), `side-entry-button.svelte` (under each segment's last teacher
-message), `selection-ask.svelte` and `selection.ts` (select text → Ask, with a quote).
+message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection toolbar: **Side chat**, with a quote, or **Ask**, which quotes it into your message; see [session](session.md)).
 
 ## How it works
 
@@ -51,6 +51,9 @@ message), `selection-ask.svelte` and `selection.ts` (select text → Ask, with a
   never reads a half-written cut.
 - **Side answers are foreground requests** on the session's model. An admitted answer that got a
   model response writes one `usage` row with role `sideQuestion`.
+- **Settings → Prompts → Side Chat** edits Base and Style through the shared override service.
+  The helper reads the active fragments for each ask under `prompt_edit_lock`. Voice, Accuracy, and
+  Formatting appear under Shared with Side Chat listed among their users.
 - **While a question is pending**, asks from the current thread carry the dock's unsubmitted text
   as `working`.
 - **Delivery to the teacher** goes through the context-update step ([session](session.md)) as the
@@ -89,5 +92,5 @@ message), `selection-ask.svelte` and `selection.ts` (select text → Ask, with a
   injected functions.
 - **Keep text valid Unicode.** LH's UTF-16 clipping can split a surrogate pair; the clip helper
   drops the incomplete character.
-- **Not ported:** LH's floating, draggable, docked window, the thread list, Cite, and the
-  window-state route.
+- **Not ported:** LH's floating, draggable, docked window, the thread list, and the
+  window-state route. Cite's comment, clickable cards, and snipping are not built either.

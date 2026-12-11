@@ -29,6 +29,7 @@ from verstehen.teaching.prompts import (
     PROMPTS_DIR,
     compose_instructions,
     segment_keys,
+    side_chat_segment_keys,
 )
 
 TOKEN = "test-token-" * 8
@@ -56,6 +57,9 @@ def test_listing_shows_each_agents_fragments_with_shipped_defaults(tmp_path: Pat
         listing = client.get("/api/prompts", headers=HEADERS).json()
     for kind in ("prober", "teacher", "practice", "chat", "code"):
         assert [segment["path"] for segment in listing[kind]] == segment_keys(kind)
+    assert [
+        segment["path"] for segment in listing["side_chat"]
+    ] == side_chat_segment_keys()
     assert [segment["path"] for segment in listing["code"]] == [
         "code/00-base.md",
         "code/10-tools.md",
@@ -226,7 +230,7 @@ def test_switching_off_keeps_the_file_and_switching_on_needs_one(tmp_path: Path)
         "teacher/99-missing.md",
         "teacher/README.md",
         "../outside.md",
-        "side-chat/00-base.md",
+        "side-chat/99-missing.md",
     ],
 )
 def test_unsupported_segment_paths_are_rejected_without_touching_disk(

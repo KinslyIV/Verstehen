@@ -85,6 +85,13 @@ test('practice-session', async ({ page, request }) => {
 	await discard.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dock).toBeVisible();
 
+	// Selecting the problem offers to quote it.
+	await dock.getByText(/Differentiate/).click({ clickCount: 3 });
+	await page.getByTestId('selection-toolbar').getByRole('button', { name: 'Ask' }).click();
+	await expect(page.getByTestId('dock-references')).toContainText('say which rule');
+	await page.screenshot({ path: test.info().outputPath('problem-quote.png') });
+	await page.getByRole('button', { name: 'Remove reference Tutor quote' }).click();
+
 	// Submitting thinking concludes the problem and reveals the committed solution.
 	await field.fill('Bring down the exponent: $3x^2$, the power rule.');
 	await field.press('Enter');

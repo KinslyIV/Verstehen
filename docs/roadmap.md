@@ -143,7 +143,8 @@ are known gaps until a milestone ports them or a decision records the difference
 
 | Left out | Why |
 |---|---|
-| Composer paperclip, drag-and-drop path chips, `PathInput`, citations, Cite | not scheduled; learner files are read by path through the file tools |
+| Composer paperclip, drag-and-drop path chips, `PathInput` | not scheduled; learner files are read by path through the file tools |
+| LH's per-quote comment, clickable quote cards, snipping, and jumping to the quoted message | quotes are read-only cards; see [decisions](decisions.md) |
 | LH's floating, draggable, docked side-chat window and thread list | the side chat is a right-panel tab |
 | Plan marginalia, the Plan chip, and the plan popup | the plan lives in the Plan tab |
 | `includeReasoning` compaction switch | signed same-model ChatGPT reasoning always gets the output-token floor; see [decisions](decisions.md) |
@@ -163,6 +164,13 @@ merges.
 - **Graph changes on two devices before they sync:** editing the same idea on both leaves two
   identity rows, and each device can show a different wording; an edit can bring back an idea the
   other deleted; one proposal card applied differently on both keeps both sets of changes.
+- **"Send to teacher" on a failed demo replaces the composer's draft** and sends its waiting quotes
+  and images with the error.
+- **`pdf-viewer.svelte.test.ts` leaks unhandled rejections in a full multi-area Vitest run.** With
+  `AREA='session sidechat teaching store sync shell'`, the 403 and 413 cases of
+  `pdf-viewer.svelte.test.ts` end with a pdf.js `ResponseException` after their test finished, so
+  Vitest exits 1 although every test passes (also on `199d77c`, before lesson quotes). The file
+  passes alone and in smaller area sets.
 - **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
   `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
@@ -204,6 +212,10 @@ merges.
   restart ("did not print its port handshake within 15 seconds") and `code-session` at a new shell's
   prompt within 5 s; both passed in the full suite before and on a quiet rerun. Neither flow nor the
   fixture changed on that branch. The timing budgets are load-sensitive; not yet fixed.
+- **Sidecar startup under concurrent verification** (2026-12-11, `feat/side-chat-prompt-settings`).
+  `antigravity-lessons`, `setup-dialog`, and `compaction-settle` timed out at the 15 s port handshake
+  while the full backend suite ran alongside Playwright. All three passed with one Playwright worker
+  after the backend run ended.
 - **`test_the_window_shows_why_the_server_did_not_start` under full `make check` on Pixal.**
   It failed in two full runs on `t3/code-agent-extraction` (2026-12-02): first the probe read the page at a
   fixed 4 s while it still said *Starting Verstehen…*; the probe now waits for the starting page
@@ -222,7 +234,8 @@ merges.
   `teaching-handoff`,
   `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
-  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07;
+  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07,
+  and with `graph-canvas` on `t3/pdf-content-selection-chat`, 2026-12-11;
   on loaded Pixal, 2026-12-11, it failed 3 of 3 on both `origin/dev` `138777b` and
   `feat/station-practice`), `graph-canvas`
   (30 s test timeout in the same full run; both were its first two flows and passed when rerun),

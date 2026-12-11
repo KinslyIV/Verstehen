@@ -732,3 +732,108 @@ test('a_remote_session_composer_opens_the_image_picker_without_a_menu', async ()
 	expect(open).toHaveBeenCalledOnce();
 	await expect.element(screen.getByTestId('composer-attach-file')).not.toBeInTheDocument();
 });
+
+const tutorReply = (text = 'Priors update with evidence.'): api.Entry => ({
+	kind: 'assistant',
+	entry_id: 'tutor',
+	stop_reason: 'stop',
+	parts: [{ type: 'text', text }]
+});
+
+function selectTutorText(text: string) {
+	const walker = document.createTreeWalker(
+		document.querySelector('[data-source-entry-id]')!,
+		NodeFilter.SHOW_TEXT
+	);
+	let node = walker.nextNode()!;
+	while (!node.textContent?.includes(text)) node = walker.nextNode()!;
+	const range = document.createRange();
+	range.setStart(node, node.textContent!.indexOf(text));
+	range.setEnd(node, node.textContent!.indexOf(text) + text.length);
+	window.getSelection()!.removeAllRanges();
+	window.getSelection()!.addRange(range);
+	document.dispatchEvent(new Event('selectionchange'));
+}
+
+test('quoting_tutor_text_puts_a_chip_in_the_composer_and_sends_it_with_the_message', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(teachSession([tutorReply()]));
+	vi.mocked(api.postInput).mockResolvedValue();
+	const screen = await render(SessionThread, { id: 'one' });
+	await expect.element(screen.getByText('Priors update with evidence.')).toBeVisible();
+	selectTutorText('update with evidence');
+	await screen.getByRole('button', { name: 'Ask', exact: true }).click();
+	const chips = screen.getByTestId('composer-references');
+	await expect.element(chips).toBeVisible();
+	expect(chips.element().textContent).toContain('Tutor quote');
+	await expect.element(screen.getByRole('textbox')).toHaveFocus();
+	await screen.getByRole('textbox').fill('Why does it update?');
+	await screen.getByRole('button', { name: 'Send', exact: true }).click();
+	await vi.waitFor(() =>
+		expect(api.postInput).toHaveBeenCalledWith(
+			'one',
+			{
+				type: 'text',
+				text: 'Why does it update?',
+				references: [{ entry_id: 'tutor', quote: 'update with evidence' }]
+			},
+			expect.any(AbortSignal)
+		)
+	);
+	window.getSelection()?.removeAllRanges();
+});
+
+test('quoting_tutor_text_while_a_question_is_open_puts_the_chip_in_its_dock', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(
+		teachSession([tutorReply(), { ...questionBatch('q1'), entry_id: 'asked' }])
+	);
+	vi.mocked(api.postInput).mockResolvedValue();
+	const screen = await render(SessionThread, { id: 'one' });
+	await expect.element(screen.getByTestId('question-dock')).toBeVisible();
+	selectTutorText('update with evidence');
+	await screen.getByRole('button', { name: 'Ask', exact: true }).click();
+	const chips = screen.getByTestId('dock-references');
+	await expect.element(chips).toBeVisible();
+	await expect.element(screen.getByTestId('composer-references')).not.toBeInTheDocument();
+	await screen.getByRole('radio', { name: /^[A-Z]\. Two$/ }).click();
+	await screen.getByRole('button', { name: 'Submit answer' }).click();
+	await vi.waitFor(() => expect(api.postInput).toHaveBeenCalled());
+	const input = vi.mocked(api.postInput).mock.calls[0]![1];
+	expect(input.type === 'answer' && input.answer?.references).toEqual([
+		{ entry_id: 'tutor', quote: 'update with evidence' }
+	]);
+	window.getSelection()?.removeAllRanges();
+});
+
+test('a_saved_tutor_quote_shows_as_a_card_on_the_message_and_the_answer', async () => {
+	const quote = { entry_id: 'tutor', quote: 'Priors update' };
+	vi.mocked(api.getSession).mockResolvedValue(
+		teachSession([
+			tutorReply(),
+			{ kind: 'user', entry_id: 'u', text: 'Why?', references: [quote] },
+			questionBatch('q1'),
+			{
+				kind: 'tool_result',
+				entry_id: 'r',
+				tool_call_id: 'q1',
+				tool_name: 'probe',
+				text: '{}',
+				is_error: false,
+				details: {
+					kind: 'quiz',
+					question_text: 'Which number is even?',
+					dont_know: false,
+					answers: [],
+					references: [{ ...quote, quote: 'A quoted answer note' }],
+					answered_at: 'now'
+				}
+			}
+		])
+	);
+	const screen = await render(SessionThread, { id: 'one' });
+	const cards = screen.getByTestId('message-reference');
+	await expect.element(cards.first()).toBeVisible();
+	const text = cards.elements().map((card) => card.textContent);
+	expect(text.some((value) => value?.includes('Priors update'))).toBe(true);
+	expect(text.some((value) => value?.includes('A quoted answer note'))).toBe(true);
+	expect(text.every((value) => value?.includes('Tutor quote'))).toBe(true);
+});
