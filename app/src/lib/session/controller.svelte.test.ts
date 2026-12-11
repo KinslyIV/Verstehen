@@ -720,11 +720,9 @@ test('references_are_capped_at_five_and_identical_ones_are_not_repeated', async 
 	expect(controller.pendingReferences).toEqual([quote]);
 	for (let page = 4; page < 9; page++) controller.addReference({ ...quote, page });
 	expect(controller.pendingReferences).toHaveLength(5);
-	expect(controller.canAddComposerReference).toBe(false);
+	expect(controller.canAddReference).toBe(false);
 	controller.removeReference(0);
 	expect(controller.pendingReferences).toHaveLength(4);
-	controller.clearReferences();
-	expect(controller.pendingReferences).toEqual([]);
 });
 
 test('a_send_carries_references_and_a_refused_send_restores_them', async () => {
@@ -875,12 +873,125 @@ test('a_failed_409_steer_fallback_keeps_every_quote_and_blocks_sending_until_tri
 	await expectOverflowKeptThenTrimmedAndSent(first);
 });
 
-test('references_cannot_be_added_while_a_question_owns_the_dock', async () => {
+const lessonQuote: api.LessonReference = { entry_id: 'tutor', quote: 'Priors update' };
+const lessonQuotes = (count: number): api.LessonReference[] =>
+	Array.from({ length: count }, (_, index) => ({ ...lessonQuote, quote: `Quote ${index}` }));
+const questionAnswer = (): api.QuestionAnswer => ({
+	kind: 'quiz',
+	question_text: 'Which number is even?',
+	dont_know: false,
+	answers: [],
+	answered_at: 'now'
+});
+
+test('a_lesson_quote_goes_to_the_composer_and_is_sent_with_the_message', async () => {
+	await controller.load();
+	controller.draft = 'Why?';
+	controller.addReference(lessonQuote);
+	controller.addReference({ ...lessonQuote });
+	expect(controller.pendingReferences).toEqual([lessonQuote]);
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'text', text: 'Why?', references: [lessonQuote] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('an_open_question_takes_the_quotes_and_the_composer_keeps_its_own', async () => {
 	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
 	await controller.load();
-	expect(controller.pendingQuestion).toBeDefined();
-	controller.addReference(quote);
+	controller.pendingReferences = [quote];
+	controller.addReference(lessonQuote);
+	expect(controller.activeReferences).toEqual([lessonQuote]);
+	expect(controller.pendingReferences).toEqual([quote]);
+	expect(controller.dockFocusToken).toBe(1);
+	expect(controller.composerFocusToken).toBe(0);
+	controller.removeReference(0);
+	expect(controller.activeReferences).toEqual([]);
+	expect(controller.pendingReferences).toEqual([quote]);
+});
+
+test('the_quote_limit_is_per_field', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
+	await controller.load();
+	controller.pendingReferences = quotes(5);
+	lessonQuotes(6).forEach((reference) => controller.addReference(reference));
+	expect(controller.activeReferences).toHaveLength(5);
+	expect(controller.canAddReference).toBe(false);
+	expect(controller.pendingReferences).toHaveLength(5);
+});
+
+test('a_question_answer_carries_its_quotes_and_a_refused_answer_keeps_them', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
+	await controller.load();
+	const pending = controller.pendingQuestion!;
+	controller.addReference(lessonQuote);
+	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
+	await controller.answerQuestion(pending, questionAnswer(), {} as never);
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{
+			type: 'answer',
+			tool_call_id: 'q1',
+			answer: { ...questionAnswer(), answered_at: expect.any(String), references: [lessonQuote] }
+		},
+		expect.any(AbortSignal)
+	);
+	expect(controller.activeReferences).toEqual([lessonQuote]);
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1'), questionResult('q1')]));
+	await controller.answerQuestion(pending, questionAnswer(), {} as never);
+	expect(controller.activeReferences).toEqual([]);
+});
+
+test('an_accepted_answer_forgets_the_quotes_even_before_the_next_question', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1', 'q2')]));
+	await controller.load();
+	controller.addReference(lessonQuote);
+	vi.mocked(api.getSession).mockResolvedValue(
+		record([questionBatch('q1', 'q2'), questionResult('q1')])
+	);
+	await controller.answerQuestion(controller.pendingQuestion!, questionAnswer(), {} as never);
+	expect(controller.pendingQuestion?.toolCallId).toBe('q2');
+	expect(controller.activeReferences).toEqual([]);
+});
+
+test('dismissing_a_question_forgets_its_quotes', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
+	await controller.load();
+	controller.addReference(lessonQuote);
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1'), questionResult('q1')]));
+	await controller.dismissPending(controller.pendingQuestion!);
+	expect(controller.activeReferences).toEqual([]);
 	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('a_problems_thinking_carries_its_quotes_and_keeps_them_when_refused', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record(pose(), false, 'practice'));
+	await controller.load();
+	controller.thinkingDraft = '2x';
+	controller.addReference(lessonQuote);
+	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
+	await controller.sendThinking();
+	expect(api.postInput).toHaveBeenCalledWith(
+		'one',
+		{ type: 'thinking', text: '2x', problem_call_id: 'p1', references: [lessonQuote] },
+		expect.any(AbortSignal)
+	);
+	expect(controller.activeReferences).toEqual([lessonQuote]);
+	await controller.sendThinking();
+	expect(controller.activeReferences).toEqual([]);
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('discarding_a_problem_forgets_its_quotes', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record(pose(), false, 'practice'));
+	await controller.load();
+	controller.addReference(lessonQuote);
+	vi.mocked(api.getSession).mockResolvedValue(record([...pose(), dismissed()], false, 'practice'));
+	await controller.dismissProblem(controller.activeProblem!);
+	expect(controller.activeReferences).toEqual([]);
 });
 
 const stored: api.UserImage = { sha256: 'f'.repeat(64), extension: 'png', width: 9, height: 9 };

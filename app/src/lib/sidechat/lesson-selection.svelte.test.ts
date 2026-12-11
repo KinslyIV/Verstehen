@@ -1,0 +1,87 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import LessonSelection from './lesson-selection.svelte';
+import { SIDE_QUOTE_MAX_CHARS } from './thread.js';
+
+let viewport: HTMLElement;
+afterEach(() => {
+	window.getSelection()?.removeAllRanges();
+	viewport?.remove();
+});
+
+function tutorText(text: string) {
+	viewport = document.createElement('div');
+	viewport.innerHTML = `<div data-source-entry-id="tutor-1"><p>${text}</p></div>`;
+	document.body.append(viewport);
+	const node = viewport.querySelector('p')!.firstChild!;
+	const range = document.createRange();
+	range.selectNodeContents(node);
+	window.getSelection()!.removeAllRanges();
+	window.getSelection()!.addRange(range);
+	document.dispatchEvent(new Event('selectionchange'));
+}
+
+const props = () => ({
+	viewport,
+	canAsk: true,
+	segmentFor: (entryId: string) => (entryId === 'tutor-1' ? 'segment-1' : undefined),
+	onask: vi.fn(),
+	onsidechat: vi.fn()
+});
+
+test('selecting_tutor_text_offers_ask_and_side_chat_and_ask_quotes_the_passage', async () => {
+	tutorText('Priors update with evidence.');
+	const handlers = props();
+	const screen = await render(LessonSelection, handlers);
+	await expect.element(screen.getByTestId('selection-toolbar')).toBeVisible();
+	await screen.getByRole('button', { name: 'Ask', exact: true }).click();
+	expect(handlers.onask).toHaveBeenCalledWith({
+		entry_id: 'tutor-1',
+		quote: 'Priors update with evidence.'
+	});
+	expect(handlers.onsidechat).not.toHaveBeenCalled();
+	await expect.element(screen.getByTestId('selection-toolbar')).not.toBeInTheDocument();
+});
+
+test('side_chat_opens_the_selected_messages_segment_with_the_passage', async () => {
+	tutorText('Priors update with evidence.');
+	const handlers = props();
+	const screen = await render(LessonSelection, handlers);
+	await screen.getByRole('button', { name: 'Side chat' }).click();
+	expect(handlers.onsidechat).toHaveBeenCalledWith('segment-1', 'Priors update with evidence.');
+	expect(handlers.onask).not.toHaveBeenCalled();
+});
+
+test('a_message_without_a_segment_can_be_quoted_but_not_asked_about_aside', async () => {
+	tutorText('Priors update with evidence.');
+	const screen = await render(LessonSelection, { ...props(), segmentFor: () => undefined });
+	await expect.element(screen.getByRole('button', { name: 'Side chat' })).toBeDisabled();
+	await expect.element(screen.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
+});
+
+test('a_full_composer_disables_ask_with_the_reason', async () => {
+	tutorText('Priors update with evidence.');
+	const screen = await render(LessonSelection, { ...props(), canAsk: false });
+	await expect.element(screen.getByRole('button', { name: 'Max 5 quotes' })).toBeDisabled();
+	await expect.element(screen.getByRole('button', { name: 'Side chat' })).toBeEnabled();
+});
+
+test('a_selection_over_the_quote_limit_asks_to_be_shortened', async () => {
+	tutorText('a'.repeat(SIDE_QUOTE_MAX_CHARS + 1));
+	const screen = await render(LessonSelection, props());
+	await expect.element(screen.getByRole('button', { name: 'Shorten selection' })).toBeDisabled();
+	await expect.element(screen.getByRole('button', { name: 'Side chat' })).toBeDisabled();
+});
+
+test('text_outside_tutor_messages_shows_no_toolbar', async () => {
+	viewport = document.createElement('div');
+	viewport.innerHTML = '<p>Your own message</p>';
+	document.body.append(viewport);
+	const range = document.createRange();
+	range.selectNodeContents(viewport.querySelector('p')!.firstChild!);
+	window.getSelection()!.removeAllRanges();
+	window.getSelection()!.addRange(range);
+	document.dispatchEvent(new Event('selectionchange'));
+	const screen = await render(LessonSelection, props());
+	await expect.element(screen.getByTestId('selection-toolbar')).not.toBeInTheDocument();
+});

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount, untrack, type Snippet } from 'svelte';
 	import { ArrowDown, Square } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
@@ -19,6 +19,9 @@
 	import { isPlainEnterOutsideFields } from '#lib/questions/keyboard.js';
 	import { questionPreview } from '#lib/questions/question-preview.js';
 	import ToolContent from '#lib/questions/tool-content.svelte';
+	import type { Reference } from '#lib/api/client.js';
+	import ReferenceChips from '#lib/references/reference-chips.svelte';
+	import { quoteCount } from '#lib/references/reference.js';
 
 	let {
 		statement,
@@ -30,6 +33,9 @@
 		onexpand,
 		onsubmit,
 		onstop,
+		references = [],
+		onremovereference,
+		focusToken = 0,
 		models,
 		columnHeight = 0
 	}: {
@@ -42,6 +48,11 @@
 		onexpand: () => void;
 		onsubmit: () => void;
 		onstop: () => void;
+		/** The passages quoted for this problem; they are sent with the next thinking. */
+		references?: Reference[];
+		onremovereference?: (index: number) => void;
+		/** Changes when a quote is added, so the field takes focus. */
+		focusToken?: number;
 		models?: Snippet;
 		/** The transcript's height: the dock's whole height budget. 0 leaves the caps at their default. */
 		columnHeight?: number;
@@ -57,6 +68,13 @@
 	const canSubmit = $derived(!!thinking.trim() && !busy && !compacting);
 
 	$effect(() => () => stopHeightHold?.());
+
+	let seenFocusToken = untrack(() => focusToken);
+	$effect(() => {
+		if (focusToken === seenFocusToken) return;
+		seenFocusToken = focusToken;
+		untrack(() => field?.focus({ preventScroll: true }));
+	});
 
 	/** The card scrolls inside the transcript's height: caps follow every size change that moves them. */
 	$effect(() => {
@@ -150,6 +168,12 @@
 					<span class="min-w-0 flex-1 truncate text-left [&_.katex]:align-middle">
 						<Nodes nodes={preview} />
 					</span>
+					{#if references.length}<span
+							data-testid="dock-quote-count"
+							class="shrink-0 text-xs text-muted-foreground"
+						>
+							{quoteCount(references.length)}
+						</span>{/if}
 					<span class="flex shrink-0 items-center gap-1.5">Work <ArrowDown class="size-3" /></span>
 				</Button>
 			{/if}
@@ -181,6 +205,11 @@
 						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 							Your thinking
 						</InputGroup.Addon>
+						<ReferenceChips
+							{references}
+							testid="dock-references"
+							onremove={(index) => onremovereference?.(index)}
+						/>
 						<InputGroup.Textarea
 							bind:ref={field}
 							bind:value={thinking}

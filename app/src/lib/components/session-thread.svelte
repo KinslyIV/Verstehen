@@ -50,7 +50,7 @@
 	import ImageCard from '#lib/teaching/image-card.svelte';
 	import SideEntryButton from '#lib/sidechat/side-entry-button.svelte';
 	import CoverageRing from '#lib/graph/coverage-ring.svelte';
-	import SelectionAsk from '#lib/sidechat/selection-ask.svelte';
+	import LessonSelection from '#lib/sidechat/lesson-selection.svelte';
 	import PracticeDock from '#lib/practice/practice-dock.svelte';
 	import type { ActiveProblem } from '#lib/practice/state.js';
 	import ProblemCard from '#lib/practice/problem-card.svelte';
@@ -73,6 +73,7 @@
 	import { responseProse, type ResponseItem } from '#lib/teaching/response-prose.js';
 	import { questionNeedsReveal } from '#lib/questions/question-input.js';
 	import type { PendingQuestion } from '#lib/questions/pending.js';
+	import type { Reference } from '#lib/api/client.js';
 	import Composer from './composer.svelte';
 	import StatsBar from './stats-bar.svelte';
 	import ModelControls from './model-controls.svelte';
@@ -81,6 +82,8 @@
 	import RenameSession from './rename-session.svelte';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	let { id }: { id: string } = $props();
+	const savedReferences = (details: unknown) =>
+		asObject(details)?.references as Reference[] | undefined;
 	const controller = new SessionController(untrack(() => id));
 	const panel = getPlanPanel();
 	controller.onNewPlan = panel?.open;
@@ -564,7 +567,10 @@
 								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-thinking' && entry.display}
 									{@const text = asObject(entry.details)?.text}
 									<Scroller.Item>
-										<ThinkingCard text={typeof text === 'string' ? text : entry.content} />
+										<ThinkingCard
+											text={typeof text === 'string' ? text : entry.content}
+											references={savedReferences(entry.details)}
+										/>
 									</Scroller.Item>
 								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-next' && entry.display}
 									<Scroller.Item>
@@ -797,6 +803,9 @@
 							}}
 							onstop={() => void controller.stop()}
 							onworking={(text) => (controller.working = text)}
+							references={controller.activeReferences}
+							onremovereference={(index) => controller.removeReference(index)}
+							focusToken={controller.dockFocusToken}
 							{models}
 							layoutId={pending.key}
 							{layoutRequest}
@@ -816,6 +825,9 @@
 							onexpand={() => void expand()}
 							onsubmit={() => void controller.sendThinking()}
 							onstop={() => void controller.stop()}
+							references={controller.activeReferences}
+							onremovereference={(index) => controller.removeReference(index)}
+							focusToken={controller.dockFocusToken}
 							{models}
 							{columnHeight}
 						/>
@@ -865,10 +877,12 @@
 				onconfirm={confirmAbort}
 			/>
 		{/if}
-		<SelectionAsk
+		<LessonSelection
 			{viewport}
+			canAsk={controller.canAddReference}
 			segmentFor={(entryId) => controller.record?.side_segments.by_entry[entryId]}
-			onask={openSide}
+			onask={(reference) => controller.addReference(reference)}
+			onsidechat={openSide}
 		/>
 		{#if controller.setupOpen}<SetupDialog
 				onclose={() => (controller.setupOpen = false)}

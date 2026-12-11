@@ -22,7 +22,9 @@
 		type Question,
 		type QuestionDraft
 	} from './question-core.js';
-	import type { QuestionAnswer } from '#lib/api/client.js';
+	import type { QuestionAnswer, Reference } from '#lib/api/client.js';
+	import ReferenceChips from '#lib/references/reference-chips.svelte';
+	import { quoteCount } from '#lib/references/reference.js';
 	import ConfidenceSlider from './confidence-slider.svelte';
 	import { clearDockHeight, DOCK_HEIGHT_REGION, syncDockHeight } from './dock-height.js';
 	import {
@@ -69,6 +71,9 @@
 		onsubmit,
 		onstop,
 		onworking,
+		references = [],
+		onremovereference,
+		focusToken = 0,
 		models,
 		layoutId,
 		layoutRequest = null,
@@ -88,6 +93,11 @@
 		onsubmit: (answer: QuestionAnswer, draft: QuestionDraft) => void;
 		onstop: () => void;
 		onworking?: (text: string) => void;
+		/** The passages quoted for this question; they are sent with its answer. */
+		references?: Reference[];
+		onremovereference?: (index: number) => void;
+		/** Changes when a quote is added, so the visible field takes focus. */
+		focusToken?: number;
 		models?: Snippet;
 		/** Cache identity of this question's measurements. */
 		layoutId?: string;
@@ -106,6 +116,8 @@
 	let root = $state<HTMLDivElement | null>(null);
 	let otherInput = $state<HTMLInputElement | null>(null);
 	let thinkingInput = $state<HTMLTextAreaElement | null>(null);
+	let textInput = $state<HTMLTextAreaElement | null>(null);
+	let readingInput = $state<HTMLTextAreaElement | null>(null);
 	let card = $state<HTMLDivElement | null>(null);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let body = $state<HTMLDivElement | null>(null);
@@ -173,6 +185,17 @@
 	const arrangement = $derived(columns ? 'columns' : 'stacked');
 
 	$effect(() => () => stopHeightHold?.());
+
+	let seenFocusToken = untrack(() => focusToken);
+	$effect(() => {
+		if (focusToken === seenFocusToken) return;
+		seenFocusToken = focusToken;
+		untrack(() =>
+			(revealPending ? readingInput : isText ? textInput : thinkingInput)?.focus({
+				preventScroll: true
+			})
+		);
+	});
 
 	/** The card scrolls inside the transcript's height: caps follow every size change that moves them. */
 	$effect(() => {
@@ -470,7 +493,13 @@
 					<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 						Thinking while reading
 					</InputGroup.Addon>
+					{#if revealPending}<ReferenceChips
+							{references}
+							testid="dock-references"
+							onremove={(index) => onremovereference?.(index)}
+						/>{/if}
 					<InputGroup.Textarea
+						bind:ref={readingInput}
 						bind:value={draft.readingThinking}
 						aria-label="Thinking while reading"
 						placeholder="Whatever comes to mind as you read."
@@ -511,6 +540,12 @@
 					<span class="min-w-0 flex-1 truncate text-left [&_.katex]:align-middle">
 						<Nodes nodes={preview} />
 					</span>
+					{#if references.length}<span
+							data-testid="dock-quote-count"
+							class="shrink-0 text-xs text-muted-foreground"
+						>
+							{quoteCount(references.length)}
+						</span>{/if}
 					<span class="flex shrink-0 items-center gap-1.5">
 						Answer <ArrowDown class="size-3" />
 					</span>
@@ -684,8 +719,14 @@
 						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 							{isText ? 'Your answer' : 'Your thinking'}
 						</InputGroup.Addon>
+						{#if !revealPending}<ReferenceChips
+								{references}
+								testid="dock-references"
+								onremove={(index) => onremovereference?.(index)}
+							/>{/if}
 						{#if isText}
 							<InputGroup.Textarea
+								bind:ref={textInput}
 								bind:value={draft.text}
 								aria-label="Your answer"
 								placeholder="Type your answer…"

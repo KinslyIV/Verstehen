@@ -16,6 +16,7 @@
 		questionCardGeometry,
 		rootRem
 	} from './question-layout.js';
+	import ReferenceCard from '#lib/references/reference-card.svelte';
 	import ToolContent from './tool-content.svelte';
 
 	let {
@@ -265,6 +266,9 @@
 				<p class="mt-2 whitespace-pre-wrap">{thinking}</p>
 			</details>
 		{/if}
+		{#if answer.references?.length}<div class="flex flex-col items-start gap-1">
+				{#each answer.references as reference, index (index)}<ReferenceCard {reference} />{/each}
+			</div>{/if}
 		{#if quiz && answer.explanation}
 			<button
 				type="button"
