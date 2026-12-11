@@ -628,8 +628,8 @@ def prompt_state(path: str, live: LiveState) -> PromptState:
     """A listed fragment's text in use and saved override; unlisted paths are refused."""
     if path not in {key for kind in PROMPT_KINDS for key in segment_keys(kind)}:
         raise ProposalRefused(
-            f"{path!r} is not a prompt fragment listed in Settings → Prompts. "
-            "Call list_prompts for paths; side-chat/ fragments cannot be proposed."
+            f"{path!r} is not a prompt fragment Chat can propose editing. "
+            "Call list_prompts for paths. Edit side-chat/ fragments directly in Settings → Prompts."
         )
     override = read_override(live.data_dir, path)
     return PromptState(

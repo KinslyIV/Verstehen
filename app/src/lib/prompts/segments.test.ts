@@ -39,6 +39,11 @@ test('sections_list_each_agent_then_shared_fragments_once_with_their_users', () 
 		],
 		practice: [segment('practice/00-base.md'), segment('shared/10-voice.md', true)],
 		chat: [segment('chat/00-base.md'), segment('shared/10-voice.md', true)],
+		side_chat: [
+			segment('side-chat/00-base.md'),
+			segment('shared/10-voice.md', true),
+			segment('side-chat/90-style.md')
+		],
 		extraction: [],
 		code: [segment('code/00-base.md'), segment('shared/10-voice.md', true)]
 	};
@@ -48,13 +53,14 @@ test('sections_list_each_agent_then_shared_fragments_once_with_their_users', () 
 		['prober', ['prober/10-probe-doctrine.md']],
 		['practice', ['practice/00-base.md']],
 		['chat', ['chat/00-base.md']],
+		['side-chat', ['side-chat/00-base.md', 'side-chat/90-style.md']],
 		['code', ['code/00-base.md']],
 		['extraction', []],
 		['shared', ['system-prompt.md', 'shared/10-voice.md', 'shared/20-question-tools.md']]
 	]);
-	expect(sections[6].segments.map((s) => s.usage)).toEqual([
+	expect(sections.at(-1)?.segments.map((s) => s.usage)).toEqual([
 		'Used by Teacher and Prober',
-		'Used by Teacher, Prober, Practice, Chat and Code',
+		'Used by Teacher, Prober, Practice, Chat, Side Chat and Code',
 		'Used by Teacher and Prober'
 	]);
 });
@@ -65,6 +71,7 @@ test('the_code_section_is_left_out_of_the_prompts_of_a_non_desktop_client', () =
 		prober: [],
 		practice: [],
 		chat: [segment('shared/10-voice.md', true)],
+		side_chat: [segment('side-chat/00-base.md'), segment('shared/10-voice.md', true)],
 		extraction: [],
 		code: [segment('code/00-base.md'), segment('shared/10-voice.md', true)]
 	};
@@ -74,10 +81,11 @@ test('the_code_section_is_left_out_of_the_prompts_of_a_non_desktop_client', () =
 		'prober',
 		'practice',
 		'chat',
+		'side-chat',
 		'extraction',
 		'shared'
 	]);
-	expect(sections[5].segments.map((s) => s.usage)).toEqual(['Used by Chat']);
+	expect(sections.at(-1)?.segments.map((s) => s.usage)).toEqual(['Used by Chat and Side Chat']);
 });
 
 test('extraction_has_whole_lesson_and_notes_prompts_and_shows_code_sessions_only_on_desktop', () => {
@@ -86,6 +94,7 @@ test('extraction_has_whole_lesson_and_notes_prompts_and_shows_code_sessions_only
 		prober: [],
 		practice: [],
 		chat: [],
+		side_chat: [],
 		code: [],
 		extraction: [
 			segment('extraction/10-lessons.md'),

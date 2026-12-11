@@ -51,6 +51,9 @@ message), `selection-ask.svelte` and `selection.ts` (select text → Ask, with a
   never reads a half-written cut.
 - **Side answers are foreground requests** on the session's model. An admitted answer that got a
   model response writes one `usage` row with role `sideQuestion`.
+- **Settings → Prompts → Side Chat** edits Base and Style through the shared override service.
+  The helper reads the active fragments for each ask under `prompt_edit_lock`. Voice, Accuracy, and
+  Formatting appear under Shared with Side Chat listed among their users.
 - **While a question is pending**, asks from the current thread carry the dock's unsubmitted text
   as `working`.
 - **Delivery to the teacher** goes through the context-update step ([session](session.md)) as the

@@ -6,6 +6,9 @@
 
 ## Where we are
 
+- **Editable Side Chat prompts:** Settings → Prompts → Side Chat exposes Base and Style through
+  the existing prompt override editor.
+
 - **Chat graph proposals:** Chat (including Antigravity) can preview additions, edits, merges and deletion for the learner to apply selectively. Changes and outcomes commit together; extraction blocks Apply with a retryable 409. Code agents remain read-only. Delayed peer links can recreate removed logical node ids under the existing sync protocol; see graph architecture and the review decisions.
 
 - **Editable extraction prompts:** Settings → Prompts → Extraction exposes whole Lessons, Notes and desktop Code sessions prompts, with synced overrides. Auditor instructions stay fixed.
