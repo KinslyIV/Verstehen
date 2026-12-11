@@ -8,6 +8,7 @@ from verstehen.store.entries import (
     MarkerEntry,
     ToolCallPart,
     ToolResultEntry,
+    format_references,
     format_user_entry_text,
 )
 from verstehen.teaching.compaction import active_compaction, kept_index
@@ -18,6 +19,7 @@ from verstehen.teaching.practice.schemas import (
 from verstehen.teaching.practice.state import (
     active_problem_of,
     model_solution_for_conclude,
+    thinking_notes,
 )
 from verstehen.teaching.prose import teacher_prose
 from verstehen.teaching.questions.inputs import (
@@ -211,6 +213,8 @@ def answered_question_markdown(
     thinking = answer.thinking if answer.thinking is not None else answer.note
     if thinking and thinking.strip():
         lines.append(f"*The learner's notes:* {thinking.strip()}")
+    if answer.references:
+        lines.append(format_references(answer.references))
     if answer.explanation:
         lines.append(f"**Explanation shown to the learner:** {answer.explanation}")
     if answer.committed:
@@ -240,10 +244,8 @@ def problem_markdown(part: ToolCallPart | None, *, is_open: bool) -> str | None:
 
 
 def practice_thinking_markdown(entry: MarkerEntry) -> str | None:
-    text = entry.details.get("text") if isinstance(entry.details, dict) else None
-    if not isinstance(text, str) or not text.strip():
-        return None
-    return f"### Learner (notes on the problem)\n\n{text.strip()}"
+    notes = thinking_notes(entry)
+    return f"### Learner (notes on the problem)\n\n{notes}" if notes else None
 
 
 def outcome_label(outcome: str) -> str:

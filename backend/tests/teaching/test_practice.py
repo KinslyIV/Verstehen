@@ -13,6 +13,7 @@ from verstehen.session.turns import Continue, TurnInput, TurnService
 from verstehen.store.entries import (
     AssistantEntry,
     Entry,
+    LessonReference,
     MarkerEntry,
     ToolCallPart,
     ToolResultEntry,
@@ -435,6 +436,45 @@ def test_truncated_and_schema_invalid_research_share_the_retry_limit(tmp_path: P
             assert isinstance(last, AssistantEntry) and last.stop_reason == "error"
             assert "exceeded max retries count of 10" in (last.error_text or "")
             assert await service.jobs_store.list(session_id) == []
+
+    asyncio.run(scenario())
+
+
+def test_thinking_with_a_lesson_quote_saves_it_and_shows_it_to_the_model(
+    tmp_path: Path,
+):
+    async def scenario():
+        model, requests = scripted_stream(
+            calls(("problem", PROBLEM, "p1")), "Close, keep going."
+        )
+        quote = LessonReference(entry_id="t1", quote="Power rule")
+        async with turn_service_context(tmp_path, model) as (service, _):
+            session_id = await practice_session(service)
+            await run_turn(service, session_id, text_input())
+            await run_turn(
+                service,
+                session_id,
+                TurnInput(
+                    type="thinking",
+                    problem_call_id="p1",
+                    text="Maybe 2x",
+                    references=[quote],
+                ),
+            )
+            sent = str(requests[1][-1].parts[-1].content)  # type: ignore[union-attr]
+            assert (
+                'Your thinking:\n[Quoted from an earlier tutor message]\n"Power rule"\n\nMaybe 2x'
+                in sent
+            )
+            marker = next(
+                e
+                for e in await service.entries_store.list(session_id)
+                if isinstance(e, MarkerEntry)
+            )
+            assert isinstance(marker.details, dict)
+            assert marker.details["references"] == [
+                {"entry_id": "t1", "quote": "Power rule"}
+            ]
 
     asyncio.run(scenario())
 
