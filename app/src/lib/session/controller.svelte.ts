@@ -10,7 +10,7 @@ import {
 	steerSession,
 	streamTurn,
 	type Entry,
-	type FileReference,
+	type Reference,
 	type DismissInput,
 	type QuestionAnswer,
 	type SessionDetail,
@@ -32,7 +32,7 @@ import { models } from '#lib/models/catalog.svelte.js';
 import { acceptsImages } from '#lib/models/picks.js';
 import { ComposerImages, TEXT_ONLY_NOTICE, type ReadyImage } from './composer-images.svelte.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
-import { MAX_REFERENCES } from '#lib/files/file-selection.js';
+import { MAX_REFERENCES, sameReference } from '#lib/references/reference.js';
 import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
@@ -41,11 +41,6 @@ import { phaseTimeline } from '#lib/teaching/phases.js';
 import { planFromResult, type Plan } from '#lib/teaching/plan.js';
 import { dismissedAnswer, type QuestionDraft } from '#lib/questions/question-core.js';
 
-const sameReference = (a: FileReference, b: FileReference) =>
-	a.path === b.path &&
-	(a.page ?? null) === (b.page ?? null) &&
-	(a.quote ?? null) === (b.quote ?? null);
-
 /** Own one mounted session thread's reactive state, send/attach recovery, and saved/live entry merge.
  * Disposal cancels this controller's reads and streams; the backend owns the running turn.
  */
@@ -53,11 +48,13 @@ export class SessionController {
 	record = $state.raw<SessionDetail>();
 	entries = $state.raw<Entry[]>([]);
 	draft = $state('');
-	/** Quoted file passages waiting in the composer, sent with the next message or steer. */
-	pendingReferences = $state<FileReference[]>([]);
+	/** Quoted passages waiting in the composer, sent with the next message or steer. */
+	pendingReferences = $state<Reference[]>([]);
 	/** Images attached in the composer, uploaded already and sent with the next message or steer. */
 	readonly images = new ComposerImages();
 	composerFocusToken = $state(0);
+	/** Bumped when a quote lands in the open question's or problem's field, so it takes focus. */
+	dockFocusToken = $state(0);
 	busy = $state(false);
 	/** Whether the model of the turn now running takes images; null when no turn is known to run. */
 	private runAcceptsImages = $state<boolean | null>(null);
@@ -70,6 +67,8 @@ export class SessionController {
 	completedToolCallIds = $state<readonly string[]>([]);
 	private submittingQuestion = $state<string>();
 	private questionDrafts = new SvelteMap<string, QuestionDraft>();
+	/** Quotes for the open question or problem, kept per question key or problem call id. */
+	private dockQuotes = new SvelteMap<string, Reference[]>();
 	private automaticContinuationBlocked = false;
 	onNewPlan?: () => void;
 	private seenPlanResults = new SvelteSet<string>();
@@ -129,9 +128,13 @@ export class SessionController {
 		const id = this.activeProblem?.toolCallId;
 		if (id) this.thinkingDrafts.set(id, text);
 	}
-	canAddComposerReference = $derived(
-		!this.pendingQuestion && !this.activeProblem && this.pendingReferences.length < MAX_REFERENCES
+	/** The question or problem whose dock now owns quoting; none means the composer does. */
+	dockOwner = $derived(this.pendingQuestion?.key ?? this.activeProblem?.toolCallId);
+	/** The quotes in the field Ask now feeds: the open dock's, else the composer's. */
+	activeReferences = $derived(
+		this.dockOwner ? (this.dockQuotes.get(this.dockOwner) ?? []) : this.pendingReferences
 	);
+	canAddReference = $derived(this.activeReferences.length < MAX_REFERENCES);
 	/** A failed reply behind a compaction cannot be retried (LearnHarness `failedTail`). */
 	retryBlocked = $derived(
 		failedResponseAtEnd(this.record?.entries ?? [])?.afterCompaction ?? false
@@ -195,6 +198,15 @@ export class SessionController {
 			const pendingKeys = questionCallsOf(record.entries).map(({ key }) => key);
 			for (const key of this.questionDrafts.keys()) {
 				if (!pendingKeys.includes(key)) this.questionDrafts.delete(key);
+			}
+		}
+		if (this.dockQuotes.size) {
+			const open = [
+				...questionCallsOf(record.entries).map(({ key }) => key),
+				activeProblemOf(record.entries)?.toolCallId
+			];
+			for (const key of this.dockQuotes.keys()) {
+				if (!open.includes(key)) this.dockQuotes.delete(key);
 			}
 		}
 	}
@@ -456,11 +468,7 @@ export class SessionController {
 	}
 
 	/** Puts a failed message back in the composer without discarding what was typed since. */
-	private restoreSubmission(
-		text: string,
-		references: FileReference[],
-		sent: ReadyImage[] = []
-	): void {
+	private restoreSubmission(text: string, references: Reference[], sent: ReadyImage[] = []): void {
 		this.images.restore(sent);
 		if (!this.draft) this.draft = text;
 		else if (this.draft !== text) this.draft = `${text}\n\n${this.draft}`;
@@ -470,19 +478,36 @@ export class SessionController {
 		this.pendingReferences = [...restored, ...this.pendingReferences];
 	}
 
-	addReference(reference: FileReference): void {
-		if (!this.canAddComposerReference) return;
-		if (!this.pendingReferences.some((known) => sameReference(known, reference)))
-			this.pendingReferences.push(reference);
-		this.composerFocusToken++;
+	/** Quotes into the open question's or problem's field, else into the composer. */
+	addReference(reference: Reference): void {
+		if (!this.canAddReference) return;
+		const owner = this.dockOwner;
+		const quotes = owner ? [...this.activeReferences] : this.pendingReferences;
+		if (!quotes.some((known) => sameReference(known, reference))) quotes.push(reference);
+		if (owner) {
+			this.dockQuotes.set(owner, quotes);
+			this.dockFocusToken++;
+		} else this.composerFocusToken++;
 	}
 
 	removeReference(index: number): void {
-		this.pendingReferences.splice(index, 1);
+		const owner = this.dockOwner;
+		if (!owner) this.pendingReferences.splice(index, 1);
+		else
+			this.dockQuotes.set(
+				owner,
+				this.activeReferences.filter((_, i) => i !== index)
+			);
 	}
 
-	clearReferences(): void {
-		this.pendingReferences = [];
+	/** Forgets the quotes a submit just delivered; quotes added while it was in flight stay. */
+	private releaseQuotes(owner: string | undefined, sent: Reference[]): void {
+		if (!owner || !sent.length) return;
+		const kept = (this.dockQuotes.get(owner) ?? []).filter(
+			(quote) => !sent.some((delivered) => sameReference(delivered, quote))
+		);
+		if (kept.length) this.dockQuotes.set(owner, kept);
+		else this.dockQuotes.delete(owner);
 	}
 
 	/** Replaces some fields of the loaded record; the record is never changed in place. */
@@ -507,8 +532,13 @@ export class SessionController {
 		if (this.busy || this.compacting || pending.key !== this.pendingQuestion?.key) return;
 		this.questionDrafts.set(pending.key, draft);
 		this.submittingQuestion = pending.key;
+		const references = this.dockQuotes.get(pending.key) ?? [];
 		try {
-			await this.submit({ type: 'answer', tool_call_id: pending.toolCallId, answer });
+			await this.submit({
+				type: 'answer',
+				tool_call_id: pending.toolCallId,
+				answer: references.length > 0 ? { ...answer, references: [...references] } : answer
+			});
 		} finally {
 			this.submittingQuestion = undefined;
 		}
@@ -546,7 +576,13 @@ export class SessionController {
 		const problem = this.activeProblem;
 		const text = this.thinkingDraft.trim();
 		if (!problem || !text || this.loading || this.busy || this.compacting) return;
-		await this.submit({ type: 'thinking', text, problem_call_id: problem.toolCallId });
+		const references = this.dockQuotes.get(problem.toolCallId) ?? [];
+		await this.submit({
+			type: 'thinking',
+			text,
+			problem_call_id: problem.toolCallId,
+			...(references.length > 0 && { references: [...references] })
+		});
 	}
 
 	async sendNext(): Promise<void> {
@@ -560,7 +596,10 @@ export class SessionController {
 		this.error = null;
 		try {
 			const parked = await dismissQuestion(this.id, input, this.lifetime.signal);
-			if (input.problem_call_id) this.thinkingDrafts.delete(input.problem_call_id);
+			if (input.problem_call_id) {
+				this.thinkingDrafts.delete(input.problem_call_id);
+				this.dockQuotes.delete(input.problem_call_id);
+			}
 			if (parked) {
 				try {
 					await abortSession(this.id);
@@ -590,6 +629,10 @@ export class SessionController {
 		const thinkingId = input.type === 'thinking' ? input.problem_call_id : undefined;
 		const thinking = thinkingId ? this.thinkingDrafts.get(thinkingId) : undefined;
 		const references = input.type === 'text' ? (input.references ?? []) : [];
+		const quotesOwner =
+			input.type === 'thinking' ? (thinkingId ?? undefined) : this.submittingQuestion;
+		const quotesSent =
+			(input.type === 'answer' ? input.answer?.references : input.references) ?? [];
 		if (clearDraft && input.type === 'text') {
 			this.draft = '';
 			this.pendingReferences = [];
@@ -616,6 +659,8 @@ export class SessionController {
 				}
 			}
 			accepted = true;
+			if (input.type === 'answer' || input.type === 'thinking')
+				this.releaseQuotes(quotesOwner, quotesSent);
 			this.images.release(sent);
 			if (thinkingId && this.thinkingDrafts.get(thinkingId) === thinking)
 				this.thinkingDrafts.delete(thinkingId);

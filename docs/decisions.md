@@ -14,6 +14,34 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Lesson quotes ([plan](plans/lesson-quotes.md)):**
+
+- **A quote reads `[Quoted from an earlier tutor message]` then the passage in quotation marks**,
+  like a file quote. Alternative: the passage without marks. Consequence: the model sees one
+  format for both kinds; changing it is a one-line edit in `format_references`.
+- **The two reference kinds are told apart by required fields only**, and neither forbids extra
+  keys. Alternative: `extra="forbid"` on both or a `kind` field. Consequence: saved data stays
+  valid with no migration; an entry carrying both a file's and a lesson's fields would parse as a
+  file reference.
+- **The lesson toolbar shows for any tutor text, with **Side chat** disabled ("No side chat for
+  this message") when the message has no segment.** Before, such a selection showed no toolbar.
+  Alternative: hide the toolbar. Consequence: **Ask** works on every tutor message.
+- **Dock quotes are forgotten when their question or problem is no longer open** (answered,
+  dismissed, or gone after a refresh) and, for a problem, when its thinking is accepted.
+  Alternative: keep them until the problem ends. Consequence: a refused or failed submit keeps them,
+  a second thinking message starts empty.
+- **In the model's answer JSON the quotes are one string, `quotes`, after the other fields**, and
+  dismissed answers send none. Alternative: an array of quote strings. Consequence: one string is
+  easiest for the model to read and keeps older output byte-identical.
+- **Question and problem text is quotable (the question with its context, the problem statement),
+  not answer options or the Why.** Alternative: the whole card. Consequence: options stay plain
+  click targets, and the learner's own answer is never quoted as the tutor's.
+- **A selection spilling past tutor text is clipped to it**, as in LH; one ending in another tutor
+  message still offers nothing. Alternative: require both ends inside. Consequence: triple-clicking
+  a question works.
+- **Two identical quotes count as one only when both entry and text match**; a file quote and a
+  tutor quote never match.
+
 - **Code terminal idle eviction timeout set to 10 minutes (`IDLE_XTERM_TIMEOUT_MS`):** unmounted
   Code sessions' frontend xterms and sockets are disposed after 10 minutes hidden (while keeping
   their layout and backend PTYs, so returning replays scrollback losslessly). Alternative: a shorter
@@ -205,7 +233,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
 ### Side chat
 
 - **A right-panel tab**, not LH's floating, docked window; no thread list. Entry points are the
-  segment button and selection **Ask**; no Cite.
+  segment button and the selection toolbar's **Side chat** (its **Ask** quotes into your message,
+  LH's Cite).
+- **Quotes of tutor text are read-only cards, not links**, and carry no comment: LH's Cite
+  has a per-quote comment, clickable cards that jump to the quoted message, and snipping. A question
+  answer holds one list of quotes (at most 5), shown in the answer card, where LH attaches
+  citations to the notes themselves. Quoting while a question or problem is open puts the quotes in
+  that dock's field, as in LH.
 - **Segments are computed on the server.**
 - **A wake whose side-chat updates don't fit is refused for every provider** (LH: subscriptions only).
 - **The size check reserves a fixed 16,384 tokens**; LH uses the smaller of that and the model's

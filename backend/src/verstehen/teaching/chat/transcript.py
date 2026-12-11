@@ -9,6 +9,7 @@ from verstehen.store.entries import (
     ToolCallPart,
     ToolResultEntry,
     UserEntry,
+    format_references,
     format_user_entry_text,
 )
 from verstehen.teaching.phases import probe_done_result_ids
@@ -18,6 +19,7 @@ from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
 )
+from verstehen.teaching.practice.state import thinking_notes
 from verstehen.teaching.prose import failed_output_call_ids, teacher_prose
 from verstehen.teaching.questions.inputs import QuestionAnswer
 from verstehen.teaching.questions.pending import question_calls_of
@@ -78,6 +80,8 @@ def _format_question_answer(result: ToolResultEntry) -> str | None:
     thinking = answer.thinking if answer.thinking is not None else answer.note
     if thinking and thinking.strip():
         parts.append(f"Thinking: {thinking.strip()}")
+    if answer.references:
+        parts.append(f"Quotes: {format_references(answer.references)}")
     body = " | ".join(parts) if parts else "(answered)"
     return f"{header}\n[ANSWER] {body}"
 
@@ -177,13 +181,8 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
                     items.append(_strip_data_urls(plan_line))
         elif isinstance(entry, MarkerEntry):
             if entry.marker_type == "practice-thinking":
-                text = (
-                    entry.details.get("text")
-                    if isinstance(entry.details, dict)
-                    else None
-                )
-                if isinstance(text, str) and text.strip():
-                    items.append(_strip_data_urls(f"[THINKING] {text.strip()}"))
+                if notes := thinking_notes(entry):
+                    items.append(_strip_data_urls(f"[THINKING] {notes}"))
             elif entry.marker_type == "practice-next":
                 items.append("[NEXT PROBLEM]")
             elif entry.marker_type == "problem-dismissed":

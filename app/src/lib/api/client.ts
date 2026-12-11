@@ -85,6 +85,8 @@ export type TreeEntry = components['schemas']['TreeEntry'];
 export type OpenFileTab = components['schemas']['OpenFileTab'];
 export type SessionViewerState = components['schemas']['SessionViewerState'];
 export type FileReference = components['schemas']['FileReference'];
+export type LessonReference = components['schemas']['LessonReference'];
+export type Reference = FileReference | LessonReference;
 export type UserImage = components['schemas']['UserImage'];
 export type PreviewKind = NonNullable<TreeEntry['preview']>;
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
@@ -615,7 +617,7 @@ export async function steerSession(
 	id: string,
 	steerId: string,
 	text: string,
-	references: FileReference[] = [],
+	references: Reference[] = [],
 	images: UserImage[] = []
 ): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/steer`, {

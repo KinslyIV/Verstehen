@@ -143,7 +143,8 @@ are known gaps until a milestone ports them or a decision records the difference
 
 | Left out | Why |
 |---|---|
-| Composer paperclip, drag-and-drop path chips, `PathInput`, citations, Cite | not scheduled; learner files are read by path through the file tools |
+| Composer paperclip, drag-and-drop path chips, `PathInput` | not scheduled; learner files are read by path through the file tools |
+| LH's per-quote comment, clickable quote cards, snipping, and jumping to the quoted message | quotes are read-only cards; see [decisions](decisions.md) |
 | LH's floating, draggable, docked side-chat window and thread list | the side chat is a right-panel tab |
 | Plan marginalia, the Plan chip, and the plan popup | the plan lives in the Plan tab |
 | `includeReasoning` compaction switch | signed same-model ChatGPT reasoning always gets the output-token floor; see [decisions](decisions.md) |
@@ -163,6 +164,13 @@ merges.
 - **Graph changes on two devices before they sync:** editing the same idea on both leaves two
   identity rows, and each device can show a different wording; an edit can bring back an idea the
   other deleted; one proposal card applied differently on both keeps both sets of changes.
+- **"Send to teacher" on a failed demo replaces the composer's draft** and sends its waiting quotes
+  and images with the error.
+- **`pdf-viewer.svelte.test.ts` leaks unhandled rejections in a full multi-area Vitest run.** With
+  `AREA='session sidechat teaching store sync shell'`, the 403 and 413 cases of
+  `pdf-viewer.svelte.test.ts` end with a pdf.js `ResponseException` after their test finished, so
+  Vitest exits 1 although every test passes (also on `199d77c`, before lesson quotes). The file
+  passes alone and in smaller area sets.
 - **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
   `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
@@ -216,7 +224,8 @@ merges.
   `teaching-handoff`,
   `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
-  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07), `graph-canvas`
+  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07,
+  and with `graph-canvas` on `t3/pdf-content-selection-chat`, 2026-12-11), `graph-canvas`
   (30 s test timeout in the same full run; both were its first two flows and passed when rerun),
   and `question-layout-reading-position` (`before.top` read `-12.5` instead of `>= 0` once during a
   full `make verify` on `feat/files-panel-refresh`, 2026-12-10, and passed on rerun; untouched on

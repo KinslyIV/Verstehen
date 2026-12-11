@@ -65,7 +65,7 @@ test('viewer_only_mode_hides_selection_toolbar_even_when_text_is_selected', asyn
 	selection.addRange(range);
 	document.dispatchEvent(new Event('selectionchange'));
 
-	await expect.element(page.getByTestId('file-selection-toolbar')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('selection-toolbar')).not.toBeInTheDocument();
 	selection.removeAllRanges();
 });
 

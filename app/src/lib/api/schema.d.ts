@@ -2536,6 +2536,16 @@ export interface components {
 			job_ids: string[];
 		};
 		JsonValue: unknown;
+		/**
+		 * LessonReference
+		 * @description A passage of an earlier tutor message the learner quoted into a message.
+		 */
+		LessonReference: {
+			/** Entry Id */
+			entry_id: string;
+			/** Quote */
+			quote: string;
+		};
 		/** MarkerEntry */
 		MarkerEntry: {
 			/** Entry Id */
@@ -3104,6 +3114,10 @@ export interface components {
 			explanation?: string | null;
 			/** Dismissed */
 			dismissed?: boolean | null;
+			/** References */
+			references?: (
+				components['schemas']['FileReference'] | components['schemas']['LessonReference']
+			)[];
 			/** Answered At */
 			answered_at: string;
 		};
@@ -3785,7 +3799,9 @@ export interface components {
 			/** Text */
 			text: string;
 			/** References */
-			references?: components['schemas']['FileReference'][];
+			references?: (
+				components['schemas']['FileReference'] | components['schemas']['LessonReference']
+			)[];
 			/** Images */
 			images?: components['schemas']['UserImage'][];
 		};
@@ -4091,7 +4107,9 @@ export interface components {
 			/** Text */
 			text?: string | null;
 			/** References */
-			references?: components['schemas']['FileReference'][];
+			references?: (
+				components['schemas']['FileReference'] | components['schemas']['LessonReference']
+			)[];
 			/** Images */
 			images?: components['schemas']['UserImage'][];
 			/** Tool Call Id */
@@ -4141,7 +4159,9 @@ export interface components {
 			/** Text */
 			text: string;
 			/** References */
-			references?: components['schemas']['FileReference'][];
+			references?: (
+				components['schemas']['FileReference'] | components['schemas']['LessonReference']
+			)[];
 			/** Images */
 			images?: components['schemas']['UserImage'][];
 		};

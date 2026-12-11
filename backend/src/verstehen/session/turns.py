@@ -58,8 +58,8 @@ from verstehen.store.entries import (
     AssistantEntry,
     EntriesStore,
     Entry,
-    FileReference,
     MarkerEntry,
+    Reference,
     TextPart,
     ThinkingPart,
     ToolCallPart,
@@ -162,7 +162,7 @@ class TurnInput(BaseModel):
         "next",
     ]
     text: str | None = None
-    references: list[FileReference] = Field(
+    references: list[Reference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES
     )
     images: list[UserImage] = Field(default_factory=list, max_length=MAX_USER_IMAGES)
@@ -322,8 +322,8 @@ class TurnService:
     @staticmethod
     def input_appends(state: TurnState) -> list[Entry]:
         input = state.input
-        if input.references and input.type != "text":
-            raise ValueError("references are only accepted on text input")
+        if input.references and input.type not in ("text", "thinking"):
+            raise ValueError("references are only accepted on text and thinking input")
         if input.images and input.type != "text":
             raise ValueError("images are only accepted on text input")
         dismissed_id = pending_problem_dismissal_of(state.entries)
@@ -354,7 +354,9 @@ class TurnService:
                     raise ValueError("thinking input targets no active problem")
                 return [
                     *dismissal,
-                    new_thinking_message(input.problem_call_id, input.text),
+                    new_thinking_message(
+                        input.problem_call_id, input.text, input.references
+                    ),
                 ]
             case "next":
                 if state.session_kind != "practice":

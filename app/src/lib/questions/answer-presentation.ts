@@ -89,7 +89,7 @@ export function answerForPresentation(answer: QuestionAnswer, source?: Question)
 
 /** Pair each answer with the call in its own batch, including reused call IDs. */
 export function answeredQuestions(entries: Entry[]) {
-	const cards = new Map<string, { answer: QuestionAnswer; source?: Question }>();
+	const cards = new Map<string, { answer: QuestionAnswer; source?: Question; entryId?: string }>();
 	let owner: Extract<Entry, { kind: 'assistant' }> | undefined;
 	for (const entry of entries) {
 		if (entry.kind === 'assistant') owner = entry;
@@ -117,7 +117,11 @@ export function answeredQuestions(entries: Entry[]) {
 			call?.type === 'tool_call'
 				? parseQuestionInput(entry.tool_name as QuestionTool, call.arguments)
 				: undefined;
-		cards.set(entry.entry_id!, { answer: details as unknown as QuestionAnswer, source });
+		cards.set(entry.entry_id!, {
+			answer: details as unknown as QuestionAnswer,
+			source,
+			entryId: owner?.entry_id
+		});
 	}
 	return cards;
 }
