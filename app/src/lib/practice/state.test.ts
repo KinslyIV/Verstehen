@@ -14,6 +14,7 @@ test('a_cleanly_posed_problem_is_active_until_concluded_or_dismissed', () => {
 	expect(activeProblemOf([])).toBeUndefined();
 	expect(activeProblemOf(pose())).toEqual({
 		toolCallId: 'p1',
+		entryId: 'a-p1',
 		statement: 'Differentiate $x^2$.'
 	});
 	expect(activeProblemOf([...pose(), ...conclude()])).toBeUndefined();

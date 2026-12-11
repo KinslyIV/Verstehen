@@ -21,7 +21,7 @@ from verstehen.store.entries import (
     MAX_USER_IMAGES,
     MAX_USER_REFERENCES,
     Entry,
-    FileReference,
+    Reference,
     UserImage,
 )
 from verstehen.store.sessions import Session, SessionKind
@@ -110,7 +110,7 @@ class SessionDetail(Session):
 class SteerInput(BaseModel):
     id: str
     text: str
-    references: list[FileReference] = Field(
+    references: list[Reference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES
     )
     images: list[UserImage] = Field(default_factory=list, max_length=MAX_USER_IMAGES)

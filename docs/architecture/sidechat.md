@@ -21,7 +21,7 @@ Backend, `backend/src/verstehen/sidechat/`:
 
 Frontend, `app/src/lib/sidechat/`: `feed.svelte.ts` (threads, drafts, streams), `side-chat-panel.svelte`
 (the right panel's Side chat tab), `side-entry-button.svelte` (under each segment's last teacher
-message), `selection-ask.svelte` and `selection.ts` (select text → Ask, with a quote).
+message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection toolbar: **Side chat**, with a quote, or **Ask**, which quotes it into your message; see [session](session.md)).
 
 ## How it works
 
@@ -92,5 +92,5 @@ message), `selection-ask.svelte` and `selection.ts` (select text → Ask, with a
   injected functions.
 - **Keep text valid Unicode.** LH's UTF-16 clipping can split a surrogate pair; the clip helper
   drops the incomplete character.
-- **Not ported:** LH's floating, draggable, docked window, the thread list, Cite, and the
-  window-state route.
+- **Not ported:** LH's floating, draggable, docked window, the thread list, and the
+  window-state route. Cite's comment, clickable cards, and snipping are not built either.
