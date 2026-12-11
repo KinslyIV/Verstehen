@@ -266,7 +266,7 @@
 					<span>{stateLabels[antigravity.state] ?? antigravity.state}</span><span
 						class="text-muted-foreground"
 					>
-						Chat sessions only
+						Teaching, Practice, and Chat sessions
 					</span>
 				</div>
 				{#if antigravity.reason}<p class="mt-2 text-xs leading-5 text-muted-foreground">

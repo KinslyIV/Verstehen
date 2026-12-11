@@ -68,7 +68,7 @@ class ProviderService:
         return await self.set_slot("strong", pick)
 
     async def normalize_slot(self, slot: str, pick: ModelPick) -> ModelPick:
-        _, _, model = await self.resolver_service.selection(pick, slot=True)
+        _, _, model = await self.resolver_service.selection(pick, slot=slot)
         if slot == "vision" and not model.accepts_images:
             raise ResolutionError(
                 "The vision slot requires a model that accepts images."

@@ -84,7 +84,7 @@ class AntigravityAccountAdapter:
                 label="Google Antigravity",
                 state=state,
                 reason=reason,
-                session_kinds=["chat"],
+                session_kinds=["chat", "teach", "practice"],
             )
         ]
 

@@ -14,7 +14,11 @@ from pydantic_ai.messages import (
     BinaryContent,
     FunctionToolResultEvent,
     ModelMessage,
+    ModelResponse,
     ToolReturnPart,
+)
+from pydantic_ai.messages import (
+    TextPart as ModelTextPart,
 )
 from pydantic_ai.messages import (
     ToolCallPart as ModelToolCallPart,
@@ -42,6 +46,7 @@ from verstehen.providers.antigravity.render import (
     message_key,
     render_messages,
     render_prompt,
+    seen_messages,
     split_tail,
     strip_trailing_newlines,
 )
@@ -53,7 +58,7 @@ from verstehen.session.antigravity import (
 from verstehen.session.antigravity_mcp import ALWAYS_LOAD
 from verstehen.session.events import TurnEvent
 from verstehen.session.projection import to_llm_messages, user_message
-from verstehen.session.tool_results import saved_tool_result
+from verstehen.session.tool_results import JSON, saved_tool_result
 from verstehen.store.entries import (
     AssistantEntry,
     EntryUsage,
@@ -63,7 +68,12 @@ from verstehen.store.entries import (
     ToolResultEntry,
 )
 from verstehen.store.usage import UsageRecord
-from verstehen.teaching.questions.tools import QuestionAgent
+from verstehen.teaching.phases import is_clean_probe_result
+from verstehen.teaching.questions.tools import (
+    QUESTION_PLACEHOLDER,
+    QuestionAgent,
+)
+from verstehen.teaching.questions.validation import QUESTION_SCHEMAS
 
 if TYPE_CHECKING:
     from verstehen.session.turns import ReplyProgress, TurnService, TurnState
@@ -107,7 +117,7 @@ class AntigravityToolTimeout(AbstractCapability[None]):
 
 @dataclass
 class AgentSurface:
-    """What the Chat agent shows its model: the instructions and the tools it may call."""
+    """What the session agent shows its model: the instructions and the tools it may call."""
 
     instructions: str
     tools: list[ToolDefinition]
@@ -152,9 +162,7 @@ class AcpCall:
 
 @dataclass(eq=False)
 class AgyTurn(AgyListener):
-    """Run one Chat turn on `agy`: its text, thoughts, and tool calls become saved replies, its
-    tool calls run through the turn's Chat agent, and steers reach it between its steps.
-    """
+    """Run a session turn on `agy`, hosting our tools and stopping at posed questions or problems."""
 
     turns: TurnService
     state: TurnState
@@ -180,6 +188,11 @@ class AgyTurn(AgyListener):
     surface_ready: asyncio.Event = field(default_factory=asyncio.Event)
     tool_host: asyncio.Task[None] | None = None
     stopping: bool = False
+    ending: bool = False
+    ending_cancel: asyncio.Task[None] | None = None
+    validation_reply: ModelResponse = field(
+        default_factory=lambda: ModelResponse(parts=[])
+    )
 
     @property
     def tool_names(self) -> set[str]:
@@ -209,7 +222,8 @@ class AgyTurn(AgyListener):
                 self.surface,
             )
             messages = to_llm_messages(self.state.entries, **self.message_options)
-            message_keys = [message_key(message) for message in messages]
+            visible = seen_messages(messages)
+            message_keys = [message_key(message) for message in visible]
             reused = self.service.reusable(
                 session_id, key, message_keys, self.state.dropped
             )
@@ -221,7 +235,7 @@ class AgyTurn(AgyListener):
                 blocks = render_prompt(history, new)
             else:
                 self.conversation = reused
-                blocks = render_messages(messages[len(reused.seen) :], labelled=False)
+                blocks = render_messages(visible[len(reused.seen) :], labelled=False)
             conversation = self.conversation
             self.service.begin(conversation)
             conversation.listener.turn = self
@@ -240,8 +254,14 @@ class AgyTurn(AgyListener):
             projected = to_llm_messages(
                 [*self.state.entries, *self.state.saved], **self.message_options
             )
-            conversation.seen = [message_key(message) for message in projected]
-            self.service.keep(session_id, conversation)
+            conversation.seen = [
+                message_key(message) for message in seen_messages(projected)
+            ]
+            if (
+                conversation.agy.process is not None
+                and conversation.agy.process.returncode is None
+            ):
+                self.service.keep(session_id, conversation)
         except BaseException:
             if conversation is not None:
                 await self.stop()
@@ -251,12 +271,24 @@ class AgyTurn(AgyListener):
             if conversation is not None:
                 conversation.tools = None
                 conversation.listener.turn = None
-            tasks = [self.tool_host, *self.handlers]
+            tasks = [
+                self.tool_host,
+                *self.handlers,
+                *([self.ending_cancel] if self.ending_cancel else []),
+            ]
             for task in tasks:
                 if not task.cancelling():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             self.terminal_calls()
+            if self.ending:
+                self.progress.results = [
+                    result
+                    for result in self.progress.results
+                    if result.details != QUESTION_PLACEHOLDER
+                ]
+            if conversation is not None and conversation.agy.directory is not None:
+                conversation.agy.mark_ending(False)
 
     async def stop(self) -> None:
         """Revoke access, then bound cancel and prompt completion together before killing `agy`."""
@@ -299,12 +331,17 @@ class AgyTurn(AgyListener):
                 model=FunctionModel(stream_function=self.tool_requests),
                 usage_limits=UsageLimits(request_limit=None),
                 capabilities=[AntigravityToolTimeout(self.calls)],
+                metadata={
+                    "hosted_tools": True,
+                    "tool_response": lambda: self.validation_reply,
+                },
             ) as agent_run:
                 async for node in agent_run:
                     if Agent.is_call_tools_node(node):
                         async with node.stream(agent_run.ctx) as events:
                             async for event in events:
                                 if isinstance(event, FunctionToolResultEvent):
+                                    self.normalize_calls(node.model_response)
                                     await self.tool_returned(event.part)
         except Exception as error:
             self.stopping = True
@@ -323,8 +360,8 @@ class AgyTurn(AgyListener):
             entry = ToolResultEntry(
                 tool_call_id=call.id,
                 tool_name=call.name,
-                text="This tool cannot run here.",
-                is_error=True,
+                text=part.model_response_str(wrap_if_error=False),
+                details=QUESTION_PLACEHOLDER,
             )
         self.record(call, entry)
         if not self.stopping:
@@ -346,6 +383,7 @@ class AgyTurn(AgyListener):
             batch = [call for call in batch if not call.done]
             if batch:
                 break
+        self.update_validation_reply()
         yield {
             index: DeltaToolCall(call.name, json.dumps(call.args), tool_call_id=call.id)
             for index, call in enumerate(batch)
@@ -399,7 +437,9 @@ class AgyTurn(AgyListener):
         assert result is not None
         if result.stop_reason == "refusal":
             raise AgyError("Antigravity refused to answer.")
-        if result.stop_reason not in ("end_turn", STOP_LENGTH):
+        if result.stop_reason not in ("end_turn", STOP_LENGTH) and not (
+            self.ending and result.stop_reason == "cancelled"
+        ):
             raise AgyError("Antigravity stopped before finishing.")
         reply = self.progress.reply
         target = reply or self.last_reply
@@ -435,12 +475,17 @@ class AgyTurn(AgyListener):
         assert reply is not None and self.state.run is not None
         if reply.usage is None and self.used:
             reply.usage = EntryUsage(input_tokens=self.used)
-        self.turns.end_response(
-            self.state.run, self.state.saved, reply, self.progress.results
-        )
+        results = self.progress.results
+        if self.ending:
+            results = [
+                result for result in results if result.details != QUESTION_PLACEHOLDER
+            ]
+        self.turns.end_response(self.state.run, self.state.saved, reply, results)
         self.last_reply = reply
         self.progress.reply = None
         self.progress.results = []
+        self.ending = False
+        self.validation_reply = ModelResponse(parts=[])
 
     def open_reply(self) -> AssistantEntry:
         """The reply content goes into: the open one, unless all its tool calls have results."""
@@ -468,7 +513,7 @@ class AgyTurn(AgyListener):
         )
 
     def add_chunk(self, chunk: str, thinking: bool) -> None:
-        if not chunk:
+        if not chunk or self.refuse_after_ending():
             return
         reply = self.open_reply()
         last = reply.parts[-1] if reply.parts else None
@@ -492,20 +537,28 @@ class AgyTurn(AgyListener):
         self.used = tokens
 
     def tool_started(self, call: AgyToolCall) -> None:
+        if self.refuse_after_ending():
+            return
         if call.name.startswith(TOOL_PREFIX):
+            if self.reply_finished() and not self.announced:
+                self.end_reply()
             self.announced.add(call.id)
 
     async def permit(self, call: AgyToolCall) -> bool:
         name = call.name.removeprefix(TOOL_PREFIX)
+        if self.refuse_after_ending():
+            return False
         if not call.name.startswith(TOOL_PREFIX) or name not in self.tool_names:
             self.announced.discard(call.id)
             return False
         args = {key: value for key, value in call.args.items() if key != "toolSummary"}
-        reply = self.open_reply()
+        reply = self.progress.reply if call.id in self.announced else None
+        reply = reply or self.open_reply()
         reply.parts.append(
             ToolCallPart(tool_call_id=call.id, tool_name=name, arguments=args)
         )
         self.calls[call.id] = AcpCall(call.id, name, args)
+        self.update_ending()
         self.announced.add(call.id)
         self.publish()
         return True
@@ -577,13 +630,14 @@ class AgyTurn(AgyListener):
         call.done = True
         self.announced.discard(call.id)
         self.progress.results.append(entry)
+        self.update_ending()
         self.publish([result.tool_call_id for result in self.progress.results])
         assert self.state.run is not None
         self.state.run.flush()
 
     async def after_step(self) -> None:
         """When a reply's last tool call has its result, hand `agy` what arrived meanwhile as a new prompt."""
-        if self.announced or not self.reply_finished():
+        if self.ending or self.announced or not self.reply_finished():
             return
         try:
             blocks = await self.take_updates(before_save=self.end_reply)
@@ -596,6 +650,8 @@ class AgyTurn(AgyListener):
     async def take_updates(
         self, *, before_save: Callable[[], None] | None = None
     ) -> list[Block]:
+        if self.ending:
+            return []
         taken = await self.turns.take_context_updates(
             self.state,
             pending_entries=[self.progress.reply, *self.progress.results]
@@ -615,3 +671,82 @@ class AgyTurn(AgyListener):
             ],
             labelled=False,
         )
+
+    def update_ending(self) -> None:
+        reply = self.progress.reply
+        if reply is None:
+            return
+        calls = [part for part in reply.parts if isinstance(part, ToolCallPart)]
+        results = {result.tool_call_id: result for result in self.progress.results}
+        questions = [call for call in calls if call.tool_name in QUESTION_SCHEMAS]
+        problems = [call for call in calls if call.tool_name == "problem"]
+        self.ending = (
+            (
+                bool(questions)
+                and all(
+                    (result := results.get(call.tool_call_id)) is not None
+                    and not result.is_error
+                    and result.details == QUESTION_PLACEHOLDER
+                    for call in questions
+                )
+            )
+            or (
+                bool(problems)
+                and all(
+                    (result := results.get(call.tool_call_id)) is not None
+                    and not result.is_error
+                    for call in problems
+                )
+            )
+            or (
+                self.state.role == "prober"
+                and any(is_clean_probe_result(result) for result in results.values())
+            )
+        )
+        if self.conversation.agy.directory is not None:
+            self.conversation.agy.mark_ending(self.ending)
+
+    def refuse_after_ending(self) -> bool:
+        if self.ending_cancel is not None:
+            return True
+        if self.ending and not self.announced and self.reply_finished():
+            self.ending_cancel = asyncio.create_task(self.cancel_ending())
+            return True
+        return False
+
+    async def cancel_ending(self) -> None:
+        try:
+            async with asyncio.timeout(CANCEL_GRACE_SECONDS):
+                await self.conversation.agy.cancel()
+                if self.prompts:
+                    await asyncio.gather(*self.prompts, return_exceptions=True)
+        except TimeoutError, AgyError, ConnectionError:
+            await self.service.discard(self.state.session_id, self.conversation)
+
+    def normalize_calls(self, response: ModelResponse) -> None:
+        reply = self.progress.reply
+        if reply is None:
+            return
+        normalized = {
+            part.tool_call_id: part.args
+            for part in response.parts
+            if isinstance(part, ModelToolCallPart)
+        }
+        for part in reply.parts:
+            if isinstance(part, ToolCallPart) and part.tool_call_id in normalized:
+                part.arguments = JSON.validate_python(normalized[part.tool_call_id])
+
+    def update_validation_reply(self) -> None:
+        reply = self.progress.reply
+        if reply is not None:
+            self.validation_reply.parts = [
+                ModelToolCallPart(
+                    part.tool_name,
+                    part.arguments if isinstance(part.arguments, (dict, str)) else None,
+                    part.tool_call_id,
+                )
+                if isinstance(part, ToolCallPart)
+                else ModelTextPart(part.text)
+                for part in reply.parts
+                if isinstance(part, (ToolCallPart, TextPart))
+            ]

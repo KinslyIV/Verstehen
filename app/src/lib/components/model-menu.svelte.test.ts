@@ -15,7 +15,7 @@ const catalog: ModelCatalog = {
 				kind: 'antigravity',
 				label: 'Google Antigravity',
 				state: 'ready',
-				session_kinds: ['chat']
+				session_kinds: ['chat', 'teach', 'practice']
 			},
 			models: [
 				{
@@ -44,11 +44,11 @@ test('a_chat_session_menu_lists_antigravity_and_picking_its_model_reports_the_pi
 	});
 });
 
-test('other_session_kinds_and_the_settings_menu_have_no_antigravity', async () => {
+test('lessons_and_the_settings_menu_list_antigravity', async () => {
 	for (const kind of ['teach', 'practice', undefined] as const) {
 		const screen = await render(ModelMenu, { catalog, kind, ontab: vi.fn(), onpick: vi.fn() });
 		await expect.element(accountButton('Scripted model')).toBeVisible();
-		await expect.element(accountButton('Google Antigravity')).not.toBeInTheDocument();
+		await expect.element(accountButton('Google Antigravity')).toBeVisible();
 		screen.unmount();
 	}
 });
@@ -82,4 +82,18 @@ test('an_antigravity_pick_has_no_empty_footer_but_keeps_refresh_status', async (
 		.not.toBeInTheDocument();
 	await screen.rerender({ ...props, refreshing: true });
 	await expect.element(page.getByRole('status')).toHaveTextContent('Refreshing models…');
+});
+
+test('antigravity_main_selection_can_be_saved_as_default', async () => {
+	const ondefault = vi.fn();
+	await render(ModelMenu, {
+		catalog,
+		pick: { account: 'antigravity', model: 'gemini-4-neon', thinking_level: 'low' },
+		ontab: vi.fn(),
+		onpick: vi.fn(),
+		ondefault
+	});
+	await page.getByRole('button', { name: 'Set as default' }).click();
+	expect(ondefault).toHaveBeenCalledOnce();
+	await expect.element(page.getByRole('status')).toHaveTextContent('');
 });

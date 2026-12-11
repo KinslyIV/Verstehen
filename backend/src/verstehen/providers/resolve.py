@@ -48,8 +48,8 @@ ROLE_SLOT: dict[ModelRole, SlotName] = {
 NO_IMAGES_ERROR = "The current model does not accept images"
 
 
-def chat_only_reason(account: Account) -> str:
-    return f"{account.label} models can only be used in Chat sessions."
+def session_model_reason(label: str) -> str:
+    return f"{label} models support Teaching, Practice, and Chat sessions and the Main slot only; Cheap and Vision require another account."
 
 
 class ResolutionError(Exception):
@@ -120,16 +120,16 @@ class ResolverService:
         pick: ModelPick,
         *,
         session_kind: SessionKind | None = None,
-        slot: bool = False,
+        slot: str | None = None,
     ) -> tuple[Account, AccountAdapter, CatalogModel]:
         found = await self.accounts_service.find(pick.account)
         if found is None:
             raise ResolutionError("The selected account was removed or is unavailable.")
         account, adapter = found
-        if (slot and account.session_kinds is not None) or (
+        if (slot in ("cheap", "vision") and account.session_kinds is not None) or (
             session_kind is not None and not account.serves(session_kind)
         ):
-            raise ResolutionError(chat_only_reason(account), status=400)
+            raise ResolutionError(session_model_reason(account.label), status=400)
         if not account.usable:
             raise ResolutionError(
                 account.reason or "The selected account needs sign-in."
@@ -165,7 +165,11 @@ class ResolverService:
         pick = pick or getattr(settings.models, slot)
         if pick is None:
             raise ResolutionError("No model configured", [slot])
-        account, adapter, catalog = await self.selection(pick)
+        account, adapter, catalog = await self.selection(
+            pick,
+            slot=slot,
+            session_kind=session.kind if session and slot == "strong" else None,
+        )
         pick = pick.model_copy(
             update={"thinking_level": catalog.populate_level(pick.thinking_level)}
         )

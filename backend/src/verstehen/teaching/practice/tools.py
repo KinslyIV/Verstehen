@@ -297,7 +297,9 @@ class PracticeTools(ConversationToolErrors):
     ) -> DeferredToolResults | None:
         response = ctx.messages[-1]
         assert isinstance(response, ModelResponse)
-        if all_problem_calls_posed(response, requests):
+        if all_problem_calls_posed(response, requests) and not (
+            ctx.metadata and ctx.metadata.get("hosted_tools")
+        ):
             self.stopped_problems = [
                 call.tool_call_id
                 for call in requests.calls

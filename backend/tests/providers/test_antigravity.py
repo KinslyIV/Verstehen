@@ -64,7 +64,7 @@ def test_account_is_not_installed_without_the_executable(tmp_path: Path):
     adapter = AntigravityAccountAdapter(tmp_path / "missing")
     [account] = asyncio.run(adapter.accounts())
     assert (account.id, account.state) == (ACCOUNT_ID, "not_installed")
-    assert account.session_kinds == ["chat"]
+    assert account.session_kinds == ["chat", "teach", "practice"]
     with pytest.raises(AccountUnavailable) as error:
         asyncio.run(adapter.models(account))
     assert error.value.state == "not_installed"
@@ -246,36 +246,36 @@ def test_message_keys_differ_by_content_and_ignore_nothing_visible():
     assert render_messages([one], labelled=False)[0]["text"].startswith("a")
 
 
-def test_only_chat_sessions_can_use_an_antigravity_model(tmp_path: Path, fake_agy):
+def test_sessions_and_main_default_accept_antigravity_but_other_slots_refuse_it(
+    tmp_path: Path, fake_agy
+):
     script = tmp_path / "script.json"
     script.write_text("[]")
     app = create_app(
         Settings(tmp_path, fake_model_script=script, agy_command=fake_agy())
     )
     with TestClient(app, base_url="http://localhost") as client:
-        for kind in ("teach", "practice"):
-            refused = client.post("/api/sessions", json={"kind": kind, "model": PICK})
-            assert refused.status_code == 400
-            assert "only be used in Chat" in refused.json()["error"]
-        created = client.post("/api/sessions", json={"kind": "chat", "model": PICK})
-        assert created.status_code == 200
-        teach = client.post("/api/sessions", json={"kind": "teach"}).json()["id"]
-        chat = created.json()["id"]
-        assert (
-            client.patch(f"/api/sessions/{teach}", json={"model": PICK}).status_code
-            == 400
-        )
-        assert (
-            client.patch(f"/api/sessions/{chat}", json={"model": PICK}).status_code
-            == 200
-        )
-        for slot in ("strong", "cheap", "vision"):
+        for kind in ("teach", "practice", "chat"):
+            created = client.post("/api/sessions", json={"kind": kind, "model": PICK})
+            assert created.status_code == 200
+            session_id = created.json()["id"]
+            assert (
+                client.patch(
+                    f"/api/sessions/{session_id}", json={"model": PICK}
+                ).status_code
+                == 200
+            )
+        for slot in ("cheap", "vision"):
             response = client.put(f"/api/settings/models/{slot}", json=PICK)
             assert response.status_code == 400
-        assert client.post("/api/settings/default-model", json=PICK).status_code == 400
-        saved = client.put("/api/settings", json={"models": {"strong": PICK}})
-        assert saved.status_code == 400
-        assert client.get("/api/settings").json()["models"]["strong"] is None
+            assert "Main slot only" in response.json()["error"]
+        assert client.put("/api/settings/models/strong", json=PICK).status_code == 200
+        assert client.post("/api/settings/default-model", json=PICK).status_code == 200
+        assert (
+            client.put("/api/settings", json={"models": {"strong": PICK}}).status_code
+            == 200
+        )
+        assert client.get("/api/settings").json()["models"]["strong"] == PICK
 
 
 def test_background_use_follows_the_antigravity_switch(tmp_path: Path):
@@ -401,7 +401,7 @@ def test_forbidden_targets_are_refused_before_any_model_listing(
                 kind="antigravity",
                 label="Antigravity",
                 state=state,
-                session_kinds=["chat"],
+                session_kinds=["chat", "teach", "practice"],
             )
         ]
 
@@ -410,34 +410,17 @@ def test_forbidden_targets_are_refused_before_any_model_listing(
 
     monkeypatch.setattr(AntigravityAccountAdapter, "accounts", accounts)
     monkeypatch.setattr(AntigravityAccountAdapter, "models", models)
-    settings = Settings(tmp_path, agy_command=fake_agy())
+    script = tmp_path / "script.json"
+    script.write_text("[]")
+    settings = Settings(tmp_path, fake_model_script=script, agy_command=fake_agy())
     with TestClient(create_app(settings), base_url="http://localhost") as client:
-        for kind in ("teach", "practice"):
-            assert (
-                client.post(
-                    "/api/sessions", json={"kind": kind, "model": PICK}
-                ).status_code
-                == 400
-            )
-            session_id = client.post("/api/sessions", json={"kind": kind}).json()["id"]
-            assert (
-                client.patch(
-                    f"/api/sessions/{session_id}", json={"model": PICK}
-                ).status_code
-                == 400
-            )
-        for slot in ("strong", "cheap", "vision"):
-            assert (
-                client.put(f"/api/settings/models/{slot}", json=PICK).status_code == 400
-            )
-        assert client.post("/api/settings/default-model", json=PICK).status_code == 400
-        assert (
-            client.put("/api/settings", json={"models": {"strong": PICK}}).status_code
-            == 400
-        )
+        for slot in ("cheap", "vision"):
+            response = client.put(f"/api/settings/models/{slot}", json=PICK)
+            assert response.status_code == 400
+            assert "Main slot only" in response.json()["error"]
 
 
-def test_a_settings_proposal_cannot_put_a_chat_only_account_in_a_global_slot(
+def test_a_settings_proposal_accepts_antigravity_only_for_main(
     tmp_path: Path,
 ):
     from verstehen.teaching.chat import ChatAccountCatalog, ChatCatalogModel
@@ -453,7 +436,7 @@ def test_a_settings_proposal_cannot_put_a_chat_only_account_in_a_global_slot(
         label="Antigravity",
         usable=True,
         models=[ChatCatalogModel(id="gemini-4-neon", name="Neon")],
-        session_kinds=["chat"],
+        session_kinds=["chat", "teach", "practice"],
     )
     live = LiveState(
         settings=StoredSettings(),
@@ -471,5 +454,8 @@ def test_a_settings_proposal_cannot_put_a_chat_only_account_in_a_global_slot(
                 "model": "gemini-4-neon",
             }
         )
-        with pytest.raises(ProposalRefused, match="only be used in Chat"):
+        if slot == "strong":
             check_model_slot(change, live)
+        else:
+            with pytest.raises(ProposalRefused, match="Main slot only"):
+                check_model_slot(change, live)

@@ -25,6 +25,7 @@ NEW_MESSAGE = "The new message:\n\n"
 class Options:
     def __init__(self, arguments: list[str]):
         self.log = None
+        self.hook_fails = False
         self.sign_in_required = False
         self.agent = "verstehen"
         self.stall = ""
@@ -36,7 +37,9 @@ class Options:
         index = 0
         while index < len(arguments):
             argument = arguments[index]
-            if argument == "--log":
+            if argument == "--hook-fails":
+                self.hook_fails = True
+            elif argument == "--log":
                 self.log = Path(arguments[index + 1])
                 index += 1
             elif argument == "--sign-in-required":
@@ -125,6 +128,7 @@ class Agent:
         self.next_id = 100
         self.used = 0
         self.call_counter = 0
+        self.workspace = Path.cwd()
 
     def update(self, **fields: object) -> None:
         send(
@@ -194,6 +198,7 @@ class Agent:
             )
 
     async def new_session(self, request_id: object, params: dict) -> None:
+        self.workspace = Path(params["cwd"])
         agent_file = Path(params["cwd"]) / ".agents" / "agents" / f"{options.agent}.md"
         record(
             "new_session",
@@ -307,12 +312,43 @@ class Agent:
                 }
             send({"jsonrpc": "2.0", "id": request_id, "result": result})
 
+    async def pre_invocation(self) -> bool:
+        hooks_file = self.workspace / ".agents" / "hooks.json"
+        if options.hook_fails or not hooks_file.is_file():
+            return False
+        try:
+            hooks = json.loads(hooks_file.read_text())[options.agent]["PreInvocation"]
+            for hook in hooks:
+                process = await asyncio.create_subprocess_exec(
+                    "sh",
+                    "-c",
+                    hook["command"],
+                    cwd=hooks_file.parent,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                stdout, _ = await process.communicate(b'{"event":"PreInvocation"}')
+                result = json.loads(stdout)
+                record("hook", result=result)
+                if (
+                    process.returncode == 0
+                    and result.get("terminationBehavior") == "terminate"
+                ):
+                    return True
+        except ValueError, KeyError, OSError:
+            pass
+        return False
+
     async def script(self, run: Run) -> None:
         lines = [line for line in run.text.splitlines() if line.strip()]
         index = 0
         while index < len(lines) and not run.superseded:
+            if await self.pre_invocation():
+                return
             verb, _, rest = lines[index].partition(" ")
             index += 1
+            replies = []
             if verb == "SAY":
                 self.say("agent_message_chunk", rest + "\n")
             elif verb == "THINK":
@@ -322,21 +358,41 @@ class Agent:
             elif verb == "CRASH":
                 os._exit(3)
             elif verb in ("CALL", "FOREIGN"):
-                await self.call(
-                    run,
-                    rest if verb == "CALL" else f"{rest} {{}}",
-                    foreign=verb == "FOREIGN",
-                )
-            elif verb == "PCALL":
+                replies = [
+                    await self.call(
+                        run,
+                        rest if verb == "CALL" else f"{rest} {{}}",
+                        foreign=verb == "FOREIGN",
+                    )
+                ]
+            elif verb in ("PCALL", "SCALL"):
                 group = [rest]
-                while index < len(lines) and lines[index].startswith("PCALL "):
-                    group.append(lines[index].removeprefix("PCALL "))
+                while index < len(lines) and lines[index].startswith(verb + " "):
+                    group.append(lines[index].removeprefix(verb + " "))
                     index += 1
-                await asyncio.gather(*(self.call(run, item) for item in group))
+                prepared = [self.prepare_call(item) for item in group]
+                if verb == "PCALL":
+                    replies = await asyncio.gather(
+                        *(
+                            self.call(run, item, prepared=call)
+                            for item, call in zip(group, prepared)
+                        )
+                    )
+                else:
+                    replies = [
+                        await self.call(run, item, prepared=call)
+                        for item, call in zip(group, prepared)
+                    ]
+            if replies and not run.superseded and not options.tool_result_only:
+                if await self.pre_invocation():
+                    return
+                for reply in replies:
+                    if reply:
+                        self.say("agent_message_chunk", reply)
         if not lines:
             self.say("agent_message_chunk", "Fake agy: nothing to do.\n")
         elif not any(
-            line.split(" ")[0] in ("SAY", "CALL", "PCALL", "FOREIGN", "THINK")
+            line.split(" ")[0] in ("SAY", "CALL", "PCALL", "SCALL", "FOREIGN", "THINK")
             for line in lines
         ):
             self.say(
@@ -366,12 +422,9 @@ class Agent:
         result = await future
         return result["outcome"].get("optionId") == "allow"
 
-    async def call(self, run: Run, rest: str, foreign: bool = False) -> None:
+    def prepare_call(self, rest: str, foreign: bool = False) -> dict:
         name, _, raw_args = rest.partition(" ")
         args = json.loads(raw_args or "{}")
-        if not foreign and name not in self.tools:
-            self.say("agent_message_chunk", f"Tool {name} was not listed.\n")
-            return
         self.call_counter += 1
         call_id = f"call_{self.call_counter}"
         acp_name = name if foreign else f"mcp_verstehen_{name}"
@@ -388,12 +441,21 @@ class Agent:
         self.update(
             **{**call, "sessionUpdate": "tool_call_update", "status": "pending"}
         )
+        return call
+
+    async def call(
+        self, run: Run, rest: str, foreign: bool = False, prepared: dict | None = None
+    ) -> str | None:
+        name, _, raw_args = rest.partition(" ")
+        args = json.loads(raw_args or "{}")
+        if not foreign and name not in self.tools:
+            return f"Tool {name} was not listed.\n"
+        call = prepared or self.prepare_call(rest, foreign)
         if not await self.ask_permission(call):
             self.update(
                 **{**call, "sessionUpdate": "tool_call_update", "status": "failed"}
             )
-            self.say("agent_message_chunk", f"Denied {name}.\n")
-            return
+            return f"Denied {name}.\n"
         self.update(
             **{**call, "sessionUpdate": "tool_call_update", "status": "in_progress"}
         )
@@ -427,11 +489,7 @@ class Agent:
                 "status": "failed" if failed else "completed",
             }
         )
-        if not run.superseded and not options.tool_result_only:
-            self.say(
-                "agent_message_chunk",
-                f"{name} {'failed' if failed else 'returned'}: {text[:200]}\n",
-            )
+        return f"{name} {'failed' if failed else 'returned'}: {text[:200]}\n"
 
 
 async def main() -> None:

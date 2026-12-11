@@ -50,14 +50,14 @@ export function modelLabel(catalog: ModelCatalog | undefined, pick?: ModelPick |
 	const level = pick.thinking_level;
 	return level ? `${name} · ${levelName(level)}` : name;
 }
-/** An account usable in every session kind and as a default; Antigravity is Chat-only. */
+/** An account usable for background workers as well as sessions. */
 export const unrestricted = (account: Account): boolean => !account.session_kinds;
 /** The accounts a menu tab lists: Main in a session also lists those that serve its kind. */
 export function tabAccounts(catalog: ModelCatalog, tab: ModelTab, kind?: SessionKind) {
 	return catalog.accounts.filter(
 		({ account }) =>
 			unrestricted(account) ||
-			(tab === 'strong' && !!kind && !!account.session_kinds?.includes(kind))
+			(tab === 'strong' && (!kind || !!account.session_kinds?.includes(kind)))
 	);
 }
 export function pickServes(
@@ -70,7 +70,7 @@ export function pickServes(
 }
 export function canBeDefault(catalog: ModelCatalog | undefined, pick?: ModelPick | null): boolean {
 	const account = catalog?.accounts.find((item) => item.account.id === pick?.account)?.account;
-	return !account || unrestricted(account);
+	return !account || unrestricted(account) || !!account.session_kinds?.includes('teach');
 }
 export function setupStage(
 	catalog: ModelCatalog | undefined,
