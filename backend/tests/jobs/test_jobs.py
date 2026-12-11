@@ -220,6 +220,8 @@ async def stack(
             usage_store,
             runner.admission.request,
             lambda: None,
+            data_dir=tmp_path,
+            prompt_edit_lock=asyncio.Lock(),
         )
         turn = TurnService(
             sessions_store,

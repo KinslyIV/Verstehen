@@ -116,6 +116,7 @@
 				teachSessions={graph.snapshot.teach_sessions}
 				practiceSessions={graph.snapshot.practice_sessions}
 				codeSessions={graph.snapshot.code_sessions}
+				chatSessions={graph.snapshot.chat_sessions ?? 0}
 				importedNotes={Object.keys(graph.snapshot.file_sources).length}
 			/>
 		</div>

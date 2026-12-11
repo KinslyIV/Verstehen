@@ -370,6 +370,30 @@ export async function dismissSettingsProposal(
 	return (await request(`${proposalPath(id, toolCallId)}/dismiss`, { method: 'POST' })).json();
 }
 
+export async function applyGraphProposal(
+	id: string,
+	toolCallId: string,
+	itemIds: string[]
+): Promise<ProposalOutcome> {
+	return (
+		await request(
+			`/api/sessions/${encodeURIComponent(id)}/graph-proposals/${encodeURIComponent(toolCallId)}/apply`,
+			{ method: 'POST', body: JSON.stringify({ item_ids: itemIds }) }
+		)
+	).json();
+}
+export async function dismissGraphProposal(
+	id: string,
+	toolCallId: string
+): Promise<ProposalOutcome> {
+	return (
+		await request(
+			`/api/sessions/${encodeURIComponent(id)}/graph-proposals/${encodeURIComponent(toolCallId)}/dismiss`,
+			{ method: 'POST' }
+		)
+	).json();
+}
+
 /** Decode complete SSE frames across arbitrary UTF-8 and network boundaries. */
 export async function readEvents(
 	response: Response,

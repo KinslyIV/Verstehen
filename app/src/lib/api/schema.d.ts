@@ -1216,6 +1216,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/sessions/{session_id}/graph-proposals/{tool_call_id}/apply': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Apply Graph Proposal */
+		post: operations['apply_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__apply_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/sessions/{session_id}/graph-proposals/{tool_call_id}/dismiss': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Dismiss Graph Proposal */
+		post: operations['dismiss_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__dismiss_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/images': {
 		parameters: {
 			query?: never;
@@ -2242,6 +2276,11 @@ export interface components {
 			practice_sessions: number;
 			/** Code Sessions */
 			code_sessions: number;
+			/**
+			 * Chat Sessions
+			 * @default 0
+			 */
+			chat_sessions: number;
 		};
 		/**
 		 * GraphTitles
@@ -2527,7 +2566,8 @@ export interface components {
 				| 'compaction'
 				| 'side-question'
 				| 'side-question-told'
-				| 'settings-proposal-outcome';
+				| 'settings-proposal-outcome'
+				| 'graph-proposal-outcome';
 			/** Content */
 			content: string;
 			details?: components['schemas']['JsonValue'];
@@ -2959,16 +2999,15 @@ export interface components {
 			chat: components['schemas']['PromptSegment'][];
 			/** Code */
 			code: components['schemas']['PromptSegment'][];
+			/** Extraction */
+			extraction: components['schemas']['PromptSegment'][];
 		};
 		/** PromptSwitched */
 		PromptSwitched: {
 			/** Enabled */
 			enabled: boolean;
 		};
-		/**
-		 * ProposalOutcome
-		 * @description The outcome marker's details, and what the apply and dismiss routes return.
-		 */
+		/** ProposalOutcome */
 		ProposalOutcome: {
 			/** Tool Call Id */
 			tool_call_id: string;
@@ -8729,6 +8768,128 @@ export interface operations {
 		};
 	};
 	dismiss_settings_proposal_api_sessions__session_id__settings_proposals__tool_call_id__dismiss_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				tool_call_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProposalOutcome'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	apply_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__apply_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				tool_call_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApplyProposalInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProposalOutcome'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	dismiss_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__dismiss_post: {
 		parameters: {
 			query?: never;
 			header?: never;

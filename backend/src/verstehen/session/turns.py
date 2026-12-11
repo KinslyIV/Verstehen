@@ -15,6 +15,7 @@ from pydantic_ai.usage import UsageLimits
 from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.model import get_graph, nodes_and_chains
+from verstehen.graph.proposal_tool import graph_proposal_tool
 from verstehen.graph.snapshot import format_graph_propositions, format_graph_sessions
 from verstehen.jobs.runner import JobRunner
 from verstehen.plugins.mcp_servers import read_mcp_access
@@ -142,6 +143,7 @@ STREAMED_RESULT_TOOLS = (
     PRACTICE_CONCLUDE_TOOL,
     PREPARE_SESSION_TOOL,
     PROPOSE_SETTINGS_TOOL,
+    "propose_graph_changes",
     *ACKNOWLEDGEMENTS,
 )
 logger = logging.getLogger(__name__)
@@ -791,6 +793,7 @@ class TurnService:
                         terminal_available=self.terminal_available,
                         max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
                     ),
+                    graph_proposal_tool(self.extraction_service, state.session_id),
                     *files,
                     *job_tools(dispatcher, settings.tools, prober=True),
                 ),

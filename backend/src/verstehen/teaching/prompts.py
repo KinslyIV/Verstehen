@@ -32,9 +32,17 @@ SIDE_CHAT_FRAGMENTS = (
 )
 
 
-PromptKind = Literal["prober", "teacher", "practice", "chat", "code"]
-PROMPT_KINDS: tuple[PromptKind, ...] = ("prober", "teacher", "practice", "chat", "code")
+PromptKind = Literal["prober", "teacher", "practice", "chat", "code", "extraction"]
+PROMPT_KINDS: tuple[PromptKind, ...] = (
+    "prober",
+    "teacher",
+    "practice",
+    "chat",
+    "code",
+    "extraction",
+)
 SHARED_FRAGMENTS: dict[PromptKind, tuple[str, ...]] = {
+    "extraction": (),
     "practice": PRACTICE_SHARED_FRAGMENTS,
     "chat": CHAT_SHARED_FRAGMENTS,
     "code": CODE_SHARED_FRAGMENTS,
@@ -66,7 +74,7 @@ def side_chat_segment_keys() -> list[str]:
 def all_segment_agents() -> dict[str, list[str]]:
     """Every known prompt segment key mapped to the agents that compose it."""
     agents: dict[str, list[str]] = {}
-    for kind in ("teacher", "prober", "practice", "chat", "code"):
+    for kind in PROMPT_KINDS:
         for key in segment_keys(kind):
             agents.setdefault(key, []).append(kind)
     for key in side_chat_segment_keys():
@@ -96,6 +104,15 @@ async def compose_instructions(
         )
 
 
+async def extraction_instructions(
+    settings_store: SettingsStore, data_dir: Path, key: str, edit_lock: asyncio.Lock
+) -> str:
+    """Read one whole extraction prompt once, under the shared prompt edit lock."""
+    async with edit_lock:
+        switches = await settings_store.get("agent.prompts")
+        return fragment_text(key, switches, data_dir)
+
+
 def source_text(key: str) -> str:
     """A prompt fragment's shipped default text."""
     return (PROMPTS_DIR / key).read_text(encoding="utf-8")
@@ -121,7 +138,9 @@ def fragment_text(key: str, switches: object, data_dir: Path) -> str:
     """A prompt fragment's source text, or its enabled, readable override."""
     if isinstance(switches, dict) and switches.get(key) is True:
         override = read_override(data_dir, key)
-        if override is not None:
+        if override is not None and (
+            not key.startswith("extraction/") or override.strip()
+        ):
             return override
     return source_text(key)
 

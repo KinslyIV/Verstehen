@@ -37,6 +37,7 @@ beforeEach(() => {
 		prober: [segment('prober/10-probe-doctrine.md'), segment(VOICE, true)],
 		practice: [segment('practice/00-base.md')],
 		chat: [segment('chat/00-base.md')],
+		extraction: [],
 		code: [segment('code/00-base.md')]
 	}));
 	vi.mocked(api.health).mockResolvedValue({ status: 'ok', desktop: true });
@@ -228,6 +229,7 @@ const prompts = (): api.PromptSegments => ({
 	prober: [segment('prober/10-probe-doctrine.md'), segment(VOICE, true)],
 	practice: [segment('practice/00-base.md')],
 	chat: [segment('chat/00-base.md')],
+	extraction: [],
 	code: [segment('code/00-base.md')]
 });
 
@@ -293,7 +295,7 @@ test('an_out_of_date_read_is_aborted_and_cannot_overwrite_a_newer_one', async ()
 		.toBeChecked();
 	expect(signals[0]?.aborted).toBe(true);
 	expect(signals[1]?.aborted).toBe(false);
-	first.resolve({ teacher: [], prober: [], practice: [], chat: [], code: [] });
+	first.resolve({ teacher: [], prober: [], practice: [], chat: [], extraction: [], code: [] });
 	await new Promise((resolve) => setTimeout(resolve, 30));
 	await expect
 		.element(screen.getByRole('switch', { name: 'Use your override for Teaching' }))
@@ -377,4 +379,22 @@ test('closing_a_dialog_returns_focus_to_the_segments_row', async () => {
 	await dialog.getByRole('button', { name: 'Save and activate' }).click();
 	await expect.element(dialog).not.toBeInTheDocument();
 	await expect.element(row).toHaveFocus();
+});
+
+test('an_enabled_blank_extraction_override_shows_the_default_in_use', async () => {
+	const path = 'extraction/10-lessons.md';
+	overrides[path] = ' \n ';
+	enabled[path] = true;
+	vi.mocked(api.getPrompts).mockResolvedValue({
+		teacher: [],
+		prober: [],
+		practice: [],
+		chat: [],
+		code: [],
+		extraction: [segment(path)]
+	});
+	const screen = await render(SettingsPrompts);
+	const row = screen.getByTestId(`prompt-row-${path}`);
+	await expect.element(row.getByText('Default', { exact: true })).toBeVisible();
+	await expect.element(row.getByRole('switch')).toBeChecked();
 });

@@ -5,6 +5,7 @@
 		teachSessions,
 		practiceSessions,
 		codeSessions,
+		chatSessions = 0,
 		importedNotes
 	}: {
 		propositions: number;
@@ -12,6 +13,7 @@
 		teachSessions: number;
 		practiceSessions: number;
 		codeSessions: number;
+		chatSessions?: number;
 		importedNotes: number;
 	} = $props();
 	const empty = $derived(
@@ -20,6 +22,7 @@
 			teachSessions === 0 &&
 			practiceSessions === 0 &&
 			codeSessions === 0 &&
+			chatSessions === 0 &&
 			importedNotes === 0
 	);
 	const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -39,6 +42,9 @@
 	</p>
 	<p class="mt-1 text-sm text-muted-foreground">
 		{count(codeSessions, 'code session', 'code sessions')}
+	</p>
+	<p class="mt-1 text-sm text-muted-foreground">
+		{count(chatSessions, 'chat session', 'chat sessions')}
 	</p>
 	<div class="h-4" aria-hidden="true"></div>
 	<p class="text-sm text-muted-foreground">

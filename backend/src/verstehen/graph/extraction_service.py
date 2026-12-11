@@ -8,6 +8,7 @@ from contextlib import (
     asynccontextmanager,
     contextmanager,
 )
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -31,12 +32,7 @@ from verstehen.graph.extractor import (
 from verstehen.graph.merge import EmissionStats, merge_findings
 from verstehen.graph.model import get_graph
 from verstehen.graph.organization import register_import
-from verstehen.graph.prompts import (
-    AUDITOR_INSTRUCTIONS,
-    CODE_EXTRACTOR_INSTRUCTIONS,
-    EXTRACTOR_INSTRUCTIONS,
-    NOTES_EXTRACTOR_INSTRUCTIONS,
-)
+from verstehen.graph.prompts import AUDITOR_INSTRUCTIONS
 from verstehen.providers.accounts import AccountUnavailable
 from verstehen.providers.policy import ProviderPolicy, RequestPurpose
 from verstehen.providers.resolve import ResolutionError, ResolverService
@@ -47,6 +43,7 @@ from verstehen.store.graph import CoverageEntry, GraphStore, NotesSource, timest
 from verstehen.store.sessions import Session, SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.usage import UsageStore
+from verstehen.teaching.prompts import extraction_instructions
 
 logger = logging.getLogger(__name__)
 MAX_FAILURE_REASONS = 200
@@ -170,6 +167,9 @@ class ExtractionService:
         admission: Callable[[], AbstractAsyncContextManager[None]],
         changed: Callable[[], None],
         provider_events: bool = False,
+        *,
+        data_dir: Path,
+        prompt_edit_lock: asyncio.Lock,
     ):
         self.graph_store, self.sessions_store, self.entries_store = (
             graph_store,
@@ -183,6 +183,8 @@ class ExtractionService:
             provider_policy,
         )
         self.usage_store, self.admission, self.changed = usage_store, admission, changed
+        self.data_dir = data_dir
+        self.prompt_edit_lock = prompt_edit_lock
         self.provider_events = provider_events
         self.tasks: dict[str, asyncio.Task[Any]] = {}
         self.runs: dict[str, RunningExtraction] = {}
@@ -463,20 +465,28 @@ class ExtractionService:
             session = await self.sessions_store.get(session_id)
             if session is None:
                 return EmissionStats()
+            instructions = await extraction_instructions(
+                self.settings_store,
+                self.data_dir,
+                "extraction/30-code-sessions.md"
+                if session.kind == "code"
+                else "extraction/10-lessons.md",
+                self.prompt_edit_lock,
+            )
             ledger = await self.graph_store.read()
             if session.kind == "code":
                 messages, _ = await self.code_messages(session_id)
                 cov = await asyncio.to_thread(
                     code_coverage_of, messages, ledger.coverage, session_id
                 )
-                instructions = CODE_EXTRACTOR_INSTRUCTIONS
+
             else:
                 cov = coverage_of(
                     await self.entries_store.list(session_id),
                     ledger.coverage,
                     session_id,
                 )
-                instructions = EXTRACTOR_INSTRUCTIONS
+
             budget = (await self.settings_store.read()).graph.extraction_chunk_tokens
             batches = batch_runs(cov.slots, cov.uncovered, budget)
             stats = EmissionStats()
@@ -563,6 +573,12 @@ class ExtractionService:
         )
 
     async def run_notes(self, source: str, file_path: str, text: str) -> EmissionStats:
+        instructions = await extraction_instructions(
+            self.settings_store,
+            self.data_dir,
+            "extraction/20-notes.md",
+            self.prompt_edit_lock,
+        )
         stats = EmissionStats()
         failures: list[str] = []
         succeeded = 0
@@ -598,7 +614,7 @@ class ExtractionService:
                         file_path,
                         f"SOURCE (the author's personal notes): {file_path}{suffix}\n\n{chunk}",
                         "foreground",
-                        NOTES_EXTRACTOR_INSTRUCTIONS,
+                        instructions,
                         part=part,
                         folded_at=now,
                     )

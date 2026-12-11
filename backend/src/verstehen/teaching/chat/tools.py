@@ -44,7 +44,7 @@ from verstehen.teaching.prompts import (
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
 LIST_PROMPTS_DESCRIPTION = (
-    "List every prompt segment across teacher, prober, practice, chat, code, shared, and side-chat, "
+    "List every prompt segment across teacher, prober, practice, chat, code, extraction, shared, and side-chat, "
     "showing its path, which agent(s) compose it, whether an override file exists on disk, and "
     "whether the override switch is currently active."
 )
@@ -139,7 +139,14 @@ def chat_tools(
                 for path, agents in segment_agents.items():
                     override = read_override(data_dir, path)
                     has_override = override is not None
-                    enabled = bool(switch_map.get(path) is True and has_override)
+                    enabled = bool(
+                        switch_map.get(path) is True
+                        and has_override
+                        and (
+                            not path.startswith("extraction/")
+                            or (override is not None and override.strip())
+                        )
+                    )
                     rows.append(
                         {
                             "path": path,
@@ -153,7 +160,7 @@ def chat_tools(
                 return {
                     "note": (
                         "Settings → Prompts in the UI edits Teacher, Prober, Practice, Chat, Code "
-                        "(desktop app only), and Shared segments. side-chat/* segments are also listed here and "
+                        "(desktop app only), Extraction, and Shared segments. side-chat/* segments are also listed here and "
                         "can be overridden via files in <data_dir>/prompts/side-chat/."
                     ),
                     "segments": rows,
@@ -185,7 +192,9 @@ def chat_tools(
                 default_text = source_text(cleaned)
                 override_text = read_override(data_dir, cleaned)
                 enabled = bool(
-                    switch_map.get(cleaned) is True and override_text is not None
+                    switch_map.get(cleaned) is True
+                    and override_text is not None
+                    and (not cleaned.startswith("extraction/") or override_text.strip())
                 )
                 return {
                     "path": cleaned,
