@@ -126,3 +126,17 @@ test('a_selection_ending_in_another_message_offers_nothing', async () => {
 	document.dispatchEvent(new Event('selectionchange'));
 	await expect.element(screen.getByTestId('selection-toolbar')).not.toBeInTheDocument();
 });
+
+test('quoted_code_keeps_its_lines_and_leaves_out_the_line_numbers', async () => {
+	viewport = document.createElement('div');
+	const line = (n: number, text: string) =>
+		`<span class="code-line"><span class="select-none">${n}</span><span>${text}</span></span>`;
+	viewport.innerHTML = `<div data-source-entry-id="tutor-1"><pre><code>${line(1, 'a = 1')}${line(2, 'b = 2')}</code></pre></div>`;
+	document.body.append(viewport);
+	window.getSelection()!.selectAllChildren(viewport.firstElementChild!);
+	const handlers = props();
+	const screen = await render(LessonSelection, handlers);
+	document.dispatchEvent(new Event('selectionchange'));
+	await screen.getByRole('button', { name: 'Ask', exact: true }).click();
+	expect(handlers.onask).toHaveBeenCalledWith({ entry_id: 'tutor-1', quote: 'a = 1\nb = 2' });
+});

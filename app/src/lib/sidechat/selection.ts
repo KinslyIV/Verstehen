@@ -1,9 +1,10 @@
-const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, pre, tr, blockquote, div';
+const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, pre, tr, blockquote, div, .code-line';
 
-/** The selected text with formulas as their TeX source and a newline after each block. */
+/** The selected text with formulas as their TeX source, a newline after each block, and no UI labels. */
 export function selectedText(range: Range): string {
 	const holder = document.createElement('div');
 	holder.append(range.cloneContents());
+	for (const label of holder.querySelectorAll('.select-none')) label.remove();
 	for (const formula of holder.querySelectorAll('.katex')) {
 		const tex = formula.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
 		const display = formula.closest('.katex-display');
