@@ -92,7 +92,11 @@ export function parseProposal(details: unknown): Proposal | undefined {
 export function proposalOutcomes(entries: Entry[]): Map<string, ProposalOutcome> {
 	return new Map(
 		entries.flatMap((entry) => {
-			if (entry.kind !== 'marker' || entry.marker_type !== 'settings-proposal-outcome') return [];
+			if (
+				entry.kind !== 'marker' ||
+				!['settings-proposal-outcome', 'graph-proposal-outcome'].includes(entry.marker_type)
+			)
+				return [];
 			const details = asObject(entry.details);
 			if (typeof details?.tool_call_id !== 'string' || !Array.isArray(details.items)) return [];
 			return [[details.tool_call_id, details as unknown as ProposalOutcome] as const];

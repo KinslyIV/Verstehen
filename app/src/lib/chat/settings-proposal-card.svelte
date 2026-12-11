@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, CircleAlert, CircleSlash, LoaderCircle, SlidersHorizontal } from '@lucide/svelte';
+	import { Check, CircleAlert, CircleSlash } from '@lucide/svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		ApiError,
@@ -10,7 +10,7 @@
 		type ToolResult
 	} from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import ProposalShell from './proposal-shell.svelte';
 	import McpCommandChange from './mcp-command-change.svelte';
 	import PromptChange from './prompt-change.svelte';
 	import TerminalChange from './terminal-change.svelte';
@@ -88,22 +88,18 @@
 	}
 </script>
 
-<div
-	data-testid="settings-proposal-card"
-	data-state={outcome ? 'decided' : 'open'}
-	class="space-y-3 rounded-xl border bg-card p-4 text-sm text-card-foreground"
+<ProposalShell
+	prefix="settings-proposal"
+	label="Settings proposal"
+	summary={proposal?.summary}
+	decided={!!outcome}
+	{pending}
+	{error}
+	disabled={!onLaptop}
+	canApply={!!ticked.length}
+	ondecide={(action) => void decide(action)}
 >
-	<span
-		class="inline-flex items-center gap-1 rounded-md border bg-muted/40 px-2 py-0.5 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-	>
-		<SlidersHorizontal class="size-3" aria-hidden="true" /> Settings proposal
-	</span>
-	{#if !proposal}
-		<p class="text-muted-foreground">This proposal can no longer be read.</p>
-	{:else}
-		<p data-testid="settings-proposal-summary" class="font-medium break-words">
-			{proposal.summary}
-		</p>
+	{#if proposal}
 		<ul class="divide-y rounded-lg border bg-background/60">
 			{#each proposal.items as item (item.id)}
 				{@const decided = outcomeOf(item.id)}
@@ -181,36 +177,8 @@
 				Apply on your laptop: this proposal changes the terminals, which exist only there.
 			</p>
 		{/if}
-		{#if !outcome}
-			<div class="flex flex-wrap items-center justify-end gap-2">
-				<Button
-					variant="ghost"
-					size="sm"
-					disabled={!!pending || !onLaptop}
-					onclick={() => void decide('dismiss')}
-				>
-					{#if pending === 'dismiss'}
-						<LoaderCircle class="size-3.5 animate-spin" aria-hidden="true" /> Dismissing…
-					{:else}Dismiss{/if}
-				</Button>
-				<Button
-					size="sm"
-					disabled={!!pending || !ticked.length || !onLaptop}
-					onclick={() => void decide('apply')}
-				>
-					{#if pending === 'apply'}
-						<LoaderCircle class="size-3.5 animate-spin" aria-hidden="true" /> Applying…
-					{:else}Apply{/if}
-				</Button>
-			</div>
-		{/if}
-		{#if error && !outcome}
-			<p role="alert" data-testid="settings-proposal-error" class="text-xs text-destructive">
-				{error}
-			</p>
-		{/if}
 	{/if}
-</div>
+</ProposalShell>
 
 {#snippet change(current: string, proposed: string)}
 	<p data-testid="settings-proposal-change" class="wrap-anywhere">

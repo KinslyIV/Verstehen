@@ -79,3 +79,24 @@ test('the_code_section_is_left_out_of_the_prompts_of_a_non_desktop_client', () =
 	]);
 	expect(sections[5].segments.map((s) => s.usage)).toEqual(['Used by Chat']);
 });
+
+test('extraction_has_whole_lesson_and_notes_prompts_and_shows_code_sessions_only_on_desktop', () => {
+	const view: PromptSegments = {
+		teacher: [],
+		prober: [],
+		practice: [],
+		chat: [],
+		code: [],
+		extraction: [
+			segment('extraction/10-lessons.md'),
+			segment('extraction/20-notes.md'),
+			segment('extraction/30-code-sessions.md')
+		]
+	};
+	const rows = (desktop: boolean) =>
+		sectionedSegments(view, desktop)
+			.find((s) => s.id === 'extraction')!
+			.segments.map((s) => segmentName(s.path));
+	expect(rows(false)).toEqual(['Lessons', 'Notes']);
+	expect(rows(true)).toEqual(['Lessons', 'Notes', 'Code sessions']);
+});

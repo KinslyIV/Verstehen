@@ -4,7 +4,6 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from verstehen.graph.model import get_graph
 from verstehen.graph.snapshot import source_file_label
 from verstehen.store.graph import (
     GraphLedger,
@@ -46,7 +45,7 @@ def known_source_ids(ledger: GraphLedger, session_ids: set[str]) -> set[str]:
         | {source.id for source in ledger.sources}
         | {
             point.session_id
-            for node in get_graph(ledger).nodes
+            for node in [*ledger.nodes, *ledger.chains]
             for point in node.provenance
         }
     )
@@ -72,7 +71,7 @@ def source_directory(ledger: GraphLedger, sessions: list[Session]) -> SourceDire
             file_path=source.file_path,
             created_at=source.imported_at,
         )
-    for node in get_graph(ledger).nodes:
+    for node in [*ledger.nodes, *ledger.chains]:
         for point in node.provenance:
             entries.setdefault(
                 point.session_id,

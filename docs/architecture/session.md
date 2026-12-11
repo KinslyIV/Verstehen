@@ -57,7 +57,7 @@ Frontend, `app/src/`:
   messages and skips `problem-dismissed`, and settlement skips extraction.
 - **Chat sessions** (`kind = "chat"`) run the `chat` role (the strong slot) with the read-only
   inspection tools, `prepare_session` (in `STREAMED_RESULT_TOOLS` so Launch Card metadata streams
-  live), learner-file tools, `research`/`pdf` jobs, and plugin toolsets targeting `"chat"`.
+  live), `propose_settings_change`, `propose_graph_changes`, learner-file tools, `research`/`pdf` jobs, and plugin toolsets targeting `"chat"`.
   `TurnService` skips probe handoffs for `chat`, `SessionService` reports `coverage = None`, and
   `turn-settled` carries `kind` so plugin observers ignore Chat turns while sidebar/stats refresh
   normally.
@@ -308,3 +308,5 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
 - **Reserve the handoff before publishing settlement.** The reservation keeps
   `turn_in_flight = true` and holds stream listeners on `handoff_ready` until the Teacher claims
   the turn or the start fails. The frontend follows the server-started turn.
+
+**Graph proposals** (`api/graph_proposals.py`, `session/graph_proposals.py`): the saved `propose_graph_changes` result is the sole apply input. Shared helpers in `session/proposals.py` check the saved result, idle/undecided state and build outcome markers for both settings and graph proposals. Graph Apply takes `ExtractionService.deleting_graph` before recording anything; a running extraction returns 409 and leaves the card open. It reserves the session, rechecks its existence inside one GraphStore transaction, compares every selected item's snapshot to the transaction's initial ledger, then applies valid items. Unticked items are dismissed; a chain needs its selected, successfully applied local ideas. Graph rows and the `graph-proposal-outcome` marker commit together. Dismiss writes only the marker and is allowed during extraction. Both cards share `chat/proposal-shell.svelte`; graph checkboxes disable a chain until its new ideas are selected. Saved outcomes survive reload and project per-item applied/stale/failed/dismissed results into the agent's next turn.

@@ -151,6 +151,8 @@ are known gaps until a milestone ports them or a decision records the difference
 
 ## Known gaps
 
+- **Delayed graph assertions:** a peer link with a fresh sync id can recreate a merged/deleted node as a half-node. Logical-node deletion/redirection is not represented by the current sync protocol. A reproducer is in `backend/tests/sync/test_graph_writing.py`; a protocol decision is needed.
+
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 

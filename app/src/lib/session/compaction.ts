@@ -51,7 +51,8 @@ const skippedMarkers = [
 	'plan-block',
 	'side-question',
 	'side-question-told',
-	'settings-proposal-outcome'
+	'settings-proposal-outcome',
+	'graph-proposal-outcome'
 ];
 
 /** The failed reply at the end of the log, skipping tool results and display markers. */

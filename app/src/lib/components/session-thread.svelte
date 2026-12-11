@@ -62,6 +62,7 @@
 	import { asObject } from '#lib/questions/question-input.js';
 	import ProbeAssessment from '#lib/teaching/probe-assessment.svelte';
 	import PrepareSessionCard from '#lib/chat/prepare-session-card.svelte';
+	import GraphProposalCard from '#lib/chat/graph-proposal-card.svelte';
 	import SettingsProposalCard from '#lib/chat/settings-proposal-card.svelte';
 	import { proposalOutcomes } from '#lib/chat/settings-proposal.js';
 	import ToolCallCard from '#lib/teaching/tool-call-card.svelte';
@@ -686,6 +687,12 @@
 					<ProbeAssessment args={item.args} result={item.result} />
 				{:else if item.kind === 'prepared-session'}
 					<PrepareSessionCard result={item.result} sessionId={id} />
+				{:else if item.kind === 'graph-proposal'}
+					<GraphProposalCard
+						result={item.result}
+						sessionId={id}
+						saved={outcomes.get(item.result.tool_call_id)}
+					/>
 				{:else if item.kind === 'settings-proposal'}
 					<SettingsProposalCard
 						result={item.result}

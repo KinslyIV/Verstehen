@@ -89,6 +89,14 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Whole extractor prompts are editable; the auditor stays fixed.** Alternative: expose fragments or the auditor too. Consequence: the learner controls each complete extractor instruction while reconciliation remains fixed.
 - **Blank extraction overrides use the shipped default.** Alternative: send empty instructions. Consequence: an accidentally empty file retains extraction guidance.
 
+- **Duplicate checks run before graph preview.** Alternative: ask the auditor on Apply. Consequence: the learner sees the exact matched idea; Apply makes no model calls, and changed targets become stale.
+- **A running extraction refuses the whole graph Apply before any outcome.** Alternative: queue or partially apply. Consequence: the card stays open for a deliberate retry; Dismiss is still available.
+- **Chat is a graph provenance source.** Alternative: attribute its changes to a synthetic notes source. Consequence: folders, labels, costs and deletion use the originating Chat session; coverage and extraction remain off.
+- **Exact repeats of an edited identity's old statement are updated in link rows too.** Alternative: edit only the first row. Consequence: the old statement cannot reappear as an alias; provenance and other wordings remain.
+- **Chain additions snapshot the chain ledger as well as their endpoints.** Alternative: compare endpoints only. Consequence: changed reasoning makes a proposal stale before a new redundancy could surprise the learner.
+- **The graph proposal tool is assembled in the graph feature layer and injected by TurnService.** Alternative: put graph service dependencies in teaching/chat. Consequence: the existing import direction stays intact.
+- **Delayed peer half-nodes remain a reported sync limitation.** Alternative: invent logical-node tombstones or merge redirections in this feature. Consequence: old peer assertions can recreate removed ids until a separate protocol decision is implemented.
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
@@ -213,7 +221,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Third session kind (`kind = "chat"`, **Chat**):** Verstehen-only (no LearnHarness counterpart),
   sitting alongside **Teaching** (`teach`) and **Practice** (`practice`) (`0011_chat_sessions.sql`).
   Uses the **Main (`strong`)** slot by default, exposes its own prompt segments in **Settings →
-  Prompts**, skips graph extraction, coverage, the Chains table, and plugin `turn-settled`
+  Prompts**, skips graph extraction, coverage, and plugin `turn-settled`
   observers, supports opt-in plugin agent hooks (`agents=["chat"]`) and `top-bar` actions
   (`sessions: ['chat']`), and provides 9 read-only inspection tools (prompts, MCP servers without environment values, non-secret
   settings/account/search-key status, sessions and folders, canonical graph nodes and chains,
@@ -393,3 +401,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 ### Editable extraction prompts
 
 - Lessons, Notes and Code sessions expose whole extraction prompts in Settings → Prompts, unlike LearnHarness's fixed extractor instructions. Defaults remain byte-identical; the auditor remains fixed.
+
+### Chat graph proposals
+
+- Chat is Verstehen-only. `propose_graph_changes` shows learner-approved additions, edits, deletion and merges; nothing is written until selected Apply. Additions use the fixed auditor before preview, graph writes have Chat-session provenance and no coverage/checkpoints, and Code agents remain read-only.

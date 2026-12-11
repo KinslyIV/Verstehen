@@ -33,6 +33,7 @@ from verstehen.api.code_agent import router as code_agent_router
 from verstehen.api.code_mcp import CodeMcpEndpoint
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.graph import router as graph_router
+from verstehen.api.graph_proposals import router as graph_proposals_router
 from verstehen.api.health import router
 from verstehen.api.images import router as images_router
 from verstehen.api.jobs import router as jobs_router
@@ -81,6 +82,7 @@ from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH, antigravity_
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
+from verstehen.session.graph_proposals import GraphProposalService
 from verstehen.session.jobs import JobService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
@@ -524,6 +526,14 @@ def create_app(
                 sync_store,
                 prompt_edit_lock,
             )
+            app.state.graph_proposal_service = GraphProposalService(
+                sessions_store,
+                entries_store,
+                graph_store,
+                runtimes,
+                notifications,
+                extraction_service,
+            )
             app.state.settings_proposal_service = SettingsProposalService(
                 sessions_store,
                 entries_store,
@@ -747,6 +757,7 @@ def create_app(
     )
     app.include_router(terminal_ws_router)
     app.include_router(settings_proposals_router)
+    app.include_router(graph_proposals_router)
     app.include_router(images_router)
     app.include_router(jobs_router)
     app.include_router(side_chats_router)

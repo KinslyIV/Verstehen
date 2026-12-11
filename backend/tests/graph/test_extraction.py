@@ -2440,3 +2440,35 @@ def test_extraction_prompt_reads_wait_for_edits_and_blank_overrides_fall_back(tm
             assert await pending == "NEW WHOLE PROMPT"
 
     asyncio.run(scenario())
+
+
+def test_an_extraction_run_keeps_one_prompt_snapshot_across_batches_and_later_runs_read_edits(
+    tmp_path,
+):
+    seen: list[str] = []
+    override = tmp_path / "prompts/extraction/20-notes.md"
+
+    async def respond(messages, info):
+        if script_role.get() == "auditor":
+            return tool_response("submit_review", {"links": []})
+        seen.append(str(messages[0].parts[0].content))
+        override.write_text("SECOND WHOLE PROMPT")
+        return tool_response("submit_findings", {"propositions": [], "chains": []})
+
+    async def scenario():
+        async with pipeline(tmp_path, respond) as service:
+            override.parent.mkdir(parents=True)
+            override.write_text("FIRST WHOLE PROMPT")
+            await service.settings_store.set(
+                "agent.prompts", {"extraction/20-notes.md": True}
+            )
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            text = "a" * 2100 + "\n" + "b" * 2100
+            await service.import_notes("notes.md", text)
+            assert seen == ["FIRST WHOLE PROMPT", "FIRST WHOLE PROMPT"]
+            await service.import_notes("notes.md", text)
+            assert seen[2:] == ["SECOND WHOLE PROMPT", "SECOND WHOLE PROMPT"]
+
+    asyncio.run(scenario())

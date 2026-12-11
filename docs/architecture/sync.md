@@ -140,3 +140,5 @@ time):
 - **Server ChatGPT sign-in** runs the ChatGPT login on the server through a temporary SSH tunnel of
   port 1455, so the browser on the laptop completes it. Claude Code on the server is installed and
   signed in by hand.
+
+**Chat graph edits:** migration 0021 gates the new `graph-proposal-outcome` marker against older peers. Edited identities and rewritten merge rows use the existing fresh-sync-id plus tombstone replacement path; two-device tests check convergence and identity-before-links ordering. A late new link targeting a removed logical node can still recreate a half-node because the protocol tombstones sync ids only; this remains a documented limitation requiring a separate decision.

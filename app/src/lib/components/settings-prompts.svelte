@@ -173,7 +173,10 @@
 							</Button>
 							<span class="w-[20ch] text-xs text-muted-foreground">
 								In use: <span class="text-foreground">
-									{segment.enabled ? 'Your version' : 'Default'}
+									{segment.enabled &&
+									!(segment.path.startsWith('extraction/') && !segment.override_text?.trim())
+										? 'Your version'
+										: 'Default'}
 								</span>
 							</span>
 							<Switch.Root

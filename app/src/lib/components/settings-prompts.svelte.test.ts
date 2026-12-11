@@ -380,3 +380,21 @@ test('closing_a_dialog_returns_focus_to_the_segments_row', async () => {
 	await expect.element(dialog).not.toBeInTheDocument();
 	await expect.element(row).toHaveFocus();
 });
+
+test('an_enabled_blank_extraction_override_shows_the_default_in_use', async () => {
+	const path = 'extraction/10-lessons.md';
+	overrides[path] = ' \n ';
+	enabled[path] = true;
+	vi.mocked(api.getPrompts).mockResolvedValue({
+		teacher: [],
+		prober: [],
+		practice: [],
+		chat: [],
+		code: [],
+		extraction: [segment(path)]
+	});
+	const screen = await render(SettingsPrompts);
+	const row = screen.getByTestId(`prompt-row-${path}`);
+	await expect.element(row.getByText('Default', { exact: true })).toBeVisible();
+	await expect.element(row.getByRole('switch')).toBeChecked();
+});

@@ -926,3 +926,47 @@ def test_calls_arriving_during_execution_share_the_next_tool_batch(
             )
 
     asyncio.run(scenario())
+
+
+def test_antigravity_chat_can_propose_graph_edits_that_only_apply_writes(
+    tmp_path, fake_agy
+):
+    from verstehen.session.proposals import ProposalOutcome
+    from verstehen.store.graph import GraphNode
+
+    async def scenario():
+        async with running_app(tmp_path, fake_agy()) as app:
+            graph = app.state.extraction_service.graph_store
+            async with graph.transaction() as ledger:
+                ledger.nodes.append(
+                    GraphNode(id="n_a", name="Original", statement="A true statement.")
+                )
+            sid = await new_chat(app)
+            arguments = json.dumps(
+                {
+                    "summary": "Clarify the label",
+                    "items": [
+                        {"kind": "edit_idea", "node_id": "n_a", "name": "Clear label"}
+                    ],
+                }
+            )
+            await say(
+                app,
+                sid,
+                f"CALL propose_graph_changes {arguments}\nSAY Review the card.",
+            )
+            result = next(
+                e for e in await entries(app, sid) if isinstance(e, ToolResultEntry)
+            )
+            assert result.tool_name == "propose_graph_changes" and not result.is_error
+            assert (await graph.read()).nodes[0].name == "Original"
+            outcome = await app.state.graph_proposal_service.apply(
+                sid, result.tool_call_id, ["item-1"]
+            )
+            assert (
+                isinstance(outcome, ProposalOutcome)
+                and outcome.items[0].status == "applied"
+            )
+            assert (await graph.read()).nodes[0].name == "Clear label"
+
+    asyncio.run(scenario())

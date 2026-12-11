@@ -103,10 +103,10 @@ Frontend, `app/src/lib/`:
 - **Chat sessions** (`kind = "chat"`) skip probing, planning, extraction, and plugin `turn-settled`
   observers (plugin agent hooks that target `chat` apply) and run the
   general chat agent (`teaching/chat/agent.py`): `chat/*.md` plus `CHAT_SHARED_FRAGMENTS` (voice,
-  accuracy, learner files, side conversations, formatting; no `system-prompt.md`), the 11 built-in
+  accuracy, learner files, side conversations, formatting; no `system-prompt.md`), the built-in
   chat tools (`list_prompts`, `read_prompt`, `read_settings`, `list_sessions_and_folders`,
   `list_graph_nodes`, `read_graph_node`, `read_session`, `read_app_guide`, `read_mcp_servers`,
-  `prepare_session`, `propose_settings_change`; `read_mcp_servers` is offered only when the MCP
+  `prepare_session`, `propose_settings_change`, `propose_graph_changes`; `read_mcp_servers` is offered only when the MCP
   Servers plugin is running at turn setup, and refuses if it is disabled mid-turn), the
   learner-file tools, and `research` / `pdf` background jobs (under Settings → Tools and background
   consent). `read_settings` exposes only non-secret settings, safe account metadata, and boolean
@@ -211,3 +211,5 @@ Frontend, `app/src/lib/`:
   `teaching/prompts/`; `verstehen --self-check` now fails when a prompt folder is missing.
 
 **Extraction prompts:** `extraction/10-lessons.md`, `20-notes.md`, and `30-code-sessions.md` are whole prompts listed in the Extraction section and Chat prompt tools. They compose no shared fragments; enabled blank overrides fall back to their default. The fixed auditor is excluded.
+
+**Chat graph proposals:** `graph/proposal_tool.py` adds `propose_graph_changes` only to the Chat agent (including its Antigravity tool host). It previews learner-requested or agreed graph changes after reading the affected nodes. Additions use the usual foreground candidate/auditor stage before preview; the auditor keeps its fixed prompt. The model receives an acknowledgement and later the `graph-proposal-outcome` marker. Code knowledge tools remain read-only. The graph card streams through `STREAMED_RESULT_TOOLS` and response prose like settings proposals.
