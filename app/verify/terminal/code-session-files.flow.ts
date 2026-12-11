@@ -84,7 +84,7 @@ test('code-session-files', async ({
 	await expect(pdf.locator('.textLayer').first()).toContainText('Limits describe approach.');
 	await expect(page.getByTestId('pdf-ask-page')).toHaveCount(0);
 	await dragSelect(page, pdfTextSpan(page, 1, 'Limits describe approach.'));
-	await expect(page.getByTestId('file-selection-toolbar')).toHaveCount(0);
+	await expect(page.getByTestId('selection-toolbar')).toHaveCount(0);
 	await page.screenshot({
 		path: testInfo.outputPath('code-files-pdf.png'),
 		animations: 'disabled'
