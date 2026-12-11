@@ -151,10 +151,13 @@ are known gaps until a milestone ports them or a decision records the difference
 
 ## Known gaps
 
-- **Delayed graph assertions:** a peer link with a fresh sync id can recreate a merged/deleted node as a half-node. Logical-node deletion/redirection is not represented by the current sync protocol. A reproducer is in `backend/tests/sync/test_graph_writing.py`; a protocol decision is needed.
-
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
+
+- **Delayed graph assertions:** a peer link with a fresh sync id can recreate a merged/deleted node as a half-node. Logical-node deletion/redirection is not represented by the current sync protocol. A reproducer is in `backend/tests/sync/test_graph_writing.py`; a protocol decision is needed.
+- **Graph changes on two devices before they sync:** editing the same idea on both leaves two
+  identity rows, and each device can show a different wording; an edit can bring back an idea the
+  other deleted; one proposal card applied differently on both keeps both sets of changes.
 
 - **Antigravity Chat still needs a complete real `agy` hand check.** Only its start,
   sign-in, model list, and tool discovery were checked for real. Try a Chat turn with tools,

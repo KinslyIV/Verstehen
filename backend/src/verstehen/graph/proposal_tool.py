@@ -1,3 +1,6 @@
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from pydantic import Field
@@ -16,6 +19,24 @@ from verstehen.graph.prompts import AUDITOR_INSTRUCTIONS
 from verstehen.graph.proposals import build_graph_proposal, validate_changes
 from verstehen.graph.writing import AddIdea, GraphChange
 from verstehen.teaching.tool_schema import TeachingToolSchema
+
+AUDIT_WAIT_SECONDS = 30
+
+
+@asynccontextmanager
+async def audit_turn(lock: asyncio.Lock) -> AsyncGenerator[None]:
+    """Hold the audit lock, but don't spend a tool call's whole time limit waiting for it."""
+    try:
+        async with asyncio.timeout(AUDIT_WAIT_SECONDS):
+            await lock.acquire()
+    except TimeoutError as error:
+        raise ValueError(
+            "A graph extraction is being checked. Try again in a minute."
+        ) from error
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def graph_proposal_tool(
@@ -52,7 +73,7 @@ def graph_proposal_tool(
             )
             matches: dict[str, str] = {}
             if findings.propositions:
-                async with extraction_service.audit_lock:
+                async with audit_turn(extraction_service.audit_lock):
                     prompt, tools = await prepare_auditor_review(
                         extraction_service.graph_store,
                         extraction_service.sessions_store,

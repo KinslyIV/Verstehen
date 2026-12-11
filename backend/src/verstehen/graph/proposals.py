@@ -165,6 +165,7 @@ def build_graph_proposal(
     validate_changes(ledger, changes)
     items: list[GraphProposalItem] = []
     errors: list[str] = []
+    announced: set[str] = set()
     local_items = {
         c.id: f"item-{i}" for i, c in enumerate(changes, 1) if isinstance(c, AddIdea)
     }
@@ -227,6 +228,7 @@ def build_graph_proposal(
                         preview.before = [describe_chain(ledger, change.chain_id)]
                     apply_change(copy, change, "preview", {})
                     surviving = {c.id for c in copy.chains}
+                    announced.update({c.id for c in ledger.chains} - surviving)
                     preview.dropped_chains = list(
                         dict.fromkeys(
                             describe_chain(ledger, c.id)
@@ -259,6 +261,12 @@ def build_graph_proposal(
                 errors.append(
                     f"{item.id}: these changes conflict when combined: {error}"
                 )
+        kept = {c.id for c in combined.chains}
+        if {c.id for c in ledger.chains} - kept - announced:
+            errors.append(
+                "Together these changes remove a chain that no single item removes. "
+                "Propose the merges on separate cards."
+            )
     if errors:
         raise ValueError(
             "Nothing was proposed. Fix these items and call again:\n"

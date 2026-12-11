@@ -118,12 +118,13 @@ def test_merge_keeps_identity_and_provenance_rewrites_chains_and_cleans_position
     graph.positions = {
         "n_b": Position(x=1, y=2),
         "arg_one": Position(x=3, y=4),
-        "arg_three": Position(x=3, y=4),
+        "arg_two": Position(x=3, y=4),
     }
     dropped = merge_ideas(
         graph, MergeIdeas(kind="merge_ideas", keep_id="n_a", merge_ids=["n_b"])
     )
-    assert set(dropped) == {"arg_one", "arg_three"}
+    assert set(dropped) == {"arg_one", "arg_two"}
+    assert [c.id for c in graph.chains] == ["arg_three"]
     assert graph.chains[0].premises == ["n_c"] and graph.chains[0].conclusion == "n_a"
     assert graph.chains[0].provenance[0].session_id == "third"
     assert not graph.positions
@@ -234,4 +235,30 @@ def test_a_chain_made_duplicate_by_a_merge_on_the_same_card_refuses_the_whole_ca
         MergeIdeas(kind="merge_ideas", keep_id="n_c", merge_ids=["n_b"]),
     ]
     with pytest.raises(ValueError, match="conflict when combined"):
+        build_graph_proposal(graph, changes, "Review", {})
+
+
+def test_merging_a_premise_into_its_conclusion_never_invents_a_shorter_chain():
+    graph = ledger()
+    graph.chains = [
+        GraphChain(id="arg_both", premises=["n_a", "n_c"], conclusion="n_b")
+    ]
+    dropped = merge_ideas(
+        graph, MergeIdeas(kind="merge_ideas", keep_id="n_a", merge_ids=["n_b"])
+    )
+    assert dropped == ["arg_both"] and not graph.chains
+
+
+def test_merges_that_only_together_remove_a_chain_refuse_the_card():
+    graph = ledger()
+    graph.nodes.append(GraphNode(id="n_d", name="D", statement="Fourth"))
+    graph.chains = [
+        GraphChain(id="arg_one", premises=["n_a"], conclusion="n_c"),
+        GraphChain(id="arg_two", premises=["n_b"], conclusion="n_d"),
+    ]
+    changes: list[GraphChange] = [
+        MergeIdeas(kind="merge_ideas", keep_id="n_a", merge_ids=["n_b"]),
+        MergeIdeas(kind="merge_ideas", keep_id="n_c", merge_ids=["n_d"]),
+    ]
+    with pytest.raises(ValueError, match="separate cards"):
         build_graph_proposal(graph, changes, "Review", {})

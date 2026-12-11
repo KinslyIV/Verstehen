@@ -138,8 +138,7 @@ def merge_ideas(ledger: GraphLedger, change: MergeIdeas) -> list[str]:
         premises = list(
             dict.fromkeys(change.keep_id if n in away else n for n in row.premises)
         )
-        premises = [n for n in premises if n != conclusion]
-        if not premises:
+        if conclusion in premises:
             dropped.append(row.id)
             continue
         line = row.model_copy(

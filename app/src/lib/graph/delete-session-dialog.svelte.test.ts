@@ -47,3 +47,21 @@ test('chat_without_graph_provenance_keeps_the_simple_delete_dialog', async () =>
 	});
 	await expect.element(screen.getByTestId('delete-traces-checkbox')).not.toBeInTheDocument();
 });
+
+test('chat_delete_waits_for_the_graph_lookup_and_offers_traces_when_it_fails', async () => {
+	let fail = () => {};
+	vi.mocked(api.getGraph).mockReturnValue(
+		new Promise((_, reject) => {
+			fail = () => reject(new Error('offline'));
+		})
+	);
+	const screen = await render(DeleteSessionDialog, {
+		session,
+		onclose: vi.fn(),
+		ondeleted: vi.fn()
+	});
+	await expect.element(screen.getByTestId('delete-confirm')).toBeDisabled();
+	fail();
+	await expect.element(screen.getByTestId('delete-traces-checkbox')).toBeVisible();
+	await expect.element(screen.getByTestId('delete-confirm')).toBeEnabled();
+});

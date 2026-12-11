@@ -288,6 +288,25 @@ def test_auditor_failure_is_a_tool_failure_with_no_card(tmp_path):
     asyncio.run(run())
 
 
+def test_a_busy_auditor_refuses_the_proposal_instead_of_waiting_out_the_tool_limit(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr("verstehen.graph.proposal_tool.AUDIT_WAIT_SECONDS", 0.01)
+
+    async def respond(messages, info):
+        raise AssertionError("the auditor must not run")
+
+    async def run():
+        async with pipeline(tmp_path, respond) as extraction:
+            tool = graph_proposal_tool(extraction, "chat")
+            change = {"kind": "add_idea", "id": "p1", "name": "A", "statement": "B"}
+            async with extraction.audit_lock:
+                with pytest.raises(ToolFailed, match="Try again in a minute"):
+                    await tool.function(CHANGES.validate_python([change]), "Review")
+
+    asyncio.run(run())
+
+
 def test_graph_proposal_routes_map_refusals_and_success(tmp_path):
     app = create_app(Settings(tmp_path))
     with TestClient(app, headers={"host": "localhost"}) as client:

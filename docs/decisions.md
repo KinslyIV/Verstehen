@@ -95,6 +95,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Exact repeats of an edited identity's old statement are updated in link rows too.** Alternative: edit only the first row. Consequence: the old statement cannot reappear as an alias; provenance and other wordings remain.
 - **Chain additions snapshot the chain ledger as well as their endpoints.** Alternative: compare endpoints only. Consequence: changed reasoning makes a proposal stale before a new redundancy could surprise the learner.
 - **The graph proposal tool is assembled in the graph feature layer and injected by TurnService.** Alternative: put graph service dependencies in teaching/chat. Consequence: the existing import direction stays intact.
+- **A merge drops any chain whose conclusion would become one of its own premises.** Alternative: remove only that premise. Consequence: no reasoning is invented that the original never claimed; the preview lists the removed chain.
+- **A new idea's duplicate check is not repeated on Apply.** Alternative: make it stale whenever the graph changed. Consequence: an idea extracted in between can be added twice, to be merged later.
+- **Two devices deciding one card, or editing one idea, before syncing keep both sets of changes.** Alternative: settle decisions on one device, or a sync winner per idea. Consequence: the devices can show different wordings or outcomes ([known gap](roadmap.md#known-gaps)).
 - **Delayed peer half-nodes remain a reported sync limitation.** Alternative: invent logical-node tombstones or merge redirections in this feature. Consequence: old peer assertions can recreate removed ids until a separate protocol decision is implemented.
 
 ## Constraints

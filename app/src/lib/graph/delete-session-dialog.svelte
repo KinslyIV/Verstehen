@@ -16,8 +16,9 @@
 		onclose: () => void;
 		ondeleted: (id: string) => void;
 	} = $props();
-	let hasTraces = $state(false);
-	const graphSource = $derived(extractsToGraph(session.kind) || hasTraces);
+	let hasTraces = $state<boolean>();
+	const checkingTraces = $derived(session.kind === 'chat' && hasTraces === undefined);
+	const graphSource = $derived(extractsToGraph(session.kind) || hasTraces === true);
 	onMount(() => {
 		if (session.kind === 'chat')
 			void getGraph().then(
@@ -30,7 +31,9 @@
 							(c.provenance ?? []).some((p) => p.session_id === session.id)
 						);
 				},
-				() => {}
+				() => {
+					hasTraces = true;
+				}
 			);
 	});
 	let traces = $state(false);
@@ -39,7 +42,7 @@
 
 	/** The mode follows the checkbox, so Try again is Delete pressed again. */
 	export async function run() {
-		if (busy) return;
+		if (busy || checkingTraces) return;
 		const mode: DeleteMode = traces && graphSource ? 'delete-nodes' : 'preserve-graph';
 		busy = true;
 		failure = undefined;
@@ -127,7 +130,7 @@
 			<Button
 				variant="destructive"
 				data-testid="delete-confirm"
-				disabled={busy}
+				disabled={busy || checkingTraces}
 				onclick={() => void run()}
 			>
 				{busy ? 'Deleting…' : 'Delete'}
