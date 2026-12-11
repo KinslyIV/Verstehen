@@ -87,6 +87,7 @@ export class StationsState {
 			if (cause instanceof ApiError && cause.status === 404) {
 				this.plan = undefined;
 				this.planMissing = true;
+				this.planFailure = '';
 			} else this.planFailure = (cause as Error).message;
 		}
 	}

@@ -218,11 +218,13 @@ merges.
   scoped `make check` runs and 2 of 3 isolated runs on `feat/station-practice`, 2026-12-11; a base-commit comparison was inconclusive because the scratch worktree failed 17 tests
   for environment reasons), `backend/tests/teaching/test_chat.py::test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials`
   (an `asyncio` `TimeoutError` once in a scoped backend run on the same branch, 2026-12-11; it
-  passed 3 of 3 alone and in the next full run), the thinking auto-close timer,
+  passed 3 of 3 alone and in the next full run, then timed out again in a later scoped run), the thinking auto-close timer,
   `teaching-handoff`,
   `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
-  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07), `graph-canvas`
+  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07;
+  on loaded Pixal, 2026-12-11, it failed 3 of 3 on both `origin/dev` `138777b` and
+  `feat/station-practice`), `graph-canvas`
   (30 s test timeout in the same full run; both were its first two flows and passed when rerun),
   and `question-layout-reading-position` (`before.top` read `-12.5` instead of `>= 0` once during a
   full `make verify` on `feat/files-panel-refresh`, 2026-12-10, and passed on rerun; untouched on

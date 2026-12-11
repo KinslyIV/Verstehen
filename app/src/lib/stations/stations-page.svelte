@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { ArrowLeft } from '@lucide/svelte';
+	import type { Station, StationPlan } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SetupDialog from '#lib/components/setup-dialog.svelte';
 	import { cn } from '#lib/utils.js';
@@ -16,13 +18,17 @@
 	const selected = $derived(page.url.searchParams.get('session') ?? undefined);
 	const plan = $derived(stations.plan);
 
-	let leaving = false;
+	let navigations = 0;
+	beforeNavigate(() => void navigations++);
+
+	/** A launch may open its session only if the learner has not started going elsewhere since. */
+	function practice(plan: StationPlan, station: Station) {
+		const started = navigations;
+		void launch.start(plan, station, () => navigations === started);
+	}
 
 	$effect(() => stations.select(selected));
-	onDestroy(() => {
-		leaving = true;
-		stations.dispose();
-	});
+	onDestroy(() => stations.dispose());
 </script>
 
 {#snippet failure(message: string)}
@@ -98,12 +104,7 @@
 									launching={launch.isLaunching(plan, station)}
 									disabled={launch.busy}
 									failure={launch.failureOf(plan, station)}
-									onpractice={() =>
-										void launch.start(
-											plan,
-											station,
-											() => !leaving && selected === plan.session_id
-										)}
+									onpractice={() => practice(plan, station)}
 								/>
 							{/each}
 							{#if plan.not_placed.length > 0}

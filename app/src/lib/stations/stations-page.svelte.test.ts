@@ -10,8 +10,10 @@ const { location, gotoCalls } = vi.hoisted(() => ({
 	location: { url: new URL('http://localhost/stations') },
 	gotoCalls: vi.fn()
 }));
+const navigation = vi.hoisted(() => ({ listeners: [] as (() => void)[] }));
 vi.mock('$app/state', () => ({ page: location }));
 vi.mock('$app/navigation', () => ({
+	beforeNavigate: (callback: () => void) => navigation.listeners.push(callback),
 	goto: async (...args: unknown[]) => {
 		gotoCalls(...args);
 	}
@@ -205,4 +207,20 @@ test('an_unsolved_idea_shows_zero_times', async () => {
 		.getByRole('button', { name: /Station b/ })
 		.click();
 	await expect.element(card('Station b').getByTestId('idea-solved').last()).toHaveTextContent('0×');
+});
+
+test('a_launch_never_overrides_a_navigation_the_learner_has_started', async () => {
+	let created!: (value: { id: string }) => void;
+	vi.mocked(api.createSession).mockReturnValueOnce(new Promise((done) => (created = done)));
+	await render(StationsPage);
+	await card('Station c').getByRole('button', { name: 'Practice' }).click();
+	await vi.waitFor(() => expect(api.createSession).toHaveBeenCalledOnce());
+	for (const listener of navigation.listeners) listener();
+	created({ id: 'practice-new' });
+	await vi.waitFor(() =>
+		expect(sessionStorage.getItem('verstehen.opening.practice-new')).not.toBeNull()
+	);
+	expect(gotoCalls).not.toHaveBeenCalled();
+	await card('Station c').getByRole('button', { name: 'Practice' }).click();
+	await vi.waitFor(() => expect(gotoCalls).toHaveBeenCalledOnce());
 });

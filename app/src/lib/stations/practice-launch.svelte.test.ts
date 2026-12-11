@@ -50,6 +50,8 @@ test('a_station_slug_shared_by_two_plans_never_reuses_the_other_plans_request_id
 	await launch.start(planOf('B'), station, () => true);
 	const [first, second] = vi.mocked(api.createSession).mock.calls;
 	expect(second[5]).not.toBe(first[5]);
+	await launch.start(planOf('A'), station, () => true);
+	expect(vi.mocked(api.createSession).mock.calls[2][5]).toBe(first[5]);
 });
 
 test('a_launch_finishing_after_the_learner_moved_on_stashes_the_opening_without_navigating', async () => {

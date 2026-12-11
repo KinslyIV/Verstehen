@@ -15,7 +15,7 @@ export class PracticeLaunch {
 	setup = $state(false);
 	failure = $state<{ key: string; message: string }>();
 
-	private attempt: { key: string; requestId: string } | undefined;
+	private requestIds: Record<string, string> = {};
 
 	get busy(): boolean {
 		return this.launching !== undefined;
@@ -42,7 +42,7 @@ export class PracticeLaunch {
 				this.setup = true;
 				return;
 			}
-			if (this.attempt?.key !== key) this.attempt = { key, requestId: crypto.randomUUID() };
+			const requestId = (this.requestIds[key] ??= crypto.randomUUID());
 			const { title, graphContext, opening } = practiceRequest(plan, station);
 			const created = await createSession(
 				title,
@@ -50,10 +50,10 @@ export class PracticeLaunch {
 				graphContext,
 				'practice',
 				undefined,
-				this.attempt.requestId
+				requestId
 			);
 			stashOpening(created.id, opening);
-			this.attempt = undefined;
+			delete this.requestIds[key];
 			if (isCurrent()) await goto(resolve('/(lesson)/session/[id]', { id: created.id }));
 		} catch (cause) {
 			if (cause instanceof ApiError && cause.code === 'models_not_configured') this.setup = true;

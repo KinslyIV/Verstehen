@@ -119,3 +119,15 @@ test('selecting_another_plan_does_not_wait_for_the_previous_read', async () => {
 	state.select('two');
 	await vi.waitFor(() => expect(state.plan?.title).toBe('Two'));
 });
+
+test('a_lesson_deleted_after_a_failed_refresh_shows_only_that_it_is_gone', async () => {
+	vi.mocked(api.getStationPlan).mockRejectedValueOnce(new Error('Offline'));
+	state.select('one');
+	await vi.waitFor(() => expect(state.planFailure).toBe('Offline'));
+	vi.mocked(api.getStationPlan).mockRejectedValueOnce(
+		new api.ApiError(404, undefined, 'Not found')
+	);
+	state.retry();
+	await vi.waitFor(() => expect(state.planMissing).toBe(true));
+	expect(state.planFailure).toBe('');
+});
