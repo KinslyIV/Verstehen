@@ -18,8 +18,8 @@
 - **Antigravity lessons** ([plan](plans/antigravity-lessons.md)): Google Antigravity (`agy`)
   runs Teaching, Practice, and Chat sessions and can be the default Main model. Cheap and Vision
   still require another account. Questions stop its loop and answers continue the live process;
-  the probe handoff restarts it with the teacher's tools. Verified offline; a real lesson and Chat
-  turn still need hand checks. Its decisions wait in
+  the probe handoff restarts it with the teacher's tools. Verified offline, and a real lesson and
+  Practice session worked. Its decisions wait in
   [decisions](decisions.md#waiting-for-your-review).
 - **Folder files** ([plan](plans/folder-files.md), PR #95): a sidebar folder's **Files…** attaches
   folders and files that every Teaching, Practice, and Chat session in it and its subfolders can

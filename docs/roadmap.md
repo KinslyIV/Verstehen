@@ -154,11 +154,11 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
-- **Antigravity needs real Chat and lesson hand checks before merging.** The lesson implementation
-  uses only fake `agy` runs. The earlier real CLI checks covered startup, sign-in, catalog,
-  discovery, and a single hooked question followed by an answer; full lesson prompts and multiple
-  questions remain unverified. Try a Teaching lesson (probe, answer, teacher handoff), Practice,
-  and a Chat turn with tools, parallel calls, images, Stop, and a steer on the laptop.
+- **Antigravity is partly checked with the real `agy`** (2026-12-11, Gemini 4 Neon, low): a
+  Teaching lesson (probes, teacher handoff, plan, checks), Practice (problem, conclude, next), and
+  Chat tool calls with a steer worked. Two of eight lesson replies took 2.5 and 3 minutes, with no
+  tool of ours running; the cause is unknown. Several questions in one reply, images, and Stop
+  remain unverified.
 - **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
   `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
