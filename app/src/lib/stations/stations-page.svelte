@@ -16,9 +16,21 @@
 	const selected = $derived(page.url.searchParams.get('session') ?? undefined);
 	const plan = $derived(stations.plan);
 
+	let leaving = false;
+
 	$effect(() => stations.select(selected));
-	onDestroy(() => stations.dispose());
+	onDestroy(() => {
+		leaving = true;
+		stations.dispose();
+	});
 </script>
+
+{#snippet failure(message: string)}
+	<div role="alert" class="flex items-center gap-2 p-2 text-sm">
+		<p class="min-w-0 flex-1 text-destructive">{message}</p>
+		<Button size="sm" variant="outline" onclick={() => stations.retry()}>Retry</Button>
+	</div>
+{/snippet}
 
 <section class="flex h-full min-w-0" aria-label="Station Practice">
 	<nav
@@ -28,13 +40,9 @@
 			selected && 'max-md:hidden'
 		)}
 	>
+		{#if stations.lessonsFailure}{@render failure(stations.lessonsFailure)}{/if}
 		{#if stations.lessons === undefined}
-			{#if stations.lessonsFailure}
-				<div role="alert" class="space-y-2 p-2 text-sm">
-					<p class="text-destructive">{stations.lessonsFailure}</p>
-					<Button size="sm" variant="outline" onclick={() => stations.retry()}>Retry</Button>
-				</div>
-			{:else}
+			{#if !stations.lessonsFailure}
 				<p class="p-2 text-sm text-muted-foreground">Loading…</p>
 			{/if}
 		{:else if stations.lessons.length === 0}
@@ -71,40 +79,41 @@
 				>
 					<ArrowLeft class="size-4" aria-hidden="true" /> Lessons
 				</Button>
+				{#if stations.planFailure}{@render failure(stations.planFailure)}{/if}
 				{#if plan}
-					<div>
-						<h1 class="text-lg font-semibold tracking-tight" data-testid="station-plan-title">
-							{plan.title}
-						</h1>
-						<p class="mt-1 text-sm text-muted-foreground" data-testid="stations-progress">
-							{practicedCount(plan)} of {plan.stations.length} stations practiced
-						</p>
-					</div>
-					<ul class="flex flex-col gap-2" aria-label="Stations">
-						{#each plan.stations as station, index (station.id)}
-							<StationCard
-								{station}
-								number={index + 1}
-								launching={launch.launching === station.id}
-								disabled={launch.busy}
-								failure={launch.failure?.stationId === station.id
-									? launch.failure.message
-									: undefined}
-								onpractice={() => void launch.start(plan, station)}
-							/>
-						{/each}
-						{#if plan.not_placed.length > 0}
-							<StationCard station={{ title: 'Not placed', ideas: plan.not_placed }} />
-						{/if}
-					</ul>
+					{#key plan.session_id}
+						<div>
+							<h1 class="text-lg font-semibold tracking-tight" data-testid="station-plan-title">
+								{plan.title}
+							</h1>
+							<p class="mt-1 text-sm text-muted-foreground" data-testid="stations-progress">
+								{practicedCount(plan)} of {plan.stations.length} stations practiced
+							</p>
+						</div>
+						<ul class="flex flex-col gap-2" aria-label="Stations">
+							{#each plan.stations as station, index (station.id)}
+								<StationCard
+									{station}
+									number={index + 1}
+									launching={launch.isLaunching(plan, station)}
+									disabled={launch.busy}
+									failure={launch.failureOf(plan, station)}
+									onpractice={() =>
+										void launch.start(
+											plan,
+											station,
+											() => !leaving && selected === plan.session_id
+										)}
+								/>
+							{/each}
+							{#if plan.not_placed.length > 0}
+								<StationCard station={{ title: 'Not placed', ideas: plan.not_placed }} />
+							{/if}
+						</ul>
+					{/key}
 				{:else if stations.planMissing}
 					<p class="text-sm text-muted-foreground">This lesson plan no longer exists.</p>
-				{:else if stations.planFailure}
-					<div role="alert" class="space-y-2 text-sm">
-						<p class="text-destructive">{stations.planFailure}</p>
-						<Button size="sm" variant="outline" onclick={() => stations.retry()}>Retry</Button>
-					</div>
-				{:else}
+				{:else if !stations.planFailure}
 					<p class="text-sm text-muted-foreground">Loading…</p>
 				{/if}
 			{/if}

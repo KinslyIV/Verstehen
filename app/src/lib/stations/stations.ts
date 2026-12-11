@@ -31,7 +31,9 @@ export function practiceRequest(
 	return {
 		title: `Practice: ${station.title}`,
 		graphContext: {
-			propositions: station.ideas.map(({ id, name, statement }) => ({ id, name, statement })),
+			propositions: [...station.ideas]
+				.sort((a, b) => a.solved - b.solved)
+				.map(({ id, name, statement }) => ({ id, name, statement })),
 			station: { session_id: plan.session_id, station_id: station.id }
 		},
 		opening: `Let's practice the concepts from "${station.title}". Start with a targeted problem.`

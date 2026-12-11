@@ -212,7 +212,13 @@ merges.
   `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
   probe now waits for the text each test expects, and the next full `make check` passed (1829).
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
-  fails on them: the thinking auto-close timer,
+  fails on them: `src/lib/files/pdf-viewer.svelte.test.ts` (all 20 tests pass, but Vitest
+  exits non-zero on an unhandled PDF.js rejection, "Unexpected server response (415) while
+  retrieving PDF", after the 404, 413, and 415 cases of `http_*_shows_a_clear_file_error`; seen in 2 of 3 full
+  scoped `make check` runs and 2 of 3 isolated runs on `feat/station-practice`, 2026-12-11; a base-commit comparison was inconclusive because the scratch worktree failed 17 tests
+  for environment reasons), `backend/tests/teaching/test_chat.py::test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials`
+  (an `asyncio` `TimeoutError` once in a scoped backend run on the same branch, 2026-12-11; it
+  passed 3 of 3 alone and in the next full run), the thinking auto-close timer,
   `teaching-handoff`,
   `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed

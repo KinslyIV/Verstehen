@@ -36,6 +36,15 @@ describe('status labels', () => {
 });
 
 describe('practice', () => {
+	it('puts the least solved ideas first so repeated launches reach every idea', () => {
+		const mixed = station('ready', [idea('a', 2), idea('b', 0), idea('c', 2), idea('d', 0)]);
+		const request = practiceRequest(
+			{ session_id: 'l', title: 't', stations: [mixed], not_placed: [] },
+			mixed
+		);
+		expect(request.graphContext.propositions.map((p) => p.id)).toEqual(['b', 'd', 'a', 'c']);
+	});
+
 	const plan: StationPlan = {
 		session_id: 'lesson',
 		title: 'Calculus',

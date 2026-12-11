@@ -126,11 +126,9 @@
 									class="mt-0.5 text-xs leading-relaxed text-muted-foreground"
 								/>
 							</div>
-							{#if idea.solved > 0}
-								<span class="shrink-0 text-xs text-muted-foreground" data-testid="idea-solved">
-									{idea.solved}×
-								</span>
-							{/if}
+							<span class="shrink-0 text-xs text-muted-foreground" data-testid="idea-solved">
+								{idea.solved}×
+							</span>
 						</li>
 					{/each}
 				</ul>

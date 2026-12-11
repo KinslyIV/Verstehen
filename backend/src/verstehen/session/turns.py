@@ -45,6 +45,7 @@ from verstehen.session.projection import (
 )
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, SessionRuntime, TurnRun
+from verstehen.session.stations import linked_station
 from verstehen.session.titles import TitleService
 from verstehen.session.tool_results import saved_tool_result
 from verstehen.sidechat.delivery import (
@@ -597,6 +598,7 @@ class TurnService:
                 isinstance(opening, UserEntry)
                 and opening.text.strip()
                 and not any(isinstance(entry, UserEntry) for entry in state.entries)
+                and linked_station(state.entries) is None
             ):
                 self.title_service.start(state.session_id, opening.text)
             state.entries.extend(appends)

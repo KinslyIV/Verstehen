@@ -363,13 +363,15 @@ class EntriesStore:
         return row[0], [ENTRY.validate_json(item[0]) for item in rows]
 
     async def planned_session_ids(self) -> set[str]:
-        """The sessions with at least one successful `plan_init` result, without reading transcripts."""
+        """The teaching sessions with a successful `plan_init` result, without reading transcripts."""
         async with self.database.read() as connection:
             async with connection.execute(
-                "SELECT DISTINCT session_id FROM entries WHERE kind = 'tool_result' "
-                "AND json_extract(payload, '$.tool_name') = 'plan_init' "
-                "AND json_extract(payload, '$.is_error') = 0 "
-                "AND json_extract(payload, '$.details.ok') = 1"
+                "SELECT DISTINCT e.session_id FROM entries e "
+                "JOIN sessions s ON s.id = e.session_id AND s.kind = 'teach' "
+                "WHERE e.kind = 'tool_result' "
+                "AND json_extract(e.payload, '$.tool_name') = 'plan_init' "
+                "AND json_extract(e.payload, '$.is_error') = 0 "
+                "AND json_extract(e.payload, '$.details.ok') = 1"
             ) as cursor:
                 return {row[0] for row in await cursor.fetchall()}
 
@@ -393,7 +395,7 @@ class EntriesStore:
         )
         async with self.database.read() as connection:
             async with connection.execute(
-                f"WITH calls AS ({calls}) SELECT e.session_id, e.payload FROM entries e "
+                f"WITH calls AS MATERIALIZED ({calls}) SELECT e.session_id, e.payload FROM entries e "
                 "WHERE e.session_id IN (SELECT value FROM json_each(?)) AND ("
                 "(e.kind = 'marker' AND json_extract(e.payload, '$.marker_type') "
                 "IN ('problem-dismissed', 'graph-context')) "

@@ -1,3 +1,4 @@
+import { serialRead } from '#lib/graph/serial-read.js';
 import {
 	ApiError,
 	getStationPlan,
@@ -23,9 +24,11 @@ export class StationsState {
 	private planAbort: AbortController | undefined;
 
 	constructor() {
+		const rereadLessons = serialRead(() => this.readLessons());
+		const rereadPlan = serialRead(() => this.readPlan());
 		const reread = () => {
-			void this.readLessons();
-			void this.readPlan();
+			void rereadLessons();
+			void rereadPlan();
 		};
 		for (const name of REREAD_EVENTS) window.addEventListener(name, reread);
 		this.lifetime.signal.addEventListener('abort', () => {

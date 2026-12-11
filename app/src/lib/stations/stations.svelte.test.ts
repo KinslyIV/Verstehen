@@ -100,3 +100,22 @@ test('a_failed_lesson_list_is_reported_until_a_retry_succeeds', async () => {
 	await vi.waitFor(() => expect(state.lessons).toEqual([]));
 	expect(state.lessonsFailure).toBe('');
 });
+
+test('a_burst_of_changes_makes_one_running_read_and_one_follow_up', async () => {
+	const slow = deferred<api.StationPlan>();
+	vi.mocked(api.getStationPlan).mockReturnValue(slow.promise);
+	state.select('one');
+	vi.mocked(api.getStationPlan).mockClear();
+	for (let n = 0; n < 5; n++) window.dispatchEvent(new Event('verstehen:graph-changed'));
+	expect(api.getStationPlan).toHaveBeenCalledTimes(1);
+	slow.resolve(plan('Done'));
+	await vi.waitFor(() => expect(api.getStationPlan).toHaveBeenCalledTimes(2));
+});
+
+test('selecting_another_plan_does_not_wait_for_the_previous_read', async () => {
+	vi.mocked(api.getStationPlan).mockReturnValueOnce(new Promise(() => {}));
+	state.select('one');
+	vi.mocked(api.getStationPlan).mockResolvedValueOnce(plan('Two'));
+	state.select('two');
+	await vi.waitFor(() => expect(state.plan?.title).toBe('Two'));
+});

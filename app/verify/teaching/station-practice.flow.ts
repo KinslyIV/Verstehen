@@ -84,6 +84,7 @@ test('station-practice', async ({ page, request, appendEntries, seedGraph }) => 
 	await expect(page.getByText('Choose a lesson plan.')).toBeVisible();
 	await page.getByTestId('station-lesson').filter({ hasText: 'Calculus basics' }).click();
 	await expect(page).toHaveURL(new RegExp(`/stations\\?session=${lesson}$`));
+	await expect(page.getByTestId('stations-title')).toHaveText('Station Practice');
 	await expect(page.getByTestId('station-plan-title')).toHaveText('Calculus basics');
 	await expect(page.getByTestId('stations-progress')).toHaveText('0 of 3 stations practiced');
 	const card = (title: string) => page.getByTestId('station-card').filter({ hasText: title });
@@ -102,6 +103,7 @@ test('station-practice', async ({ page, request, appendEntries, seedGraph }) => 
 	// Practice starts a linked session that poses a problem on the station's ideas.
 	await card('Limits').getByTestId('station-practice').click();
 	await expect(page).toHaveURL(/\/session\/(?!new)[^/]+$/);
+	const limitsPractice = new URL(page.url()).pathname.split('/').at(-1)!;
 	const dock = page.getByTestId('practice-dock');
 	await expect(dock).toContainText('limit of');
 	await expect(page.getByText('Practice: Limits').first()).toBeVisible();
@@ -110,6 +112,8 @@ test('station-practice', async ({ page, request, appendEntries, seedGraph }) => 
 	await field.press('Enter');
 	await expect(page.getByTestId('conclude-outcome')).toHaveText('Solved');
 	await expect(page.getByText('Nicely done.')).toBeVisible();
+	const practiced = await (await request.get(`/api/sessions/${limitsPractice}`)).json();
+	expect(practiced.title).toBe('Practice: Limits');
 
 	// Back on the page the station is completed and its ideas show the solved count.
 	await sidebarButton.click();
@@ -124,6 +128,10 @@ test('station-practice', async ({ page, request, appendEntries, seedGraph }) => 
 	await page.screenshot({ path: test.info().outputPath('after.png'), animations: 'disabled' });
 
 	// A started but unfinished practice session offers Resume.
+	await card('Derivatives')
+		.getByRole('button', { name: /Derivatives/ })
+		.click();
+	await expect(card('Derivatives').getByTestId('idea-solved')).toHaveText(['0×']);
 	await card('Derivatives').getByTestId('station-practice').click();
 	await expect(dock).toContainText('Differentiate');
 	const practiceUrl = page.url();

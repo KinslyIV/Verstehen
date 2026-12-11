@@ -39,11 +39,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
   counted.
 - **Station order is a stable topological sort** (the first station in plan order whose
   prerequisites are already listed comes next). Alternative: plan order only.
+- **A Station Practice session keeps the title `Practice: {station}`**: `TurnService.write_ahead` skips the automatic title call when the session holds a station link. Alternative: let the first message rename it. Consequence: no model call for the title, and a descriptive name that links back to the lesson.
+- **Only 64 ideas fit a session's context**, so Practice sends the least-solved ideas first (stable); repeated launches on a large station reach every idea.
 - **Practice launch has its own small controller** (`PracticeLaunch`) instead of sharing code with
   `new-session.svelte` and `prepare-session-card.svelte`. Alternative: extract the shared
   steps and rewrite both. Consequence: a third copy of the model/setup/create/navigate steps.
-- **The Not placed card is expandable but has no number, status, or buttons.**
-- **The fixture graph seed takes an optional `messageId`** so a flow can place ideas at stations.
 
 **Antigravity in Chat ([plan](plans/antigravity-chat.md)):**
 
@@ -268,7 +268,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 ### Station Practice
 
 - **A Verstehen-only page** (LH has none; it follows the community plugin
-  [station-practice](https://github.com/yummy2212cookie/learnharness/tree/feat-station-practice/plugins/station-practice),
+  [station-practice](https://github.com/yummy2212cookie/learnharness/tree/feat/station-practice/plugins/station-practice),
   AGPL-3.0, behavior reimplemented). A station is a node of a Teaching session's current plan;
   ideas, counts, and status are derived on read. The only saved value is `station` in the details
   of the Practice session's `graph-context` marker. The plugin guesses Resume from overlapping

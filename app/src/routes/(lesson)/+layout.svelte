@@ -426,7 +426,10 @@
 					</div>
 				{/if}
 			{:else}
-				{#if onPluginView}<span class="px-2 text-sm font-medium" data-testid="plugin-view-title">
+				{#if onPluginView || onStations}<span
+						class="px-2 text-sm font-medium"
+						data-testid={onStations ? 'stations-title' : 'plugin-view-title'}
+					>
 						{heading}
 					</span>{/if}
 				{#if inSession && watched?.record}

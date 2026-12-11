@@ -216,7 +216,7 @@ no such page; it follows the community plugin of the same name (behavior reimple
   `graph-context` marker (`GraphContext.station`; absent otherwise, and the marker's model-visible
   `content` is unchanged). It syncs and is deleted with the session; marker details are free-form
   JSON, so no migration.
-- **Practice** creates a `practice` session titled `Practice: {station}` with the station's ideas
+- **Practice** creates a `practice` session titled `Practice: {station}` (the automatic title is skipped for sessions with a station link) with the station's ideas, least solved first because only 64 fit the context,
   and the link, and stashes the opening message, which the session page sends at once (as the
   Chat launch card does).
 

@@ -5,6 +5,14 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from backend.tests.session.test_turns import turn_service_context
+from backend.tests.teaching.test_practice import (
+    PROBLEM,
+    calls,
+    run_turn,
+    scripted_stream,
+    text_input,
+)
 from verstehen.app import create_app
 from verstehen.config import Settings
 from verstehen.graph.context import GraphContext, graph_context_message
@@ -533,3 +541,34 @@ def test_creating_a_session_with_a_station_saves_the_link_in_its_marker(tmp_path
         assert isinstance(marker, MarkerEntry)
         assert isinstance(marker.details, dict)
         assert marker.details["station"] == {"session_id": "lesson", "station_id": "a"}
+
+
+def test_a_station_session_keeps_its_title_and_other_sessions_still_get_one(
+    tmp_path: Path,
+):
+    async def scenario():
+        model, _ = scripted_stream(
+            calls(("problem", PROBLEM, "p1")), calls(("problem", PROBLEM, "p2"))
+        )
+        async with turn_service_context(tmp_path, model) as (service, _):
+            started: list[str] = []
+            service.title_service.start = lambda session_id, first_message: (
+                started.append(session_id)
+            )
+            linked = await service.sessions_store.create(
+                "Practice: Limits", kind="practice"
+            )
+            plain = await service.sessions_store.create("Drill", kind="practice")
+            context = GraphContext.model_validate(
+                {
+                    "propositions": [{"id": "x", "name": "x", "statement": "x"}],
+                    "station": {"session_id": "lesson", "station_id": "a"},
+                }
+            )
+            marker = await graph_context_message(context, service.graph_store)
+            await service.entries_store.append(linked.id, [marker])
+            await run_turn(service, linked.id, text_input("Let's practice"))
+            await run_turn(service, plain.id, text_input("Drill me"))
+            assert started == [plain.id]
+
+    asyncio.run(scenario())

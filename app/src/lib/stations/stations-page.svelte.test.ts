@@ -184,3 +184,25 @@ test('failed_reads_offer_retry', async () => {
 	await expect.element(page.getByTestId('station-plan-title')).toHaveTextContent('Calculus');
 	await expect.element(page.getByText('No list')).not.toBeInTheDocument();
 });
+
+test('a_failed_refresh_keeps_the_plan_and_the_lessons_and_shows_the_error_with_retry', async () => {
+	await render(StationsPage);
+	await expect.element(page.getByTestId('station-plan-title')).toHaveTextContent('Calculus');
+	vi.mocked(api.listStationLessons).mockRejectedValueOnce(new Error('List down'));
+	vi.mocked(api.getStationPlan).mockRejectedValueOnce(new Error('Plan down'));
+	window.dispatchEvent(new Event('verstehen:graph-changed'));
+	await expect.element(page.getByText('List down')).toBeVisible();
+	await expect.element(page.getByText('Plan down')).toBeVisible();
+	await expect.element(page.getByTestId('station-plan-title')).toBeVisible();
+	await expect.element(page.getByTestId('station-lesson').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Retry' }).first().click();
+	await expect.element(page.getByText('Plan down')).not.toBeInTheDocument();
+});
+
+test('an_unsolved_idea_shows_zero_times', async () => {
+	await render(StationsPage);
+	await card('Station b')
+		.getByRole('button', { name: /Station b/ })
+		.click();
+	await expect.element(card('Station b').getByTestId('idea-solved').last()).toHaveTextContent('0×');
+});
