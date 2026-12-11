@@ -2959,6 +2959,8 @@ export interface components {
 			chat: components['schemas']['PromptSegment'][];
 			/** Code */
 			code: components['schemas']['PromptSegment'][];
+			/** Extraction */
+			extraction: components['schemas']['PromptSegment'][];
 		};
 		/** PromptSwitched */
 		PromptSwitched: {

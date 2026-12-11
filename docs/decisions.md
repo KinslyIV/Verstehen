@@ -84,6 +84,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Opening a citation re-reads the session's roots first.** Alternative: keep roots current while
   the panel is closed. Consequence: one small request per citation click.
 
+**Chat graph writing ([plan](plans/chat-graph-writing.md)):**
+
+- **Whole extractor prompts are editable; the auditor stays fixed.** Alternative: expose fragments or the auditor too. Consequence: the learner controls each complete extractor instruction while reconciliation remains fixed.
+- **Blank extraction overrides use the shipped default.** Alternative: send empty instructions. Consequence: an accidentally empty file retains extraction guidance.
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
@@ -225,7 +230,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
   Code, Codex, and pi panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
   server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
-  Code extractor prompt (not editable in Settings → Prompts); Code is treated like Teaching in the
+  Code extractor prompt; Code is treated like Teaching in the
   graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on
   the laptop ([graph](architecture/graph.md)).
 - **Session terminal (planned, not yet implemented; [plan](plans/session-terminal.md)):**
@@ -384,3 +389,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
   a markdown Copy button, timestamp, and right-aligned `SideEntryButton` (always visible on the
   latest reply or side-chat threads, muted hover/focus reveal on older desktop replies, always
   visible on touch), and `LearnerMessage` renders a hover/focus/touch timestamp + Copy footer.
+
+### Editable extraction prompts
+
+- Lessons, Notes and Code sessions expose whole extraction prompts in Settings → Prompts, unlike LearnHarness's fixed extractor instructions. Defaults remain byte-identical; the auditor remains fixed.

@@ -12,7 +12,7 @@ Backend, `backend/src/verstehen/graph/`:
 | File | What it holds |
 |---|---|
 | `extraction_service.py` | `ExtractionService`: app-wide source runs (one per source), serial batches per source, the FIFO audit and merge gate, notes imports, abort, `deleting_source` wind-down context |
-| `extractor.py`, `auditor.py`, `prompts.py` | the extractor and auditor agents with LH's prompts and tool texts (the teaching and notes extractor prompts are built from shared pieces, byte-identical to LH; `CODE_EXTRACTOR_INSTRUCTIONS` is ours); findings are healed and validated against the canonical `merge.py` models |
+| `extractor.py`, `auditor.py`, `prompts.py` | the extractor and auditor agents with LH's prompts and tool texts (whole extractor prompts live in `teaching/prompts/extraction/`, byte-identical to their previous defaults; the auditor stays fixed); findings are healed and validated against the canonical `merge.py` models |
 | `candidates.py` | BM25 candidate pages for the auditor |
 | `merge.py` | the canonical findings and audit-verdict models, deterministic merge, and chain simplification, committed with coverage or a notes checkpoint in one transaction |
 | `coverage.py` | which teacher prose (or, for a Code session, which conversation prose) is covered, fingerprints, batching |
@@ -51,7 +51,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 - **Code sessions extract like teaching sessions.** `ExtractionService.run_session`, `coverage`, `trigger`, and
   Extract now treat a `code` session like a `teach` one, with its prose from `code_messages` (the conversation
   history of [terminal](terminal.md), read as a stream and hashed off the event loop: `LEARNER [id] …` and `AGENT [id] …` lines, thinking, tool calls, and tool
-  results never read) and `CODE_EXTRACTOR_INSTRUCTIONS`, which keeps only ideas explained to or by the learner. A
+  results never read) and the Code sessions extraction prompt, which keeps only ideas explained to or by the learner. A
   message is fingerprinted like a teacher message, so no coverage migration; a deleted transcript leaves its coverage
   rows and shrinks the session's message counts, and an unreadable one is named in the coverage's `unreadable_reason`
   (not `failure_reason`, which stays a run's failure) whenever coverage is read. A recognised prose record that
@@ -147,3 +147,5 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   Ctrl+wheel zoom in Chromium only; whether a two-finger pinch reaches the graph's Ctrl+wheel
   handler (rather than magnifying the page) has to be checked on the laptop.
 - **Not ported yet:** the activity dock (M11), plugin knowledge picker.
+
+The whole Lessons, Notes and Code sessions extraction prompts are editable in Settings → Prompts → Extraction (Code sessions is desktop only). Overrides and switches reuse prompt sync and Chat settings proposals. A run reads its prompt once under the shared prompt edit lock; blank extraction overrides fall back to the shipped text.

@@ -89,6 +89,8 @@ async def core(tmp_path: Path):
             usage_store,
             job_runner.admission.request,
             lambda: None,
+            data_dir=tmp_path,
+            prompt_edit_lock=asyncio.Lock(),
         )
         session_service = SessionService(
             sessions_store,

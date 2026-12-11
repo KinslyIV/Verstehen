@@ -16,6 +16,14 @@ export type PromptSection = {
 
 /** "teacher/20-teaching.md" becomes "Teaching". */
 export function segmentName(path: string): string {
+	if (path.startsWith('extraction/'))
+		return (
+			{
+				'10-lessons.md': 'Lessons',
+				'20-notes.md': 'Notes',
+				'30-code-sessions.md': 'Code sessions'
+			} as Record<string, string>
+		)[path.split('/').at(-1)!];
 	const file = (path.split('/').at(-1) ?? '').replace(/\.[^.]+$/, '');
 	const name = file.replace(/^[\d-]+/, '').replace(/-+/g, ' ');
 	return name.charAt(0).toUpperCase() + name.slice(1);
@@ -38,6 +46,13 @@ export function sectionedSegments(view: PromptSegments, desktop: boolean): Promp
 			label,
 			segments: view[id].filter((segment) => !segment.shared)
 		})),
+		{
+			id: 'extraction',
+			label: 'Extraction',
+			segments: view.extraction.filter(
+				(s) => desktop || s.path !== 'extraction/30-code-sessions.md'
+			)
+		},
 		{
 			id: 'shared',
 			label: 'Shared',

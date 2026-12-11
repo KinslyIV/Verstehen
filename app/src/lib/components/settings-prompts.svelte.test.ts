@@ -37,6 +37,7 @@ beforeEach(() => {
 		prober: [segment('prober/10-probe-doctrine.md'), segment(VOICE, true)],
 		practice: [segment('practice/00-base.md')],
 		chat: [segment('chat/00-base.md')],
+		extraction: [],
 		code: [segment('code/00-base.md')]
 	}));
 	vi.mocked(api.health).mockResolvedValue({ status: 'ok', desktop: true });
@@ -228,6 +229,7 @@ const prompts = (): api.PromptSegments => ({
 	prober: [segment('prober/10-probe-doctrine.md'), segment(VOICE, true)],
 	practice: [segment('practice/00-base.md')],
 	chat: [segment('chat/00-base.md')],
+	extraction: [],
 	code: [segment('code/00-base.md')]
 });
 
@@ -293,7 +295,7 @@ test('an_out_of_date_read_is_aborted_and_cannot_overwrite_a_newer_one', async ()
 		.toBeChecked();
 	expect(signals[0]?.aborted).toBe(true);
 	expect(signals[1]?.aborted).toBe(false);
-	first.resolve({ teacher: [], prober: [], practice: [], chat: [], code: [] });
+	first.resolve({ teacher: [], prober: [], practice: [], chat: [], extraction: [], code: [] });
 	await new Promise((resolve) => setTimeout(resolve, 30));
 	await expect
 		.element(screen.getByRole('switch', { name: 'Use your override for Teaching' }))

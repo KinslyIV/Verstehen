@@ -6,6 +6,8 @@
 
 ## Where we are
 
+- **Editable extraction prompts:** Settings → Prompts → Extraction exposes whole Lessons, Notes and desktop Code sessions prompts, with synced overrides. Auditor instructions stay fixed.
+
 - **`main` is `v0.3.7`.** Everything in the [roadmap's Done list](roadmap.md#done) is released:
   the teaching loop, practice, the knowledge graph, the Chat and Code agents, plugins, session
   files, the Android app and two-way sync, and the Arch, Android, and macOS builds.

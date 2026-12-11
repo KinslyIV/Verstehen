@@ -209,3 +209,5 @@ Frontend, `app/src/lib/`:
   replaced.
 - **Prompts must be in the package.** The frozen app once shipped without
   `teaching/prompts/`; `verstehen --self-check` now fails when a prompt folder is missing.
+
+**Extraction prompts:** `extraction/10-lessons.md`, `20-notes.md`, and `30-code-sessions.md` are whole prompts listed in the Extraction section and Chat prompt tools. They compose no shared fragments; enabled blank overrides fall back to their default. The fixed auditor is excluded.

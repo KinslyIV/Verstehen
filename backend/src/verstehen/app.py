@@ -330,6 +330,8 @@ def create_app(
                 job_runner.admission.request,
                 extractions_changed,
                 settings.provider_events,
+                data_dir=settings.data_dir,
+                prompt_edit_lock=prompt_edit_lock,
             )
             app.state.extraction_service = extraction_service
             app.state.side_chat_service = side_chat_service

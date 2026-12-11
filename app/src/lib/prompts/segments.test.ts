@@ -39,6 +39,7 @@ test('sections_list_each_agent_then_shared_fragments_once_with_their_users', () 
 		],
 		practice: [segment('practice/00-base.md'), segment('shared/10-voice.md', true)],
 		chat: [segment('chat/00-base.md'), segment('shared/10-voice.md', true)],
+		extraction: [],
 		code: [segment('code/00-base.md'), segment('shared/10-voice.md', true)]
 	};
 	const sections = sectionedSegments(view, true);
@@ -48,9 +49,10 @@ test('sections_list_each_agent_then_shared_fragments_once_with_their_users', () 
 		['practice', ['practice/00-base.md']],
 		['chat', ['chat/00-base.md']],
 		['code', ['code/00-base.md']],
+		['extraction', []],
 		['shared', ['system-prompt.md', 'shared/10-voice.md', 'shared/20-question-tools.md']]
 	]);
-	expect(sections[5].segments.map((s) => s.usage)).toEqual([
+	expect(sections[6].segments.map((s) => s.usage)).toEqual([
 		'Used by Teacher and Prober',
 		'Used by Teacher, Prober, Practice, Chat and Code',
 		'Used by Teacher and Prober'
@@ -63,6 +65,7 @@ test('the_code_section_is_left_out_of_the_prompts_of_a_non_desktop_client', () =
 		prober: [],
 		practice: [],
 		chat: [segment('shared/10-voice.md', true)],
+		extraction: [],
 		code: [segment('code/00-base.md'), segment('shared/10-voice.md', true)]
 	};
 	const sections = sectionedSegments(view, false);
@@ -71,7 +74,8 @@ test('the_code_section_is_left_out_of_the_prompts_of_a_non_desktop_client', () =
 		'prober',
 		'practice',
 		'chat',
+		'extraction',
 		'shared'
 	]);
-	expect(sections[4].segments.map((s) => s.usage)).toEqual(['Used by Chat']);
+	expect(sections[5].segments.map((s) => s.usage)).toEqual(['Used by Chat']);
 });
