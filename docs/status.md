@@ -1,10 +1,16 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-11 (Antigravity lessons; editable extraction prompts and
+> PRs. Last update: 2026-12-11 (Station Practice; Antigravity lessons; editable extraction prompts and
 > learner-approved Chat graph proposals).
 
 ## Where we are
+
+- **Station Practice** ([plan](plans/station-practice.md)): the sidebar's **Station Practice** opens
+  `/stations`, a checklist of each lesson plan's stations with the ideas each taught and how often
+  each was solved in practice, and starts a Practice session on a station's ideas. Derived on read;
+  the link to the station is saved in the Practice session's graph-context marker. Its decisions
+  wait in [decisions](decisions.md#waiting-for-your-review).
 
 - **Chat graph proposals:** Chat (including Antigravity) can preview additions, edits, merges and deletion for the learner to apply selectively. Changes and outcomes commit together; extraction blocks Apply with a retryable 409. Code agents remain read-only. Delayed peer links can recreate removed logical node ids under the existing sync protocol; see graph architecture and the review decisions.
 

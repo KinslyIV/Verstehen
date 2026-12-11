@@ -11,7 +11,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md#ev
 
 Backend, `backend/src/verstehen/api/`: one router per area (`auth.py`, `sync.py`, `sync_status.py`,
 `server_setup.py`, `sessions.py`, `jobs.py`, `side_chats.py`, `graph.py`, `providers.py`,
-`chatgpt.py`, `claude_code.py`, `tools.py`, `plugins.py`, `code.py` and `terminal_ws.py` (desktop and verification only, [terminal](terminal.md)), `demo_browser.py` (not mounted on the desktop), `images.py`, `health.py`), `access.py`
+`chatgpt.py`, `claude_code.py`, `tools.py`, `plugins.py`, `code.py` and `terminal_ws.py` (desktop and verification only, [terminal](terminal.md)), `demo_browser.py` (not mounted on the desktop), `images.py`, `stations.py`, `health.py`), `access.py`
 (`authenticate_server_request`, `request_refusal`), and `deps.py` (services from `app.state`, wired
 in `app.py`).
 
@@ -23,6 +23,7 @@ types stay behind the client.
 | Area | Routes |
 |---|---|
 | Sessions | `GET POST /api/sessions` (`POST` takes `kind`: `teach`, `practice`, or `chat`, and optional `folder_id` (400 when the folder is gone); list items carry `kind`, `pending_question`, `pending_problem`); `GET PATCH DELETE /api/sessions/{id}`; `GET …/item` (one list row, built as the list builds it; `null` once the session is gone), `GET …/coverage` (the snapshot's coverage alone), and `GET …/stats` (context, cache hit rate, per-turn usage, plan labels); `POST …/input`, `…/steer`, `…/dismiss`, `…/abort`; `GET …/stream` (SSE); `PUT …/artifact-views/{entry_id}`; `POST …/settings-proposals/{tool_call_id}/apply` (`{item_ids}`) and `…/dismiss` (chat sessions; both reply `{tool_call_id, items}`) |
+| Stations | `GET /api/stations` (lessons with a plan, newest first: `{session_id, title}`); `GET /api/stations/{session_id}` (the plan's stations in order with status, ideas, and `resume_session_id`, and the ideas no station took; 404 for a missing session, a non-teaching one, or one without a plan). Everything is derived on read ([teaching](teaching.md#station-practice)) |
 | Events | `GET /api/events` (SSE) |
 | Jobs | `GET /api/jobs?session=…` (also runs the recovery sweep); `POST /api/jobs/{id}/abort` |
 | Side chat | `GET POST /api/sessions/{id}/side-chats`; `GET …/side-chats/{thread}/stream` (SSE); `POST …/side-chats/{thread}/stop` |

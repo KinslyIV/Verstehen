@@ -1,0 +1,43 @@
+[
+	{
+		"tool_calls": [
+			{
+				"name": "problem",
+				"arguments": {
+					"statement": "State the limit of $f(x) = 2x$ as $x \\to 3$ and say why it exists.",
+					"mode": "recall",
+					"target": ["n_limit", "n_continuity"],
+					"modelSolution": "The limit is $6$: $2x$ is continuous, so the limit equals the value at $3$."
+				}
+			}
+		]
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "conclude",
+				"arguments": {
+					"outcome": "solved",
+					"verdict": "You found the limit and named continuity as the reason.",
+					"rung": null,
+					"missClass": null,
+					"retest": false
+				}
+			}
+		]
+	},
+	{ "text": "Nicely done. Say the word when you want another." },
+	{
+		"tool_calls": [
+			{
+				"name": "problem",
+				"arguments": {
+					"statement": "Differentiate $f(x) = x^4$.",
+					"mode": "recall",
+					"target": ["n_power"],
+					"modelSolution": "$f'(x) = 4x^3$ by the power rule."
+				}
+			}
+		]
+	}
+]
