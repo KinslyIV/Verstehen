@@ -16,8 +16,8 @@ Backend, `backend/src/verstehen/session/`:
 | `sessions.py` | `SessionService`: list and one list row, create (with an optional graph context), get the snapshot, coverage alone, rename, set model, delete, abort, streams |
 | `turns.py` | `TurnService`: the turn stages (`validate` → `model_gate` → `compaction_gate` → `claim_and_write_ahead` → `build_agent` → `run_background`), `run` (picks `run_agent` or the Antigravity loop), `settle`, dismissal |
 | `antigravity.py` | `AntigravityService`: the live `agy` conversations (process, ACP session, what it has seen), reuse or reseed, 5-minute idle close, MCP token lookup |
-| `antigravity_turn.py` | `AgyTurn`: one Chat turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
-| `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our Chat and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
+| `antigravity_turn.py` | `AgyTurn`: one session turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
+| `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our session and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
 | `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, ~100 ms coalescing), `RuntimeRegistry` |
 | `projection.py` | `to_llm_messages`: the one place deciding what the model sees; `retry_drops` and `side_budget_retry_drops` |
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
@@ -126,13 +126,13 @@ Frontend, `app/src/`:
   the turn. A successful title replaces the current one, including a rename made before it
   arrived; a failure keeps whatever title the session has, with no retry.
 
-## Chat turns on Google Antigravity
+## Turns on Google Antigravity
 
-A Chat session whose model is Antigravity skips the Pydantic AI loop: `TurnService.run` hands the
+A Teaching, Practice, or Chat session whose model is Antigravity skips the Pydantic AI loop: `TurnService.run` hands the
 turn to `AgyTurn`, and `agy` runs the loop itself. Saving, `TurnEvent`s, `settle`, and compaction
 are the shared ones.
 
-- **Tools.** `agy` calls the Chat tools and plugin tools over `POST /api/antigravity/mcp`
+- **Tools.** `agy` calls the role’s tools and plugin tools over `POST /api/antigravity/mcp`
   (stateless streamable HTTP, `AGENT_PATHS`, no cookie). The bearer token is random per
   conversation, compared safely, and live before `session/new` discovers tools, through the end
   of its turn. The route is available in desktop, browser and server modes, with its own bearer
@@ -153,7 +153,20 @@ are the shared ones.
   final usage and stop reason are then known before `message_end`. **Stop** revokes the token,
   cancels and awaits handlers and the tool run, and bounds the
   cancel send plus prompt completion by three seconds before killing and tearing down the process.
-  Slow toolset teardown is awaited without cancelling it a second time. The reply is saved `aborted`. Chat prompts have no progress deadline.
+  Slow toolset teardown is awaited without cancelling it a second time. The reply is saved `aborted`. Session prompts have no progress deadline.
+- **Questions and problems.** The hosted run resolves deferrals immediately but stays alive.
+  `AgyTurn` judges all question/problem calls in the ACP reply across hosted batches. All posed
+  questions, all posed problems, or a clean prober `probe_done` mark the turn as ending before
+  the MCP result returns. `.agents/hooks.json` runs a `PreInvocation` command that drains stdin
+  and returns strict JSON: terminate when `.agents/turn-ending` exists, otherwise `{}`. It also
+  counts model invocations: calls in one invocation share a reply, even announced late. Invalid
+  questions clear the marker. Ending turns keep steers, jobs, and side updates queued. Posed
+  questions are saved without results; a continuing invalid batch saves their placeholder returns.
+  Problems retain their acknowledgement and validated arguments; `conclude` continues normally.
+  The marker is removed before every prompt and after settlement. If the hook fails, the first
+  extra text or thought is dropped, later calls are refused, and ACP cancel gets three seconds to
+  finish; a process that responds stays reusable, one that errors or ignores it is discarded. `cancelled` then counts as a normal question end. Shared `settle`
+  performs the probe-to-teacher handoff, reseeding once because the prompt and tools change.
 - **Usage and context.** One usage record per finished `session/prompt`; the last reply's entry
   usage is set before `message_end` and carries context size from `usage_update`, even if the
   prompt result omits usage, so compaction and the meter stay right.
@@ -161,7 +174,9 @@ are the shared ones.
   messages are sent) when the model, thinking level, instructions, and tools are unchanged, the last
   turn ended normally, and the projected history starts with what it has seen. Otherwise (restart,
   Retry, model change, compaction) a fresh process gets the history rendered as text before the new
-  message. It closes after 5 idle minutes, on session delete, and at shutdown. A crash ends the
+  message. Fingerprints split individual tool returns and omit unanswered `interrupted` stand-ins,
+  so a new answer (or several sibling answers) is sent with its result label without replaying
+  other results from the same reply. It closes after 5 idle minutes, on session delete, and at shutdown. A crash ends the
   reply with `error`; ACP `session/resume` is not used.
 - **MCP base URL.** `VerstehenServer.startup` supplies the bound host and listening port;
   loopback and wildcard binds use `127.0.0.1`, otherwise callbacks use the bound host.

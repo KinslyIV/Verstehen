@@ -44,6 +44,13 @@ Frontend, `app/src/lib/`:
 
 ## How it works
 
+Antigravity uses the same role tools and validation. Its hosted Pydantic AI run is marked
+`hosted_tools` in run metadata: question and problem deferrals return acknowledgements immediately
+and leave the host alive. The ACP reply supplies `NarrationGuard`'s response view across batches;
+retry counts still belong to the same run. `AgyTurn` owns stopping and persistence for that reply
+([session](session.md#turns-on-google-antigravity)); ordinary model runs keep their deferred stop.
+
+
 - **Learner file paths.** Directory traversal uses Linux's `O_PATH` or macOS's `O_SEARCH` with
   descriptor-relative opens to reach files through searchable directories while refusing symlinks.
   Protected path comparisons fold case and normalize Unicode for case-insensitive volumes.

@@ -489,6 +489,16 @@ export const test = base.extend<
 			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) }),
 			...(fakeAntigravity ? { VERSTEHEN_AGY_COMMAND: fakeAgy } : {})
 		});
+		if (fakeAntigravity) {
+			const offlineCli = resolve(dataDirectory, 'offline-cli');
+			await mkdir(offlineCli, { recursive: true });
+			await writeFile(
+				resolve(offlineCli, 'claude'),
+				"#!/bin/sh\nprintf '%s\\n' '2.1.327 (Claude Code)'\n",
+				{ mode: 0o700 }
+			);
+			env.PATH = `${offlineCli}:${env.PATH ?? ''}`;
+		}
 		if (fakeAgents) {
 			env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;
 			env.CODEX_HOME = resolve(dataDirectory, 'codex-home');

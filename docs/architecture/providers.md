@@ -1,6 +1,6 @@
 # Providers and models
 
-Owns where model calls go: accounts (Claude Code, Google Antigravity for Chat sessions, and any number of ChatGPT accounts), the model
+Owns where model calls go: accounts (Claude Code, Google Antigravity, and any number of ChatGPT accounts), the model
 catalog, the three slots and the role map, model resolution, background consent, per-call usage,
 and the fake model used by tests and verify flows.
 
@@ -105,10 +105,12 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   refresh button forces a fetch (`POST /api/models/refresh?force=true`). Each account has its own
   refresh lock; the dispatch hook checks the account still exists, has consent, and wasn't
   replaced.
-- **Google Antigravity serves Chat sessions only.** The account (id `antigravity`) runs the
-  installed `agy acp`; `Account.session_kinds = ["chat"]` says so, and the server refuses it with a
-  400 for every slot and default (`normalize_slot`) and, unless the session is Chat, at session
-  create and `set_model`. States: `not_installed`, `untested` until the first model listing, then
+- **Google Antigravity serves Teaching, Practice, and Chat.** The account (id `antigravity`)
+  runs the installed `agy acp`; `Account.session_kinds = ["chat", "teach", "practice"]` records its
+  session scope. Main and Set as default accept it; Cheap and Vision refuse it with a 400 before
+  catalog discovery, including Chat settings proposals. Resolution checks the slot on dispatch too.
+  The strong slot serves session roles and side questions only; workers, extraction, and titles
+  use Cheap or Vision. States: `not_installed`, `untested` until the first model listing, then
   `ready`, or `needs_sign_in` when `agy` refuses `session/new` for authentication; no process runs
   at app start. The catalog groups `agy`'s `<model>-<level>` ids into one model with thinking levels;
   models are not priced and accept images. Target admission checks account metadata before
@@ -120,10 +122,12 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   the unmodified harness and speaks ACP to it. A turn is run by `agy` itself (see
   [session](session.md)); `AntigravityModel` only answers requests without tools (compaction, side
   questions) with a fresh process per request, and refuses function or output tools. The model
-  menu lists it only for a Chat session's Main tab (no Set as default, and no empty footer when
-  there is no status to show), a new session drops the
-  pick when its mode stops being Chat, and it alone does not complete model setup. Fake-script mode
-  adds it only when `VERSTEHEN_AGY_COMMAND` names a (fake) `agy`.
+  menu lists it for Main in all three session modes and Settings → Models. A new session keeps
+  its pick between these modes. Antigravity alone does not complete setup: Cheap and Vision
+  still require another account. Fake-script mode
+  adds it only when `VERSTEHEN_AGY_COMMAND` names a (fake) `agy`. Offline pytest blocks host `agy`
+  and Claude discovery; fake-Antigravity UI flows also prepend a private, version-only fake Claude
+  so opening Accounts cannot probe the installed CLI.
 - **Context limit:** the runtime report, then Pydantic AI's model data, else unknown. The user never
   enters it.
 

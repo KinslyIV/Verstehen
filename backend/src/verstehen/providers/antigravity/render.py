@@ -122,3 +122,18 @@ def message_key(message: ModelMessage) -> str:
             for block in blocks
         ]
     )
+
+
+def seen_messages(messages: Sequence[ModelMessage]) -> list[ModelMessage]:
+    """Fingerprint individual returns; unanswered stand-ins have never been shown to `agy`."""
+    seen: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelRequest):
+            seen.extend(
+                ModelRequest(parts=[part])
+                for part in message.parts
+                if not isinstance(part, ToolReturnPart) or part.outcome != "interrupted"
+            )
+        else:
+            seen.append(message)
+    return seen

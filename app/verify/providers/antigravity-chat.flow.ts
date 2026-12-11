@@ -15,34 +15,18 @@ test('antigravity-chat', async ({ page, request }) => {
 	await menu.getByRole('button', { name: 'Google Antigravity', exact: true }).click();
 	await menu.getByRole('button', { name: 'Gemini 4 Neon', exact: true }).click();
 	await expect(menuButton).toHaveText(/Gemini 4 Neon/);
-	await expect(menu.getByRole('button', { name: 'Set as default' })).toHaveCount(0);
-	await expect(menu.getByRole('status')).toHaveCount(0);
+	await expect(menu.getByRole('button', { name: 'Set as default' })).toBeVisible();
+	await expect(menu.getByRole('status')).toHaveText('');
 	await page.screenshot({ path: test.info().outputPath('chat-menu.png'), animations: 'disabled' });
 	await page.keyboard.press('Escape');
 
-	// The pick belongs to Chat: switching the new session to Teach drops it.
+	// The new session keeps its model when changing between lesson modes.
 	await page.getByTestId('kind-teach').click();
-	await expect(page.getByTestId('kind-teach')).toHaveAttribute('aria-current', 'page');
-	await expect(page.getByRole('button', { name: 'Choose model', exact: true })).not.toHaveText(
-		/Gemini 4 Neon/
-	);
-	await page.getByRole('button', { name: 'Choose model', exact: true }).click();
-	await expect(page.getByLabel('Model menu')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Google Antigravity', exact: true })).toHaveCount(
-		0
-	);
-	await page.keyboard.press('Escape');
+	await expect(menuButton).toHaveText(/Gemini 4 Neon/);
+	await page.getByTestId('kind-practice').click();
+	await expect(menuButton).toHaveText(/Gemini 4 Neon/);
 	await page.getByTestId('kind-chat').click();
-	await expect(page.getByRole('button', { name: 'Choose model', exact: true })).not.toHaveText(
-		/Gemini 4 Neon/
-	);
-	await page.getByRole('button', { name: 'Choose model', exact: true }).click();
-	await page.getByLabel('Model menu').getByRole('button', { name: 'Google Antigravity' }).click();
-	await page
-		.getByLabel('Model menu')
-		.getByRole('button', { name: 'Gemini 4 Neon', exact: true })
-		.click();
-	await page.keyboard.press('Escape');
+	await expect(menuButton).toHaveText(/Gemini 4 Neon/);
 
 	// A Chat turn runs its own loop on agy, which calls our tool and streams the replies.
 	await page
@@ -79,16 +63,14 @@ test('antigravity-chat', async ({ page, request }) => {
 	await expect(page.locator('p', { hasText: 'Steer received.' })).toBeVisible();
 	await page.screenshot({ path: test.info().outputPath('steer.png'), animations: 'disabled' });
 
-	// A Teaching session cannot use it.
+	// A Teaching session can pick the same account.
 	const teach = await (
 		await request.post('/api/sessions', { data: { title: 'Teaching', kind: 'teach' } })
 	).json();
 	await page.goto(`/session/${teach.id}`);
 	await page.getByRole('button', { name: 'Choose model', exact: true }).click();
 	await expect(page.getByLabel('Model menu')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Google Antigravity', exact: true })).toHaveCount(
-		0
-	);
+	await expect(page.getByRole('button', { name: 'Google Antigravity', exact: true })).toBeVisible();
 	await page.screenshot({
 		path: test.info().outputPath('teach-menu.png'),
 		animations: 'disabled'
@@ -100,7 +82,7 @@ test('antigravity-chat', async ({ page, request }) => {
 	const dialog = page.getByTestId('settings-dialog');
 	await dialog.getByRole('button', { name: 'Accounts', exact: true }).click();
 	const account = dialog.getByRole('region', { name: 'Antigravity account' });
-	await expect(account.getByText('Chat sessions only')).toBeVisible();
+	await expect(account.getByText('Teaching, Practice, and Chat sessions')).toBeVisible();
 	await expect(account.getByText('Connected')).toBeVisible();
 	await expect(account.getByRole('switch', { name: 'Allow background use' })).toBeChecked();
 	await account.scrollIntoViewIfNeeded();

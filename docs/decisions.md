@@ -37,11 +37,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
   including plugin toolsets, to 170 seconds. Alternative: let `agy` time out at 180 seconds.
   Consequence: execution is cancelled and a tool failure returns before the MCP timeout, so later
   calls can run without waiting for the timed-out tool.
-- **The Chat agent for Antigravity is built without `ContextUpdates`.** `AgyTurn` takes steers,
+- **Antigravity session agents are built without `ContextUpdates`.** `AgyTurn` takes steers,
   job results, and side updates itself at `agy`'s step boundaries. Alternative: reuse the
   capability. Consequence: the same delivery points, in one more place.
-- **The Chat-only rule is `Account.session_kinds`**, refused with a 400 (`ResolutionError.status`).
-  Alternative: a per-model flag. Consequence: every model of the account is Chat only.
+- **The session scope is `Account.session_kinds`**, with restricted accounts allowed only in Main.
+  Alternative: a per-model flag. Consequence: the account's models share Teaching, Practice,
+  and Chat support; Cheap and Vision still require another account.
 - **The MCP base URL is set in `VerstehenServer.startup`**, once the port and bound host are
   known (loopback callback for loopback or wildcard binds). Alternative: a fixed loopback URL.
   Consequence: callbacks also work when the server binds a specific network interface.
@@ -60,6 +61,31 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **An idle `agy` process is closed after 5 minutes.** Alternative: keep it for the app's life.
   Consequence: about 250 MB is freed per idle chat; the next message restarts it (about 2 s) and
   sends the history again.
+
+**Antigravity lessons ([plan](plans/antigravity-lessons.md)):**
+
+- **Hosted deferrals use run metadata**, and `NarrationGuard` reads a shared ACP reply view from it.
+  Alternative: rebuild or replace the role capabilities for Antigravity. Consequence: existing
+  validation and per-run retries stay shared; the normal loop keeps its original stop behavior.
+- **Seen history fingerprints individual returns and omits interrupted stand-ins.** Alternative:
+  track entire request messages as before. Consequence: answering a dangling question sends only
+  the labelled answer, even beside ordinary tool results, while prefix mismatches still reseed.
+- **Remove the ending marker after settlement as well as before prompts.** Alternative: leave it
+  until the next prompt. Consequence: idle private workspaces have no stale stop marker; the hook
+  remains armed until the current prompt has finished.
+
+- **The `PreInvocation` hook also counts model invocations**, and calls in one invocation share a
+  reply however late `agy` announces them. Alternative: refuse every call after a posed question.
+  Consequence: late siblings count; if the hook fails, calls made before any text still run, and
+  that text or thought cancels the prompt.
+
+- **Offline tests also block host Claude discovery.** An inherited Antigravity refusal test used
+  normal account discovery, and the Chat flow's Accounts page also inspects Claude. Both started
+  installed Claude for `--version` during initial verification; neither made an inference request.
+  The unit test now uses fake mode, an autouse fixture limits default Claude discovery to each
+  test's temporary directory outside `live` tests, and fake-Antigravity UI flows put a version-only
+  fake Claude first on PATH. Alternative: isolate only the unit test. Consequence: these checks
+  cannot start host Claude; binary tests retain their real discovery against fixture paths.
 
 **Folder files ([plan](plans/folder-files.md)):**
 
@@ -297,9 +323,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
   `68078340` also reads the assistant frame). The SDK parser drops `stop_details` there; the
   learner then gets the generic refusal text.
 
-- **Google Antigravity** is a Chat-only account that runs the unmodified `agy acp` over ACP; LH
-  has no Antigravity account. `agy` runs the agent loop and calls our tools over MCP. Teaching
-  and Practice cannot use it.
+- **Google Antigravity** runs Teaching, Practice, and Chat through unmodified `agy acp` over ACP;
+  LH has no Antigravity account. `agy` runs its own loop and calls our tools over MCP. Main can
+  default to it; Cheap and Vision require another account. A private hook stops at questions and
+  problems; answers continue the same process, and the teacher handoff restarts with history.
 
 ### Plugins
 

@@ -154,14 +154,15 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **Antigravity is partly checked with the real `agy`** (2026-12-11, Gemini 4 Neon, low): a
+  Teaching lesson (probes, teacher handoff, plan, checks), Practice (problem, conclude, next), and
+  Chat tool calls with a steer worked. Two of eight lesson replies took 2.5 and 3 minutes, with no
+  tool of ours running; the cause is unknown. Several questions in one reply, images, and Stop
+  remain unverified.
 - **Delayed graph assertions:** a peer link with a fresh sync id can recreate a merged/deleted node as a half-node. Logical-node deletion/redirection is not represented by the current sync protocol. A reproducer is in `backend/tests/sync/test_graph_writing.py`; a protocol decision is needed.
 - **Graph changes on two devices before they sync:** editing the same idea on both leaves two
   identity rows, and each device can show a different wording; an edit can bring back an idea the
   other deleted; one proposal card applied differently on both keeps both sets of changes.
-
-- **Antigravity Chat still needs a complete real `agy` hand check.** Only its start,
-  sign-in, model list, and tool discovery were checked for real. Try a Chat turn with tools,
-  parallel calls, images, Stop, and a steer on the laptop.
 - **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
   `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found

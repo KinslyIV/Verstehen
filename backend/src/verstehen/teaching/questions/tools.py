@@ -264,7 +264,9 @@ class QuestionTools(ConversationToolErrors):
     ) -> DeferredToolResults | None:
         response = ctx.messages[-1]
         assert isinstance(response, ModelResponse)
-        if all_question_calls_succeeded(response, requests):
+        if all_question_calls_succeeded(response, requests) and not (
+            ctx.metadata and ctx.metadata.get("hosted_tools")
+        ):
             return None
         return DeferredToolResults(
             calls={

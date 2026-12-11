@@ -9,7 +9,7 @@ const antigravity = {
 		kind: 'antigravity',
 		label: 'Google Antigravity',
 		state: 'ready',
-		session_kinds: ['chat']
+		session_kinds: ['chat', 'teach', 'practice']
 	},
 	models: [
 		{
@@ -30,22 +30,22 @@ const agy: ModelPick = { account: 'antigravity', model: 'gemini-4-neon', thinkin
 const fake: ModelPick = { account: 'fake', model: 'fake', thinking_level: 'low' };
 const ids = (accounts: { account: { id: string } }[]) => accounts.map((item) => item.account.id);
 
-test('antigravity_is_listed_only_for_the_main_model_of_a_chat_session', () => {
+test('antigravity_is_listed_for_main_in_lessons_chat_and_settings', () => {
 	expect(ids(tabAccounts(catalog, 'strong', 'chat'))).toEqual(['fake', 'antigravity']);
-	expect(ids(tabAccounts(catalog, 'strong', 'teach'))).toEqual(['fake']);
-	expect(ids(tabAccounts(catalog, 'strong', 'practice'))).toEqual(['fake']);
-	expect(ids(tabAccounts(catalog, 'strong'))).toEqual(['fake']);
+	expect(ids(tabAccounts(catalog, 'strong', 'teach'))).toEqual(['fake', 'antigravity']);
+	expect(ids(tabAccounts(catalog, 'strong', 'practice'))).toEqual(['fake', 'antigravity']);
+	expect(ids(tabAccounts(catalog, 'strong'))).toEqual(['fake', 'antigravity']);
 	expect(ids(tabAccounts(catalog, 'cheap', 'chat'))).toEqual(['fake']);
 	expect(ids(tabAccounts(catalog, 'vision', 'chat'))).toEqual(['fake']);
 });
 
-test('an_antigravity_pick_serves_only_chat_and_cannot_be_the_default', () => {
+test('an_antigravity_pick_serves_lessons_and_chat_and_can_be_the_default', () => {
 	expect(pickServes(catalog, agy, 'chat')).toBe(true);
-	expect(pickServes(catalog, agy, 'teach')).toBe(false);
-	expect(pickServes(catalog, agy, 'practice')).toBe(false);
+	expect(pickServes(catalog, agy, 'teach')).toBe(true);
+	expect(pickServes(catalog, agy, 'practice')).toBe(true);
 	expect(pickServes(catalog, fake, 'teach')).toBe(true);
 	expect(pickServes(catalog, null, 'teach')).toBe(true);
-	expect(canBeDefault(catalog, agy)).toBe(false);
+	expect(canBeDefault(catalog, agy)).toBe(true);
 	expect(canBeDefault(catalog, fake)).toBe(true);
 });
 

@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import json
 import shutil
 import tempfile
 from contextlib import AsyncExitStack
@@ -17,6 +18,13 @@ AGENT_NAME = "verstehen"
 SERVER_NAME = "verstehen"
 TOOL_PREFIX = f"mcp_{SERVER_NAME}_"
 SIGN_IN_HINTS = ("auth", "sign in", "sign-in", "log in", "login", "credential")
+TURN_MARKER = "turn-ending"
+INVOCATIONS = "invocations"
+TURN_HOOK = (
+    "cat >/dev/null; echo >>invocations; if [ -f turn-ending ]; then "
+    "printf '%s\\n' '{\"terminationBehavior\":\"terminate\"}'; "
+    "else printf '%s\\n' '{}'; fi"
+)
 AGENT_FILE = """---
 name: {name}
 description: Verstehen's assistant.
@@ -171,6 +179,15 @@ class AgyProcess:
         workspace = self.directory / "workspace"
         agents = workspace / ".agents" / "agents"
         agents.mkdir(parents=True)
+        (agents.parent / "hooks.json").write_text(
+            json.dumps(
+                {
+                    AGENT_NAME: {
+                        "PreInvocation": [{"type": "command", "command": TURN_HOOK}]
+                    }
+                }
+            )
+        )
         (self.directory / "gemini").mkdir()
         (agents / f"{AGENT_NAME}.md").write_text(
             AGENT_FILE.format(name=AGENT_NAME, instructions=instructions)
@@ -314,11 +331,27 @@ class AgyProcess:
             ):
                 written.set()
 
+    def mark_ending(self, ending: bool) -> None:
+        assert self.directory is not None
+        marker = self.directory / "workspace" / ".agents" / TURN_MARKER
+        if ending:
+            marker.touch()
+        else:
+            marker.unlink(missing_ok=True)
+
+    def invocations(self) -> int:
+        """How many model invocations the hook has counted."""
+        if self.directory is None:
+            return 0
+        counter = self.directory / "workspace" / ".agents" / INVOCATIONS
+        return counter.stat().st_size if counter.exists() else 0
+
     async def prompt(
         self, blocks: list[dict[str, Any]], written: asyncio.Event | None = None
     ) -> PromptResult:
         from acp import RequestError
 
+        self.mark_ending(False)
         task = asyncio.current_task()
         if written is not None and task is not None:
             self.prompt_writes[task] = written
