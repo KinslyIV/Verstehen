@@ -362,26 +362,53 @@ class EntriesStore:
         assert row is not None
         return row[0], [ENTRY.validate_json(item[0]) for item in rows]
 
+    async def planned_session_ids(self) -> set[str]:
+        """The sessions with at least one successful `plan_init` result, without reading transcripts."""
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT DISTINCT session_id FROM entries WHERE kind = 'tool_result' "
+                "AND json_extract(payload, '$.tool_name') = 'plan_init' "
+                "AND json_extract(payload, '$.is_error') = 0 "
+                "AND json_extract(payload, '$.details.ok') = 1"
+            ) as cursor:
+                return {row[0] for row in await cursor.fetchall()}
+
     async def problem_entries(
         self, session_id: str, tool_names: Sequence[str]
     ) -> List[Entry]:
-        """Only the entries that decide a practice problem: dismissals, calls to `tool_names`, their results."""
+        """Only the entries that decide a practice problem: see `deciding_entries`."""
+        return (await self.deciding_entries([session_id], tool_names)).get(
+            session_id, []
+        )
+
+    async def deciding_entries(
+        self, session_ids: Sequence[str], tool_names: Sequence[str]
+    ) -> dict[str, List[Entry]]:
+        """Per session, only the practice-deciding entries: the graph-context marker, dismissals, calls to `tool_names`, their results."""
         calls = (
-            "SELECT a.seq, json_extract(p.value, '$.tool_call_id') AS call_id "
+            "SELECT a.session_id, a.seq, json_extract(p.value, '$.tool_call_id') AS call_id "
             "FROM entries a, json_each(a.payload, '$.parts') p "
-            "WHERE a.session_id = ? AND a.kind = 'assistant' "
+            "WHERE a.session_id IN (SELECT value FROM json_each(?)) AND a.kind = 'assistant' "
             "AND json_extract(p.value, '$.tool_name') IN (SELECT value FROM json_each(?))"
         )
         async with self.database.read() as connection:
             async with connection.execute(
-                f"WITH calls AS ({calls}) SELECT payload FROM entries e "
-                "WHERE e.session_id = ? AND ("
-                "(e.kind = 'marker' AND json_extract(e.payload, '$.marker_type') = 'problem-dismissed') "
-                "OR e.seq IN (SELECT seq FROM calls) "
-                "OR (e.kind = 'tool_result' "
-                "AND json_extract(e.payload, '$.tool_call_id') IN (SELECT call_id FROM calls))"
-                ") ORDER BY e.seq",
-                (session_id, json.dumps(list(tool_names)), session_id),
+                f"WITH calls AS ({calls}) SELECT e.session_id, e.payload FROM entries e "
+                "WHERE e.session_id IN (SELECT value FROM json_each(?)) AND ("
+                "(e.kind = 'marker' AND json_extract(e.payload, '$.marker_type') "
+                "IN ('problem-dismissed', 'graph-context')) "
+                "OR (e.session_id, e.seq) IN (SELECT session_id, seq FROM calls) "
+                "OR (e.kind = 'tool_result' AND (e.session_id, json_extract(e.payload, '$.tool_call_id')) "
+                "IN (SELECT session_id, call_id FROM calls))"
+                ") ORDER BY e.session_id, e.seq",
+                (
+                    json.dumps(list(session_ids)),
+                    json.dumps(list(tool_names)),
+                    json.dumps(list(session_ids)),
+                ),
             ) as cursor:
                 rows = await cursor.fetchall()
-        return [ENTRY.validate_json(row[0]) for row in rows]
+        grouped: dict[str, List[Entry]] = {}
+        for session_id, payload in rows:
+            grouped.setdefault(session_id, []).append(ENTRY.validate_json(payload))
+        return grouped

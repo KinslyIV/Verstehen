@@ -6,6 +6,7 @@ from verstehen.plugins.service import PluginService
 from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
 from verstehen.session.sessions import SessionService
+from verstehen.session.stations import StationService
 from verstehen.session.stats import StatsService
 from verstehen.session.turns import TurnService
 from verstehen.sidechat.service import SideChatService
@@ -64,6 +65,10 @@ def get_session_service(request: Request) -> SessionService:
 
 def get_side_chat_service(request: Request) -> SideChatService:
     return request.app.state.side_chat_service
+
+
+def get_station_service(request: Request) -> StationService:
+    return request.app.state.station_service
 
 
 def get_stats_service(request: Request) -> StatsService:
