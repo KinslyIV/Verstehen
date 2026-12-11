@@ -26,6 +26,8 @@ class Options:
     def __init__(self, arguments: list[str]):
         self.log = None
         self.hook_fails = False
+        self.ignore_cancel = False
+        self.late_announce = False
         self.sign_in_required = False
         self.agent = "verstehen"
         self.stall = ""
@@ -39,6 +41,10 @@ class Options:
             argument = arguments[index]
             if argument == "--hook-fails":
                 self.hook_fails = True
+            elif argument == "--ignore-cancel":
+                self.ignore_cancel = True
+            elif argument == "--late-announce":
+                self.late_announce = True
             elif argument == "--log":
                 self.log = Path(arguments[index + 1])
                 index += 1
@@ -184,6 +190,8 @@ class Agent:
             await self.prompt(request_id, params)
         elif method == "session/cancel":
             record("cancel")
+            if options.ignore_cancel:
+                return
             if self.run is not None:
                 self.run.cancelled = True
                 if self.run.task is not None:
@@ -370,7 +378,12 @@ class Agent:
                 while index < len(lines) and lines[index].startswith(verb + " "):
                     group.append(lines[index].removeprefix(verb + " "))
                     index += 1
-                prepared = [self.prepare_call(item) for item in group]
+                prepared = [
+                    None
+                    if verb == "SCALL" and options.late_announce
+                    else self.prepare_call(item)
+                    for item in group
+                ]
                 if verb == "PCALL":
                     replies = await asyncio.gather(
                         *(

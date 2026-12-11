@@ -20,7 +20,7 @@ from backend.tests.teaching.test_questions import (
     dismissal,
 )
 from verstehen.session.turns import Continue, TurnInput
-from verstehen.store.entries import AssistantEntry, ToolCallPart
+from verstehen.store.entries import AssistantEntry, TextPart, ToolCallPart
 from verstehen.teaching.practice.schemas import PROBLEM_ACK_TEXT
 from verstehen.teaching.questions.pending import question_calls_of
 from verstehen.teaching.questions.tools import QUESTION_PLACEHOLDER
@@ -442,18 +442,19 @@ def test_invalid_question_retries_are_bounded_across_hosted_batches(
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("question_first", [True, False])
 def test_probe_done_is_refused_when_the_same_reply_has_a_question(
-    tmp_path: Path, fake_agy
+    tmp_path: Path, fake_agy, question_first
 ):
     async def scenario():
         async with running_app(tmp_path, fake_agy()) as app:
             session_id = await lesson(app)
+            calls = [
+                "SCALL probe " + json.dumps(PROBE),
+                'SCALL probe_done {"assessment":{"strands":[{"strand":"orbits","assessment":"untested"}]}}',
+            ]
             await say(
-                app,
-                session_id,
-                "SCALL probe "
-                + json.dumps(PROBE)
-                + '\nSCALL probe_done {"assessment":{"strands":[{"strand":"orbits","assessment":"untested"}]}}',
+                app, session_id, "\n".join(calls if question_first else calls[::-1])
             )
             saved = await entries(app, session_id)
             result = next(entry for entry in saved if entry.kind == "tool_result")
@@ -527,5 +528,58 @@ def test_stop_after_a_question_with_another_tool_running_keeps_it_dangling(
             assert saved[1].stop_reason == "aborted" and saved[1].error_text is None
             assert saved[-1].tool_name == "hold" and saved[-1].is_error
             assert session_id not in app.state.antigravity_service.conversations
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("invalid_second", [False, True])
+def test_a_sibling_announced_after_the_first_question_returned_joins_its_reply(
+    tmp_path: Path, fake_agy, invalid_second
+):
+    async def scenario():
+        async with running_app(tmp_path, fake_agy("--late-announce")) as app:
+            session_id = await lesson(app)
+            second = INVALID if invalid_second else PROBE
+            await say(
+                app,
+                session_id,
+                f"SCALL probe {json.dumps(PROBE)}\nSCALL probe {json.dumps(second)}\nSAY Continued",
+            )
+            saved = await entries(app, session_id)
+            replies = [entry for entry in saved if isinstance(entry, AssistantEntry)]
+            calls = [
+                part for part in replies[0].parts if isinstance(part, ToolCallPart)
+            ]
+            assert len(calls) == 2
+            if invalid_second:
+                last = replies[-1].parts[-1]
+                assert isinstance(last, TextPart) and "Continued" in last.text
+            else:
+                assert [entry.kind for entry in saved] == ["user", "assistant"]
+            assert not logged(tmp_path, "cancel")
+
+    asyncio.run(scenario())
+
+
+def test_a_question_stays_answerable_when_agy_ignores_the_fallback_cancel(
+    tmp_path: Path, fake_agy, monkeypatch
+):
+    import verstehen.session.antigravity_turn as antigravity_turn
+
+    monkeypatch.setattr(antigravity_turn, "CANCEL_GRACE_SECONDS", 0.2)
+
+    async def scenario():
+        command = fake_agy("--hook-fails", "--ignore-cancel")
+        async with running_app(tmp_path, command) as app:
+            session_id = await lesson(app)
+            await say(app, session_id, QUESTION + "\nSAY Forbidden\nSLEEP 30")
+            saved = await entries(app, session_id)
+            assert [entry.kind for entry in saved] == ["user", "assistant"]
+            assert saved[-1].stop_reason == "stop" and len(saved[-1].parts) == 1
+            assert session_id not in app.state.antigravity_service.conversations
+            await complete(app, session_id, answer_input("call_1"))
+            assert len(conversations_started(tmp_path)) == 2
+            saved = await entries(app, session_id)
+            assert saved[-1].kind == "assistant" and saved[-1].stop_reason == "stop"
 
     asyncio.run(scenario())

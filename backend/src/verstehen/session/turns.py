@@ -838,9 +838,13 @@ class TurnService:
         elif role == "prober":
 
             def question_pending() -> bool:
-                return has_unresolved_question(state.entries) or (
-                    state.response is not None
-                    and has_unresolved_question([state.response])
+                return (
+                    has_unresolved_question(state.entries)
+                    or (
+                        state.response is not None
+                        and has_unresolved_question([state.response])
+                    )
+                    or (state.agy is not None and state.agy.question_announced())
                 )
 
             async def list_sessions() -> str:
