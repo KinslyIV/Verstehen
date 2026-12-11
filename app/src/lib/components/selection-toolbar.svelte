@@ -65,6 +65,7 @@
 	onselectionchange={() => !pointerDown && update()}
 	onpointerdown={press}
 	onpointerup={release}
+	onpointercancel={release}
 	onscrollcapture={() => capture && update()}
 />
 

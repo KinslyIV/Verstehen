@@ -85,3 +85,13 @@ test('text_outside_tutor_messages_shows_no_toolbar', async () => {
 	const screen = await render(LessonSelection, props());
 	await expect.element(screen.getByTestId('selection-toolbar')).not.toBeInTheDocument();
 });
+
+test('a_touch_gesture_the_browser_takes_over_still_offers_the_toolbar', async () => {
+	tutorText('Priors update with evidence.');
+	const screen = await render(LessonSelection, props());
+	document.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch' }));
+	await expect.element(screen.getByTestId('selection-toolbar')).not.toBeInTheDocument();
+	document.dispatchEvent(new PointerEvent('pointercancel', { pointerType: 'touch' }));
+	document.dispatchEvent(new Event('selectionchange'));
+	await expect.element(screen.getByTestId('selection-toolbar')).toBeVisible();
+});
