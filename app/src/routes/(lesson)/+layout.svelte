@@ -10,6 +10,7 @@
 	import {
 		Activity,
 		ArrowLeft,
+		ClipboardCheck,
 		Cpu,
 		Dumbbell,
 		FolderOpen,
@@ -69,9 +70,10 @@
 	let codeControls = $state.raw<Snippet | null>(null);
 	let codeFilesAvailable = $state(false);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
+	const onStations = $derived(page.route.id === '/(lesson)/stations');
 	const onPluginView = $derived(page.route.id === '/(lesson)/plugin/[id]/[view]');
 	const onSession = $derived(page.route.id === '/(lesson)/session/[id]');
-	const inSession = $derived(onSession || (!onGraph && !onPluginView && !!watched));
+	const inSession = $derived(onSession || (!onGraph && !onStations && !onPluginView && !!watched));
 	const isCodeSession = $derived(watched?.isCode ?? false);
 	const codePanelAllowed = $derived(desktopClient && codeFilesAvailable);
 	const sessionFiles = $derived(
@@ -95,7 +97,9 @@
 	const shownTab = $derived(
 		tabs.some((tab) => tab.value === activeTab) ? activeTab : (tabs[0]?.value ?? 'plan')
 	);
-	const noPanel = $derived(onGraph || onPluginView || (isCodeSession && !codePanelAllowed));
+	const noPanel = $derived(
+		onGraph || onStations || onPluginView || (isCodeSession && !codePanelAllowed)
+	);
 	const shownPhoneTab = $derived(
 		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
 	);
@@ -106,11 +110,13 @@
 	const heading = $derived(
 		onGraph
 			? 'Knowledge graph'
-			: onPluginView
-				? (pluginViewName ?? '')
-				: page.params.id
-					? (watched?.record?.title ?? '')
-					: 'New session'
+			: onStations
+				? 'Station Practice'
+				: onPluginView
+					? (pluginViewName ?? '')
+					: page.params.id
+						? (watched?.record?.title ?? '')
+						: 'New session'
 	);
 	const topBarSurface = $derived<ActionSurface | undefined>(
 		onPluginView
@@ -323,6 +329,15 @@
 			>
 				<Waypoints class="size-4" /> Knowledge graph
 			</Button>
+			<Button
+				href={resolve('/(lesson)/stations')}
+				variant="ghost"
+				class="justify-start gap-2 text-muted-foreground"
+				aria-current={onStations ? 'page' : undefined}
+				data-testid="sidebar-stations"
+			>
+				<ClipboardCheck class="size-4" /> Station Practice
+			</Button>
 			<PluginActions surface={{ kind: 'sidebar' }} />
 		</Sidebar.Header>
 		<Sidebar.Content class="gap-1 p-3">
@@ -409,7 +424,10 @@
 					</div>
 				{/if}
 			{:else}
-				{#if onPluginView}<span class="px-2 text-sm font-medium" data-testid="plugin-view-title">
+				{#if onPluginView || onStations}<span
+						class="px-2 text-sm font-medium"
+						data-testid={onStations ? 'stations-title' : 'plugin-view-title'}
+					>
 						{heading}
 					</span>{/if}
 				{#if inSession && watched?.record}

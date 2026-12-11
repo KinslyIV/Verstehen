@@ -53,6 +53,10 @@ export type SourceOrganization = components['schemas']['SourceOrganization'];
 export type SourcePlacement = components['schemas']['SourcePlacement'];
 export type SessionCoverage = components['schemas']['SessionCoverage'];
 export type GraphContext = components['schemas']['GraphContext'];
+export type PlannedLesson = components['schemas']['PlannedLesson'];
+export type StationPlan = components['schemas']['StationPlan'];
+export type Station = components['schemas']['Station'];
+export type StationIdea = components['schemas']['StationIdea'];
 export type SyncStatusResponse = components['schemas']['SyncStatusResponse'];
 export type ServerInstallStatus = components['schemas']['ServerInstallStatus'];
 export type InstallStep = components['schemas']['InstallStep'];
@@ -703,6 +707,12 @@ export async function putGraphRenderSettings(settings: GraphRenderSettings): Pro
 		method: 'PUT',
 		body: JSON.stringify(settings)
 	});
+}
+export async function listStationLessons(signal?: AbortSignal): Promise<PlannedLesson[]> {
+	return (await (await request('/api/stations', { signal })).json()).lessons;
+}
+export async function getStationPlan(id: string, signal?: AbortSignal): Promise<StationPlan> {
+	return (await request(`/api/stations/${encodeURIComponent(id)}`, { signal })).json();
 }
 export async function getGraphCosts(signal?: AbortSignal): Promise<GraphCostSummary> {
 	return (await request('/api/graph/costs', { signal })).json();

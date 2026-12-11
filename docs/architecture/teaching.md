@@ -22,6 +22,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `chat/` | the general chat agent: `agent.py` (`build_chat`, `ConversationToolErrors`), `tools.py` (`chat_tools`: 9 read-only inspection tools, `prepare_session`, and `propose_settings_change`, using injected readers and the shared `MAX_GRAPH_CONTEXT_PICKS` limit), `proposals.py` (the proposable changes, their allowlist and validation, snapshots and card previews), `stale.py` (what changed since a proposal), `schemas.py` (`PrepareSessionPayload`, safe account and MCP shapes), `transcript.py` (`format_session_transcript` with serialized JSON char cap and base64 scrubbing) |
 | `phases.py` | `has_probe_done`, `phase_at`, `handoff_owed`, tagged plan nodes |
 | `handoff.py` | `HANDOFF_TEXT`, the probe-handoff marker's model text |
+| `session/stations.py` | Station Practice: `StationService` and the pure derivation functions (see [Station Practice](#station-practice)); lives in `session/` because it reads sessions, entries, and the graph |
 | `plan/` | `plan_init` (`tool.py`), the tree and statuses (`tree.py`), Mermaid parsing, `current_plan` and plan blocks (`history.py`) |
 | `delivery.py` | `send_to_user` and the `NarrationGuard`, used by both agents when prose delivery is on (Claude models) |
 | `prose.py` | `teacher_prose`: which text counts as teacher prose (shared by side chat and graph coverage) |
@@ -40,6 +41,7 @@ Frontend, `app/src/lib/`:
 | `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
 | `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte`, `conclude-card.svelte` with `metadata-popover.svelte` |
 | `questions/` | `question-dock.svelte` (replaces the composer while a question is pending), `answered-card.svelte`, `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte`; adaptive layout: `question-layout.ts` (pure solver, off-screen probe, geometry), `question-layout.svelte.ts` (`QuestionLayoutState`, measures once and decides on width changes), `question-card.ts` (shared card classes and the answered card's stand-in), `dock-switch.ts` (reading position and focus across a switch), `dock-height.ts` (the dock's height budget: caps the areas to the transcript's height, else scrolls the whole card) |
+| `stations/` | the Station Practice page: `stations-page.svelte` (lessons list, plan, states), `station-card.svelte`, `stations.svelte.ts` (`StationsState`: reads, refetch on `verstehen:graph-changed` and `verstehen:sessions-changed`, a slower older response never wins), `practice-launch.svelte.ts` (`PracticeLaunch`: models, setup dialog, one request id per attempt, `stashOpening`, navigate), `stations.ts` (labels and the launch payload) |
 | `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`), `send_to_user` prose (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
 
 ## How it works
@@ -187,6 +189,36 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   answer without `option_order` is lettered on its card only when it is not dismissed, its option
   indices are exactly `1..n` (`n ≤ 26`), and its call is single-select with the same option count
   (`answeredOptionLetters`). Nothing is re-shuffled and no `optionOrder` is invented for the model.
+
+## Station Practice
+
+A **station** is one node of a Teaching session's current plan. `/stations` shows each plan as a
+practice checklist and starts a Practice session on a station's ideas (graph propositions). LH has
+no such page; it follows the community plugin of the same name (behavior reimplemented, see
+[decisions](../decisions.md#station-practice)). Everything is derived on read, nothing is cached.
+
+- **Stations** come from `current_plan(entries)`: prerequisites first, then plan order.
+- **Ideas are placed** through graph provenance: for each merged node with points in the session,
+  the first point whose `message_id` (a teacher entry id) places wins. A message places by its
+  first `quiz`/`explain` tag in the current plan; else, up to and including the first successful
+  `plan_init` result, not at all; else at the next tag after it, or the last tag before it; with no
+  tags, an unknown or empty id, not at all. Unplaced ideas show under **Not placed**.
+- **Solved counts** run over every Practice session's *deciding* entries
+  (`EntriesStore.deciding_entries`: the `graph-context` marker, dismissals, `problem` and
+  `conclude` calls and their results, never whole transcripts). A clean `problem` result sets the
+  targets (`resolve_target_id`; unknown dropped); a clean `conclude` adds one to each distinct
+  target for `solved`/`solvedWithHints`, marks `movedOn`/`surrendered` attempted, and clears them;
+  a `problem-dismissed` marker clears them.
+- **Status**: `upcoming` (no ideas), `completed` (every idea solved), `in_progress` (any idea
+  attempted or solved, or a linked Practice session), else `ready`. **Resume** is the
+  newest-updated Practice session whose marker links the station, offered only while in progress.
+- **The link** is `station: {session_id, station_id}` in the details of the Practice session's
+  `graph-context` marker (`GraphContext.station`; absent otherwise, and the marker's model-visible
+  `content` is unchanged). It syncs and is deleted with the session; marker details are free-form
+  JSON, so no migration.
+- **Practice** creates a `practice` session titled `Practice: {station}` (the automatic title is skipped for sessions with a station link) with the station's ideas, least solved first because only 64 fit the context,
+  and the link, and stashes the opening message, which the session page sends at once (as the
+  Chat launch card does).
 
 ## Data and events
 

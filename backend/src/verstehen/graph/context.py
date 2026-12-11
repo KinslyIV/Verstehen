@@ -13,9 +13,15 @@ class GraphContextPick(BaseModel):
     statement: str
 
 
+class StationLink(BaseModel):
+    session_id: str
+    station_id: str
+
+
 class GraphContext(BaseModel):
     propositions: list[GraphContextPick]
     chains: list[str] = Field(default_factory=list)
+    station: StationLink | None = None
 
 
 async def graph_context_message(
@@ -42,7 +48,9 @@ async def graph_context_message(
     ]
     chains.extend((id, nodes[id].name + " (no premises)") for id in selected - chained)
     context = GraphContext(
-        propositions=picks, chains=[text for _, text in sorted(chains)]
+        propositions=picks,
+        chains=[text for _, text in sorted(chains)],
+        station=context.station,
     )
     lines = [
         "[Session context] — picked from the learner's knowledge map when starting this session:",
@@ -61,5 +69,5 @@ async def graph_context_message(
     return MarkerEntry(
         marker_type="graph-context",
         content="\n".join(lines),
-        details=context.model_dump(mode="json"),
+        details=context.model_dump(mode="json", exclude_none=True),
     )

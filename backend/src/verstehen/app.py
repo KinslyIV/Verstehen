@@ -45,6 +45,7 @@ from verstehen.api.session_files import router as session_files_router
 from verstehen.api.sessions import router as sessions_router
 from verstehen.api.settings_proposals import router as settings_proposals_router
 from verstehen.api.side_chats import router as side_chats_router
+from verstehen.api.stations import router as stations_router
 from verstehen.api.sync import router as sync_router
 from verstehen.api.sync_status import router as sync_status_router
 from verstehen.api.terminal_ws import router as terminal_ws_router
@@ -87,6 +88,7 @@ from verstehen.session.jobs import JobService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
 from verstehen.session.settings_proposals import SettingsProposalService
+from verstehen.session.stations import StationService
 from verstehen.session.stats import StatsService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
@@ -383,6 +385,9 @@ def create_app(
                 ),
             )
 
+            app.state.station_service = StationService(
+                sessions_store, entries_store, graph_store
+            )
             app.state.stats_service = StatsService(
                 sessions_store,
                 entries_store,
@@ -748,6 +753,7 @@ def create_app(
         app.include_router(demo_browser_router)
     app.include_router(router)
     app.include_router(sessions_router)
+    app.include_router(stations_router)
     app.include_router(session_files_router)
     app.include_router(code_router)
     app.include_router(code_agent_router)

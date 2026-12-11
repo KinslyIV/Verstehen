@@ -830,6 +830,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/stations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Stations */
+		get: operations['list_stations_api_stations_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/stations/{session_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Stations */
+		get: operations['get_stations_api_stations__session_id__get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/files/pick-folder': {
 		parameters: {
 			query?: never;
@@ -2117,6 +2151,7 @@ export interface components {
 			propositions: components['schemas']['GraphContextPick'][];
 			/** Chains */
 			chains?: string[];
+			station?: components['schemas']['StationLink'] | null;
 		};
 		/** GraphContextPick */
 		GraphContextPick: {
@@ -2925,6 +2960,18 @@ export interface components {
 		PickedFolderPath: {
 			/** Path */
 			path: string | null;
+		};
+		/** PlannedLesson */
+		PlannedLesson: {
+			/** Session Id */
+			session_id: string;
+			/** Title */
+			title: string;
+		};
+		/** PlannedLessons */
+		PlannedLessons: {
+			/** Lessons */
+			lessons: components['schemas']['PlannedLesson'][];
 		};
 		/** PluginInfo */
 		PluginInfo: {
@@ -3793,6 +3840,53 @@ export interface components {
 			account: string;
 			/** Steps */
 			steps?: components['schemas']['EntryUsage'][];
+		};
+		/** Station */
+		Station: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/** Summary */
+			summary: string | null;
+			/**
+			 * Status
+			 * @enum {string}
+			 */
+			status: 'upcoming' | 'ready' | 'in_progress' | 'completed';
+			/** Ideas */
+			ideas: components['schemas']['StationIdea'][];
+			/** Resume Session Id */
+			resume_session_id: string | null;
+		};
+		/** StationIdea */
+		StationIdea: {
+			/** Id */
+			id: string;
+			/** Name */
+			name: string;
+			/** Statement */
+			statement: string;
+			/** Solved */
+			solved: number;
+		};
+		/** StationLink */
+		StationLink: {
+			/** Session Id */
+			session_id: string;
+			/** Station Id */
+			station_id: string;
+		};
+		/** StationPlan */
+		StationPlan: {
+			/** Session Id */
+			session_id: string;
+			/** Title */
+			title: string;
+			/** Stations */
+			stations: components['schemas']['Station'][];
+			/** Not Placed */
+			not_placed: components['schemas']['StationIdea'][];
 		};
 		/** SteerInput */
 		SteerInput: {
@@ -7294,6 +7388,75 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	list_stations_api_stations_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PlannedLessons'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_stations_api_stations__session_id__get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StationPlan'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

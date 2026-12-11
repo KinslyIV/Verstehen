@@ -53,6 +53,26 @@ alternative, and the consequence, until the user reviews them at the end of the 
   each document and attributing intercepted failures to the right concurrent check. Separate
   profiles preserve that isolation and release their resources when each check ends.
 
+**Station Practice ([plan](plans/station-practice.md)):**
+
+- **The opening message is sent automatically.** The plugin's default waits for the learner to
+  type. Consequence: clicking Practice spends a model turn. Follows our Chat launch card.
+- **Resume uses only the saved link.** The plugin also guesses from overlapping ideas.
+  Consequence: practice started elsewhere counts toward solved but is not offered by Resume.
+- **A station without ideas is always upcoming**, even when it was taught but not yet extracted.
+- **The lesson list shows titles only.** The plugin shows counts per plan, which would read every
+  lesson's transcript each time the page opens.
+- **`n of m stations practiced` counts completed stations** (every idea solved at least once).
+  Alternative: count stations with any attempt. Consequence: a half-practiced station is not yet
+  counted.
+- **Station order is a stable topological sort** (the first station in plan order whose
+  prerequisites are already listed comes next). Alternative: plan order only.
+- **A Station Practice session keeps the title `Practice: {station}`**: `TurnService.write_ahead` skips the automatic title call when the session holds a station link. Alternative: let the first message rename it. Consequence: no model call for the title, and a descriptive name that links back to the lesson.
+- **Only 64 ideas fit a session's context**, so Practice sends the least-solved ideas first (stable); repeated launches on a large station reach every idea.
+- **Practice launch has its own small controller** (`PracticeLaunch`) instead of sharing code with
+  `new-session.svelte` and `prepare-session-card.svelte`. Alternative: extract the shared
+  steps and rewrite both. Consequence: a third copy of the model/setup/create/navigate steps.
+
 **Antigravity in Chat ([plan](plans/antigravity-chat.md)):**
 
 - **ACP is spoken with the SDK's low-level `Connection` and a raw handler**, not its typed agent
@@ -281,6 +301,16 @@ alternative, and the consequence, until the user reviews them at the end of the 
   `endsInDismissal`, which misses the `problem-dismissed` marker, so a job result can wake the
   practitioner and pose a new problem before the dismissal's `conclude` pair is saved. Verstehen
   holds the delivered results until the learner's next input, which carries the pair and the results.
+
+### Station Practice
+
+- **A Verstehen-only page** (LH has none; it follows the community plugin
+  [station-practice](https://github.com/yummy2212cookie/learnharness/tree/feat/station-practice/plugins/station-practice),
+  AGPL-3.0, behavior reimplemented). A station is a node of a Teaching session's current plan;
+  ideas, counts, and status are derived on read. The only saved value is `station` in the details
+  of the Practice session's `graph-context` marker. The plugin guesses Resume from overlapping
+  ideas and waits for the learner to type; Verstehen resumes only through the saved link and sends
+  the opening message at once. No AI sorting, moving, pinning, hiding, or grading.
 
 ### General Chat agent
 
