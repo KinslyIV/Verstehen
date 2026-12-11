@@ -164,6 +164,8 @@ merges.
 - **Graph changes on two devices before they sync:** editing the same idea on both leaves two
   identity rows, and each device can show a different wording; an edit can bring back an idea the
   other deleted; one proposal card applied differently on both keeps both sets of changes.
+- **"Send to teacher" on a failed demo replaces the composer's draft** and sends its waiting quotes
+  and images with the error.
 - **`pdf-viewer.svelte.test.ts` leaks unhandled rejections in a full multi-area Vitest run.** With
   `AREA='session sidechat teaching store sync shell'`, the 403 and 413 cases of
   `pdf-viewer.svelte.test.ts` end with a pdf.js `ResponseException` after their test finished, so
@@ -222,7 +224,8 @@ merges.
   `teaching-handoff`,
   `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
-  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07), `graph-canvas`
+  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07,
+  and with `graph-canvas` on `t3/pdf-content-selection-chat`, 2026-12-11), `graph-canvas`
   (30 s test timeout in the same full run; both were its first two flows and passed when rerun),
   and `question-layout-reading-position` (`before.top` read `-12.5` instead of `>= 0` once during a
   full `make verify` on `feat/files-panel-refresh`, 2026-12-10, and passed on rerun; untouched on
