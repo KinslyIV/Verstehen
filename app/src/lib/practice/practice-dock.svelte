@@ -25,6 +25,7 @@
 
 	let {
 		statement,
+		entryId,
 		thinking = $bindable(''),
 		expanded,
 		busy,
@@ -40,6 +41,8 @@
 		columnHeight = 0
 	}: {
 		statement: string;
+		/** The tutor entry that posed the problem, for quoting it. */
+		entryId?: string;
 		thinking?: string;
 		expanded: boolean;
 		busy: boolean;
@@ -191,7 +194,7 @@
 						<div class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
 							Problem
 						</div>
-						<ToolContent content={statement} />
+						<div data-source-entry-id={entryId}><ToolContent content={statement} /></div>
 					</div>
 				</div>
 				<form

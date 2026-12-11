@@ -21,6 +21,8 @@ quotes into the notes field, as LearnHarness's Cite does. LearnHarness: `compone
 `src/core/citations.ts`, `compactAnswerForModel` in `src/core/question-core.ts`,
 `tests/citation-thinking.test.tsx` (clone at `/home/immata/learnharness`, commit `069a6a11`).
 
+Question and problem text is quotable too (user, 2026-12-11).
+
 **Not built:** LH's per-quote comment, clickable cards, snipping, jumping to the quoted message.
 
 **Non-obvious effects:** synced entries gain a new shape, so an empty migration makes older peers

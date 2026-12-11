@@ -58,13 +58,21 @@ test('lesson-quotes', async ({ page, request }) => {
 	await expect(page.getByRole('button', { name: 'Submit answer' })).toBeDisabled();
 	await page.screenshot({ path: test.info().outputPath('dock-chip.png') });
 
+	// A real triple click on the question itself quotes it, without choosing an option.
+	const question = 'What is the slope of a horizontal line?';
+	await page.getByTestId('question-dock').getByText(question).click({ clickCount: 3 });
+	await toolbar.getByRole('button', { name: 'Ask', exact: true }).click();
+	await expect(dockChips).toContainText(question);
+	await expect(page.getByRole('button', { name: 'Submit answer' })).toBeDisabled();
+	await page.screenshot({ path: test.info().outputPath('question-quote.png') });
+
 	await selectOption(page, 'Zero');
 	await page.getByRole('button', { name: 'Submit answer' }).click();
 	const answered = page.getByTestId('answered-card');
 	await expect(answered).toBeVisible();
 	await expect(page.getByTestId('dock-references')).toHaveCount(0);
 	await expect(page.getByText(/A horizontal line never rises or falls/)).toBeVisible();
-	await expect(page.getByTestId('message-reference')).toHaveCount(2);
+	await expect(page.getByTestId('message-reference')).toHaveCount(3);
 	await expect(page.getByTestId('message-reference').nth(1)).toContainText('rise over the run');
 	await page.screenshot({ path: test.info().outputPath('answered-card.png') });
 
@@ -83,9 +91,12 @@ test('lesson-quotes', async ({ page, request }) => {
 		(entry: { kind: string; is_error?: boolean }) => entry.kind === 'tool_result' && !entry.is_error
 	);
 	expect(result.details.references).toEqual([
-		{ entry_id: tutorIds[1], quote: 'rise over the run' }
+		{ entry_id: tutorIds[1], quote: 'rise over the run' },
+		{ entry_id: tutorIds[1], quote: question }
 	]);
 	expect(JSON.parse(result.text).quotes).toBe(
-		'[Quoted from an earlier tutor message]\n"rise over the run"'
+		['rise over the run', question]
+			.map((quote) => `[Quoted from an earlier tutor message]\n"${quote}"`)
+			.join('\n\n')
 	);
 });

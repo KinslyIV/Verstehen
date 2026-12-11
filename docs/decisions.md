@@ -33,6 +33,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **In the model's answer JSON the quotes are one string, `quotes`, after the other fields**, and
   dismissed answers send none. Alternative: an array of quote strings. Consequence: one string is
   easiest for the model to read and keeps older output byte-identical.
+- **Question and problem text is quotable (the question with its context, the problem statement),
+  not answer options or the Why.** Alternative: the whole card. Consequence: options stay plain
+  click targets, and the learner's own answer is never quoted as the tutor's.
+- **A selection spilling past tutor text is clipped to it**, as in LH; one ending in another tutor
+  message still offers nothing. Alternative: require both ends inside. Consequence: triple-clicking
+  a question works.
 - **Two identical quotes count as one only when both entry and text match**; a file quote and a
   tutor quote never match.
 

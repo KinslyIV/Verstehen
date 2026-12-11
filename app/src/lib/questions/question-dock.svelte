@@ -59,6 +59,7 @@
 
 	let {
 		question,
+		entryId,
 		initialDraft,
 		expanded: followsBottom,
 		teach = false,
@@ -81,6 +82,8 @@
 		columnHeight = 0
 	}: {
 		question: Question;
+		/** The tutor entry that asked the question, for quoting it. */
+		entryId?: string;
 		initialDraft?: QuestionDraft;
 		expanded: boolean;
 		teach?: boolean;
@@ -579,8 +582,8 @@
 								)
 							: 'contents'}
 					>
-						<div bind:this={questionPart} data-question-part="">
-							<div class={QC_LABEL}>
+						<div bind:this={questionPart} data-question-part="" data-source-entry-id={entryId}>
+							<div class={cn(QC_LABEL, 'select-none')}>
 								{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
 							</div>
 							<div class={QC_QUESTION}><ToolContent content={question.question} /></div>

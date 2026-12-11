@@ -6,7 +6,7 @@
 
 ## Where we are
 
-- **Lesson quotes** ([plan](plans/lesson-quotes.md)): selecting tutor text offers **Ask** (quote it
+- **Lesson quotes** ([plan](plans/lesson-quotes.md)): selecting tutor text, questions and problems included, offers **Ask** (quote it
   into your message, the open question's notes, or the open problem's thinking) and **Side chat** on
   one toolbar shared with file text. Quotes are saved as `LessonReference`s, shown as chips and then
   cards, and read by the model, side chat, and compaction. An empty migration (0022) makes older

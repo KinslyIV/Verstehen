@@ -95,3 +95,34 @@ test('a_touch_gesture_the_browser_takes_over_still_offers_the_toolbar', async ()
 	document.dispatchEvent(new Event('selectionchange'));
 	await expect.element(screen.getByTestId('selection-toolbar')).toBeVisible();
 });
+
+test('a_selection_spilling_past_tutor_text_quotes_only_the_tutor_text', async () => {
+	tutorText('Priors update with evidence.');
+	viewport.insertAdjacentHTML('beforeend', '<p>an option</p>');
+	const spill = document.createRange();
+	spill.setStart(viewport.querySelector('p')!.firstChild!, 0);
+	spill.setEnd(viewport.lastElementChild!.firstChild!, 2);
+	window.getSelection()!.removeAllRanges();
+	window.getSelection()!.addRange(spill);
+	document.dispatchEvent(new Event('selectionchange'));
+	const handlers = props();
+	const screen = await render(LessonSelection, handlers);
+	await screen.getByRole('button', { name: 'Ask', exact: true }).click();
+	expect(handlers.onask).toHaveBeenCalledWith({
+		entry_id: 'tutor-1',
+		quote: 'Priors update with evidence.'
+	});
+});
+
+test('a_selection_ending_in_another_message_offers_nothing', async () => {
+	tutorText('Priors update with evidence.');
+	viewport.insertAdjacentHTML('beforeend', '<div data-source-entry-id="tutor-2">Next</div>');
+	const across = document.createRange();
+	across.setStart(viewport.querySelector('p')!.firstChild!, 0);
+	across.setEnd(viewport.lastElementChild!.firstChild!, 2);
+	window.getSelection()!.removeAllRanges();
+	window.getSelection()!.addRange(across);
+	const screen = await render(LessonSelection, props());
+	document.dispatchEvent(new Event('selectionchange'));
+	await expect.element(screen.getByTestId('selection-toolbar')).not.toBeInTheDocument();
+});

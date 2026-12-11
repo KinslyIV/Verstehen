@@ -299,7 +299,8 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   entry. A reference is a `FileReference` or a `LessonReference` (`entry_id` of the tutor message,
   required non-empty `quote` under the same 4,000-unit limit), told apart by required fields; one
   `format_references` writes both (`[Quoted from an earlier tutor message]` for a lesson quote).
-  **Lesson quotes:** selecting tutor text offers **Ask** (quote) and **Side chat** on one shared
+  **Lesson quotes:** selecting tutor text (messages, and question and problem text in docks and
+  cards, marked by `data-source-entry-id`) offers **Ask** (quote) and **Side chat** on one shared
   toolbar (`selection-toolbar.svelte`; the lesson and file wrappers only find the selection). **Ask**
   goes to the field that is open: the composer; the open question's notes (`QuestionAnswer.references`,
   at most 5, read by the model as `quotes`, shown in the answered card); or the open problem's

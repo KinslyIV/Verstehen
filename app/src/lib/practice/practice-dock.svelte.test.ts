@@ -43,3 +43,10 @@ test('a_collapsed_problem_counts_its_quotes_and_a_new_quote_focuses_the_open_fie
 	await screen.rerender(dockProps({ focusToken: 1 }));
 	await expect.element(field).toHaveFocus();
 });
+
+test('the_problem_statement_is_quotable_as_the_message_that_posed_it', async () => {
+	await render(PracticeDock, dockProps({ entryId: 'posed' }));
+	const source = document.querySelector('[data-source-entry-id="posed"]')!;
+	expect(source.textContent).toContain('Differentiate');
+	expect(source.textContent).not.toContain('Problem');
+});

@@ -60,6 +60,13 @@ test('practice-session', async ({ page, request }) => {
 		reloaded.entries.filter((entry: { kind: string }) => entry.kind === 'assistant')
 	).toHaveLength(1);
 
+	// Selecting the problem offers to quote it.
+	await dock.getByText(/Differentiate/).click({ clickCount: 3 });
+	await page.getByTestId('selection-toolbar').getByRole('button', { name: 'Ask' }).click();
+	await expect(page.getByTestId('dock-references')).toContainText('say which rule');
+	await page.screenshot({ path: test.info().outputPath('problem-quote.png') });
+	await page.getByRole('button', { name: 'Remove reference Tutor quote' }).click();
+
 	// Scrolling up collapses the dock to its bar and keeps the draft.
 	const field = dock.getByRole('textbox', { name: 'Your thinking' });
 	const viewport = page.getByLabel('Conversation');

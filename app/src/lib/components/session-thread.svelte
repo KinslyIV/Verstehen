@@ -145,6 +145,7 @@
 	let revealed = $state(FIRST_ROWS);
 	const deferredRows = $derived(Math.max(0, controller.entries.length - revealed));
 	let viewport = $state<HTMLDivElement | null>(null);
+	let lesson = $state<HTMLElement | null>(null);
 	let expanded = $state(true);
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
 	let previousHeight = 0;
@@ -373,6 +374,7 @@
 	<CodePage {id} />
 {:else}
 	<section
+		bind:this={lesson}
 		class="relative flex h-full min-h-0 min-w-0 flex-col"
 		aria-label="Lesson"
 		style:--dock-reserve="{reserve}px"
@@ -682,7 +684,7 @@
 						now={controller.jobs.now}
 					/>
 				{:else if item.kind === 'problem'}
-					<ProblemCard statement={item.statement} />
+					<ProblemCard statement={item.statement} {entryId} />
 				{:else if item.kind === 'conclude'}
 					<ConcludeCard
 						args={item.args}
@@ -785,6 +787,7 @@
 					{#key pending.key}
 						<QuestionDock
 							question={pending.question}
+							entryId={pending.messageId}
 							initialDraft={controller.getQuestionDraft(pending.key)}
 							teach={phase === 'teach'}
 							requiresReveal={questionNeedsReveal(
@@ -817,6 +820,7 @@
 					{#key controller.activeProblem.toolCallId}
 						<PracticeDock
 							statement={controller.activeProblem.statement}
+							entryId={controller.activeProblem.entryId}
 							bind:thinking={controller.thinkingDraft}
 							{expanded}
 							busy={controller.busy}
@@ -878,7 +882,7 @@
 			/>
 		{/if}
 		<LessonSelection
-			{viewport}
+			viewport={lesson}
 			canAsk={controller.canAddReference}
 			segmentFor={(entryId) => controller.record?.side_segments.by_entry[entryId]}
 			onask={(reference) => controller.addReference(reference)}

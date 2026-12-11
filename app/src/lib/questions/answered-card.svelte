@@ -22,10 +22,13 @@
 	let {
 		answer: saved,
 		source,
+		entryId,
 		cacheId
 	}: {
 		answer: QuestionAnswer;
 		source?: Question;
+		/** The tutor entry that asked the question, for quoting it. */
+		entryId?: string;
 		/** Identity of this card's measurements; without it the card never adapts. */
 		cacheId?: string;
 	} = $props();
@@ -146,7 +149,7 @@
 		class="rounded-xl border bg-card p-4 text-sm text-muted-foreground"
 		data-testid="answered-card"
 	>
-		<span class="font-medium">{answer.question_text}</span> — skipped
+		<span class="font-medium" data-source-entry-id={entryId}>{answer.question_text}</span> — skipped
 	</div>
 {:else}
 	<div
@@ -162,9 +165,13 @@
 				: undefined}
 			style:column-gap={columns ? COLUMN_GAP_CSS : undefined}
 		>
-			<div bind:this={questionColumn} class={columns ? 'flex min-w-0 flex-col gap-3' : 'contents'}>
+			<div
+				bind:this={questionColumn}
+				data-source-entry-id={entryId}
+				class={columns ? 'flex min-w-0 flex-col gap-3' : 'contents'}
+			>
 				<div
-					class="flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+					class="flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
 				>
 					{label}
 					{#if quiz}

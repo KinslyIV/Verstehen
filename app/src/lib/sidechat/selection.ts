@@ -14,7 +14,8 @@ export function selectedText(range: Range): string {
 	return (holder.textContent ?? '').replace(/\n{2,}/g, '\n').trim();
 }
 
-/** The entry whose teacher prose holds the whole selection, if it sits in one entry inside `viewport`. */
+/** The entry whose tutor text the selection starts in, clipped to that text (a triple click can spill past
+ * its end). Nothing when it starts outside tutor text or ends in another tutor text. */
 export function selectionSource(
 	selection: Selection | null,
 	viewport: HTMLElement
@@ -26,6 +27,10 @@ export function selectionSource(
 			'[data-source-entry-id]'
 		);
 	const start = sourceOf(range.startContainer);
-	if (!start || start !== sourceOf(range.endContainer) || !viewport.contains(start)) return;
-	return { entryId: start.dataset.sourceEntryId!, range };
+	if (!start || !viewport.contains(start)) return;
+	const end = sourceOf(range.endContainer);
+	if (end && end !== start) return;
+	const clipped = range.cloneRange();
+	if (!end) clipped.setEnd(start, start.childNodes.length);
+	return { entryId: start.dataset.sourceEntryId!, range: clipped };
 }
