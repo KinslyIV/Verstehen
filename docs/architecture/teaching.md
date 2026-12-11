@@ -150,7 +150,8 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   to node ids, and saves a clean acknowledgement. A response with one or more problem calls ends
   the turn if every pose succeeds. Sibling tools still run and keep their results, as in LH's
   `makeQuestionStopper`. The learner's `thinking` and `next` inputs arrive as `practice-thinking`
-  and `practice-next` markers. `conclude` needs an
+  and `practice-next` markers; `thinking` may carry quotes (`references`), written above the notes in
+  the marker's content and kept raw in `details.references`. `conclude` needs an
   active problem (the `PracticeGate`, seeded from the entries), and the turn goes on for closing
   words. The model solution is committed in the `problem` call and shown verbatim by the UI when
   the problem ends. Legacy conclusions can carry their own `solutionReveal`, which the card uses

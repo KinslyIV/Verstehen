@@ -1,10 +1,17 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-11 (Antigravity lessons; editable extraction prompts and
+> PRs. Last update: 2026-12-11 (lesson quotes; Antigravity lessons; editable extraction prompts and
 > learner-approved Chat graph proposals).
 
 ## Where we are
+
+- **Lesson quotes** ([plan](plans/lesson-quotes.md)): selecting tutor text offers **Ask** (quote it
+  into your message, the open question's notes, or the open problem's thinking) and **Side chat** on
+  one toolbar shared with file text. Quotes are saved as `LessonReference`s, shown as chips and then
+  cards, and read by the model, side chat, and compaction. An empty migration (0022) makes older
+  peers refuse the sync handshake until updated. Its decisions wait in
+  [decisions](decisions.md#waiting-for-your-review).
 
 - **Chat graph proposals:** Chat (including Antigravity) can preview additions, edits, merges and deletion for the learner to apply selectively. Changes and outcomes commit together; extraction blocks Apply with a retryable 409. Code agents remain read-only. Delayed peer links can recreate removed logical node ids under the existing sync protocol; see graph architecture and the review decisions.
 

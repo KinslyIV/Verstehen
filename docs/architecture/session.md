@@ -43,7 +43,7 @@ Frontend, `app/src/`:
 | `lib/components/stats-bar.svelte`, `lib/session/session-stats.svelte.ts`, `stats-format.ts` | the usage row under the composer and its Session stats popover; `SessionStatsReader` reads one session's stats single-flight |
 | `lib/components/session-list.svelte`, `new-session.svelte`, `rename-session.svelte` | sidebar rows, the new-session screen, rename |
 | `lib/session/session-rows.svelte.ts` | `SessionRows`: the sidebar's rows; one full read to start or recover, then one row read per changed session, one round at a time |
-| `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`copy-path-button.svelte`), tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); the composer's removable quote chips (`FileReference[]`) and `learner-message.svelte` citation cards (read-only everywhere; they do not open the file) belong to `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` |
+| `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`copy-path-button.svelte`), tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); quote chips and cards live in `lib/references/` (`reference-chips.svelte` in the composer and both docks; `reference-card.svelte` in learner messages, answered cards and thinking cards; read-only everywhere, they do not open the file), and `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` use them |
 | `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
 
 ## How it works
@@ -296,7 +296,17 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   items: `path`, `name`, optional `page`, optional `quote` of at most 4,000 characters) are saved
   on the learner's entry by normal sends and mid-turn steers in Teaching/Practice/Chat, formatted
   above the text by projection, compaction, side chat, and the Chat transcript, and synced with the
-  entry. Each turn's instructions list the attached paths (`attached_files_block`, nothing when none,
+  entry. A reference is a `FileReference` or a `LessonReference` (`entry_id` of the tutor message,
+  required non-empty `quote` under the same 4,000-unit limit), told apart by required fields; one
+  `format_references` writes both (`[Quoted from an earlier tutor message]` for a lesson quote).
+  **Lesson quotes:** selecting tutor text offers **Ask** (quote) and **Side chat** on one shared
+  toolbar (`selection-toolbar.svelte`; the lesson and file wrappers only find the selection). **Ask**
+  goes to the field that is open: the composer; the open question's notes (`QuestionAnswer.references`,
+  at most 5, read by the model as `quotes`, shown in the answered card); or the open problem's
+  thinking (`details.references` of the `practice-thinking` marker, quotes above the notes in its
+  content). `SessionController` keeps composer quotes in `pendingReferences` and dock quotes per
+  question key or problem call id, so neither leaks into the other; a refused submit keeps them. The
+  streaming message's `data-source-entry-id` is the id the reply is saved under. Each turn's instructions list the attached paths (`attached_files_block`, nothing when none,
   never the live page, so prompt caching holds). Detaching never touches disk. A sidebar folder can
   have attachments too (`folder_files`, never synced): every session placed in that folder or below
   reads them live, after its own, nearest folder first (`SessionFilesStore.roots`, used by the
