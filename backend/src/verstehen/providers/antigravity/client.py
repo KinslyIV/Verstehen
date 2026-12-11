@@ -19,8 +19,9 @@ SERVER_NAME = "verstehen"
 TOOL_PREFIX = f"mcp_{SERVER_NAME}_"
 SIGN_IN_HINTS = ("auth", "sign in", "sign-in", "log in", "login", "credential")
 TURN_MARKER = "turn-ending"
+INVOCATIONS = "invocations"
 TURN_HOOK = (
-    "cat >/dev/null; if [ -f turn-ending ]; then "
+    "cat >/dev/null; echo >>invocations; if [ -f turn-ending ]; then "
     "printf '%s\\n' '{\"terminationBehavior\":\"terminate\"}'; "
     "else printf '%s\\n' '{}'; fi"
 )
@@ -337,6 +338,13 @@ class AgyProcess:
             marker.touch()
         else:
             marker.unlink(missing_ok=True)
+
+    def invocations(self) -> int:
+        """How many model invocations the hook has counted."""
+        if self.directory is None:
+            return 0
+        counter = self.directory / "workspace" / ".agents" / INVOCATIONS
+        return counter.stat().st_size if counter.exists() else 0
 
     async def prompt(
         self, blocks: list[dict[str, Any]], written: asyncio.Event | None = None

@@ -189,6 +189,7 @@ class AgyTurn(AgyListener):
     tool_host: asyncio.Task[None] | None = None
     stopping: bool = False
     ending: bool = False
+    reply_invocation: int = 0
     ending_cancel: asyncio.Task[None] | None = None
     validation_reply: ModelResponse = field(
         default_factory=lambda: ModelResponse(parts=[])
@@ -257,10 +258,7 @@ class AgyTurn(AgyListener):
             conversation.seen = [
                 message_key(message) for message in seen_messages(projected)
             ]
-            if (
-                conversation.agy.process is not None
-                and conversation.agy.process.returncode is None
-            ):
+            if conversation.agy.directory is not None:
                 self.service.keep(session_id, conversation)
         except BaseException:
             if conversation is not None:
@@ -410,6 +408,7 @@ class AgyTurn(AgyListener):
             if self.ending_cancel is not None and (
                 item.cancelled() or item.exception() is not None
             ):
+                await self.service.discard(self.state.session_id, self.conversation)
                 result = PromptResult("cancelled", None)
             else:
                 result = item.result()
@@ -505,6 +504,7 @@ class AgyTurn(AgyListener):
             reply.provider = self.state.resolved.identity.provider
             reply.model = self.state.resolved.identity.model
             self.progress.reply = reply
+            self.reply_invocation = self.conversation.agy.invocations()
             self.state.response = reply
         return reply
 
@@ -547,7 +547,11 @@ class AgyTurn(AgyListener):
         if self.refuse_call():
             return
         if call.name.startswith(TOOL_PREFIX):
-            if self.reply_finished() and not self.announced and not self.ending:
+            if (
+                self.reply_finished()
+                and not self.announced
+                and not self.same_invocation()
+            ):
                 self.end_reply()
             self.announced[call.id] = call.name.removeprefix(TOOL_PREFIX)
 
@@ -560,7 +564,7 @@ class AgyTurn(AgyListener):
             self.announced.pop(call.id, None)
             return False
         args = {key: value for key, value in call.args.items() if key != "toolSummary"}
-        same_reply = call.id in self.announced or self.ending
+        same_reply = call.id in self.announced or self.same_invocation()
         reply = self.progress.reply if same_reply else None
         reply = reply or self.open_reply()
         reply.parts.append(
@@ -718,6 +722,9 @@ class AgyTurn(AgyListener):
     def question_announced(self) -> bool:
         return any(name in QUESTION_SCHEMAS for name in self.announced.values())
 
+    def same_invocation(self) -> bool:
+        return self.reply_invocation == self.conversation.agy.invocations()
+
     def refuse_call(self) -> bool:
         """Accept a question's late siblings: the hook, not the announcement, ends the reply."""
         handed_off = self.state.role == "prober" and any(
@@ -742,7 +749,6 @@ class AgyTurn(AgyListener):
                 if self.prompts:
                     await asyncio.wait(self.prompts)
         except TimeoutError, AgyError, ConnectionError:
-            await self.service.discard(self.state.session_id, self.conversation)
             for task in self.prompts:
                 task.cancel()
 

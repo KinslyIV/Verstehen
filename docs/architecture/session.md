@@ -158,13 +158,14 @@ are the shared ones.
   `AgyTurn` judges all question/problem calls in the ACP reply across hosted batches. All posed
   questions, all posed problems, or a clean prober `probe_done` mark the turn as ending before
   the MCP result returns. `.agents/hooks.json` runs a `PreInvocation` command that drains stdin
-  and returns strict JSON: terminate when `.agents/turn-ending` exists, otherwise `{}`. Invalid
+  and returns strict JSON: terminate when `.agents/turn-ending` exists, otherwise `{}`. It also
+  counts model invocations: calls in one invocation share a reply, even announced late. Invalid
   questions clear the marker. Ending turns keep steers, jobs, and side updates queued. Posed
   questions are saved without results; a continuing invalid batch saves their placeholder returns.
   Problems retain their acknowledgement and validated arguments; `conclude` continues normally.
-  The marker is removed before every prompt and after settlement. If the hook fails, extra text,
-  thoughts, and calls are dropped/refused and ACP cancel gets three seconds to finish; a process
-  that responds stays reusable. `cancelled` then counts as a normal question end. Shared `settle`
+  The marker is removed before every prompt and after settlement. If the hook fails, the first
+  extra text or thought is dropped, later calls are refused, and ACP cancel gets three seconds to
+  finish; a process that responds stays reusable, one that errors or ignores it is discarded. `cancelled` then counts as a normal question end. Shared `settle`
   performs the probe-to-teacher handoff, reseeding once because the prompt and tools change.
 - **Usage and context.** One usage record per finished `session/prompt`; the last reply's entry
   usage is set before `message_end` and carries context size from `usage_update`, even if the

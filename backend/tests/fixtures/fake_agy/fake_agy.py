@@ -27,6 +27,7 @@ class Options:
         self.log = None
         self.hook_fails = False
         self.ignore_cancel = False
+        self.cancel_error = False
         self.late_announce = False
         self.sign_in_required = False
         self.agent = "verstehen"
@@ -43,6 +44,8 @@ class Options:
                 self.hook_fails = True
             elif argument == "--ignore-cancel":
                 self.ignore_cancel = True
+            elif argument == "--cancel-error":
+                self.cancel_error = True
             elif argument == "--late-announce":
                 self.late_announce = True
             elif argument == "--log":
@@ -194,6 +197,15 @@ class Agent:
                 return
             if self.run is not None:
                 self.run.cancelled = True
+                if options.cancel_error:
+                    self.run.replied = True
+                    send(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": self.run.request_id,
+                            "error": {"code": -32603, "message": "Cancel failed"},
+                        }
+                    )
                 if self.run.task is not None:
                     self.run.task.cancel()
         elif request_id is not None:

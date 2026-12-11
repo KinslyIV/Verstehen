@@ -74,9 +74,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
   until the next prompt. Consequence: idle private workspaces have no stale stop marker; the hook
   remains armed until the current prompt has finished.
 
-- **After a posed question, a further tool call joins the same reply**; only later text or thoughts
-  count as a failed hook and cancel the prompt. Alternative: refuse every later call. Consequence:
-  siblings `agy` announces late still count; if the hook fails, calls made before any text still run.
+- **The `PreInvocation` hook also counts model invocations**, and calls in one invocation share a
+  reply however late `agy` announces them. Alternative: refuse every call after a posed question.
+  Consequence: late siblings count; if the hook fails, calls made before any text still run, and
+  that text or thought cancels the prompt.
 
 - **Offline tests also block host Claude discovery.** An inherited Antigravity refusal test used
   normal account discovery, and the Chat flow's Accounts page also inspects Claude. Both started

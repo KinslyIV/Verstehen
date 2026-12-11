@@ -561,15 +561,35 @@ def test_a_sibling_announced_after_the_first_question_returned_joins_its_reply(
     asyncio.run(scenario())
 
 
-def test_a_question_stays_answerable_when_agy_ignores_the_fallback_cancel(
-    tmp_path: Path, fake_agy, monkeypatch
+def test_a_late_question_after_an_invalid_one_does_not_end_the_turn(
+    tmp_path: Path, fake_agy
+):
+    async def scenario():
+        async with running_app(tmp_path, fake_agy("--late-announce")) as app:
+            session_id = await lesson(app)
+            calls = [
+                f"SCALL probe {json.dumps(args)}" for args in (PROBE, INVALID, PROBE)
+            ]
+            await say(app, session_id, "\n".join([*calls, "SAY Continued"]))
+            saved = await entries(app, session_id)
+            replies = [entry for entry in saved if isinstance(entry, AssistantEntry)]
+            assert len(replies) == 2 and len(replies[0].parts) == 3
+            last = replies[-1].parts[-1]
+            assert isinstance(last, TextPart) and "Continued" in last.text
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("cancel", ["--ignore-cancel", "--cancel-error"])
+def test_a_question_stays_answerable_when_the_fallback_cancel_fails(
+    tmp_path: Path, fake_agy, monkeypatch, cancel
 ):
     import verstehen.session.antigravity_turn as antigravity_turn
 
     monkeypatch.setattr(antigravity_turn, "CANCEL_GRACE_SECONDS", 0.2)
 
     async def scenario():
-        command = fake_agy("--hook-fails", "--ignore-cancel")
+        command = fake_agy("--hook-fails", cancel)
         async with running_app(tmp_path, command) as app:
             session_id = await lesson(app)
             await say(app, session_id, QUESTION + "\nSAY Forbidden\nSLEEP 30")
