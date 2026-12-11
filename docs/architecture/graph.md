@@ -12,7 +12,7 @@ Backend, `backend/src/verstehen/graph/`:
 | File | What it holds |
 |---|---|
 | `extraction_service.py` | `ExtractionService`: app-wide source runs (one per source), serial batches per source, the FIFO audit and merge gate, notes imports, abort, `deleting_source` wind-down context |
-| `extractor.py`, `auditor.py`, `prompts.py` | the extractor and auditor agents with LH's prompts and tool texts (the teaching and notes extractor prompts are built from shared pieces, byte-identical to LH; `CODE_EXTRACTOR_INSTRUCTIONS` is ours); findings are healed and validated against the canonical `merge.py` models |
+| `extractor.py`, `auditor.py`, `prompts.py` | the extractor and auditor agents with LH's prompts and tool texts (whole extractor prompts live in `teaching/prompts/extraction/`, byte-identical to their previous defaults; the auditor stays fixed); findings are healed and validated against the canonical `merge.py` models |
 | `candidates.py` | BM25 candidate pages for the auditor |
 | `merge.py` | the canonical findings and audit-verdict models, deterministic merge, and chain simplification, committed with coverage or a notes checkpoint in one transaction |
 | `coverage.py` | which teacher prose (or, for a Code session, which conversation prose) is covered, fingerprints, batching |
@@ -51,7 +51,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 - **Code sessions extract like teaching sessions.** `ExtractionService.run_session`, `coverage`, `trigger`, and
   Extract now treat a `code` session like a `teach` one, with its prose from `code_messages` (the conversation
   history of [terminal](terminal.md), read as a stream and hashed off the event loop: `LEARNER [id] …` and `AGENT [id] …` lines, thinking, tool calls, and tool
-  results never read) and `CODE_EXTRACTOR_INSTRUCTIONS`, which keeps only ideas explained to or by the learner. A
+  results never read) and the Code sessions extraction prompt, which keeps only ideas explained to or by the learner. A
   message is fingerprinted like a teacher message, so no coverage migration; a deleted transcript leaves its coverage
   rows and shrinks the session's message counts, and an unreadable one is named in the coverage's `unreadable_reason`
   (not `failure_reason`, which stays a run's failure) whenever coverage is read. A recognised prose record that
@@ -101,9 +101,9 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   `agent.graph_tools` are both on; the practitioner gets the same two tools under the same gate.
 - **Practice and chat sessions never extract.** `POST /api/graph/coverage/extract`
   refuses them with 400, their detail has `coverage = null`, and the UI hides the coverage ring, the
-  session menu's coverage block, and the Delete dialog's graph-traces option. Picks started in
+  session menu's coverage block. Picks started in
   practice mode add the same `graph-context` marker, shown as the collapsed Graph context card. The
-  chains table leaves out sources whose `session_kind` is not `teach`, and the summary view counts
+  chains table leaves out Practice sources and includes Teaching, Code and Chat sources, and the summary view counts
   practice sessions on their own row. The Chat agent reads the canonical derived graph (`get_graph`)
   via `list_graph_nodes` and `read_graph_node` and validates `prepare_session` picks against
   `MAX_GRAPH_CONTEXT_PICKS` (64).
@@ -147,3 +147,15 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   Ctrl+wheel zoom in Chromium only; whether a two-finger pinch reaches the graph's Ctrl+wheel
   handler (rather than magnifying the page) has to be checked on the laptop.
 - **Not ported yet:** the activity dock (M11), plugin knowledge picker.
+
+The whole Lessons, Notes and Code sessions extraction prompts are editable in Settings → Prompts → Extraction (Code sessions is desktop only). Overrides and switches reuse prompt sync and Chat settings proposals. A run reads its prompt once under the shared prompt edit lock; blank extraction overrides fall back to the shipped text.
+
+## Learner-approved Chat graph writes
+
+`writing.py` contains pure ledger mutations; `proposals.py` validates cards, snapshots touched rows (and the chain ledger for chain additions) and builds readable previews. `proposal_tool.py` is offered only by Chat's turn setup, including Antigravity Chat. Code agents keep their four inspection tools. The duplicate check uses the existing candidate/auditor pipeline, foreground policy and worker admission, recording auditor usage against the Chat session before showing the card. Auditor failure produces a tool failure. Apply makes no model call.
+
+New ideas and chains reuse the extraction merger's assertion constructors and get Chat-session provenance, without coverage or checkpoint rows. New chains are refused if they are duplicate/redundant or would simplify away existing reasoning. Edits update the identity row; exact repetitions of its old statement in aliases/link rows are replaced so it cannot survive as an alias. Merges retain the kept identity and append the moved assertions as its link rows, preserve provenance, rewrite chains, drop chains whose conclusion became one of their premises, collapse duplicate chains and remove stale positions. Delete uses `delete_node_traces`. Destructive previews list chains that disappear and say they cannot be undone.
+
+Chat sources use ordinary session titles, appear in source organization, folders, snapshots, birth clusters, graph session listings and costs. The Chains table includes Chat sources; coverage and extraction remain disabled. A Chat Delete dialog reads graph provenance and offers graph-trace deletion when it has contributed ideas or chains.
+
+**Known sync limitation:** graph tombstones identify ledger rows by sync id, not logical node id. A delayed peer link with a previously unseen sync id can recreate a merged or deleted node as a half-node. The local apply guard prevents a pending extraction from racing these writes. Fixing delayed peer assertions requires a separate protocol decision; no such change is included here.

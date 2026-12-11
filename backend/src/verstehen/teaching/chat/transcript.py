@@ -190,7 +190,10 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
                 items.append("[PROBLEM DISMISSED]")
             elif entry.marker_type == "compaction":
                 items.append(_strip_data_urls(f"[COMPACTION] {entry.content.strip()}"))
-            elif entry.marker_type == "settings-proposal-outcome":
+            elif entry.marker_type in (
+                "settings-proposal-outcome",
+                "graph-proposal-outcome",
+            ):
                 items.append(_strip_data_urls(entry.content.strip()))
             elif entry.marker_type == "graph-context":
                 items.append(

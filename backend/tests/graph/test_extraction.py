@@ -48,7 +48,6 @@ from verstehen.graph.pdf_markdown import (
     Line,
     lines_to_markdown,
 )
-from verstehen.graph.prompts import CODE_EXTRACTOR_INSTRUCTIONS
 from verstehen.providers.accounts import Account, AccountUnavailable
 from verstehen.providers.fake import script_role
 from verstehen.providers.policy import ProviderPolicy
@@ -79,6 +78,7 @@ from verstehen.store.migrate import migrate
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import GraphSettings, ModelPick, Settings, SettingsStore
 from verstehen.store.usage import UsageStore
+from verstehen.teaching.prompts import source_text
 
 
 async def start_run(
@@ -153,6 +153,8 @@ async def pipeline(tmp_path, respond):
             usage_store,
             admission,
             lambda: changed.append(True),
+            data_dir=tmp_path,
+            prompt_edit_lock=asyncio.Lock(),
         )
         yield service
         await service.close()
@@ -1193,21 +1195,24 @@ def test_background_consent_blocks_automatic_extraction_and_foreground_remains_a
     asyncio.run(scenario())
 
 
-def test_extraction_prompts_match_learnharness_cb25c8e():
+def test_whole_extraction_prompts_preserve_the_old_constants_byte_for_byte():
     import hashlib
-    from pathlib import Path
 
-    from verstehen.graph import prompts
+    from verstehen.graph.prompts import AUDITOR_INSTRUCTIONS
 
-    expected = json.loads(
-        (
-            Path(__file__).resolve().parents[1] / "fixtures/lh-extraction-prompts.json"
-        ).read_text()
-    )
+    fixture = Path(__file__).resolve().parents[1] / "fixtures"
+    expected = json.loads((fixture / "extraction-prompt-hashes.json").read_text())
     assert {
-        name: hashlib.sha256(getattr(prompts, name).encode()).hexdigest()
+        name: hashlib.sha256(source_text("extraction/" + name).encode()).hexdigest()
         for name in expected
     } == expected
+    lh = json.loads((fixture / "lh-extraction-prompts.json").read_text())
+    assert expected["10-lessons.md"] == lh["EXTRACTOR_INSTRUCTIONS"]
+    assert expected["20-notes.md"] == lh["NOTES_EXTRACTOR_INSTRUCTIONS"]
+    assert (
+        hashlib.sha256(AUDITOR_INSTRUCTIONS.encode()).hexdigest()
+        == lh["AUDITOR_INSTRUCTIONS"]
+    )
 
 
 def test_notes_partial_failure_keeps_successful_chunk_checkpoint(tmp_path):
@@ -1535,7 +1540,7 @@ def test_code_session_extracts_conversation_prose_and_never_tool_output(tmp_path
 
             await (await start_run(service, session.id))
 
-            assert system == [CODE_EXTRACTOR_INSTRUCTIONS]
+            assert system == [source_text("extraction/30-code-sessions.md")]
             assert "LEARNER [c-u1] Why does a Python generator not run" in prompts[0]
             assert "AGENT [c-a1] Calling a generator function" in prompts[0]
             assert "SECRET_TOOL" not in prompts[0] and "SIDECHAIN" not in prompts[0]
@@ -1985,20 +1990,6 @@ def test_code_coverage_is_hashed_off_the_event_loop(tmp_path, monkeypatch):
     assert threads and all(t is not threading.main_thread() for t in threads)
 
 
-def test_code_prompt_is_built_from_the_shared_pieces():
-    from verstehen.graph import prompts
-
-    for piece in prompts.EXTRACTION_CORE.values():
-        assert piece in prompts.CODE_EXTRACTOR_INSTRUCTIONS
-        assert piece in prompts.EXTRACTOR_INSTRUCTIONS
-    assert prompts.CODE_EXTRACTOR_INSTRUCTIONS.startswith(prompts.CODE_PREAMBLE)
-    assert prompts.CODE_EXTRACTOR_INSTRUCTIONS.endswith(prompts.SESSION_MESSAGE_ID_RULE)
-    assert "LEARNER and AGENT lines" in prompts.CODE_PREAMBLE
-    assert "THE GOAL: capture the knowledge that came up" in (
-        prompts.CODE_EXTRACTOR_INSTRUCTIONS
-    )
-
-
 def test_format_extraction_error_classifies_and_sanitizes_failures():
     assert (
         format_extraction_error(ResolutionError("No model configured", ["cheap"]))
@@ -2420,5 +2411,64 @@ def test_cancelling_a_later_batch_keeps_failures_from_settled_batches(tmp_path):
             with pytest.raises(asyncio.CancelledError):
                 await task
             assert "rate-limited" in service.failure_reasons[session.id]
+
+    asyncio.run(scenario())
+
+
+def test_extraction_prompt_reads_wait_for_edits_and_blank_overrides_fall_back(tmp_path):
+    from verstehen.teaching.prompts import extraction_instructions
+
+    async def scenario():
+        async with pipeline(tmp_path, code_extractor([], [])) as service:
+            key = "extraction/10-lessons.md"
+            override = tmp_path / "prompts" / key
+            override.parent.mkdir(parents=True)
+            await service.settings_store.set("agent.prompts", {key: True})
+            override.write_text(" \n ")
+
+            def read():
+                return extraction_instructions(
+                    service.settings_store, tmp_path, key, service.prompt_edit_lock
+                )
+
+            assert await read() == source_text(key)
+            async with service.prompt_edit_lock:
+                pending = asyncio.create_task(read())
+                await asyncio.sleep(0)
+                assert not pending.done()
+                override.write_text("NEW WHOLE PROMPT")
+            assert await pending == "NEW WHOLE PROMPT"
+
+    asyncio.run(scenario())
+
+
+def test_an_extraction_run_keeps_one_prompt_snapshot_across_batches_and_later_runs_read_edits(
+    tmp_path,
+):
+    seen: list[str] = []
+    override = tmp_path / "prompts/extraction/20-notes.md"
+
+    async def respond(messages, info):
+        if script_role.get() == "auditor":
+            return tool_response("submit_review", {"links": []})
+        seen.append(str(messages[0].parts[0].content))
+        override.write_text("SECOND WHOLE PROMPT")
+        return tool_response("submit_findings", {"propositions": [], "chains": []})
+
+    async def scenario():
+        async with pipeline(tmp_path, respond) as service:
+            override.parent.mkdir(parents=True)
+            override.write_text("FIRST WHOLE PROMPT")
+            await service.settings_store.set(
+                "agent.prompts", {"extraction/20-notes.md": True}
+            )
+            await service.settings_store.write(
+                Settings(graph=GraphSettings(extraction_chunk_tokens=500))
+            )
+            text = "a" * 2100 + "\n" + "b" * 2100
+            await service.import_notes("notes.md", text)
+            assert seen == ["FIRST WHOLE PROMPT", "FIRST WHOLE PROMPT"]
+            await service.import_notes("notes.md", text)
+            assert seen[2:] == ["SECOND WHOLE PROMPT", "SECOND WHOLE PROMPT"]
 
     asyncio.run(scenario())

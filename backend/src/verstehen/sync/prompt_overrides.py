@@ -38,6 +38,7 @@ class PromptSegments(BaseModel):
     practice: list[PromptSegment]
     chat: list[PromptSegment]
     code: list[PromptSegment]
+    extraction: list[PromptSegment]
 
 
 class UnknownPromptSegment(ValueError):
@@ -173,4 +174,5 @@ class PromptOverridesService:
             practice=agent("practice"),
             chat=agent("chat"),
             code=agent("code"),
+            extraction=agent("extraction"),
         )

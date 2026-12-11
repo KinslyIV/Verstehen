@@ -22,6 +22,7 @@ from pydantic_ai.usage import RunUsage
 
 from verstehen.app import create_app
 from verstehen.config import Settings
+from verstehen.graph.proposal_tool import graph_proposal_tool
 from verstehen.plugins.context import PluginContext
 from verstehen.plugins.reserved import RESERVED_TOOL_NAMES
 from verstehen.plugins.service import PluginInfo, PluginService
@@ -294,6 +295,7 @@ def test_every_built_in_tool_name_is_reserved():
         *jobs,
         plan_tool(lambda tree: None),
         show_image_tool(settings, Path(".")),
+        graph_proposal_tool(Mock(), "s1"),
     )
     from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 

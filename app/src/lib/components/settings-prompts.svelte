@@ -57,7 +57,8 @@
 			prober: update(prompts.prober),
 			practice: update(prompts.practice),
 			chat: update(prompts.chat),
-			code: update(prompts.code)
+			code: update(prompts.code),
+			extraction: update(prompts.extraction)
 		};
 	}
 
@@ -172,7 +173,10 @@
 							</Button>
 							<span class="w-[20ch] text-xs text-muted-foreground">
 								In use: <span class="text-foreground">
-									{segment.enabled ? 'Your version' : 'Default'}
+									{segment.enabled &&
+									!(segment.path.startsWith('extraction/') && !segment.override_text?.trim())
+										? 'Your version'
+										: 'Default'}
 								</span>
 							</span>
 							<Switch.Root

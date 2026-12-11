@@ -26,6 +26,7 @@ class GraphSnapshot(GraphView):
     teach_sessions: int
     practice_sessions: int
     code_sessions: int
+    chat_sessions: int = 0
 
 
 class GraphTitles(BaseModel):
@@ -75,7 +76,9 @@ def graph_snapshot(ledger: GraphLedger, sessions: list[Session]) -> GraphSnapsho
     view = derive_view(graph)
     chats = {session.id: session for session in sessions}
     sources = {source.id: source.file_path for source in ledger.sources}
-    ids = dict.fromkeys(p.session_id for node in view.nodes for p in node.provenance)
+    ids = dict.fromkeys(
+        p.session_id for row in [*view.nodes, *graph.chains] for p in row.provenance
+    )
     titles = {id: source_title(chats[id]) for id in ids if id in chats}
     files = {id: sources[id] for id in ids if id not in chats and id in sources}
     node_sessions = {}
@@ -145,6 +148,7 @@ def graph_snapshot(ledger: GraphLedger, sessions: list[Session]) -> GraphSnapsho
         teach_sessions=sum(session.kind == "teach" for session in sessions),
         practice_sessions=sum(session.kind == "practice" for session in sessions),
         code_sessions=sum(session.kind == "code" for session in sessions),
+        chat_sessions=sum(session.kind == "chat" for session in sessions),
     )
 
 

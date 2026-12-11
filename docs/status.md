@@ -1,10 +1,14 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-11 (Antigravity lessons; Code session Files panel and Copy path; folder files; graph labels split between whole characters; adaptive
-> question layout and reading position ported).
+> PRs. Last update: 2026-12-11 (Antigravity lessons; editable extraction prompts and
+> learner-approved Chat graph proposals).
 
 ## Where we are
+
+- **Chat graph proposals:** Chat (including Antigravity) can preview additions, edits, merges and deletion for the learner to apply selectively. Changes and outcomes commit together; extraction blocks Apply with a retryable 409. Code agents remain read-only. Delayed peer links can recreate removed logical node ids under the existing sync protocol; see graph architecture and the review decisions.
+
+- **Editable extraction prompts:** Settings → Prompts → Extraction exposes whole Lessons, Notes and desktop Code sessions prompts, with synced overrides. Auditor instructions stay fixed.
 
 - **`main` is `v0.3.7`.** Everything in the [roadmap's Done list](roadmap.md#done) is released:
   the teaching loop, practice, the knowledge graph, the Chat and Code agents, plugins, session

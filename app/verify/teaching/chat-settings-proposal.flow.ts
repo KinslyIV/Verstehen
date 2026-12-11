@@ -57,6 +57,18 @@ test('chat-settings-proposal', async ({ page, request }) => {
 	);
 	await shot(page, 'settings-applied.png');
 
+	await visit('/settings?section=prompts');
+	const extraction = page.getByTestId('prompt-section-extraction');
+	await expect(extraction.getByRole('group')).toHaveCount(2);
+	await expect(extraction.getByRole('group', { name: 'Lessons', exact: true })).toBeVisible();
+	const notes = extraction.getByRole('group', { name: 'Notes', exact: true });
+	await notes.getByRole('button', { name: '+ Add override' }).click();
+	const editor = page.getByRole('dialog', { name: 'Add override' });
+	await editor.getByLabel('Override Markdown').fill('Extract the ideas in these notes.');
+	await editor.getByRole('button', { name: 'Save and activate', exact: true }).click();
+	await expect(notes.getByText('Your version')).toBeVisible();
+	await shot(page, 'extraction-prompts.png');
+
 	await visit(chatPath);
 	await expectFirstOutcome();
 	await page

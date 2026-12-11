@@ -4,6 +4,8 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { TRACES_COPY } from './delete-copy.js';
 	import { extractsToGraph } from './session-kinds.js';
+	import { onMount } from 'svelte';
+	import { getGraph } from '#lib/api/client.js';
 
 	let {
 		session,
@@ -14,15 +16,34 @@
 		onclose: () => void;
 		ondeleted: (id: string) => void;
 	} = $props();
+	let hasTraces = $state<boolean>();
+	const checkingTraces = $derived(session.kind === 'chat' && hasTraces === undefined);
+	const graphSource = $derived(extractsToGraph(session.kind) || hasTraces === true);
+	onMount(() => {
+		if (session.kind === 'chat')
+			void getGraph().then(
+				(graph) => {
+					hasTraces =
+						graph.nodes.some((n) =>
+							(n.provenance ?? []).some((p) => p.session_id === session.id)
+						) ||
+						(graph.chains ?? []).some((c) =>
+							(c.provenance ?? []).some((p) => p.session_id === session.id)
+						);
+				},
+				() => {
+					hasTraces = true;
+				}
+			);
+	});
 	let traces = $state(false);
 	let busy = $state(false);
 	let failure = $state<string>();
 
 	/** The mode follows the checkbox, so Try again is Delete pressed again. */
 	export async function run() {
-		if (busy) return;
-		const mode: DeleteMode =
-			traces && extractsToGraph(session.kind) ? 'delete-nodes' : 'preserve-graph';
+		if (busy || checkingTraces) return;
+		const mode: DeleteMode = traces && graphSource ? 'delete-nodes' : 'preserve-graph';
 		busy = true;
 		failure = undefined;
 		try {
@@ -54,12 +75,14 @@
 				{session.title}
 			</Dialog.Description>
 		</Dialog.Header>
-		{#if !extractsToGraph(session.kind)}<p class="text-sm text-muted-foreground">
+		{#if !graphSource}<p class="text-sm text-muted-foreground">
 				This permanently removes the session and its background jobs. This cannot be undone.
 			</p>{:else}<p class="text-sm text-muted-foreground">
 				{#if session.kind === 'code'}
 					This permanently removes the session, its terminals, and its extraction records. Your
 					project folder and the agents' own conversation files are not touched.
+				{:else if session.kind === 'chat'}
+					This permanently removes the session, its messages and background jobs.
 				{:else}
 					This permanently removes the session — its messages, background jobs, and extraction
 					records.
@@ -107,7 +130,7 @@
 			<Button
 				variant="destructive"
 				data-testid="delete-confirm"
-				disabled={busy}
+				disabled={busy || checkingTraces}
 				onclick={() => void run()}
 			>
 				{busy ? 'Deleting…' : 'Delete'}

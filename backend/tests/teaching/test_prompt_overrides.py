@@ -688,3 +688,54 @@ def test_a_delete_whose_unlink_fails_is_reported_with_the_switch_off_and_the_del
             )
 
     asyncio.run(run())
+
+
+def test_extraction_prompts_are_whole_editable_segments_and_blank_overrides_use_defaults(
+    tmp_path,
+):
+    from verstehen.teaching.prompts import fragment_text, source_text
+
+    with desktop_client(tmp_path) as client:
+        listing = client.get("/api/prompts", headers=HEADERS).json()
+        paths = [s["path"] for s in listing["extraction"]]
+        assert paths == [
+            "extraction/10-lessons.md",
+            "extraction/20-notes.md",
+            "extraction/30-code-sessions.md",
+        ]
+        assert all(not s["shared"] for s in listing["extraction"])
+        assert "auditor" not in str(paths)
+        for path in paths:
+            assert (
+                client.put(
+                    f"/api/prompts/{path}/override",
+                    json={"text": "My whole prompt"},
+                    headers=HEADERS,
+                ).status_code
+                == 200
+            )
+            assert (
+                client.put(
+                    f"/api/prompts/{path}/enabled",
+                    json={"enabled": True},
+                    headers=HEADERS,
+                ).status_code
+                == 200
+            )
+            assert fragment_text(path, {path: True}, tmp_path) == "My whole prompt"
+            assert (
+                client.put(
+                    f"/api/prompts/{path}/override",
+                    json={"text": " \n "},
+                    headers=HEADERS,
+                ).status_code
+                == 200
+            )
+            assert fragment_text(path, {path: True}, tmp_path) == source_text(path)
+            assert (
+                client.delete(
+                    f"/api/prompts/{path}/override", headers=HEADERS
+                ).status_code
+                == 200
+            )
+            assert not (tmp_path / "prompts" / path).exists()

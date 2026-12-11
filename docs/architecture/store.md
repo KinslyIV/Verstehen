@@ -231,3 +231,5 @@ The images copy only adds the backed-up files; images saved after the import sta
 - **Store cannot import session**, which is why the entry models live in `store/entries.py`.
 - **Each graph mutation rewrites only the changed ledgers** and notifies `graph-changed` only after
   the commit.
+
+**Chat graph proposals:** migration `0021_graph_proposal_outcome_marker.sql` advances the sync schema because `MarkerEntry` now accepts `graph-proposal-outcome`. Like 0012, it changes no table: the entry table checks entry kind and JSON, while the marker type is validated by the entry model. `GraphStore` already replaces changed ledger rows with fresh sync ids and tombstones the previous rows; graph proposal writes reuse that path. Graph writes and their outcome entry are atomic through `transaction_with_connection` and `EntriesStore.append_in_transaction`. Reads load `graph_nodes` before `graph_node_links`, retaining the kept identity after a synced merge.

@@ -87,6 +87,8 @@ async def turn_service_context(tmp_path: Path, model=None):
             usage_store,
             job_runner.admission.request,
             lambda: None,
+            data_dir=tmp_path,
+            prompt_edit_lock=asyncio.Lock(),
         )
         turn_service = TurnService(
             SessionsStore(database),

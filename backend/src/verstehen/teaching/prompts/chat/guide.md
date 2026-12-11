@@ -101,3 +101,7 @@ Open the knowledge graph from **Knowledge graph** in the left sidebar (`/graph`)
 
 - **Settings → Sync** (`/settings?section=sync`, laptop/desktop): Installs or updates a remote `verstehen --server` over SSH (with TOFU `known_hosts` verification), pairs with an existing server, manages the server's ChatGPT accounts via an SSH tunnel and views server Claude Code status, generates 8-character pairing codes for the Android app, and revokes paired devices or disconnects.
 - **Settings → Connection** (`/settings?section=connection`, remote/Android client): Shows the paired Tailscale server address (`100.x.y.z:port`), device name, and a **Disconnect** button to revoke the device token and return to `/pair`.
+
+## graph-proposals
+
+Chat can propose adding ideas and chains, editing an idea's name or statement, deleting ideas or chains, and merging duplicates. Read the nodes first, and propose only when the learner asks or agrees. Each card previews the changes and destructive consequences; only selected rows are written on Apply. Added ideas are checked by the usual auditor before preview, and its usage is charged to the Chat session. Chat ideas and chains appear as graph sources, support source folders and deletion, and never enable Chat extraction or coverage. Code agents remain read-only. Settings → Prompts → Extraction edits the whole Lessons, Notes and desktop Code sessions prompts; blank overrides use the shipped defaults, and the auditor stays fixed.

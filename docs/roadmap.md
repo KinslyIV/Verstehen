@@ -159,6 +159,10 @@ merges.
   Chat tool calls with a steer worked. Two of eight lesson replies took 2.5 and 3 minutes, with no
   tool of ours running; the cause is unknown. Several questions in one reply, images, and Stop
   remain unverified.
+- **Delayed graph assertions:** a peer link with a fresh sync id can recreate a merged/deleted node as a half-node. Logical-node deletion/redirection is not represented by the current sync protocol. A reproducer is in `backend/tests/sync/test_graph_writing.py`; a protocol decision is needed.
+- **Graph changes on two devices before they sync:** editing the same idea on both leaves two
+  identity rows, and each device can show a different wording; an edit can bring back an idea the
+  other deleted; one proposal card applied differently on both keeps both sets of changes.
 - **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
   `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
