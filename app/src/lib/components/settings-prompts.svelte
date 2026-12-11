@@ -57,6 +57,7 @@
 			prober: update(prompts.prober),
 			practice: update(prompts.practice),
 			chat: update(prompts.chat),
+			side_chat: update(prompts.side_chat),
 			code: update(prompts.code),
 			extraction: update(prompts.extraction)
 		};

@@ -212,6 +212,10 @@ merges.
   restart ("did not print its port handshake within 15 seconds") and `code-session` at a new shell's
   prompt within 5 s; both passed in the full suite before and on a quiet rerun. Neither flow nor the
   fixture changed on that branch. The timing budgets are load-sensitive; not yet fixed.
+- **Sidecar startup under concurrent verification** (2026-12-11, `feat/side-chat-prompt-settings`).
+  `antigravity-lessons`, `setup-dialog`, and `compaction-settle` timed out at the 15 s port handshake
+  while the full backend suite ran alongside Playwright. All three passed with one Playwright worker
+  after the backend run ended.
 - **`test_the_window_shows_why_the_server_did_not_start` under full `make check` on Pixal.**
   It failed in two full runs on `t3/code-agent-extraction` (2026-12-02): first the probe read the page at a
   fixed 4 s while it still said *Starting Verstehen…*; the probe now waits for the starting page

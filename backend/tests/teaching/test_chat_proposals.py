@@ -388,14 +388,14 @@ def test_prompt_switch_shows_the_text_it_would_use(tmp_path: Path):
     refused(missing, "no saved override")
 
 
-def test_unlisted_prompt_fragments_are_refused(tmp_path: Path):
+def test_prompt_fragments_outside_chat_proposal_scope_are_refused(tmp_path: Path):
     paths = ["chat/guide.md", "side-chat/00-base.md", "../secret.md", "teacher/no.md"]
     results = run_calls(
         tmp_path,
         *(proposal({"type": "prompt_text", "path": p, "text": "x"}) for p in paths),
     )
     for result in results:
-        refused(result, "is not a prompt fragment listed")
+        refused(result, "is not a prompt fragment Chat can propose editing")
 
 
 def test_read_mcp_servers_lists_env_names_without_values(tmp_path: Path):

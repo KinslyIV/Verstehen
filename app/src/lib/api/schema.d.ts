@@ -3007,6 +3007,8 @@ export interface components {
 			practice: components['schemas']['PromptSegment'][];
 			/** Chat */
 			chat: components['schemas']['PromptSegment'][];
+			/** Side Chat */
+			side_chat: components['schemas']['PromptSegment'][];
 			/** Code */
 			code: components['schemas']['PromptSegment'][];
 			/** Extraction */

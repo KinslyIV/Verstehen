@@ -14,10 +14,11 @@ from verstehen.sync.prompts import (
     write_prompt_file,
 )
 from verstehen.teaching.prompts import (
-    PROMPT_KINDS,
     PromptKind,
+    all_segment_agents,
     is_shared_segment,
     segment_keys,
+    side_chat_segment_keys,
     source_text,
 )
 
@@ -37,6 +38,7 @@ class PromptSegments(BaseModel):
     teacher: list[PromptSegment]
     practice: list[PromptSegment]
     chat: list[PromptSegment]
+    side_chat: list[PromptSegment]
     code: list[PromptSegment]
     extraction: list[PromptSegment]
 
@@ -151,7 +153,7 @@ class PromptOverridesService:
         await self.settings_store.set(SWITCHES_KEY, switches)
 
     def _require_segment(self, path: str) -> None:
-        if path not in {key for kind in PROMPT_KINDS for key in segment_keys(kind)}:
+        if path not in all_segment_agents():
             raise UnknownPromptSegment(f"{path!r} is not a current prompt segment.")
 
     def _read_segments(self, switches: dict[str, JsonValue]) -> PromptSegments:
@@ -173,6 +175,7 @@ class PromptOverridesService:
             teacher=agent("teacher"),
             practice=agent("practice"),
             chat=agent("chat"),
+            side_chat=[segment(key) for key in side_chat_segment_keys()],
             code=agent("code"),
             extraction=agent("extraction"),
         )

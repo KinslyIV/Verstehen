@@ -12,6 +12,8 @@
   cards, and read by the model, side chat, and compaction. An empty migration (0022) makes older
   peers refuse the sync handshake until updated. Its decisions wait in
   [decisions](decisions.md#waiting-for-your-review).
+- **Editable Side Chat prompts:** Settings → Prompts → Side Chat exposes Base and Style through
+  the existing prompt override editor.
 
 - **Chat graph proposals:** Chat (including Antigravity) can preview additions, edits, merges and deletion for the learner to apply selectively. Changes and outcomes commit together; extraction blocks Apply with a retryable 409. Code agents remain read-only. Delayed peer links can recreate removed logical node ids under the existing sync protocol; see graph architecture and the review decisions.
 

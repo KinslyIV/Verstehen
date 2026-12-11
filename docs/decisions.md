@@ -232,6 +232,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Side chat
 
+- **Base and Style are editable in Settings → Prompts → Side Chat.** LearnHarness's per-segment
+  editor leaves them out. Verstehen uses its existing file overrides and activation switches.
+
 - **A right-panel tab**, not LH's floating, docked window; no thread list. Entry points are the
   segment button and the selection toolbar's **Side chat** (its **Ask** quotes into your message,
   LH's Cite).

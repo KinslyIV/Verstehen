@@ -58,6 +58,21 @@ test('chat-settings-proposal', async ({ page, request }) => {
 	await shot(page, 'settings-applied.png');
 
 	await visit('/settings?section=prompts');
+	const sideChat = page.getByTestId('prompt-section-side-chat');
+	await expect(sideChat.getByRole('group', { name: 'Base', exact: true })).toBeVisible();
+	const style = sideChat.getByRole('group', { name: 'Style', exact: true });
+	await style.getByRole('button', { name: '+ Add override' }).click();
+	const styleEditor = page.getByRole('dialog', { name: 'Add override' });
+	await expect(styleEditor.getByLabel('Override Markdown')).toHaveValue(
+		/normally one or two short sentences/
+	);
+	await styleEditor.getByLabel('Override Markdown').fill('Give a worked example when helpful.');
+	await styleEditor.getByRole('button', { name: 'Save and activate' }).click();
+	await expect(style.getByText('Your version')).toBeVisible();
+	await shot(page, 'side-chat-prompts.png');
+	await style.getByRole('switch', { name: 'Use your override for Style' }).click();
+	await expect(style.getByText('Default', { exact: true })).toBeVisible();
+
 	const extraction = page.getByTestId('prompt-section-extraction');
 	await expect(extraction.getByRole('group')).toHaveCount(2);
 	await expect(extraction.getByRole('group', { name: 'Lessons', exact: true })).toBeVisible();

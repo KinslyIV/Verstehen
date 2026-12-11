@@ -93,10 +93,9 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   uncommitted edit. Sync applies that write prompt files take the same lock. The order is prompt lock,
   session locks, then edit lock, so compaction (session, then edit) and the editor (prompt, then edit)
   cannot deadlock with them.
-  Only the fragments of the four agents (`teacher`, `prober`, `practice`, `chat`) and `shared` are
-  listed in Settings → Prompts; `side-chat/` fragments stay overridable by files and switches (and
-  `sidechat/helper.py` composes them through `fragment_text` under `prompt_edit_lock`) and are
-  visible to the Chat agent's `list_prompts` / `read_prompt` tools. Prompt paths with symlinks and paths outside the listed
+  Settings → Prompts includes Teacher, Prober, Practice, Chat, Side Chat, Code (desktop only),
+  Extraction, and Shared. The Chat agent's `list_prompts` / `read_prompt` tools can inspect
+  Side Chat fragments. Prompt paths with symlinks and paths outside the listed
   fragments are unavailable in the editor. Each file change is recorded with sync before returning.
   An older push acknowledgement cannot overwrite a pending local edit. Pulls apply in server
   sequence order, and a subsequent push reconciles the recorded local edit against that order.
