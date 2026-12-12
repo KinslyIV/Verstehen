@@ -45,6 +45,7 @@
 	import { cn } from '#lib/utils.js';
 	import MessageCopyButton from './message-copy-button.svelte';
 	import PhaseDivider from '#lib/teaching/phase-divider.svelte';
+	import { failedJobRows, failureShownAtDispatch } from '#lib/jobs/jobs.js';
 	import DispatchCard from '#lib/jobs/dispatch-card.svelte';
 	import MarkerCard from '#lib/jobs/marker-card.svelte';
 	import ImageCard from '#lib/teaching/image-card.svelte';
@@ -140,6 +141,7 @@
 	const dividers = $derived(compactionDividers(controller.entries));
 	const outcomes = $derived(proposalOutcomes(controller.entries));
 	const jobsByCall = $derived(new Map(controller.jobs.jobs.map((job) => [job.tool_call_id, job])));
+	const failedDispatches = $derived(failedJobRows(controller.entries, results, jobsByCall));
 	const FIRST_ROWS = 12;
 	const BATCH_ROWS = 6;
 	let revealed = $state(FIRST_ROWS);
@@ -597,7 +599,7 @@
 											<PlanDiagram plan={block} />
 										</button>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort')}
+								{:else if entry.kind === 'marker' && (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort') && !failureShownAtDispatch(entry, failedDispatches)}
 									<Scroller.Item>
 										<MarkerCard
 											{entry}

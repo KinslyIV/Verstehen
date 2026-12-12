@@ -4,6 +4,7 @@ import { flushSync } from 'svelte';
 import type { Entry, JobRecord } from '#lib/api/client.js';
 import * as api from '#lib/api/client.js';
 import { responseProse } from '#lib/teaching/response-prose.js';
+import { dispatchFailure, failureShownAtDispatch } from './jobs.js';
 import DispatchCard from './dispatch-card.svelte';
 import MarkerCard from './marker-card.svelte';
 import JobsPanel from './jobs-panel.svelte';
@@ -78,6 +79,32 @@ test('dispatch_card_shows_pending_activity_finished_and_failed', async () => {
 	await expect.element(screen.getByTestId('dispatch-settled')).toMatchTextContent(/finished/);
 	await screen.rerender({ job: job({ status: 'error' }) });
 	await expect.element(screen.getByTestId('dispatch-settled')).toMatchTextContent(/failed/);
+});
+
+test('only_a_matching_worker_failure_replaces_its_delivery_card', () => {
+	const failed = job({ status: 'error', error: 'Quota reached' });
+	const rows = new Map([['call-1', failed]]);
+	const entry: Entry = {
+		kind: 'marker',
+		marker_type: 'subagent-steer',
+		content: 'Quota reached',
+		display: true,
+		details: {
+			kind: 'research',
+			job_id: failed.id!,
+			tool_call_id: 'call-1',
+			result: { brief: 'Research failed: Quota reached' }
+		}
+	};
+	expect(dispatchFailure(failed)).toBe('Quota reached');
+	expect(dispatchFailure({ ...failed, error: ' ' })).toBeUndefined();
+	expect(
+		dispatchFailure({ ...failed, delivery: { kind: 'abort', status: 'pending' } })
+	).toBeUndefined();
+	expect(failureShownAtDispatch(entry, rows)).toBe(true);
+	expect(failureShownAtDispatch(entry, new Map())).toBe(false);
+	expect(failureShownAtDispatch(entry, new Map([['call-1', job({ id: 'retry' })]]))).toBe(false);
+	expect(failureShownAtDispatch({ ...entry, marker_type: 'subagent-abort' }, rows)).toBe(false);
 });
 
 test('marker_cards_render_research_pdf_visual_demo_abort_and_failures', async () => {

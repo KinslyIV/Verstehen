@@ -513,6 +513,26 @@ def test_result_while_question_is_pending_waits_and_rides_answer_turn(tmp_path: 
     asyncio.run(scenario())
 
 
+def test_both_failures_reach_the_teacher_on_the_answer_turn(tmp_path: Path):
+    async def scenario():
+        replies = [
+            teacher(tool_calls=[research_call("a"), research_call("b"), ASK]),
+            worker(text=None, error="first limit"),
+            worker(text=None, error="second limit"),
+            teacher(text="Retrying."),
+        ]
+        async with stack(tmp_path, replies) as s:
+            await start_turn(s)
+            await s.idle()
+            assert not markers(await s.entries())
+            await s.turn.start(s.session_id, ask_answer())
+            await s.idle()
+            prompt = s.recorder.teacher_texts(1)
+            assert prompt.count("first limit") == prompt.count("second limit") == 1
+
+    asyncio.run(scenario())
+
+
 def test_idle_result_starts_wake_turn_with_every_pending_marker(tmp_path: Path):
     async def scenario():
         async with stack(tmp_path, [teacher(text="Both noted.")]) as s:

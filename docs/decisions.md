@@ -245,6 +245,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Background jobs
 
+- **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
+  error belongs to the attempt that failed. This avoids attributing an old error to a retry.
+  LearnHarness's tutor delivery timing stays intact, including the wait for an open question.
+
 - **Search engine setting:** Native, Tavily, or Brave, with fallbacks (Claude Code has no native
   search, so Native means Tavily, then Brave). LH has no native search, and its pinned engine never
   falls back. With native search the researcher prompt drops its `web_search` wording.
