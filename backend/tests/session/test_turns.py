@@ -21,7 +21,7 @@ from verstehen.session.events import Notification, Notifications, TurnEvent
 from verstehen.session.runtime import RuntimeRegistry, TurnRun
 from verstehen.session.sessions import SessionService
 from verstehen.session.titles import TitleService
-from verstehen.session.turns import Continue, Refused, TurnInput, TurnService
+from verstehen.session.turns import Refused, TurnInput, TurnService, TurnState
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
@@ -108,7 +108,6 @@ async def turn_service_context(tmp_path: Path, model=None):
             title_service,
             runtimes,
             notifications,
-            jobs_store,
             job_runner,
             lambda session_id: asyncio.sleep(0, []),
             extraction_service,
@@ -153,9 +152,9 @@ async def start(
     result = await turn_service.start(
         session_id, TurnInput(type=type, text="Teach me" if type == "text" else None)
     )
-    assert isinstance(result, Continue)
-    assert result.state.run is not None
-    return result.state.run
+    assert isinstance(result, TurnState)
+    assert result.run is not None
+    return result.run
 
 
 async def completed(run: TurnRun):
@@ -869,8 +868,8 @@ def test_wake_compaction_counts_jobs_queued_during_model_admission(
                 service.compaction_service, "ensure_compacted", record_cargo
             )
             result = await service.start(session_id, TurnInput(type="steers"))
-            assert isinstance(result, Continue) and result.state.run is not None
-            await completed(result.state.run)
+            assert isinstance(result, TurnState) and result.run is not None
+            await completed(result.run)
             assert cargo == [first, second]
 
     asyncio.run(scenario())
@@ -880,7 +879,7 @@ def test_unexpected_error_before_claim_is_500_and_not_remembered(tmp_path: Path)
     async def scenario():
         async with turn_service_context(tmp_path) as (turn_service, session_id):
 
-            async def fail(state):
+            async def fail(state, *, for_handoff):
                 raise ValueError("Unexpected validation failure")
 
             turn_service.validate = fail
@@ -888,6 +887,7 @@ def test_unexpected_error_before_claim_is_500_and_not_remembered(tmp_path: Path)
                 session_id, TurnInput(type="text", text="Hello")
             )
             assert isinstance(result, Refused) and result.status == 500
+            assert result.reason == {"error": "Unexpected validation failure"}
             runtime = turn_service.runtimes.get(session_id)
             assert runtime.run is None and runtime.failure is None
             assert await turn_service.entries_store.list(session_id) == []

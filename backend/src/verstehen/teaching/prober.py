@@ -4,14 +4,14 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Tool
-from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.models import Model
-from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolReturn
-from pydantic_ai.toolsets import AbstractToolset
 
 from verstehen.store.settings import Quizzing
-from verstehen.teaching.questions.tools import QuestionAgent, build_question_agent
+from verstehen.teaching.questions.tools import (
+    ConversationAgentConfig,
+    QuestionAgent,
+    build_question_agent,
+)
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
 PROBE_DESCRIPTION = (
@@ -29,26 +29,18 @@ PROBE_DONE_ACK_TEXT = "Assessment recorded — it is shown to the learner now an
 
 
 def build_prober(
-    model: Model,
-    instructions: str,
-    settings: ModelSettings | None = None,
+    config: ConversationAgentConfig,
     quizzing: Quizzing = "choice",
     *,
     question_pending: Callable[[], bool] = lambda: False,
     extra_tools: tuple[Tool[None], ...] = (),
-    extra_toolsets: tuple[AbstractToolset[None], ...] = (),
     deliver_prose: bool = False,
-    extra_capabilities: tuple[AbstractCapability[None], ...] = (),
 ) -> QuestionAgent:
     return build_question_agent(
-        model,
-        instructions,
-        settings,
+        config,
         ("recall" if quizzing == "free" else "probe", "ask_user_question"),
         extra_tools=(*extra_tools, probe_done_tool(question_pending)),
-        extra_toolsets=extra_toolsets,
         deliver_prose=deliver_prose,
-        extra_capabilities=extra_capabilities,
     )
 
 

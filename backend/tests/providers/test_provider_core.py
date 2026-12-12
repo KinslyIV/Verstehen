@@ -29,7 +29,7 @@ from verstehen.session.events import Notifications
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService
 from verstehen.session.titles import TitleService, clean_title
-from verstehen.session.turns import Continue, Refused, TurnInput, TurnService
+from verstehen.session.turns import Refused, TurnInput, TurnService, TurnState
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
@@ -116,7 +116,6 @@ async def core(tmp_path: Path):
             title_service,
             runtimes,
             notifications,
-            jobs_store,
             job_runner,
             lambda session_id: asyncio.sleep(0, []),
             extraction_service,
@@ -398,14 +397,10 @@ def test_title_starts_with_first_turn_foreground_and_replaces_rename(tmp_path: P
             result = await turns.start(
                 session.id, TurnInput(type="text", text="Please explain plants")
             )
-            assert (
-                isinstance(result, Continue)
-                and result.state.run
-                and result.state.run.task
-            )
+            assert isinstance(result, TurnState) and result.run and result.run.task
             await asyncio.wait_for(started.wait(), 3)
             await sessions.update(session.id, "My rename", None, has_title=True)
-            await result.state.run.task
+            await result.run.task
             proceed.set()
             await asyncio.gather(*turns.title_service.tasks)
             saved = await sessions.sessions_store.get(session.id)
@@ -577,12 +572,8 @@ def test_failed_title_is_not_requested_again_on_later_turns(tmp_path: Path):
                 result = await turns.start(
                     session.id, TurnInput(type="text", text=text)
                 )
-                assert (
-                    isinstance(result, Continue)
-                    and result.state.run
-                    and result.state.run.task
-                )
-                await result.state.run.task
+                assert isinstance(result, TurnState) and result.run and result.run.task
+                await result.run.task
                 await asyncio.gather(*turns.title_service.tasks)
             assert len(calls) == 1
             saved = await sessions.sessions_store.get(session.id)

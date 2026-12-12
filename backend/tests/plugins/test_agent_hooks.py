@@ -15,7 +15,12 @@ from pydantic import JsonValue
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import ModelMessage
-from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
+from pydantic_ai.models.function import (
+    AgentInfo,
+    DeltaToolCall,
+    FunctionModel,
+    StreamFunctionDef,
+)
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.toolsets import AbstractToolset, CombinedToolset, FunctionToolset
 from pydantic_ai.usage import RunUsage
@@ -38,9 +43,17 @@ from verstehen.teaching.job_tools import JobDispatcher, job_tools
 from verstehen.teaching.plan.tool import plan_tool
 from verstehen.teaching.practice.tools import build_practitioner
 from verstehen.teaching.prober import build_prober
+from verstehen.teaching.questions.tools import ConversationAgentConfig
 from verstehen.teaching.teacher import build_teacher
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "plugins"
+
+
+def plugin_prober(
+    respond: StreamFunctionDef, plugins: PluginToolsets, prompt: str = ""
+):
+    model = FunctionModel(stream_function=respond)
+    return build_prober(ConversationAgentConfig(model, prompt, toolsets=(plugins,)))
 
 
 def service_with(data_dir: Path, *names: str) -> PluginService:
@@ -122,11 +135,7 @@ def test_a_plugin_tool_is_offered_called_and_its_instructions_reach_the_model(
         await enabled(service, "agent-hooks")
         plugins = await service.toolset_for("prober", "s1")
         assert plugins is not None
-        agent = build_prober(
-            FunctionModel(stream_function=respond),
-            "Built-in prompt.",
-            extra_toolsets=(plugins,),
-        )
+        agent = plugin_prober(respond, plugins, "Built-in prompt.")
         result = await agent.run("hi")
         assert result.output == "done"
         returned = [
@@ -162,11 +171,7 @@ def test_a_tool_that_raises_gives_the_model_an_error_and_the_turn_continues(
         await enabled(service, "agent-hooks")
         plugins = await service.toolset_for("prober", "s1")
         assert plugins is not None
-        agent = build_prober(
-            FunctionModel(stream_function=respond),
-            "",
-            extra_toolsets=(plugins,),
-        )
+        agent = plugin_prober(respond, plugins)
         result = await agent.run("hi")
         assert result.output == "recovered"
         await offered(plugins)
@@ -315,22 +320,16 @@ def test_every_built_in_tool_name_is_reserved():
         read_search_keys_status=Mock(),
         max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
     )
-    agents = (
+    config = ConversationAgentConfig(TestModel(), "")
+    agents = [
+        builder(config, quizzing=mode, extra_tools=extra, deliver_prose=True)
+        for builder in (build_prober, build_teacher)
+        for mode in ("choice", "free")
+    ]
+    agents.extend(
         [
-            build_prober(
-                TestModel(), "", quizzing=mode, extra_tools=extra, deliver_prose=True
-            )
-            for mode in ("choice", "free")
-        ]
-        + [
-            build_teacher(
-                TestModel(), "", quizzing=mode, extra_tools=extra, deliver_prose=True
-            )
-            for mode in ("choice", "free")
-        ]
-        + [
-            build_practitioner(TestModel(), "", extra_tools=extra),
-            build_chat(TestModel(), "", extra_tools=(*extra, *chat_built_ins)),
+            build_practitioner(config, extra_tools=extra),
+            build_chat(config, extra_tools=(*extra, *chat_built_ins)),
         ]
     )
 
@@ -445,11 +444,7 @@ def test_an_mcp_toolset_runs_while_the_plugin_is_enabled_and_its_tool_is_called(
         assert context is not None
         toolset = context.contributions[0].toolset
         assert toolset.client.is_connected()  # pyrefly: ignore
-        agent = build_prober(
-            FunctionModel(stream_function=respond),
-            "",
-            extra_toolsets=(plugins,),
-        )
+        agent = plugin_prober(respond, plugins)
         result = await agent.run("hi")
         returned = [
             part.content
@@ -544,11 +539,7 @@ def test_a_plugin_clashing_with_a_built_in_tool_adds_nothing_to_the_model_reques
         )
         plugins = await service.toolset_for("prober", "s1")
         assert plugins is not None
-        agent = build_prober(
-            FunctionModel(stream_function=respond),
-            "Built-in prompt.",
-            extra_toolsets=(plugins,),
-        )
+        agent = plugin_prober(respond, plugins, "Built-in prompt.")
         await agent.run("hi")
         assert warnings_of(service, "clashing") == [
             "Added nothing to a prober turn: tool name already in use: quiz"
@@ -589,11 +580,7 @@ def test_an_mcp_toolset_clashing_with_an_earlier_plugin_adds_nothing_to_the_mode
         mcp.register_instructions(["prober"], "Plugin rule: mcp.")
         plugins = await service.toolset_for("prober", "s1")
         assert plugins is not None
-        agent = build_prober(
-            FunctionModel(stream_function=respond),
-            "Built-in prompt.",
-            extra_toolsets=(plugins,),
-        )
+        agent = plugin_prober(respond, plugins, "Built-in prompt.")
         result = await agent.run("hi")
         await service.close()
         return result
@@ -781,9 +768,7 @@ def test_a_run_lists_and_calls_the_toolsets_a_plugin_resolved_for_it(tmp_path: P
         context.register_toolset(["prober"], PerRun())
         plugins = await service.toolset_for("prober", "s1")
         assert plugins is not None
-        agent = build_prober(
-            FunctionModel(stream_function=respond), "", extra_toolsets=(plugins,)
-        )
+        agent = plugin_prober(respond, plugins)
         result = await agent.run("hi")
         await service.close()
         return result
@@ -847,9 +832,7 @@ async def run_prober_with(service: PluginService, toolset: AbstractToolset[None]
     ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
         yield "done"
 
-    agent = build_prober(
-        FunctionModel(stream_function=respond), "", extra_toolsets=(plugins,)
-    )
+    agent = plugin_prober(respond, plugins)
     return await agent.run("hi")
 
 
@@ -1183,9 +1166,7 @@ def test_plugin_resolver_cancellation_drops_plugin_without_aborting_turn(
                 ],
                 turn=turn,
             )
-            agent = build_prober(
-                FunctionModel(stream_function=respond), "", extra_toolsets=(plugins,)
-            )
+            agent = plugin_prober(respond, plugins)
             result = await agent.run("hi")
             assert result.output == "done"
             assert warnings_of(service, "agent-hooks") == [
@@ -1202,13 +1183,7 @@ def test_plugin_resolver_cancellation_drops_plugin_without_aborting_turn(
             ],
             turn=turn,
         )
-        task = asyncio.create_task(
-            build_prober(
-                FunctionModel(stream_function=respond),
-                "",
-                extra_toolsets=(wait_plugins,),
-            ).run("hi")
-        )
+        task = asyncio.create_task(plugin_prober(respond, wait_plugins).run("hi"))
         await gate.wait()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):

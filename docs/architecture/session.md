@@ -14,7 +14,7 @@ Backend, `backend/src/verstehen/session/`:
 | File | What it holds |
 |---|---|
 | `sessions.py` | `SessionService`: list and one list row, create (with an optional graph context), get the snapshot, coverage alone, rename, set model, delete, abort, streams |
-| `turns.py` | `TurnService`: the turn stages (`validate` → `model_gate` → `compaction_gate` → `claim_and_write_ahead` → `build_agent` → `run_background`), `run` (picks `run_agent` or the Antigravity loop), `settle`, dismissal |
+| `turns.py` | `TurnService`: `start` (validate, resolve the model, compact, recheck, save input and build the agent), `run` (picks `run_agent` or the Antigravity loop), `settle`, dismissal |
 | `antigravity.py` | `AntigravityService`: the live `agy` conversations (process, ACP session, what it has seen), reuse or reseed, 5-minute idle close, MCP token lookup |
 | `antigravity_turn.py` | `AgyTurn`: one session turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
 | `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our session and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
@@ -80,6 +80,9 @@ Frontend, `app/src/`:
 - **Title and model changes.** A combined PATCH validates both fields before writing. SQLite
   returns the updated session for one sync record and the service publishes one `chats-changed`
   event. A model-only update leaves any concurrent rename intact.
+- **Turn startup.** `TurnService.start` returns `Refused` or the accepted `TurnState`. A successful
+  answer can leave sibling questions pending. In that case `run` stays empty and no agent starts.
+  Input appends and the pre-compaction retry snapshot stay local to preparation.
 - **Write-ahead.** The input is saved before inference, so a crash never loses what the learner
   sent. A refusal from `validate`, `model_gate`, or the claim saves nothing; an exception in a
   later stage (for example `build_agent`) returns 500 after the input is already saved.

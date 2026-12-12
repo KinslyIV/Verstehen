@@ -13,8 +13,7 @@ from collections.abc import (
 from dataclasses import dataclass
 
 from pydantic import ValidationError
-from pydantic_ai import Agent, CallDeferred, ModelRetry, RunContext, Tool
-from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai import CallDeferred, ModelRetry, RunContext, Tool
 from pydantic_ai.capabilities.abstract import ValidatedToolArgs
 from pydantic_ai.messages import (
     AgentStreamEvent,
@@ -23,15 +22,12 @@ from pydantic_ai.messages import (
     ToolCallPart,
     ToolReturnPart,
 )
-from pydantic_ai.models import Model
-from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import (
     DeferredToolRequests,
     DeferredToolResults,
     ToolDefinition,
     ToolReturn,
 )
-from pydantic_ai.toolsets import AbstractToolset
 
 from verstehen.store.entries import Entry
 from verstehen.teaching.practice.healing import (
@@ -49,7 +45,7 @@ from verstehen.teaching.practice.schemas import (
 )
 from verstehen.teaching.practice.state import active_problem_of
 from verstehen.teaching.questions.tools import (
-    QUESTION_RETRY_LIMIT,
+    ConversationAgentConfig,
     ConversationToolErrors,
     QuestionAgent,
     invalid_input_text,
@@ -324,15 +320,11 @@ async def execute_conclude() -> ToolReturn[str]:
 
 
 def build_practitioner(
-    model: Model,
-    instructions: str,
-    settings: ModelSettings | None = None,
+    config: ConversationAgentConfig,
     *,
     gate: PracticeGate | None = None,
     graph_nodes: GraphNodesLookup | None = None,
     extra_tools: tuple[Tool[None], ...] = (),
-    extra_toolsets: tuple[AbstractToolset[None], ...] = (),
-    extra_capabilities: tuple[AbstractCapability[None], ...] = (),
 ) -> QuestionAgent:
     """Build the practice agent with problem and conclude tools and turn-scoped gate."""
     practice_gate = gate if gate is not None else PracticeGate()
@@ -353,18 +345,4 @@ def build_practitioner(
         ),
         *extra_tools,
     ]
-    capabilities: list[AbstractCapability[None]] = [
-        PracticeTools(practice_gate, graph_nodes),
-        *extra_capabilities,
-    ]
-    return Agent(
-        model,
-        instructions=instructions,
-        deps_type=type(None),
-        retries={"tools": QUESTION_RETRY_LIMIT, "output": 0},
-        model_settings=settings,
-        tools=tools,
-        output_type=[str, DeferredToolRequests],
-        toolsets=extra_toolsets,
-        capabilities=capabilities,
-    )
+    return config.build(tools, [PracticeTools(practice_gate, graph_nodes)])

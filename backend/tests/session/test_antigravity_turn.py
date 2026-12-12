@@ -3,6 +3,7 @@ import json
 import urllib.error
 import urllib.request
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ import verstehen.session.turns as turns_module
 from verstehen.app import create_app
 from verstehen.config import Settings
 from verstehen.session.antigravity_turn import mcp_result
-from verstehen.session.turns import Continue, TurnInput
+from verstehen.session.turns import TurnInput, TurnState
 from verstehen.store.entries import (
     AssistantEntry,
     TextPart,
@@ -25,6 +26,7 @@ from verstehen.store.entries import (
 )
 from verstehen.store.settings import ModelPick
 from verstehen.teaching.compaction import new_compaction_marker
+from verstehen.teaching.questions.tools import ConversationAgentConfig
 
 TOKEN = "test-token-" * 8
 PICK = ModelPick(account="antigravity", model="gemini-4-neon", thinking_level="low")
@@ -80,9 +82,9 @@ async def say(app, session_id: str, text: str, type: str = "text") -> None:
         session_id,
         TurnInput(type=type, text=text),  # type: ignore[arg-type]
     )
-    assert isinstance(result, Continue) and result.state.run is not None
-    assert result.state.run.task is not None
-    await asyncio.wait_for(asyncio.shield(result.state.run.task), 20)
+    assert isinstance(result, TurnState) and result.run is not None
+    assert result.run.task is not None
+    await asyncio.wait_for(asyncio.shield(result.run.task), 20)
 
 
 async def entries(app, session_id: str):
@@ -266,8 +268,8 @@ def test_a_steer_reaches_agy_after_the_running_tool_and_is_saved_in_order(
                 session_id,
                 TurnInput(type="text", text="SAY Before\nCALL hold {}"),
             )
-            assert isinstance(result, Continue) and result.state.run is not None
-            run = result.state.run
+            assert isinstance(result, TurnState) and result.run is not None
+            run = result.run
 
             await asyncio.wait_for(running.wait(), 10)
             await app.state.turn_service.delivery_service.steer(
@@ -316,8 +318,8 @@ def test_stop_during_text_saves_the_partial_reply_aborted_and_ends_the_process(
             result = await app.state.turn_service.start(
                 session_id, TurnInput(type="text", text="SAY partial\nSLEEP 30")
             )
-            assert isinstance(result, Continue) and result.state.run is not None
-            run = result.state.run
+            assert isinstance(result, TurnState) and result.run is not None
+            run = result.run
             async for event in run.subscribe():
                 if (
                     event.type == "message_update"
@@ -367,8 +369,8 @@ def test_stop_during_a_tool_saves_the_reply_aborted_and_ends_the_process(
             result = await app.state.turn_service.start(
                 session_id, TurnInput(type="text", text="CALL hold {}")
             )
-            assert isinstance(result, Continue) and result.state.run is not None
-            run = result.state.run
+            assert isinstance(result, TurnState) and result.run is not None
+            run = result.run
             await asyncio.wait_for(running.wait(), 10)
             run.abort()
             assert run.task is not None
@@ -379,8 +381,8 @@ def test_stop_during_a_tool_saves_the_reply_aborted_and_ends_the_process(
             assert app.state.antigravity_service.conversations == {}
             assert cancelled.is_set()
             assert cleaned.is_set()
-            assert result.state.agy is not None
-            assert not result.state.agy.handlers
+            assert result.agy is not None
+            assert not result.agy.handlers
             saved = await entries(app, session_id)
             assert len([entry for entry in saved if entry.kind == "tool_result"]) == 1
 
@@ -524,9 +526,8 @@ def test_the_mcp_endpoint_accepts_only_the_token_of_a_running_turn(
 def add_toolset(monkeypatch: pytest.MonkeyPatch, toolset: FunctionToolset) -> None:
     build = turns_module.build_chat
 
-    def with_tools(*args, **kwargs):
-        kwargs["extra_toolsets"] = (*kwargs.get("extra_toolsets", ()), toolset)
-        return build(*args, **kwargs)
+    def with_tools(config: ConversationAgentConfig, **kwargs):
+        return build(replace(config, toolsets=(*config.toolsets, toolset)), **kwargs)
 
     monkeypatch.setattr(turns_module, "build_chat", with_tools)
 
@@ -737,9 +738,9 @@ def test_context_size_is_published_before_message_end(
             result = await app.state.turn_service.start(
                 session_id, TurnInput(type="text", text=f"SAY {LONG}")
             )
-            assert isinstance(result, Continue) and result.state.run is not None
+            assert isinstance(result, TurnState) and result.run is not None
             ended = []
-            async for event in result.state.run.subscribe():
+            async for event in result.run.subscribe():
                 if event.type == "message_end":
                     ended.append(event.message)
             reply = ended[-1]
@@ -765,9 +766,9 @@ def test_a_final_tool_reply_publishes_final_usage_and_stop_reason(
                 session_id,
                 TurnInput(type="text", text=f"SAY {LONG}\nCALL list_prompts {{}}"),
             )
-            assert isinstance(result, Continue) and result.state.run is not None
+            assert isinstance(result, TurnState) and result.run is not None
             ended = []
-            async for event in result.state.run.subscribe():
+            async for event in result.run.subscribe():
                 if event.type == "message_end":
                     ended.append(event.message)
             assert len(ended) == 1
@@ -829,8 +830,8 @@ def test_stop_bounds_a_blocked_cancel_writer_and_revokes_the_token_first(
             result = await app.state.turn_service.start(
                 session_id, TurnInput(type="text", text="SAY Partial\nSLEEP 30")
             )
-            assert isinstance(result, Continue) and result.state.run is not None
-            run = result.state.run
+            assert isinstance(result, TurnState) and result.run is not None
+            run = result.run
             async for event in run.subscribe():
                 if (
                     event.type == "message_update"
@@ -892,11 +893,11 @@ def test_calls_arriving_during_execution_share_the_next_tool_batch(
                 ),
             )
             assert (
-                isinstance(result, Continue)
-                and result.state.agy is not None
-                and result.state.run is not None
+                isinstance(result, TurnState)
+                and result.agy is not None
+                and result.run is not None
             )
-            agy = result.state.agy
+            agy = result.agy
             await asyncio.wait_for(running.wait(), 10)
             await eventually(lambda: asyncio.sleep(0, len(agy.handlers) == 3))
             assert steps == {0: steps[0]}
@@ -909,8 +910,8 @@ def test_calls_arriving_during_execution_share_the_next_tool_batch(
                     )
                 )
             release.set()
-            assert result.state.run.task is not None
-            await asyncio.wait_for(asyncio.shield(result.state.run.task), 10)
+            assert result.run.task is not None
+            await asyncio.wait_for(asyncio.shield(result.run.task), 10)
             if expired_batch:
                 assert steps == {0: steps[0]}
             else:

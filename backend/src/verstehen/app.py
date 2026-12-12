@@ -473,7 +473,6 @@ def create_app(
                 title_service,
                 runtimes,
                 notifications,
-                jobs_store,
                 job_runner,
                 side_chat_service.snapshot,
                 extraction_service,

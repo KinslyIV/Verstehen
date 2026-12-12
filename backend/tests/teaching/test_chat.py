@@ -14,7 +14,7 @@ from verstehen.providers.catalog import CatalogModel
 from verstehen.providers.catalog_store import AccountCatalog, ModelCatalogStore
 from verstehen.providers.credentials import CredentialFile, StoredAccount
 from verstehen.providers.resolve import ResolvedModel
-from verstehen.session.turns import Continue, TurnInput, TurnService
+from verstehen.session.turns import TurnInput, TurnService, TurnState
 from verstehen.store.database import open_database
 from verstehen.store.entries import (
     AssistantEntry,
@@ -68,9 +68,9 @@ async def chat_session(service: TurnService) -> str:
 
 async def run_turn(service: TurnService, session_id: str, input: TurnInput):
     result = await service.start(session_id, input)
-    assert isinstance(result, Continue) and result.state.run is not None
-    await completed(result.state.run)
-    return result.state.run
+    assert isinstance(result, TurnState) and result.run is not None
+    await completed(result.run)
+    return result.run
 
 
 def scripted_stream(*replies):

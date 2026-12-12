@@ -13,7 +13,7 @@ from backend.tests.session.test_turns import (
 from backend.tests.teaching.test_teaching_flow import probe_assessment
 from verstehen.session.jobs import JobService
 from verstehen.session.results import Refused
-from verstehen.session.turns import Continue, TurnInput
+from verstehen.session.turns import TurnInput, TurnState
 from verstehen.store.entries import (
     AssistantEntry,
     MarkerEntry,
@@ -313,8 +313,8 @@ def test_retry_after_failed_legacy_closing_saves_handoff_marker(tmp_path: Path):
             ]
             await service.entries_store.append(session_id, entries)
             result = await service.start(session_id, TurnInput(type="retry"))
-            assert isinstance(result, Continue) and result.state.run is not None
-            await completed(result.state.run)
+            assert isinstance(result, TurnState) and result.run is not None
+            await completed(result.run)
             saved = await service.entries_store.list(session_id)
             markers = [
                 entry.marker_type for entry in saved if isinstance(entry, MarkerEntry)

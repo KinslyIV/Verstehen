@@ -19,7 +19,7 @@ from backend.tests.teaching.test_questions import (
     answer_input,
     dismissal,
 )
-from verstehen.session.turns import Continue, TurnInput
+from verstehen.session.turns import TurnInput, TurnState
 from verstehen.store.entries import AssistantEntry, TextPart, ToolCallPart
 from verstehen.teaching.practice.schemas import PROBLEM_ACK_TEXT
 from verstehen.teaching.questions.pending import question_calls_of
@@ -40,10 +40,10 @@ async def lesson(app, kind="teach"):
 
 async def complete(app, session_id, input):
     result = await app.state.turn_service.start(session_id, input)
-    assert isinstance(result, Continue)
-    if result.state.run:
-        assert result.state.run.task is not None
-        await asyncio.wait_for(asyncio.shield(result.state.run.task), 20)
+    assert isinstance(result, TurnState)
+    if result.run:
+        assert result.run.task is not None
+        await asyncio.wait_for(asyncio.shield(result.run.task), 20)
     return result
 
 
@@ -322,20 +322,20 @@ def test_steers_wait_while_a_question_is_ending_and_stop_leaves_no_placeholder(
             result = await app.state.turn_service.start(
                 session_id, TurnInput(type="text", text=QUESTION)
             )
-            assert isinstance(result, Continue) and result.state.run is not None
+            assert isinstance(result, TurnState) and result.run is not None
             await asyncio.wait_for(posed.wait(), 10)
             await app.state.turn_service.delivery_service.steer(
                 session_id, "held-steer", "SAY Held"
             )
             assert len(logged(tmp_path, "prompt")) == 1
             await app.state.session_service.abort(session_id)
-            assert result.state.run.task is not None
-            await asyncio.wait_for(asyncio.shield(result.state.run.task), 10)
+            assert result.run.task is not None
+            await asyncio.wait_for(asyncio.shield(result.run.task), 10)
             saved = await entries(app, session_id)
             assert [entry.kind for entry in saved] == ["user", "assistant"]
             assert saved[-1].stop_reason == "aborted"
             assert session_id not in app.state.antigravity_service.conversations
-            assert result.state.runtime.delivery.pending_markers() == []
+            assert result.runtime.delivery.pending_markers() == []
             assert len(logged(tmp_path, "prompt")) == 1
 
     asyncio.run(scenario())
@@ -514,11 +514,11 @@ def test_stop_after_a_question_with_another_tool_running_keeps_it_dangling(
                     text="SCALL probe " + json.dumps(PROBE) + "\nSCALL hold {}",
                 ),
             )
-            assert isinstance(result, Continue) and result.state.run is not None
+            assert isinstance(result, TurnState) and result.run is not None
             await asyncio.wait_for(running.wait(), 10)
             await app.state.session_service.abort(session_id)
-            assert result.state.run.task is not None
-            await asyncio.wait_for(asyncio.shield(result.state.run.task), 10)
+            assert result.run.task is not None
+            await asyncio.wait_for(asyncio.shield(result.run.task), 10)
             saved = await entries(app, session_id)
             assert [entry.kind for entry in saved] == [
                 "user",

@@ -26,10 +26,16 @@ from verstehen.providers.resolve import NO_IMAGES_ERROR
 from verstehen.session.projection import to_llm_messages, tool_returns, user_message
 from verstehen.session.results import Refused
 from verstehen.session.runtime import SessionRuntime, TurnRun
-from verstehen.session.turns import Continue, TurnInput, TurnService, TurnState
+from verstehen.session.turns import TurnInput, TurnService, TurnState
 from verstehen.session.upload_pins import UPLOAD_PIN_SECONDS, UploadPins
 from verstehen.sidechat.service import SideChatRefused
-from verstehen.store.entries import MarkerEntry, ToolResultEntry, UserEntry, UserImage
+from verstehen.store.entries import (
+    Entry,
+    MarkerEntry,
+    ToolResultEntry,
+    UserEntry,
+    UserImage,
+)
 from verstehen.store.settings import Settings
 from verstehen.teaching.files.read import save_attachment
 
@@ -226,15 +232,15 @@ def test_the_title_starts_for_a_text_opening_but_not_an_image_only_one(
             first = await service.start(
                 session_id, TurnInput(type="text", images=[image])
             )
-            assert isinstance(first, Continue) and first.state.run is not None
-            await completed(first.state.run)
+            assert isinstance(first, TurnState) and first.run is not None
+            await completed(first.run)
             assert started == []
             second_session = (await service.sessions_store.create("Two")).id
             second = await service.start(
                 second_session, TurnInput(type="text", text="Hello", images=[image])
             )
-            assert isinstance(second, Continue) and second.state.run is not None
-            await completed(second.state.run)
+            assert isinstance(second, TurnState) and second.run is not None
+            await completed(second.run)
             assert started == ["Hello"]
 
     asyncio.run(scenario())
@@ -320,8 +326,8 @@ def test_a_steer_with_images_reaches_the_model_as_bytes_or_as_a_note(tmp_path: P
             steer = UserEntry(entry_id="s1", text="See", images=[image])
             service.runtimes.get(session_id).delivery.add("composer_steer", steer)
             started = await service.start(session_id, TurnInput(type="text", text="Go"))
-            assert isinstance(started, Continue) and started.state.run is not None
-            await completed(started.state.run)
+            assert isinstance(started, TurnState) and started.run is not None
+            await completed(started.run)
         return [
             part
             for message in seen
@@ -385,8 +391,10 @@ def test_a_send_waiting_for_the_prompt_lock_leaves_the_images_lock_to_sync(
             async def one_pending_side_update(entries, state, threads=None):
                 return [side_note]
 
-            async def without_compaction(state: TurnState) -> Continue:
-                return Continue(state)
+            async def without_compaction(
+                state: TurnState, appends: list[Entry]
+            ) -> None:
+                pass
 
             monkeypatch.setattr(service, "side_updates", one_pending_side_update)
             monkeypatch.setattr(service, "compaction_gate", without_compaction)
@@ -403,8 +411,8 @@ def test_a_send_waiting_for_the_prompt_lock_leaves_the_images_lock_to_sync(
                     async with service.images_lock:
                         pass
             started = await asyncio.wait_for(sending, 5)
-            assert isinstance(started, Continue) and started.state.run is not None
-            await completed(started.state.run)
+            assert isinstance(started, TurnState) and started.run is not None
+            await completed(started.run)
 
     asyncio.run(scenario())
 
@@ -583,8 +591,8 @@ def test_incoming_image_tokens_are_part_of_the_compaction_cargo(
             result = await service.start(
                 session_id, TurnInput(type="text", text="Look", images=images)
             )
-            assert isinstance(result, Continue) and result.state.run is not None
-            await completed(result.state.run)
+            assert isinstance(result, TurnState) and result.run is not None
+            await completed(result.run)
             (cargo,) = cargos
             (pending,) = cargo
             assert isinstance(pending, UserEntry) and pending.images == images

@@ -35,7 +35,7 @@ from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService
 from verstehen.session.titles import TitleService
-from verstehen.session.turns import Continue, TurnInput, TurnService
+from verstehen.session.turns import TurnInput, TurnService, TurnState
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
@@ -234,7 +234,6 @@ async def stack(
             title_service,
             runtimes,
             notifications,
-            jobs_store,
             runner,
             side_threads,
             extraction_service,
@@ -279,7 +278,7 @@ async def stack(
 
 async def start_turn(s: Stack, text: str = "Go on") -> None:
     result = await s.turn.start(s.session_id, TurnInput(type="text", text=text))
-    assert isinstance(result, Continue)
+    assert isinstance(result, TurnState)
 
 
 async def finished_job(
@@ -502,7 +501,7 @@ def test_result_while_question_is_pending_waits_and_rides_answer_turn(tmp_path: 
             assert job.delivery == JobDelivery(kind="result", status="pending")
             assert not markers(await s.entries()) and s.runtime.run is None
             result = await s.turn.start(s.session_id, ask_answer())
-            assert isinstance(result, Continue)
+            assert isinstance(result, TurnState)
             await s.idle()
             entries = await s.entries()
             [marker] = markers(entries)
