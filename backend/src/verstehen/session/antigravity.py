@@ -9,7 +9,6 @@ from verstehen.providers.antigravity.client import (
     AgyError,
     AgyListener,
     AgyProcess,
-    AgyToolCall,
     McpServer,
 )
 from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH, McpTools
@@ -26,36 +25,6 @@ class ConversationKey:
     tools: str
 
 
-class TurnListener(AgyListener):
-    """Pass a process's updates to the turn running on it, and refuse them between turns."""
-
-    def __init__(self) -> None:
-        self.turn: AgyListener | None = None
-
-    def text(self, chunk: str) -> None:
-        if self.turn:
-            self.turn.text(chunk)
-
-    def thought(self, chunk: str) -> None:
-        if self.turn:
-            self.turn.thought(chunk)
-
-    def tool_started(self, call: AgyToolCall) -> None:
-        if self.turn:
-            self.turn.tool_started(call)
-
-    def tool_update(self, tool_call_id: str, status: str) -> None:
-        if self.turn:
-            self.turn.tool_update(tool_call_id, status)
-
-    def context_used(self, tokens: int) -> None:
-        if self.turn:
-            self.turn.context_used(tokens)
-
-    async def permit(self, call: AgyToolCall) -> bool:
-        return await self.turn.permit(call) if self.turn else False
-
-
 @dataclass
 class Conversation:
     """One session's live `agy` process: what it was started with, the messages it has seen,
@@ -65,7 +34,6 @@ class Conversation:
     key: ConversationKey
     token: str
     agy: AgyProcess
-    listener: TurnListener
     seen: list[str] = field(default_factory=list)
     clean: bool = False
     tools: McpTools | None = None
@@ -139,17 +107,16 @@ class AntigravityService:
         if self.base_url is None:
             raise AgyError("The app's local address isn't known yet.")
         token = secrets.token_urlsafe(32)
-        listener = TurnListener()
         self.starting[token] = tools
         try:
             agy = await AgyProcess.start(
                 command,
                 key.instructions,
-                listener,
+                AgyListener(),
                 McpServer(f"{self.base_url}{ANTIGRAVITY_MCP_PATH}", token),
                 model_id=key.model_id,
             )
-            conversation = Conversation(key, token, agy, listener, tools=tools)
+            conversation = Conversation(key, token, agy, tools=tools)
         finally:
             self.starting.pop(token, None)
         self.conversations[session_id] = conversation

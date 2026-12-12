@@ -4,7 +4,6 @@ from verstehen.session.antigravity import (
     AntigravityService,
     Conversation,
     ConversationKey,
-    TurnListener,
 )
 
 KEY = ConversationKey("gemini-4-neon-low", "instructions", "[]")
@@ -12,7 +11,7 @@ KEY = ConversationKey("gemini-4-neon-low", "instructions", "[]")
 
 def conversation(seen: list[str], key: ConversationKey = KEY, clean: bool = True):
     agy = SimpleNamespace(process=SimpleNamespace(returncode=None))
-    return Conversation(key, "token", agy, TurnListener(), seen, clean)  # type: ignore[arg-type]
+    return Conversation(key, "token", agy, seen, clean)  # type: ignore[arg-type]
 
 
 def service_with(conversation: Conversation) -> AntigravityService:

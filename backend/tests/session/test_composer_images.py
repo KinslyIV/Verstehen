@@ -1,4 +1,5 @@
 import asyncio
+import os
 from io import BytesIO
 from pathlib import Path
 from typing import cast
@@ -599,17 +600,20 @@ def test_a_whitespace_only_title_becomes_untitled_session(tmp_path: Path):
         assert detail["title"] == "Untitled session"
 
 
-def test_deleting_a_session_keeps_a_recently_uploaded_draft_image_it_shared(
+def test_deleting_a_session_keeps_an_old_image_uploaded_again_for_a_draft(
     tmp_path: Path,
 ):
     buffer = BytesIO()
     Image.new("RGB", (8, 6), "green").save(buffer, format="PNG")
     with client_for(tmp_path) as client:
         deleted_id = client.post("/api/sessions", json={}).json()["id"]
-        uploaded = client.post("/api/images", content=buffer.getvalue()).json()
+        data = buffer.getvalue()
+        state = cast(FastAPI, client.app).state
+        now = 0.0
+        state.upload_pins.clock = lambda: now
+        uploaded = client.post("/api/images", content=data).json()
         image = UserImage.model_validate(uploaded)
         blob = tmp_path / "images" / f"{image.sha256}.{image.extension}"
-        state = cast(FastAPI, client.app).state
         assert client.portal is not None
         client.portal.call(
             state.turn_service.entries_store.append,
@@ -617,14 +621,24 @@ def test_deleting_a_session_keeps_a_recently_uploaded_draft_image_it_shared(
             [UserEntry(text="", images=[image])],
         )
 
+        now += UPLOAD_PIN_SECONDS
+        assert client.portal.call(state.upload_pins.live_hashes) == set()
+        os.utime(blob, (1, 1))
+        assert client.post("/api/images", content=data).json() == uploaded
+        assert list(blob.parent.iterdir()) == [blob]
+        os.utime(blob, (1, 1))
         assert client.delete(f"/api/sessions/{deleted_id}").status_code == 200
         assert blob.is_file()
 
 
-def test_an_upload_pin_expires_after_its_window():
+def test_reupload_renews_a_pin_for_its_full_window():
     now = 1000.0
     pins = UploadPins(lambda: now)
     pins.pin("a" * 64)
     assert pins.live_hashes() == {"a" * 64}
-    now += UPLOAD_PIN_SECONDS + 1
+    now += UPLOAD_PIN_SECONDS - 1
+    pins.pin("a" * 64)
+    now += UPLOAD_PIN_SECONDS - 1
+    assert pins.live_hashes() == {"a" * 64}
+    now += 1
     assert pins.live_hashes() == set()

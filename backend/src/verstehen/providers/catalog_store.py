@@ -1,5 +1,3 @@
-import os
-import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -7,6 +5,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from verstehen.providers.accounts import Account
 from verstehen.providers.catalog import CatalogModel
+from verstehen.store.atomic import atomic_write
 
 
 class AccountCatalog(BaseModel):
@@ -83,14 +82,5 @@ class ModelCatalogStore:
             self.write(kept)
 
     def write(self, entries: list[AccountCatalog]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor, name = tempfile.mkstemp(dir=self.path.parent, prefix=".catalog-")
-        try:
-            with os.fdopen(descriptor, "w") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(SavedCatalogs(accounts=entries).model_dump_json())
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(name, self.path)
-        finally:
-            Path(name).unlink(missing_ok=True)
+        data = SavedCatalogs(accounts=entries).model_dump_json().encode("utf-8")
+        atomic_write(self.path, data, mode=0o600)

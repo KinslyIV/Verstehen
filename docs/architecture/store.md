@@ -34,6 +34,11 @@ The insert statements shared with the LearnHarness import live in each store mod
 over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_thread`,
 `insert_side_exchange`, `set_inverted`, `insert_usage`); the stores call the same functions.
 
+`store/atomic.py` writes to a temporary file in the destination directory, flushes it to disk
+and replaces the target. Credentials, model catalogs and plugin state request mode `0600`.
+Credential temporary files keep the protected `.credentials-` prefix so the tutor cannot read
+them even after an interrupted write. Sync uses the same helper for prompt and image files.
+
 The app lifespan starts a five-minute memory cleanup task (`memory.py`): `Database.shrink_memory()`
 executes `PRAGMA shrink_memory` under the connection lock, then Python GC runs and glibc's
 `malloc_trim(0)` returns free native heap pages on Linux. Missing glibc is a no-op. Shutdown
@@ -107,6 +112,7 @@ side-chat exchange's `images`.
   that nothing live needs: queued or in-flight steers (`RuntimeRegistry.live_image_hashes`), blobs a
   pull is downloading or a deferred session still needs (`SyncService.live_image_hashes`), and blobs
   uploaded in the last 24 hours (`UploadPins`), which an unsent draft in another session may use.
+  Uploading the same bytes again renews that window even if the existing file is old.
 - **Orphans:** at startup, `prune_stale_unreferenced_images` deletes unreferenced blobs older than
   24 hours, which also clears blobs a pin kept after their session was deleted.
 - **Sync:** image refs inside synced rows travel with them. Push uploads the blobs first

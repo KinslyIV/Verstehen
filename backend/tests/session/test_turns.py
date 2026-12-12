@@ -25,7 +25,14 @@ from verstehen.session.turns import Continue, Refused, TurnInput, TurnService
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
-from verstehen.store.entries import AssistantEntry, EntriesStore, UserEntry
+from verstehen.store.entries import (
+    AssistantEntry,
+    EntriesStore,
+    MarkerEntry,
+    ToolCallPart,
+    ToolResultEntry,
+    UserEntry,
+)
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
@@ -473,6 +480,13 @@ def test_first_update_is_live_at_once_and_later_updates_coalesce_at_25_ms():
         assert queue.qsize() == 2
         run.publish(update_event())
         assert queue.qsize() == 3
+        trailing = update_event()
+        run.publish(trailing)
+        end = TurnEvent(type="message_end", message=AssistantEntry(parts=[]))
+        run.publish(end)
+        run.close()
+        assert run.log == [trailing, end]
+        assert [queue.get_nowait() for _ in range(6)][-3:] == [trailing, end, None]
 
     asyncio.run(scenario())
 
@@ -490,32 +504,6 @@ def test_close_flushes_the_trailing_update_and_cancels_the_cooldown_timer():
         assert queue.qsize() == 3
         assert queue.get_nowait() is not None and queue.get_nowait() is not None
         assert queue.get_nowait() is None
-
-    asyncio.run(scenario())
-
-
-def test_updates_replace_slot_and_live_fanout_is_coalesced():
-    async def scenario():
-        run = TurnRun()
-        events = []
-
-        async def consume():
-            events.extend([event async for event in run.subscribe()])
-
-        consumer = asyncio.create_task(consume())
-        await asyncio.sleep(0)
-        for _ in range(100):
-            run.publish(update_event())
-        assert len(run.log) == 1
-        await asyncio.sleep(0.06)
-        run.publish(TurnEvent(type="message_end", message=AssistantEntry(parts=[])))
-        run.close()
-        await consumer
-        assert [event.type for event in events] == [
-            "message_update",
-            "message_update",
-            "message_end",
-        ]
 
     asyncio.run(scenario())
 
@@ -670,9 +658,9 @@ def test_notification_sse_detach_keeps_other_window_subscribed(tmp_path: Path):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("error_type", [OSError, ValueError])
-def test_preparation_failure_closes_attached_stream_and_releases_claim(
-    tmp_path: Path, error_type: type[Exception]
+@pytest.mark.parametrize("cancelled", [False, True], ids=["error", "cancelled"])
+def test_interrupted_preparation_closes_stream_and_releases_claim(
+    tmp_path: Path, cancelled: bool
 ):
     async def scenario():
         async with turn_service_context(
@@ -687,7 +675,7 @@ def test_preparation_failure_closes_attached_stream_and_releases_claim(
             async def fail(state):
                 building.set()
                 await proceed.wait()
-                raise error_type("Could not build teacher")
+                raise OSError("Could not build teacher")
 
             turn_service.build_agent = fail
             request = asyncio.create_task(
@@ -699,16 +687,23 @@ def test_preparation_failure_closes_attached_stream_and_releases_claim(
             )
             reading = asyncio.create_task(anext(frames))
             await asyncio.sleep(0)
-            proceed.set()
-            result = await request
-            assert isinstance(result, Refused) and result.status == 500
-            assert (
-                json.loads((await reading)[6:])["error_text"]
-                == "Could not build teacher"
-            )
-            assert [frame async for frame in frames] == ["data: [DONE]\n\n"]
+            if cancelled:
+                request.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await request
+            else:
+                proceed.set()
+                result = await request
+                assert isinstance(result, Refused) and result.status == 500
+                assert (
+                    json.loads((await reading)[6:])["error_text"]
+                    == "Could not build teacher"
+                )
+                reading = asyncio.create_task(anext(frames))
+            assert await asyncio.wait_for(reading, 1) == "data: [DONE]\n\n"
             runtime = turn_service.runtimes.get(session_id)
-            assert runtime.run is None and runtime.failure == "Could not build teacher"
+            assert runtime.run is None
+            assert runtime.failure == (None if cancelled else "Could not build teacher")
 
     asyncio.run(scenario())
 
@@ -785,6 +780,98 @@ def test_retry_recheck_refuses_stale_input_before_claim_without_remembering_fail
             }
             assert runtime.run is None and runtime.failure is None
             assert len(await turn_service.entries_store.list(session_id)) == 3
+
+    asyncio.run(scenario())
+
+
+def test_phase_change_during_preparation_resolves_again_outside_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            assert "plan_init" in {tool.name for tool in info.function_tools}
+            yield "The teacher is ready."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+            runtime = service.runtimes.get(session_id)
+            resolve = service.resolver_service.resolve
+            roles = []
+
+            async def resolve_model(role, session=None):
+                if role in ("prober", "teacher") and len(roles) < 2:
+                    assert not runtime.lock.locked()
+                    roles.append(role)
+                return await resolve(role, session)
+
+            async def finish_probe(*args):
+                async with runtime.lock:
+                    await service.entries_store.append(
+                        session_id,
+                        [
+                            AssistantEntry(
+                                parts=[
+                                    ToolCallPart(
+                                        tool_call_id="done",
+                                        tool_name="probe_done",
+                                        arguments={},
+                                    )
+                                ]
+                            ),
+                            ToolResultEntry(
+                                tool_call_id="done",
+                                tool_name="probe_done",
+                                text="Assessment saved.",
+                            ),
+                            MarkerEntry(marker_type="probe-handoff", content="Teach"),
+                        ],
+                    )
+
+            service.resolver_service.resolve = resolve_model
+            monkeypatch.setattr(
+                service.compaction_service, "ensure_compacted", finish_probe
+            )
+            await completed(await start(service, session_id))
+            assert roles == ["prober", "teacher"]
+            entries = await service.entries_store.list(session_id)
+            assert isinstance(entries[-1], AssistantEntry)
+            part = entries[-1].parts[0]
+            assert part.type == "text" and part.text == "The teacher is ready."
+
+    asyncio.run(scenario())
+
+
+def test_wake_compaction_counts_jobs_queued_during_model_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, scripted(tmp_path, [{"text": "Both results received."}])
+        ) as (service, session_id):
+            delivery = service.runtimes.get(session_id).delivery
+            first = MarkerEntry(marker_type="subagent-abort", content="First job")
+            second = MarkerEntry(marker_type="subagent-abort", content="Second job")
+            delivery.add("job_result", first)
+            gate = service.model_gate
+            cargo = []
+
+            async def add_result_during_admission(state):
+                result = await gate(state)
+                delivery.add("job_result", second)
+                return result
+
+            async def record_cargo(session_id, role, resolved, pending, omitted):
+                cargo.extend(pending)
+
+            service.model_gate = add_result_during_admission
+            monkeypatch.setattr(
+                service.compaction_service, "ensure_compacted", record_cargo
+            )
+            result = await service.start(session_id, TurnInput(type="steers"))
+            assert isinstance(result, Continue) and result.state.run is not None
+            await completed(result.state.run)
+            assert cargo == [first, second]
 
     asyncio.run(scenario())
 

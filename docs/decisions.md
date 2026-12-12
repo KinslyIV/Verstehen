@@ -14,6 +14,23 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Sessions and providers ([plan](plans/simplification.md)):**
+
+- Keep the 24-hour upload pin. File age alone can discard an older image that someone has just
+  attached again to an unsent draft. Uploading the same bytes renews the pin.
+- Continue shutting down services if one close fails. The previous sequence could leave later
+  services running. The application still reports the failure after cleanup.
+- Keep shared account fetches and catalog generations. A lock alone would either serialize
+  independent refreshes or let an old response restore a removed account.
+- Preserve the Claude quota distinctions. A generic API failure would hide whether a request
+  exhausted a subscription window or reported paid credit use.
+- Recheck input after compaction. Another writer can change the transcript during preparation,
+  so computing retry omissions only once could apply a retry to the wrong response.
+- Keep explicit FastAPI dependencies. A factory accepting state attribute names would need a
+  separate type declaration for every service and introduce a string lookup for each dependency.
+- Keep the Chat status adapters. They project account and catalog data to the smaller set of
+  fields used by the tutor. Passing whole services would move the conversion into teaching code.
+
 **Sync simplification ([plan](plans/simplification.md)):**
 
 - Use normal metadata sync for the original lesson after a conflict instead of restoring an old

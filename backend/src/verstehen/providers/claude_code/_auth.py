@@ -1,16 +1,15 @@
 """Subscription classification from the public SDK's initialization response."""
 
-from pydantic import JsonValue, TypeAdapter
+from pydantic import JsonValue
 from pydantic_ai.exceptions import UserError
 
-_OBJECT = TypeAdapter(dict[str, JsonValue])
 _PLANS = frozenset({"pro", "max", "ultra", "team", "enterprise"})
 
 
-def subscription_account(info: dict[str, JsonValue]) -> dict[str, JsonValue]:
+def require_subscription(info: dict[str, JsonValue]) -> None:
     """Reject unsupported accounts before a generation prompt is sent."""
     raw = info.get("account")
-    account = _OBJECT.validate_python(raw, strict=True) if isinstance(raw, dict) else {}
+    account = raw if isinstance(raw, dict) else {}
     plan = account.get("subscriptionType")
     normalized = (
         plan.casefold().removeprefix("claude ").strip() if isinstance(plan, str) else ""
@@ -20,4 +19,3 @@ def subscription_account(info: dict[str, JsonValue]) -> dict[str, JsonValue]:
             "An eligible first-party Claude subscription is required. SDK account: "
             + str(account)
         )
-    return account

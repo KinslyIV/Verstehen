@@ -22,9 +22,8 @@ from verstehen.session.proposals import (
     ProposalOutcome,
     open_proposal,
     outcome_marker,
+    selected_items,
 )
-from verstehen.session.proposals import is_decided as is_decided
-from verstehen.session.proposals import saved_result as saved_result
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, SessionRuntime
 from verstehen.store.entries import EntriesStore
@@ -116,19 +115,15 @@ class SettingsProposalService:
             proposal = await self.open_proposal(session_id, tool_call_id, runtime)
             if isinstance(proposal, Refused):
                 return proposal
-            if self.needs_terminals(proposal):
-                return TERMINAL_CLIENT_REFUSAL
-            known = {item.id for item in proposal.items}
-            if not item_ids or not known.issuperset(item_ids):
-                return Refused(
-                    400, {"error": "Tick at least one change from this proposal."}
-                )
+            selected = selected_items(item_ids, (item.id for item in proposal.items))
+            if isinstance(selected, Refused):
+                return selected
             runtime.applying_proposal = True
         try:
             async with self.write_lock:
                 results = [
                     await self.apply_item(item)
-                    if item.id in item_ids
+                    if item.id in selected
                     else OutcomeItem(id=item.id, status="dismissed")
                     for item in proposal.items
                 ]
@@ -158,8 +153,6 @@ class SettingsProposalService:
             proposal = await self.open_proposal(session_id, tool_call_id, runtime)
             if isinstance(proposal, Refused):
                 return proposal
-            if self.needs_terminals(proposal):
-                return TERMINAL_CLIENT_REFUSAL
             results = [
                 OutcomeItem(id=item.id, status="dismissed") for item in proposal.items
             ]
@@ -167,30 +160,28 @@ class SettingsProposalService:
         self.notify_changed(session_id)
         return outcome
 
-    def needs_terminals(self, proposal: SettingsProposal) -> bool:
-        """A terminal change must be decided where terminals exist, so no outcome is recorded here."""
-        return not self.terminal_available and any(
-            isinstance(item.change, TerminalAppearanceChange) for item in proposal.items
-        )
-
     async def open_proposal(
         self, session_id: str, tool_call_id: str, runtime: SessionRuntime
     ) -> SettingsProposal | Refused:
-        """The saved proposal, if it is undecided and the session is idle. Hold the lock."""
-        result = open_proposal(
+        proposal = open_proposal(
             await self.sessions_store.get(session_id),
             await self.entries_store.list(session_id),
             runtime,
             tool_call_id,
             PROPOSE_SETTINGS_TOOL,
             OUTCOME_MARKER,
+            SettingsProposal,
         )
-        if isinstance(result, Refused):
-            return result
-        try:
-            return SettingsProposal.model_validate(result.details)
-        except ValidationError:
-            return Refused(409, {"error": "This proposal can no longer be read"})
+        if (
+            isinstance(proposal, SettingsProposal)
+            and not self.terminal_available
+            and any(
+                isinstance(item.change, TerminalAppearanceChange)
+                for item in proposal.items
+            )
+        ):
+            return TERMINAL_CLIENT_REFUSAL
+        return proposal
 
     async def record(
         self,

@@ -30,11 +30,7 @@ async def list_accounts(service: ChatGPTSignInServiceDependency):
 
 @router.post("/api/accounts/chatgpt", response_model=SignInStarted)
 async def start_sign_in(service: ChatGPTSignInServiceDependency):
-    try:
-        started = await service.start()
-        return JSONResponse(started.model_dump(), headers={"Cache-Control": "no-store"})
-    except SignInBusy as error:
-        return JSONResponse({"error": str(error)}, status_code=409)
+    return await sign_in_response(service)
 
 
 @router.get("/api/accounts/chatgpt/sign-in/{sign_in_id}", response_model=SignInStatus)
@@ -47,6 +43,12 @@ async def sign_in_status(sign_in_id: str, service: ChatGPTSignInServiceDependenc
 
 @router.post("/api/accounts/chatgpt/{account_id}/sign-in", response_model=SignInStarted)
 async def sign_in_again(account_id: str, service: ChatGPTSignInServiceDependency):
+    return await sign_in_response(service, account_id)
+
+
+async def sign_in_response(
+    service: ChatGPTSignInService, account_id: str | None = None
+) -> JSONResponse:
     try:
         started = await service.start(account_id)
         return JSONResponse(started.model_dump(), headers={"Cache-Control": "no-store"})

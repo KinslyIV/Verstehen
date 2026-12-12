@@ -24,9 +24,9 @@ async def upload_image(request: Request) -> UserImage | JSONResponse:
     """Normalize the raw image bytes in the request body and store them by SHA-256."""
     body = bytearray()
     async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_IMAGE_BYTES:
+        if len(body) + len(chunk) > MAX_IMAGE_BYTES:
             return rejected("Image exceeds 25 MiB; provide a smaller image")
+        body += chunk
     if not body:
         return rejected("Image upload body is empty")
     data = bytes(body)
@@ -38,11 +38,12 @@ async def upload_image(request: Request) -> UserImage | JSONResponse:
         )
     except ValueError as error:
         return rejected(str(error))
-    async with request.app.state.images_lock:
+    state = request.app.state
+    async with state.images_lock:
         attachment = await asyncio.to_thread(
-            save_attachment, stored, extension, request.app.state.data_dir
+            save_attachment, stored, extension, state.data_dir
         )
-        request.app.state.upload_pins.pin(attachment.sha256)
+        state.upload_pins.pin(attachment.sha256)
     return UserImage(
         sha256=attachment.sha256, extension=extension, width=width, height=height
     )

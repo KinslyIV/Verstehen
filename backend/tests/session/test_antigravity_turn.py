@@ -431,7 +431,9 @@ def test_a_changed_model_starts_a_new_process_seeded_with_the_history(
             other = ModelPick(
                 account="antigravity", model="gemini-4-carbon", thinking_level="high"
             )
-            await app.state.session_service.set_model(session_id, other)
+            await app.state.session_service.update(
+                session_id, None, other, has_title=False
+            )
             await say(app, session_id, "SAY two")
             second = logged(tmp_path, "prompt")[1]["text"]
             assert second.startswith("Earlier in this conversation")

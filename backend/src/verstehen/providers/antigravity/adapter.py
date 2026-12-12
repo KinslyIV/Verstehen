@@ -17,7 +17,6 @@ if TYPE_CHECKING:
     from .model import AntigravityModel
 
 ACCOUNT_ID = "antigravity"
-PROBE_TIMEOUT_SECONDS = 30
 GEMINI_CONTEXT_LIMIT = 1_048_576
 LEVELS: tuple[ThinkingEffort, ...] = ("low", "medium", "high", "xhigh")
 LEVEL_SUFFIX = re.compile(r"^(?P<base>.+)-(?P<level>low|medium|high|xhigh)$")
@@ -102,8 +101,7 @@ class AntigravityAccountAdapter:
             if self.catalog is not None:
                 return self.catalog
             try:
-                async with asyncio.timeout(PROBE_TIMEOUT_SECONDS):
-                    agy = await AgyProcess.start(path, "List models.", AgyListener())
+                agy = await AgyProcess.start(path, "List models.", AgyListener())
             except AgySignInRequired as error:
                 self.sign_in_reason = str(error)
                 raise AccountUnavailable(str(error), "needs_sign_in") from error

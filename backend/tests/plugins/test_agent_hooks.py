@@ -507,7 +507,8 @@ def test_the_claude_code_transport_receives_a_toolset_tool(tmp_path: Path):
     prepared, manifest, names = _request.prepare(body)
     assert [tool.name for tool in manifest] == ["shout"]
     assert names == {"mcp__pydantic_ai__shout": "shout"}
-    assert prepared["tools"][0]["name"] == "mcp__pydantic_ai__shout"  # pyrefly: ignore
+    assert manifest[0].parameters_json_schema == definition.parameters_json_schema
+    assert "tools" not in _request.extra_body(prepared)
 
 
 def shadow_tool() -> str:

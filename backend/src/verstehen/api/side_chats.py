@@ -13,6 +13,7 @@ from verstehen.api.sessions import (
     ModelsNotConfigured,
     ModelUnavailable,
     Ok,
+    require_accepted,
 )
 from verstehen.sidechat.inputs import (
     SideAskInput,
@@ -21,7 +22,6 @@ from verstehen.sidechat.inputs import (
 )
 from verstehen.sidechat.service import (
     SideChatList,
-    SideChatRefused,
     SideChatService,
     SideStreamEvent,
 )
@@ -55,10 +55,7 @@ router = APIRouter(
 async def list_side_chats(
     session_id: str, side_chat_service: SideChatServiceDependency
 ):
-    result = await side_chat_service.list(session_id)
-    if isinstance(result, SideChatRefused):
-        return JSONResponse(result.reason, status_code=result.status)
-    return result
+    return require_accepted(await side_chat_service.list(session_id))
 
 
 @router.post(
@@ -86,10 +83,7 @@ async def ask_side_chat(
         input = parse_side_ask_input(raw)
     except SideChatInputError as error:
         return JSONResponse({"error": str(error)}, status_code=400)
-    result = await side_chat_service.ask(session_id, input)
-    if isinstance(result, SideChatRefused):
-        return JSONResponse(result.reason, status_code=result.status)
-    return result
+    return require_accepted(await side_chat_service.ask(session_id, input))
 
 
 async def side_frames(events: AsyncGenerator[SideStreamEvent]) -> AsyncGenerator[str]:
@@ -116,9 +110,7 @@ async def side_frames(events: AsyncGenerator[SideStreamEvent]) -> AsyncGenerator
 async def stream_side_chat(
     session_id: str, thread_id: str, side_chat_service: SideChatServiceDependency
 ):
-    result = await side_chat_service.stream(session_id, thread_id)
-    if isinstance(result, SideChatRefused):
-        return JSONResponse(result.reason, status_code=result.status)
+    result = require_accepted(await side_chat_service.stream(session_id, thread_id))
     return StreamingResponse(
         side_frames(result), media_type="text/event-stream", headers=HEADERS
     )

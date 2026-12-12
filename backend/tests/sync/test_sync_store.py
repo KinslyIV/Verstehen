@@ -129,7 +129,7 @@ def test_concurrent_edits_fork_the_laptop_timeline_with_its_data_and_converge(
 
             pick = ModelPick(account="chatgpt:laptop", model="gpt-5")
             await laptop.sessions.rename(sid, "Vectors")
-            await laptop.sessions.set_model(sid, pick)
+            await laptop.sessions.update(sid, pick=pick)
             await laptop.entries.append(sid, [UserEntry(text="Laptop")])
             await UsageStore(laptop.database).append(usage(sid, "req-offline"))
             await SettingsStore(laptop.database).set("quizzing", "choice")

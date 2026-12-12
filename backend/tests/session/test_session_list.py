@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,7 @@ from fastapi.testclient import TestClient
 from verstehen.app import create_app
 from verstehen.config import Settings
 from verstehen.graph.coverage import coverage_of
+from verstehen.session.results import Refused
 from verstehen.store.entries import (
     AssistantEntry,
     Entry,
@@ -440,6 +442,42 @@ def test_create_session_is_idempotent_for_client_request_id(tmp_path: Path):
         assert third.status_code == 200
         assert third.json()["id"] == first.json()["id"]
         assert len(client2.get("/api/sessions").json()["sessions"]) == 1
+
+
+def test_create_retries_share_the_lock_after_a_refusal(tmp_path: Path, monkeypatch):
+    async def scenario():
+        service = app.state.session_service
+        lookup = service.sessions_store.get_by_create_request
+        looked_up = asyncio.Queue()
+        proceed = asyncio.Event()
+
+        async def hold_lookup(request_id: str):
+            session = await lookup(request_id)
+            looked_up.put_nowait(session)
+            await proceed.wait()
+            return session
+
+        monkeypatch.setattr(
+            service.sessions_store, "get_by_create_request", hold_lookup
+        )
+        refused = asyncio.create_task(
+            service.create("First", folder_id="missing", client_request_id="retry")
+        )
+        assert await looked_up.get() is None
+        second = asyncio.create_task(
+            service.create("Second", client_request_id="retry")
+        )
+        await asyncio.sleep(0)
+        proceed.set()
+        assert isinstance(await refused, Refused)
+        third = asyncio.create_task(service.create("Third", client_request_id="retry"))
+        saved, duplicate = await asyncio.gather(second, third)
+        assert saved == duplicate and not isinstance(saved, Refused)
+
+    app = create_app(Settings(tmp_path))
+    with TestClient(app, base_url="http://localhost") as client:
+        assert client.portal is not None
+        client.portal.call(scenario)
 
 
 def test_create_session_rolls_back_request_id_if_graph_context_append_fails(

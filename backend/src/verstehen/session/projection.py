@@ -99,6 +99,13 @@ def side_budget_retry_drops(
     before: Sequence[Entry], after: Sequence[Entry]
 ) -> set[str] | None:
     """Let a retry of a budget failure look past the compaction its own gate just made."""
+    if len(after) < len(before) or not all(
+        entry.kind == "marker" and entry.marker_type == "compaction"
+        for entry in after[len(before) :]
+    ):
+        return None
+    if any(old.entry_id != new.entry_id for old, new in zip(before, after)):
+        return None
     try:
         omitted = retry_drops(before)
     except ValueError:
@@ -109,15 +116,6 @@ def side_budget_retry_drops(
     if (
         not isinstance(failure, AssistantEntry)
         or failure.error_text != SIDE_CONTEXT_BUDGET_ERROR
-    ):
-        return None
-    if len(after) < len(before) or any(
-        old.entry_id != new.entry_id for old, new in zip(before, after)
-    ):
-        return None
-    if not all(
-        entry.kind == "marker" and entry.marker_type == "compaction"
-        for entry in after[len(before) :]
     ):
         return None
     return omitted

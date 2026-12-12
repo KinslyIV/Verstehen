@@ -251,21 +251,15 @@ def test_switching_model_keeps_supported_level_or_uses_new_default(tmp_path: Pat
             await settings_store.write(Settings.model_validate({"models": picks()}))
             session = await session_service.create("first")
             assert not isinstance(session, Refused)
-            await session_service.set_model(
-                session.id, ModelPick(account="fake", model="fake")
-            )
-            saved = await session_service.sessions_store.get(session.id)
-            assert saved and saved.thinking_level == "high"
-            await session_service.set_model(
-                session.id, ModelPick(account="fake", model="fake-title")
-            )
-            saved = await session_service.sessions_store.get(session.id)
-            assert saved and saved.thinking_level == "low"
-            await session_service.set_model(
-                session.id, ModelPick(account="fake", model="fake")
-            )
-            saved = await session_service.sessions_store.get(session.id)
-            assert saved and saved.thinking_level == "low"
+            for model, expected in (
+                ("fake", "high"),
+                ("fake-title", "low"),
+                ("fake", "low"),
+            ):
+                pick = ModelPick(account="fake", model=model)
+                await session_service.update(session.id, None, pick, has_title=False)
+                saved = await session_service.sessions_store.get(session.id)
+                assert saved and saved.thinking_level == expected
             assert (await settings_store.read()).models.strong == ModelPick(
                 **picks()["strong"]
             )
@@ -410,7 +404,7 @@ def test_title_starts_with_first_turn_foreground_and_replaces_rename(tmp_path: P
                 and result.state.run.task
             )
             await asyncio.wait_for(started.wait(), 3)
-            await sessions.rename(session.id, "My rename")
+            await sessions.update(session.id, "My rename", None, has_title=True)
             await result.state.run.task
             proceed.set()
             await asyncio.gather(*turns.title_service.tasks)

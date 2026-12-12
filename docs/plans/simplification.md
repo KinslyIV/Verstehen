@@ -28,15 +28,47 @@ Settings → Sync and the badge still drive the same setup, pairing, sign-in and
   rows for Sync settings, recovery, concurrent installs and phone settings; inspect `settings-sync`
   and `settings` flow screenshots. Run `make check AREA='sync store shell'` before integration.
 
+## 2. Sessions, providers and application wiring
+
+Start from the merged sync work on `dev` (`20aa2c1`). Keep the learner's turn, account choices
+and saved data unchanged. Compare [turns](../learnharness/turn-lifecycle.md),
+[events](../learnharness/storage-and-events.md) and [providers](../learnharness/providers.md)
+with LearnHarness at `069a6a11` and the documented Verstehen differences.
+
+- `session/{turns,delivery,sessions}.py` and their collaborators. Consolidate repeated turn setup,
+  delivery and cleanup. Test interruption, retries, compaction, background results and mid-turn
+  steering, including Antigravity.
+- `providers/` and provider routes. Check the installed libraries for equivalent streaming,
+  validation and transport behavior. Test offline account selection, errors, cancellation,
+  usage, catalog discovery and delayed imports.
+- `app.py`, proposal services, routes and image handling. Share resource cleanup and repeated
+  request handling. Check shutdown order, stale proposal rejection, API schemas and unsent images.
+  An age grace period is safe only if an older image reused in a draft remains protected.
+
+The original audit estimated 1,200–1,520 fewer production lines. Compare the entire branch
+with `20aa2c1`, counting added files and excluding tests and documentation from this estimate.
+
+| Audit item | What to check |
+|---|---|
+| Unused code | Vendored CLI diagnostics, model helpers, unused exports, terminal aliases and graph ladder helper |
+| Turn and delivery | Busy checks, repeated input work, retry after compaction, agent construction, reply updates and handoff ownership |
+| Antigravity | Listener forwarding, token lookup, usage, prompt cancellation, shared reply publishing and live steering |
+| Session and images | One create transaction, concurrent retries, combined metadata updates and old images reused in drafts |
+| App and routes | Notification callbacks, Chat status conversion, teardown, pickers, dependencies, MCP endpoints, proposal routes and refusal handling |
+| Provider transports | SDK options, quota reporting, held events, task cleanup, account requests, catalog invalidation and shared atomic writes |
+
+Check the [session](../feature-map.md#session-and-turns), [provider](../feature-map.md#providers-and-models)
+and [chat](../feature-map.md#chat-sessions) cases. Run scoped checks for session, providers,
+teaching and any other touched areas. Inspect the streaming, compaction, composer image,
+Antigravity, setup and chat proposal flows before the PR. Count all new files in the net diff,
+separating production code, tests and docs.
+
 ## Later waves
 
 For each wave compare the relevant [LearnHarness specification](../learnharness/) with pinned
 code `069a6a11`, document differences, update the corresponding feature-map rows and run the
 named areas' checks and UI flows. Preserve the importer, macOS support and both demo runners.
 
-2. Session and providers: simplify `session/{turns,delivery,sessions}.py`, app wiring, proposal
-   routes and transports. Preserve steering, stale checks, compaction and unsent images; use an
-   age grace period only if old reused images stay safe. Areas: session, providers, teaching.
 3. Plugins, files, workers and stores: simplify activation, request validation, file traversal,
    fetching, visual jobs, terminal fonts and store queries. Use resolved paths with protected
    roots and macOS matching; concurrent hostile path swaps are outside scope. Validate redirects.

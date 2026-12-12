@@ -25,6 +25,7 @@ Backend, `backend/src/verstehen/session/`:
 | `compactions.py` | `CompactionService`: one summary task per runtime, the turn gate and the settle kick |
 | `folder_files.py` | `FolderFilesService`: attach and detach for a sidebar folder's roots (same validation and 64 limit as `files.py`), `404` for an unknown folder |
 | `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`, refusing non-local synced Code stubs with `409 code_session_not_local`), one-level lazy tree listing, content reads and single byte ranges confined to attached roots (`O_NOFOLLOW`, regular files, size caps; full PDFs stream in 64 KiB chunks), and viewer-state saves; routes in `api/session_files.py` |
+| `proposals.py` | Shared checks for saved Chat proposals, selected item IDs and outcome markers. Graph and settings services each check their own snapshots before applying changes. |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
 | `stats.py` | `StatsService` and `session_stats`: the stats route's numbers, folded from the saved entries and the session's usage rows |
@@ -61,7 +62,7 @@ Frontend, `app/src/`:
   `TurnService` skips probe handoffs for `chat`, `SessionService` reports `coverage = None`, and
   `turn-settled` carries `kind` so plugin observers ignore Chat turns while sidebar/stats refresh
   normally.
-- **Settings proposals** (`api/settings_proposals.py`). Apply and dismiss re-read the proposal
+- **Settings proposals** (`api/proposals.py`). Apply and dismiss re-read the proposal
   from the saved tool result and refuse while a turn, compaction, or another apply runs. Apply
   checks each ticked item against its snapshot, writes it through `ProviderService`, the prompt
   override service, or the MCP Servers plugin (`plugins/mcp_servers.py`), and records `applied`,
@@ -75,9 +76,14 @@ Frontend, `app/src/`:
   (if any), and the `session_create_requests` receipt commit in one SQLite transaction. An unknown
   folder answers 400 "Folder no longer exists." without caching the request id; retrying a
   committed `client_request_id` returns the existing session without creating a duplicate.
+  Concurrent retries with the same ID stay serialized even when the first request is refused.
+- **Title and model changes.** A combined PATCH validates both fields before writing. SQLite
+  returns the updated session for one sync record and the service publishes one `chats-changed`
+  event. A model-only update leaves any concurrent rename intact.
 - **Write-ahead.** The input is saved before inference, so a crash never loses what the learner
   sent. A refusal from `validate`, `model_gate`, or the claim saves nothing; an exception in a
   later stage (for example `build_agent`) returns 500 after the input is already saved.
+  Interrupting preparation after the claim closes attached streams and releases the session.
 - **No request cap**, as in LH: a turn passes `UsageLimits(request_limit=None)` (Pydantic AI
   would otherwise stop it at 50 model requests); Stop is the learner's way out.
 - **One turn per session.** A second input gets 409; the controller waits a bounded time and
@@ -335,4 +341,4 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   `turn_in_flight = true` and holds stream listeners on `handoff_ready` until the Teacher claims
   the turn or the start fails. The frontend follows the server-started turn.
 
-**Graph proposals** (`api/graph_proposals.py`, `session/graph_proposals.py`): the saved `propose_graph_changes` result is the sole apply input. Shared helpers in `session/proposals.py` check the saved result, idle/undecided state and build outcome markers for both settings and graph proposals. Graph Apply takes `ExtractionService.deleting_graph` before recording anything; a running extraction returns 409 and leaves the card open. It reserves the session, rechecks its existence inside one GraphStore transaction, compares every selected item's snapshot to the transaction's initial ledger, then applies valid items. Unticked items are dismissed; a chain needs its selected, successfully applied local ideas. Graph rows and the `graph-proposal-outcome` marker commit together. Dismiss writes only the marker and is allowed during extraction. Both cards share `chat/proposal-shell.svelte`; graph checkboxes disable a chain until its new ideas are selected. Saved outcomes survive reload and project per-item applied/stale/failed/dismissed results into the agent's next turn.
+**Graph proposals** (`api/proposals.py`, `session/graph_proposals.py`): the saved `propose_graph_changes` result is the sole apply input. Shared helpers in `session/proposals.py` check the saved result, idle/undecided state and build outcome markers for both settings and graph proposals. Graph Apply takes `ExtractionService.deleting_graph` before recording anything; a running extraction returns 409 and leaves the card open. It reserves the session, rechecks its existence inside one GraphStore transaction, compares every selected item's snapshot to the transaction's initial ledger, then applies valid items. Unticked items are dismissed; a chain needs its selected, successfully applied local ideas. Graph rows and the `graph-proposal-outcome` marker commit together. Dismiss writes only the marker and is allowed during extraction. Both cards share `chat/proposal-shell.svelte`; graph checkboxes disable a chain until its new ideas are selected. Saved outcomes survive reload and project per-item applied/stale/failed/dismissed results into the agent's next turn.

@@ -3,7 +3,6 @@ from verstehen.terminal.agents import (
     PaneKind,
     TerminalAgent,
     TerminalRefused,
-    TerminalUnavailableError,
     available_agents,
     resolve_pane_argv,
 )
@@ -53,7 +52,6 @@ __all__ = [
     "TerminalRefused",
     "TerminalService",
     "TerminalSubscription",
-    "TerminalUnavailableError",
     "available_agents",
     "build_terminal_env",
     "list_monospace_fonts",
