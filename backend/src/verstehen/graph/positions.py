@@ -1,4 +1,4 @@
-from verstehen.graph.model import derive_view, get_graph
+from verstehen.graph.model import view_node_ids
 from verstehen.graph.render_settings import finite_number
 from verstehen.store.graph import GraphLedger, Position
 
@@ -6,7 +6,7 @@ from verstehen.store.graph import GraphLedger, Position
 def commit_positions(ledger: GraphLedger, raw: object) -> dict[str, Position]:
     if not isinstance(raw, dict):
         return {}
-    known = {node.id for node in derive_view(get_graph(ledger)).nodes}
+    known = view_node_ids(ledger)
     positions = {}
     for id, value in raw.items():
         if id not in known or not isinstance(value, dict):

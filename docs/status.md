@@ -1,9 +1,13 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-12 (session and provider simplification).
+> PRs. Last update: 2026-12-12 (graph and teaching simplification).
 
 ## Where we are
+
+- **[Simplification, wave 4](plans/simplification.md)** shares question and practice validation,
+  batches extraction work, and avoids rebuilding the graph for position saves. PDF notes use
+  PyMuPDF text spans. See the [PDF tradeoff](decisions.md#waiting-for-your-review).
 
 - **[Simplification, wave 3](plans/simplification.md)** covers learner file access, Side Chat
   queries, usage logging, worker progress, plugin activation and terminal fonts. The database

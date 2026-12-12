@@ -21,7 +21,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models` and `read_compaction_limit` for individual typed values, `get` and `set` for prompt switches) |
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
 | `side_chats.py` | `SideChatsStore` reads a session or a single thread with one ordered left join, including threads without messages |
-| `graph.py` | `GraphStore`: the graph ledgers; every mutation advances the revision and notifies after commit |
+| `graph.py` | `GraphStore` owns the ledger transaction and exposes its connection for atomic writes. Every mutation advances the revision and notifies after commit |
 | `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; `inherited` and `roots` add the folder chain's attachments (targeted reads of the placement, folders, and `folder_files`); never synced |
 | `folder_files.py` | `FolderFilesStore`: a sidebar folder's attached paths (saving checks the folder exists); `delete_folder_files` runs in the graph transaction that removes folders; never synced |
 | `code_sessions.py` | `CodeSessionsStore`: a Code session's folder and layout, recent folders; `CodeAgentConversationsStore`: each agent pane's resume row and the session's conversation history; never synced ([terminal](terminal.md)) |

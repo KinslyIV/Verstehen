@@ -206,11 +206,15 @@ def test_pose_heals_arguments_and_canonicalizes_targets_on_the_record(tmp_path: 
     asyncio.run(scenario())
 
 
-def test_empty_target_is_omitted_from_the_record(tmp_path: Path):
+def test_empty_target_is_omitted_without_reading_the_graph(tmp_path: Path, monkeypatch):
+    async def unexpected_read():
+        raise AssertionError("an untagged problem needs no graph")
+
     async def scenario():
         model, _ = scripted_stream(calls(("problem", {**PROBLEM, "target": []}, "p1")))
         async with turn_service_context(tmp_path, model) as (service, _):
             session_id = await practice_session(service)
+            monkeypatch.setattr(service.graph_store, "read", unexpected_read)
             await run_turn(service, session_id, text_input())
             active = active_problem_of(await service.entries_store.list(session_id))
             assert active is not None and active.input == PROBLEM

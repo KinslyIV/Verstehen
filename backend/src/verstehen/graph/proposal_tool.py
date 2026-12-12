@@ -14,7 +14,7 @@ from verstehen.graph.extraction_service import (
     RunningExtraction,
     format_extraction_error,
 )
-from verstehen.graph.merge import NotesFindings, Proposition
+from verstehen.graph.merge import NotesFindings
 from verstehen.graph.prompts import AUDITOR_INSTRUCTIONS
 from verstehen.graph.proposals import build_graph_proposal, validate_changes
 from verstehen.graph.writing import AddIdea, GraphChange
@@ -62,13 +62,7 @@ def graph_proposal_tool(
             ledger = await extraction_service.graph_store.read()
             validate_changes(ledger, items)
             findings = NotesFindings(
-                propositions=[
-                    Proposition(
-                        id=c.id, name=c.name, statement=c.statement, aliases=c.aliases
-                    )
-                    for c in items
-                    if isinstance(c, AddIdea)
-                ],
+                propositions=[c.proposition() for c in items if isinstance(c, AddIdea)],
                 chains=[],
             )
             matches: dict[str, str] = {}

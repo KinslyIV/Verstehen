@@ -973,11 +973,12 @@ def test_pdf_scan_keeps_size_position_rotation_and_nested_bullets():
             )
         page.insert_text((50, 200), "- first", fontsize=11)
         page.insert_text((80, 216), "- nested", fontsize=11)
+        page.insert_text((50, 232), "- parent\n    - child", fontsize=11)
         page.insert_text((300, 400), "side label", fontsize=11, rotate=90)
         data = document.tobytes()
     [result] = convert_pdf(data)
     assert result.markdown.startswith("# Big title\n\nBody prose")
-    assert "- first\n  - nested" in result.markdown
+    assert "- first\n  - nested\n- parent\n  - child" in result.markdown
     assert "side label" in result.markdown
     assert "# side label" not in result.markdown
 
@@ -1067,48 +1068,30 @@ def test_pdf_padded_table_cells_stay_on_their_row():
     assert "RAM 16 GB Unified" in markdown
 
 
-def test_pdf_right_to_left_words_keep_their_reading_order(monkeypatch):
-    from verstehen.graph import pdf_markdown
-    from verstehen.graph.pdf_markdown import Fragment, Glyph
-
-    def word(text, right):
-        glyphs = [
-            Glyph(char, right - 6 * (i + 1), right - 6 * i, 11)
-            for i, char in enumerate(text)
-        ]
-        return Fragment(glyphs, 600, False)
-
-    shalom, olam = "\u05e9\u05dc\u05d5\u05dd", "\u05e2\u05d5\u05dc\u05dd"
-    monkeypatch.setattr(
-        pdf_markdown,
-        "page_fragments",
-        lambda page: [word(shalom, 300), word(olam, 270)],
-    )
-    [line] = pdf_markdown.scan_page(None)
-    assert line.text == f"{shalom} {olam}"
+SHALOM, OLAM = "\u05e9\u05dc\u05d5\u05dd", "\u05e2\u05d5\u05dc\u05dd"
 
 
-def test_pdf_mixed_direction_line_stays_one_line(monkeypatch):
-    from verstehen.graph import pdf_markdown
-    from verstehen.graph.pdf_markdown import Fragment, Glyph
+def test_pdf_right_to_left_words_drawn_apart_keep_their_reading_order():
+    import pymupdf
 
-    def word(text, left, rtl=False):
-        step, start = (-6, left + 6 * (len(text) - 1)) if rtl else (6, left)
-        glyphs = [
-            Glyph(char, start + step * i, start + step * i + 6, 11)
-            for i, char in enumerate(text)
-        ]
-        return Fragment(glyphs, 600, False)
+    def draw(page):
+        page.insert_htmlbox(
+            pymupdf.Rect(200, 180, 300, 220), f'<p dir="rtl">{SHALOM}</p>'
+        )
+        page.insert_htmlbox(pymupdf.Rect(50, 180, 150, 220), f'<p dir="rtl">{OLAM}</p>')
 
-    shalom = "\u05e9\u05dc\u05d5\u05dd"
-    fragments = [
-        word("English", 50),
-        word(shalom, 100, rtl=True),
-        word("paragraph", 130),
-    ]
-    monkeypatch.setattr(pdf_markdown, "page_fragments", lambda page: fragments)
-    [line] = pdf_markdown.scan_page(None)
-    assert line.text == f"English {shalom} paragraph"
+    assert pdf_page_markdown(draw).endswith(f"\n\n{SHALOM} {OLAM}")
+
+
+def test_pdf_mixed_direction_line_stays_one_line():
+    import pymupdf
+
+    def draw(page):
+        page.insert_htmlbox(
+            pymupdf.Rect(50, 180, 550, 220), f"<p>English {SHALOM} paragraph</p>"
+        )
+
+    assert pdf_page_markdown(draw).endswith(f"\n\nEnglish {SHALOM} paragraph")
 
 
 def test_pdf_rotated_dash_does_not_absorb_horizontal_text():
@@ -2136,27 +2119,27 @@ def test_run_session_records_sanitized_partial_outer_and_capped_failures(tmp_pat
             assert s2.id not in service.failure_reasons
 
             # Outer run_session failure records error, but deleted session skips recording.
-            original_read = service.graph_store.read
+            original_read = service.graph_store.read_coverage
 
-            async def fail_read():
+            async def fail_read(session_id):
                 raise RuntimeError("context length overflow")
 
-            service.graph_store.read = fail_read
+            service.graph_store.read_coverage = fail_read
             with pytest.raises(RuntimeError):
                 await service.run_session(s2.id, "foreground")
             assert "context limit" in service.failure_reasons[s2.id]
 
             service.failure_reasons.pop(s1.id, None)
 
-            async def delete_and_fail_read():
+            async def delete_and_fail_read(session_id):
                 await service.sessions_store.delete(s1.id)
                 raise RuntimeError("context length overflow")
 
-            service.graph_store.read = delete_and_fail_read
+            service.graph_store.read_coverage = delete_and_fail_read
             with pytest.raises(RuntimeError):
                 await service.run_session(s1.id, "foreground")
             assert s1.id not in service.failure_reasons
-            service.graph_store.read = original_read
+            service.graph_store.read_coverage = original_read
 
             for i in range(MAX_FAILURE_REASONS + 5):
                 service.record_failure(f"cap_{i}", f"err_{i}")
@@ -2213,6 +2196,36 @@ def test_aborting_an_admitted_run_before_it_executes_clears_its_queued_status(
             assert service.abort(session.id) is True
             await asyncio.gather(run, return_exceptions=True)
 
+            assert not service.running(session.id)
+            assert not service.statuses()
+
+    asyncio.run(scenario())
+
+
+def test_coverage_arriving_during_readiness_prevents_launch(tmp_path):
+    async def scenario():
+        async def respond(messages, info):
+            raise AssertionError("no model calls")
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+            entry = AssistantEntry(parts=[TextPart(text="Teaching")])
+            await service.entries_store.append(session.id, [entry])
+            slot = coverage_of([entry], [], session.id).slots[0]
+
+            async def ready(purpose):
+                async with service.graph_store.transaction() as ledger:
+                    ledger.coverage.append(
+                        CoverageEntry(
+                            session_id=session.id,
+                            fp=slot.fp,
+                            tokens=slot.tokens,
+                            folded_at="now",
+                        )
+                    )
+
+            service.ready = ready
+            assert await service.start(session.id) is None
             assert not service.running(session.id)
             assert not service.statuses()
 

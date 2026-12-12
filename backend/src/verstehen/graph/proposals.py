@@ -13,6 +13,7 @@ from verstehen.graph.writing import (
     MergeIdeas,
     apply_change,
     changed_nodes,
+    draft_ledger,
     removed_nodes,
 )
 from verstehen.store.graph import GraphLedger
@@ -162,7 +163,7 @@ def build_graph_proposal(
     summary: str,
     matches: dict[str, str],
 ) -> GraphProposal:
-    validate_changes(ledger, changes)
+    """Preview changes that already passed validate_changes against this ledger."""
     items: list[GraphProposalItem] = []
     errors: list[str] = []
     announced: set[str] = set()
@@ -171,12 +172,13 @@ def build_graph_proposal(
     }
     removed = set().union(*(removed_nodes(c) for c in changes))
     # Resolve local references in a private preview, regardless of item order.
-    preview_ledger = ledger.model_copy(deep=True)
+    preview_ledger = draft_ledger(ledger)
+    live = {n.id for n in ledger.nodes}
     mapping: dict[str, str] = {}
     for change in changes:
         if isinstance(change, AddIdea):
             target = matches.get(change.id)
-            if target and target not in {n.id for n in ledger.nodes}:
+            if target and target not in live:
                 errors.append(f"{change.id}: auditor matched an unknown idea.")
             elif target in removed:
                 errors.append(
@@ -216,11 +218,11 @@ def build_graph_proposal(
                     preview.after = [describe_chain(preview_ledger, added.id)]
                 case EditIdea():
                     preview.before = [describe_node(ledger, change.node_id)]
-                    copy = ledger.model_copy(deep=True)
+                    copy = draft_ledger(ledger)
                     apply_change(copy, change, "preview", {})
                     preview.after = [describe_node(copy, change.node_id)]
                 case DeleteIdea() | DeleteChain() | MergeIdeas():
-                    copy = ledger.model_copy(deep=True)
+                    copy = draft_ledger(ledger)
                     preview.before = [
                         describe_node(ledger, n) for n in changed_nodes(change)
                     ]
@@ -252,7 +254,7 @@ def build_graph_proposal(
             )
         )
     if not errors:
-        combined = ledger.model_copy(deep=True)
+        combined = draft_ledger(ledger)
         resolved: dict[str, str] = {}
         for item in sorted(items, key=lambda i: isinstance(i.change, AddChain)):
             try:

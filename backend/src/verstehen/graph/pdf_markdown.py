@@ -1,10 +1,9 @@
+import functools
 import math
 import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
-from functools import cached_property
-from typing import NamedTuple
 
 from pydantic import BaseModel
 
@@ -12,7 +11,9 @@ from verstehen.teaching.pdf_lock import PDF_LOCK
 
 BULLET = re.compile(r"^\s*[\u2022\u25CF\u25AA\u2013\u2014\uF0B7-]\s+")
 SYMBOL_FONT = re.compile(r"symbol|wingdings", re.IGNORECASE)
-SYMBOL_BULLETS = {"\uf0b7": "\u2022", "\uf0a7": "\u25aa", "\uf06c": "\u25cf"}
+SYMBOL_BULLETS = str.maketrans(
+    {"\uf0b7": "\u2022", "\uf0a7": "\u25aa", "\uf06c": "\u25cf"}
+)
 COMPAT = re.compile(r"[\uFB00-\uFB06\uFB50-\uFDFF\uFE70-\uFEFF]+")
 
 
@@ -31,59 +32,43 @@ class Line:
     rotated: bool
 
 
-class Glyph(NamedTuple):
-    char: str
+@dataclass
+class Fragment:
+    """A MuPDF span, line, or same-baseline lines joined; `baseline` is from the page bottom."""
+
+    text: str
     left: float
     right: float
     size: float
-
-
-@dataclass
-class Fragment:
-    """Characters MuPDF grouped into one line; `baseline` is measured from the page bottom."""
-
-    glyphs: list[Glyph]
     baseline: float
     rotated: bool
 
     @property
-    def left(self) -> float:
-        return min(glyph.left for glyph in self.glyphs)
-
-    @property
-    def right(self) -> float:
-        return max(glyph.right for glyph in self.glyphs)
-
-    @cached_property
     def rtl(self) -> bool:
-        return any(
-            unicodedata.bidirectional(glyph.char) in ("R", "AL")
-            for glyph in self.glyphs
-        )
-
-    @property
-    def size(self) -> float:
-        return max(glyph.size for glyph in self.glyphs if glyph.char.strip())
-
-    def text(self) -> str:
-        """Insert a space where the gap between glyphs exceeds a quarter of the font size."""
-        chars = []
-        for previous, glyph in zip([None, *self.glyphs], self.glyphs):
-            if (
-                previous
-                and not self.rotated
-                and distance(previous, glyph) > glyph.size * 0.25
-                and previous.char.strip()
-                and glyph.char.strip()
-            ):
-                chars.append(" ")
-            chars.append(glyph.char)
-        return "".join(chars)
+        return any(unicodedata.bidirectional(char) in ("R", "AL") for char in self.text)
 
 
-def distance(a: Glyph | Fragment, b: Glyph | Fragment) -> float:
+def distance(a: Fragment, b: Fragment) -> float:
     """Horizontal space between two boxes in either direction; negative when they overlap."""
     return max(a.left, b.left) - min(a.right, b.right)
+
+
+def join(first: Fragment, second: Fragment) -> Fragment:
+    """MuPDF omits some spaces (around symbol fonts, between drawn boxes): add one on a visible gap."""
+    apart = (
+        not first.rotated
+        and first.text[-1:].strip()
+        and second.text[:1].strip()
+        and distance(first, second) > second.size * 0.25
+    )
+    return Fragment(
+        first.text + (" " if apart else "") + second.text,
+        min(first.left, second.left),
+        max(first.right, second.right),
+        max(first.size, second.size),
+        first.baseline,
+        first.rotated,
+    )
 
 
 def clean(text: str) -> str:
@@ -92,19 +77,15 @@ def clean(text: str) -> str:
 
 
 def scan_page(page) -> list[Line]:
-    """Rebuild a page's lines from MuPDF's characters: adjacent same-baseline fragments join."""
     merged: list[Fragment] = []
     for fragment in page_fragments(page):
         if merged and same_line(merged[-1], fragment):
-            first, second = reading_order(merged[-1], fragment)
-            merged[-1] = Fragment(
-                [*first.glyphs, *second.glyphs], first.baseline, False
-            )
+            merged[-1] = join(*reading_order(merged[-1], fragment))
         else:
             merged.append(fragment)
     lines = []
     for fragment in merged:
-        value = " ".join(clean(fragment.text()).split())
+        value = " ".join(clean(fragment.text).split())
         if value:
             lines.append(
                 Line(
@@ -119,39 +100,58 @@ def scan_page(page) -> list[Line]:
 
 
 def page_fragments(page) -> list[Fragment]:
+    """One fragment per MuPDF line, measured by its visible spans only."""
     import pymupdf
 
     flags = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
+    text_page = page.get_textpage(flags=flags)
+    first_words = None
     fragments = []
-    for block in page.get_text("rawdict", flags=flags)["blocks"]:
-        for line in block.get("lines", []):
-            chars = [(char, span) for span in line["spans"] for char in span["chars"]]
-            while chars and not chars[-1][0]["c"].strip():
-                chars.pop()
-            while chars and not chars[0][0]["c"].strip():
-                chars.pop(0)
-            if chars:
-                dx, dy = line["dir"]
-                glyphs = [
-                    Glyph(
-                        bullet_glyph(char["c"], span["font"]),
-                        char["bbox"][0],
-                        char["bbox"][2],
-                        span["size"],
-                    )
-                    for char, span in chars
-                ]
-                baseline = page.rect.height - chars[0][0]["origin"][1]
+    for block in text_page.extractDICT()["blocks"]:
+        for index, line in enumerate(block.get("lines", [])):
+            dx, dy = line["dir"]
+            rotated = abs(math.atan2(dy, dx)) > 0.01
+            spans = [
+                Fragment(
+                    bullet_text(span),
+                    span["bbox"][0],
+                    span["bbox"][2],
+                    span["size"],
+                    page.rect.height - span["origin"][1],
+                    rotated,
+                )
+                for span in line["spans"]
+            ]
+            visible = [span for span in spans if span.text.strip()]
+            if visible:
+                text = functools.reduce(join, spans).text
+                left = min(span.left for span in visible)
+                if text[0].isspace() and BULLET.match(text):
+                    if first_words is None:
+                        first_words = {
+                            (block_id, line_id): x
+                            for x, _, _, _, _, block_id, line_id, word in text_page.extractWORDS()
+                            if word == 0
+                        }
+                    left = first_words.get((block["number"], index), left)
                 fragments.append(
-                    Fragment(glyphs, baseline, abs(math.atan2(dy, dx)) > 0.01)
+                    Fragment(
+                        text,
+                        left,
+                        max(span.right for span in visible),
+                        max(span.size for span in visible),
+                        visible[0].baseline,
+                        rotated,
+                    )
                 )
     return fragments
 
 
-def bullet_glyph(char: str, font: str) -> str:
-    if char == "\u00b7" and SYMBOL_FONT.search(font):
-        return "\u2022"
-    return SYMBOL_BULLETS.get(char, char)
+def bullet_text(span: dict) -> str:
+    text = span["text"]
+    if SYMBOL_FONT.search(span["font"]):
+        text = text.replace("\u00b7", "\u2022")
+    return text.translate(SYMBOL_BULLETS)
 
 
 def reading_order(a: Fragment, b: Fragment) -> tuple[Fragment, Fragment]:
