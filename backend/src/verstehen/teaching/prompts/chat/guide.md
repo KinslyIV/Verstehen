@@ -29,8 +29,9 @@ The Chat agent never changes a setting itself. With `propose_settings_change` it
 The right panel in a session contains four tabs (**Plan**, **Jobs**, **Side chat**, and **Activity**):
 - **Plan**: Shows the live lesson dependency graph (`plan_init`) in Teaching sessions, highlighting visited and current nodes. Supports zoom, pan, and fit.
 - **Jobs**: Lists running and completed background jobs (`research`, `pdf`, `demo`, `visual`) and active graph extractions for the session, with elapsed time, cost label, and an **End** button to abort a running job.
-- **Side chat**: Lets the learner ask clarification questions anchored to any teaching segment or text selection (select assistant text → click **Ask**, up to 4,000 characters) without derailing the main thread. A separate helper answers using the foreground model (with open question answer keys and open problem solutions hidden), and new exchanges are delivered to the main agent on its next turn as hidden context updates.
+- **Side chat**: Lets the learner ask clarification questions anchored to any teaching segment or text selection (select tutor or file text → click **Side chat**, up to 4,000 characters) without derailing the main thread. A separate helper answers using the foreground model (with open question answer keys and open problem solutions hidden), and new exchanges are delivered to the main agent on its next turn as hidden context updates.
 - **Activity**: Activity tab in the right panel (currently a placeholder showing `Nothing yet`).
+- **Quoting with Ask**: Selecting tutor or file text also offers **Ask**, which quotes the passage (up to 4,000 characters, at most 5 quotes) into the learner's message, or into the notes of the open question or practice problem.
 - **Stats bar**: Shown beneath the composer or dock (`41k / 200k · CLI`). Clicking it opens **Session stats** with last-call context tokens, cache hit rate, subscription/usage totals, and a per-turn breakdown.
 
 ## knowledge-graph
@@ -39,6 +40,12 @@ Open the knowledge graph from **Knowledge graph** in the left sidebar (`/graph`)
 - **Extraction**: Teaching sessions automatically extract propositions and logical implication chains (`premises ⟹ conclusion`) onto the graph once uncovered teacher prose reaches the chunk threshold, using the **Cheap** model slot for the Extractor and Auditor stages. Practice and Chat sessions never run graph extraction. You can also trigger extraction manually from the header coverage ring (**Extract now**) or import markdown/text/PDF notes via **Extract files…**.
 - **Canvas & folder filter**: Drag nodes with live physics, search nodes, adjust display/physics sliders under the gear menu, or filter visible clusters by folder using the top-left funnel button (**Show folders**).
 - **Chains table & picks**: Click **Chains** on `/graph` (or **Pick nodes** on `/session/new`) to browse propositions grouped by source and folder, reorganize sources, delete nodes/sources, or pick propositions to seed a new Teaching or Practice session with a **Graph context** card.
+
+## station-practice
+
+Open **Station Practice** in the left sidebar (`/stations`) to practice a lesson plan step by step:
+- **Lessons**: Lists the Teaching sessions that have a plan. Choosing one shows its plan steps (stations), each with the ideas it taught, how often each idea was solved in practice, and a status: **Upcoming** (no ideas yet), **Ready**, **In progress**, or **Completed** (every idea solved at least once). Ideas that match no station are under **Not placed**.
+- **Practice** / **Practice again**: Starts a Practice session on that station's ideas and sends its opening message at once. **Resume** reopens the newest Practice session started from that station while it is in progress.
 
 ## settings-appearance
 
@@ -72,7 +79,7 @@ Open the knowledge graph from **Knowledge graph** in the left sidebar (`/graph`)
 ## settings-prompts
 
 **Settings → Prompts** (`/settings?section=prompts`):
-- Lists prompt fragments for **Teacher**, **Prober**, **Practice**, **Chat**, and **Shared** (showing which agents share each fragment).
+- Lists prompt fragments for **Teacher**, **Prober**, **Practice**, **Chat**, **Side Chat**, **Code** (desktop app only), **Extraction**, and **Shared** (showing which agents share each fragment).
 - **View default** inspects the shipped markdown. **+ Add override** / **Edit override** saves a custom override file under `<data_dir>/prompts/` and activates its switch in `agent.prompts`. Each row's switch toggles between the override and the shipped default without deleting the file; **Delete override** removes the file and turns the switch off.
 
 ## settings-graph
