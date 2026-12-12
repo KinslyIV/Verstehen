@@ -85,10 +85,13 @@ async def proposal_context(
         await plugin_service.set_enabled(PLUGIN_ID, True)
         await plugin_service.settled()
     try:
-        async with turn_service_context(tmp_path, model) as (service, _):
-            service.plugin_service = plugin_service
-            service.saved_catalog = lambda: asyncio.sleep(0, CATALOG)
-            service.terminal_available = terminal
+        async with turn_service_context(
+            tmp_path,
+            model,
+            plugin_service=plugin_service,
+            catalog=tuple(CATALOG),
+            terminal_available=terminal,
+        ) as (service, _):
             yield service
     finally:
         await plugin_service.close()

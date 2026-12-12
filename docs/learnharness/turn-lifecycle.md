@@ -182,10 +182,8 @@ partial text is saved and shown but never sent to the model.
 
 Outcomes are recorded in [decisions](../decisions.md) and [architecture](../architecture.md).
 
-- **Decided: `handleChatInput` becomes named stages.** The stage structure in the table above is
-  kept, but each stage is its own step (validate, gate, claim, save input, build agent, run, settle)
-  that returns an explicit result: `Refused(status, reason)` or `Continue(state)`. Behavior is
-  unchanged.
+- **Turn preparation.** `TurnService.start` calls the named steps directly. A refusal stops
+  preparation. An answer that leaves another question open can succeed without inference.
 - **Rules kept exactly:**
   - refusals save nothing;
   - the input is saved before inference;

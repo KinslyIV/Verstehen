@@ -65,7 +65,6 @@ def test_text_input_saves_the_references_on_the_user_entry():
         "s1",
         TurnInput(type="text", text="Why?", references=[FileReference(**REFERENCE)]),
         cast(SessionRuntime, None),
-        [],
     )
     appends = TurnService.input_appends(state)
     assert isinstance(appends[0], UserEntry)

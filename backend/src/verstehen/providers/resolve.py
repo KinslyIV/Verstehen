@@ -145,24 +145,27 @@ class ResolverService:
             "The selected model is no longer offered by this account."
         )
 
-    async def catalog_model(self, pick: ModelPick) -> CatalogModel:
-        return (await self.selection(pick))[2]
-
     async def normalize(
-        self, pick: ModelPick, session_kind: SessionKind | None = None
+        self,
+        pick: ModelPick,
+        session_kind: SessionKind | None = None,
+        *,
+        slot: str | None = None,
     ) -> ModelPick:
-        _, _, model = await self.selection(pick, session_kind=session_kind)
-        return pick.model_copy(
-            update={"thinking_level": model.populate_level(pick.thinking_level)}
-        )
+        _, _, model = await self.selection(pick, session_kind=session_kind, slot=slot)
+        if slot == "vision" and not model.accepts_images:
+            raise ResolutionError(
+                "The vision slot requires a model that accepts images."
+            )
+        return model.normalize_pick(pick)
 
     async def resolve(
         self, role: ModelRole, session: Session | None = None
     ) -> ResolvedModel:
         slot = ROLE_SLOT[role]
-        settings = await self.settings_store.read()
         pick = session.model_pick if session is not None and slot == "strong" else None
-        pick = pick or getattr(settings.models, slot)
+        if pick is None:
+            pick = getattr(await self.settings_store.read_models(), slot)
         if pick is None:
             raise ResolutionError("No model configured", [slot])
         account, adapter, catalog = await self.selection(
@@ -170,9 +173,7 @@ class ResolverService:
             slot=slot,
             session_kind=session.kind if session and slot == "strong" else None,
         )
-        pick = pick.model_copy(
-            update={"thinking_level": catalog.populate_level(pick.thinking_level)}
-        )
+        pick = catalog.normalize_pick(pick)
         try:
             model = await adapter.build_model(account, pick)
         except AccountUnavailable as error:

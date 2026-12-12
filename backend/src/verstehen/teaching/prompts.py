@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import Iterable
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -51,11 +52,15 @@ SHARED_FRAGMENTS: dict[PromptKind, tuple[str, ...]] = {
 
 def segment_keys(kind: PromptKind) -> list[str]:
     """The prompt fragment keys an agent composes, in order."""
+    return _segment_keys(PROMPTS_DIR, kind)
+
+
+def _segment_keys(root: Path, kind: PromptKind) -> list[str]:
     keys = ["system-prompt.md"] if kind in ("teacher", "prober") else []
     for folder in (kind, "shared"):
         keys.extend(
             f"{folder}/{path.name}"
-            for path in sorted((PROMPTS_DIR / folder).iterdir())
+            for path in sorted((root / folder).iterdir())
             if FRAGMENT_RE.fullmatch(path.name)
             and (
                 folder != "shared"
@@ -99,9 +104,20 @@ async def compose_instructions(
     """
     async with edit_lock:
         switches = await settings_store.get("agent.prompts")
+        if not isinstance(switches, dict) or not any(
+            enabled is True for enabled in switches.values()
+        ):
+            return _bundled_instructions(PROMPTS_DIR, kind)
         return join_fragments(
             fragment_text(key, switches, data_dir) for key in segment_keys(kind)
         )
+
+
+@lru_cache(maxsize=32)
+def _bundled_instructions(root: Path, kind: PromptKind) -> str:
+    return join_fragments(
+        (root / key).read_text(encoding="utf-8") for key in _segment_keys(root, kind)
+    )
 
 
 async def extraction_instructions(

@@ -18,7 +18,7 @@ Backend, `backend/src/verstehen/`:
 | [`terminal/fonts.py`](../../backend/src/verstehen/terminal/fonts.py) | monospace font listing and font-file resolution through fontconfig |
 | [`terminal/folder_picker.py`](../../backend/src/verstehen/terminal/folder_picker.py), [`desktop/folder_picker.py`](../../backend/src/verstehen/desktop/folder_picker.py) | the `FolderPicker` protocol and a fixed-answer picker; the Qt dialog bridge |
 | [`api/code.py`](../../backend/src/verstehen/api/code.py), [`api/terminal_ws.py`](../../backend/src/verstehen/api/terminal_ws.py) | Code and terminal routes; the WebSocket |
-| [`api/code_mcp.py`](../../backend/src/verstehen/api/code_mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP, tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py)) and `POST /api/code/agent-turn` (the end-of-turn hook); both take the pane's bearer token instead of the window cookie |
+| [`api/mcp.py`](../../backend/src/verstehen/api/mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP, tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py)) and `POST /api/code/agent-turn` (the end-of-turn hook); both take the pane's bearer token instead of the window cookie |
 | [`store/code_sessions.py`](../../backend/src/verstehen/store/code_sessions.py) | `CodeSessionsStore`, `CodeAgentConversationsStore` |
 
 Frontend, `app/src/lib/code/`: `code-page.svelte` (tabs, split, one top bar), `terminal-pane.svelte`

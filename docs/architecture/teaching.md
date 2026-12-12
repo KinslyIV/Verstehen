@@ -16,7 +16,7 @@ Backend, `backend/src/verstehen/teaching/`:
 |---|---|
 | `prober.py`, `teacher.py` | `build_prober` (with `probe_done` and its assessment) and `build_teacher`; both use `build_question_agent` |
 | `prompts.py`, `prompts/` | `segment_keys` (an agent's fragments in order), `compose_instructions`, `side_chat_segment_keys`, `all_segment_agents`, and shipped/override reading (`source_text`, `read_override`, `fragment_text`, `join_fragments`); LH's prompt tree plus `chat/` (`00-base.md`, `10-tools.md`, and unnumbered bundled `guide.md`) and `code/` (`00-base.md`, `10-tools.md`) |
-| `questions/` | `tools.py` (`QuestionTools`: validation and the retry limit, `defer_question`), `schemas.py`, `validation.py`, `pending.py` (pending detection, dismissal and recovery tails, `needs_continuation`), `inputs.py` (answers, dismissals, recovery, the model-facing compact answer) |
+| `questions/` | `tools.py` (`ConversationAgentConfig.build` shares Pydantic AI defaults across Chat, Practice, Prober and Teacher, `QuestionTools` validates questions, `defer_question`), `schemas.py`, `validation.py`, `pending.py` (pending detection, dismissal and recovery tails, `needs_continuation`), `inputs.py` (answers, dismissals, recovery, the model-facing compact answer) |
 | `prompts/` | `segments.ts` (segment names, the Teacher/Prober/Practice/Chat/Shared sections) and `segment-dialog.svelte` (view default, edit with Markdown or Preview, save and activate, delete, discard confirmation); `components/settings-prompts.svelte` is the Settings section that lists them |
 | `practice/` | the practitioner: `schemas.py` (`problem` and `conclude` inputs, ack texts), `healing.py` (weak-model argument healing, target id resolution against the whole graph), `state.py` (derived folds: active problem, pending dismissal, model solution), `tools.py` (`PracticeGate`, both tools, `build_practitioner`) |
 | `chat/` | the general chat agent: `agent.py` (`build_chat`, `ConversationToolErrors`), `tools.py` (`chat_tools`: 9 read-only inspection tools, `prepare_session`, and `propose_settings_change`, using injected readers and the shared `MAX_GRAPH_CONTEXT_PICKS` limit), `proposals.py` (the proposable changes, their allowlist and validation, snapshots and card previews), `stale.py` (what changed since a proposal), `schemas.py` (`PrepareSessionPayload`, safe account and MCP shapes), `transcript.py` (`format_session_transcript` with serialized JSON char cap and base64 scrubbing) |
@@ -45,6 +45,10 @@ Frontend, `app/src/lib/`:
 | `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`), `send_to_user` prose (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
 
 ## How it works
+
+The app reuses assembled prompts from the installed bundle by role and source directory.
+Each composition reads the switches under the prompt edit lock. If any override is enabled,
+it reads the current files instead. Only bundled text can enter the cache. Restart after editing bundled files.
 
 Antigravity uses the same role tools and validation. Its hosted Pydantic AI run is marked
 `hosted_tools` in run metadata: question and problem deferrals return acknowledgements immediately

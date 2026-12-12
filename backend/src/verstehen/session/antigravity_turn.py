@@ -56,7 +56,6 @@ from verstehen.session.antigravity import (
     ConversationKey,
 )
 from verstehen.session.antigravity_mcp import ALWAYS_LOAD
-from verstehen.session.events import TurnEvent
 from verstehen.session.projection import to_llm_messages, user_message
 from verstehen.session.tool_results import JSON, saved_tool_result
 from verstehen.store.entries import (
@@ -239,7 +238,7 @@ class AgyTurn(AgyListener):
                 blocks = render_messages(visible[len(reused.seen) :], labelled=False)
             conversation = self.conversation
             self.service.begin(conversation)
-            conversation.listener.turn = self
+            conversation.agy.listener = self
             conversation.tools = self
             updates = await self.take_updates()
             await self.send_prompt([*blocks, *updates])
@@ -268,14 +267,14 @@ class AgyTurn(AgyListener):
             self.stopping = True
             if conversation is not None:
                 conversation.tools = None
-                conversation.listener.turn = None
+                conversation.agy.listener = AgyListener()
             tasks = [
                 self.tool_host,
                 *self.handlers,
                 *([self.ending_cancel] if self.ending_cancel else []),
             ]
             for task in tasks:
-                if not task.cancelling():
+                if not task.done() and not task.cancelling():
                     task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             self.terminal_calls()
@@ -293,19 +292,18 @@ class AgyTurn(AgyListener):
         self.stopping = True
         self.conversation.tools = None
         for task in [self.tool_host, *self.handlers]:
-            if task is not None and not task.cancelling():
+            if task is not None and not task.done() and not task.cancelling():
                 task.cancel()
         try:
-            async with asyncio.timeout(CANCEL_GRACE_SECONDS):
-                await self.conversation.agy.cancel()
-                if self.prompts:
-                    await asyncio.gather(*self.prompts, return_exceptions=True)
-        except TimeoutError, AgyError, ConnectionError:
-            pass
+            if self.ending_cancel is None:
+                await self.cancel_prompts()
+            else:
+                await self.ending_cancel
         finally:
             await self.service.discard(self.state.session_id, self.conversation)
             for task in self.prompts:
-                task.cancel()
+                if not task.done() and not task.cancelling():
+                    task.cancel()
             await asyncio.gather(*self.prompts, return_exceptions=True)
 
     async def send_prompt(self, blocks: list[Block]) -> None:
@@ -404,7 +402,7 @@ class AgyTurn(AgyListener):
                 raise item
             self.prompts.discard(item)
             if self.ending_cancel is not None:
-                await self.ending_cancel
+                await asyncio.shield(self.ending_cancel)
             if self.ending_cancel is not None and (
                 item.cancelled() or item.exception() is not None
             ):
@@ -511,13 +509,7 @@ class AgyTurn(AgyListener):
     def publish(self, completed: list[str] | None = None) -> None:
         run, reply = self.state.run, self.progress.reply
         assert run is not None and reply is not None
-        run.publish(
-            TurnEvent(
-                type="message_update",
-                message=reply.model_copy(deep=True),
-                completed_tool_call_ids=completed,
-            )
-        )
+        run.publish_update(reply, completed)
 
     def add_chunk(self, chunk: str, thinking: bool) -> None:
         if not chunk or self.refuse_after_ending():
@@ -738,11 +730,11 @@ class AgyTurn(AgyListener):
         if self.ending_cancel is not None:
             return True
         if self.ending and not self.announced and self.reply_finished():
-            self.ending_cancel = asyncio.create_task(self.cancel_ending())
+            self.ending_cancel = asyncio.create_task(self.cancel_prompts())
             return True
         return False
 
-    async def cancel_ending(self) -> None:
+    async def cancel_prompts(self) -> None:
         try:
             async with asyncio.timeout(CANCEL_GRACE_SECONDS):
                 await self.conversation.agy.cancel()
@@ -750,7 +742,8 @@ class AgyTurn(AgyListener):
                     await asyncio.wait(self.prompts)
         except TimeoutError, AgyError, ConnectionError:
             for task in self.prompts:
-                task.cancel()
+                if not task.done() and not task.cancelling():
+                    task.cancel()
 
     def normalize_calls(self, response: ModelResponse) -> None:
         reply = self.progress.reply

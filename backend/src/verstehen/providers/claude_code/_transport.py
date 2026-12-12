@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import asdict, replace
 from typing import NoReturn, TypeGuard
 
@@ -29,7 +29,7 @@ from claude_agent_sdk import (
     create_sdk_mcp_server,
 )
 from claude_agent_sdk import (
-    query as sdk_query,
+    query as _query,
 )
 from pydantic import JsonValue, TypeAdapter
 from pydantic_ai.exceptions import (
@@ -41,29 +41,8 @@ from pydantic_ai.exceptions import (
 )
 from pydantic_ai.tools import ToolDefinition
 
-from ._auth import subscription_account
-from ._request import (
-    CLI_HEADERS,
-    application_headers,
-)
-from ._request import (
-    extra_body as _extra_body,
-)
-from ._request import (
-    input_frames as _input_frames,
-)
-from ._request import (
-    object_value as _object,
-)
-from ._request import (
-    prepare as _prepare,
-)
-from ._request import (
-    system_prompt as _system_prompt,
-)
-from ._request import (
-    text_value as _text,
-)
+from . import _request
+from ._auth import require_subscription
 from .exceptions import (
     ClaudeCodeCreditLimitError,
     ClaudeCodeQuotaError,
@@ -72,21 +51,8 @@ from .exceptions import (
 )
 
 _OBJECT = TypeAdapter(dict[str, JsonValue])
-_OBJECTS = TypeAdapter(list[dict[str, JsonValue]])
 _LIMIT = 64 * 1024 * 1024
 _TIMEOUTS = TypeAdapter(dict[str, float | None])
-
-
-def _client(options: ClaudeAgentOptions) -> ClaudeSDKClient:
-    """Construct the public SDK client; offline tests inject its public Transport."""
-    return ClaudeSDKClient(options=options)
-
-
-def _query(
-    prompt: AsyncIterable[dict[str, JsonValue]], options: ClaudeAgentOptions
-) -> AsyncIterator[Message]:
-    # The reader task consumes this to EOF, including trailing SDK exceptions.
-    return sdk_query(prompt=prompt, options=options)
 
 
 def _exception_group(error: Exception) -> TypeGuard[ExceptionGroup[Exception]]:
@@ -106,45 +72,37 @@ def _failure(error: Exception) -> Exception:
     return error
 
 
-def _sdk_options(options: ClaudeAgentOptions | None) -> ClaudeAgentOptions:
-    # Reuse the SDK dataclass so new SDK fields pass through automatically.
-    if options is not None:
-        return replace(
-            options, env=dict(options.env), extra_args=dict(options.extra_args)
-        )
-    return ClaudeAgentOptions(
-        tools=[],
-        max_turns=1,
-        setting_sources=[],
-        skills=[],
-        strict_mcp_config=True,
-        extra_args={"no-session-persistence": None},
-    )
+async def _join_task(task: asyncio.Task[None]) -> None:
+    with anyio.CancelScope(shield=True):
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                pass
+        if not task.cancelled():
+            task.result()
 
 
-async def inspect_cli(
-    sdk_options: ClaudeAgentOptions | None = None,
-) -> dict[str, JsonValue]:
+def _event_frame(event: dict[str, JsonValue]) -> bytes:
+    return f"event: {event.get('type')}\ndata: {json.dumps(event)}\n\n".encode()
+
+
+async def inspect_cli(sdk_options: ClaudeAgentOptions) -> dict[str, JsonValue]:
     """Read public SDK initialization information without sending a prompt."""
     stderr: list[str] = []
-    supplied = _sdk_options(sdk_options)
-
-    def on_stderr(line: str) -> None:
-        stderr.append(line)
-        if supplied.stderr is not None:
-            supplied.stderr(line)
-
     info: dict[str, JsonValue] = {}
     try:
-        async with _client(replace(supplied, stderr=on_stderr)) as client:
+        async with ClaudeSDKClient(
+            options=replace(sdk_options, stderr=stderr.append)
+        ) as client:
             info = _OBJECT.validate_python(
                 await client.get_server_info() or {}, strict=True
             )
-        return info
     except Exception as error:
         for line in stderr:
             error.add_note("Claude SDK stderr: " + line)
         raise
+    return info
 
 
 class ClaudeCodeTransport(httpx2.AsyncBaseTransport):
@@ -152,26 +110,25 @@ class ClaudeCodeTransport(httpx2.AsyncBaseTransport):
 
     def __init__(
         self,
-        sdk_options: ClaudeAgentOptions | None,
+        sdk_options: ClaudeAgentOptions,
         idle_timeout: float,
         total_timeout: float,
         allow_usage_credits: bool,
         event_handler: Callable[[Message], None] | None = None,
     ) -> None:
-        self.sdk_options = _sdk_options(sdk_options)
+        self.sdk_options = sdk_options
         self.idle_timeout = idle_timeout
         self.total_timeout = total_timeout
         self.allow_usage_credits = allow_usage_credits
         self.event_handler = event_handler
-        self._account: dict[str, JsonValue] | None = None
+        self._subscription_verified = False
         self._auth_lock = asyncio.Lock()
 
     async def verify_subscription(self) -> None:
         async with self._auth_lock:
-            if self._account is not None:
-                return
-            info = await inspect_cli(self.sdk_options)
-            self._account = subscription_account(info)
+            if not self._subscription_verified:
+                require_subscription(await inspect_cli(self.sdk_options))
+                self._subscription_verified = True
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         if (
@@ -188,21 +145,14 @@ class ClaudeCodeTransport(httpx2.AsyncBaseTransport):
         body = _OBJECT.validate_json(raw, strict=True)
         if body.get("stream") is not True:
             raise UserError("The SDK transport requires native streaming requests.")
-        if any(
-            message.get("role") == "system"
-            for message in _OBJECTS.validate_python(body.get("messages"), strict=True)
-        ):
-            raise UserError(
-                "The SDK transport cannot preserve inline system history; it will not flatten it."
-            )
-        desired, catalog, names = _prepare(body)
+        desired, catalog, names = _request.prepare(body)
         values = _TIMEOUTS.validate_python(
             request.extensions.get("timeout", {}), strict=True
         )
-        headers = application_headers(
+        headers = _request.application_headers(
             (name, value)
             for name, value in request.headers.multi_items()
-            if name not in CLI_HEADERS
+            if name not in _request.CLI_HEADERS
             and name != "anthropic-beta"
             and not name.startswith("x-stainless-")
         )
@@ -247,13 +197,12 @@ class _SDKStream(httpx2.AsyncByteStream):
         self.catalog = catalog
         self.names = names
         self.beta = beta
-        self.model = _text(desired.get("model"))
-        self.pending: list[bytes] = []
+        self.model = _request.text_value(desired.get("model"))
+        self.pending: list[bytes | dict[str, JsonValue]] = []
         self.buffered = 0
         self.hold = False
         self.complete = False
         self.started = False
-        self.has_tools = False
         self.refused = False
         self.refusal_details: dict[str, str] = {}
         self.stop_reason: str | None = None
@@ -270,7 +219,6 @@ class _SDKStream(httpx2.AsyncByteStream):
         self.stderr: list[str] = []
         self._queue: asyncio.Queue[bytes | Exception | None] = asyncio.Queue(maxsize=16)
         self._worker: asyncio.Task[None] | None = None
-        self._cancel_sent = False
         self._closed = False
         self._reader_scope: anyio.CancelScope | None = None
         self._reader_stopping = False
@@ -308,47 +256,14 @@ class _SDKStream(httpx2.AsyncByteStream):
 
     def _options(self) -> ClaudeAgentOptions:
         supplied = self.transport.sdk_options
-        extra = _extra_body(self.desired)
-        # MCP supplies tool schemas through the SDK itself, including any
-        # caller-configured SDK tools. Never replace its complete tool catalog.
-        native_tools = _OBJECTS.validate_python(extra.pop("tools", []), strict=True)
-        if any(
-            tool.get("strict") is True or "cache_control" in tool
-            for tool in native_tools
-        ):
-            raise UserError(
-                "SDK MCP tools do not expose API tool strict/cache-control overrides; use Pydantic validation and SDK caching."
-            )
-        if supplied.thinking is not None or supplied.max_thinking_tokens is not None:
-            extra.pop("thinking", None)
-            if "context_management" not in self.desired:
-                extra.pop("context_management", None)
-        output = _object(extra.get("output_config", {}))
-        for name, configured in (
-            ("effort", supplied.effort is not None),
-            ("format", supplied.output_format is not None),
-            ("task_budget", supplied.task_budget is not None),
-        ):
-            if configured:
-                output.pop(name, None)
-        if output:
-            extra["output_config"] = output
-        else:
-            extra.pop("output_config", None)
-        configured = _OBJECT.validate_json(
-            supplied.env.get("CLAUDE_CODE_EXTRA_BODY", "{}"), strict=True
-        )
-        # Suppress SDK auxiliary inference by default. Explicit SDK env
-        # configuration wins; no local allowlist or second config schema.
         env = {
-            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
             **supplied.env,
-            "CLAUDE_CODE_EXTRA_BODY": json.dumps({**configured, **extra}),
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            "CLAUDE_CODE_EXTRA_BODY": json.dumps(_request.extra_body(self.desired)),
         }
         if self.headers:
-            custom = "\n".join(name + ": " + value for name, value in self.headers)
             env["ANTHROPIC_CUSTOM_HEADERS"] = "\n".join(
-                filter(None, (supplied.env.get("ANTHROPIC_CUSTOM_HEADERS"), custom))
+                f"{name}: {value}" for name, value in self.headers
             )
         tools = [
             SdkMcpTool[dict[str, JsonValue]](
@@ -359,62 +274,27 @@ class _SDKStream(httpx2.AsyncByteStream):
             )
             for tool in self.catalog
         ]
-        servers = supplied.mcp_servers
-        hooks = supplied.hooks
-        if tools:
-            if not isinstance(servers, dict):
-                raise UserError(
-                    "Combining SDK MCP config files with Pydantic tools requires SDK dictionary-form mcp_servers."
-                )
-            if "pydantic_ai" in servers:
-                raise UserError(
-                    "The pydantic_ai MCP server name is reserved for Pydantic tools."
-                )
-            servers = {
-                **servers,
-                "pydantic_ai": create_sdk_mcp_server("pydantic_ai", tools=tools),
-            }
-            hooks = {event: [*matchers] for event, matchers in (hooks or {}).items()}
-            hooks.setdefault("PreToolUse", []).append(
-                HookMatcher(hooks=[self._defer_tool])
-            )
         extra_args = dict(supplied.extra_args)
         if self.beta:
             extra_args["betas"] = ",".join(
-                dict.fromkeys(
-                    [
-                        *supplied.betas,
-                        *(extra_args.get("betas") or "").split(","),
-                        *self.beta.split(","),
-                    ]
-                )
-            ).strip(",")
-        instructions = _system_prompt(self.desired)
-        if instructions and supplied.system_prompt is not None:
-            raise UserError(
-                "Use either SDK system_prompt or Pydantic instructions, not two conflicting system prompts."
+                dict.fromkeys(filter(None, self.beta.split(",")))
             )
-
-        def on_stderr(line: str) -> None:
-            self.stderr.append(line)
-            if supplied.stderr is not None:
-                supplied.stderr(line)
-
-        # All other SDK fields, including future fields and live callback/store
-        # objects, pass through via the SDK dataclass without copying its schema.
         return replace(
             supplied,
             model=self.model,
-            tools=supplied.tools if supplied.tools is not None else [],
-            system_prompt=supplied.system_prompt
-            if supplied.system_prompt is not None
-            else instructions,
-            mcp_servers=servers,
-            hooks=hooks,
+            system_prompt=_request.system_prompt(self.desired),
+            mcp_servers={
+                "pydantic_ai": create_sdk_mcp_server("pydantic_ai", tools=tools)
+            }
+            if tools
+            else {},
+            hooks={"PreToolUse": [HookMatcher(hooks=[self._defer_tool])]}
+            if tools
+            else None,
             include_partial_messages=True,
             env=env,
             extra_args=extra_args,
-            stderr=on_stderr,
+            stderr=self.stderr.append,
         )
 
     def _result(self, message: ResultMessage) -> None:
@@ -473,7 +353,7 @@ class _SDKStream(httpx2.AsyncByteStream):
             self._result(message)
 
     async def _frames(self) -> AsyncGenerator[dict[str, JsonValue]]:
-        for frame in _input_frames(self.desired):
+        for frame in _request.input_frames(self.desired):
             # Pydantic-owned text is data, never a CLI slash command or @file.
             frame = {**frame, "client_composed": True}
             self.replay_waiting = frame.get("shouldQuery") is False
@@ -496,7 +376,9 @@ class _SDKStream(httpx2.AsyncByteStream):
                 if self._reader_stopping:
                     scope.cancel()
                 await self.transport.verify_subscription()
-                async for message in _query(self._frames(), self.options):
+                async for message in _query(
+                    prompt=self._frames(), options=self.options
+                ):
                     received += len(json.dumps(asdict(message)).encode())
                     if received > _LIMIT:
                         incoming.put_nowait(
@@ -517,15 +399,7 @@ class _SDKStream(httpx2.AsyncByteStream):
         self._reader_stopping = True
         if self._reader_scope is not None:
             self._reader_scope.cancel()
-        with anyio.CancelScope(shield=True):
-            while not reader.done():
-                try:
-                    await asyncio.shield(reader)
-                except asyncio.CancelledError:
-                    if reader.cancelled():
-                        break
-            if not reader.cancelled():
-                reader.result()
+        await _join_task(reader)
 
     async def _next_message(
         self, incoming: asyncio.Queue[Message | Exception | None]
@@ -626,22 +500,21 @@ class _SDKStream(httpx2.AsyncByteStream):
                     "SDK attempted more than one model response."
                 )
             self.started = True
-            message = _object(event.get("message"))
+            message = _request.object_value(event.get("message"))
             message["usage"] = {"input_tokens": 0, "output_tokens": 0}
             event["message"] = message
         elif kind not in ("ping", "error") and not self.started:
             raise UnexpectedModelBehavior("SDK emitted content before message_start.")
         if kind == "content_block_start":
-            block = _object(event.get("content_block"))
+            block = _request.object_value(event.get("content_block"))
             if block.get("type") == "tool_use":
-                name = _text(block.get("name"))
+                name = _request.text_value(block.get("name"))
                 if name not in self.names:
                     raise UnexpectedModelBehavior("SDK proposed an undeclared tool.")
                 block["name"] = self.names[name]
                 event["content_block"] = block
-                self.has_tools = True
         elif kind == "message_delta":
-            delta = _object(event.get("delta"))
+            delta = _request.object_value(event.get("delta"))
             reason = delta.get("stop_reason")
             if isinstance(reason, str):
                 self.stop_reason = reason
@@ -662,14 +535,14 @@ class _SDKStream(httpx2.AsyncByteStream):
                     "SDK stopped without a complete response."
                 )
             self.complete = self.hold = True
-        raw = f"event: {kind}\ndata: {json.dumps(event)}\n\n".encode()
+        raw = _event_frame(event)
         if self.hold:
             self.buffered += len(raw)
             if self.buffered > _LIMIT:
                 raise UnexpectedModelBehavior(
                     "SDK tool response exceeds the 64 MB buffer limit."
                 )
-            self.pending.append(raw)
+            self.pending.append(event if kind == "message_delta" else raw)
         else:
             await self._queue.put(raw)
 
@@ -678,21 +551,16 @@ class _SDKStream(httpx2.AsyncByteStream):
             async with asyncio.timeout(self.transport.total_timeout):
                 await self._run()
             # SDK cleanup finishes before a tool proposal can reach Pydantic AI.
-            for chunk in self.pending:
-                event = _OBJECT.validate_json(
-                    chunk.split(b"data: ", 1)[1].strip(), strict=True
-                )
-                if event.get("type") == "message_delta":
+            for frame in self.pending:
+                if isinstance(frame, dict):
                     assert self.result is not None
-                    event["usage"] = {
+                    frame["usage"] = {
                         "input_tokens": 0,
                         "output_tokens": 0,
                         **_OBJECT.validate_python(self.result.usage or {}, strict=True),
                     }
-                    chunk = (
-                        f"event: message_delta\ndata: {json.dumps(event)}\n\n".encode()
-                    )
-                await self._queue.put(chunk)
+                    frame = _event_frame(frame)
+                await self._queue.put(frame)
             await self._queue.put(None)
         except Exception as exc:  # noqa: BLE001 - preserve every SDK error, not a generic replacement.
             failure = _failure(exc)
@@ -717,6 +585,8 @@ class _SDKStream(httpx2.AsyncByteStream):
     async def _iterate(self) -> AsyncGenerator[bytes]:
         if self._worker is not None:
             raise RuntimeError("SDK streams can only be consumed once.")
+        if self._closed:
+            return
         self._worker = asyncio.create_task(self._produce())
         try:
             while not self._closed:
@@ -733,19 +603,10 @@ class _SDKStream(httpx2.AsyncByteStream):
         return self._iterate()
 
     async def aclose(self) -> None:
-        self._closed = True
         worker = self._worker
-        if worker is None:
-            return
-        if not self._cancel_sent:
-            self._cancel_sent = True
-            worker.cancel()
-        with anyio.CancelScope(shield=True):
-            while not worker.done():
-                try:
-                    await asyncio.shield(worker)
-                except asyncio.CancelledError:
-                    if worker.cancelled():
-                        break
-            if not worker.cancelled():
-                worker.result()
+        if not self._closed:
+            self._closed = True
+            if worker is not None:
+                worker.cancel()
+        if worker is not None:
+            await _join_task(worker)

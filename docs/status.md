@@ -1,9 +1,14 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-12 (sync simplification and ChatGPT model discovery).
+> PRs. Last update: 2026-12-12 (session and provider simplification).
 
 ## Where we are
+
+- **[Simplification, wave 2](plans/simplification.md)** covers turn preparation, provider
+  transports, app shutdown and shared proposal routes. Turn startup shares agent configuration across roles
+  and reuses unchanged lesson history during preparation. See the [review queue](decisions.md#waiting-for-your-review)
+  and the [known gap](roadmap.md#known-gaps) when a model changes during preparation.
 
 - **[Simplification, wave 1](plans/simplification.md):** sync uses one table map for validation, snapshots
   and conflict copies. Server setup shares one recovery path across install failures. A busy lesson's missing image no longer blocks other lessons from syncing.

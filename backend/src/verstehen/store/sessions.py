@@ -59,16 +59,7 @@ async def insert_session(connection: Connection, session: Session) -> None:
     )
 
 
-async def _log_session_upsert(connection: Connection, session_id: str) -> None:
-    async with connection.execute(
-        "SELECT id, title, kind, created_at, updated_at, model_account, model_id, thinking_level "
-        "FROM sessions WHERE id = ?",
-        (session_id,),
-    ) as cursor:
-        row = await cursor.fetchone()
-    if row is None:
-        return
-    session = Session.model_validate(dict(zip(Session.model_fields, row)))
+async def _log_session_upsert(connection: Connection, session: Session) -> None:
     await append_sync_log(
         connection,
         entity="session",
@@ -110,14 +101,7 @@ class SessionsStore:
                 "INSERT INTO session_create_requests (request_id, session_id) VALUES (?, ?)",
                 (client_request_id, session.id),
             )
-        await append_sync_log(
-            connection,
-            entity="session",
-            op="upsert",
-            entity_id=session.id,
-            session_id=session.id,
-            payload=session.model_dump(mode="json"),
-        )
+        await _log_session_upsert(connection, session)
         self.database.mark_sync_dirty()
 
     async def create(
@@ -171,30 +155,43 @@ class SessionsStore:
                 ]
 
     async def rename(self, session_id: str, title: str) -> bool:
-        title = title.strip()
-        if not title:
-            raise ValueError("Session title must not be empty")
-        async with self.database.transaction() as connection:
-            async with connection.execute(
-                "UPDATE sessions SET title = ? WHERE id = ?", (title, session_id)
-            ) as cursor:
-                updated = cursor.rowcount > 0
-            if updated:
-                await _log_session_upsert(connection, session_id)
-                self.database.mark_sync_dirty()
-            return updated
+        return await self.update(session_id, title=title) is not None
 
-    async def set_model(self, session_id: str, pick: ModelPick) -> bool:
+    async def update(
+        self,
+        session_id: str,
+        *,
+        title: str | None = None,
+        pick: ModelPick | None = None,
+    ) -> Session | None:
+        fields: dict[str, str | None] = {}
+        if title is not None:
+            title = title.strip()
+            if not title:
+                raise ValueError("Session title must not be empty")
+            fields["title"] = title
+        if pick is not None:
+            fields.update(
+                model_account=pick.account,
+                model_id=pick.model,
+                thinking_level=pick.thinking_level,
+            )
+        if not fields:
+            raise ValueError("Session update needs a title or a model")
+        assignments = ", ".join(f"{field} = ?" for field in fields)
+        columns = ", ".join(Session.model_fields)
         async with self.database.transaction() as connection:
             async with connection.execute(
-                "UPDATE sessions SET model_account = ?, model_id = ?, thinking_level = ? WHERE id = ?",
-                (pick.account, pick.model, pick.thinking_level, session_id),
+                f"UPDATE sessions SET {assignments} WHERE id = ? RETURNING {columns}",
+                (*fields.values(), session_id),
             ) as cursor:
-                updated = cursor.rowcount > 0
-            if updated:
-                await _log_session_upsert(connection, session_id)
-                self.database.mark_sync_dirty()
-            return updated
+                row = await cursor.fetchone()
+            if row is None:
+                return None
+            session = Session.model_validate(dict(zip(Session.model_fields, row)))
+            await _log_session_upsert(connection, session)
+            self.database.mark_sync_dirty()
+            return session
 
     async def delete(self, session_id: str) -> bool:
         async with self.database.transaction() as connection:

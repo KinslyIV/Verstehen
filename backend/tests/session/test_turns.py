@@ -1,17 +1,23 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Literal
+from unittest.mock import Mock
 
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, FunctionModel
 
 from verstehen.api.sessions import notification_frames, turn_frames
+from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.extraction_service import ExtractionService
+from verstehen.graph.model import nodes_and_chains
 from verstehen.jobs.runner import JobRunner
 from verstehen.jobs.workers.admission import WorkerAdmission
+from verstehen.plugins.mcp_servers import read_mcp_access
+from verstehen.plugins.service import PluginService
 from verstehen.providers.accounts import AccountAdapter, AccountsService
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.providers.fake import FakeAccountAdapter, fake_model
@@ -21,21 +27,47 @@ from verstehen.session.events import Notification, Notifications, TurnEvent
 from verstehen.session.runtime import RuntimeRegistry, TurnRun
 from verstehen.session.sessions import SessionService
 from verstehen.session.titles import TitleService
-from verstehen.session.turns import Continue, Refused, TurnInput, TurnService
+from verstehen.session.turns import Refused, TurnInput, TurnService, TurnState
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
-from verstehen.store.entries import AssistantEntry, EntriesStore, UserEntry
+from verstehen.store.entries import (
+    ENTRY,
+    AssistantEntry,
+    EntriesStore,
+    MarkerEntry,
+    ToolCallPart,
+    ToolResultEntry,
+    UserEntry,
+)
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import Settings, SettingsStore
+from verstehen.store.sync import SyncChange, SyncStore
 from verstehen.store.usage import UsageStore
+from verstehen.teaching.chat import (
+    ChatAccountCatalog,
+    ChatAccountStatus,
+    ChatSearchKeysStatus,
+    chat_tools,
+)
+from verstehen.teaching.chat.tools import no_mcp_access
+from verstehen.teaching.phases import has_probe_done
 
 
 @asynccontextmanager
-async def turn_service_context(tmp_path: Path, model=None):
+async def turn_service_context(
+    tmp_path: Path,
+    model=None,
+    *,
+    accounts: tuple[ChatAccountStatus, ...] = (),
+    search_keys: ChatSearchKeysStatus | None = None,
+    catalog: tuple[ChatAccountCatalog, ...] = (),
+    plugin_service: PluginService | None = None,
+    terminal_available: bool = False,
+):
     async with open_database(tmp_path / "test.db") as database:
         await migrate(database)
         runtimes = RuntimeRegistry()
@@ -57,6 +89,8 @@ async def turn_service_context(tmp_path: Path, model=None):
         policy = ProviderPolicy(settings_store)
         usage_store = UsageStore(database)
         sessions_store = SessionsStore(database)
+        entries_store = EntriesStore(database)
+        prompt_edit_lock = asyncio.Lock()
         notifications = Notifications()
         title_service = TitleService(
             resolver_service, policy, usage_store, sessions_store, notifications
@@ -91,9 +125,9 @@ async def turn_service_context(tmp_path: Path, model=None):
             prompt_edit_lock=asyncio.Lock(),
         )
         turn_service = TurnService(
-            SessionsStore(database),
-            EntriesStore(database),
-            SettingsStore(database),
+            sessions_store,
+            entries_store,
+            settings_store,
             tmp_path,
             resolver_service,
             policy,
@@ -101,12 +135,33 @@ async def turn_service_context(tmp_path: Path, model=None):
             title_service,
             runtimes,
             notifications,
-            jobs_store,
             job_runner,
             lambda session_id: asyncio.sleep(0, []),
             extraction_service,
             graph_store,
-            asyncio.Lock(),
+            prompt_edit_lock,
+            plugin_service=plugin_service,
+            build_chat_tools=partial(
+                chat_tools,
+                settings_store=settings_store,
+                data_dir=tmp_path,
+                prompt_edit_lock=prompt_edit_lock,
+                read_sessions=sessions_store.list,
+                read_session_by_id=sessions_store.get,
+                read_entries=entries_store.list,
+                read_ledger=graph_store.read,
+                derive_graph=nodes_and_chains,
+                read_accounts_status=lambda: asyncio.sleep(0, accounts),
+                read_search_keys_status=lambda: asyncio.sleep(
+                    0, search_keys or ChatSearchKeysStatus(tavily=False, brave=False)
+                ),
+                read_catalog=lambda: asyncio.sleep(0, catalog),
+                read_mcp_access=partial(read_mcp_access, plugin_service)
+                if plugin_service is not None
+                else no_mcp_access,
+                max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
+                terminal_available=terminal_available,
+            ),
         )
         session = await turn_service.sessions_store.create("Test")
         try:
@@ -146,9 +201,9 @@ async def start(
     result = await turn_service.start(
         session_id, TurnInput(type=type, text="Teach me" if type == "text" else None)
     )
-    assert isinstance(result, Continue)
-    assert result.state.run is not None
-    return result.state.run
+    assert isinstance(result, TurnState)
+    assert result.run is not None
+    return result.run
 
 
 async def completed(run: TurnRun):
@@ -473,6 +528,13 @@ def test_first_update_is_live_at_once_and_later_updates_coalesce_at_25_ms():
         assert queue.qsize() == 2
         run.publish(update_event())
         assert queue.qsize() == 3
+        trailing = update_event()
+        run.publish(trailing)
+        end = TurnEvent(type="message_end", message=AssistantEntry(parts=[]))
+        run.publish(end)
+        run.close()
+        assert run.log == [trailing, end]
+        assert [queue.get_nowait() for _ in range(6)][-3:] == [trailing, end, None]
 
     asyncio.run(scenario())
 
@@ -490,32 +552,6 @@ def test_close_flushes_the_trailing_update_and_cancels_the_cooldown_timer():
         assert queue.qsize() == 3
         assert queue.get_nowait() is not None and queue.get_nowait() is not None
         assert queue.get_nowait() is None
-
-    asyncio.run(scenario())
-
-
-def test_updates_replace_slot_and_live_fanout_is_coalesced():
-    async def scenario():
-        run = TurnRun()
-        events = []
-
-        async def consume():
-            events.extend([event async for event in run.subscribe()])
-
-        consumer = asyncio.create_task(consume())
-        await asyncio.sleep(0)
-        for _ in range(100):
-            run.publish(update_event())
-        assert len(run.log) == 1
-        await asyncio.sleep(0.06)
-        run.publish(TurnEvent(type="message_end", message=AssistantEntry(parts=[])))
-        run.close()
-        await consumer
-        assert [event.type for event in events] == [
-            "message_update",
-            "message_update",
-            "message_end",
-        ]
 
     asyncio.run(scenario())
 
@@ -670,9 +706,9 @@ def test_notification_sse_detach_keeps_other_window_subscribed(tmp_path: Path):
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("error_type", [OSError, ValueError])
-def test_preparation_failure_closes_attached_stream_and_releases_claim(
-    tmp_path: Path, error_type: type[Exception]
+@pytest.mark.parametrize("cancelled", [False, True], ids=["error", "cancelled"])
+def test_interrupted_preparation_closes_stream_and_releases_claim(
+    tmp_path: Path, cancelled: bool
 ):
     async def scenario():
         async with turn_service_context(
@@ -687,7 +723,7 @@ def test_preparation_failure_closes_attached_stream_and_releases_claim(
             async def fail(state):
                 building.set()
                 await proceed.wait()
-                raise error_type("Could not build teacher")
+                raise OSError("Could not build teacher")
 
             turn_service.build_agent = fail
             request = asyncio.create_task(
@@ -699,16 +735,23 @@ def test_preparation_failure_closes_attached_stream_and_releases_claim(
             )
             reading = asyncio.create_task(anext(frames))
             await asyncio.sleep(0)
-            proceed.set()
-            result = await request
-            assert isinstance(result, Refused) and result.status == 500
-            assert (
-                json.loads((await reading)[6:])["error_text"]
-                == "Could not build teacher"
-            )
-            assert [frame async for frame in frames] == ["data: [DONE]\n\n"]
+            if cancelled:
+                request.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await request
+            else:
+                proceed.set()
+                result = await request
+                assert isinstance(result, Refused) and result.status == 500
+                assert (
+                    json.loads((await reading)[6:])["error_text"]
+                    == "Could not build teacher"
+                )
+                reading = asyncio.create_task(anext(frames))
+            assert await asyncio.wait_for(reading, 1) == "data: [DONE]\n\n"
             runtime = turn_service.runtimes.get(session_id)
-            assert runtime.run is None and runtime.failure == "Could not build teacher"
+            assert runtime.run is None
+            assert runtime.failure == (None if cancelled else "Could not build teacher")
 
     asyncio.run(scenario())
 
@@ -750,8 +793,10 @@ def test_stop_clears_pending_cancellation_before_settlement(tmp_path: Path):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("change", ["append", "sync-replace", "other-connection"])
 def test_retry_recheck_refuses_stale_input_before_claim_without_remembering_failure(
     tmp_path: Path,
+    change: str,
 ):
     async def scenario():
         async with turn_service_context(
@@ -760,7 +805,8 @@ def test_retry_recheck_refuses_stale_input_before_claim_without_remembering_fail
             turn_service,
             session_id,
         ):
-            await turn_service.entries_store.append(
+            store = turn_service.entries_store
+            await store.append(
                 session_id,
                 [
                     UserEntry(text="Hello"),
@@ -772,9 +818,36 @@ def test_retry_recheck_refuses_stale_input_before_claim_without_remembering_fail
 
             async def model_gate(state):
                 result = await original(state)
-                await turn_service.entries_store.append(
-                    session_id, [AssistantEntry(parts=[])]
-                )
+                if change == "other-connection":
+                    async with open_database(tmp_path / "test.db") as other:
+                        await EntriesStore(other).append(
+                            session_id, [AssistantEntry(parts=[])]
+                        )
+                elif change == "sync-replace":
+                    entries = [UserEntry(text="Remote turn"), AssistantEntry(parts=[])]
+                    changes = [
+                        SyncChange(
+                            change_seq=seq,
+                            entity="entry",
+                            op="upsert",
+                            entity_id=entry.entry_id,
+                            session_id=session_id,
+                            payload={
+                                "session_id": session_id,
+                                "payload": entry.model_dump(mode="json"),
+                            },
+                            origin_device_id="peer",
+                            origin_seq=seq,
+                            created_at=entry.created_at.isoformat(),
+                        )
+                        for seq, entry in enumerate(entries, 1)
+                    ]
+                    summary = await SyncStore(store.database).apply_pulled_changes(
+                        changes
+                    )
+                    assert len(summary.forked_sessions) == 1
+                else:
+                    await store.append(session_id, [AssistantEntry(parts=[])])
                 return result
 
             turn_service.model_gate = model_gate
@@ -784,7 +857,136 @@ def test_retry_recheck_refuses_stale_input_before_claim_without_remembering_fail
                 "error": "retry input requires a failed turn to retry"
             }
             assert runtime.run is None and runtime.failure is None
-            assert len(await turn_service.entries_store.list(session_id)) == 3
+            assert len(await store.list(session_id)) == (
+                2 if change == "sync-replace" else 3
+            )
+
+    asyncio.run(scenario())
+
+
+def test_unchanged_turn_prepares_and_validates_history_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, scripted(tmp_path, [{"text": "Ready."}])
+        ) as (service, session_id):
+            store = service.entries_store
+            await store.append(
+                session_id, [UserEntry(text="Hello"), AssistantEntry(parts=[])]
+            )
+            validate = Mock(wraps=ENTRY.validate_json)
+            prepare = Mock(wraps=TurnService.history_appends)
+            phase = Mock(wraps=has_probe_done)
+            monkeypatch.setattr(ENTRY, "validate_json", validate)
+            monkeypatch.setattr(TurnService, "history_appends", staticmethod(prepare))
+            monkeypatch.setattr("verstehen.session.turns.has_probe_done", phase)
+            run = await start(service, session_id)
+            assert validate.call_count == 2
+            prepare.assert_called_once()
+            phase.assert_called_once()
+            await completed(run)
+
+    asyncio.run(scenario())
+
+
+def test_phase_change_during_preparation_resolves_again_outside_the_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            assert "plan_init" in {tool.name for tool in info.function_tools}
+            yield "The teacher is ready."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session_id):
+            runtime = service.runtimes.get(session_id)
+            resolve = service.resolver_service.resolve
+            roles = []
+
+            async def resolve_model(role, session=None):
+                if role in ("prober", "teacher") and len(roles) < 2:
+                    assert not runtime.lock.locked()
+                    roles.append(role)
+                return await resolve(role, session)
+
+            async def finish_probe(*args):
+                async with runtime.lock:
+                    await service.entries_store.append(
+                        session_id,
+                        [
+                            AssistantEntry(
+                                parts=[
+                                    ToolCallPart(
+                                        tool_call_id="done",
+                                        tool_name="probe_done",
+                                        arguments={},
+                                    )
+                                ]
+                            ),
+                            ToolResultEntry(
+                                tool_call_id="done",
+                                tool_name="probe_done",
+                                text="Assessment saved.",
+                            ),
+                            MarkerEntry(marker_type="probe-handoff", content="Teach"),
+                        ],
+                    )
+
+            service.resolver_service.resolve = resolve_model
+            monkeypatch.setattr(
+                service.compaction_service, "ensure_compacted", finish_probe
+            )
+            await completed(await start(service, session_id))
+            assert roles == ["prober", "teacher"]
+            entries = await service.entries_store.list(session_id)
+            assert isinstance(entries[-1], AssistantEntry)
+            part = entries[-1].parts[0]
+            assert part.type == "text" and part.text == "The teacher is ready."
+
+    asyncio.run(scenario())
+
+
+def test_wake_compaction_counts_jobs_queued_during_model_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, scripted(tmp_path, [{"text": "Both results received."}])
+        ) as (service, session_id):
+            delivery = service.runtimes.get(session_id).delivery
+            first = MarkerEntry(marker_type="subagent-abort", content="First job")
+            second = MarkerEntry(marker_type="subagent-abort", content="Second job")
+            third = MarkerEntry(marker_type="subagent-abort", content="Third job")
+            delivery.add("job_result", first)
+            gate = service.model_gate
+            cargo = []
+
+            async def add_result_during_admission(state):
+                result = await gate(state)
+                delivery.add("job_result", second)
+                return result
+
+            async def record_cargo(
+                session_id, role, resolved, pending, omitted, transcript
+            ):
+                cargo.extend(pending)
+                delivery.add("job_result", third)
+
+            service.model_gate = add_result_during_admission
+            monkeypatch.setattr(
+                service.compaction_service, "ensure_compacted", record_cargo
+            )
+            result = await service.start(session_id, TurnInput(type="steers"))
+            assert isinstance(result, TurnState) and result.run is not None
+            await completed(result.run)
+            assert cargo == [first, second]
+            assert (await service.entries_store.list(session_id))[:3] == [
+                first,
+                second,
+                third,
+            ]
 
     asyncio.run(scenario())
 
@@ -793,7 +995,7 @@ def test_unexpected_error_before_claim_is_500_and_not_remembered(tmp_path: Path)
     async def scenario():
         async with turn_service_context(tmp_path) as (turn_service, session_id):
 
-            async def fail(state):
+            async def fail(state, *, for_handoff):
                 raise ValueError("Unexpected validation failure")
 
             turn_service.validate = fail
@@ -801,6 +1003,7 @@ def test_unexpected_error_before_claim_is_500_and_not_remembered(tmp_path: Path)
                 session_id, TurnInput(type="text", text="Hello")
             )
             assert isinstance(result, Refused) and result.status == 500
+            assert result.reason == {"error": "Unexpected validation failure"}
             runtime = turn_service.runtimes.get(session_id)
             assert runtime.run is None and runtime.failure is None
             assert await turn_service.entries_store.list(session_id) == []

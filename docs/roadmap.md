@@ -155,6 +155,11 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **A model change during turn preparation can leave the earlier model selected for that turn.**
+  LearnHarness (`069a6a11`, `src/server/chat-handler.ts`, `submissionIsCurrent`) checks the
+  selected model again before accepting fresh input and returns 412 if it changed. Verstehen
+  checks the input again after compaction but resolves the model again only if the role changes.
+  Wave 2 preserves existing behavior. Changing it needs a matching draft-retention path in the UI.
 - **Antigravity is partly checked with the real `agy`** (2026-12-11, Gemini 4 Neon, low): a
   Teaching lesson (probes, teacher handoff, plan, checks), Practice (problem, conclude, next), and
   Chat tool calls with a steer worked. Two of eight lesson replies took 2.5 and 3 minutes, with no
@@ -213,6 +218,10 @@ merges.
   restart ("did not print its port handshake within 15 seconds") and `code-session` at a new shell's
   prompt within 5 s; both passed in the full suite before and on a quiet rerun. Neither flow nor the
   fixture changed on that branch. The timing budgets are load-sensitive; not yet fixed.
+- **Concurrent backend checks on Pixal** (2026-12-12). With several pytest suites running,
+  the model-slot and MCP add/edit cases in `test_settings_proposals.py` failed. All three passed
+  together in isolation. Provider startup, Antigravity restart, completion and Stop checks also
+  timed out under load and passed individually. The session suite passed on rerun.
 - **Sidecar startup under concurrent verification** (2026-12-11, `feat/side-chat-prompt-settings`).
   `antigravity-lessons`, `setup-dialog`, and `compaction-settle` timed out at the 15 s port handshake
   while the full backend suite ran alongside Playwright. All three passed with one Playwright worker

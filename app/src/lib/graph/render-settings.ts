@@ -76,14 +76,6 @@ export const DEPTH_BASE_RADIUS_RANGE = { min: 55, max: 880 } as const;
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-/** Nearest ladder entry; ties break low. */
-export function snapToLadder(value: number, ladder: readonly number[]): number {
-	return ladder.reduce(
-		(best, stop) => (Math.abs(stop - value) < Math.abs(best - value) ? stop : best),
-		ladder[0]
-	);
-}
-
 export function ladderIndex(value: number, ladder: readonly number[]): number {
 	let best = 0;
 	for (let i = 1; i < ladder.length; i++)

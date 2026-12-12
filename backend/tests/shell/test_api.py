@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -5,6 +6,10 @@ from fastapi.testclient import TestClient
 
 from verstehen.app import create_app
 from verstehen.config import Settings
+from verstehen.plugins.service import PluginService
+from verstehen.providers.chatgpt.adapter import ChatGPTAccountAdapter
+from verstehen.session.events import Notification
+from verstehen.terminal.service import TerminalService
 
 TOKEN = "test-token-" * 8
 
@@ -18,6 +23,68 @@ def test_health_ok_with_token(tmp_path: Path):
         response = client.get("/api/health", headers={"x-verstehen-token": TOKEN})
         assert response.status_code == 200
         assert response.json() == {"status": "ok", "desktop": True}
+
+
+def test_shutdown_closes_later_services_if_an_earlier_close_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    calls: list[str] = []
+    close_terminals = TerminalService.close_all
+    close_chatgpt = ChatGPTAccountAdapter.close
+
+    async def fail_terminal_close(service: TerminalService) -> None:
+        await close_terminals(service)
+        calls.append("terminals")
+        raise RuntimeError("Terminal shutdown failed")
+
+    async def record_chatgpt_close(adapter: ChatGPTAccountAdapter) -> None:
+        await close_chatgpt(adapter)
+        calls.append("chatgpt")
+
+    monkeypatch.setattr(TerminalService, "close_all", fail_terminal_close)
+    monkeypatch.setattr(ChatGPTAccountAdapter, "close", record_chatgpt_close)
+    with (
+        pytest.raises(RuntimeError, match="Terminal shutdown failed"),
+        desktop_client(tmp_path),
+    ):
+        pass
+    assert calls == ["terminals", "chatgpt"]
+
+
+def test_shutdown_awaits_the_plugin_notification_watcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    started = asyncio.Event()
+    stopped = False
+    close_terminals = TerminalService.close_all
+
+    async def watch_turn(service: PluginService, session_id: str) -> None:
+        nonlocal stopped
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            await asyncio.sleep(0)
+            stopped = True
+
+    async def check_watcher_closed(service: TerminalService) -> None:
+        try:
+            assert stopped
+        finally:
+            await close_terminals(service)
+
+    async def publish_turn() -> None:
+        app.state.notifications.publish(
+            Notification(type="turn-settled", session_id="lesson", kind="teach")
+        )
+        await asyncio.wait_for(started.wait(), timeout=5)
+
+    monkeypatch.setattr(PluginService, "turn_settled", watch_turn)
+    monkeypatch.setattr(TerminalService, "close_all", check_watcher_closed)
+    app = create_app(Settings(tmp_path))
+    with TestClient(app) as client:
+        assert client.portal is not None
+        client.portal.call(publish_turn)
 
 
 def test_missing_token_is_refused(tmp_path: Path):

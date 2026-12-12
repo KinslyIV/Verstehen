@@ -90,9 +90,8 @@ imports PySide6 (a ruff rule enforces it), and it starts `api` through `create_a
 
 ## One turn, end to end
 
-A learner sends a message. The stages are methods of `TurnService` in
-[`session/turns.py`](../backend/src/verstehen/session/turns.py); each returns `Refused(status, reason)`
-or `Continue(state)`.
+[`TurnService.start`](../backend/src/verstehen/session/turns.py) checks the learner's input
+and starts inference. It returns early on refusal or when the input needs no model response.
 
 1. `POST /api/sessions/{id}/input` → `api/sessions.py` `input_session` → `TurnService.start`.
 2. `validate`: under the runtime lock, read the entries, build the input's entries
@@ -102,11 +101,15 @@ or `Continue(state)`.
    `has_probe_done`) and ask `ProviderPolicy.admit` for foreground or background use.
 4. `compaction_gate`: `CompactionService.ensure_compacted` summarizes first if the context is over
    the limit.
-5. `claim_and_write_ahead`: claim the turn, add any side-chat updates, and save the input
-   **before** inference. `turn-started` is published; the first message also starts the title.
-6. `build_agent`: compose the prompt (`teaching/prompts.compose_instructions`) and build the prober
-   or teacher with its tools and the `ContextUpdates` capability.
-7. `run_background` → `run`: stream the agent (`agent.iter`) as an asyncio task. Every model
+5. `claim_and_write_ahead` checks for writes under the lock. A changed transcript triggers
+   a fresh input check. Runtime steering always uses the latest queue.
+   A change of role sends preparation back to model selection. Otherwise, add side-chat updates,
+   claim the turn, publish `turn-started` and save the input **before** inference. The first
+   message also starts the title.
+6. `build_agent` composes the prompt and prepares one `ConversationAgentConfig` per turn.
+   Each role adds its own tools and capabilities. Antigravity handles steering through its own
+   loop, so its configuration omits `ContextUpdates`.
+7. `start` schedules `run` as an asyncio task. For the standard agent loop, every model
    request first runs `take_context_updates`, which injects queued job results, composer steers,
    and side-chat exchanges. Events go to the `TurnRun` log and out over
    `GET /api/sessions/{id}/stream`. A question tool defers, so the run ends with the question

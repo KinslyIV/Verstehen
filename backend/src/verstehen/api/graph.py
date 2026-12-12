@@ -83,13 +83,6 @@ router = APIRouter(
 )
 
 
-def refusal(error: GraphRefused) -> JSONResponse:
-    body = {"error": str(error)}
-    if error.code is not None:
-        body["code"] = error.code
-    return JSONResponse(body, status_code=error.status)
-
-
 async def json_body(request: Request, *, organization: bool = False) -> object:
     if not organization:
         try:
@@ -121,10 +114,7 @@ async def get_titles(graph_service: GraphServiceDependency):
 
 @router.delete("/nodes/{id}", response_model=NodeDeleted)
 async def delete_node(id: str, graph_service: GraphServiceDependency):
-    try:
-        return await graph_service.delete_node(id)
-    except GraphRefused as error:
-        return refusal(error)
+    return await graph_service.delete_node(id)
 
 
 @router.get("/sources", response_model=SourceDirectory)
@@ -141,8 +131,8 @@ async def get_sources(graph_service: GraphServiceDependency):
 async def organize_sources(request: Request, graph_service: GraphServiceDependency):
     try:
         return await graph_service.organize(await json_body(request, organization=True))
-    except GraphRefused as error:
-        return refusal(error)
+    except GraphRefused:
+        raise
     except Exception:
         return JSONResponse(
             {"error": "Could not save source organization."}, status_code=500
@@ -155,8 +145,8 @@ async def delete_sources(request: Request, graph_service: GraphServiceDependency
         return await graph_service.delete_sources(
             await json_body(request, organization=True)
         )
-    except GraphRefused as error:
-        return refusal(error)
+    except GraphRefused:
+        raise
     except Exception:
         return JSONResponse(
             {
@@ -168,10 +158,7 @@ async def delete_sources(request: Request, graph_service: GraphServiceDependency
 
 @router.put("/positions", response_model=PositionsSaved)
 async def put_positions(request: Request, graph_service: GraphServiceDependency):
-    try:
-        return await graph_service.positions(await json_body(request))
-    except GraphRefused as error:
-        return refusal(error)
+    return await graph_service.positions(await json_body(request))
 
 
 @router.get("/render-settings", response_model=GraphRenderSettings | None)
@@ -181,10 +168,7 @@ async def get_render_settings(graph_service: GraphServiceDependency):
 
 @router.put("/render-settings", response_model=GraphRenderSettings)
 async def put_render_settings(request: Request, graph_service: GraphServiceDependency):
-    try:
-        return await graph_service.save_render_settings(await json_body(request))
-    except GraphRefused as error:
-        return refusal(error)
+    return await graph_service.save_render_settings(await json_body(request))
 
 
 @router.get("/costs", response_model=GraphCostSummary)
@@ -234,8 +218,8 @@ async def extract_coverage(request: Request):
         if task is None:
             return JSONResponse({"started": False}, status_code=200)
         return ExtractionStarted()
-    except GraphRefused as error:
-        return refusal(error)
+    except GraphRefused:
+        raise
     except ResolutionError as error:
         return JSONResponse(error.envelope(), status_code=503)
     except Exception as error:

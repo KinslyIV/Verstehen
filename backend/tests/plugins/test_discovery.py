@@ -2,6 +2,7 @@ import asyncio
 import json
 import shutil
 from pathlib import Path
+from stat import S_IMODE
 
 import pytest
 
@@ -253,6 +254,15 @@ def test_the_enable_choice_survives_a_new_service(tmp_path: Path):
     assert discover(tmp_path)["sample"].enabled is True
     PluginsStore(tmp_path).set_enabled("sample", False)
     assert discover(tmp_path)["sample"].enabled is False
+
+
+def test_replacing_plugin_state_keeps_it_private(tmp_path: Path):
+    store = PluginsStore(tmp_path)
+    store.path.write_text('{"enabled":{"sample":true}}')
+    store.path.chmod(0o644)
+    store.set_enabled("sample", False)
+    assert store.read().enabled == {"sample": False}
+    assert S_IMODE(store.path.stat().st_mode) == 0o600
 
 
 def test_server_mode_discovers_nothing(tmp_path: Path):

@@ -795,9 +795,11 @@ def test_helper_has_no_tools_uses_session_model_and_side_question_script_role(
                 yield ""
 
             found[1].models_by_id["fake"] = FunctionModel(stream_function=wrong_model)
-            await turns.sessions_store.set_model(
+            await turns.sessions_store.update(
                 session_id,
-                ModelPick(account="fake", model="fake-claude", thinking_level="medium"),
+                pick=ModelPick(
+                    account="fake", model="fake-claude", thinking_level="medium"
+                ),
             )
             finished = await finish(
                 service,

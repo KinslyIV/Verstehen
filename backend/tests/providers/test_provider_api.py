@@ -213,6 +213,7 @@ def test_settings_api_floors_clears_and_validates_the_compaction_limit(tmp_path:
 
 def test_session_model_pick_and_patch_do_not_change_default_and_default_route_does(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     with configured_client(tmp_path) as client:
         before = client.get("/api/settings").json()
@@ -223,11 +224,42 @@ def test_session_model_pick_and_patch_do_not_change_default_and_default_route_do
         url = f"/api/sessions/{session_id}"
         assert client.get(url).json()["thinking_level"] == "low"
         assert client.get("/api/settings").json() == before
+        state = cast(FastAPI, client.app).state
+        service = state.session_service
+        normalize = service.resolver_service.normalize
+
+        async def normalize_after_rename(pick, kind):
+            assert await service.sessions_store.rename(session_id, "Newer title")
+            return await normalize(pick, kind)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(service.resolver_service, "normalize", normalize_after_rename)
+            assert client.patch(
+                url, json={"model": {"account": "fake", "model": "fake-title"}}
+            ).json() == {"title": "Newer title"}
+        saved = client.get(url).json()
+        assert saved["title"] == "Newer title"
+        assert saved["model_id"] == "fake-title"
+        assert saved["thinking_level"] == "low"
+
+        published = []
+        monkeypatch.setattr(service.notifications, "publish", published.append)
         assert client.patch(
-            url, json={"model": {"account": "fake", "model": "fake-title"}}
-        ).json() == {"title": "Plants"}
-        assert client.get(url).json()["model_id"] == "fake-title"
-        assert client.get(url).json()["thinking_level"] == "low"
+            url, json={"title": "  More plants  ", "model": chosen}
+        ).json() == {"title": "More plants"}
+        assert [
+            event.session_id for event in published if event.type == "chats-changed"
+        ] == [session_id]
+        assert client.portal is not None
+        changes, _, _ = client.portal.call(state.sync_store.list_changes_since, 0)
+        rows = [change for change in changes if change.entity_id == session_id]
+        assert len(rows) == 4  # Create, concurrent rename, model-only, combined.
+        payload = rows[-1].payload
+        assert (payload["title"], payload["model_id"], payload["thinking_level"]) == (
+            "More plants",
+            "fake",
+            "low",
+        )
         assert client.get("/api/settings").json() == before
         assert client.post("/api/settings/default-model", json=chosen).json() == chosen
         after = client.get("/api/settings").json()
@@ -255,7 +287,7 @@ def test_unusable_model_create_patch_and_input_return_reason_without_mutation(
         assert client.get(url).json() == before
         response = client.patch(
             url,
-            json={"title": " ", "model": {"account": "fake", "model": "fake-title"}},
+            json={"title": " ", "model": invalid},
         )
         assert response.status_code == 400
         assert client.get(url).json() == before
