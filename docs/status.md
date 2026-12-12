@@ -1,10 +1,12 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-11 (lesson quotes; Station Practice; Antigravity lessons; editable extraction prompts and
-> learner-approved Chat graph proposals).
+> PRs. Last update: 2026-12-12 (ChatGPT model discovery).
 
 ## Where we are
+
+- **ChatGPT discovery:** Settings → Models → Refresh model lists now includes new models before
+  bundled pricing data knows their IDs. Known incompatible families stay out of the picker.
 
 - **Lesson quotes** ([plan](plans/lesson-quotes.md)): selecting tutor text, questions and problems included, offers **Ask** (quote it
   into your message, the open question's notes, or the open problem's thinking) and **Side chat** on

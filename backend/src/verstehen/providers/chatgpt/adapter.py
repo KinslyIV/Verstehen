@@ -30,6 +30,12 @@ REQUEST_TOO_LARGE_RE = re.compile(
     re.IGNORECASE,
 )
 TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token"
+INCOMPATIBLE_MODEL = re.compile(
+    r"(?:text-embedding|text-moderation|omni-moderation|dall-e|sora|whisper|tts|"
+    r"chatgpt-image|gpt-image|gpt-live|gpt-3\.5-turbo-instruct|babbage|davinci|"
+    r"gpt-4o-(?:mini-)?search-preview|gpt-5-search-api|"
+    r"gpt-(?:4o-(?:mini-)?)?(?:audio|realtime|transcribe|tts))(?:-|$)"
+)
 
 
 class ChatGPTAccountAdapter:
@@ -233,13 +239,12 @@ class ChatGPTAccountAdapter:
                 model_id = name = entry.get("id")
             if (
                 not isinstance(model_id, str)
-                or not model_id
+                or not model_id.strip()
                 or not isinstance(name, str)
+                or INCOMPATIBLE_MODEL.match(model_id)
             ):
                 continue
-            catalog = catalog_model(model_id, name, provider)
-            if catalog is not None:
-                models.append(catalog)
+            models.append(catalog_model(model_id, name, provider))
         return models
 
     async def build_model(self, account: Account, pick: ModelPick) -> Model:

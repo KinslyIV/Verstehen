@@ -94,9 +94,12 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   Code login is personal use only; Verstehen is never distributed with it.
 - **ChatGPT** uses Pydantic AI's `openai-chatgpt` provider: browser OAuth on the loopback port
   1455, one pending sign-in at a time, five-minute expiry. Models come from the account's
-  `/v1/models`, kept only when Pydantic AI's model data knows them. The adapter accepts
-  the visibility-filtered `models` list and the public API's `data` list, which uses the model
-  ID as its display label. A stateless request keeps its newest images within 30 MiB and replaces
+  `/v1/models`. The adapter accepts visible `models` entries and the public API's `data` list,
+  which uses the model ID as its display label. It skips known incompatible families (embedding,
+  moderation, media, realtime, Chat Completions search and legacy completions).
+  Pydantic AI's resolved profile supplies
+  thinking levels, image support and context window; missing pricing data never hides a model.
+  A stateless request keeps its newest images within 30 MiB and replaces
   older ones with a note; an HTTP 413 surfaces as "request too large". A refused login renewal (any 4xx except 429 from the token endpoint)
   marks the account "sign in again" and logs OpenAI's error code; server errors, 429, and network
   failures stay retryable. The list is cached per account

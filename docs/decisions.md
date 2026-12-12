@@ -380,8 +380,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **The user never enters a model's context limit.**
 - **ChatGPT model lists are cached** per account for the process's lifetime; LH refreshes every turn.
 - **ChatGPT model catalog accepts the public API's `data` list by model ID** as well as the
-  visibility-filtered `models` list. LH accepts only the latter. In either format Verstehen
-  keeps models only when its model metadata recognizes the ID.
+  visibility-filtered `models` list. LH accepts only the latter. In both formats Verstehen
+  excludes known incompatible families but does not require a match in `genai-prices`.
 - **Setup adds accounts in a nested Settings → Accounts dialog**, not its own connect step.
 - **A Claude Code stream the CLI drops and retries is not rolled back** (LH `e3cfff6e`). The
   Python SDK drops `abandoned_blocks`, and streamed text has already reached the learner, so the
