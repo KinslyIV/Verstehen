@@ -1,5 +1,6 @@
 import asyncio
-from contextlib import AsyncExitStack
+from contextlib import nullcontext
+from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -7,14 +8,14 @@ from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
 from verstehen.api.sessions import ApiError, Ok
-from verstehen.session.events import Notification, Notifications
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.store.sync import (
     AcceptedChange,
+    InboundPush,
     InvalidSyncPayloadError,
     SyncChange,
+    SyncStatus,
     SyncStore,
-    validate_inbound_change,
 )
 from verstehen.store.sync_log import SESSION_OWNED_ENTITIES
 from verstehen.sync.images import (
@@ -24,19 +25,29 @@ from verstehen.sync.images import (
     missing_local_images,
     save_verified_image,
 )
-from verstehen.sync.prompts import (
-    make_prompt_tx_hooks,
-    scan_prompts,
+from verstehen.sync.prompts import make_prompt_tx_hooks, record_prompt_snapshot
+from verstehen.sync.service import (
+    SyncService,
+    emit_sync_notifications,
+    lock_sync_sessions,
 )
+
+
+def get_sync_service(request: Request) -> SyncService:
+    return request.app.state.sync_service
 
 
 def get_sync_store(request: Request) -> SyncStore:
     return request.app.state.sync_store
 
 
+SyncServiceDependency = Annotated[SyncService, Depends(get_sync_service)]
 SyncStoreDependency = Annotated[SyncStore, Depends(get_sync_store)]
 
 router = APIRouter(responses={401: {"model": ApiError}, 404: {"model": ApiError}})
+status_router = APIRouter(
+    responses={400: {"model": ApiError}, 404: {"model": ApiError}}
+)
 
 
 class SchemaMismatchError(ApiError):
@@ -88,15 +99,14 @@ def _missing_images_response(missing: list[str]) -> JSONResponse:
 
 def _applicable_changes(
     changes: list[SyncChange],
-    change_sessions: list[str | None],
     tombstoned: set[str],
     busy_sessions: set[str],
 ) -> list[SyncChange]:
     """Changes the server will apply: not for a deleted session (its delete row itself still counts) or a busy one."""
     return [
         change
-        for change, sid in zip(changes, change_sessions, strict=True)
-        if sid is None
+        for change in changes
+        if (sid := change.session_id) is None
         or sid not in busy_sessions
         and not (
             sid in tombstoned
@@ -134,109 +144,48 @@ async def sync_push(
     if body.schema_version != server_schema:
         return _schema_mismatch_response(server_schema, body.schema_version)
 
-    session_ids: set[str] = set()
-    change_sessions: list[str | None] = []
-    try:
-        for change in body.changes:
-            derived_sid = validate_inbound_change(change)
-            change_sessions.append(derived_sid)
-            if derived_sid is not None:
-                session_ids.add(derived_sid)
-    except InvalidSyncPayloadError as error:
-        return JSONResponse(
-            InvalidSyncPayloadResponse(error=str(error)).model_dump(),
-            status_code=400,
-        )
-
     data_dir = request.app.state.data_dir
-    tombstoned = await sync_store.tombstoned_sessions(session_ids)
-    image_refs = extract_image_refs(
-        _applicable_changes(body.changes, change_sessions, tombstoned, set()),
-        data_dir,
-    )
-    missing = await asyncio.to_thread(missing_local_images, data_dir, image_refs)
-    if missing:
-        return _missing_images_response(missing)
-
     runtimes: RuntimeRegistry = request.app.state.runtimes
     prompt_lock: asyncio.Lock = request.app.state.prompt_lock
     origin_device_id = str(request.state.device_id)
     write_winners, rollback_winners = make_prompt_tx_hooks(data_dir)
 
     try:
-        async with prompt_lock:
-            async with AsyncExitStack() as stack:
-                for sid in sorted(session_ids):
-                    await stack.enter_async_context(runtimes.get(sid).lock)
-                busy_sessions = {
-                    sid
-                    for sid in session_ids
-                    if runtimes.get(sid).run is not None
-                    or runtimes.get(sid).compaction is not None
-                }
-                async with (
-                    request.app.state.prompt_edit_lock,
-                    AsyncExitStack() as images_stack,
-                ):
-                    if image_refs:
-                        await images_stack.enter_async_context(
-                            request.app.state.images_lock
-                        )
-                        tombstoned = await sync_store.tombstoned_sessions(session_ids)
-                        missing = await asyncio.to_thread(
-                            missing_local_images,
-                            data_dir,
-                            extract_image_refs(
-                                _applicable_changes(
-                                    body.changes,
-                                    change_sessions,
-                                    tombstoned,
-                                    busy_sessions,
-                                ),
-                                data_dir,
-                            ),
-                        )
-                        if missing:
-                            return _missing_images_response(missing)
-                    (
-                        accepted,
-                        skipped,
-                        server_seq,
-                        summary,
-                    ) = await sync_store.apply_server_push(
-                        body.changes,
-                        origin_device_id=origin_device_id,
-                        busy_sessions=busy_sessions,
-                        on_prompt_winners=write_winners,
-                        on_prompt_rollback=rollback_winners,
+        push = InboundPush(body.changes)
+        async with (
+            prompt_lock,
+            lock_sync_sessions(runtimes, push.session_ids) as busy_sessions,
+            request.app.state.prompt_edit_lock,
+        ):
+            tombstoned = await sync_store.tombstoned_sessions(push.session_ids)
+            applicable = _applicable_changes(push.changes, tombstoned, busy_sessions)
+            image_refs = extract_image_refs(applicable, data_dir)
+            async with request.app.state.images_lock if image_refs else nullcontext():
+                if image_refs:
+                    missing = await asyncio.to_thread(
+                        missing_local_images, data_dir, image_refs
                     )
+                    if missing:
+                        return _missing_images_response(missing)
+                (
+                    accepted,
+                    skipped,
+                    server_seq,
+                    summary,
+                ) = await sync_store.apply_server_push(
+                    push,
+                    origin_device_id=origin_device_id,
+                    busy_sessions=busy_sessions,
+                    on_prompt_winners=write_winners,
+                    on_prompt_rollback=rollback_winners,
+                )
     except InvalidSyncPayloadError as error:
         return JSONResponse(
             InvalidSyncPayloadResponse(error=str(error)).model_dump(),
             status_code=400,
         )
 
-    notifications: Notifications = request.app.state.notifications
-    for sid in sorted(summary.chats_changed):
-        notifications.publish(
-            Notification(type="chats-changed", session_id=sid, from_sync=True)
-        )
-    for sid in sorted(summary.jobs_changed):
-        notifications.publish(
-            Notification(type="jobs-changed", session_id=sid, from_sync=True)
-        )
-    for sid in sorted(summary.side_chats_changed):
-        notifications.publish(
-            Notification(type="side-chats-changed", session_id=sid, from_sync=True)
-        )
-    if summary.graph_revision is not None:
-        notifications.publish(
-            Notification(
-                type="graph-changed",
-                revision=summary.graph_revision,
-                from_sync=True,
-            )
-        )
+    emit_sync_notifications(request.app.state.notifications, summary)
 
     return PushResponse(
         accepted=accepted,
@@ -266,12 +215,7 @@ async def sync_pull(
 
     prompt_lock: asyncio.Lock = request.app.state.prompt_lock
     async with prompt_lock:
-        scan = await asyncio.to_thread(scan_prompts, request.app.state.data_dir)
-        await sync_store.sync_prompt_snapshot(
-            scan.files,
-            skipped_all=scan.skipped_all,
-            skipped_paths=scan.skipped_paths,
-        )
+        await record_prompt_snapshot(sync_store, request.app.state.data_dir)
 
     origin_device_id = str(request.state.device_id)
     changes, latest_seq, has_more = await sync_store.list_changes_since(
@@ -305,3 +249,58 @@ async def sync_upload_image(sha256: str, ext: str, request: Request):
     except ValueError as error:
         return JSONResponse({"error": str(error)}, status_code=400)
     return Ok()
+
+
+class SyncStatusResponse(BaseModel):
+    enabled: bool
+    device_id: str
+    server_url: str | None
+    status: SyncStatus
+    last_pushed_seq: int
+    last_pulled_seq: int
+    last_error: str | None
+    last_sync_at: datetime | None
+    pending_changes: int
+    deferred_sessions: list[str]
+    ssh_user: str | None = None
+    ssh_port: int | None = None
+    server_device_id: str | None = None
+    device_identity_missing: bool = False
+
+
+async def build_sync_status(
+    sync_store: SyncStore, sync_service: SyncService
+) -> SyncStatusResponse:
+    state = await sync_store.read_state()
+    pending = await sync_store.count_pending_push()
+    enabled = bool(state.server_url and sync_service.credentials_store.sync_token())
+    return SyncStatusResponse(
+        enabled=enabled,
+        **state.model_dump(),
+        pending_changes=pending,
+        deferred_sessions=sync_service.deferred_sessions,
+        device_identity_missing=enabled and state.server_device_id is None,
+    )
+
+
+@status_router.get("/api/sync/status", response_model=SyncStatusResponse)
+async def get_sync_status(
+    sync_store: SyncStoreDependency,
+    sync_service: SyncServiceDependency,
+) -> SyncStatusResponse:
+    return await build_sync_status(sync_store, sync_service)
+
+
+@status_router.post("/api/sync/now", response_model=SyncStatusResponse)
+async def trigger_sync_now(
+    sync_store: SyncStoreDependency,
+    sync_service: SyncServiceDependency,
+):
+    state = await sync_store.read_state()
+    if not state.server_url or not sync_service.credentials_store.sync_token():
+        return JSONResponse(
+            {"error": "Sync is not configured."},
+            status_code=400,
+        )
+    await sync_service.sync_now()
+    return await build_sync_status(sync_store, sync_service)

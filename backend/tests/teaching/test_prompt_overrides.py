@@ -20,7 +20,11 @@ from verstehen.sync.prompt_overrides import (
     PromptOverridesService,
     UnknownPromptSegment,
 )
-from verstehen.sync.prompts import make_prompt_tx_hooks, write_prompt_file
+from verstehen.sync.prompts import (
+    make_prompt_tx_hooks,
+    record_prompt_snapshot,
+    write_prompt_file,
+)
 from verstehen.sync.service import SyncService
 from verstehen.teaching.prompts import (
     CHAT_SHARED_FRAGMENTS,
@@ -332,6 +336,25 @@ def test_edits_use_the_shared_prompt_lock_and_announce_file_changes(tmp_path: Pa
                 await service.save("teacher/99-missing.md", "x")
             with pytest.raises(MissingPromptOverride):
                 await service.set_enabled(SEGMENT, True)
+
+    asyncio.run(run())
+
+
+def test_skipped_prompt_folder_is_not_synced_as_a_deletion(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            store = SyncStore(database)
+            write_prompt_file(tmp_path, "teacher/base.md", "original")
+            await record_prompt_snapshot(store, tmp_path)
+            pending = await store.list_pending_push()
+            assert len(pending) == 1
+            folder = tmp_path / "prompts" / "teacher"
+            outside = folder.rename(tmp_path / "outside")
+            (outside / "base.md").write_text("not an override")
+            folder.symlink_to(outside, target_is_directory=True)
+            await record_prompt_snapshot(store, tmp_path)
+            assert await store.list_pending_push() == pending
 
     asyncio.run(run())
 

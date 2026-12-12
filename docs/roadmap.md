@@ -170,7 +170,8 @@ merges.
   `AREA='session sidechat teaching store sync shell'`, the 403 and 413 cases of
   `pdf-viewer.svelte.test.ts` end with a pdf.js `ResponseException` after their test finished, so
   Vitest exits 1 although every test passes (also on `199d77c`, before lesson quotes). The file
-  passes alone and in smaller area sets.
+  passes alone and in smaller area sets. On 2026-12-12, a full Wave 1 run also leaked the 404
+  rejection from `http_404_shows_a_clear_file_error` despite all 1,026 tests passing.
 - **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
   `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
@@ -215,7 +216,8 @@ merges.
 - **Sidecar startup under concurrent verification** (2026-12-11, `feat/side-chat-prompt-settings`).
   `antigravity-lessons`, `setup-dialog`, and `compaction-settle` timed out at the 15 s port handshake
   while the full backend suite ran alongside Playwright. All three passed with one Playwright worker
-  after the backend run ended.
+  after the backend run ended. On 2026-12-12, `settings-sync` also missed the handshake once
+  during parallel Wave 1 work, then passed five reruns. The cause is not confirmed.
 - **`test_the_window_shows_why_the_server_did_not_start` under full `make check` on Pixal.**
   It failed in two full runs on `t3/code-agent-extraction` (2026-12-02): first the probe read the page at a
   fixed 4 s while it still said *Starting Verstehen…*; the probe now waits for the starting page
