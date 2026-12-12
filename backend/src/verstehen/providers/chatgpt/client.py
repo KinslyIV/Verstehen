@@ -4,7 +4,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx2
-from genai_prices.data_snapshot import get_snapshot
 from openai import APIError
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelAPIError
@@ -51,13 +50,7 @@ class AccountProvider(OpenAIChatGPTProvider):
 
 def catalog_model(
     model_id: str, name: str, provider: OpenAIChatGPTProvider
-) -> CatalogModel | None:
-    try:
-        get_snapshot().find_provider_model(
-            model_id, provider=None, provider_id="openai", provider_api_url=None
-        )
-    except LookupError:
-        return None
+) -> CatalogModel:
     model = OpenAIResponsesModel(model_id, provider=provider)
     profile = cast(OpenAIModelProfile, model.profile)
     efforts = profile.get("openai_reasoning_efforts", frozenset())

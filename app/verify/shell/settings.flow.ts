@@ -60,6 +60,17 @@ test('settings', async ({ page, request }) => {
 	await expect(page.getByRole('button', { name: 'Choose Vision model' })).toContainText(
 		'Scripted teacher'
 	);
+	await page.route('**/api/models', async (route) => {
+		const response = await route.fetch();
+		const catalog = await response.json();
+		catalog.accounts[0].models.push({
+			id: 'gpt-6.3-astra',
+			name: 'gpt-6.3-astra',
+			thinking_levels: [],
+			context_limit: null
+		});
+		await route.fulfill({ response, json: catalog });
+	});
 	const forced = page.waitForRequest(
 		(item) => item.method() === 'POST' && item.url().endsWith('/api/models/refresh?force=true')
 	);
@@ -68,6 +79,7 @@ test('settings', async ({ page, request }) => {
 	await expect(page.getByText('Models are up to date.')).toBeVisible();
 	await page.getByRole('button', { name: 'Choose Cheap model' }).click();
 	await expect(page.getByRole('tab')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'gpt-6.3-astra' })).toBeVisible();
 	await page.getByRole('button', { name: 'Scripted teacher', exact: true }).click();
 	await expect.poll(async () => (await saved()).models?.cheap?.model).toBe('fake');
 	await page.getByRole('button', { name: 'Scripted title', exact: true }).click();
@@ -76,6 +88,7 @@ test('settings', async ({ page, request }) => {
 		path: test.info().outputPath('settings-models-picker.png'),
 		animations: 'disabled'
 	});
+	await page.unroute('**/api/models');
 	await page.keyboard.press('Escape');
 
 	await page.getByRole('button', { name: 'Lesson', exact: true }).click();
