@@ -163,9 +163,9 @@ class ResolverService:
         self, role: ModelRole, session: Session | None = None
     ) -> ResolvedModel:
         slot = ROLE_SLOT[role]
-        settings = await self.settings_store.read()
         pick = session.model_pick if session is not None and slot == "strong" else None
-        pick = pick or getattr(settings.models, slot)
+        if pick is None:
+            pick = getattr(await self.settings_store.read_models(), slot)
         if pick is None:
             raise ResolutionError("No model configured", [slot])
         account, adapter, catalog = await self.selection(

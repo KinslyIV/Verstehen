@@ -101,7 +101,8 @@ and starts inference. It returns early on refusal or when the input needs no mod
    `has_probe_done`) and ask `ProviderPolicy.admit` for foreground or background use.
 4. `compaction_gate`: `CompactionService.ensure_compacted` summarizes first if the context is over
    the limit.
-5. `claim_and_write_ahead` rechecks the input against the latest entries under the lock.
+5. `claim_and_write_ahead` checks for writes under the lock. A changed transcript triggers
+   a fresh input check. Runtime steering always uses the latest queue.
    A change of role sends preparation back to model selection. Otherwise, add side-chat updates,
    claim the turn, publish `turn-started` and save the input **before** inference. The first
    message also starts the title.

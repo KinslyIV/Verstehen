@@ -6,8 +6,8 @@
 ## Where we are
 
 - **[Simplification, wave 2](plans/simplification.md)** covers turn preparation, provider
-  transports, app shutdown and shared proposal routes. Wave 2B simplifies the startup sequence
-  and shares agent construction across roles. See the [review queue](decisions.md#waiting-for-your-review)
+  transports, app shutdown and shared proposal routes. Turn startup shares agent configuration across roles
+  and reuses unchanged lesson history during preparation. See the [review queue](decisions.md#waiting-for-your-review)
   and the [known gap](roadmap.md#known-gaps) when a model changes during preparation.
 
 - **[Simplification, wave 1](plans/simplification.md):** sync uses one table map for validation, snapshots

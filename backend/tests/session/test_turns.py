@@ -1,17 +1,23 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Literal
+from unittest.mock import Mock
 
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, FunctionModel
 
 from verstehen.api.sessions import notification_frames, turn_frames
+from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.extraction_service import ExtractionService
+from verstehen.graph.model import nodes_and_chains
 from verstehen.jobs.runner import JobRunner
 from verstehen.jobs.workers.admission import WorkerAdmission
+from verstehen.plugins.mcp_servers import read_mcp_access
+from verstehen.plugins.service import PluginService
 from verstehen.providers.accounts import AccountAdapter, AccountsService
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.providers.fake import FakeAccountAdapter, fake_model
@@ -26,6 +32,7 @@ from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
 from verstehen.store.entries import (
+    ENTRY,
     AssistantEntry,
     EntriesStore,
     MarkerEntry,
@@ -38,11 +45,29 @@ from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import Settings, SettingsStore
+from verstehen.store.sync import SyncChange, SyncStore
 from verstehen.store.usage import UsageStore
+from verstehen.teaching.chat import (
+    ChatAccountCatalog,
+    ChatAccountStatus,
+    ChatSearchKeysStatus,
+    chat_tools,
+)
+from verstehen.teaching.chat.tools import no_mcp_access
+from verstehen.teaching.phases import has_probe_done
 
 
 @asynccontextmanager
-async def turn_service_context(tmp_path: Path, model=None):
+async def turn_service_context(
+    tmp_path: Path,
+    model=None,
+    *,
+    accounts: tuple[ChatAccountStatus, ...] = (),
+    search_keys: ChatSearchKeysStatus | None = None,
+    catalog: tuple[ChatAccountCatalog, ...] = (),
+    plugin_service: PluginService | None = None,
+    terminal_available: bool = False,
+):
     async with open_database(tmp_path / "test.db") as database:
         await migrate(database)
         runtimes = RuntimeRegistry()
@@ -64,6 +89,8 @@ async def turn_service_context(tmp_path: Path, model=None):
         policy = ProviderPolicy(settings_store)
         usage_store = UsageStore(database)
         sessions_store = SessionsStore(database)
+        entries_store = EntriesStore(database)
+        prompt_edit_lock = asyncio.Lock()
         notifications = Notifications()
         title_service = TitleService(
             resolver_service, policy, usage_store, sessions_store, notifications
@@ -98,9 +125,9 @@ async def turn_service_context(tmp_path: Path, model=None):
             prompt_edit_lock=asyncio.Lock(),
         )
         turn_service = TurnService(
-            SessionsStore(database),
-            EntriesStore(database),
-            SettingsStore(database),
+            sessions_store,
+            entries_store,
+            settings_store,
             tmp_path,
             resolver_service,
             policy,
@@ -112,7 +139,29 @@ async def turn_service_context(tmp_path: Path, model=None):
             lambda session_id: asyncio.sleep(0, []),
             extraction_service,
             graph_store,
-            asyncio.Lock(),
+            prompt_edit_lock,
+            plugin_service=plugin_service,
+            build_chat_tools=partial(
+                chat_tools,
+                settings_store=settings_store,
+                data_dir=tmp_path,
+                prompt_edit_lock=prompt_edit_lock,
+                read_sessions=sessions_store.list,
+                read_session_by_id=sessions_store.get,
+                read_entries=entries_store.list,
+                read_ledger=graph_store.read,
+                derive_graph=nodes_and_chains,
+                read_accounts_status=lambda: asyncio.sleep(0, accounts),
+                read_search_keys_status=lambda: asyncio.sleep(
+                    0, search_keys or ChatSearchKeysStatus(tavily=False, brave=False)
+                ),
+                read_catalog=lambda: asyncio.sleep(0, catalog),
+                read_mcp_access=partial(read_mcp_access, plugin_service)
+                if plugin_service is not None
+                else no_mcp_access,
+                max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
+                terminal_available=terminal_available,
+            ),
         )
         session = await turn_service.sessions_store.create("Test")
         try:
@@ -744,8 +793,10 @@ def test_stop_clears_pending_cancellation_before_settlement(tmp_path: Path):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("change", ["append", "sync-replace", "other-connection"])
 def test_retry_recheck_refuses_stale_input_before_claim_without_remembering_failure(
     tmp_path: Path,
+    change: str,
 ):
     async def scenario():
         async with turn_service_context(
@@ -754,7 +805,8 @@ def test_retry_recheck_refuses_stale_input_before_claim_without_remembering_fail
             turn_service,
             session_id,
         ):
-            await turn_service.entries_store.append(
+            store = turn_service.entries_store
+            await store.append(
                 session_id,
                 [
                     UserEntry(text="Hello"),
@@ -766,9 +818,36 @@ def test_retry_recheck_refuses_stale_input_before_claim_without_remembering_fail
 
             async def model_gate(state):
                 result = await original(state)
-                await turn_service.entries_store.append(
-                    session_id, [AssistantEntry(parts=[])]
-                )
+                if change == "other-connection":
+                    async with open_database(tmp_path / "test.db") as other:
+                        await EntriesStore(other).append(
+                            session_id, [AssistantEntry(parts=[])]
+                        )
+                elif change == "sync-replace":
+                    entries = [UserEntry(text="Remote turn"), AssistantEntry(parts=[])]
+                    changes = [
+                        SyncChange(
+                            change_seq=seq,
+                            entity="entry",
+                            op="upsert",
+                            entity_id=entry.entry_id,
+                            session_id=session_id,
+                            payload={
+                                "session_id": session_id,
+                                "payload": entry.model_dump(mode="json"),
+                            },
+                            origin_device_id="peer",
+                            origin_seq=seq,
+                            created_at=entry.created_at.isoformat(),
+                        )
+                        for seq, entry in enumerate(entries, 1)
+                    ]
+                    summary = await SyncStore(store.database).apply_pulled_changes(
+                        changes
+                    )
+                    assert len(summary.forked_sessions) == 1
+                else:
+                    await store.append(session_id, [AssistantEntry(parts=[])])
                 return result
 
             turn_service.model_gate = model_gate
@@ -778,7 +857,35 @@ def test_retry_recheck_refuses_stale_input_before_claim_without_remembering_fail
                 "error": "retry input requires a failed turn to retry"
             }
             assert runtime.run is None and runtime.failure is None
-            assert len(await turn_service.entries_store.list(session_id)) == 3
+            assert len(await store.list(session_id)) == (
+                2 if change == "sync-replace" else 3
+            )
+
+    asyncio.run(scenario())
+
+
+def test_unchanged_turn_prepares_and_validates_history_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def scenario():
+        async with turn_service_context(
+            tmp_path, scripted(tmp_path, [{"text": "Ready."}])
+        ) as (service, session_id):
+            store = service.entries_store
+            await store.append(
+                session_id, [UserEntry(text="Hello"), AssistantEntry(parts=[])]
+            )
+            validate = Mock(wraps=ENTRY.validate_json)
+            prepare = Mock(wraps=TurnService.history_appends)
+            phase = Mock(wraps=has_probe_done)
+            monkeypatch.setattr(ENTRY, "validate_json", validate)
+            monkeypatch.setattr(TurnService, "history_appends", staticmethod(prepare))
+            monkeypatch.setattr("verstehen.session.turns.has_probe_done", phase)
+            run = await start(service, session_id)
+            assert validate.call_count == 2
+            prepare.assert_called_once()
+            phase.assert_called_once()
+            await completed(run)
 
     asyncio.run(scenario())
 
@@ -851,6 +958,7 @@ def test_wake_compaction_counts_jobs_queued_during_model_admission(
             delivery = service.runtimes.get(session_id).delivery
             first = MarkerEntry(marker_type="subagent-abort", content="First job")
             second = MarkerEntry(marker_type="subagent-abort", content="Second job")
+            third = MarkerEntry(marker_type="subagent-abort", content="Third job")
             delivery.add("job_result", first)
             gate = service.model_gate
             cargo = []
@@ -860,8 +968,11 @@ def test_wake_compaction_counts_jobs_queued_during_model_admission(
                 delivery.add("job_result", second)
                 return result
 
-            async def record_cargo(session_id, role, resolved, pending, omitted):
+            async def record_cargo(
+                session_id, role, resolved, pending, omitted, transcript
+            ):
                 cargo.extend(pending)
+                delivery.add("job_result", third)
 
             service.model_gate = add_result_during_admission
             monkeypatch.setattr(
@@ -871,6 +982,11 @@ def test_wake_compaction_counts_jobs_queued_during_model_admission(
             assert isinstance(result, TurnState) and result.run is not None
             await completed(result.run)
             assert cargo == [first, second]
+            assert (await service.entries_store.list(session_id))[:3] == [
+                first,
+                second,
+                third,
+            ]
 
     asyncio.run(scenario())
 

@@ -142,14 +142,14 @@ def test_a_marker_is_still_plain_text_and_ignores_images(tmp_path: Path):
 def test_text_input_needs_text_or_images_and_keeps_the_images(tmp_path: Path):
     image = stored_image(tmp_path)
     for text in (None, "", "  "):
-        state = TurnState("s", TurnInput(type="text", text=text), NO_RUNTIME, [])
+        state = TurnState("s", TurnInput(type="text", text=text), NO_RUNTIME)
         with pytest.raises(ValueError, match="non-empty text or images"):
             TurnService.input_appends(state)
-    state = TurnState("s", TurnInput(type="text", images=[image]), NO_RUNTIME, [])
+    state = TurnState("s", TurnInput(type="text", images=[image]), NO_RUNTIME)
     (entry,) = TurnService.input_appends(state)
     assert isinstance(entry, UserEntry)
     assert (entry.text, entry.images) == ("", [image])
-    other = TurnState("s", TurnInput(type="continue", images=[image]), NO_RUNTIME, [])
+    other = TurnState("s", TurnInput(type="continue", images=[image]), NO_RUNTIME)
     with pytest.raises(ValueError, match="images are only accepted on text input"):
         TurnService.input_appends(other)
 
@@ -498,7 +498,7 @@ def test_deleting_a_session_keeps_an_image_a_live_steer_in_another_session_holds
         async def save_the_steer() -> None:
             runtime = state.runtimes.get(live_id)
             run = runtime.run = TurnRun()
-            turn = TurnState(live_id, TurnInput(type="text"), runtime, [], run=run)
+            turn = TurnState(live_id, TurnInput(type="text"), runtime, run=run)
             run.finishing = True
             await state.turn_service.settle(turn, [steer])
 
@@ -582,9 +582,9 @@ def test_incoming_image_tokens_are_part_of_the_compaction_cargo(
             cargos: list[list] = []
             original = service.compaction_service.ensure_compacted
 
-            async def ensure(session_id, role, resolved, cargo, omitted):
+            async def ensure(session_id, role, resolved, cargo, omitted, transcript):
                 cargos.append(cargo)
-                await original(session_id, role, resolved, cargo, omitted)
+                await original(session_id, role, resolved, cargo, omitted, transcript)
 
             monkeypatch.setattr(service.compaction_service, "ensure_compacted", ensure)
             images = [stored_image(tmp_path, color) for color in ("red", "blue")]

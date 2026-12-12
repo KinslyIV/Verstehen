@@ -26,6 +26,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
   exhausted a subscription window or reported paid credit use.
 - Recheck input after compaction. Another writer can change the transcript during preparation,
   so computing retry omissions only once could apply a retry to the wrong response.
+  Reuse prepared input only while the database is unchanged. Check live steering every time.
 - Keep explicit FastAPI dependencies. A factory accepting state attribute names would need a
   separate type declaration for every service and introduce a string lookup for each dependency.
 - Keep the Chat status adapters. They project account and catalog data to the smaller set of

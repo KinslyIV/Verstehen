@@ -140,9 +140,8 @@ class SessionRuntime:
             and (for_handoff or not self.handoff_starting)
         )
 
-    def claim_turn(self, *, for_handoff: bool = False) -> TurnRun | None:
-        if not self.can_claim_turn(for_handoff=for_handoff):
-            return None
+    def claim_turn(self, *, for_handoff: bool = False) -> TurnRun:
+        """Claim after a successful can_claim_turn check under the same lock."""
         self.failure = None
         self.run = TurnRun()
         if for_handoff:

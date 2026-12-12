@@ -108,7 +108,11 @@ def _mcp_tool_listing(server: McpServer) -> list[dict[str, str]]:
     ]
 
 
-def chat_tools(
+async def no_mcp_access() -> None:
+    return None
+
+
+async def chat_tools(
     *,
     settings_store: SettingsStore,
     data_dir: Path,
@@ -121,12 +125,12 @@ def chat_tools(
     read_accounts_status: Callable[[], Awaitable[Sequence[ChatAccountStatus]]],
     read_search_keys_status: Callable[[], Awaitable[ChatSearchKeysStatus]],
     read_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]],
-    read_mcp_access: Callable[[], Awaitable[McpAccess | None]],
-    mcp_running: bool,
     max_proposition_picks: int,
+    read_mcp_access: Callable[[], Awaitable[McpAccess | None]] = no_mcp_access,
     terminal_available: bool = False,
 ) -> tuple[Tool[None], ...]:
     """Build the Chat agent's inspection, session-preparation, and proposal tools; none writes."""
+    mcp_running = await read_mcp_access() is not None
 
     async def list_prompts() -> str:
         async with prompt_edit_lock:

@@ -46,6 +46,10 @@ Frontend, `app/src/lib/`:
 
 ## How it works
 
+The app reuses assembled prompts from the installed bundle by role and source directory.
+Each composition reads the switches under the prompt edit lock. If any override is enabled,
+it reads the current files instead. Only bundled text can enter the cache. Restart after editing bundled files.
+
 Antigravity uses the same role tools and validation. Its hosted Pydantic AI run is marked
 `hosted_tools` in run metadata: question and problem deferrals return acknowledgements immediately
 and leave the host alive. The ACP reply supplies `NarrationGuard`'s response view across batches;

@@ -134,6 +134,36 @@ def test_prompt_override_rules(tmp_path: Path, segment: str, case: str):
                     assert await compose_instructions(
                         settings_store, tmp_path, "teacher", asyncio.Lock()
                     ) == default.replace(source, "UPDATED")
+                    await settings_store.set("agent.prompts", {segment: False})
+                    assert (
+                        await compose_instructions(
+                            settings_store, tmp_path, "teacher", asyncio.Lock()
+                        )
+                        == default
+                    )
+
+    asyncio.run(run())
+
+
+def test_default_prompt_is_read_once_per_root(tmp_path: Path, monkeypatch):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            store = SettingsStore(database)
+            lock = asyncio.Lock()
+            for root in (tmp_path / "first", tmp_path / "second"):
+                (root / "teacher").mkdir(parents=True)
+                (root / "shared").mkdir()
+                source = root / "system-prompt.md"
+                source.write_text(root.name)
+                monkeypatch.setattr("verstehen.teaching.prompts.PROMPTS_DIR", root)
+                first = await compose_instructions(store, tmp_path, "teacher", lock)
+                assert first == root.name
+                source.unlink()
+                assert (
+                    await compose_instructions(store, tmp_path, "teacher", lock)
+                    == first
+                )
 
     asyncio.run(run())
 

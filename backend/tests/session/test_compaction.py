@@ -701,6 +701,34 @@ def test_cold_session_over_the_limit_compacts_before_its_turn(
     asyncio.run(scenario())
 
 
+def test_dismissal_during_answer_compaction_invalidates_the_prepared_answer(
+    tmp_path: Path,
+):
+    async def scenario():
+        async def summarize(messages: list[ModelMessage], info: AgentInfo):
+            assert await service.dismiss(session_id, dismissal("q")) is False
+            return ModelResponse(parts=[TextPart("Checkpoint")])
+
+        async with turn_service_context(tmp_path, FunctionModel(summarize)) as (
+            service,
+            session_id,
+        ):
+            history = saved_history()
+            history[-1] = AssistantEntry(
+                parts=[probe_call("q")], usage=EntryUsage(input_tokens=35_000)
+            )
+            await configure_history(service, session_id, history)
+            result = await service.start(session_id, answer_input("q"))
+            assert isinstance(result, Refused) and result.status == 400
+            assert result.reason == {
+                "error": "answer input targets no pending question call"
+            }
+            saved = await service.entries_store.list(session_id)
+            assert active_compaction(saved) and ends_in_dismissal(saved)
+
+    asyncio.run(scenario())
+
+
 def test_claim_refuses_input_while_compacting_but_dismissal_can_write(tmp_path: Path):
     async def scenario():
         release = asyncio.Event()
@@ -723,9 +751,11 @@ def test_claim_refuses_input_while_compacting_but_dismissal_can_write(tmp_path: 
             await service.compaction_service.kick(session_id, "prober")
             runtime = service.runtimes.get(session_id)
             state = TurnState(
-                session_id, TurnInput(type="text", text="New input"), runtime, history
+                session_id, TurnInput(type="text", text="New input"), runtime
             )
-            refused = await service.claim_and_write_ahead(state, for_handoff=False)
+            refused = await service.claim_and_write_ahead(
+                state, [], for_handoff=False, before_compaction=history
+            )
             assert isinstance(refused, Refused)
             assert refused.status == 409 and refused.reason == {
                 "error": "A turn is already running for this session"

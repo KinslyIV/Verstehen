@@ -59,6 +59,7 @@ Frontend, `app/src/`:
 - **Chat sessions** (`kind = "chat"`) run the `chat` role (the strong slot) with the read-only
   inspection tools, `prepare_session` (in `STREAMED_RESULT_TOOLS` so Launch Card metadata streams
   live), `propose_settings_change`, `propose_graph_changes`, learner-file tools, `research`/`pdf` jobs, and plugin toolsets targeting `"chat"`.
+  The app supplies a Chat tool factory so each Chat turn checks current MCP availability.
   `TurnService` skips probe handoffs for `chat`, `SessionService` reports `coverage = None`, and
   `turn-settled` carries `kind` so plugin observers ignore Chat turns while sidebar/stats refresh
   normally.
@@ -83,6 +84,9 @@ Frontend, `app/src/`:
 - **Turn startup.** `TurnService.start` returns `Refused` or the accepted `TurnState`. A successful
   answer can leave sibling questions pending. In that case `run` stays empty and no agent starts.
   Input appends and the pre-compaction retry snapshot stay local to preparation.
+  Validation, compaction and claim share one transcript. When the store replaces its entry list,
+  claim recomputes the role and history-dependent input. Steering also checks the live queue.
+  A dismissal during summarization can invalidate an answer before the turn starts.
 - **Write-ahead.** The input is saved before inference, so a crash never loses what the learner
   sent. A refusal from `validate`, `model_gate`, or the claim saves nothing; an exception in a
   later stage (for example `build_agent`) returns 500 after the input is already saved.

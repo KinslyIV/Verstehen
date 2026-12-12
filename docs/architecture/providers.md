@@ -13,7 +13,7 @@ Backend, `backend/src/verstehen/providers/`:
 | File | What it holds |
 |---|---|
 | `accounts.py` | `Account`, `AccountAdapter` (discover accounts, refresh the catalog, build a model, report context limits), `AccountUnavailable`, `AccountsService` |
-| `resolve.py` | `ResolverService` and `ROLE_SLOT`: resolve a role or a session pick fresh, normalize thinking levels, never fall back; `ResolutionError` carries the 503 envelope |
+| `resolve.py` | `ResolverService` and `ROLE_SLOT`: use the session pick when applicable, otherwise read the current model slots alone, normalize thinking levels, never fall back; `ResolutionError` carries the 503 envelope |
 | `policy.py` | `ProviderPolicy.admit(purpose, account)`: foreground always; background only while the provider's switch is on |
 | `catalog.py` | `CatalogModel.normalize_pick` for session picks, slot changes and dispatch, `default_thinking_level` (LH's preference order: medium, low, high, minimal, xhigh, max), context limits |
 | `catalog_store.py` | `AccountCatalog` and `ModelCatalogStore`: each account's last-known safe model list in `<data dir>/model-catalog.json` |

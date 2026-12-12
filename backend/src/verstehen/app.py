@@ -1,6 +1,7 @@
 import asyncio
 import importlib.metadata
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from functools import partial
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -49,6 +50,7 @@ from verstehen.api.sync import status_router as sync_status_router
 from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
 from verstehen.config import Settings, code_token
+from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.model import nodes_and_chains
@@ -62,6 +64,7 @@ from verstehen.jobs.workers.browser import (
 from verstehen.jobs.workers.headless import DemoRunner
 from verstehen.memory import trim_memory
 from verstehen.plugins.core import CORE_PLUGINS
+from verstehen.plugins.mcp_servers import read_mcp_access
 from verstehen.plugins.service import PluginService
 from verstehen.providers.accounts import AccountAdapter, AccountsService
 from verstehen.providers.antigravity.adapter import AntigravityAccountAdapter
@@ -124,6 +127,7 @@ from verstehen.teaching.chat import (
     ChatAccountStatus,
     ChatCatalogModel,
     ChatSearchKeysStatus,
+    chat_tools,
 )
 from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
 from verstehen.teaching.prompts import compose_instructions
@@ -480,10 +484,23 @@ def create_app(
                 prompt_edit_lock,
                 settings.provider_events,
                 plugin_service,
-                accounts_status=read_accounts_status,
-                search_keys_status=read_search_keys_status,
-                saved_catalog=read_saved_catalog,
-                terminal_available=code_available,
+                build_chat_tools=partial(
+                    chat_tools,
+                    settings_store=settings_store,
+                    data_dir=settings.data_dir,
+                    prompt_edit_lock=prompt_edit_lock,
+                    read_sessions=sessions_store.list,
+                    read_session_by_id=sessions_store.get,
+                    read_entries=entries_store.list,
+                    read_ledger=graph_store.read,
+                    derive_graph=nodes_and_chains,
+                    read_accounts_status=read_accounts_status,
+                    read_search_keys_status=read_search_keys_status,
+                    read_catalog=read_saved_catalog,
+                    read_mcp_access=partial(read_mcp_access, plugin_service),
+                    max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
+                    terminal_available=code_available,
+                ),
                 session_files_store=session_files_store,
                 images_lock=images_lock,
                 antigravity_service=antigravity_service,

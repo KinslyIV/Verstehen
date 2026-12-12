@@ -48,11 +48,7 @@ def open_proposal[Proposal: BaseModel](
     )
     if result is None:
         return Refused(404, {"error": "Unknown proposal"})
-    if (
-        runtime.turn_in_flight
-        or runtime.compaction is not None
-        or runtime.applying_proposal
-    ):
+    if not runtime.can_claim_turn():
         return Refused(
             409, {"error": "This session is busy — try again when it finishes"}
         )

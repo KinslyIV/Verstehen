@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from aiosqlite import Connection
 from aiosqlite import Error as DatabaseError
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -186,6 +187,16 @@ class TerminalSettings(BaseModel):
         return (value.strip() or None) if isinstance(value, str) else value
 
 
+def floor_compaction_limit(value: int | None) -> int | None:
+    return None if value is None else max(value, COMPACTION_LIMIT_FLOOR)
+
+
+CompactionLimit = Annotated[
+    int | None, Field(strict=True), AfterValidator(floor_compaction_limit)
+]
+COMPACTION_LIMIT_ADAPTER = TypeAdapter(CompactionLimit)
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     graph: GraphSettings = Field(default_factory=GraphSettings)
@@ -199,12 +210,7 @@ class Settings(BaseModel):
     search_engine: SearchEngine = Field(default_factory=lambda: "native")
     quizzing: Quizzing = Field(default_factory=lambda: "choice")
     file_access: FileAccessSettings = Field(default_factory=FileAccessSettings)
-    compaction_limit: int | None = Field(default=None, strict=True)
-
-    @field_validator("compaction_limit")
-    @classmethod
-    def floor_compaction_limit(cls, value: int | None) -> int | None:
-        return None if value is None else max(value, COMPACTION_LIMIT_FLOOR)
+    compaction_limit: CompactionLimit = None
 
     @field_validator("worker_request_concurrency", mode="before")
     @classmethod
@@ -263,14 +269,20 @@ class SettingsStore:
 
     async def read_file_access(self) -> FileAccessSettings:
         try:
-            async with self.database.read() as connection:
-                async with connection.execute(
-                    "SELECT value FROM settings WHERE key = 'file_access'"
-                ) as cursor:
-                    row = await cursor.fetchone()
-            return decode_file_access(row[0] if row is not None else None)
+            return decode_file_access(await self._get_encoded("file_access"))
         except (DatabaseError, ValidationError) as error:
             raise ValueError(FILE_ACCESS_ERROR) from error
+
+    async def read_models(self) -> ModelSlots:
+        encoded = await self._get_encoded("models")
+        return (
+            ModelSlots() if encoded is None else ModelSlots.model_validate_json(encoded)
+        )
+
+    async def read_compaction_limit(self) -> int | None:
+        return COMPACTION_LIMIT_ADAPTER.validate_python(
+            await self.get("compaction_limit")
+        )
 
     async def write(
         self, settings: Settings, *, fields: set[str] | None = None
@@ -298,7 +310,7 @@ class SettingsStore:
                         dirty = True
                     continue
                 if key == "compaction_limit":
-                    value = Settings.floor_compaction_limit(settings.compaction_limit)
+                    value = floor_compaction_limit(settings.compaction_limit)
                 encoded = JSON.dump_json(value).decode()
                 await connection.execute(
                     "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
@@ -332,12 +344,16 @@ class SettingsStore:
             )
 
     async def get(self, key: str) -> JsonValue:
+        encoded = await self._get_encoded(key)
+        return None if encoded is None else JSON.validate_json(encoded)
+
+    async def _get_encoded(self, key: str) -> str | None:
         async with self.database.read() as connection:
             async with connection.execute(
                 "SELECT value FROM settings WHERE key = ?", (key,)
             ) as cursor:
                 row = await cursor.fetchone()
-            return None if row is None else JSON.validate_json(row[0])
+            return None if row is None else row[0]
 
     async def set(
         self, key: str, value: JsonValue, connection: Connection | None = None

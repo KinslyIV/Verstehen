@@ -7,7 +7,7 @@ import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -304,21 +304,22 @@ def test_every_built_in_tool_name_is_reserved():
     )
     from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 
-    chat_built_ins = chat_tools(
-        settings_store=settings,
-        data_dir=Path("."),
-        prompt_edit_lock=asyncio.Lock(),
-        read_sessions=Mock(),
-        read_session_by_id=Mock(),
-        read_entries=Mock(),
-        read_ledger=Mock(),
-        derive_graph=Mock(),
-        read_accounts_status=Mock(),
-        read_catalog=Mock(),
-        read_mcp_access=Mock(),
-        mcp_running=True,
-        read_search_keys_status=Mock(),
-        max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
+    chat_built_ins = asyncio.run(
+        chat_tools(
+            settings_store=settings,
+            data_dir=Path("."),
+            prompt_edit_lock=asyncio.Lock(),
+            read_sessions=Mock(),
+            read_session_by_id=Mock(),
+            read_entries=Mock(),
+            read_ledger=Mock(),
+            derive_graph=Mock(),
+            read_accounts_status=Mock(),
+            read_catalog=Mock(),
+            read_mcp_access=AsyncMock(),
+            read_search_keys_status=Mock(),
+            max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
+        )
     )
     config = ConversationAgentConfig(TestModel(), "")
     agents = [

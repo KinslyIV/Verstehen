@@ -18,7 +18,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `entries.py` | the entry models (`UserEntry` (with optional `references: list[Reference]`, a `FileReference` or `LessonReference`, omitted when empty), `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
 | `model_identity.py` | `ModelIdentity`: provider and requested model id shared by projection and token estimates; no Pydantic AI dependency |
 | `sessions.py` | `Session` and `SessionsStore` (including image references for deletion) |
-| `settings.py` | the typed `Settings` model and `SettingsStore` (`read`/`write` whole top-level fields; `get`/`set` for prompt switches) |
+| `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models` and `read_compaction_limit` for individual typed values, `get` and `set` for prompt switches) |
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
 | `side_chats.py` | `SideChatsStore`: threads and exchanges |
 | `graph.py` | `GraphStore`: the graph ledgers; every mutation advances the revision and notifies after commit |
@@ -121,6 +121,11 @@ side-chat exchange's `images`.
   (`ACTIVE_SYNC_LOG_PREDICATE`), so origin sequences never repeat and a late push needs no blobs.
 
 ## Rules
+
+During preparation, one turn can pass its own `Transcript` back to `EntriesStore.list`.
+SQLite's `total_changes` tracks local writes, including sync. `PRAGMA data_version` detects
+commits from other connections. Either change reloads the list, even for an unrelated write.
+The unchanged path returns the same list without fetching or decoding the entries.
 
 - **Sidebar reads.** The question badge uses the `(session_id, seq)` key to find each session's newest assistant entry and following tool results. Practice badges scan a growing window of recent history.
 - **Short transactions.** A transaction is never held across a model call.

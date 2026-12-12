@@ -385,17 +385,16 @@ def test_list_sessions_and_folders_and_graph_tools_and_read_session_and_guide(
             ),
             "All inspected.",
         )
-        async with turn_service_context(tmp_path, model) as (service, _):
-            service.accounts_status = lambda: asyncio.sleep(
-                0,
-                [ChatAccountStatus(id="fake", label="Fake", kind="fake", usable=True)],
-            )
-            service.search_keys_status = lambda: asyncio.sleep(
-                0,
-                ChatSearchKeysStatus(
-                    tavily=True, brave=False, effective_engine="tavily"
-                ),
-            )
+        async with turn_service_context(
+            tmp_path,
+            model,
+            accounts=(
+                ChatAccountStatus(id="fake", label="Fake", kind="fake", usable=True),
+            ),
+            search_keys=ChatSearchKeysStatus(
+                tavily=True, brave=False, effective_engine="tavily"
+            ),
+        ) as (service, _):
             now = "2026-11-26T00:00:00+00:00"
             async with service.sessions_store.database.transaction() as conn:
                 await conn.execute(

@@ -63,6 +63,14 @@ teaching and any other touched areas. Inspect the streaming, compaction, compose
 Antigravity, setup and chat proposal flows before the PR. Count all new files in the net diff,
 separating production code, tests and docs.
 
+### 2C. Work repeated during turn startup
+
+Compare the same offline lesson against `c58a0da`. Count entry validations, phase scans, input
+preparation, settings reads and prompt assembly before inference. Reuse unchanged history
+while checking for new entries before compaction and claim. Exercise dismissal during a summary,
+stale retry, job delivery, role changes, live prompt overrides and handoff recovery. Keep Chat
+tool dependencies with their owner and share the checks that require an idle session.
+
 ## Later waves
 
 For each wave compare the relevant [LearnHarness specification](../learnharness/) with pinned
