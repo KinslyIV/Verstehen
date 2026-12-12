@@ -18,6 +18,7 @@ from verstehen.plugins.context import (
     PluginContext,
     Stopped,
     failure_text,
+    own_cancellation,
 )
 from verstehen.plugins.reserved import RESERVED_TOOL_NAMES
 
@@ -48,11 +49,6 @@ class PluginTurn:
         problem = failure_text(error)
         self.dropped[plugin_id] = problem
         self.report(plugin_id, [f"Added nothing to a {self.agent} turn: {problem}"])
-
-
-def own_cancellation() -> bool:
-    current = asyncio.current_task()
-    return bool(current and current.cancelling())
 
 
 @dataclass

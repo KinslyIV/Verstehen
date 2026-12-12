@@ -179,12 +179,11 @@ class SideChatService:
             if self.closing or await self.sessions_store.get(session_id) is None:
                 return SideChatRefused(404, {"error": "Unknown chat"})
             entries = await self.entries_store.list(session_id)
-            threads = await self.side_chats_store.list(session_id)
-            target = next(
-                (thread for thread in threads if thread.id == input.thread_id), None
-            )
-            if input.thread_id and target is None:
-                return SideChatRefused(404, {"error": "Unknown side conversation"})
+            target = None
+            if input.thread_id:
+                target = await self.side_chats_store.get(session_id, input.thread_id)
+                if target is None:
+                    return SideChatRefused(404, {"error": "Unknown side conversation"})
             if target is None and input.anchor:
                 segment = side_segment_id(entries, input.anchor.entry_id)
                 if segment is None:
@@ -194,10 +193,7 @@ class SideChatService:
                             "error": "The source is not a teaching segment in this session"
                         },
                     )
-                target = next(
-                    (thread for thread in threads if thread.anchor.entry_id == segment),
-                    None,
-                )
+                target = await self.side_chats_store.for_segment(session_id, segment)
                 if target is None:
                     source = next(
                         (
@@ -240,7 +236,7 @@ class SideChatService:
                     409, {"error": "This side conversation is still being answered"}
                 )
             question = None
-            model_thread = target
+            thread = model_thread = target
             if input.retry:
                 last = target.messages[-1] if target.messages else None
                 if last and last.role == "assistant" and last.error is not None:
@@ -262,7 +258,7 @@ class SideChatService:
                     quotes=input.quotes,
                     images=input.images,
                 )
-                model_thread = target.model_copy(
+                thread = model_thread = target.model_copy(
                     update={"messages": [*target.messages, question]}
                 )
             turns = side_chat_model_turns(
@@ -282,11 +278,6 @@ class SideChatService:
                         400, {"error": "An attached image was not found"}
                     )
                 await self.side_chats_store.append(session_id, target, question)
-            thread = (
-                target.model_copy(update={"messages": [*target.messages, question]})
-                if question
-                else target
-            )
             run = SideRun(f"{resolved.kind}:{resolved.pick.model}", input.request_id)
             self.runs[key] = run
             run.task = asyncio.create_task(
@@ -345,11 +336,7 @@ class SideChatService:
                     )
                     return
                 await self.side_chats_store.append(session_id, thread, answer, usage)
-                latest = next(
-                    item
-                    for item in await self.side_chats_store.list(session_id)
-                    if item.id == thread.id
-                )
+                latest = await self.side_chats_store.get(session_id, thread.id)
                 run.publish(SideStreamEvent(type="done", thread=latest))
         except Exception:
             logger.exception("Side answer failed to save for session %s", session_id)
@@ -368,14 +355,7 @@ class SideChatService:
         async with self.session_lock(session_id):
             if await self.sessions_store.get(session_id) is None:
                 return SideChatRefused(404, {"error": "Unknown chat"})
-            thread = next(
-                (
-                    item
-                    for item in await self.side_chats_store.list(session_id)
-                    if item.id == thread_id
-                ),
-                None,
-            )
+            thread = await self.side_chats_store.get(session_id, thread_id)
             if thread is None:
                 return SideChatRefused(404, {"error": "Unknown side conversation"})
             run = self.runs.get((session_id, thread_id))

@@ -1,4 +1,5 @@
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 ALLOWED_FONT_SUFFIXES = frozenset({".ttf", ".otf", ".ttc"})
@@ -7,6 +8,36 @@ FONT_MEDIA_TYPES: dict[str, str] = {
     ".otf": "font/otf",
     ".ttc": "font/collection",
 }
+FONT_STYLE_PATTERNS: dict[str, str] = {
+    "regular": "",
+    "bold": ":weight=bold",
+    "italic": ":slant=italic",
+    "bold-italic": ":weight=bold:slant=italic",
+}
+BOLD_WEIGHT = 180
+STYLE_FLAGS = {
+    "bold": (True, False),
+    "italic": (False, True),
+    "bold-italic": (True, True),
+}
+LIST_FORMAT = "%{file}|%{family}\n"
+MATCH_FORMAT = "%{family}|%{index}|%{file}"
+QUERY_FORMAT = "%{weight}|%{slant}\n"
+
+
+@dataclass(frozen=True)
+class MonospaceFonts:
+    """The monospace families and files fontconfig lists; empty without fontconfig."""
+
+    families: frozenset[str]
+    files: frozenset[Path]
+
+
+@dataclass(frozen=True)
+class FontLookup:
+    """A known family's file for one style; file is None when the family lacks that style."""
+
+    file: Path | None
 
 
 def _run_fontconfig(argv: list[str]) -> str | None:
@@ -21,50 +52,28 @@ def _run_fontconfig(argv: list[str]) -> str | None:
     return result.stdout
 
 
-def list_monospace_fonts() -> list[str]:
-    """List sorted unique monospace font families reported by fontconfig."""
-    output = _run_fontconfig(["fc-list", ":spacing=mono", "family"])
-    if not output:
-        return []
-    families = {
-        part.strip()
-        for line in output.splitlines()
-        for part in line.split(",")
-        if part.strip()
-    }
-    return sorted(families)
+def _split_families(names: str) -> set[str]:
+    return {name.strip() for name in names.split(",") if name.strip()}
 
 
-def _monospace_font_files() -> set[Path]:
-    output = _run_fontconfig(["fc-list", ":spacing=mono", "file"])
-    if not output:
-        return set()
+def _monospace_fonts() -> MonospaceFonts:
+    output = _run_fontconfig(["fc-list", "-f", LIST_FORMAT, ":spacing=mono"]) or ""
+    families: set[str] = set()
     files: set[Path] = set()
     for line in output.splitlines():
-        raw = line.strip().rstrip(":").strip()
-        if not raw:
-            continue
-        try:
-            files.add(Path(raw).resolve())
-        except OSError:
-            continue
-    return files
+        file, _, names = line.rpartition("|")
+        families |= _split_families(names)
+        if file.strip():
+            try:
+                files.add(Path(file.strip()).resolve())
+            except OSError:
+                continue
+    return MonospaceFonts(frozenset(families), frozenset(files))
 
 
-FONT_STYLE_PATTERNS: dict[str, str] = {
-    "regular": "",
-    "bold": ":weight=bold",
-    "italic": ":slant=italic",
-    "bold-italic": ":weight=bold:slant=italic",
-}
-BOLD_WEIGHT = 180
-STYLE_FLAGS = {
-    "bold": (True, False),
-    "italic": (False, True),
-    "bold-italic": (True, True),
-}
-MATCH_FORMAT = "%{family}|%{index}|%{file}"
-QUERY_FORMAT = "%{weight}|%{slant}\n"
+def list_monospace_fonts() -> list[str]:
+    """List sorted unique monospace font families reported by fontconfig."""
+    return sorted(_monospace_fonts().families)
 
 
 def _file_has_style(file: Path, index: str, style: str) -> bool:
@@ -80,7 +89,9 @@ def _file_has_style(file: Path, index: str, style: str) -> bool:
     return (weight >= BOLD_WEIGHT, slant > 0) == STYLE_FLAGS[style]
 
 
-def _match_font_file(family: str, style: str) -> Path | None:
+def _match_font_file(
+    fonts: MonospaceFonts, family: str, style: str, regular: Path | None = None
+) -> Path | None:
     """The file fontconfig picks for the style, only when its family fits and the file has the style."""
     output = _run_fontconfig(
         ["fc-match", "-f", MATCH_FORMAT, family + FONT_STYLE_PATTERNS[style]]
@@ -93,25 +104,29 @@ def _match_font_file(family: str, style: str) -> Path | None:
         candidate = Path(file).resolve()
     except OSError:
         return None
-    if family not in {name.strip() for name in families.split(",")}:
+    if family not in _split_families(families):
         return None
     if candidate.suffix.lower() not in ALLOWED_FONT_SUFFIXES:
         return None
-    if candidate not in _monospace_font_files() or not candidate.is_file():
+    if candidate == regular or candidate not in fonts.files or not candidate.is_file():
         return None
     if style != "regular" and not _file_has_style(candidate, index, style):
         return None
     return candidate
 
 
-def resolve_font_file(family: str, style: str = "regular") -> Path | None:
-    """Resolve a monospace family and style to its allowed font file; None if the style is absent."""
+def resolve_font_file(family: str, style: str = "regular") -> FontLookup | None:
+    """Resolve a monospace family and style to its allowed font file; None for an unknown family or style."""
     cleaned = family.strip()
-    if not cleaned or cleaned not in set(list_monospace_fonts()):
-        return None
     if style not in FONT_STYLE_PATTERNS:
         return None
-    styled = _match_font_file(cleaned, style)
-    if style == "regular" or styled is None:
-        return styled
-    return None if styled == _match_font_file(cleaned, "regular") else styled
+    fonts = _monospace_fonts()
+    if not cleaned or cleaned not in fonts.families:
+        return None
+    regular = _match_font_file(fonts, cleaned, "regular")
+    if style == "regular":
+        return FontLookup(regular) if regular else None
+    styled = _match_font_file(fonts, cleaned, style, regular)
+    if styled is not None:
+        return FontLookup(styled)
+    return FontLookup(None) if regular else None

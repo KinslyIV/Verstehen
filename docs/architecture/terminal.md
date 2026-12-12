@@ -145,7 +145,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   desktop CSP allows `ws://127.0.0.1:*`.
 - **The WebSocket** also needs an `Origin` equal to the addressed origin (`websocket_refusal`), is
   refused before `accept` with an HTTP denial, and sends 1000 on exit and 4001 on lag.
-- **Fonts.** macOS uses the default monospace font when Fontconfig is absent. `fc-list :spacing=mono` lists families. `font-file` resolves the family with `fc-match`
+- **Fonts.** macOS uses the default monospace font when Fontconfig is absent. One `fc-list` call per lookup
+  lists monospace families and files for both the regular face and the requested style. `font-file` resolves the family with `fc-match`
   and serves only a `.ttf`, `.otf`, or `.ttc` that fontconfig itself lists as monospace. `style`
   (`regular`, `bold`, `italic`, `bold-italic`) maps to `weight`/`slant` patterns; the match must
   report the requested family, and `fc-query` on the matched file and face index must show the file

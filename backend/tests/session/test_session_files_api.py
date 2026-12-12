@@ -1,5 +1,6 @@
 import asyncio
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
@@ -338,6 +339,39 @@ def test_content_serves_a_single_attached_file_but_not_its_siblings(
     assert content(client, session_id, library / "code.py").status_code == 200
     assert content(client, session_id, library / "notes" / "ch1.md").status_code == 403
     assert content(client, session_id, "relative.md").status_code == 400
+
+
+def test_preview_reports_a_missing_attached_folder(
+    client: TestClient, session_id: str, library: Path
+):
+    attach(client, session_id, library)
+    library.rename(library.with_name("moved"))
+    assert content(client, session_id, library / "paper.pdf").status_code == 404
+
+
+def test_a_folder_attachment_cannot_be_replaced_by_a_file(
+    client: TestClient, session_id: str, library: Path
+):
+    folder = library / "notes.md"
+    folder.mkdir()
+    attach(client, session_id, folder)
+    folder.rmdir()
+    folder.write_text("replacement")
+    assert content(client, session_id, folder).status_code == 403
+
+
+def test_preview_needs_a_readable_root_or_another_attachment(
+    client: TestClient, session_id: str, library: Path
+):
+    attach(client, session_id, library, library / "paper.pdf")
+    library.chmod(0o111)
+    try:
+        if os.access(library, os.R_OK):
+            pytest.skip("This user can read search-only directories")
+        assert content(client, session_id, library / "code.py").status_code == 403
+        assert content(client, session_id, library / "paper.pdf").status_code == 200
+    finally:
+        library.chmod(0o700)
 
 
 def test_content_refuses_detached_files_and_symlink_escapes(
@@ -922,7 +956,7 @@ def test_pdf_range_reads_only_the_requested_slice(
     from verstehen.session import files
 
     attach(client, session_id, library)
-    original = files.open_attached_file
+    original = files.regular_file
     reads = []
 
     class TrackedFile:
@@ -939,10 +973,12 @@ def test_pdf_range_reads_only_the_requested_slice(
             reads.append(size)
             return self.stream.read(size)
 
-    def tracked_open(*args):
-        return TrackedFile(original(*args))
+    @contextmanager
+    def tracked_open(path):
+        with original(path) as stream:
+            yield TrackedFile(stream)
 
-    monkeypatch.setattr(files, "open_attached_file", tracked_open)
+    monkeypatch.setattr(files, "regular_file", tracked_open)
     response = client.get(
         f"/api/files/sessions/{session_id}/content",
         params={"path": str(library / "paper.pdf")},

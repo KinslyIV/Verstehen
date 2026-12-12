@@ -228,37 +228,21 @@ class JobRunner:
             self.admission,
         )
         usage = JobUsage(account_kind=resolved.kind, model=resolved.pick.model)
-        await self.jobs_store.update(
-            job.id, JobPatch(usage=usage), only_if="status = 'running'"
-        )
+        await self.jobs_store.update_running(job.id, JobPatch(usage=usage))
         self.notify_changed(job.session_id)
 
         async def on_activity(activity: str) -> None:
-            try:
-                updated = await self.jobs_store.update(
-                    job.id, JobPatch(activity=activity), only_if="status = 'running'"
-                )
-            except Exception:
-                logger.exception("Job %s activity write failed", job.id)
-                return
-            if updated:
+            if await self.save_progress(job, JobPatch(activity=activity)):
                 self.notify_changed(job.session_id)
 
         async def on_usage(request: RequestUsage) -> None:
             add_usage(usage, request)
-            try:
-                await self.jobs_store.update(
-                    job.id,
-                    JobPatch(usage=usage.model_copy()),
-                    only_if="status = 'running'",
-                )
-            except Exception:
-                logger.exception("Job %s usage write failed", job.id)
+            await self.save_progress(job, JobPatch(usage=usage.model_copy()))
 
         callbacks = {"on_activity": on_activity, "on_usage": on_usage}
-        settings = await self.settings_store.read()
         match job.kind:
             case "research":
+                settings = await self.settings_store.read()
                 keys = {
                     engine: key
                     for engine, key in self.credentials_store.search_keys().items()
@@ -272,6 +256,7 @@ class JobRunner:
                     **callbacks,
                 )
             case "demo":
+                settings = await self.settings_store.read()
                 return await run_demo_builder(
                     DemoInput.model_validate(job.input),
                     model,
@@ -288,6 +273,14 @@ class JobRunner:
                     access=access,
                     **callbacks,
                 )
+
+    async def save_progress(self, job: JobRecord, patch: JobPatch) -> bool:
+        """Store worker progress while the job runs; a failed write never stops the worker."""
+        try:
+            return await self.jobs_store.update_running(job.id, patch)
+        except Exception:
+            logger.exception("Job %s progress write failed", job.id)
+            return False
 
     async def run_visual(
         self, job: JobRecord, model: AdmittedModel, resolved: ResolvedModel, callbacks
@@ -327,9 +320,7 @@ class JobRunner:
         )
 
     async def refuse(self, job: JobRecord, reason: str) -> JobResult:
-        await self.jobs_store.update(
-            job.id, JobPatch(error=reason), only_if="status = 'running'"
-        )
+        await self.jobs_store.update_running(job.id, JobPatch(error=reason))
         return failure_result(job.kind, job.input, reason)
 
     async def finish(
@@ -363,4 +354,4 @@ class JobRunner:
             await asyncio.to_thread(
                 save_attachment, figure.data, figure.extension, self.data_dir
             )
-        return await self.jobs_store.update(job.id, patch, only_if="status = 'running'")
+        return await self.jobs_store.update_running(job.id, patch)

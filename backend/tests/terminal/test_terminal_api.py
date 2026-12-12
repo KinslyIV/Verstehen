@@ -20,7 +20,7 @@ from verstehen.cli import mint_device_token
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.terminal import fonts as terminal_fonts
 from verstehen.terminal.folder_picker import StaticFolderPicker
-from verstehen.terminal.fonts import list_monospace_fonts, resolve_font_file
+from verstehen.terminal.fonts import FontLookup, list_monospace_fonts, resolve_font_file
 from verstehen.terminal.pty_process import (
     MAX_TERMINAL_DIMENSION,
     MIN_TERMINAL_DIMENSION,
@@ -499,6 +499,9 @@ def test_websocket_roundtrip_resize_reattach_and_exit(
         assert "Folder does not exist" in gone.json()["panes"][0]["error"]
 
 
+FC_LIST_ARGV = ["fc-list", "-f", "%{file}|%{family}\n", ":spacing=mono"]
+
+
 def test_font_routes_and_fontconfig_filtering(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -518,20 +521,14 @@ def test_font_routes_and_fontconfig_filtering(
     def fake_run(
         argv: list[str], **_kwargs: object
     ) -> subprocess.CompletedProcess[str]:
-        if argv == ["fc-list", ":spacing=mono", "family"]:
-            return subprocess.CompletedProcess(
-                argv,
-                0,
-                stdout="Zeta Mono,Zeta Mono Regular\nAlpha Mono\nWoff Mono\nOtf Mono\nTtc Mono\nUnlisted Mono\nAlpha Mono\n",
-                stderr="",
+        if argv == FC_LIST_ARGV:
+            listed = (
+                "|Zeta Mono,Zeta Mono Regular\n"
+                f"{ttf_font}|Alpha Mono\n{woff_font}|Woff Mono\n"
+                f"{otf_font}|Otf Mono\n{ttc_font}|Ttc Mono\n|Unlisted Mono\n"
+                f"{ttf_font}|Alpha Mono\n"
             )
-        if argv == ["fc-list", ":spacing=mono", "file"]:
-            return subprocess.CompletedProcess(
-                argv,
-                0,
-                stdout=f"{ttf_font}: \n{otf_font}: \n{ttc_font}: \n{woff_font}: \n",
-                stderr="",
-            )
+            return subprocess.CompletedProcess(argv, 0, stdout=listed, stderr="")
         if argv[:3] == ["fc-query", "-i", "0"]:
             return subprocess.CompletedProcess(argv, 0, stdout="80|0\n", stderr="")
         if argv[:3] == ["fc-match", "-f", "%{family}|%{index}|%{file}"]:
@@ -559,9 +556,9 @@ def test_font_routes_and_fontconfig_filtering(
         "Zeta Mono",
         "Zeta Mono Regular",
     ]
-    assert resolve_font_file("Alpha Mono") == ttf_font.resolve()
-    assert resolve_font_file("Otf Mono") == otf_font.resolve()
-    assert resolve_font_file("Ttc Mono") == ttc_font.resolve()
+    assert resolve_font_file("Alpha Mono") == FontLookup(ttf_font.resolve())
+    assert resolve_font_file("Otf Mono") == FontLookup(otf_font.resolve())
+    assert resolve_font_file("Ttc Mono") == FontLookup(ttc_font.resolve())
     assert resolve_font_file("Woff Mono") is None
     assert resolve_font_file("Unlisted Mono") is None
     assert resolve_font_file("Alpha Mono:file=/etc/passwd") is None
@@ -619,13 +616,10 @@ def _fontconfig_fake(
     def fake_run(
         argv: list[str], **_kwargs: object
     ) -> subprocess.CompletedProcess[str]:
-        if argv == ["fc-list", ":spacing=mono", "family"]:
-            return subprocess.CompletedProcess(
-                argv, 0, stdout="Alpha Mono\nBeta Mono\n", stderr=""
-            )
-        if argv == ["fc-list", ":spacing=mono", "file"]:
-            files = "".join(f"{file}: \n" for file in monospace_files)
-            return subprocess.CompletedProcess(argv, 0, stdout=files, stderr="")
+        if argv == FC_LIST_ARGV:
+            files = "".join(f"{file}|Alpha Mono\n" for file in monospace_files)
+            listed = files + "|Beta Mono\n"
+            return subprocess.CompletedProcess(argv, 0, stdout=listed, stderr="")
         if argv[:3] == ["fc-query", "-i", "0"]:
             assert argv[3:5] == ["-f", "%{weight}|%{slant}\n"]
             return subprocess.CompletedProcess(
@@ -665,10 +659,12 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
         _fontconfig_fake(regular, matches, intrinsic, [regular, bold, bold_italic]),
     )
 
-    assert resolve_font_file("Alpha Mono", "regular") == regular.resolve()
-    assert resolve_font_file("Alpha Mono", "bold") == bold.resolve()
-    assert resolve_font_file("Alpha Mono", "italic") is None
-    assert resolve_font_file("Alpha Mono", "bold-italic") == bold_italic.resolve()
+    assert resolve_font_file("Alpha Mono", "regular") == FontLookup(regular.resolve())
+    assert resolve_font_file("Alpha Mono", "bold") == FontLookup(bold.resolve())
+    assert resolve_font_file("Alpha Mono", "italic") == FontLookup(None)
+    assert resolve_font_file("Alpha Mono", "bold-italic") == FontLookup(
+        bold_italic.resolve()
+    )
     assert resolve_font_file("Beta Mono") is None
     assert resolve_font_file("Alpha Mono", "weight=bold:file=/etc/passwd") is None
     assert resolve_font_file("Unknown", "bold") is None
@@ -690,6 +686,36 @@ def test_font_file_style_resolves_real_variants_and_skips_missing_ones(
         ):
             resp = client.get(path, params={"family": family, "style": style})
             assert resp.status_code == 404
+
+
+def test_a_missing_style_request_lists_fonts_once_and_matches_regular_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    regular = tmp_path / "Alpha-Regular.ttf"
+    regular.write_bytes(b"REGULAR")
+    matches = {
+        "Alpha Mono": f"Alpha Mono|0|{regular}",
+        "Alpha Mono:slant=italic": f"Alpha Mono|0|{regular}",
+    }
+    fake_run = _fontconfig_fake(regular, matches, {regular: "80|0"}, [regular])
+    commands: list[str] = []
+
+    def counting_run(argv: list[str], **kwargs: object):
+        commands.append(argv[0])
+        return fake_run(argv, **kwargs)
+
+    monkeypatch.setattr(terminal_fonts.subprocess, "run", counting_run)
+    app = create_app(Settings(_data_dir(tmp_path / "data"), verify_token=VERIFY_TOKEN))
+    with TestClient(
+        app, base_url="http://localhost", cookies={TOKEN_COOKIE: VERIFY_TOKEN}
+    ) as client:
+        resp = client.get(
+            "/api/terminal/font-file",
+            params={"family": "Alpha Mono", "style": "italic"},
+        )
+
+    assert resp.status_code == 204
+    assert sorted(commands) == ["fc-list", "fc-match", "fc-match"]
 
 
 @pytest.mark.parametrize(
@@ -737,7 +763,7 @@ def test_a_styled_file_must_be_exactly_that_style_in_both_weight_and_slant(
         ),
     )
 
-    assert resolve_font_file("Alpha Mono", style) == (
+    assert resolve_font_file("Alpha Mono", style) == FontLookup(
         styled.resolve() if accepted else None
     )
 

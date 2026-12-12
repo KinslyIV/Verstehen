@@ -243,7 +243,8 @@ merges.
   (an `asyncio` `TimeoutError` once in a scoped backend run on the same branch, 2026-12-11; it
   passed 3 of 3 alone and in the next full run, then timed out again in a later scoped run), the thinking auto-close timer,
   `teaching-handoff`,
-  `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
+  `side-chat-reload`, `question-ask`, `job-research-live` (30 s timeout during concurrent
+  backend checks on Pixal on 2026-12-12, passed separately), `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
   5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07,
   and with `graph-canvas` on `t3/pdf-content-selection-chat`, 2026-12-11;

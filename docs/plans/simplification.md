@@ -71,16 +71,27 @@ while checking for new entries before compaction and claim. Exercise dismissal d
 stale retry, job delivery, role changes, live prompt overrides and handoff recovery. Keep Chat
 tool dependencies with their owner and share the checks that require an idle session.
 
+## 3. Plugins, files, workers and stores
+
+- Check resolved paths against protected locations and attachment roots. Keep macOS matching,
+  searchable ancestor directories and ordinary symlink refusals. Concurrent hostile path swaps
+  are outside scope. Exercise the file viewer, inherited folders and Code attachments.
+- Read threads and exchanges in order with one left join. Include empty threads and keep stopped
+  text and retry history. Share usage logging only for local writes. Exercise Side Chat delivery.
+- Keep the activation snapshot separate from discovery. Check plugin disable, cleanup and tool
+  registration. Resolve real font variants from one inventory per request.
+- Share job progress writes, skip unused settings reads and keep the latest PDF crop. Check every
+  redirect, both download limits, real cancellation and both demo runners.
+
+Run scoped checks for plugins, session, teaching, jobs, sidechat, terminal, store and sync.
+Compare production, tests and docs separately against the merged Wave 2 branch on dev.
+
 ## Later waves
 
 For each wave compare the relevant [LearnHarness specification](../learnharness/) with pinned
 code `069a6a11`, document differences, update the corresponding feature-map rows and run the
 named areas' checks and UI flows. Preserve the importer, macOS support and both demo runners.
 
-3. Plugins, files, workers and stores: simplify activation, request validation, file traversal,
-   fetching, visual jobs, terminal fonts and store queries. Use resolved paths with protected
-   roots and macOS matching; concurrent hostile path swaps are outside scope. Validate redirects.
-   Preserve partial Side Chat answers. Areas: plugins, session, teaching, jobs, sidechat, terminal, store.
 4. Graph and teaching: replace glyph math in `graph/pdf_markdown.py` with PyMuPDF where viable;
    share argument healing, validation, graph operations and extraction batches. Retain preparation
    cancellation, transcript limits and proposal snapshots. Areas: graph, teaching, store.
