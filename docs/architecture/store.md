@@ -12,6 +12,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 
 | File | What it holds |
 |---|---|
+| `atomic.py` | `atomic_write`: replace a file from a flushed temporary file in the same directory; shared by synced image blobs, prompt writes and rollback |
 | `database.py` | `Database`: one aiosqlite connection (WAL, foreign keys) behind one asyncio lock; `transaction()` (BEGIN, commit, rollback on any exception) and `read()` |
 | `migrate.py`, `migration_files.py`, `migrations/*.sql`, `migrations.lock` | the migration runner; numbered `NNNN_name.sql` files; SHA-256 lock entries that `make check` verifies |
 | `entries.py` | the entry models (`UserEntry` (with optional `references: list[Reference]`, a `FileReference` or `LessonReference`, omitted when empty), `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
@@ -60,10 +61,12 @@ active sessions; it does not evict live application state.
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
 
-How sync uses these tables is in [sync](sync.md).
+How sync uses these tables is in [sync](sync.md). Migration 0008 also created
+`sync_session_baseline`. Sync no longer reads or writes it; leaving it in place avoids a
+schema-version change for existing peers.
 
 `SyncStore.configure` to a different URL, and `clear_config` (disconnect), reset all server-specific
-sync metadata (cursors, `sync_versions`, baselines, `sync_prompt_state` so prompt overrides are re-emitted, `last_sync_at`, `pushed` flags; `clear_config` also
+sync metadata (cursors, `sync_versions`, `sync_prompt_state` so prompt overrides are re-emitted, `last_sync_at`, `pushed` flags; `clear_config` also
 the URL, SSH meta and `server_device_id`). Local data stays and is pushed to the next server;
 `sync_tombstones` are kept.
 

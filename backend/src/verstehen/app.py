@@ -47,7 +47,7 @@ from verstehen.api.settings_proposals import router as settings_proposals_router
 from verstehen.api.side_chats import router as side_chats_router
 from verstehen.api.stations import router as stations_router
 from verstehen.api.sync import router as sync_router
-from verstehen.api.sync_status import router as sync_status_router
+from verstehen.api.sync import status_router as sync_status_router
 from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
 from verstehen.config import Settings, code_token
@@ -118,6 +118,7 @@ from verstehen.sync.provision import (
     ServerInstallService,
     ServerOAuthService,
     ServerProxy,
+    ServerSetupError,
 )
 from verstehen.sync.service import SyncService
 from verstehen.teaching.chat import (
@@ -566,12 +567,8 @@ def create_app(
             )
             app.state.sync_service = sync_service
             server_proxy = ServerProxy(sync_service)
-            server_install_service = ServerInstallService(
-                sync_store, credentials_store, sync_service
-            )
-            server_oauth_service = ServerOAuthService(
-                sync_store, server_proxy, callback_port
-            )
+            server_install_service = ServerInstallService(sync_store, sync_service)
+            server_oauth_service = ServerOAuthService(server_proxy, callback_port)
             app.state.server_proxy = server_proxy
             app.state.server_install_service = server_install_service
             app.state.server_oauth_service = server_oauth_service
@@ -663,6 +660,13 @@ def create_app(
             else None
         )
     )
+
+    @app.exception_handler(ServerSetupError)
+    async def server_setup_error(request: Request, error: ServerSetupError):
+        body = {"error": error.message}
+        if error.code is not None:
+            body["code"] = error.code
+        return JSONResponse(body, status_code=error.status_code)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):

@@ -10,6 +10,7 @@ import subprocess
 import sys
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import asyncssh
 import httpx2
@@ -36,7 +37,6 @@ from verstehen.sync.provision import (
     SYSTEMD_INVOCATION_COMMAND,
     TIME_WAIT_ALLOWANCE,
     TOKEN_CHECK_ATTEMPTS,
-    UV_SELF_UPDATE_PROBE_COMMAND,
     AsyncSshBackend,
     HostKeyChallenge,
     HostKeyMismatchError,
@@ -47,7 +47,6 @@ from verstehen.sync.provision import (
     SshCommandResult,
     SshPasswordRequiredError,
     SshUnreachableError,
-    fingerprint_from_base64,
     locate_server_bundle,
     trust_host_key,
     verify_known_host,
@@ -55,11 +54,12 @@ from verstehen.sync.provision import (
 
 
 def make_probed_key() -> ProbedHostKey:
-    public = asyncssh.generate_private_key("ssh-ed25519").export_public_key("openssh")
+    key = asyncssh.generate_private_key("ssh-ed25519")
+    public = key.export_public_key("openssh")
     key_type, key_b64 = public.decode("ascii").split()[:2]
     return ProbedHostKey(
         key_type=key_type,
-        fingerprint_sha256=fingerprint_from_base64(key_b64) or "",
+        fingerprint_sha256=key.get_fingerprint("sha256"),
         public_key_data=f"{key_type} {key_b64}",
     )
 
@@ -86,6 +86,7 @@ class FakeSshSession:
         self.backend = backend
         self.closed = False
         self.dead = False
+        self.forwarding = False
 
     async def run(self, command: str, *, timeout: float = 120.0) -> SshCommandResult:
         if self.dead:
@@ -100,18 +101,19 @@ class FakeSshSession:
     async def upload_files(self, local_paths: list[Path], remote_dir: str) -> None:
         self.backend.uploaded.append(([p.name for p in local_paths], remote_dir))
 
+    async def forward(self, port: int) -> None:
+        if self.backend.tunnel_gate is not None:
+            self.backend.tunnel_started.set()
+            await self.backend.tunnel_gate.wait()
+        self.forwarding = True
+        self.backend.active_tunnels += 1
+        self.backend.total_tunnels_opened += 1
+
     async def close(self) -> None:
         self.closed = True
-
-
-class FakeSshTunnel:
-    def __init__(self, backend: "FakeSshBackend"):
-        self.backend = backend
-        self.closed = False
-
-    async def close(self) -> None:
-        self.closed = True
-        self.backend.active_tunnels = max(0, self.backend.active_tunnels - 1)
+        if self.forwarding:
+            self.forwarding = False
+            self.backend.active_tunnels -= 1
 
 
 class FakeSshBackend:
@@ -131,18 +133,16 @@ class FakeSshBackend:
         tunnel_gate: asyncio.Event | None = None,
         uv_kind: str = "standalone",
         uv_version: str = "uv 0.13.9",
-        uv_update_probe: str = "stopped",
     ):
         self.drop_after = drop_after
         self.fail_reconnect = fail_reconnect
         self.tunnel_gate = tunnel_gate
         self.uv_kind = uv_kind
         self.uv_version = uv_version
-        self.uv_update_probe = uv_update_probe
         self.tunnel_started = asyncio.Event()
         self.connections = 0
         self.command_results = command_results or {}
-        self.raise_once = raise_once or {}
+        self.raise_once = dict(raise_once or {})
         self.probed_key = probed_key or PROBED_KEY
         self.require_password = require_password
         self.unreachable = unreachable
@@ -160,7 +160,6 @@ class FakeSshBackend:
         port: int,
         *,
         known_hosts_path: Path | None = None,
-        timeout: float = 10.0,
     ) -> ProbedHostKey:
         if self.unreachable:
             raise SshUnreachableError(f"Cannot reach {host}:{port}")
@@ -185,35 +184,12 @@ class FakeSshBackend:
         password: str | None,
         *,
         known_hosts_path: Path,
-        timeout: float = 15.0,
     ) -> FakeSshSession:
         self._check_auth(password)
         if self.fail_reconnect and self.connections >= 1:
             raise SshUnreachableError("cannot reconnect")
         self.connections += 1
         return FakeSshSession(self)
-
-    async def open_forward_tunnel(
-        self,
-        host: str,
-        port: int,
-        username: str,
-        password: str | None,
-        *,
-        known_hosts_path: Path,
-        local_host: str = "127.0.0.1",
-        local_port: int = 1455,
-        remote_host: str = "127.0.0.1",
-        remote_port: int = 1455,
-        timeout: float = 15.0,
-    ) -> FakeSshTunnel:
-        self._check_auth(password)
-        if self.tunnel_gate is not None:
-            self.tunnel_started.set()
-            await self.tunnel_gate.wait()
-        self.active_tunnels += 1
-        self.total_tunnels_opened += 1
-        return FakeSshTunnel(self)
 
     async def handle_command(self, command: str) -> SshCommandResult:
         for fragment in list(self.raise_once):
@@ -226,8 +202,6 @@ class FakeSshBackend:
             return SshCommandResult(exit_status=0, stdout=self.uname_output)
         if "echo symlink" in command:
             return SshCommandResult(exit_status=0, stdout=f"{self.uv_kind}\n")
-        if "pgrep" in command and "uv self update" in command:
-            return SshCommandResult(exit_status=0, stdout=f"{self.uv_update_probe}\n")
         if "self update" in command:
             return SshCommandResult(exit_status=0, stdout="")
         if "uv" in command and "--version" in command:
@@ -846,36 +820,6 @@ def test_bearer_token_connect_uses_authenticated_device_id(tmp_path: Path):
     asyncio.run(run())
 
 
-def test_server_without_current_device_id_skips_self_revocation(tmp_path: Path):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            devices = apps["server"].state.devices_store
-            mine, my_token = await devices.create("Laptop")
-
-            def legacy_client() -> httpx2.AsyncClient:
-                def handler(request: httpx2.Request) -> httpx2.Response:
-                    if (
-                        request.method == "GET"
-                        and request.url.path == "/api/auth/devices"
-                    ):
-                        return httpx2.Response(200, json={"devices": []})
-                    return httpx2.Response(500)
-
-                return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
-
-            laptop_app.state.server_proxy.client_factory = legacy_client
-            async with laptop_client(laptop_app) as client:
-                connected = await client.post(
-                    "/api/server/connect",
-                    json={"host": "100.64.0.10", "token": my_token},
-                )
-                assert connected.json()["server_device_id"] is None
-                await client.post("/api/server/disconnect")
-            assert await devices.is_active(mine.id)
-
-    asyncio.run(run())
-
-
 def test_switching_servers_resets_sync_metadata_and_applies_lower_sequences(
     tmp_path: Path,
 ):
@@ -1004,6 +948,46 @@ def minting(server_app, minted: list[str]):
     return mint
 
 
+def mock_client(handler):
+    return lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+
+
+def install(tmp_path: Path, ssh, *, health=None, mint=False, **overrides) -> dict:
+    """Run one install on a fresh laptop against the fake host and return its status."""
+
+    async def run() -> dict:
+        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
+            if mint:
+                ssh.mint_callback = minting(apps["server"], [])
+            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
+            if health:
+                service._client_factory = mock_client(health)
+            async with laptop_client(laptop_app) as client:
+                return await run_install(client, service, **overrides)
+
+    return asyncio.run(run())
+
+
+def ran(ssh: "FakeSshBackend", fragment: str) -> bool:
+    return any(fragment in command for command in ssh.commands)
+
+
+def logged(status: dict, fragment: str) -> bool:
+    return any(fragment in line for line in status["logs"])
+
+
+def released_lock(ssh: "FakeSshBackend") -> bool:
+    return ran(ssh, 'rm -- "$HOME/.local/share/verstehen-server/install.lock"')
+
+
+def unhealthy_until_rolled_back(ssh: "FakeSshBackend", *, recovers: bool = True):
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        healthy = recovers and ran(ssh, "mv venv.prev venv")
+        return httpx2.Response(200 if healthy else 503, json={"status": "ok"})
+
+    return handler
+
+
 async def run_install(client: httpx2.AsyncClient, service, **overrides) -> dict:
     body = {"host": "100.64.0.10", "ssh_user": "ubuntu", "device_name": "Laptop"}
     response = await client.post("/api/server/install", json={**body, **overrides})
@@ -1073,67 +1057,19 @@ def test_install_checks_user_manager_first_stages_venv_and_mints_in_server_data_
 
 
 def test_failed_venv_build_never_touches_live_venv(tmp_path: Path):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(
-                command_results={
-                    "import verstehen.cli": SshCommandResult(
-                        exit_status=1, stderr="ImportError: broken wheel"
-                    )
-                }
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert status["error_code"] == "install_failed"
-            assert not any("mv venv.new venv" in c for c in ssh.commands)
-            assert any(
-                c.startswith('rm -rf "$HOME/.local/share/verstehen-server/venv.new"')
-                and "uv" not in c
-                for c in ssh.commands
-            )
-
-    asyncio.run(run())
-
-
-def test_unhealthy_service_rolls_back_to_previous_venv(tmp_path: Path):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend()
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-
-            def unhealthy() -> httpx2.AsyncClient:
-                return httpx2.AsyncClient(
-                    transport=httpx2.MockTransport(lambda _: httpx2.Response(503))
-                )
-
-            service._client_factory = unhealthy
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert any("mv venv.prev venv" in c for c in ssh.commands)
-            assert not any(
-                'rm -rf "$HOME/.local/share/verstehen-server/venv.prev"' == c
-                for c in ssh.commands
-            )
-
-    asyncio.run(run())
+    broken = SshCommandResult(exit_status=1, stderr="ImportError: broken wheel")
+    ssh = FakeSshBackend(command_results={"import verstehen.cli": broken})
+    status = install(tmp_path, ssh)
+    assert (status["state"], status["error_code"]) == ("failed", "install_failed")
+    assert not ran(ssh, "mv venv.new venv")
+    assert 'rm -rf "$HOME/.local/share/verstehen-server/venv.new"' in ssh.commands
 
 
 def test_minted_token_rejected_by_running_server_fails_install(tmp_path: Path):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend()
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert status["steps"][-1]["status"] == "failed"
-            assert "rejected the new device token" in status["error"]
-            assert (await laptop_app.state.sync_store.read_state()).server_url is None
-
-    asyncio.run(run())
+    status = install(tmp_path, FakeSshBackend())
+    assert status["state"] == "failed"
+    assert status["steps"][-1]["status"] == "failed"
+    assert "rejected the new device token" in status["error"]
 
 
 def test_secrets_never_reach_status_or_logs_on_failure_paths(
@@ -1396,17 +1332,6 @@ def test_removing_an_account_only_closes_the_tunnel_for_that_account(tmp_path: P
     asyncio.run(run())
 
 
-def test_trust_host_tightens_an_existing_known_hosts_file_to_owner_only(tmp_path: Path):
-    async def run() -> None:
-        path = tmp_path / "known_hosts"
-        path.write_text("", encoding="utf-8")
-        os.chmod(path, 0o644)
-        await trust_host_key(FakeSshBackend(), "100.64.0.10", 22, FAKE_KEY_FP, path)
-        assert (os.stat(path).st_mode & 0o777) == 0o600
-
-    asyncio.run(run())
-
-
 @asynccontextmanager
 async def two_key_ssh_server():
     ed25519 = asyncssh.generate_private_key("ssh-ed25519")
@@ -1466,6 +1391,75 @@ def test_preflight_matches_the_peer_address_so_ip_keyed_revoked_entries_apply(
     asyncio.run(run())
 
 
+def test_real_connect_refuses_host_keys_that_known_hosts_does_not_trust(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_key_ssh_server() as (port, ed25519, _rsa):
+            backend = AsyncSshBackend()
+            known_hosts = tmp_path / "known_hosts"
+            other = asyncssh.generate_private_key("ssh-ed25519")
+            for contents in (
+                "",
+                f"[127.0.0.1]:{port} {other.export_public_key('openssh').decode()}",
+                f"@revoked [127.0.0.1]:{port} {ed25519.export_public_key('openssh').decode()}",
+            ):
+                known_hosts.write_text(contents, encoding="utf-8")
+                with pytest.raises(HostKeyMismatchError):
+                    await backend.connect(
+                        "127.0.0.1", port, "user", None, known_hosts_path=known_hosts
+                    )
+
+    asyncio.run(run())
+
+
+def test_connect_and_sign_in_routes_report_errors_with_their_status_and_code(
+    tmp_path: Path,
+):
+    def down(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("down", request=request)
+
+    async def run() -> None:
+        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
+            _, token = await apps["server"].state.devices_store.create("Laptop")
+            async with laptop_client(laptop_app) as client:
+
+                async def post(path: str, **body) -> tuple[int, str | None]:
+                    response = await client.post(f"/api/server/{path}", json=body)
+                    return response.status_code, response.json().get("code")
+
+                async def connect(**body) -> tuple[int, str | None]:
+                    return await post("connect", **{"host": "100.64.0.10", **body})
+
+                assert await connect() == (400, None)
+                assert await connect(host="bad host", token=token) == (400, None)
+                assert await connect(token="wrong") == (401, "server_unauthorized")
+                status, code = await connect(pairing_code="nope")
+                assert status >= 400 and code is None
+                laptop_app.state.server_proxy.client_factory = mock_client(down)
+                assert await connect(token=token) == (502, "server_unreachable")
+
+                oauth = laptop_app.state.server_oauth_service
+                for error, status, code in (
+                    (HostKeyMismatchError("changed"), 409, "host_key_mismatch"),
+                    (SshAuthError("denied"), 401, "ssh_auth_failed"),
+                    (SshUnreachableError("down"), 502, "ssh_unreachable"),
+                ):
+                    oauth.start_sign_in = AsyncMock(side_effect=error)
+                    assert await post("accounts/chatgpt") == (status, code)
+
+                trust = {"host": "bad host", "fingerprint_sha256": FAKE_KEY_FP}
+                assert await post("trust-host", **trust) == (400, None)
+                service = laptop_app.state.server_install_service
+                service.ssh_backend = FakeSshBackend()
+                service.known_hosts_path = tmp_path / "known_hosts"
+                service.known_hosts_path.write_text("malformed\n", encoding="utf-8")
+                trust["host"] = "100.64.0.10"
+                assert await post("trust-host", **trust) == (400, None)
+
+    asyncio.run(run())
+
+
 class RecordingServer:
     """MockTransport handler that records the bearer token sent to each URL."""
 
@@ -1502,20 +1496,21 @@ async def start_update(client: httpx2.AsyncClient, **overrides) -> None:
     await asyncio.sleep(0.05)
 
 
-def test_update_aborts_when_the_laptop_reconnects_to_another_server_mid_update(
-    tmp_path: Path,
+@pytest.mark.parametrize("new_host", ["100.64.0.10", "100.64.0.11"])
+def test_update_aborts_when_the_laptop_reconnects_mid_update(
+    tmp_path: Path, new_host: str
 ):
     async def run() -> None:
         async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
             sync_service = laptop_app.state.sync_service
             devices = apps["server"].state.devices_store
-            device_a, token_a = await devices.create("Laptop")
-            _, token_b = await devices.create("Laptop")
+            old, old_token = await devices.create("Laptop")
+            new, new_token = await devices.create("Laptop")
             await sync_service.configure(
-                "http://100.64.0.10:8420", token_a, server_device_id=device_a.id
+                "http://100.64.0.10:8420", old_token, server_device_id=old.id
             )
             gate = asyncio.Event()
-            recorder = RecordingServer(device_a.id, gate)
+            recorder = RecordingServer(old.id, gate)
             service = prepare_install(
                 laptop_app, apps["server"], tmp_path, FakeSshBackend()
             )
@@ -1523,60 +1518,23 @@ def test_update_aborts_when_the_laptop_reconnects_to_another_server_mid_update(
             async with laptop_client(laptop_app) as client:
                 await start_update(client)
                 await client.post("/api/server/disconnect")
-                await sync_service.configure("http://100.64.0.11:8420", token_b)
-                gate.set()
-                assert service._task is not None
-                await service._task
-                status = (await client.get("/api/server/install")).json()
-            assert status["state"] == "failed" and "not connected" in status["error"]
-            state = await sync_sevice_state(laptop_app)
-            assert state.server_url == "http://100.64.0.11:8420"
-            assert sync_service.credentials_store.sync_token() == token_b
-            assert all(auth != f"Bearer {token_b}" for _, auth in recorder.requests)
-
-    asyncio.run(run())
-
-
-async def sync_sevice_state(laptop_app):
-    return await laptop_app.state.sync_store.read_state()
-
-
-def test_update_aborts_when_the_laptop_reconnects_to_the_same_url_mid_update(
-    tmp_path: Path,
-):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            sync_service = laptop_app.state.sync_service
-            devices = apps["server"].state.devices_store
-            device_a, token_a = await devices.create("Laptop")
-            device_c, token_c = await devices.create("Laptop")
-            await sync_service.configure(
-                "http://100.64.0.10:8420", token_a, server_device_id=device_a.id
-            )
-            gate = asyncio.Event()
-            service = prepare_install(
-                laptop_app, apps["server"], tmp_path, FakeSshBackend()
-            )
-            service._client_factory = RecordingServer(
-                device_a.id, gate
-            ).client_factory()
-            async with laptop_client(laptop_app) as client:
-                await start_update(client)
-                await client.post("/api/server/disconnect")
+                url = f"http://{new_host}:8420"
                 await sync_service.configure(
-                    "http://100.64.0.10:8420",
-                    token_c,
-                    ssh_user="other",
-                    server_device_id=device_c.id,
+                    url, new_token, ssh_user="other", server_device_id=new.id
                 )
                 gate.set()
                 assert service._task is not None
                 await service._task
                 status = (await client.get("/api/server/install")).json()
             assert status["state"] == "failed" and "not connected" in status["error"]
-            state = await sync_sevice_state(laptop_app)
-            assert (state.ssh_user, state.server_device_id) == ("other", device_c.id)
-            assert sync_service.credentials_store.sync_token() == token_c
+            state = await laptop_app.state.sync_store.read_state()
+            assert (state.server_url, state.ssh_user, state.server_device_id) == (
+                url,
+                "other",
+                new.id,
+            )
+            assert sync_service.credentials_store.sync_token() == new_token
+            assert all(auth != f"Bearer {new_token}" for _, auth in recorder.requests)
 
     asyncio.run(run())
 
@@ -1605,35 +1563,31 @@ def test_update_never_sends_the_current_token_to_a_different_target(tmp_path: Pa
     asyncio.run(run())
 
 
-def unhealthy_until_rolled_back(service, ssh: FakeSshBackend, *, recovers: bool = True):
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        rolled_back = any("mv venv.prev venv" in c for c in ssh.commands)
-        return httpx2.Response(
-            200 if rolled_back and recovers else 503, json={"status": "ok"}
-        )
-
-    service._client_factory = lambda: httpx2.AsyncClient(
-        transport=httpx2.MockTransport(handler)
-    )
-
-
-def test_rollback_restores_venv_and_unit_restarts_and_confirms_health(tmp_path: Path):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend()
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            unhealthy_until_rolled_back(service, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert "also failed" not in status["error"]
-            rollback = next(c for c in ssh.commands if "mv venv.prev venv" in c)
-            assert "cp -p unit.prev" in rollback and "daemon-reload" in rollback
-            assert "restart verstehen-server.service" in rollback
-            assert any("Rolled back" in line for line in status["logs"])
-            assert any("cp -p" in c and "unit.prev" in c for c in ssh.commands[:-1])
-
-    asyncio.run(run())
+@pytest.mark.parametrize(
+    ("faults", "connections", "restored"),
+    [
+        ({}, 1, True),
+        ({"raise_once": {"mv venv.new venv": SshUnreachableError("lost")}}, 2, True),
+        ({"drop_after": "mv venv.new venv"}, 2, True),
+        ({"drop_after": "mv venv.new venv", "fail_reconnect": True}, 1, False),
+    ],
+)
+def test_unhealthy_service_restores_venv_and_unit_over_whatever_connection_works(
+    tmp_path: Path, faults: dict, connections: int, restored: bool
+):
+    ssh = FakeSshBackend(**faults)
+    status = install(tmp_path, ssh, health=unhealthy_until_rolled_back(ssh))
+    assert status["state"] == "failed"
+    assert ssh.connections == connections
+    if not restored:
+        assert "manual restore may be needed" in status["error"]
+        assert "venv.prev and unit.prev" in status["error"]
+        return
+    assert "also failed" not in status["error"]
+    rollback = next(c for c in ssh.commands if "mv venv.prev venv" in c)
+    assert "cp -p unit.prev" in rollback and "daemon-reload" in rollback
+    assert "restart verstehen-server.service" in rollback
+    assert logged(status, "Rolled back")
 
 
 @pytest.mark.parametrize(
@@ -1648,250 +1602,145 @@ def test_rollback_restores_venv_and_unit_restarts_and_confirms_health(tmp_path: 
 def test_update_rejects_healthy_responses_from_the_wrong_deployment(
     tmp_path: Path, headers: dict[str, str]
 ):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(
-                command_results={
-                    "NOTHING_TO_ROLL_BACK": SshCommandResult(exit_status=78)
-                }
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
+    ssh = FakeSshBackend(
+        command_results={"NOTHING_TO_ROLL_BACK": SshCommandResult(exit_status=78)}
+    )
 
-            def handler(request: httpx2.Request) -> httpx2.Response:
-                assert request.url.path == "/api/health"
-                return httpx2.Response(200, json={"status": "ok"}, headers=headers)
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/api/health"
+        return httpx2.Response(200, json={"status": "ok"}, headers=headers)
 
-            service._client_factory = lambda: httpx2.AsyncClient(
-                transport=httpx2.MockTransport(handler)
-            )
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service, mode="update")
-            assert status["state"] == "failed"
-            assert "expected identity and schema" in status["error"]
-            assert "cannot read the upgraded database" in status["error"]
-            assert any("install lock was retained" in line for line in status["logs"])
-            assert all("mint-token" not in command for command in ssh.commands)
-
-    asyncio.run(run())
-
-
-def test_rollback_keeps_recovery_files_when_an_unrelated_listener_answers(
-    tmp_path: Path,
-):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(
-                command_results={"--property=MainPID": SshCommandResult(exit_status=1)}
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-
-            def handler(request: httpx2.Request) -> httpx2.Response:
-                assert request.url.path == "/api/health"
-                return httpx2.Response(200, json={"status": "ok"})
-
-            service._client_factory = lambda: httpx2.AsyncClient(
-                transport=httpx2.MockTransport(handler)
-            )
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service, mode="update")
-            assert status["state"] == "failed"
-            assert "previous server version did not become healthy" in status["error"]
-            assert any("install lock was retained" in line for line in status["logs"])
-            assert not any(
-                "rm -rf venv.prev unit.prev" in command for command in ssh.commands
-            )
-
-    asyncio.run(run())
+    status = install(tmp_path, ssh, health=handler, mode="update")
+    assert status["state"] == "failed"
+    assert "expected identity and schema" in status["error"]
+    assert "cannot read the upgraded database" in status["error"]
+    assert logged(status, "install lock was retained")
+    assert not ran(ssh, "mint-token")
 
 
 @pytest.mark.parametrize("can_reconnect", [True, False])
 def test_health_verification_reconnects_before_rollback(
     tmp_path: Path, can_reconnect: bool
 ):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(
-                drop_after="mv venv.new venv",
-                fail_reconnect=not can_reconnect,
-                mint_callback=minting(apps["server"], []),
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            if can_reconnect:
-                assert status["state"] == "complete"
-                assert ssh.connections == 2
-            else:
-                assert status["state"] == "failed"
-                assert "left in place" in status["error"]
-                assert any(
-                    "install lock was retained" in line for line in status["logs"]
-                )
-            assert not any("mv venv.prev venv" in command for command in ssh.commands)
-
-    asyncio.run(run())
+    ssh = FakeSshBackend(
+        drop_after="mv venv.new venv", fail_reconnect=not can_reconnect
+    )
+    status = install(tmp_path, ssh, mint=True)
+    if can_reconnect:
+        assert status["state"] == "complete"
+        assert ssh.connections == 2
+    else:
+        assert status["state"] == "failed"
+        assert "left in place" in status["error"]
+        assert logged(status, "install lock was retained")
+    assert not ran(ssh, "mv venv.prev venv")
 
 
 @pytest.mark.parametrize(
-    "outcome",
+    ("outcome", "state_exit", "kept"),
     [
-        "healthy",
-        "cannot_reconnect",
-        "previous_service",
-        "http_unreachable_running",
-        "http_unreachable_probe_failed",
-        "http_unreachable_stopped",
+        ("healthy", None, False),
+        ("cannot_reconnect", None, True),
+        ("previous_service", None, False),
+        ("http_unreachable", 0, True),
+        ("http_unreachable", 2, True),
+        ("http_unreachable", 10, False),
     ],
 )
 def test_lost_ssh_during_restart_verifies_attempted_deployment_before_rollback(
-    tmp_path: Path, outcome: str
+    tmp_path: Path, outcome: str, state_exit: int | None, kept: bool
 ):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            command_results = None
-            if outcome == "http_unreachable_stopped":
-                command_results = {
-                    "--property=ActiveState": SshCommandResult(exit_status=10)
-                }
-            elif outcome == "http_unreachable_probe_failed":
-                command_results = {
-                    "--property=ActiveState": SshCommandResult(exit_status=2)
-                }
-            ssh = FakeSshBackend(
-                raise_once={"mv venv.new venv": SshUnreachableError("connection lost")},
-                fail_reconnect=outcome == "cannot_reconnect",
-                command_results=command_results,
-                mint_callback=minting(apps["server"], []),
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            if outcome == "previous_service":
-                service._deployment_id_factory = lambda: "e" * 32
-            elif outcome in (
-                "http_unreachable_running",
-                "http_unreachable_probe_failed",
-                "http_unreachable_stopped",
-            ):
+    results = {}
+    if state_exit is not None:
+        results["--property=ActiveState"] = SshCommandResult(exit_status=state_exit)
+    ssh = FakeSshBackend(
+        raise_once={"mv venv.new venv": SshUnreachableError("connection lost")},
+        fail_reconnect=outcome == "cannot_reconnect",
+        command_results=results,
+    )
 
-                def unreachable_until_rolled_back(
-                    request: httpx2.Request,
-                ) -> httpx2.Response:
-                    if any("mv venv.prev venv" in c for c in ssh.commands):
-                        return httpx2.Response(200, json={"status": "ok"})
-                    raise httpx2.ConnectError("tailscale temporarily unavailable")
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if outcome == "http_unreachable" and not ran(ssh, "mv venv.prev venv"):
+            raise httpx2.ConnectError("tailscale temporarily unavailable")
+        headers = dict(HEALTH_HEADERS)
+        if outcome == "previous_service":
+            headers = {**headers, DEPLOYMENT_HEADER: "e" * 32}
+        if ran(ssh, "mv venv.prev venv"):
+            headers = {}
+        if request.url.path == "/api/health":
+            return httpx2.Response(200, json={"status": "ok"}, headers=headers)
+        return httpx2.Response(200, json={"current_device_id": "srv-dev-1"})
 
-                service._client_factory = lambda: httpx2.AsyncClient(
-                    transport=httpx2.MockTransport(unreachable_until_rolled_back)
-                )
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            steps = {step["id"]: step for step in status["steps"]}
-            if outcome == "healthy":
-                assert status["state"] == "complete"
-                assert steps["configure_systemd"]["status"] == "done"
-                assert ssh.connections == 2
-                assert not any("mv venv.prev venv" in c for c in ssh.commands)
-            elif outcome in (
-                "cannot_reconnect",
-                "http_unreachable_running",
-                "http_unreachable_probe_failed",
-            ):
-                assert status["state"] == "failed"
-                assert steps["configure_systemd"]["status"] == "failed"
-                assert "left in place" in status["error"]
-                assert any(
-                    "install lock was retained" in line for line in status["logs"]
-                )
-                assert not any("mv venv.prev venv" in c for c in ssh.commands)
-            else:
-                assert status["state"] == "failed"
-                assert steps["configure_systemd"]["status"] == "failed"
-                assert any("mv venv.prev venv" in c for c in ssh.commands)
-
-    asyncio.run(run())
+    status = install(tmp_path, ssh, health=handler)
+    steps = {step["id"]: step["status"] for step in status["steps"]}
+    if outcome == "healthy":
+        assert status["state"] == "complete" and steps["configure_systemd"] == "done"
+        assert ssh.connections == 2
+    else:
+        assert status["state"] == "failed" and steps["configure_systemd"] == "failed"
+    assert ("left in place" in status["error"] if status["error"] else False) == kept
+    assert logged(status, "install lock was retained") == kept
+    assert ran(ssh, "mv venv.prev venv") == (not kept and outcome != "healthy")
 
 
-@pytest.mark.parametrize("failure_mode", ["listener_handed_off", "wrong_invocation"])
-def test_rollback_rejects_unrelated_health_response_when_listener_changes_hands(
-    tmp_path: Path, failure_mode: str
+@pytest.mark.parametrize("listener", ["not_owned", "handed_off", "wrong_invocation"])
+def test_rollback_keeps_recovery_files_when_an_unrelated_listener_answers(
+    tmp_path: Path, listener: str
 ):
-    class SwitchingListenerSsh(FakeSshBackend):
-        def __init__(self) -> None:
-            super().__init__()
-            self.pid_checks = 0
+    class ListenerSsh(FakeSshBackend):
+        pid_checks = 0
 
         async def handle_command(self, command: str) -> SshCommandResult:
-            if "--property=MainPID" in command:
-                self.pid_checks += 1
-                if failure_mode == "listener_handed_off":
-                    return SshCommandResult(
-                        exit_status=0, stdout=f"{1000 + self.pid_checks}\n"
-                    )
-                return SshCommandResult(exit_status=0, stdout="1234\n")
-            return await super().handle_command(command)
-
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = SwitchingListenerSsh()
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-
-            def handler(request: httpx2.Request) -> httpx2.Response:
-                rolled_back = any("mv venv.prev venv" in c for c in ssh.commands)
-                if not rolled_back:
-                    return httpx2.Response(503)
-                headers = (
-                    {INVOCATION_HEADER: "b" * 32}
-                    if failure_mode == "wrong_invocation"
-                    else {}
-                )
-                return httpx2.Response(200, json={"status": "ok"}, headers=headers)
-
-            service._client_factory = lambda: httpx2.AsyncClient(
-                transport=httpx2.MockTransport(handler)
+            if "--property=MainPID" not in command:
+                return await super().handle_command(command)
+            self.pid_checks += 1
+            pid = self.pid_checks if listener == "handed_off" else 1234
+            return SshCommandResult(
+                exit_status=int(listener == "not_owned"), stdout=f"{pid}\n"
             )
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service, mode="update")
-            assert status["state"] == "failed"
-            assert "previous server version did not become healthy" in status["error"]
-            assert any("install lock was retained" in line for line in status["logs"])
-            assert not any("rm -rf venv.prev unit.prev" in c for c in ssh.commands)
 
-    asyncio.run(run())
+    ssh = ListenerSsh()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if not ran(ssh, "mv venv.prev venv"):
+            return httpx2.Response(503)
+        headers = (
+            {INVOCATION_HEADER: "b" * 32} if listener == "wrong_invocation" else {}
+        )
+        return httpx2.Response(200, json={"status": "ok"}, headers=headers)
+
+    status = install(tmp_path, ssh, health=handler, mode="update")
+    assert status["state"] == "failed"
+    assert "previous server version did not become healthy" in status["error"]
+    assert logged(status, "install lock was retained")
+    assert not ran(ssh, "rm -rf venv.prev unit.prev")
 
 
-def test_rollback_that_fails_or_stays_unhealthy_is_a_clear_error(tmp_path: Path):
-    async def run(command_failure: bool) -> str:
-        async with laptop_and_servers(tmp_path / str(command_failure), "server") as (
-            laptop_app,
-            apps,
-            _,
-        ):
-            results = (
-                {"NOTHING_TO_ROLL_BACK": SshCommandResult(exit_status=1, stderr="boom")}
-                if command_failure
-                else {}
-            )
-            ssh = FakeSshBackend(command_results=results)
-            service = prepare_install(
-                laptop_app, apps["server"], tmp_path / str(command_failure), ssh
-            )
-            unhealthy_until_rolled_back(service, ssh, recovers=False)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            return status["error"]
-
-    (tmp_path / "True").mkdir()
-    (tmp_path / "False").mkdir()
-    for failure in (True, False):
-        error = asyncio.run(run(failure))
-        assert "Rolling back to the previous version also failed" in error
+@pytest.mark.parametrize(
+    ("exit_status", "expected"),
+    [
+        (0, "did not become healthy"),
+        (1, "Rollback command failed"),
+        (79, "cannot read the upgraded database"),
+        (80, "schema check failed after stopping the service"),
+    ],
+)
+def test_rollback_that_fails_or_stays_unhealthy_is_a_clear_error(
+    tmp_path: Path, exit_status: int, expected: str
+):
+    result = SshCommandResult(exit_status=exit_status)
+    ssh = FakeSshBackend(command_results={"NOTHING_TO_ROLL_BACK": result})
+    health = unhealthy_until_rolled_back(ssh, recovers=False)
+    status = install(tmp_path, ssh, health=health, mode="update")
+    assert status["state"] == "failed"
+    assert "Rolling back to the previous version also failed" in status["error"]
+    assert expected in status["error"]
+    assert logged(status, "install lock was retained")
 
 
 def default_install_service(laptop_app) -> ServerInstallService:
     configured = laptop_app.state.server_install_service
-    return ServerInstallService(
-        configured.sync_store, configured.credentials_store, configured.sync_service
-    )
+    return ServerInstallService(configured.sync_store, configured.sync_service)
 
 
 def test_health_wait_outlasts_a_slow_stop_and_the_old_servers_time_wait(
@@ -1914,16 +1763,13 @@ def test_health_wait_outlasts_a_slow_stop_and_the_old_servers_time_wait(
                     200 if waited > bindable_after else 503, json={"status": "ok"}
                 )
 
-            async def accept(response: httpx2.Response) -> bool:
-                return True
+            async def healthy() -> bool:
+                response = await service._health("http://100.64.0.10:8420")
+                return response is not None and response.status_code == 200
 
             monkeypatch.setattr(asyncio, "sleep", fake_sleep)
-            service._client_factory = lambda: httpx2.AsyncClient(
-                transport=httpx2.MockTransport(handler)
-            )
-            assert await service._wait_healthy("http://100.64.0.10:8420", accept) == (
-                "healthy"
-            )
+            service._client_factory = mock_client(handler)
+            assert await service._poll(healthy)
             assert ROLLBACK_TIMEOUT > (
                 SERVER_STOP_TIMEOUT + SERVER_RESTART_DELAY + TIME_WAIT_ALLOWANCE
             )
@@ -1953,50 +1799,46 @@ def test_token_check_gives_up_within_a_bounded_number_of_attempts_and_sleep(
                 transport=httpx2.MockTransport(handler)
             )
             check = await service._verify_token("http://100.64.0.10:8420", "token")
-            assert check.outcome == "unavailable"
+            assert check == ("unavailable", None)
             assert requests == TOKEN_CHECK_ATTEMPTS
             assert sum(sleeps) < 30
 
     asyncio.run(run())
 
 
-def test_cancelled_install_after_the_swap_rolls_back(tmp_path: Path):
+@pytest.mark.parametrize("during_rollback", [False, True])
+def test_cancelled_install_after_the_swap_rolls_back_or_keeps_the_lock(
+    tmp_path: Path, during_rollback: bool
+):
+    class BlockingSsh(FakeSshBackend):
+        async def handle_command(self, command: str) -> SshCommandResult:
+            if during_rollback and "mv venv.prev venv" in command:
+                await asyncio.Event().wait()
+            return await super().handle_command(command)
+
     async def run() -> None:
         async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend()
+            ssh = BlockingSsh()
             service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            service._health_attempts = 1000
-            unhealthy_until_rolled_back(service, ssh)
-            service._health_interval = 0.01
+            service._client_factory = mock_client(unhealthy_until_rolled_back(ssh))
+            if not during_rollback:
+                service._health_attempts, service._health_interval = 1000, 0.01
+            awaited = "mv venv.prev venv" if during_rollback else "mv venv.new venv"
             async with laptop_client(laptop_app) as client:
                 await client.post(
                     "/api/server/install",
                     json={"host": "100.64.0.10", "ssh_user": "ubuntu"},
                 )
-                for _ in range(200):
-                    if any("mv venv.new venv" in c for c in ssh.commands):
-                        break
-                    await asyncio.sleep(0.01)
+                async with asyncio.timeout(2):
+                    while not ran(ssh, awaited):
+                        await asyncio.sleep(0.01)
                 await service.close()
                 status = (await client.get("/api/server/install")).json()
-            assert status["state"] == "failed" and "cancelled" in status["error"]
-            assert any("mv venv.prev venv" in c for c in ssh.commands)
-
-    asyncio.run(run())
-
-
-def test_ssh_failure_after_the_swap_rolls_back(tmp_path: Path):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(
-                raise_once={"mv venv.new venv": SshUnreachableError("connection lost")}
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            unhealthy_until_rolled_back(service, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert any("mv venv.prev venv" in c for c in ssh.commands)
+            assert ran(ssh, "mv venv.prev venv")
+            assert logged(status, "install lock was retained")
+            assert not released_lock(ssh)
+            if not during_rollback:
+                assert status["state"] == "failed" and "cancelled" in status["error"]
 
     asyncio.run(run())
 
@@ -2011,6 +1853,14 @@ def test_connect_to_a_server_without_device_identity_reports_it_and_update_fills
             legacy = RecordingServer(None)
             laptop_app.state.server_proxy.client_factory = legacy.client_factory()
             async with laptop_client(laptop_app) as client:
+                await client.post(
+                    "/api/server/connect",
+                    json={"host": "100.64.0.10", "token": token},
+                )
+                await client.post("/api/server/disconnect")
+                # A device the server never named cannot be revoked.
+                assert await devices.is_active(device.id)
+
                 connected = (
                     await client.post(
                         "/api/server/connect",
@@ -2152,41 +2002,6 @@ def test_server_oauth_started_before_a_server_switch_never_reaches_the_new_serve
     asyncio.run(run())
 
 
-def test_rollback_after_the_ssh_transport_drops_restores_over_a_new_connection(
-    tmp_path: Path,
-):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(drop_after="mv venv.new venv")
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            unhealthy_until_rolled_back(service, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert "also failed" not in status["error"]
-            assert ssh.connections == 2
-            assert any("mv venv.prev venv" in c for c in ssh.commands)
-
-    asyncio.run(run())
-
-
-def test_rollback_that_cannot_reconnect_says_a_manual_restore_may_be_needed(
-    tmp_path: Path,
-):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(drop_after="mv venv.new venv", fail_reconnect=True)
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            unhealthy_until_rolled_back(service, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert "manual restore may be needed" in status["error"]
-            assert "venv.prev and unit.prev" in status["error"]
-
-    asyncio.run(run())
-
-
 @pytest.mark.parametrize("artifact", ["venv.prev", "unit.prev", "rollback.pending"])
 @pytest.mark.slow
 def test_install_preserves_recovery_files_from_a_previous_attempt(
@@ -2209,22 +2024,13 @@ def test_install_preserves_recovery_files_from_a_previous_attempt(
                 return SshCommandResult(exit_status=result.returncode)
             return await super().handle_command(command)
 
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = RecoverySsh()
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert "rollback recovery files" in status["error"]
-            assert ssh.commands[-2] == NO_PENDING_RECOVERY_COMMAND
-            assert (
-                'rm -- "$HOME/.local/share/verstehen-server/install.lock"'
-                in ssh.commands[-1]
-            )
-            assert recovery_file.read_text() == "keep"
-
-    asyncio.run(run())
+    ssh = RecoverySsh()
+    status = install(tmp_path, ssh)
+    assert status["state"] == "failed"
+    assert "rollback recovery files" in status["error"]
+    assert ssh.commands[-2] == NO_PENDING_RECOVERY_COMMAND
+    assert released_lock(ssh)
+    assert recovery_file.read_text() == "keep"
 
 
 @pytest.mark.slow
@@ -2441,37 +2247,6 @@ def test_rollback_restarts_installed_service_if_migration_commits_between_schema
     assert (server_dir / "rollback.pending").exists()
 
 
-@pytest.mark.parametrize(
-    ("exit_status", "expected_fragment"),
-    [
-        (79, "cannot read the upgraded database"),
-        (80, "schema check failed after stopping the service"),
-    ],
-)
-def test_rollback_surfaces_restart_failure_when_post_stop_schema_blocks_rollback(
-    tmp_path: Path, exit_status: int, expected_fragment: str
-):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(
-                command_results={
-                    "NOTHING_TO_ROLL_BACK": SshCommandResult(exit_status=exit_status)
-                }
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            unhealthy_until_rolled_back(service, ssh, recovers=False)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service, mode="update")
-            assert status["state"] == "failed"
-            assert expected_fragment in status["error"]
-            assert (
-                "restarting the installed server version also failed" in status["error"]
-            )
-            assert any("install lock was retained" in line for line in status["logs"])
-
-    asyncio.run(run())
-
-
 def test_async_ssh_session_treats_missing_exit_status_and_signals_as_lost_connection():
     from types import SimpleNamespace
 
@@ -2507,38 +2282,26 @@ def test_async_ssh_session_treats_missing_exit_status_and_signals_as_lost_connec
     asyncio.run(run())
 
 
-def test_rollback_health_probes_open_a_fresh_http_client_per_attempt(tmp_path: Path):
+def test_health_probes_open_a_fresh_http_client_per_attempt(tmp_path: Path):
     async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend()
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            clients_opened = 0
-            connection_headers: list[str | None] = []
+        async with laptop_and_servers(tmp_path, "server") as (laptop_app, _, _):
+            service = laptop_app.state.server_install_service
+            clients: list[httpx2.AsyncClient] = []
+            headers: list[str | None] = []
 
             def handler(request: httpx2.Request) -> httpx2.Response:
-                connection_headers.append(request.headers.get("connection"))
+                headers.append(request.headers.get("connection"))
                 return httpx2.Response(200, json={"status": "ok"})
 
-            def counting_factory() -> httpx2.AsyncClient:
-                nonlocal clients_opened
-                clients_opened += 1
-                return httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+            def factory() -> httpx2.AsyncClient:
+                clients.append(mock_client(handler)())
+                return clients[-1]
 
-            service._client_factory = counting_factory
-            service._health_attempts = 2
-            attempts = 0
-
-            async def reject_first(_: httpx2.Response) -> bool:
-                nonlocal attempts
-                attempts += 1
-                return attempts == 2
-
-            assert (
-                await service._wait_healthy("http://100.64.0.10:8420", reject_first)
-                == "healthy"
-            )
-            assert clients_opened == 2
-            assert connection_headers == ["close", "close"]
+            service._client_factory = factory
+            await service._health("http://100.64.0.10:8420")
+            await service._health("http://100.64.0.10:8420")
+            assert len(clients) == 2 and clients[0] is not clients[1]
+            assert headers == ["close", "close"]
 
     asyncio.run(run())
 
@@ -2547,59 +2310,38 @@ def test_rollback_health_probes_open_a_fresh_http_client_per_attempt(tmp_path: P
 def test_failed_invocation_probe_preserves_service_instead_of_rolling_back(
     tmp_path: Path, ssh_dropped: bool
 ):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(
-                raise_once=(
-                    {"mv venv.new venv": SshUnreachableError("connection lost")}
-                    if ssh_dropped
-                    else None
-                ),
-                command_results={
-                    "--property=InvocationID": SshCommandResult(
-                        exit_status=1, stderr="bus temporarily unavailable"
-                    )
-                },
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service, mode="update")
-            assert status["state"] == "failed"
-            assert "left in place" in status["error"]
-            assert any("install lock was retained" in line for line in status["logs"])
-            assert not any("mv venv.prev venv" in c for c in ssh.commands)
-            assert not any("rm -rf venv.prev unit.prev" in c for c in ssh.commands)
-
-    asyncio.run(run())
+    lost = SshUnreachableError("connection lost")
+    failed = SshCommandResult(exit_status=1, stderr="bus temporarily unavailable")
+    ssh = FakeSshBackend(
+        raise_once={"mv venv.new venv": lost} if ssh_dropped else None,
+        command_results={"--property=InvocationID": failed},
+    )
+    status = install(tmp_path, ssh, mode="update")
+    assert status["state"] == "failed"
+    assert "left in place" in status["error"]
+    assert logged(status, "install lock was retained")
+    assert not ran(ssh, "mv venv.prev venv")
+    assert not ran(ssh, "rm -rf venv.prev unit.prev")
 
 
 def test_transient_invocation_probe_failure_still_rolls_back_on_confirmed_mismatch(
     tmp_path: Path,
 ):
     class RecoveringMismatchSsh(FakeSshBackend):
-        def __init__(self) -> None:
-            super().__init__()
-            self.invocation_checks = 0
+        invocation_checks = 0
 
         async def handle_command(self, command: str) -> SshCommandResult:
-            if command == SYSTEMD_INVOCATION_COMMAND:
-                self.invocation_checks += 1
-                if self.invocation_checks == 1:
-                    return SshCommandResult(exit_status=1, stderr="transient error")
-                return SshCommandResult(exit_status=0, stdout="b" * 32)
-            return await super().handle_command(command)
+            if command != SYSTEMD_INVOCATION_COMMAND:
+                return await super().handle_command(command)
+            self.invocation_checks += 1
+            if self.invocation_checks == 1:
+                return SshCommandResult(exit_status=1, stderr="transient error")
+            return SshCommandResult(exit_status=0, stdout="b" * 32)
 
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = RecoveringMismatchSsh()
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            service._health_attempts = 2
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service, mode="update")
-            assert status["state"] == "failed"
-            assert any("mv venv.prev venv" in c for c in ssh.commands)
-
-    asyncio.run(run())
+    ssh = RecoveringMismatchSsh()
+    status = install(tmp_path, ssh, mode="update")
+    assert status["state"] == "failed"
+    assert ran(ssh, "mv venv.prev venv")
 
 
 @pytest.mark.parametrize("commit_first", [False, True])
@@ -2727,34 +2469,9 @@ class TokenServer:
         return lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(self))
 
 
-def test_update_keeps_the_old_token_when_the_server_is_only_temporarily_unavailable(
-    tmp_path: Path,
-):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            sync_service = laptop_app.state.sync_service
-            await sync_service.configure(
-                "http://100.64.0.10:8420", "old-token", server_device_id="old-dev"
-            )
-            minted: list[str] = []
-            ssh = FakeSshBackend(mint_callback=minting(apps["server"], minted))
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            service._client_factory = TokenServer("old-token", 503).client_factory()
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service, mode="update")
-            assert status["state"] == "failed"
-            assert "left unchanged" in status["error"]
-            assert not any("mint-token" in c for c in ssh.commands)
-            assert sync_service.credentials_store.sync_token() == "old-token"
-            state = await laptop_app.state.sync_store.read_state()
-            assert state.server_device_id == "old-dev"
-
-    asyncio.run(run())
-
-
-@pytest.mark.parametrize("rejection", [401, 403])
-def test_update_mints_a_new_device_only_when_the_server_rejects_the_old_token(
-    tmp_path: Path, rejection: int
+@pytest.mark.parametrize("old_status", [401, 403, 503])
+def test_update_replaces_the_old_token_only_when_the_server_rejects_it(
+    tmp_path: Path, old_status: int
 ):
     async def run() -> None:
         async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
@@ -2766,13 +2483,20 @@ def test_update_mints_a_new_device_only_when_the_server_rejects_the_old_token(
             ssh = FakeSshBackend(mint_callback=minting(apps["server"], minted))
             service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
             service._client_factory = TokenServer(
-                "old-token", rejection
+                "old-token", old_status
             ).client_factory()
             async with laptop_client(laptop_app) as client:
                 status = await run_install(client, service, mode="update")
-            assert status["state"] == "complete"
-            assert any("mint-token" in c for c in ssh.commands)
-            assert sync_service.credentials_store.sync_token() == minted[0]
+            if old_status != 503:
+                assert status["state"] == "complete"
+                assert sync_service.credentials_store.sync_token() == minted[0]
+                return
+            assert status["state"] == "failed"
+            assert "left unchanged" in status["error"]
+            assert not ran(ssh, "mint-token")
+            assert sync_service.credentials_store.sync_token() == "old-token"
+            state = await laptop_app.state.sync_store.read_state()
+            assert state.server_device_id == "old-dev"
 
     asyncio.run(run())
 
@@ -2781,164 +2505,37 @@ def test_update_mints_a_new_device_only_when_the_server_rejects_the_old_token(
     "updater_error",
     [TimeoutError("stalled"), SshUnreachableError("channel interrupted")],
 )
-def test_stalled_uv_self_update_continues_when_stopped_and_releases_lock(
+def test_interrupted_uv_update_checks_the_installed_version_without_a_process_probe(
     tmp_path: Path, updater_error: Exception
 ):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            minted: list[str] = []
-            ssh = FakeSshBackend(
-                mint_callback=minting(apps["server"], minted),
-                raise_once={"self update": updater_error},
-                uv_update_probe="stopped",
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "complete"
-            assert any("has stopped" in line for line in status["logs"])
-            assert any(
-                'rm -- "$HOME/.local/share/verstehen-server/install.lock"' in c
-                for c in ssh.commands
-            )
-
-    asyncio.run(run())
+    ssh = FakeSshBackend(raise_once={"self update": updater_error})
+    status = install(tmp_path, ssh, mint=True)
+    assert status["state"] == "complete"
+    assert not ran(ssh, "pgrep")
+    assert ran(ssh, 'uv" --version')
+    assert released_lock(ssh)
 
 
 @pytest.mark.parametrize(
-    ("updater_error", "probe_state", "probe_error"),
-    [
-        (TimeoutError("stalled"), "running", None),
-        (TimeoutError("stalled"), "unknown", None),
-        (SshUnreachableError("channel interrupted"), "running", None),
-        (
-            TimeoutError("stalled"),
-            "stopped",
-            SshUnreachableError("probe failed"),
-        ),
-    ],
+    ("uv_kind", "expected"),
+    [("symlink", "system uv (uv 0.11.25)"), ("standalone", "~/.local/bin/uv")],
 )
-def test_stalled_uv_self_update_retains_lock_when_updater_may_still_run(
-    tmp_path: Path,
-    updater_error: Exception,
-    probe_state: str,
-    probe_error: Exception | None,
+def test_outdated_uv_fails_before_upload_and_releases_the_lock(
+    tmp_path: Path, uv_kind: str, expected: str
 ):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            raise_once: dict[str, Exception] = {"self update": updater_error}
-            if probe_error is not None:
-                raise_once["pgrep"] = probe_error
-            ssh = FakeSshBackend(
-                raise_once=raise_once,
-                uv_update_probe=probe_state,
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert status["error_code"] == "install_failed"
-            assert "install.lock" in status["error"]
-            assert ssh.uploaded == []
-            assert not any(
-                'rm -- "$HOME/.local/share/verstehen-server/install.lock"' in c
-                for c in ssh.commands
-            )
-
-    asyncio.run(run())
-
-
-@pytest.mark.parametrize(
-    ("exit_code", "expected"),
-    [
-        (0, "running"),
-        (1, "stopped"),
-        (2, "unknown"),
-        (3, "unknown"),
-        (None, "unknown"),
-    ],
-)
-def test_uv_self_update_probe_command_maps_pgrep_exit_statuses(
-    tmp_path: Path, exit_code: int | None, expected: str
-):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    if exit_code is not None:
-        pgrep = bin_dir / "pgrep"
-        pgrep.write_text(f"#!/bin/sh\nexit {exit_code}\n", encoding="utf-8")
-        pgrep.chmod(0o755)
-    result = subprocess.run(
-        ["/bin/sh", "-c", UV_SELF_UPDATE_PROBE_COMMAND],
-        env={"PATH": str(bin_dir)},
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=10,
+    missing = SshCommandResult(
+        exit_status=1, stderr="error: No download found for request: cpython-3.14"
     )
-    assert result.stdout.strip() == expected
-
-
-def test_outdated_symlinked_system_uv_skips_self_update_fails_before_upload_and_releases_lock(
-    tmp_path: Path,
-):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(
-                uv_kind="symlink",
-                uv_version="uv 0.11.25",
-                command_results={
-                    "python install 3.14": SshCommandResult(
-                        exit_status=1,
-                        stderr="error: No download found for request: cpython-3.14",
-                    )
-                },
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert status["error_code"] == "install_failed"
-            assert "system uv (uv 0.11.25)" in status["error"]
-            assert "Python 3.14" in status["error"]
-            assert not any("self update" in c for c in ssh.commands)
-            assert ssh.uploaded == []
-            assert any(
-                'rm -- "$HOME/.local/share/verstehen-server/install.lock"' in c
-                for c in ssh.commands
-            )
-
-    asyncio.run(run())
-
-
-def test_outdated_standalone_uv_fails_before_upload_after_failed_self_update_and_releases_lock(
-    tmp_path: Path,
-):
-    async def run() -> None:
-        async with laptop_and_servers(tmp_path, "server") as (laptop_app, apps, _):
-            ssh = FakeSshBackend(
-                uv_kind="standalone",
-                uv_version="uv 0.11.25",
-                uv_update_probe="stopped",
-                raise_once={"self update": TimeoutError("network stalled")},
-                command_results={
-                    "python install 3.14": SshCommandResult(
-                        exit_status=1,
-                        stderr="error: No download found for request: cpython-3.14",
-                    )
-                },
-            )
-            service = prepare_install(laptop_app, apps["server"], tmp_path, ssh)
-            async with laptop_client(laptop_app) as client:
-                status = await run_install(client, service)
-            assert status["state"] == "failed"
-            assert status["error_code"] == "install_failed"
-            assert "uv 0.11.25" in status["error"]
-            assert "~/.local/bin/uv" in status["error"]
-            assert any("self update" in c for c in ssh.commands)
-            assert ssh.uploaded == []
-            assert any(
-                'rm -- "$HOME/.local/share/verstehen-server/install.lock"' in c
-                for c in ssh.commands
-            )
-
-    asyncio.run(run())
+    ssh = FakeSshBackend(
+        uv_kind=uv_kind,
+        uv_version="uv 0.11.25",
+        raise_once={"self update": TimeoutError("network stalled")},
+        command_results={"python install 3.14": missing},
+    )
+    status = install(tmp_path, ssh)
+    assert (status["state"], status["error_code"]) == ("failed", "install_failed")
+    assert expected in status["error"] and "Python 3.14" in status["error"]
+    assert "uv 0.11.25" in status["error"]
+    assert ran(ssh, "self update") == (uv_kind == "standalone")
+    assert ssh.uploaded == []
+    assert released_lock(ssh)

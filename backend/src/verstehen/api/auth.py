@@ -182,11 +182,6 @@ async def pair_device(
     manager: PairingCodeManagerDependency,
 ):
     client_ip = request.client.host if request.client else "unknown"
-    if manager.is_rate_limited(client_ip):
-        return JSONResponse(
-            {"error": "Too many failed pairing attempts. Try again later."},
-            status_code=429,
-        )
     device_name = body.device_name.strip()
     if not device_name:
         return JSONResponse(

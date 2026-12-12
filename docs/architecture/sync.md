@@ -18,11 +18,13 @@ Backend, `backend/src/verstehen/`:
 | `sync/images.py` | image refs found inside synced rows, and verified blob reads and writes |
 | `sync/prompts.py`, `sync/prompt_overrides.py` | prompt override files: scanning, safe paths, writes with rollback if the database commit fails; `PromptOverridesService` edits them under the lock shared with sync |
 | `sync/provision.py` | server setup: `ServerInstallService` (SSH install and update with rollback), `ServerProxy` (laptop → server management calls), `ServerOAuthService` (server ChatGPT sign-in through an SSH tunnel), known_hosts checks |
-| `api/sync.py` | server routes: `POST /api/sync/push`, `GET /api/sync/pull`, image upload |
-| `api/sync_status.py`, `api/server_setup.py` | laptop routes: sync status, configure, disconnect, sync now; server install, host trust, connect, server sign-in |
+| `api/sync.py` | server push, pull and image upload; laptop status and sync now. Both directions use `emit_sync_notifications` for committed changes. |
+| `api/server_setup.py` | laptop routes: configure, disconnect, server install, host trust, connect, server sign-in |
 | `api/auth.py`, `store/devices.py` | pairing codes and per-device tokens (server mode) |
 
-Frontend, `app/src/lib/`: `components/settings-sync.svelte` (Settings → Sync on the laptop),
+Frontend, `app/src/lib/`: `components/settings-sync.svelte` (Settings → Sync on the laptop;
+its install, sign-in and pairing timer runs only while needed), `components/settings-sync-field.svelte`
+(labelled inputs), `components/sync-status.ts` (shared status labels and colors),
 `components/settings-connection.svelte` (Settings → Connection on the phone),
 `components/sync-badge.svelte`, `api/connection.ts`, and `routes/pair/`. The phone's remote mode is
 in [frontend shell](frontend-shell.md); routes and auth are in [API and events](api-and-events.md).
@@ -74,23 +76,30 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
      server answers with each change's `server_seq`, and the laptop marks those rows pushed.
 - **Three triggers start a cycle:** a local write, a `sync-changed` event on the laptop's long-lived
   `GET /api/events` stream to the server (reconnecting after 5, 15, 30, then 60 s), and a fallback
-  timer every 60 s.
+  timer. One loop waits for local writes to settle for 0.3 s or for the 60 s deadline,
+  whichever comes first. The server event stream can also request an immediate cycle.
 - **Both sides must run the same schema.** A different migration level is refused with 409
   `schema_mismatch`, and Settings → Sync asks to update the server. A change to what sync sends
   therefore needs a migration, even an empty one ([decisions](decisions.md#constraints)).
 - **A rejected token** (401) stops sync with an error until the device is paired again.
 
+The store defines each entity in `_TABLES`. Its entry gives the SQLite table, key, validation
+model where applicable, snapshot query and write rules. Conflict copies reuse the session
+content queries. Entries, side chats and usage use their existing store writers.
+
 ## Who wins
 
 - **Append-only rows merge:** entries, side threads and exchanges, usage, and graph ledger rows are
   inserted if absent, so both devices' additions survive.
-- **Mutable rows take the latest the server received** (`LWW_ENTITIES`: the session row, settings,
+- **Mutable rows take the latest the server received** (the session row, settings,
   artifact views, graph positions, folder placements, prompt overrides). `sync_versions` remembers
   each row's last applied `server_seq`, and an older one is ignored.
 - **A session written on two devices while offline is forked, not merged.** When a pull brings new
   entries (or a delete) for a session that still has unpushed local entries, the laptop first copies
   its own timeline to a new session titled `<Title> (Laptop copy)`, then applies the remote changes
-  to the original. Nothing is lost, and each copy reads as one coherent lesson.
+  to the original. The laptop's pending title and model changes still sync on the original ID
+  using normal last-writer rules, rather than restoring an earlier title from a separate snapshot.
+  The conversations have distinct IDs even if their titles are similar.
 - **Deletes win and stay deleted.** A session delete leaves a tombstone, so late rows for it are
   ignored on every device; its stored `sync_log` rows are hidden on read, not deleted, so origin
   sequence numbers never repeat. A folder deleted on one device while another moved something into
@@ -103,6 +112,9 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
   the pull cursor stays before the earliest queued change, so a restart pulls them again.
 - **The laptop doesn't push a busy session's rows**, and the server refuses changes for a session
   busy on the server (`deferred_session_ids`); both are sent in a later cycle.
+- **The server checks image availability only for changes it can apply.** After locking the sessions,
+  it excludes busy and deleted sessions, then checks the remaining blobs under the image lock
+  through commit. A missing blob in a deferred session doesn't block another lesson's push.
 
 ## Changing servers
 
@@ -126,7 +138,8 @@ time):
    in memory, never saved.
 2. **Lock and check:** a remote `install.lock` keeps two laptops from installing at once; the host
    must be Linux with a systemd user manager (linger is turned on when possible).
-3. **Install:** ensure `uv`, upload the server wheel, build a Python 3.14 venv under
+3. **Install:** ensure `uv` (a standalone self-update is time-limited and best effort; check the
+   installed version and Python availability), upload the server wheel, build a Python 3.14 venv under
    `~/.local/share/verstehen-server/`, and write `verstehen-server.service`.
 4. **Start and verify:** start the service, check it is the new deployment and healthy over
    Tailscale HTTP.
@@ -134,7 +147,9 @@ time):
 
 - **An update keeps a rollback.** The old venv and unit stay as `venv.prev` and `unit.prev` until
   the new service is healthy; a failed start, health check, or lost connection restores them,
-  unless the database already has migrations the old version doesn't know.
+  unless the database already has migrations the old version doesn't know. If SSH drops, the
+  installer reconnects for recovery and can release the lock after a successful restore. A failed
+  probe that leaves the running deployment uncertain preserves the service for manual recovery.
 - **An interrupted run leaves the lock and backups in place** on purpose, and later installs refuse
   until they are cleared over SSH, so the only good backup is never overwritten.
 - **Server ChatGPT sign-in** runs the ChatGPT login on the server through a temporary SSH tunnel of

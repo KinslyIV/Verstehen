@@ -1198,14 +1198,18 @@ def test_round3_legacy_jpeg_visual_and_server_created_fork_title(tmp_path: Path)
             await laptop_app.state.sync_service.sync_now()
 
             l_orig = await l_sessions.get(srv_session.id)
-            assert l_orig is not None
-            assert l_orig.title == "Server Original Title"
+            s_orig = await s_sessions.get(srv_session.id)
+            assert l_orig is not None and s_orig is not None
+            assert l_orig.title == s_orig.title == "Laptop Local Rename"
             forks = [
                 s
                 for s in await l_sessions.list()
                 if s.title == "Laptop Local Rename (Laptop copy)"
             ]
             assert len(forks) == 1
+            assert forks[0].id != srv_session.id
+            s_fork = await s_sessions.get(forks[0].id)
+            assert s_fork is not None and s_fork.title == forks[0].title
 
             # #6: Legacy visual job without extension syncs its .jpeg blob cleanly.
             jpg_bytes = b"\xff\xd8\xff\xe0legacy-jpeg-blob"

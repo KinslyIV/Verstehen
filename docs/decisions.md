@@ -14,6 +14,21 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Sync simplification ([plan](plans/simplification.md)):**
+
+- Use normal metadata sync for the original lesson after a conflict instead of restoring an old
+  snapshot. A laptop rename or model change can now reach both copies; neither timeline is lost.
+- Keep the install lock, deployment checks and migration guard rather than treating any healthy
+  HTTP response as the new service. An interrupted update can still require manual recovery, but
+  another install cannot overwrite the only backup. A standalone `uv` update is best effort.
+- Keep rollback on failed prompt saves and distinguish unreadable folders from deletions. Writing
+  files only after advancing the sync cursor could lose a remote edit on disk failure. Shared
+  atomic writes and a single snapshot path remove duplication without that risk.
+- Keep device revocation tied to outstanding pairing codes. Dropping issuer tracking would let
+  a code from a revoked device pair another device for up to five minutes.
+- Keep pending Code session cleanup on cancellation. Dropping it could leave terminals running
+  after a remote deletion. Pulls now commit the cursor and deferred queue together without callbacks.
+
 **Lesson quotes ([plan](plans/lesson-quotes.md)):**
 
 - **A quote reads `[Quoted from an earlier tutor message]` then the passage in quotation marks**,
