@@ -5,6 +5,10 @@
 
 ## Where we are
 
+- **[Simplification, wave 3](plans/simplification.md)** covers learner file access, Side Chat
+  queries, usage logging, worker progress, plugin activation and terminal fonts. The database
+  schema and learner workflows stay the same.
+
 - **[Simplification, wave 2](plans/simplification.md)** covers turn preparation, provider
   transports, app shutdown and shared proposal routes. Turn startup shares agent configuration across roles
   and reuses unchanged lesson history during preparation. See the [review queue](decisions.md#waiting-for-your-review)

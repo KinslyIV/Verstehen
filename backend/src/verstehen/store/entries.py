@@ -18,7 +18,7 @@ from pydantic import (
 from verstehen.store.database import Database
 from verstehen.store.jobs import mark_delivered
 from verstehen.store.sync_log import append_sync_log
-from verstehen.store.usage import UsageRecord, insert_usage
+from verstehen.store.usage import UsageRecord, record_usage
 
 
 class TextPart(BaseModel):
@@ -340,15 +340,7 @@ class EntriesStore:
                 (datetime.now(UTC).isoformat(), session_id),
             )
             if usage is not None:
-                if await insert_usage(connection, usage):
-                    await append_sync_log(
-                        connection,
-                        entity="usage",
-                        op="upsert",
-                        entity_id=usage.request_id,
-                        session_id=usage.session_id,
-                        payload=usage.model_dump(mode="json"),
-                    )
+                await record_usage(connection, usage)
             self.database.mark_sync_dirty()
 
     async def _append(

@@ -20,7 +20,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `sessions.py` | `Session` and `SessionsStore` (including image references for deletion) |
 | `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models` and `read_compaction_limit` for individual typed values, `get` and `set` for prompt switches) |
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
-| `side_chats.py` | `SideChatsStore`: threads and exchanges |
+| `side_chats.py` | `SideChatsStore` reads a session or a single thread with one ordered left join, including threads without messages |
 | `graph.py` | `GraphStore`: the graph ledgers; every mutation advances the revision and notifies after commit |
 | `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; `inherited` and `roots` add the folder chain's attachments (targeted reads of the placement, folders, and `folder_files`); never synced |
 | `folder_files.py` | `FolderFilesStore`: a sidebar folder's attached paths (saving checks the folder exists); `delete_folder_files` runs in the graph transaction that removes folders; never synced |
@@ -33,6 +33,8 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 The insert statements shared with the LearnHarness import live in each store module as functions
 over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_thread`,
 `insert_side_exchange`, `set_inverted`, `insert_usage`); the stores call the same functions.
+For local writes, `record_usage` logs a newly inserted row for sync in the same transaction.
+Import and inbound sync use `insert_usage` directly to avoid echoing those rows.
 
 `store/atomic.py` writes to a temporary file in the destination directory, flushes it to disk
 and replaces the target. Credentials, model catalogs and plugin state request mode `0600`.

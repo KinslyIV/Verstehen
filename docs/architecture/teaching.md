@@ -57,8 +57,8 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
 ([session](session.md#turns-on-google-antigravity)); ordinary model runs keep their deferred stop.
 
 
-- **Learner file paths.** Directory traversal uses Linux's `O_PATH` or macOS's `O_SEARCH` with
-  descriptor-relative opens to reach files through searchable directories while refusing symlinks.
+- **Learner file paths.** Check the resolved path before opening it. Ancestors need search
+  permission. The final open refuses symlinks and checks the open file is regular.
   Protected path comparisons fold case and normalize Unicode for case-insensitive volumes.
   `read` returns a bounded preview when a file's first line alone is over the output limit;
   `ls`, `find`, and `grep` refuse a limit below 1; `**` in a glob matches whole directories only.

@@ -2,7 +2,6 @@ import asyncio
 import math
 import os
 import re
-from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
@@ -20,12 +19,10 @@ from verstehen.store.session_files import (
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import FileAccessSettings
 from verstehen.teaching.files.access import (
-    DIRECTORY_FLAGS,
     SourceAccess,
-    open_directory,
-    open_directory_at,
-    open_regular_file_at,
+    readable_directory,
     regular_file,
+    unlinked,
 )
 from verstehen.teaching.images import MAX_IMAGE_BYTES
 
@@ -224,9 +221,8 @@ def attachment_exists(attachment: AttachedPath) -> bool:
     path = Path(attachment.path)
     try:
         if attachment.kind == "folder":
-            with open_directory(path) as fd:
-                os.close(os.open(".", DIRECTORY_FLAGS, dir_fd=fd))
-                return True
+            readable_directory(unlinked(path))
+            return True
         with regular_file(path):
             return True
     except OSError, ValueError:
@@ -252,6 +248,22 @@ def inherited_item(inherited: InheritedPath) -> InheritedItem:
     )
 
 
+def check_preview_access(real: Path, attachments: list[AttachedPath]) -> None:
+    """Any readable folder or a separate file attachment can grant access."""
+    error: OSError = PermissionError()
+    for item in attachments:
+        root = Path(item.path)
+        if item.kind == "file" and real == root:
+            return
+        if item.kind == "folder" and root in real.parents:
+            try:
+                readable_directory(unlinked(root))
+                return
+            except OSError as caught:
+                error = caught
+    raise error
+
+
 def is_inside_roots(path: Path, roots: list[AttachedPath]) -> bool:
     """Whether a path is an attached file or lies inside an attached folder, by name only."""
     return any(
@@ -274,26 +286,6 @@ def prune_viewer_state(
             "active_path": active if active in paths else (paths[0] if paths else None),
         }
     )
-
-
-def open_attached_file(
-    stack: ExitStack, attachments: list[AttachedPath], real: Path
-) -> BinaryIO:
-    """Open a file through the first attached root that still opens as itself."""
-    error: Exception = ValueError("That file is not attached to this session.")
-    for item in attachments:
-        root = Path(item.path)
-        try:
-            if item.kind == "file" and root == real:
-                return stack.enter_context(regular_file(root))
-            if item.kind == "folder" and real != root and real.is_relative_to(root):
-                root_fd = stack.enter_context(open_directory(root))
-                return stack.enter_context(
-                    open_regular_file_at(root_fd, real.relative_to(root))
-                )
-        except (OSError, ValueError) as caught:
-            error = caught
-    raise error
 
 
 class SessionFilesService:
@@ -427,23 +419,19 @@ class SessionFilesService:
         if access.denied(root_path) or access.denied(logical):
             return Refused(403, {"error": "That folder is not available."})
         try:
-            with open_directory(root_path) as root_fd:
-                ancestors = [root_path]
-                for count in range(1, len(relative.parts) + 1):
-                    segment = real_path(root_path.joinpath(*relative.parts[:count]))
-                    if not segment.is_relative_to(root_path) or any(
-                        earlier.is_relative_to(segment) for earlier in ancestors
-                    ):
-                        return Refused(403, {"error": "That folder is not available."})
-                    ancestors.append(segment)
-                target = ancestors[-1]
-                if access.denied(target):
+            ancestors = [readable_directory(unlinked(root_path))]
+            for count in range(1, len(relative.parts) + 1):
+                segment = real_path(root_path.joinpath(*relative.parts[:count]))
+                if not segment.is_relative_to(root_path) or any(
+                    earlier.is_relative_to(segment) for earlier in ancestors
+                ):
                     return Refused(403, {"error": "That folder is not available."})
-                with open_directory_at(
-                    root_fd, target.relative_to(root_path)
-                ) as target_fd:
-                    with os.scandir(target_fd) as scanner:
-                        names = [item.name for item in scanner]
+                ancestors.append(segment)
+            target = ancestors[-1]
+            if access.denied(target):
+                return Refused(403, {"error": "That folder is not available."})
+            with os.scandir(target) as scanner:
+                names = [item.name for item in scanner]
         except FileNotFoundError, NotADirectoryError:
             return Refused(404, {"error": "That folder does not exist."})
         except OSError, ValueError:
@@ -510,8 +498,8 @@ class SessionFilesService:
         )
         data: bytes | None = None
         try:
-            with ExitStack() as stack:
-                stream = open_attached_file(stack, attachments, real)
+            check_preview_access(real, attachments)
+            with regular_file(real) as stream:
                 size = os.fstat(stream.fileno()).st_size
                 if size > limit:
                     return Refused(

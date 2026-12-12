@@ -1,4 +1,5 @@
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -14,9 +15,10 @@ from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.settings import FileAccessSettings
 from verstehen.teaching.files.access import (
     SourceAccess,
-    open_directory,
+    readable_directory,
     regular_file,
     session_source_access,
+    unlinked,
 )
 from verstehen.teaching.files.search import find_sources, grep_sources, list_sources
 from verstehen.teaching.files.tools import file_tools
@@ -309,6 +311,21 @@ def test_regular_file_refuses_a_symlinked_parent_directory(tmp_path: Path):
             pass
 
 
+def test_regular_file_refuses_a_fifo_directory_and_symlinked_file_without_blocking(
+    tmp_path: Path,
+):
+    os.mkfifo(tmp_path / "pipe")
+    (tmp_path / "f.txt").write_text("x")
+    (tmp_path / "alias.txt").symlink_to(tmp_path / "f.txt")
+    with pytest.raises(ValueError, match="Not a file"):
+        with regular_file(tmp_path / "pipe"):
+            pass
+    for path in (tmp_path, tmp_path / "alias.txt"):
+        with pytest.raises(OSError):
+            with regular_file(path):
+                pass
+
+
 def test_execute_only_ancestor_directories_can_be_traversed_but_symlinks_stay_refused(
     tmp_path: Path,
 ):
@@ -320,19 +337,17 @@ def test_execute_only_ancestor_directories_can_be_traversed_but_symlinks_stay_re
     try:
         with regular_file(gate / "dir" / "f.txt") as stream:
             assert stream.read() == b"x"
-        with open_directory(gate / "dir"):
-            pass
+        assert readable_directory(unlinked(gate / "dir")) == gate / "dir"
         with pytest.raises(OSError):
             with regular_file(tmp_path / "link" / "dir" / "f.txt"):
                 pass
         with pytest.raises(OSError):
-            with open_directory(tmp_path / "link" / "dir"):
-                pass
+            unlinked(tmp_path / "link" / "dir")
     finally:
         gate.chmod(0o700)
 
 
-def test_attached_roots_are_never_resolved_by_name_after_opening(
+def test_attached_roots_are_kept_as_named_and_never_resolved(
     tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
 ):
     folder = home / "course"

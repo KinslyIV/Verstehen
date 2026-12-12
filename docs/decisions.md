@@ -14,6 +14,14 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Files and workers ([plan](plans/simplification.md))**
+
+- Use resolved paths and a final no-follow file open. This removes the per-directory descriptor
+  chain. It assumes another local process does not deliberately swap a parent directory for a
+  symlink between the check and open. Protected locations and ordinary symlink checks remain.
+- Read the font inventory once per request. A process-wide cache would hide newly installed
+  fonts until restart.
+
 **Sessions and providers ([plan](plans/simplification.md)):**
 
 - Keep the 24-hour upload pin. File age alone can discard an older image that someone has just

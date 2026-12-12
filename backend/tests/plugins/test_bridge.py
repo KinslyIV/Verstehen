@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import time
 from collections.abc import Iterator
@@ -276,6 +277,23 @@ def test_served_files_are_pinned_to_the_bytes_admitted_at_activation(tmp_path: P
         assert client.get(base + "assets/added.svg").status_code == 404
         refreshed = client.post("/api/plugins/refresh").json()["plugins"][0]
         assert refreshed["warnings"] == ["Restart required: plugin package changed"]
+
+
+@pytest.mark.parametrize("name", ["bad name", "__pycache__"])
+def test_invalid_empty_asset_folders_are_refused(tmp_path: Path, name: str):
+    with client_for(tmp_path) as client:
+        (tmp_path / "plugins/bridge/dist/assets" / name).mkdir()
+        info = enable(client)
+        assert info["status"] == "invalid"
+        assert f"assets/{name}" in info["error"]
+
+
+def test_a_named_pipe_in_assets_is_refused_before_reading(tmp_path: Path):
+    with client_for(tmp_path) as client:
+        os.mkfifo(tmp_path / "plugins/bridge/dist/assets/pipe")
+        info = enable(client)
+        assert info["status"] == "invalid"
+        assert "regular file" in info["error"]
 
 
 def test_a_symlink_inside_assets_before_activation_fails_activation(tmp_path: Path):

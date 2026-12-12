@@ -34,6 +34,21 @@ def failure_text(error: Exception) -> str:
     return str(error) or type(error).__name__
 
 
+def own_cancellation() -> bool:
+    """Whether the running task itself is being cancelled, not only something it awaited."""
+    current = asyncio.current_task()
+    return bool(current and current.cancelling())
+
+
+async def run_plugin_code(function: Callable[..., Any], *args: Any) -> Any:
+    """Call plugin code: a coroutine function on the loop, anything else in a worker thread."""
+    if inspect.iscoroutinefunction(function):
+        result = await function(*args)
+    else:
+        result = await asyncio.to_thread(function, *args)
+    return await result if inspect.isawaitable(result) else result
+
+
 @dataclass
 class Exposed:
     """A function the frontend can call; it receives the call's input only if it takes a parameter."""
@@ -263,8 +278,7 @@ class PluginContext:
         try:
             result = await operation
         except asyncio.CancelledError:
-            current = asyncio.current_task()
-            if self.closed and current and not current.cancelling():
+            if self.closed and not own_cancellation():
                 raise Stopped from None
             raise
         if self.closed:
@@ -302,8 +316,7 @@ class PluginContext:
                 if inspect.isawaitable(result):
                     await result
             except asyncio.CancelledError:
-                current = asyncio.current_task()
-                if current and current.cancelling():
+                if own_cancellation():
                     raise
                 failures.append("Cancelled")
             except Exception as error:
