@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from verstehen.graph.deletion import delete_node_traces
+from verstehen.graph.deletion import delete_node_traces, drop_positions
 from verstehen.graph.merge import (
     Proposition,
     chain_assertion,
@@ -11,7 +11,7 @@ from verstehen.graph.merge import (
     simplify_chains,
 )
 from verstehen.graph.model import chain_key
-from verstehen.store.graph import GraphChain, GraphLedger, timestamp
+from verstehen.store.graph import GraphChain, GraphLedger, GraphNode, timestamp
 
 
 class Change(BaseModel):
@@ -24,6 +24,11 @@ class AddIdea(Change):
     name: str
     statement: str
     aliases: list[str] = Field(default_factory=list)
+
+    def proposition(self) -> Proposition:
+        return Proposition(
+            id=self.id, name=self.name, statement=self.statement, aliases=self.aliases
+        )
 
 
 class AddChain(Change):
@@ -66,17 +71,7 @@ def add_idea(
 ) -> str:
     node_id = target or "n_" + token_hex(6)
     ledger.nodes.append(
-        node_assertion(
-            Proposition(
-                id=change.id,
-                name=change.name,
-                statement=change.statement,
-                aliases=change.aliases,
-            ),
-            node_id,
-            session_id,
-            timestamp(),
-        )
+        node_assertion(change.proposition(), node_id, session_id, timestamp())
     )
     return node_id
 
@@ -98,11 +93,12 @@ def require_chain(ledger: GraphLedger, line: GraphChain) -> None:
         raise ValueError("A chain needs premises distinct from its conclusion.")
     if any(n not in live for n in [*line.premises, line.conclusion]):
         raise ValueError("A chain endpoint no longer exists.")
-    if any(chain_key(c) == chain_key(line) for c in ledger.chains):
-        raise ValueError("This chain is already in your graph.")
+    key = chain_key(line)
     before = {chain_key(c) for c in ledger.chains}
+    if key in before:
+        raise ValueError("This chain is already in your graph.")
     after = {chain_key(c) for c in simplify_chains([*ledger.chains, line])}
-    if chain_key(line) not in after or not before.issubset(after):
+    if key not in after or not before.issubset(after):
         raise ValueError(
             "This chain is redundant with existing reasoning; no chain was proposed."
         )
@@ -111,15 +107,18 @@ def require_chain(ledger: GraphLedger, line: GraphChain) -> None:
 def edit_idea(ledger: GraphLedger, change: EditIdea) -> None:
     identity = next(n for n in ledger.nodes if n.id == change.node_id)
     old = identity.statement
-    if change.name is not None:
-        identity.name = change.name
-    if change.statement is not None:
-        identity.statement = change.statement
-        for row in ledger.nodes:
-            if row.id == change.node_id:
-                row.aliases = [a for a in row.aliases if a != old]
-                if row is not identity and row.statement == old:
-                    row.statement = change.statement
+
+    def edited(row: GraphNode) -> GraphNode:
+        update: dict[str, object] = {}
+        if row is identity and change.name is not None:
+            update["name"] = change.name
+        if change.statement is not None:
+            update["aliases"] = [a for a in row.aliases if a != old]
+            if row is identity or row.statement == old:
+                update["statement"] = change.statement
+        return row.model_copy(update=update)
+
+    ledger.nodes = [edited(n) if n.id == change.node_id else n for n in ledger.nodes]
 
 
 def merge_ideas(ledger: GraphLedger, change: MergeIdeas) -> list[str]:
@@ -156,11 +155,7 @@ def merge_ideas(ledger: GraphLedger, change: MergeIdeas) -> list[str]:
             keys[key] = line
             out.append(line)
     ledger.chains = out
-    ledger.positions = {
-        id: p
-        for id, p in ledger.positions.items()
-        if id not in away and id not in dropped
-    }
+    drop_positions(ledger, away.union(dropped))
     return dropped
 
 
@@ -182,6 +177,17 @@ def removed_nodes(change: GraphChange) -> set[str]:
             return set(change.merge_ids)
         case _:
             return set()
+
+
+def draft_ledger(ledger: GraphLedger) -> GraphLedger:
+    """A copy apply_change may change freely: writers replace rows and never edit them."""
+    return ledger.model_copy(
+        update={
+            "nodes": list(ledger.nodes),
+            "chains": list(ledger.chains),
+            "positions": dict(ledger.positions),
+        }
+    )
 
 
 def apply_change(

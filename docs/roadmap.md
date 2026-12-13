@@ -155,6 +155,10 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **Two-column PDF notes.** When a PDF draws left and right prose on each shared baseline,
+  Verstehen can join the two columns row by row. Reproduced on a six-row generated page before
+  Wave 4. LearnHarness (`069a6a11`, `src/agent/subagents/pdf-markdown.ts`, `splitColumns`)
+  reads each prose column in turn while keeping table cells on their row.
 - **A model change during turn preparation can leave the earlier model selected for that turn.**
   LearnHarness (`069a6a11`, `src/server/chat-handler.ts`, `submissionIsCurrent`) checks the
   selected model again before accepting fresh input and returns 412 if it changed. Verstehen

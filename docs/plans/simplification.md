@@ -86,15 +86,26 @@ tool dependencies with their owner and share the checks that require an idle ses
 Run scoped checks for plugins, session, teaching, jobs, sidechat, terminal, store and sync.
 Compare production, tests and docs separately against the merged Wave 2 branch on dev.
 
+## 4. Graph and teaching
+
+- Compare PDF imports on generated pages before removing glyph calculations. Keep headings,
+  list indentation, table rows, rotated text, reading direction and page limits.
+- Share tool argument parsing and validation. Keep the model's original input in errors,
+  preserve retries and check saved questions as well as new calls.
+- Avoid rebuilding graph data for position saves and proposal previews. Preserve first-row
+  identity, stale proposal checks, provenance and sync ordering.
+- Share extraction work across notes and sessions where the same rules apply. Test aborts
+  during preparation, failed batches, transcript limits and atomic coverage updates.
+
+Compare against `de62faa`. Run scoped graph, teaching, session and store checks and the affected
+graph, proposal, question and practice flows.
+
 ## Later waves
 
 For each wave compare the relevant [LearnHarness specification](../learnharness/) with pinned
 code `069a6a11`, document differences, update the corresponding feature-map rows and run the
 named areas' checks and UI flows. Preserve the importer, macOS support and both demo runners.
 
-4. Graph and teaching: replace glyph math in `graph/pdf_markdown.py` with PyMuPDF where viable;
-   share argument healing, validation, graph operations and extraction batches. Retain preparation
-   cancellation, transcript limits and proposal snapshots. Areas: graph, teaching, store.
 5. Frontend: replace question width solving and character pinning with responsive CSS; test short,
    tall, answered and practice cards on phone and desktop. Share API, settings, graph, launch and
    proposal code without losing retry identity, Markdown streaming, PDF search, terminal eviction

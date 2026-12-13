@@ -4,7 +4,14 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from verstehen.graph.model import DerivedGraph, GraphView, derive_view, get_graph
-from verstehen.store.graph import GraphChain, GraphLedger, GraphNode, Position
+from verstehen.store.graph import (
+    GraphChain,
+    GraphLedger,
+    GraphNode,
+    NotesSource,
+    Position,
+    SourcePlacement,
+)
 from verstehen.store.sessions import Session
 
 
@@ -71,16 +78,24 @@ def source_file_label(path: str) -> str:
     return (base.rsplit(".", 1)[0] or base) if "." in base else base
 
 
+def notes_label(source: NotesSource, placement: SourcePlacement | None) -> str:
+    if placement and placement.name is not None:
+        return placement.name
+    return source_file_label(source.file_path)
+
+
 def graph_snapshot(ledger: GraphLedger, sessions: list[Session]) -> GraphSnapshot:
     graph = get_graph(ledger)
     view = derive_view(graph)
     chats = {session.id: session for session in sessions}
-    sources = {source.id: source.file_path for source in ledger.sources}
+    sources = {source.id: source for source in ledger.sources}
     ids = dict.fromkeys(
         p.session_id for row in [*view.nodes, *graph.chains] for p in row.provenance
     )
     titles = {id: source_title(chats[id]) for id in ids if id in chats}
-    files = {id: sources[id] for id in ids if id not in chats and id in sources}
+    files = {
+        id: sources[id].file_path for id in ids if id not in chats and id in sources
+    }
     node_sessions = {}
     for node in view.nodes:
         visible = list(
@@ -92,19 +107,19 @@ def graph_snapshot(ledger: GraphLedger, sessions: list[Session]) -> GraphSnapsho
         )
         if visible:
             node_sessions[node.id] = visible
-    clusters = []
-    for id, members in birth_partition(graph).items():
-        if len(members) < 3:
-            continue
-        placement = ledger.organization.placements.get(id)
-        label = titles.get(id)
-        if label is None and id in files:
-            label = (
-                placement.name
-                if placement and placement.name is not None
-                else source_file_label(files[id])
-            )
-        clusters.append(Cluster(id=id, label=label, members=members))
+    clusters = {
+        id: Cluster(
+            id=id,
+            label=titles[id]
+            if id in titles
+            else notes_label(sources[id], ledger.organization.placements.get(id))
+            if id in files
+            else None,
+            members=members,
+        )
+        for id, members in birth_partition(graph).items()
+        if len(members) >= 3
+    }
     births = {node.id: birth_session(node) for node in graph.nodes}
     live = set(births)
     for chain in graph.chains:
@@ -114,41 +129,37 @@ def graph_snapshot(ledger: GraphLedger, sessions: list[Session]) -> GraphSnapsho
             or any(p not in live for p in chain.premises)
         ):
             continue
-        counts = Counter(births[p] for p in chain.premises if births[p] is not None)
+        counts = Counter(b for p in chain.premises if (b := births[p]) is not None)
         own = chain.provenance[0].session_id if chain.provenance else None
-        winners = (
-            sorted(
-                id
-                for id, count in counts.items()
-                if id is not None and count == max(counts.values())
-            )
-            if counts
-            else []
-        )
+        top = max(counts.values(), default=0)
+        winners = sorted(id for id, count in counts.items() if count == top)
         key = (
             winners[0]
             if len(winners) == 1
             else own or (winners[0] if winners else None)
         )
-        for cluster in clusters:
-            if cluster.id == key:
-                cluster.members.append(chain.id)
-    for cluster in clusters:
+        if key in clusters:
+            clusters[key].members.append(chain.id)
+    for cluster in clusters.values():
         cluster.members.sort()
+    kinds = Counter(session.kind for session in sessions)
     return GraphSnapshot(
-        **view.model_dump(),
+        nodes=view.nodes,
+        edges=view.edges,
+        logical_edges=view.logical_edges,
+        imp_links=view.imp_links,
         propositions=graph.nodes,
         chains=graph.chains,
         sessions=titles,
         file_sources=files,
         node_sessions=node_sessions,
-        clusters=clusters,
+        clusters=list(clusters.values()),
         positions=ledger.positions,
         revision=ledger.revision,
-        teach_sessions=sum(session.kind == "teach" for session in sessions),
-        practice_sessions=sum(session.kind == "practice" for session in sessions),
-        code_sessions=sum(session.kind == "code" for session in sessions),
-        chat_sessions=sum(session.kind == "chat" for session in sessions),
+        teach_sessions=kinds["teach"],
+        practice_sessions=kinds["practice"],
+        code_sessions=kinds["code"],
+        chat_sessions=kinds["chat"],
     )
 
 
@@ -165,22 +176,23 @@ def graph_session_index(
     sources = {source.id: source for source in ledger.sources}
     entries = []
     for id, members in birth_partition(get_graph(ledger)).items():
-        chat, source = chats.get(id), sources.get(id)
+        name, created, updated = id, None, None
+        if chat := chats.get(id):
+            name = source_title(chat)
+            created, updated = chat.created_at.isoformat(), chat.updated_at.isoformat()
+        elif source := sources.get(id):
+            name, created, updated = (
+                source.file_path,
+                source.imported_at,
+                source.imported_at,
+            )
         entries.append(
             GraphSessionEntry(
                 id=id,
-                name=source_title(chat) if chat else source.file_path if source else id,
+                name=name,
                 kind="chat" if chat else "file",
-                created_at=chat.created_at.isoformat()
-                if chat
-                else source.imported_at
-                if source
-                else None,
-                updated_at=chat.updated_at.isoformat()
-                if chat
-                else source.imported_at
-                if source
-                else None,
+                created_at=created,
+                updated_at=updated,
                 propositions=len(members),
             )
         )

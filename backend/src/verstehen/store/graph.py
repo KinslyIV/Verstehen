@@ -403,9 +403,10 @@ class GraphStore:
         return sources, placements
 
     @asynccontextmanager
-    async def _ledger_transaction(
+    async def transaction_with_connection(
         self,
     ) -> AsyncGenerator[tuple[Connection, GraphLedger]]:
+        """Run a graph transaction that also lets the caller write other tables atomically."""
         changed = False
         async with self.database.transaction() as connection:
             ledger = await read_ledger(connection)
@@ -422,21 +423,13 @@ class GraphStore:
 
     @asynccontextmanager
     async def transaction(self) -> AsyncGenerator[GraphLedger]:
-        async with self._ledger_transaction() as (_, ledger):
+        async with self.transaction_with_connection() as (_, ledger):
             yield ledger
-
-    @asynccontextmanager
-    async def transaction_with_connection(
-        self,
-    ) -> AsyncGenerator[tuple[Connection, GraphLedger]]:
-        """Run a graph transaction that also lets the caller write other tables atomically."""
-        async with self._ledger_transaction() as (connection, ledger):
-            yield connection, ledger
 
     @asynccontextmanager
     async def transaction_with_session_ids(
         self,
     ) -> AsyncGenerator[tuple[GraphLedger, set[str]]]:
         """Run a graph transaction alongside the current session IDs in the same lock."""
-        async with self._ledger_transaction() as (connection, ledger):
+        async with self.transaction_with_connection() as (connection, ledger):
             yield ledger, await read_session_ids(connection)

@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.proposals import GraphProposal, snapshot
-from verstehen.graph.writing import AddChain, apply_change
+from verstehen.graph.writing import AddChain, apply_change, draft_ledger
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.proposals import (
     OutcomeItem,
@@ -138,7 +138,7 @@ def apply_items(
                 id=item.id, status="failed", error="Its required idea was not applied."
             )
             continue
-        candidate = ledger.model_copy(deep=True)
+        candidate = draft_ledger(ledger)
         try:
             apply_change(candidate, item.change, session_id, mapping, item.match_id)
         except (ValueError, StopIteration, KeyError) as error:

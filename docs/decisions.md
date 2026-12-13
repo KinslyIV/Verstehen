@@ -14,6 +14,12 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Graph and teaching ([plan](plans/simplification.md))**
+
+- For PDF notes, use PyMuPDF text spans and first-word positions for indented lists. The old
+  per-character reader recovered some spaces around symbols that spans omit. In a comparison
+  of 867 pages, four had spacing differences. LearnHarness uses pdfjs and its own layout rules.
+
 **Files and workers ([plan](plans/simplification.md))**
 
 - Use resolved paths and a final no-follow file open. This removes the per-directory descriptor

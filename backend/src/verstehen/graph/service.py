@@ -17,7 +17,6 @@ from verstehen.graph.organization import (
     apply_organization_action,
     folder_is_empty,
     known_source_ids,
-    notes_label,
     parse_organization_action,
     source_directory,
     validate_organization,
@@ -32,6 +31,7 @@ from verstehen.graph.snapshot import (
     GraphTitles,
     graph_snapshot,
     graph_titles,
+    notes_label,
     source_title,
 )
 from verstehen.store.graph import GraphStore, Position, SourcePlacement
@@ -150,7 +150,7 @@ class GraphService:
             await self.sessions_store.rename(action.id, action.name)
             async with self.graph_store.transaction() as ledger:
                 ledger.revision += 1
-        result = await self.directory()
+        result = source_directory(ledger, await self.sessions_store.list())
         result.created_folder_id = created_id
         return result
 
@@ -213,7 +213,7 @@ class GraphService:
                                 if p.folder_id != id
                             }
                             changed = True
-        return await self.directory()
+        return source_directory(ledger, await self.sessions_store.list())
 
     async def costs(self) -> GraphCostSummary:
         sessions = await self.sessions_store.list()

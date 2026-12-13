@@ -15,7 +15,7 @@ from verstehen.store.sessions import SessionsStore
 from verstehen.store.sync import SyncStore
 from verstehen.teaching.files.read import image_blobs_exist
 from verstehen.teaching.phases import handoff_owed
-from verstehen.teaching.practice import pending_problem_dismissal_of
+from verstehen.teaching.practice.state import pending_problem_dismissal_of
 from verstehen.teaching.questions.pending import (
     ends_in_dismissal,
     ends_in_question_recovery,

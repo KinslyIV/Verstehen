@@ -146,6 +146,9 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   [session](session.md) apply route.
 - **Practice images.** The practitioner can display an allowed learner file through
   `show_image`. The specialist annotation tool remains available to the Teacher.
+- **Question and practice tools** share JSON parsing, schema error messages, retry counting
+  and the rules for ending a turn with deferred calls. Practice loads the graph only when a
+  problem names targets. Resolve each target once by ID, then by name if needed.
 - **Practice sessions** (`kind = "practice"`) skip probing, planning, extraction, and graph
   mastery writes and run the practitioner: `practice/*.md` plus the allowlisted `shared/` fragments
   (voice, accuracy, mental model, side conversations, formatting), `problem` and `conclude`, the

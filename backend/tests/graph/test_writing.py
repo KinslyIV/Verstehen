@@ -262,3 +262,25 @@ def test_merges_that_only_together_remove_a_chain_refuse_the_card():
     ]
     with pytest.raises(ValueError, match="separate cards"):
         build_graph_proposal(graph, changes, "Review", {})
+
+
+def test_previewing_edits_merges_and_additions_never_changes_the_ledger():
+    graph = ledger()
+    link = graph.nodes[2].model_copy(deep=True)
+    link.aliases = ["Third", "Kept"]
+    graph.nodes.append(link)
+    graph.positions = {"n_b": Position(x=1, y=2), "arg_one": Position(x=3, y=4)}
+    before = graph.model_copy(deep=True)
+    changes: list[GraphChange] = [
+        EditIdea(kind="edit_idea", node_id="n_c", name="C2", statement="Changed"),
+        MergeIdeas(kind="merge_ideas", keep_id="n_a", merge_ids=["n_b"]),
+        AddIdea(kind="add_idea", id="p1", name="D", statement="Fourth"),
+        CHANGE.validate_python(
+            {"kind": "add_chain", "premises": ["p1"], "conclusion": "n_c"}
+        ),
+    ]
+    validate_changes(graph, changes)
+    proposal = build_graph_proposal(graph, changes, "Review", {})
+    assert proposal.items[0].preview.after == ["C2: Changed"]
+    assert proposal.items[1].preview.dropped_chains
+    assert graph == before
