@@ -1,6 +1,6 @@
 import json
 from datetime import UTC, datetime
-from typing import Literal
+from typing import List, Literal
 from uuid import uuid4
 
 from aiosqlite import Connection
@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from verstehen.store.database import Database
 from verstehen.store.entries import MAX_USER_IMAGES, UserImage
 from verstehen.store.sync_log import append_sync_log
-from verstehen.store.usage import UsageRecord, insert_usage
+from verstehen.store.usage import UsageRecord, record_usage
 
 
 class SideAnchor(BaseModel):
@@ -90,44 +90,58 @@ class SideChatsStore:
         self.database = database
 
     async def list(self, session_id: str) -> list[SideThread]:
+        return await self._threads("t.session_id = ?", (session_id,))
+
+    async def get(self, session_id: str, thread_id: str) -> SideThread | None:
+        threads = await self._threads(
+            "t.session_id = ? AND t.id = ?", (session_id, thread_id)
+        )
+        return threads[0] if threads else None
+
+    async def for_segment(self, session_id: str, entry_id: str) -> SideThread | None:
+        """The earliest thread anchored to this teaching segment, whatever its id."""
+        threads = await self._threads(
+            "t.session_id = ? AND json_extract(t.anchor, '$.entry_id') = ?",
+            (session_id, entry_id),
+        )
+        return threads[0] if threads else None
+
+    async def _threads(self, where: str, params: tuple[str, ...]) -> List[SideThread]:
+        """Matching threads in creation order with their exchanges, in one query."""
         async with self.database.read() as connection:
             async with connection.execute(
-                "SELECT id, anchor, created_at FROM side_threads WHERE session_id = ? "
-                "ORDER BY created_at, rowid",
-                (session_id,),
+                "SELECT t.id, t.anchor, t.created_at, e.id, e.role, e.text, e.quotes, "
+                "e.model, e.request_id, e.stopped, e.error, e.created_at, e.images "
+                "FROM side_threads t LEFT JOIN side_exchanges e ON e.thread_id = t.id "
+                f"WHERE {where} ORDER BY t.created_at, t.rowid, e.seq",
+                params,
             ) as cursor:
                 rows = await cursor.fetchall()
-            threads = []
-            for thread_id, anchor, created in rows:
-                async with connection.execute(
-                    "SELECT id, role, text, quotes, model, request_id, stopped, error, created_at, images "
-                    "FROM side_exchanges WHERE thread_id = ? ORDER BY seq",
-                    (thread_id,),
-                ) as cursor:
-                    messages = [
-                        SideExchange(
-                            id=row[0],
-                            role=row[1],
-                            text=row[2],
-                            quotes=json.loads(row[3]),
-                            model=row[4],
-                            request_id=row[5],
-                            stopped=bool(row[6]),
-                            error=row[7],
-                            created_at=row[8],
-                            images=json.loads(row[9]),
-                        )
-                        for row in await cursor.fetchall()
-                    ]
-                threads.append(
-                    SideThread(
-                        id=thread_id,
-                        anchor=SideAnchor.model_validate_json(anchor),
-                        created_at=created,
-                        messages=messages,
+        threads: dict[str, SideThread] = {}
+        for row in rows:
+            thread = threads.get(row[0])
+            if thread is None:
+                thread = threads[row[0]] = SideThread(
+                    id=row[0],
+                    anchor=SideAnchor.model_validate_json(row[1]),
+                    created_at=row[2],
+                )
+            if row[3] is not None:
+                thread.messages.append(
+                    SideExchange(
+                        id=row[3],
+                        role=row[4],
+                        text=row[5],
+                        quotes=json.loads(row[6]),
+                        model=row[7],
+                        request_id=row[8],
+                        stopped=bool(row[9]),
+                        error=row[10],
+                        created_at=row[11],
+                        images=json.loads(row[12]),
                     )
                 )
-            return threads
+        return list(threads.values())
 
     async def append(
         self,
@@ -136,7 +150,6 @@ class SideChatsStore:
         exchange: SideExchange | None,
         usage: UsageRecord | None = None,
     ) -> None:
-        thread = SideThread.model_validate(thread)
         async with self.database.transaction() as connection:
             dirty = False
             if await insert_side_thread(connection, session_id, thread):
@@ -154,46 +167,26 @@ class SideChatsStore:
                     },
                 )
                 dirty = True
-            if exchange is not None:
-                validated_exchange = SideExchange.model_validate(exchange)
-                if await insert_side_exchange(
-                    connection, thread.id, validated_exchange
-                ):
-                    await append_sync_log(
-                        connection,
-                        entity="side_exchange",
-                        op="upsert",
-                        entity_id=f"{thread.id}:{validated_exchange.id}",
-                        session_id=session_id,
-                        payload={
-                            "id": validated_exchange.id,
-                            "thread_id": thread.id,
-                            "session_id": session_id,
-                            "role": validated_exchange.role,
-                            "text": validated_exchange.text,
-                            "quotes": validated_exchange.quotes,
-                            "images": [
-                                image.model_dump(mode="json")
-                                for image in validated_exchange.images
-                            ],
-                            "model": validated_exchange.model,
-                            "request_id": validated_exchange.request_id,
-                            "stopped": validated_exchange.stopped,
-                            "error": validated_exchange.error,
-                            "created_at": validated_exchange.created_at.isoformat(),
-                        },
-                    )
-                    dirty = True
-            if usage is not None:
-                if await insert_usage(connection, usage):
-                    await append_sync_log(
-                        connection,
-                        entity="usage",
-                        op="upsert",
-                        entity_id=usage.request_id,
-                        session_id=usage.session_id,
-                        payload=usage.model_dump(mode="json"),
-                    )
-                    dirty = True
+            if exchange is not None and await insert_side_exchange(
+                connection, thread.id, exchange
+            ):
+                await append_sync_log(
+                    connection,
+                    entity="side_exchange",
+                    op="upsert",
+                    entity_id=f"{thread.id}:{exchange.id}",
+                    session_id=session_id,
+                    payload={
+                        **exchange.model_dump(
+                            mode="json", exclude={"pending", "created_at"}
+                        ),
+                        "thread_id": thread.id,
+                        "session_id": session_id,
+                        "created_at": exchange.created_at.isoformat(),
+                    },
+                )
+                dirty = True
+            if usage is not None and await record_usage(connection, usage):
+                dirty = True
             if dirty:
                 self.database.mark_sync_dirty()

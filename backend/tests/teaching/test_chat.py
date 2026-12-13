@@ -14,7 +14,7 @@ from verstehen.providers.catalog import CatalogModel
 from verstehen.providers.catalog_store import AccountCatalog, ModelCatalogStore
 from verstehen.providers.credentials import CredentialFile, StoredAccount
 from verstehen.providers.resolve import ResolvedModel
-from verstehen.session.turns import Continue, TurnInput, TurnService
+from verstehen.session.turns import TurnInput, TurnService, TurnState
 from verstehen.store.database import open_database
 from verstehen.store.entries import (
     AssistantEntry,
@@ -68,9 +68,9 @@ async def chat_session(service: TurnService) -> str:
 
 async def run_turn(service: TurnService, session_id: str, input: TurnInput):
     result = await service.start(session_id, input)
-    assert isinstance(result, Continue) and result.state.run is not None
-    await completed(result.state.run)
-    return result.state.run
+    assert isinstance(result, TurnState) and result.run is not None
+    await completed(result.run)
+    return result.run
 
 
 def scripted_stream(*replies):
@@ -145,6 +145,7 @@ def test_chat_agent_toolset_and_instructions(tmp_path: Path):
                 "read_app_guide",
                 "prepare_session",
                 "propose_settings_change",
+                "propose_graph_changes",
                 "read",
                 "ls",
                 "find",
@@ -338,7 +339,13 @@ def test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials(
         for acc in parsed["accounts"]:
             assert set(acc.keys()) == {"id", "label", "kind", "usable"}
         (account,) = parsed["model_catalog"]
-        assert set(account) == {"account_id", "label", "usable", "models"}
+        assert set(account) == {
+            "account_id",
+            "label",
+            "usable",
+            "models",
+            "session_kinds",
+        }
         assert [model["id"] for model in account["models"]] == ["gpt-test"]
         for model in account["models"]:
             assert set(model) == {
@@ -378,17 +385,16 @@ def test_list_sessions_and_folders_and_graph_tools_and_read_session_and_guide(
             ),
             "All inspected.",
         )
-        async with turn_service_context(tmp_path, model) as (service, _):
-            service.accounts_status = lambda: asyncio.sleep(
-                0,
-                [ChatAccountStatus(id="fake", label="Fake", kind="fake", usable=True)],
-            )
-            service.search_keys_status = lambda: asyncio.sleep(
-                0,
-                ChatSearchKeysStatus(
-                    tavily=True, brave=False, effective_engine="tavily"
-                ),
-            )
+        async with turn_service_context(
+            tmp_path,
+            model,
+            accounts=(
+                ChatAccountStatus(id="fake", label="Fake", kind="fake", usable=True),
+            ),
+            search_keys=ChatSearchKeysStatus(
+                tavily=True, brave=False, effective_engine="tavily"
+            ),
+        ) as (service, _):
             now = "2026-11-26T00:00:00+00:00"
             async with service.sessions_store.database.transaction() as conn:
                 await conn.execute(

@@ -1,0 +1,71 @@
+[
+	{
+		"role": "teacher",
+		"title": "Graph writing",
+		"text": "I can help you review your graph."
+	},
+	{
+		"role": "teacher",
+		"tool_calls": [
+			{
+				"name": "list_graph_nodes",
+				"arguments": {}
+			}
+		]
+	},
+	{
+		"role": "teacher",
+		"tool_calls": [
+			{
+				"id": "graph-card",
+				"name": "propose_graph_changes",
+				"arguments": {
+					"summary": "Add a useful idea, clarify another, and clean up duplicates and obsolete ideas.",
+					"items": [
+						{
+							"kind": "add_idea",
+							"id": "p1",
+							"name": "Conservation",
+							"statement": "Energy is conserved in a closed system."
+						},
+						{
+							"kind": "add_chain",
+							"premises": ["p1"],
+							"conclusion": "n_edit"
+						},
+						{
+							"kind": "edit_idea",
+							"node_id": "n_edit",
+							"name": "Energy balance",
+							"statement": "Net energy change equals energy transferred across the system boundary."
+						},
+						{
+							"kind": "merge_ideas",
+							"keep_id": "n_keep",
+							"merge_ids": ["n_dup"]
+						},
+						{
+							"kind": "delete_idea",
+							"node_id": "n_remove"
+						}
+					]
+				}
+			}
+		]
+	},
+	{
+		"role": "auditor",
+		"tool_calls": [
+			{
+				"name": "submit_review",
+				"arguments": {
+					"links": []
+				}
+			}
+		]
+	},
+	{
+		"role": "teacher",
+		"text": "Review the graph changes above. Nothing changes until you apply them."
+	}
+]

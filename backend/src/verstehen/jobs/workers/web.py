@@ -17,6 +17,8 @@ from verstehen.jobs.workers.pdf_ops import pdf_extract, pdf_info, pdf_search
 from verstehen.jobs.workers.search import SearchChoice, brave_search, tavily_search
 
 USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+PAGE_CAP = 5 * 1024 * 1024
+PDF_CAP = 25 * 1024 * 1024
 NO_SEARCH = "web_search is not available: no search engine is configured. Set a Tavily, Brave, Exa, Firecrawl, or Ollama search API key in settings. Report in your brief that web search is unavailable."
 
 
@@ -68,7 +70,8 @@ async def safe_fetch(
     url: str,
     client: httpx.AsyncClient,
     *,
-    cap: int = 5 * 1024 * 1024,
+    cap: int = PAGE_CAP,
+    too_large: str = "Response too large",
     timeout: int = 30,
     resolve: Callable[[str, int], Awaitable[list[str]]] = resolve_addresses,
 ) -> tuple[httpx.Response, str]:
@@ -113,20 +116,12 @@ async def safe_fetch(
                     f"HTTP {response.status_code} {response.reason_phrase}"
                 )
             if int(response.headers.get("content-length", 0)) > cap:
-                raise ValueError(
-                    "PDF too large (over 25 MB)"
-                    if cap > 5 * 1024 * 1024
-                    else "Response too large"
-                )
+                raise ValueError(too_large)
             data = bytearray()
             async for chunk in response.aiter_bytes():
                 data.extend(chunk)
                 if len(data) > cap:
-                    raise ValueError(
-                        "PDF too large (over 25 MB)"
-                        if cap > 5 * 1024 * 1024
-                        else "Response too large"
-                    )
+                    raise ValueError(too_large)
             return httpx.Response(
                 response.status_code, headers=response.headers, content=bytes(data)
             ), url
@@ -263,7 +258,12 @@ async def web_fetch_pdf(
         return f'web_fetch_pdf failed: invalid URL "{url}"'
     try:
         response, _ = await safe_fetch(
-            url, client, cap=25 * 1024 * 1024, timeout=60, resolve=resolve
+            url,
+            client,
+            cap=PDF_CAP,
+            too_large="PDF too large (over 25 MB)",
+            timeout=60,
+            resolve=resolve,
         )
         content_type = response.headers.get("content-type", "")
         if "application/pdf" not in content_type.lower() and not urlparse(

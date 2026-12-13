@@ -22,13 +22,11 @@ test('lru_set_refreshes_an_existing_key_without_growing', () => {
 	expect(cache.has('b')).toBe(false);
 });
 
-test('lru_keeps_falsy_values_and_supports_delete_and_clear', () => {
+test('lru_keeps_falsy_values_and_supports_clear', () => {
 	const cache = new LruCache<string, number>(3);
 	cache.set('zero', 0);
 	expect(cache.get('zero')).toBe(0);
 	expect(cache.get('missing')).toBeUndefined();
-	expect(cache.delete('zero')).toBe(true);
-	expect(cache.delete('zero')).toBe(false);
 	cache.set('a', 1);
 	cache.clear();
 	expect(cache.size).toBe(0);

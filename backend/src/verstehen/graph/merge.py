@@ -168,6 +168,38 @@ def simplify_chains(lines: list[GraphChain]) -> list[GraphChain]:
     return [line for line in lines if chain_key(line) not in dropped]
 
 
+def node_assertion(
+    proposition: Proposition, node_id: str, session_id: str, now: str
+) -> GraphNode:
+    return GraphNode(
+        id=node_id,
+        name=proposition.name,
+        statement=proposition.statement,
+        aliases=list(proposition.aliases),
+        created_at=now,
+        provenance=[
+            ProvenancePoint(
+                session_id=session_id,
+                message_id=proposition.message_id
+                if isinstance(proposition, SessionProposition)
+                else "",
+            )
+        ],
+    )
+
+
+def chain_assertion(
+    premises: list[str], conclusion: str, session_id: str, now: str
+) -> GraphChain:
+    return GraphChain(
+        id="arg_" + token_hex(6),
+        premises=premises,
+        conclusion=conclusion,
+        created_at=now,
+        provenance=[ProvenancePoint(session_id=session_id)],
+    )
+
+
 def merge_into(
     ledger: GraphLedger,
     session_id: str,
@@ -189,23 +221,7 @@ def merge_into(
             target = "n_" + token_hex(6)
             stats.nodes += 1
             existing.add(target)
-        ledger.nodes.append(
-            GraphNode(
-                id=target,
-                name=proposition.name,
-                statement=proposition.statement,
-                aliases=list(proposition.aliases),
-                created_at=now,
-                provenance=[
-                    ProvenancePoint(
-                        session_id=session_id,
-                        message_id=proposition.message_id
-                        if isinstance(proposition, SessionProposition)
-                        else "",
-                    )
-                ],
-            )
-        )
+        ledger.nodes.append(node_assertion(proposition, target, session_id, now))
         mapping[proposition.id] = target
     ids = {chain_key(line): line.id for line in reversed(ledger.chains)}
     asserted = {
@@ -230,13 +246,7 @@ def merge_into(
         )
         if not premises:
             continue
-        line = GraphChain(
-            id="arg_" + token_hex(6),
-            premises=premises,
-            conclusion=conclusion,
-            created_at=now,
-            provenance=[ProvenancePoint(session_id=session_id)],
-        )
+        line = chain_assertion(premises, conclusion, session_id, now)
         key = chain_key(line)
         if key in asserted:
             continue

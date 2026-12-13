@@ -59,7 +59,7 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                 "colors": None,
             },
             "models": {"strong": None, "cheap": None, "vision": None},
-            "background": {"chatgpt": True, "claude_code": True},
+            "background": {"chatgpt": True, "claude_code": True, "antigravity": True},
             "quizzing": "choice",
             "tools": {"research": True, "demo": True, "visual": True, "pdf": True},
             "worker_request_concurrency": None,
@@ -70,7 +70,8 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
         }
         assert client.post("/api/models/refresh").status_code == 204
         saved = client.get("/api/models").json()
-        assert saved["accounts"][0].pop("refreshed_at") is not None
+        for item in saved["accounts"]:
+            assert item.pop("refreshed_at") is not None
         assert saved == {
             "accounts": [
                 {
@@ -80,10 +81,23 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                         "label": "Claude Code",
                         "state": "not_installed",
                         "reason": "Install Claude Code, then run claude to sign in.",
+                        "session_kinds": None,
                     },
                     "models": [],
                     "refresh_error": None,
-                }
+                },
+                {
+                    "account": {
+                        "id": "antigravity",
+                        "kind": "antigravity",
+                        "label": "Google Antigravity",
+                        "state": "not_installed",
+                        "reason": "Install Google Antigravity (agy), then sign in by running agy.",
+                        "session_kinds": ["chat", "teach", "practice"],
+                    },
+                    "models": [],
+                    "refresh_error": None,
+                },
             ],
             "slots": settings["models"],
         }
@@ -113,6 +127,7 @@ def test_fake_script_exposes_catalog_but_does_not_configure_slots(tmp_path: Path
             "label": "Scripted model",
             "state": "ready",
             "reason": None,
+            "session_kinds": None,
         }
         models = catalog["accounts"][0]["models"]
         assert models[0]["thinking_levels"] == ["low", "medium", "high"]
@@ -169,7 +184,7 @@ def test_settings_writes_validate_catalog_vision_and_whole_fields(tmp_path: Path
                 "colors": None,
             },
             "models": {"strong": None, "cheap": None, "vision": None},
-            "background": {"chatgpt": True, "claude_code": True},
+            "background": {"chatgpt": True, "claude_code": True, "antigravity": True},
             "quizzing": "choice",
             "tools": {"research": True, "demo": True, "visual": True, "pdf": True},
             "worker_request_concurrency": None,
@@ -198,6 +213,7 @@ def test_settings_api_floors_clears_and_validates_the_compaction_limit(tmp_path:
 
 def test_session_model_pick_and_patch_do_not_change_default_and_default_route_does(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     with configured_client(tmp_path) as client:
         before = client.get("/api/settings").json()
@@ -208,11 +224,42 @@ def test_session_model_pick_and_patch_do_not_change_default_and_default_route_do
         url = f"/api/sessions/{session_id}"
         assert client.get(url).json()["thinking_level"] == "low"
         assert client.get("/api/settings").json() == before
+        state = cast(FastAPI, client.app).state
+        service = state.session_service
+        normalize = service.resolver_service.normalize
+
+        async def normalize_after_rename(pick, kind):
+            assert await service.sessions_store.rename(session_id, "Newer title")
+            return await normalize(pick, kind)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(service.resolver_service, "normalize", normalize_after_rename)
+            assert client.patch(
+                url, json={"model": {"account": "fake", "model": "fake-title"}}
+            ).json() == {"title": "Newer title"}
+        saved = client.get(url).json()
+        assert saved["title"] == "Newer title"
+        assert saved["model_id"] == "fake-title"
+        assert saved["thinking_level"] == "low"
+
+        published = []
+        monkeypatch.setattr(service.notifications, "publish", published.append)
         assert client.patch(
-            url, json={"model": {"account": "fake", "model": "fake-title"}}
-        ).json() == {"title": "Plants"}
-        assert client.get(url).json()["model_id"] == "fake-title"
-        assert client.get(url).json()["thinking_level"] == "low"
+            url, json={"title": "  More plants  ", "model": chosen}
+        ).json() == {"title": "More plants"}
+        assert [
+            event.session_id for event in published if event.type == "chats-changed"
+        ] == [session_id]
+        assert client.portal is not None
+        changes, _, _ = client.portal.call(state.sync_store.list_changes_since, 0)
+        rows = [change for change in changes if change.entity_id == session_id]
+        assert len(rows) == 4  # Create, concurrent rename, model-only, combined.
+        payload = rows[-1].payload
+        assert (payload["title"], payload["model_id"], payload["thinking_level"]) == (
+            "More plants",
+            "fake",
+            "low",
+        )
         assert client.get("/api/settings").json() == before
         assert client.post("/api/settings/default-model", json=chosen).json() == chosen
         after = client.get("/api/settings").json()
@@ -240,7 +287,7 @@ def test_unusable_model_create_patch_and_input_return_reason_without_mutation(
         assert client.get(url).json() == before
         response = client.patch(
             url,
-            json={"title": " ", "model": {"account": "fake", "model": "fake-title"}},
+            json={"title": " ", "model": invalid},
         )
         assert response.status_code == 400
         assert client.get(url).json() == before

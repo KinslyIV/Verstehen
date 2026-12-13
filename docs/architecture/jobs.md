@@ -32,6 +32,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 
 ## How it works
 
+- **Worker settings.** Research selects a search engine and demos select a browser. PDF and
+  visual jobs skip that full settings read. They still check current file access before loading
+  learner files. Progress writes only update running jobs.
 - **Dispatch is fire-and-forget.** A tool call saves a `jobs` row once per tool call id and returns
   LH's acknowledgement; the turn goes on.
 - **`visual` takes a photo (`image`) or a PDF page (`pdf: {path, page}`), never both.** Dispatch
@@ -54,6 +57,13 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
 - **No turn cap**, as in LH: workers run with `UsageLimits(request_limit=None)` (Pydantic AI would
   otherwise stop at 50 requests); `max_steps` / `max_iterations` remain as an optional cap for tests.
+- **Jobs tab.** Running session jobs come first with elapsed time and End. Finished, failed
+  and cancelled attempts follow, newest start first. Expand a row for details or the failure
+  message. The session feed already includes these jobs. Graph extractions remain live only.
+- **Failure display.** A failed worker row expands to its error and the recorded model when
+  available. The transcript skips a failed result card only for a matching job ID, kind and
+  acknowledged call with a readable error. Missing job history keeps the delivery card. Successful
+  results, learner aborts and recovery notices still appear at delivery.
 - **Three delivery paths**, all with the deterministic marker id, so delivery happens once:
   1. a running turn takes the marker in its next context update (never while a question is
      pending);
@@ -90,7 +100,7 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 - **The Qt demo runner** (`desktop/demo_runner.py`) runs on the Qt main thread while jobs run on
   the server thread: a queued signal starts the check, and an asyncio future carries the result
   back through `call_soon_threadsafe`. Cancelling the waiter aborts the check and deletes its page;
-  closing the app aborts every check. Each check gets its own off-the-record profile and page,
+  closing the app aborts every check. Each check gets its own off-the-record profile with HTTP caching disabled and its own page,
   hosted in a `QWebEngineView` that is shown but never on screen (1280x720, Playwright's
   viewport), so animation frames, timers and `document.visibilityState` behave as in a visible page.
   The demo loads from a `verstehen-demo:` scheme handler (opaque origin, no size limit), a request

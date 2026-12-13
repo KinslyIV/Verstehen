@@ -37,6 +37,8 @@ beforeEach(() => {
 		prober: [segment('prober/10-probe-doctrine.md'), segment(VOICE, true)],
 		practice: [segment('practice/00-base.md')],
 		chat: [segment('chat/00-base.md')],
+		side_chat: [segment('side-chat/00-base.md'), segment('side-chat/90-style.md')],
+		extraction: [],
 		code: [segment('code/00-base.md')]
 	}));
 	vi.mocked(api.health).mockResolvedValue({ status: 'ok', desktop: true });
@@ -59,6 +61,7 @@ test('prompts_group_teacher_prober_practice_then_shared_with_their_users', async
 	await expect.element(screen.getByTestId('prompt-section-prober')).toBeVisible();
 	await expect.element(screen.getByTestId('prompt-section-practice')).toBeVisible();
 	await expect.element(screen.getByTestId('prompt-section-chat')).toBeVisible();
+	await expect.element(screen.getByTestId('prompt-section-side-chat')).toBeVisible();
 	await expect.element(screen.getByTestId('prompt-section-code')).toBeVisible();
 	const shared = screen.getByTestId('prompt-section-shared');
 	await expect.element(shared.getByText('Used by Teacher and Prober')).toBeVisible();
@@ -228,6 +231,8 @@ const prompts = (): api.PromptSegments => ({
 	prober: [segment('prober/10-probe-doctrine.md'), segment(VOICE, true)],
 	practice: [segment('practice/00-base.md')],
 	chat: [segment('chat/00-base.md')],
+	side_chat: [],
+	extraction: [],
 	code: [segment('code/00-base.md')]
 });
 
@@ -293,7 +298,15 @@ test('an_out_of_date_read_is_aborted_and_cannot_overwrite_a_newer_one', async ()
 		.toBeChecked();
 	expect(signals[0]?.aborted).toBe(true);
 	expect(signals[1]?.aborted).toBe(false);
-	first.resolve({ teacher: [], prober: [], practice: [], chat: [], code: [] });
+	first.resolve({
+		teacher: [],
+		prober: [],
+		practice: [],
+		chat: [],
+		side_chat: [],
+		extraction: [],
+		code: []
+	});
 	await new Promise((resolve) => setTimeout(resolve, 30));
 	await expect
 		.element(screen.getByRole('switch', { name: 'Use your override for Teaching' }))
@@ -377,4 +390,23 @@ test('closing_a_dialog_returns_focus_to_the_segments_row', async () => {
 	await dialog.getByRole('button', { name: 'Save and activate' }).click();
 	await expect.element(dialog).not.toBeInTheDocument();
 	await expect.element(row).toHaveFocus();
+});
+
+test('an_enabled_blank_extraction_override_shows_the_default_in_use', async () => {
+	const path = 'extraction/10-lessons.md';
+	overrides[path] = ' \n ';
+	enabled[path] = true;
+	vi.mocked(api.getPrompts).mockResolvedValue({
+		teacher: [],
+		prober: [],
+		practice: [],
+		chat: [],
+		side_chat: [],
+		code: [],
+		extraction: [segment(path)]
+	});
+	const screen = await render(SettingsPrompts);
+	const row = screen.getByTestId(`prompt-row-${path}`);
+	await expect.element(row.getByText('Default', { exact: true })).toBeVisible();
+	await expect.element(row.getByRole('switch')).toBeChecked();
 });

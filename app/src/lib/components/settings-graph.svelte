@@ -1,15 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Switch } from 'bits-ui';
-	import {
-		getSettings,
-		saveSettings,
-		type Settings,
-		type SettingsStatus
-	} from '#lib/api/client.js';
+	import SettingsSwitch from './settings-switch.svelte';
+	import { updateSettings, type Settings, type SettingsStatus } from '#lib/api/client.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { DEFAULT_CHUNK_TOKENS, graphRead, parseChunkTokens } from '#lib/graph/coverage.js';
-	import { onReconnect } from './settings-reconnect.js';
+	import { loadSettings } from './settings-reconnect.js';
 
 	let current = $state<SettingsStatus>();
 	let chunkText = $state<string>();
@@ -21,27 +16,22 @@
 	const graphTools = $derived(current?.agent?.graph_tools ?? true);
 	const chunkTokens = $derived(current ? graphRead(current).chunkTokens : DEFAULT_CHUNK_TOKENS);
 
-	function load() {
-		void getSettings()
-			.then((settings) => {
+	onMount(() =>
+		loadSettings(
+			(settings) => {
 				current = settings;
 				error = null;
-			})
-			.catch((cause: Error) => (error = cause.message));
-	}
-	onMount(() => {
-		load();
-		return onReconnect(() => {
-			if (!current) load();
-		});
-	});
+			},
+			(message) => (error = message)
+		)
+	);
 
 	async function save(update: (settings: Settings) => Settings): Promise<void> {
 		if (saving) return;
 		saving = true;
 		error = null;
 		try {
-			current = await saveSettings(update(await getSettings()));
+			current = await updateSettings(update);
 		} catch (cause) {
 			error = (cause as Error).message;
 		} finally {
@@ -76,17 +66,13 @@
 	disabled: boolean,
 	onchange: (on: boolean) => void
 )}
-	<Switch.Root
+	<SettingsSwitch
 		aria-label={label}
 		{checked}
 		disabled={disabled || saving || !current}
 		onCheckedChange={onchange}
-		class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 disabled:opacity-50 data-[state=checked]:bg-primary"
-	>
-		<Switch.Thumb
-			class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
-		/>
-	</Switch.Root>
+		class="shrink-0 disabled:opacity-50"
+	/>
 {/snippet}
 
 <div class="mt-6 space-y-4">

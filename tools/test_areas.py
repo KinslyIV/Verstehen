@@ -28,12 +28,14 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
     "session": (
         "src/lib/session/*.test.ts",
         "src/lib/files/*.test.ts",
+        "src/lib/references/*.test.ts",
         "src/lib/components/composer.svelte.test.ts",
         "src/lib/components/session-thread.svelte.test.ts",
     ),
     "teaching": (
         "src/lib/teaching/*.test.ts",
         "src/lib/practice/*.test.ts",
+        "src/lib/stations/*.test.ts",
         "src/lib/chat/*.test.ts",
         "src/lib/questions/*.test.ts",
         "src/lib/components/settings-prompts.svelte.test.ts",
@@ -44,6 +46,8 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
     "graph": ("src/lib/graph/*.test.ts",),
     "providers": (
         "src/lib/models/*.test.ts",
+        "src/lib/components/model-menu.svelte.test.ts",
+        "src/lib/components/settings-accounts.svelte.test.ts",
         "src/lib/components/setup-dialog.svelte.test.ts",
     ),
     "store": (),

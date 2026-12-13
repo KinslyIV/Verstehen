@@ -1,10 +1,63 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-07 (folder files; graph labels split between whole characters; adaptive
-> question layout and reading position ported).
+> PRs. Last update: 2026-12-13 (newer ChatGPT model versions, background job failures and frontend
+> simplification).
 
 ## Where we are
+
+- **ChatGPT failures** say when the account's usage limit is reached, and the log records the
+  provider error behind "could not be reached".
+
+- **Newer ChatGPT model versions** such as `gpt-6.3-astra` get thinking levels and request
+  settings from their family's newest version Pydantic AI knows. See [providers](architecture/providers.md).
+
+- **[Simplification, wave 5](plans/simplification.md)** replaces hidden question measurements
+  with a responsive grid, shares launch checks, proposal actions, settings controls and graph
+  dialogs, and simplifies file refresh. Short cards keep the default width. See the
+  [layout tradeoff](decisions.md#waiting-for-your-review).
+
+- **[Simplification, wave 4](plans/simplification.md)** shares question and practice validation,
+  batches extraction work, and avoids rebuilding the graph for position saves. PDF notes use
+  PyMuPDF text spans. See the [PDF tradeoff](decisions.md#waiting-for-your-review).
+
+- **[Simplification, wave 3](plans/simplification.md)** covers learner file access, Side Chat
+  queries, usage logging, worker progress, plugin activation and terminal fonts. The database
+  schema and learner workflows stay the same.
+
+- **[Simplification, wave 2](plans/simplification.md)** covers turn preparation, provider
+  transports, app shutdown and shared proposal routes. Turn startup shares agent configuration across roles
+  and reuses unchanged lesson history during preparation. See the [review queue](decisions.md#waiting-for-your-review)
+  and the [known gap](roadmap.md#known-gaps) when a model changes during preparation.
+
+- **[Simplification, wave 1](plans/simplification.md):** sync uses one table map for validation, snapshots
+  and conflict copies. Server setup shares one recovery path across install failures. A busy lesson's missing image no longer blocks other lessons from syncing.
+  See [sync](architecture/sync.md) and the [review queue](decisions.md#waiting-for-your-review).
+
+- **Background job failures** expand on their original chat rows as soon as the jobs feed reports
+  them. Answering a question no longer repeats those errors beside a retry. The Jobs tab
+  keeps the session's finished, failed and cancelled jobs available after reopening.
+
+- **ChatGPT discovery:** Settings → Models → Refresh model lists now includes new models before
+  bundled pricing data knows their IDs. Known incompatible families stay out of the picker.
+
+- **Lesson quotes** ([plan](plans/lesson-quotes.md)): selecting tutor text, questions and problems included, offers **Ask** (quote it
+  into your message, the open question's notes, or the open problem's thinking) and **Side chat** on
+  one toolbar shared with file text. Quotes are saved as `LessonReference`s, shown as chips and then
+  cards, and read by the model, side chat, and compaction. An empty migration (0022) makes older
+  peers refuse the sync handshake until updated. Its decisions wait in
+  [decisions](decisions.md#waiting-for-your-review).
+- **Editable Side Chat prompts:** Settings → Prompts → Side Chat exposes Base and Style through
+  the existing prompt override editor.
+- **Station Practice** ([plan](plans/station-practice.md)): the sidebar's **Station Practice** opens
+  `/stations`, a checklist of each lesson plan's stations with the ideas each taught and how often
+  each was solved in practice, and starts a Practice session on a station's ideas. Derived on read;
+  the link to the station is saved in the Practice session's graph-context marker. Its decisions
+  wait in [decisions](decisions.md#waiting-for-your-review).
+
+- **Chat graph proposals:** Chat (including Antigravity) can preview additions, edits, merges and deletion for the learner to apply selectively. Changes and outcomes commit together; extraction blocks Apply with a retryable 409. Code agents remain read-only. Delayed peer links can recreate removed logical node ids under the existing sync protocol; see graph architecture and the review decisions.
+
+- **Editable extraction prompts:** Settings → Prompts → Extraction exposes whole Lessons, Notes and desktop Code sessions prompts, with synced overrides. Auditor instructions stay fixed.
 
 - **`main` is `v0.3.7`.** Everything in the [roadmap's Done list](roadmap.md#done) is released:
   the teaching loop, practice, the knowledge graph, the Chat and Code agents, plugins, session
@@ -15,11 +68,40 @@
   safety (PR #92), idle memory cleanup (PR #88), the context-update order fix (PR #91), folder
   files (PR #95), and the graph label and adaptive question layout ports (LH `8ff4e990`;
   `a1442fe5`, `f9d51783`, `22c51bdc`, `09d2caa3`).
+- **Antigravity lessons** ([plan](plans/antigravity-lessons.md)): Google Antigravity (`agy`)
+  runs Teaching, Practice, and Chat sessions and can be the default Main model. Cheap and Vision
+  still require another account. Questions stop its loop and answers continue the live process;
+  the probe handoff restarts it with the teacher's tools. Verified offline, and a real lesson and
+  Practice session worked. Its decisions wait in
+  [decisions](decisions.md#waiting-for-your-review).
 - **Folder files** ([plan](plans/folder-files.md), PR #95): a sidebar folder's **Files…** attaches
   folders and files that every Teaching, Practice, and Chat session in it and its subfolders can
   read, live. Its orchestrator decisions wait for your review in
   [decisions](decisions.md#waiting-for-your-review).
+- **Code session Files panel & Copy path:** local desktop Code sessions now get a viewer-only
+  **Files** right-panel tab (explicit attachments plus inherited sidebar-folder roots, with no Side
+  chat, Ask/quote buttons, or Code agent prompt/MCP injection), and all sessions and folder-files
+  dialogs have a **Copy path** button on every attached or browsed file and folder.
+- **Files manual refresh:** the toolbar’s **Refresh files** updates roots, expanded folders, and
+  the active document from disk while keeping tabs and reading positions.
 - **All implementation decisions up to PR #92 were reviewed and kept** on 2026-12-07.
+- **Idle cache cleanup:** hidden windows release global Markdown caches after five quiet seconds,
+  before desktop GC; navigation and finished turns retain settled caches for fast session switching
+  and reading.
+- **PDF viewer memory:** attached PDFs load by URL with safe byte ranges and
+  bounded backend streaming. Pages render within a two-page buffer (unloaded beyond three) at at
+  most 2× pixel density; unloading releases canvases and PDF.js page caches, and closing destroys
+  the document worker.
+- **Desktop startup:** a native Qt starting overlay avoids a temporary HTML renderer; Chromium
+  disables the Back-Forward Cache and requests one renderer. With `VERSTEHEN_DEVTOOLS=1`, DevTools
+  attach lazily on F12 and detach/dispose on close so no idle DevTools renderer stays alive.
+  Offscreen shell checks cover startup, failures, DevTools, downloads, and link blocking; live
+  laptop memory remains a hand check.
+
+- **Desktop/backend memory:** the desktop HTTP cache is capped at 8 MiB, unused browser services
+  are disabled, and demo checks keep isolated profiles without HTTP caches. Linux Chromium children
+  inherit bounded glibc heap defaults; backend Python/SQLite/native cleanup runs every five minutes.
+  Live desktop memory savings remain to be measured.
 
 ## Next
 

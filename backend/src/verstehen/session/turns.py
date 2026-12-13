@@ -7,19 +7,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter
-from pydantic_ai import Agent
-from pydantic_ai.messages import FunctionToolResultEvent, ModelResponse, ToolReturnPart
+from pydantic import BaseModel, Field
+from pydantic_ai import Agent, Tool
+from pydantic_ai.messages import FunctionToolResultEvent, ModelResponse
 from pydantic_ai.usage import UsageLimits
 
-from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.extraction_service import ExtractionService
-from verstehen.graph.model import get_graph, nodes_and_chains
+from verstehen.graph.model import get_graph
+from verstehen.graph.proposal_tool import graph_proposal_tool
 from verstehen.graph.snapshot import format_graph_propositions, format_graph_sessions
 from verstehen.jobs.runner import JobRunner
-from verstehen.plugins.mcp_servers import read_mcp_access
 from verstehen.plugins.service import PluginService
-from verstehen.plugins.toolsets import PluginToolsets
+from verstehen.providers.antigravity.model import AntigravityModel
 from verstehen.providers.events import log_provider_event
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import (
@@ -29,10 +28,12 @@ from verstehen.providers.resolve import (
     ResolverService,
 )
 from verstehen.providers.usage import UsageModel, response_usage
+from verstehen.session.antigravity import AntigravityService
+from verstehen.session.antigravity_turn import AgyTurn
 from verstehen.session.cause import is_background_cause
-from verstehen.session.compactions import CompactionService
+from verstehen.session.compactions import CompactionService, TurnRole
 from verstehen.session.context_updates import ContextEntry, ContextUpdates
-from verstehen.session.delivery import DeliveryService
+from verstehen.session.delivery import DeliveryService, delivery_waits_for_learner
 from verstehen.session.events import Notification, Notifications, TurnEvent
 from verstehen.session.projection import (
     retry_drops,
@@ -41,7 +42,9 @@ from verstehen.session.projection import (
 )
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, SessionRuntime, TurnRun
+from verstehen.session.stations import linked_station
 from verstehen.session.titles import TitleService
+from verstehen.session.tool_results import saved_tool_result
 from verstehen.sidechat.delivery import (
     SIDE_CONTEXT_BUDGET_ERROR,
     side_context_fits,
@@ -53,32 +56,27 @@ from verstehen.store.entries import (
     AssistantEntry,
     EntriesStore,
     Entry,
-    FileReference,
     MarkerEntry,
+    Reference,
     TextPart,
     ThinkingPart,
     ToolCallPart,
     ToolResultEntry,
+    Transcript,
     UserEntry,
     UserImage,
 )
 from verstehen.store.graph import GraphStore
-from verstehen.store.jobs import JobsStore
 from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.session_files import SessionFilesStore
-from verstehen.store.sessions import SessionKind, SessionsStore
+from verstehen.store.sessions import Session, SessionKind, SessionsStore
 from verstehen.store.settings import Settings, SettingsStore, ToolSettings
 from verstehen.store.side_chats import SideThread
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.chat import (
     PREPARE_SESSION_TOOL,
     PROPOSE_SETTINGS_TOOL,
-    ChatAccountCatalog,
-    ChatAccountStatus,
-    ChatSearchKeysStatus,
-    McpAccess,
     build_chat,
-    chat_tools,
 )
 from verstehen.teaching.delivery import needs_send_to_user
 from verstehen.teaching.files.read import image_blobs_exist
@@ -118,15 +116,12 @@ from verstehen.teaching.questions.inputs import (
     validate_dismissal,
 )
 from verstehen.teaching.questions.pending import (
-    ends_in_dismissal,
-    ends_in_question_recovery,
     has_unresolved_question,
     needs_continuation,
 )
-from verstehen.teaching.questions.tools import QUESTION_PLACEHOLDER, QuestionAgent
+from verstehen.teaching.questions.tools import ConversationAgentConfig, QuestionAgent
 from verstehen.teaching.teacher import build_teacher
 
-JSON = TypeAdapter(JsonValue)
 EMPTY_LENGTH_ERROR = (
     "The model hit an output limit before this response produced a reply. "
     "Lower the thinking level if supported. If Retry isn't available, send a new message to continue."
@@ -139,9 +134,14 @@ STREAMED_RESULT_TOOLS = (
     PRACTICE_CONCLUDE_TOOL,
     PREPARE_SESSION_TOOL,
     PROPOSE_SETTINGS_TOOL,
+    "propose_graph_changes",
     *ACKNOWLEDGEMENTS,
 )
 logger = logging.getLogger(__name__)
+
+
+def turn_busy() -> Refused:
+    return Refused(409, {"error": "A turn is already running for this session"})
 
 
 class TurnInput(BaseModel):
@@ -157,7 +157,7 @@ class TurnInput(BaseModel):
         "next",
     ]
     text: str | None = None
-    references: list[FileReference] = Field(
+    references: list[Reference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES
     )
     images: list[UserImage] = Field(default_factory=list, max_length=MAX_USER_IMAGES)
@@ -169,6 +169,14 @@ class TurnInput(BaseModel):
 
 
 @dataclass
+class ReplyProgress:
+    """The reply being built and the results of its tool calls so far, read by the turn's failure paths."""
+
+    reply: AssistantEntry | None = None
+    results: list[ToolResultEntry] = field(default_factory=list)
+
+
+@dataclass
 class TurnState:
     """Carry one input through turn stages and its background run.
     Entries, the claimed run, and the agent are filled as preparation advances.
@@ -177,43 +185,35 @@ class TurnState:
     session_id: str
     input: TurnInput
     runtime: SessionRuntime
-    entries: list[Entry]
-    session_kind: SessionKind = "teach"
+    transcript: Transcript = field(default_factory=Transcript)
+    session: Session | None = None
     resolved: ResolvedModel | None = None
     run: TurnRun | None = None
     agent: QuestionAgent | None = None
+    agy: AgyTurn | None = None
     response: AssistantEntry | None = None
-    saved_without_turn: bool = False
     saved: list[Entry] = field(default_factory=list)
-    before_compaction: list[Entry] | None = None
     dropped: set[str] = field(default_factory=set)
-    for_handoff: bool = False
+    role: TurnRole = "prober"
 
     @property
-    def role(self) -> Literal["teacher", "prober", "practice", "chat"]:
-        if self.session_kind == "practice":
-            return "practice"
-        if self.session_kind == "chat":
-            return "chat"
-        return "teacher" if has_probe_done(self.entries) else "prober"
+    def session_kind(self) -> SessionKind:
+        return self.session.kind if self.session is not None else "teach"
 
+    @property
+    def entries(self) -> list[Entry]:
+        return self.transcript.entries
 
-@dataclass
-class Continue:
-    state: TurnState
-
-
-def retry_ids(state: TurnState) -> set[str]:
-    """The failed attempts a retry leaves out, looking past its own compaction after a budget failure."""
-    if state.before_compaction is not None and (
-        ids := side_budget_retry_drops(state.before_compaction, state.entries)
-    ):
-        return ids
-    return retry_drops(state.entries)
+    def update_role(self) -> None:
+        kind = self.session_kind
+        if kind in ("practice", "chat"):
+            self.role = kind
+        else:
+            self.role = "teacher" if has_probe_done(self.entries) else "prober"
 
 
 def with_updates(
-    input: TurnInput, appends: list[Entry], updates: list[MarkerEntry]
+    input: TurnInput, appends: Sequence[Entry], updates: list[MarkerEntry]
 ) -> list[Entry]:
     """Place side updates after an answer's result, and before any other input."""
     if input.type in ("answer", "retry-question"):
@@ -221,103 +221,91 @@ def with_updates(
     return [*updates, *appends]
 
 
+@dataclass(eq=False, repr=False)
 class TurnService:
     """Coordinate turn preparation, background inference, and reply settlement.
     Use stores for durable entries, runtimes for claims, and notifications for session changes.
     """
 
-    def __init__(
-        self,
-        sessions_store: SessionsStore,
-        entries_store: EntriesStore,
-        settings_store: SettingsStore,
-        data_dir: Path,
-        resolver_service: ResolverService,
-        provider_policy: ProviderPolicy,
-        usage_store: UsageStore,
-        title_service: TitleService,
-        runtimes: RuntimeRegistry,
-        notifications: Notifications,
-        jobs_store: JobsStore,
-        job_runner: JobRunner,
-        side_threads: Callable[[str], Awaitable[list[SideThread]]],
-        extraction_service: ExtractionService,
-        graph_store: GraphStore,
-        prompt_edit_lock: asyncio.Lock,
-        provider_events: bool = False,
-        plugin_service: PluginService | None = None,
-        accounts_status: Callable[[], Awaitable[Sequence[ChatAccountStatus]]]
-        | None = None,
-        search_keys_status: Callable[[], Awaitable[ChatSearchKeysStatus]] | None = None,
-        saved_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]]
-        | None = None,
-        terminal_available: bool = False,
-        session_files_store: SessionFilesStore | None = None,
-        images_lock: asyncio.Lock | None = None,
-    ):
-        self.images_lock = images_lock or asyncio.Lock()
-        self.session_files_store = session_files_store
-        self.terminal_available = terminal_available
-        self.saved_catalog = saved_catalog
-        self.plugin_service = plugin_service
-        self.accounts_status = accounts_status
-        self.search_keys_status = search_keys_status
-        self.prompt_edit_lock = prompt_edit_lock
-        self.sessions_store = sessions_store
-        self.entries_store = entries_store
-        self.settings_store = settings_store
-        self.data_dir = data_dir
-        self.resolver_service = resolver_service
-        self.provider_policy = provider_policy
-        self.usage_store = usage_store
-        self.title_service = title_service
-        self.provider_events = provider_events
-        self.runtimes = runtimes
-        self.notifications = notifications
-        self.jobs_store = jobs_store
-        self.job_runner = job_runner
-        self.side_threads = side_threads
-        self.extraction_service = extraction_service
-        self.graph_store = graph_store
+    sessions_store: SessionsStore
+    entries_store: EntriesStore
+    settings_store: SettingsStore
+    data_dir: Path
+    resolver_service: ResolverService
+    provider_policy: ProviderPolicy
+    usage_store: UsageStore
+    title_service: TitleService
+    runtimes: RuntimeRegistry
+    notifications: Notifications
+    job_runner: JobRunner
+    side_threads: Callable[[str], Awaitable[list[SideThread]]]
+    extraction_service: ExtractionService
+    graph_store: GraphStore
+    prompt_edit_lock: asyncio.Lock
+    provider_events: bool = False
+    plugin_service: PluginService | None = None
+    build_chat_tools: Callable[[], Awaitable[tuple[Tool[None], ...]]] | None = None
+    session_files_store: SessionFilesStore | None = None
+    images_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    antigravity_service: AntigravityService | None = None
+    delivery_service: DeliveryService = field(init=False)
+    compaction_service: CompactionService = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.jobs_store = self.job_runner.jobs_store
         self.delivery_service = DeliveryService(
-            sessions_store,
-            entries_store,
-            jobs_store,
-            runtimes,
-            notifications,
+            self.sessions_store,
+            self.entries_store,
+            self.jobs_store,
+            self.runtimes,
+            self.notifications,
             lambda session_id: self.start(session_id, TurnInput(type="steers")),
             self.start_reserved_handoff,
-            data_dir,
+            self.data_dir,
             self.images_lock,
         )
         self.compaction_service = CompactionService(
-            sessions_store,
-            entries_store,
-            settings_store,
-            data_dir,
-            resolver_service,
-            provider_policy,
-            runtimes,
-            notifications,
-            provider_events,
-            prompt_edit_lock,
+            self.sessions_store,
+            self.entries_store,
+            self.settings_store,
+            self.data_dir,
+            self.resolver_service,
+            self.provider_policy,
+            self.runtimes,
+            self.notifications,
+            self.provider_events,
+            self.prompt_edit_lock,
         )
 
     @staticmethod
     def input_appends(state: TurnState) -> list[Entry]:
         input = state.input
-        if input.references and input.type != "text":
-            raise ValueError("references are only accepted on text input")
+        if input.references and input.type not in ("text", "thinking"):
+            raise ValueError("references are only accepted on text and thinking input")
         if input.images and input.type != "text":
             raise ValueError("images are only accepted on text input")
+        if input.type == "text" and not (
+            (input.text and input.text.strip()) or input.images
+        ):
+            raise ValueError("text input requires non-empty text or images")
+        if input.type == "thinking":
+            if not input.problem_call_id or not input.problem_call_id.strip():
+                raise ValueError("thinking input requires problemCallId")
+            if not input.text or not input.text.strip():
+                raise ValueError("thinking input requires non-empty text")
+        return TurnService.history_appends(state)
+
+    @staticmethod
+    def history_appends(
+        state: TurnState, before_compaction: list[Entry] | None = None
+    ) -> list[Entry]:
+        input = state.input
         dismissed_id = pending_problem_dismissal_of(state.entries)
         dismissal: list[Entry] = []
         if dismissed_id:
             dismissal.extend(concluded_by_dismissal_pair(dismissed_id))
         match input.type:
             case "text":
-                if not (input.text and input.text.strip()) and not input.images:
-                    raise ValueError("text input requires non-empty text or images")
                 return [
                     *dismissal,
                     UserEntry(
@@ -329,16 +317,15 @@ class TurnService:
             case "continue":
                 return dismissal
             case "thinking":
-                if not input.problem_call_id or not input.problem_call_id.strip():
-                    raise ValueError("thinking input requires problemCallId")
-                if not input.text or not input.text.strip():
-                    raise ValueError("thinking input requires non-empty text")
+                assert input.problem_call_id is not None and input.text is not None
                 active = active_problem_of(state.entries)
                 if active is None or active.tool_call_id != input.problem_call_id:
                     raise ValueError("thinking input targets no active problem")
                 return [
                     *dismissal,
-                    new_thinking_message(input.problem_call_id, input.text),
+                    new_thinking_message(
+                        input.problem_call_id, input.text, input.references
+                    ),
                 ]
             case "next":
                 if state.session_kind != "practice":
@@ -363,20 +350,24 @@ class TurnService:
                 markers = state.runtime.delivery.pending_markers()
                 if not markers:
                     raise ValueError("No job results are waiting for delivery")
-                if (
-                    has_unresolved_question(state.entries)
-                    or ends_in_dismissal(state.entries)
-                    or dismissed_id is not None
-                    or ends_in_question_recovery(state.entries)
+                if dismissed_id is not None or delivery_waits_for_learner(
+                    state.entries
                 ):
                     raise ValueError("The session is waiting for the learner")
                 if state.session_kind == "teach" and handoff_owed(state.entries):
                     raise ValueError("The probe handoff is waiting for delivery")
                 return list(markers)
             case "retry":
-                omitted = retry_ids(state)
+                state.dropped = (
+                    side_budget_retry_drops(before_compaction, state.entries)
+                    if before_compaction is not None
+                    and len(state.entries) > len(before_compaction)
+                    else None
+                ) or retry_drops(state.entries)
                 remaining = [
-                    entry for entry in state.entries if entry.entry_id not in omitted
+                    entry
+                    for entry in state.entries
+                    if entry.entry_id not in state.dropped
                 ]
                 if (
                     state.session_kind == "teach"
@@ -408,14 +399,10 @@ class TurnService:
             and has_unresolved_question([*state.entries, *appends])
         ) or (state.input.type == "continue" and not needs_continuation(state.entries))
 
-    async def save_without_turn(
-        self, state: TurnState, appends: list[Entry]
-    ) -> Continue:
+    async def save_without_turn(self, state: TurnState, appends: list[Entry]) -> None:
         if appends and state.input.type != "continue":
             await self.entries_store.append(state.session_id, appends)
             self.notify_changed(state.session_id)
-        state.saved_without_turn = True
-        return Continue(state)
 
     def images_guard(
         self, images: list[UserImage]
@@ -423,19 +410,21 @@ class TurnService:
         """Hold `images_lock` while images are attached, so a blob check and its save are atomic."""
         return self.images_lock if images else nullcontext()
 
-    async def validate(self, state: TurnState) -> Refused | Continue:
+    async def validate(
+        self, state: TurnState, *, for_handoff: bool
+    ) -> Refused | list[Entry] | None:
+        """Return the input appends for preparation, or None when handled without a turn."""
         async with state.runtime.lock, self.images_guard(state.input.images):
             session = await self.sessions_store.get(state.session_id)
             if session is None:
                 return Refused(404, {"error": "Unknown session"})
             if session.kind == "code":
                 return Refused(400, {"error": "Code sessions do not run turns"})
-            if state.runtime.handoff_starting and not state.for_handoff:
-                return Refused(
-                    409, {"error": "A turn is already running for this session"}
-                )
-            state.session_kind = session.kind
-            state.entries = await self.entries_store.list(state.session_id)
+            if state.runtime.handoff_starting and not for_handoff:
+                return turn_busy()
+            state.session = session
+            await self.entries_store.list(state.session_id, reuse=state.transcript)
+            state.update_role()
             if (
                 state.input.type == "retry"
                 and state.runtime.failure
@@ -447,10 +436,8 @@ class TurnService:
                 appends = self.input_appends(state)
             except ValueError as error:
                 return Refused(400, {"error": str(error)})
-            if state.input.images and not image_blobs_exist(
-                state.input.images, self.data_dir
-            ):
-                return Refused(400, {"error": "An attached image was not found"})
+            if missing := self.missing_images(state):
+                return missing
             if (
                 state.runtime.run is not None
                 or state.runtime.applying_proposal
@@ -459,23 +446,20 @@ class TurnService:
                     and state.runtime.compaction is not None
                 )
             ):
-                return Refused(
-                    409, {"error": "A turn is already running for this session"}
-                )
+                return turn_busy()
             if self.should_save_without_turn(state, appends):
                 if state.runtime.compaction is not None:
-                    return Refused(
-                        409, {"error": "A turn is already running for this session"}
-                    )
-                return await self.save_without_turn(state, appends)
-        return Continue(state)
+                    return turn_busy()
+                await self.save_without_turn(state, appends)
+                return None
+        return appends
 
-    async def model_gate(self, state: TurnState) -> Refused | Continue:
-        session = await self.sessions_store.get(state.session_id)
-        if session is None:
-            return Refused(404, {"error": "Unknown session"})
+    async def model_gate(self, state: TurnState) -> Refused | None:
+        assert state.session is not None
         try:
-            state.resolved = await self.resolver_service.resolve(state.role, session)
+            state.resolved = await self.resolver_service.resolve(
+                state.role, state.session
+            )
         except ResolutionError as error:
             return Refused(503, error.envelope())
         if state.input.images and not state.resolved.accepts_images:
@@ -494,31 +478,31 @@ class TurnService:
                     "code": "background_not_allowed",
                 },
             )
-        return Continue(state)
+        return None
 
-    async def compaction_gate(self, state: TurnState) -> Refused | Continue:
+    async def compaction_gate(self, state: TurnState, appends: list[Entry]) -> None:
         assert state.resolved is not None
-        state.before_compaction = list(state.entries)
-        cargo, omitted = await self.request_cargo(state)
+        cargo = await self.request_cargo(state, appends)
         await self.compaction_service.ensure_compacted(
-            state.session_id, state.role, state.resolved, cargo, omitted
+            state.session_id,
+            state.role,
+            state.resolved,
+            cargo,
+            state.dropped,
+            state.transcript,
         )
-        return Continue(state)
 
-    async def request_cargo(self, state: TurnState) -> tuple[list[Entry], set[str]]:
-        """What the turn is about to add (input and side updates) and the retry entries it leaves out."""
-        try:
-            appends = self.input_appends(state)
-            omitted = retry_ids(state) if state.input.type == "retry" else set()
-        except ValueError:
-            return [], set()
+    async def request_cargo(
+        self, state: TurnState, appends: Sequence[Entry]
+    ) -> list[Entry]:
+        if state.input.type == "steers":
+            appends = state.runtime.delivery.pending_markers()
+            if not appends:
+                return []
         updates = await self.side_updates([*state.entries, *appends], state)
-        has_images = any(
-            isinstance(entry, UserEntry) and entry.images for entry in appends
-        )
-        if not updates and state.input.type != "steers" and not has_images:
-            return [], omitted
-        return with_updates(state.input, appends, updates), omitted
+        if not updates and state.input.type != "steers" and not state.input.images:
+            return []
+        return with_updates(state.input, appends, updates)
 
     async def side_updates(
         self,
@@ -537,13 +521,13 @@ class TurnService:
         instructions = await compose_instructions(
             self.settings_store, self.data_dir, state.role, self.prompt_edit_lock
         )
-        settings = await self.settings_store.read()
+        compaction_limit = await self.settings_store.read_compaction_limit()
         request = [entry for entry in entries if entry.entry_id not in state.dropped]
         return side_context_fits(
             request,
             instructions,
             state.resolved.context_limit,
-            settings.compaction_limit,
+            compaction_limit,
             state.resolved.identity,
         )
 
@@ -560,33 +544,34 @@ class TurnService:
             return Refused(400, {"error": SIDE_CONTEXT_BUDGET_ERROR})
         return appends
 
-    async def claim(self, state: TurnState) -> Refused | Continue:
-        assert state.resolved is not None
-        state.run = state.runtime.claim_turn(for_handoff=state.for_handoff)
-        if state.run is None:
-            if state.runtime.deleted:
-                return Refused(404, {"error": "Not found"})
-            return Refused(409, {"error": "A turn is already running for this session"})
-        state.run.accepts_images = state.resolved.accepts_images
-        self.notifications.publish(
-            Notification(type="turn-started", session_id=state.session_id)
-        )
-        return Continue(state)
-
-    async def write_ahead(self, state: TurnState, appends: list[Entry]) -> Continue:
-        if appends:
+    async def write_ahead(
+        self, state: TurnState, appends: list[Entry], *, for_handoff: bool
+    ) -> Refused | None:
+        """Take `images_lock` last so the blob check and write are atomic with image cleanup."""
+        async with self.images_guard(state.input.images):
+            if missing := self.missing_images(state):
+                return missing
+            assert state.resolved is not None
+            state.run = state.runtime.claim_turn(for_handoff=for_handoff)
+            state.run.accepts_images = state.resolved.accepts_images
+            self.notifications.publish(
+                Notification(type="turn-started", session_id=state.session_id)
+            )
+            if not appends:
+                return None
             await self.entries_store.append(state.session_id, appends)
             opening = appends[0]
             if (
                 isinstance(opening, UserEntry)
                 and opening.text.strip()
                 and not any(isinstance(entry, UserEntry) for entry in state.entries)
+                and linked_station(state.entries) is None
             ):
                 self.title_service.start(state.session_id, opening.text)
             state.entries.extend(appends)
             state.runtime.delivery.discard(entry.entry_id for entry in appends)
             self.notify_changed(state.session_id)
-        return Continue(state)
+        return None
 
     def missing_images(self, state: TurnState) -> Refused | None:
         if state.input.images and not image_blobs_exist(
@@ -595,52 +580,53 @@ class TurnService:
             return Refused(400, {"error": "An attached image was not found"})
         return None
 
-    async def claim_and_write_ahead(self, state: TurnState) -> Refused | Continue:
-        """Take `images_lock` last, only around the blob check and write: sync holds the prompt lock before it."""
-        threads = await self.side_threads(state.session_id)
-        async with state.runtime.lock:
-            if state.runtime.deleted:
-                return Refused(404, {"error": "Not found"})
-            if (
-                state.runtime.run is not None
-                or state.runtime.compaction is not None
-                or state.runtime.applying_proposal
-                or (state.runtime.handoff_starting and not state.for_handoff)
-            ):
-                return Refused(
-                    409, {"error": "A turn is already running for this session"}
-                )
+    async def claim_and_write_ahead(
+        self,
+        state: TurnState,
+        appends: list[Entry],
+        *,
+        for_handoff: bool,
+        before_compaction: list[Entry],
+    ) -> Refused | None:
+        prepared_entries = before_compaction
+        while True:
             resolved_role = state.role
-            state.entries = await self.entries_store.list(state.session_id)
-            try:
-                appends = self.input_appends(state)
-            except ValueError as error:
-                return Refused(400, {"error": str(error)})
-            if self.should_save_without_turn(state, appends):
-                async with self.images_guard(state.input.images):
-                    missing = self.missing_images(state)
-                    if missing is not None:
-                        return missing
-                    return await self.save_without_turn(state, appends)
-            if state.role != resolved_role:
-                gated = await self.model_gate(state)
-                if isinstance(gated, Refused):
-                    return gated
-            if state.input.type == "retry":
-                state.dropped = retry_ids(state)
-            delivered = await self.side_appends(state, appends, threads)
-            if isinstance(delivered, Refused):
-                return delivered
-            async with self.images_guard(state.input.images):
-                missing = self.missing_images(state)
-                if missing is not None:
-                    return missing
-                claimed = await self.claim(state)
-                if isinstance(claimed, Refused):
-                    return claimed
-                return await self.write_ahead(state, delivered)
+            threads = await self.side_threads(state.session_id)
+            async with state.runtime.lock:
+                if state.runtime.deleted:
+                    return Refused(404, {"error": "Not found"})
+                if not state.runtime.can_claim_turn(for_handoff=for_handoff):
+                    return turn_busy()
+                entries = await self.entries_store.list(
+                    state.session_id, reuse=state.transcript
+                )
+                changed = entries is not prepared_entries
+                if changed:
+                    prepared_entries = entries
+                    state.update_role()
+                if changed or state.input.type == "steers":
+                    try:
+                        appends = self.history_appends(state, before_compaction)
+                    except ValueError as error:
+                        return Refused(400, {"error": str(error)})
+                    if self.should_save_without_turn(state, appends):
+                        await self.save_without_turn(state, appends)
+                        return None
+                if state.role == resolved_role:
+                    with_side = await self.side_appends(state, appends, threads)
+                    if isinstance(with_side, Refused):
+                        return with_side
+                    return await self.write_ahead(
+                        state, with_side, for_handoff=for_handoff
+                    )
+            session = await self.sessions_store.get(state.session_id)
+            if session is None:
+                return Refused(404, {"error": "Unknown session"})
+            state.session = session
+            if gated := await self.model_gate(state):
+                return gated
 
-    async def build_agent(self, state: TurnState) -> Refused | Continue:
+    async def build_agent(self, state: TurnState) -> None:
         assert state.resolved is not None
         role = state.role
         instructions = await compose_instructions(
@@ -661,16 +647,32 @@ class TurnService:
             if self.plugin_service
             else None
         )
-        mcp_running = role == "chat" and await self.mcp_access() is not None
-        state.agent = self.build_role_agent(
-            state,
-            model,
-            instructions,
-            settings,
-            plugins,
-            mcp_running=mcp_running,
+        config = ConversationAgentConfig(
+            model=model,
+            instructions=instructions,
+            settings=state.resolved.settings,
+            toolsets=(plugins,) if plugins is not None else (),
+            capabilities=()
+            if state.resolved.kind == "antigravity"
+            else (
+                ContextUpdates(
+                    lambda: self.take_context_updates(state),
+                    self.data_dir,
+                    accepts_images=state.resolved.accepts_images,
+                ),
+            ),
         )
-        return Continue(state)
+        state.agent = await self.build_role_agent(state, config, settings)
+        if state.resolved.kind == "antigravity":
+            assert self.antigravity_service is not None
+            assert isinstance(state.resolved.model, AntigravityModel)
+            state.agy = AgyTurn(
+                self,
+                state,
+                state.agent,
+                self.antigravity_service,
+                state.resolved.model,
+            )
 
     async def attached_files_block(self, session_id: str) -> str:
         """The session's attached paths for the agent; empty when none, so prompts stay cached."""
@@ -688,29 +690,18 @@ class TurnService:
             "with ls, read, find, grep, pdf and visual.\n" + "\n".join(lines)
         )
 
-    async def mcp_access(self) -> McpAccess | None:
-        if self.plugin_service is None:
-            return None
-        return await read_mcp_access(self.plugin_service)
-
-    def build_role_agent(
+    async def build_role_agent(
         self,
         state: TurnState,
-        model: UsageModel,
-        instructions: str,
+        config: ConversationAgentConfig,
         settings: Settings,
-        plugins: PluginToolsets | None,
-        *,
-        mcp_running: bool,
     ) -> QuestionAgent:
         assert state.resolved is not None
         role = state.role
-        quizzing = settings.quizzing
-        deliver = needs_send_to_user(state.resolved.kind, state.resolved.pick.model)
         files = file_tools(
             self.settings_store,
             self.data_dir,
-            accepts_images=model.profile.get("supports_image_input", True),
+            accepts_images=config.model.profile.get("supports_image_input", True),
             session_files_store=self.session_files_store,
             session_id=state.session_id,
         )
@@ -722,160 +713,105 @@ class TurnService:
             self.data_dir,
             self.session_files_store,
         )
-        updates = ContextUpdates(
-            lambda: self.take_context_updates(state),
-            self.data_dir,
-            accepts_images=state.resolved.accepts_images,
+        jobs = job_tools(
+            dispatcher,
+            ToolSettings() if role == "practice" else settings.tools,
+            prober=role != "teacher",
         )
         if role == "chat":
-
-            async def default_accounts() -> Sequence[ChatAccountStatus]:
-                return ()
-
-            async def default_search_keys() -> ChatSearchKeysStatus:
-                return ChatSearchKeysStatus(tavily=False, brave=False)
-
-            async def default_catalog() -> Sequence[ChatAccountCatalog]:
-                return ()
-
+            assert self.build_chat_tools is not None
             return build_chat(
-                model,
-                instructions,
-                state.resolved.settings,
+                config,
                 extra_tools=(
-                    *chat_tools(
-                        settings_store=self.settings_store,
-                        data_dir=self.data_dir,
-                        prompt_edit_lock=self.prompt_edit_lock,
-                        read_sessions=self.sessions_store.list,
-                        read_session_by_id=self.sessions_store.get,
-                        read_entries=self.entries_store.list,
-                        read_ledger=self.graph_store.read,
-                        derive_graph=nodes_and_chains,
-                        read_accounts_status=self.accounts_status or default_accounts,
-                        read_search_keys_status=self.search_keys_status
-                        or default_search_keys,
-                        read_catalog=self.saved_catalog or default_catalog,
-                        read_mcp_access=self.mcp_access,
-                        mcp_running=mcp_running,
-                        terminal_available=self.terminal_available,
-                        max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
-                    ),
+                    *await self.build_chat_tools(),
+                    graph_proposal_tool(self.extraction_service, state.session_id),
                     *files,
-                    *job_tools(dispatcher, settings.tools, prober=True),
+                    *jobs,
                 ),
-                extra_toolsets=(plugins,) if plugins is not None else (),
-                extra_capabilities=(updates,),
             )
-        if role == "practice":
 
-            async def list_sessions() -> str:
-                return format_graph_sessions(
-                    await self.graph_store.read(), await self.sessions_store.list()
+        async def list_sessions() -> str:
+            return format_graph_sessions(
+                await self.graph_store.read(), await self.sessions_store.list()
+            )
+
+        async def list_propositions(session: str) -> str:
+            return format_graph_propositions(await self.graph_store.read(), session)
+
+        graph_tools = (
+            prober_graph_tools(list_sessions, list_propositions)
+            if role in ("practice", "prober")
+            and settings.graph.enabled
+            and settings.agent.graph_tools
+            else ()
+        )
+        resolved = state.resolved
+        if role == "prober":
+
+            def question_pending() -> bool:
+                return (
+                    has_unresolved_question(state.entries)
+                    or (
+                        state.response is not None
+                        and has_unresolved_question([state.response])
+                    )
+                    or (state.agy is not None and state.agy.question_announced())
                 )
 
-            async def list_propositions(session: str) -> str:
-                return format_graph_propositions(await self.graph_store.read(), session)
+            return build_prober(
+                config,
+                quizzing=settings.quizzing,
+                question_pending=question_pending,
+                extra_tools=(*files, *graph_tools, *jobs),
+                deliver_prose=needs_send_to_user(resolved.kind, resolved.pick.model),
+            )
+
+        show_image = show_image_tool(
+            self.settings_store,
+            self.data_dir,
+            self.session_files_store,
+            state.session_id,
+            can_annotate=role == "teacher",
+        )
+        if role == "practice":
 
             async def graph_nodes():
                 return get_graph(await self.graph_store.read()).nodes
 
             return build_practitioner(
-                model,
-                instructions,
-                state.resolved.settings,
+                config,
                 gate=create_practice_gate(state.entries),
                 graph_nodes=graph_nodes,
-                extra_tools=(
-                    *files,
-                    show_image_tool(
-                        self.settings_store,
-                        self.data_dir,
-                        self.session_files_store,
-                        state.session_id,
-                        can_annotate=False,
-                    ),
-                    *(
-                        prober_graph_tools(list_sessions, list_propositions)
-                        if settings.graph.enabled and settings.agent.graph_tools
-                        else ()
-                    ),
-                    *job_tools(dispatcher, ToolSettings(), prober=True),
-                ),
-                extra_toolsets=(plugins,) if plugins is not None else (),
-                extra_capabilities=(updates,),
-            )
-        elif role == "prober":
-
-            def question_pending() -> bool:
-                return has_unresolved_question(state.entries) or (
-                    state.response is not None
-                    and has_unresolved_question([state.response])
-                )
-
-            async def list_sessions() -> str:
-                return format_graph_sessions(
-                    await self.graph_store.read(), await self.sessions_store.list()
-                )
-
-            async def list_propositions(session: str) -> str:
-                return format_graph_propositions(await self.graph_store.read(), session)
-
-            return build_prober(
-                model,
-                instructions,
-                state.resolved.settings,
-                quizzing,
-                question_pending=question_pending,
-                extra_tools=(
-                    *files,
-                    *(
-                        prober_graph_tools(list_sessions, list_propositions)
-                        if settings.graph.enabled and settings.agent.graph_tools
-                        else ()
-                    ),
-                    *job_tools(dispatcher, settings.tools, prober=True),
-                ),
-                extra_toolsets=(plugins,) if plugins is not None else (),
-                deliver_prose=deliver,
-                extra_capabilities=(updates,),
-            )
-        else:
-            tree = current_plan(state.entries)
-
-            def remember_plan(next_tree: PlanTree) -> None:
-                nonlocal tree
-                tree = next_tree
-
-            def node_ids() -> list[str]:
-                return [node.id for node in tree.nodes] if tree else []
-
-            return build_teacher(
-                model,
-                instructions,
-                state.resolved.settings,
-                quizzing=quizzing,
-                plan_nodes=node_ids,
-                extra_tools=(
-                    *files,
-                    plan_tool(remember_plan),
-                    show_image_tool(
-                        self.settings_store,
-                        self.data_dir,
-                        self.session_files_store,
-                        state.session_id,
-                    ),
-                    *job_tools(dispatcher, settings.tools),
-                ),
-                extra_toolsets=(plugins,) if plugins is not None else (),
-                deliver_prose=deliver,
-                extra_capabilities=(updates,),
+                extra_tools=(*files, show_image, *graph_tools, *jobs),
             )
 
-    async def take_context_updates(self, state: TurnState) -> list[ContextEntry]:
+        tree = current_plan(state.entries)
+
+        def remember_plan(next_tree: PlanTree) -> None:
+            nonlocal tree
+            tree = next_tree
+
+        def node_ids() -> list[str]:
+            return [node.id for node in tree.nodes] if tree else []
+
+        return build_teacher(
+            config,
+            quizzing=settings.quizzing,
+            plan_nodes=node_ids,
+            extra_tools=(*files, plan_tool(remember_plan), show_image, *jobs),
+            deliver_prose=needs_send_to_user(resolved.kind, resolved.pick.model),
+        )
+
+    async def take_context_updates(
+        self,
+        state: TurnState,
+        *,
+        pending_entries: Sequence[Entry] = (),
+        before_save: Callable[[], None] | None = None,
+    ) -> list[ContextEntry]:
         assert state.run is not None and state.resolved is not None
         delivery = state.runtime.delivery
-        history = [*state.entries, *state.saved]
+        history = [*state.entries, *state.saved, *pending_entries]
         jobs_allowed = bool(delivery.pending_markers()) and (
             await self.provider_policy.admit("background", state.resolved.account)
         )
@@ -892,149 +828,143 @@ class TurnService:
             raise ValueError(SIDE_CONTEXT_BUDGET_ERROR)
         taken.extend(side_question)
         if taken:
+            if before_save is not None:
+                before_save()
             state.saved.extend(taken)
             state.run.publish(TurnEvent(type="context_update", entries=taken))
         return taken
 
-    async def run_background(self, state: TurnState) -> Refused | Continue:
-        assert state.run is not None
-        state.run.task = asyncio.create_task(self.run(state))
-        return Continue(state)
-
     async def start(
         self, session_id: str, input: TurnInput, *, for_handoff: bool = False
-    ) -> Refused | Continue:
-        state = TurnState(
-            session_id,
-            input,
-            self.runtimes.get(session_id),
-            [],
-            for_handoff=for_handoff,
-        )
-        for stage in (
-            self.validate,
-            self.model_gate,
-            self.compaction_gate,
-            self.claim_and_write_ahead,
-            self.build_agent,
-            self.run_background,
-        ):
-            try:
-                result = await stage(state)
-            except Exception as error:
-                if state.run:
-                    state.runtime.remember_failure(str(error))
-                    state.run.publish(TurnEvent(type="error", error_text=str(error)))
+    ) -> Refused | TurnState:
+        state = TurnState(session_id, input, self.runtimes.get(session_id))
+        try:
+            appends = await self.validate(state, for_handoff=for_handoff)
+            if isinstance(appends, Refused):
+                return appends
+            if appends is None:
+                return state
+            if refused := await self.model_gate(state):
+                return refused
+            before_compaction = state.entries
+            await self.compaction_gate(state, appends)
+            if refused := await self.claim_and_write_ahead(
+                state,
+                appends,
+                for_handoff=for_handoff,
+                before_compaction=before_compaction,
+            ):
+                return refused
+            if state.run is None:
+                return state
+            await self.build_agent(state)
+            state.run.task = asyncio.create_task(self.run(state))
+            return state
+        except Exception as error:
+            if state.run is not None:
+                self.record_failure(state, error)
+            return Refused(500, {"error": str(error)})
+        finally:
+            if state.run is not None and state.run.task is None:
+                try:
                     await self.finish(state)
+                finally:
                     state.run.close()
-                return Refused(500, {"error": str(error)})
-            if isinstance(result, Refused):
-                return result
-            if state.saved_without_turn:
-                break
-        return Continue(state)
+
+    async def run_agent(self, state: TurnState, progress: ReplyProgress) -> None:
+        """The Pydantic AI loop: each model request is a reply, each tool batch its results."""
+        assert state.run is not None and state.agent is not None
+        run = state.run
+        entries = state.saved
+        results = progress.results
+        reply = progress.reply
+        assert state.resolved is not None
+        model = state.resolved.identity
+        history = to_llm_messages(
+            state.entries,
+            model=model,
+            drops=state.dropped,
+            data_dir=self.data_dir,
+            accepts_images=state.resolved.accepts_images,
+        )
+        async with state.agent.iter(
+            message_history=history, usage_limits=UsageLimits(request_limit=None)
+        ) as agent_run:
+            async for node in agent_run:
+                if Agent.is_model_request_node(node):
+                    if reply is not None:
+                        self.end_response(run, entries, reply, results)
+                    reply = self.start_response(run)
+                    state.response = reply
+                    results = []
+                    progress.reply = reply
+                    progress.results = results
+                    async with node.stream(agent_run.ctx) as stream:
+                        async for event in stream:
+                            log_provider_event(self.provider_events, event)
+                            update_response(reply, stream.response, model)
+                            run.publish_update(reply)
+                        update_response(reply, stream.response, model)
+                    if reply.stop_reason == "length" and not any(
+                        isinstance(part, ToolCallPart)
+                        or (isinstance(part, TextPart) and part.text.strip())
+                        for part in reply.parts
+                    ):
+                        reply.stop_reason = "error"
+                        reply.error_text = EMPTY_LENGTH_ERROR
+                        break
+                elif Agent.is_call_tools_node(node):
+                    assert reply is not None
+                    update_response(reply, node.model_response, model)
+                    completed_ids: list[str] = []
+                    run.publish_update(reply)
+                    run.flush()
+                    async with node.stream(agent_run.ctx) as events:
+                        async for event in events:
+                            if isinstance(event, FunctionToolResultEvent):
+                                result = saved_tool_result(event.part)
+                                if result is not None:
+                                    results.append(result)
+                                    completed_ids.append(result.tool_call_id)
+                                    run.publish_update(reply, list(completed_ids))
+                                    run.flush()
+                    update_response(reply, node.model_response, model)
+                    if state.role == "prober" and any(
+                        is_clean_probe_result(result) for result in results
+                    ):
+                        break
 
     async def run(self, state: TurnState) -> None:
         assert state.run is not None and state.agent is not None
         run = state.run
         run.started = True
-        entries = state.saved
-        results: list[ToolResultEntry] = []
-        reply: AssistantEntry | None = None
+        progress = ReplyProgress()
         try:
             if run.aborted:
                 raise asyncio.CancelledError
-            assert state.resolved is not None
-            model = state.resolved.identity
-            history = to_llm_messages(
-                state.entries,
-                model=model,
-                drops=state.dropped,
-                data_dir=self.data_dir,
-                accepts_images=state.resolved.accepts_images,
-            )
-            async with state.agent.iter(
-                message_history=history, usage_limits=UsageLimits(request_limit=None)
-            ) as agent_run:
-                async for node in agent_run:
-                    if Agent.is_model_request_node(node):
-                        if reply is not None:
-                            self.end_response(run, entries, reply, results)
-                        reply = self.start_response(run)
-                        state.response = reply
-                        results = []
-                        async with node.stream(agent_run.ctx) as stream:
-                            async for event in stream:
-                                log_provider_event(self.provider_events, event)
-                                update_response(reply, stream.response, model)
-                                run.publish(
-                                    TurnEvent(
-                                        type="message_update",
-                                        message=reply.model_copy(deep=True),
-                                    )
-                                )
-                            update_response(reply, stream.response, model)
-                        if reply.stop_reason == "length" and not any(
-                            isinstance(part, ToolCallPart)
-                            or (isinstance(part, TextPart) and part.text.strip())
-                            for part in reply.parts
-                        ):
-                            reply.stop_reason = "error"
-                            reply.error_text = EMPTY_LENGTH_ERROR
-                            break
-                    elif Agent.is_call_tools_node(node):
-                        assert reply is not None
-                        update_response(reply, node.model_response, model)
-                        completed_ids: list[str] = []
-                        run.publish(
-                            TurnEvent(
-                                type="message_update",
-                                message=reply.model_copy(deep=True),
-                            )
-                        )
-                        run.flush()
-                        async with node.stream(agent_run.ctx) as events:
-                            async for event in events:
-                                if isinstance(event, FunctionToolResultEvent):
-                                    result = saved_tool_result(event.part)
-                                    if result is not None:
-                                        results.append(result)
-                                        completed_ids.append(result.tool_call_id)
-                                        run.publish(
-                                            TurnEvent(
-                                                type="message_update",
-                                                message=reply.model_copy(deep=True),
-                                                completed_tool_call_ids=list(
-                                                    completed_ids
-                                                ),
-                                            )
-                                        )
-                                        run.flush()
-                        update_response(reply, node.model_response, model)
-                        if state.role == "prober" and any(
-                            is_clean_probe_result(result) for result in results
-                        ):
-                            break
+            if state.agy is not None:
+                await state.agy.run(progress)
+            else:
+                await self.run_agent(state, progress)
         except asyncio.CancelledError:
             task = asyncio.current_task()
             if task is not None:
                 task.uncancel()
-            reply = reply or self.start_response(run)
-            reply.stop_reason = "aborted"
+            progress.reply = progress.reply or self.start_response(run)
+            progress.reply.stop_reason = "aborted"
         except Exception as error:
-            reply = reply or self.start_response(run)
-            reply.stop_reason = "error"
-            reply.error_text = str(error)
+            progress.reply = progress.reply or self.start_response(run)
+            progress.reply.stop_reason = "error"
+            progress.reply.error_text = str(error)
         run.finishing = True
-        if reply is not None:
-            if run.aborted:
-                reply.stop_reason = "aborted"
-            self.end_response(run, entries, reply, results)
         try:
-            await self.settle(state, entries)
+            if progress.reply is not None:
+                if run.aborted:
+                    progress.reply.stop_reason = "aborted"
+                self.end_response(run, state.saved, progress.reply, progress.results)
+            await self.settle(state, state.saved)
         except Exception as error:
-            state.runtime.remember_failure(str(error))
-            run.publish(TurnEvent(type="error", error_text=str(error)))
+            self.record_failure(state, error)
             await self.finish(state, apply_dismissal=False)
         finally:
             run.close()
@@ -1090,24 +1020,21 @@ class TurnService:
                 if runtime.run is not None:
                     runtime.run.parked_dismissal = input
                     return True
-                entries = await self.entries_store.list(session_id)
-                appends = dismiss_appends(entries, input)
             except ValueError as error:
                 return Refused(400, {"error": str(error)})
-            await self.entries_store.append(session_id, appends)
-            self.notify_changed(session_id)
-        return False
+            return await self.save_dismissal(session_id, input) or False
 
-    async def apply_parked_dismissal(
-        self, state: TurnState, input: DismissInput
-    ) -> None:
-        entries = await self.entries_store.list(state.session_id)
+    async def save_dismissal(
+        self, session_id: str, input: DismissInput
+    ) -> Refused | None:
         try:
+            entries = await self.entries_store.list(session_id)
             appends = dismiss_appends(entries, input)
-        except ValueError:
-            return
-        await self.entries_store.append(state.session_id, appends)
-        self.notify_changed(state.session_id)
+        except ValueError as error:
+            return Refused(400, {"error": str(error)})
+        await self.entries_store.append(session_id, appends)
+        self.notify_changed(session_id)
+        return None
 
     async def settle(self, state: TurnState, entries: list[Entry]) -> None:
         markers = plan_blocks_for(state.entries, entries)
@@ -1128,11 +1055,9 @@ class TurnService:
             and handoff_owed(history)
             and not has_unresolved_question(history)
         )
+        await self.finish(state, reserve_handoff=reserve_handoff)
         if reserve_handoff:
-            await self.finish(state, reserve_handoff=True)
             await self.start_reserved_handoff(state.session_id, state.run)
-        else:
-            await self.finish(state)
         await self.compaction_service.kick(state.session_id, state.role)
         await self.pump_deliveries(state.session_id)
         if not self.runtimes.closing:
@@ -1149,56 +1074,50 @@ class TurnService:
             result = await self.start(
                 session_id, TurnInput(type="handoff"), for_handoff=True
             )
-            if isinstance(result, Refused):
-                if (
-                    result.status == 403
-                    and result.reason.get("code") == "background_not_allowed"
-                ):
-                    self.delivery_service.hold_handoff(session_id)
-                    notify = probe_run is not None
-                else:
-                    self.delivery_service.clear_held_handoff(session_id)
+            if (
+                isinstance(result, Refused)
+                and result.status == 403
+                and result.reason.get("code") == "background_not_allowed"
+            ):
+                self.delivery_service.hold_handoff(session_id)
+                notify = probe_run is not None
+            else:
+                self.delivery_service.clear_held_handoff(session_id)
+                if isinstance(result, Refused):
                     error_text = (
                         str(result.reason.get("error", "")) or "Probe handoff failed"
                     )
-            else:
-                self.delivery_service.clear_held_handoff(session_id)
-        except asyncio.CancelledError:
-            raise
         except Exception as error:
             error_text = str(error)
         finally:
-            await self.release_handoff_reservation(
-                runtime, session_id, probe_run, error_text, notify=notify
-            )
-
-    async def release_handoff_reservation(
-        self,
-        runtime: SessionRuntime,
-        session_id: str,
-        probe_run: TurnRun | None,
-        error_text: str | None = None,
-        *,
-        notify: bool = True,
-    ) -> None:
-        async with runtime.lock:
-            if not runtime.handoff_starting:
-                return
-            if error_text is not None:
-                runtime.remember_failure(error_text)
-                if probe_run is not None:
-                    probe_run.publish(TurnEvent(type="error", error_text=error_text))
-            runtime.end_handoff()
-        if notify:
-            self.notifications.publish(
-                Notification(type="turn-settled", session_id=session_id, kind="teach")
-            )
+            async with runtime.lock:
+                reserved = runtime.handoff_starting
+                if reserved:
+                    if error_text is not None:
+                        runtime.remember_failure(error_text)
+                        if probe_run is not None:
+                            probe_run.publish(
+                                TurnEvent(type="error", error_text=error_text)
+                            )
+                    runtime.end_handoff()
+            if reserved and notify:
+                self.notifications.publish(
+                    Notification(
+                        type="turn-settled", session_id=session_id, kind="teach"
+                    )
+                )
 
     async def pump_deliveries(self, session_id: str) -> None:
         try:
             await self.delivery_service.pump(session_id)
         except Exception:
             logger.exception("Delivery pump failed for session %s", session_id)
+
+    def record_failure(self, state: TurnState, error: Exception) -> None:
+        assert state.run is not None
+        error_text = str(error)
+        state.runtime.remember_failure(error_text)
+        state.run.publish(TurnEvent(type="error", error_text=error_text))
 
     async def finish(
         self,
@@ -1210,7 +1129,7 @@ class TurnService:
         assert state.run is not None
         async with state.runtime.lock:
             if apply_dismissal and state.run.parked_dismissal is not None:
-                await self.apply_parked_dismissal(state, state.run.parked_dismissal)
+                await self.save_dismissal(state.session_id, state.run.parked_dismissal)
             state.runtime.delivery.release(state.run)
             state.runtime.release_turn(state.run)
             if reserve_handoff:
@@ -1252,22 +1171,3 @@ def update_response(
     reply.usage = response_usage(response)
     if response.finish_reason == "length":
         reply.stop_reason = "length"
-
-
-def saved_tool_result(part: ToolReturnPart) -> ToolResultEntry | None:
-    text = part.model_response_str(wrap_if_error=False)
-    if (
-        isinstance(part.content, list)
-        and isinstance(part.metadata, dict)
-        and "image" in part.metadata
-    ):
-        text = next((value for value in part.content if isinstance(value, str)), text)
-    if part.outcome == "success" and part.metadata == QUESTION_PLACEHOLDER:
-        return None
-    return ToolResultEntry(
-        tool_call_id=part.tool_call_id,
-        tool_name=part.tool_name,
-        text=text,
-        is_error=part.outcome != "success",
-        details=JSON.validate_python(part.metadata),
-    )

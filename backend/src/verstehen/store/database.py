@@ -102,6 +102,12 @@ class Database:
             raise asyncio.CancelledError
         task.result()
 
+    async def shrink_memory(self) -> None:
+        """Release SQLite's unused caches while holding the shared connection lock."""
+        async with self.read() as connection:
+            async with connection.execute("PRAGMA shrink_memory"):
+                pass
+
     async def check_health(self) -> None:
         async with self.read() as connection:
             async with connection.execute("SELECT 1") as cursor:

@@ -1,13 +1,15 @@
 import asyncio
 import math
 import os
-from contextlib import ExitStack
+import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Literal
 
 from pydantic import BaseModel
 
 from verstehen.session.results import Refused
+from verstehen.store.code_sessions import CodeSessionsStore
 from verstehen.store.session_files import (
     AttachedPath,
     InheritedPath,
@@ -17,12 +19,10 @@ from verstehen.store.session_files import (
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import FileAccessSettings
 from verstehen.teaching.files.access import (
-    DIRECTORY_FLAGS,
     SourceAccess,
-    open_directory,
-    open_directory_at,
-    open_regular_file_at,
+    readable_directory,
     regular_file,
+    unlinked,
 )
 from verstehen.teaching.images import MAX_IMAGE_BYTES
 
@@ -188,6 +188,28 @@ class FileContent(BaseModel):
     data: bytes
     media_type: str
     preview: PreviewKind
+    status: int = 200
+    headers: dict[str, str] = {}
+
+
+@dataclass
+class FileStream:
+    stream: BinaryIO
+    size: int
+    media_type: str
+
+
+def byte_range(value: str, size: int) -> tuple[int, int] | None:
+    match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", value)
+    if not match or not size:
+        return None
+    first, last = match.groups()
+    if not first:
+        length = int(last or "0")
+        return (max(0, size - length), size - 1) if length else None
+    start = int(first)
+    end = min(int(last), size - 1) if last else size - 1
+    return (start, end) if start <= end else None
 
 
 def real_path(path: str | Path) -> Path:
@@ -199,9 +221,8 @@ def attachment_exists(attachment: AttachedPath) -> bool:
     path = Path(attachment.path)
     try:
         if attachment.kind == "folder":
-            with open_directory(path) as fd:
-                os.close(os.open(".", DIRECTORY_FLAGS, dir_fd=fd))
-                return True
+            readable_directory(unlinked(path))
+            return True
         with regular_file(path):
             return True
     except OSError, ValueError:
@@ -225,6 +246,22 @@ def inherited_item(inherited: InheritedPath) -> InheritedItem:
         folder_id=inherited.folder_id,
         folder_name=inherited.folder_name,
     )
+
+
+def check_preview_access(real: Path, attachments: list[AttachedPath]) -> None:
+    """Any readable folder or a separate file attachment can grant access."""
+    error: OSError = PermissionError()
+    for item in attachments:
+        root = Path(item.path)
+        if item.kind == "file" and real == root:
+            return
+        if item.kind == "folder" and root in real.parents:
+            try:
+                readable_directory(unlinked(root))
+                return
+            except OSError as caught:
+                error = caught
+    raise error
 
 
 def is_inside_roots(path: Path, roots: list[AttachedPath]) -> bool:
@@ -251,26 +288,6 @@ def prune_viewer_state(
     )
 
 
-def open_attached_file(
-    stack: ExitStack, attachments: list[AttachedPath], real: Path
-) -> BinaryIO:
-    """Open a file through the first attached root that still opens as itself."""
-    error: Exception = ValueError("That file is not attached to this session.")
-    for item in attachments:
-        root = Path(item.path)
-        try:
-            if item.kind == "file" and root == real:
-                return stack.enter_context(regular_file(root))
-            if item.kind == "folder" and real != root and real.is_relative_to(root):
-                root_fd = stack.enter_context(open_directory(root))
-                return stack.enter_context(
-                    open_regular_file_at(root_fd, real.relative_to(root))
-                )
-        except (OSError, ValueError) as caught:
-            error = caught
-    raise error
-
-
 class SessionFilesService:
     """Attach folders and files to a session and serve them, confined to the attached roots."""
 
@@ -280,11 +297,13 @@ class SessionFilesService:
         session_files_store: SessionFilesStore,
         data_dir: Path,
         home: Path | None = None,
+        code_sessions_store: CodeSessionsStore | None = None,
     ):
         self.sessions_store = sessions_store
         self.session_files_store = session_files_store
         self.data_dir = data_dir
         self.home = home or Path.home()
+        self.code_sessions_store = code_sessions_store
         self._locks: dict[str, asyncio.Lock] = {}
 
     def _session_lock(self, session_id: str) -> asyncio.Lock:
@@ -351,13 +370,15 @@ class SessionFilesService:
         roots = await self.session_files_store.roots(session_id)
         return await asyncio.to_thread(self._list_tree, roots, root, rel)
 
-    async def read_content(self, session_id: str, path: str) -> FileContent | Refused:
-        """Read an attached file whole, refusing protected, unsupported, binary, or oversized ones."""
+    async def read_content(
+        self, session_id: str, path: str, range_header: str | None = None
+    ) -> FileContent | FileStream | Refused:
+        """Read an attached file or byte range, preserving access and preview restrictions."""
         refused = await self._check_session(session_id)
         if refused:
             return refused
         roots = await self.session_files_store.roots(session_id)
-        return await asyncio.to_thread(self._read_content, roots, path)
+        return await asyncio.to_thread(self._read_content, roots, path, range_header)
 
     async def read_pasted_image(self, path: str) -> FileContent | Refused:
         """Read an image file whose path the learner pasted, wherever it is on the laptop."""
@@ -398,23 +419,19 @@ class SessionFilesService:
         if access.denied(root_path) or access.denied(logical):
             return Refused(403, {"error": "That folder is not available."})
         try:
-            with open_directory(root_path) as root_fd:
-                ancestors = [root_path]
-                for count in range(1, len(relative.parts) + 1):
-                    segment = real_path(root_path.joinpath(*relative.parts[:count]))
-                    if not segment.is_relative_to(root_path) or any(
-                        earlier.is_relative_to(segment) for earlier in ancestors
-                    ):
-                        return Refused(403, {"error": "That folder is not available."})
-                    ancestors.append(segment)
-                target = ancestors[-1]
-                if access.denied(target):
+            ancestors = [readable_directory(unlinked(root_path))]
+            for count in range(1, len(relative.parts) + 1):
+                segment = real_path(root_path.joinpath(*relative.parts[:count]))
+                if not segment.is_relative_to(root_path) or any(
+                    earlier.is_relative_to(segment) for earlier in ancestors
+                ):
                     return Refused(403, {"error": "That folder is not available."})
-                with open_directory_at(
-                    root_fd, target.relative_to(root_path)
-                ) as target_fd:
-                    with os.scandir(target_fd) as scanner:
-                        names = [item.name for item in scanner]
+                ancestors.append(segment)
+            target = ancestors[-1]
+            if access.denied(target):
+                return Refused(403, {"error": "That folder is not available."})
+            with os.scandir(target) as scanner:
+                names = [item.name for item in scanner]
         except FileNotFoundError, NotADirectoryError:
             return Refused(404, {"error": "That folder does not exist."})
         except OSError, ValueError:
@@ -460,8 +477,8 @@ class SessionFilesService:
         return None
 
     def _read_content(
-        self, attachments: list[AttachedPath], path: str
-    ) -> FileContent | Refused:
+        self, attachments: list[AttachedPath], path: str, range_header: str | None
+    ) -> FileContent | FileStream | Refused:
         if not Path(path).is_absolute():
             return Refused(400, {"error": "The file path must be absolute."})
         real = real_path(path)
@@ -474,10 +491,59 @@ class SessionFilesService:
         if kind == "unsupported":
             return Refused(415, {"error": "Preview not supported for this file type."})
         limit = PREVIEW_SIZE_LIMITS[kind]
+        media_type = (
+            IMAGE_MEDIA_TYPES[real.suffix.lower()]
+            if kind == "image"
+            else DOCUMENT_MEDIA_TYPES[kind]
+        )
+        data: bytes | None = None
         try:
-            with ExitStack() as stack:
-                stream = open_attached_file(stack, attachments, real)
-                data = stream.read(limit + 1)
+            check_preview_access(real, attachments)
+            with regular_file(real) as stream:
+                size = os.fstat(stream.fileno()).st_size
+                if size > limit:
+                    return Refused(
+                        413,
+                        {"error": f"That file is larger than {limit // MEGABYTE} MiB."},
+                    )
+                if kind in TEXT_KINDS:
+                    data = stream.read(limit + 1)
+                    if len(data) > limit:
+                        return Refused(
+                            413,
+                            {
+                                "error": f"That file is larger than {limit // MEGABYTE} MiB."
+                            },
+                        )
+                    if b"\0" in data:
+                        return Refused(
+                            415, {"error": "Preview not supported for binary files."}
+                        )
+                if range_header is not None:
+                    selected = byte_range(range_header, size)
+                    if selected is None:
+                        return FileContent(
+                            data=b"",
+                            media_type=media_type,
+                            preview=kind,
+                            status=416,
+                            headers={"Content-Range": f"bytes */{size}"},
+                        )
+                    start, end = selected
+                    stream.seek(start)
+                    return FileContent(
+                        data=stream.read(end - start + 1),
+                        media_type=media_type,
+                        preview=kind,
+                        status=206,
+                        headers={"Content-Range": f"bytes {start}-{end}/{size}"},
+                    )
+                if kind == "pdf":
+                    return FileStream(
+                        os.fdopen(os.dup(stream.fileno()), "rb"), size, media_type
+                    )
+                if data is None:
+                    data = stream.read(limit + 1)
         except FileNotFoundError:
             return Refused(404, {"error": "That file no longer exists."})
         except OSError, ValueError:
@@ -486,13 +552,6 @@ class SessionFilesService:
             return Refused(
                 413, {"error": f"That file is larger than {limit // MEGABYTE} MiB."}
             )
-        if kind in TEXT_KINDS and b"\0" in data:
-            return Refused(415, {"error": "Preview not supported for binary files."})
-        media_type = (
-            IMAGE_MEDIA_TYPES[real.suffix.lower()]
-            if kind == "image"
-            else DOCUMENT_MEDIA_TYPES[kind]
-        )
         return FileContent(data=data, media_type=media_type, preview=kind)
 
     def _read_pasted_image(self, path: str) -> FileContent | Refused:
@@ -522,8 +581,18 @@ class SessionFilesService:
         session = await self.sessions_store.get(session_id)
         if session is None:
             return Refused(404, {"error": "Session not found."})
-        if session.kind == "code":
-            return Refused(400, {"error": "Code sessions do not have attached files."})
+        if (
+            session.kind == "code"
+            and self.code_sessions_store is not None
+            and await self.code_sessions_store.get(session_id) is None
+        ):
+            return Refused(
+                409,
+                {
+                    "error": "This Code session's terminals run on another device",
+                    "code": "code_session_not_local",
+                },
+            )
         return None
 
     async def _attachments(self, session_id: str) -> list[AttachedPath]:

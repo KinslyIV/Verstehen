@@ -26,7 +26,7 @@
 		if (!remote) void models.start();
 		const stopBack = onAndroidBack();
 		const onVisibility = () => {
-			if (document.visibilityState === 'hidden') scheduleCleanup();
+			if (document.visibilityState === 'hidden') scheduleCleanup({ evictCaches: true });
 		};
 		document.addEventListener('visibilitychange', onVisibility);
 		return () => {

@@ -29,10 +29,7 @@
 	const controller = new GraphController();
 	const folders = new SourceDirectoryReader();
 	const folderSelection = new GraphFolderSelection();
-	const notesImport = new NotesImport(() => {
-		void controller.refreshGraph();
-		void controller.refreshCosts();
-	});
+	const notesImport = new NotesImport(() => controller.refresh());
 	let query = $state('');
 	let selected = $state<{ nodeId: string; anchor: Pt }>();
 	let table = $state<'manage' | 'pick'>();
@@ -42,6 +39,7 @@
 	const graph = $derived(controller.graph);
 	const nodes = $derived(graph?.snapshot.nodes ?? []);
 	const isEmpty = $derived(nodes.length === 0);
+	const showsNodes = $derived(graph && controller.rendering && !isEmpty);
 	const organization = $derived(folders.directory?.organization);
 	const listedFolders = $derived(
 		organization && graph
@@ -116,6 +114,7 @@
 				teachSessions={graph.snapshot.teach_sessions}
 				practiceSessions={graph.snapshot.practice_sessions}
 				codeSessions={graph.snapshot.code_sessions}
+				chatSessions={graph.snapshot.chat_sessions ?? 0}
 				importedNotes={Object.keys(graph.snapshot.file_sources).length}
 			/>
 		</div>
@@ -182,7 +181,7 @@
 	<div
 		class="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap items-start justify-between gap-2"
 	>
-		{#if graph && controller.rendering && !isEmpty && organization}
+		{#if showsNodes && organization}
 			<div class="pointer-events-auto shrink-0">
 				<GraphFolderFilter
 					{organization}
@@ -196,7 +195,7 @@
 			class="pointer-events-none ml-auto flex max-w-full min-w-0 flex-col items-end gap-2 *:pointer-events-auto"
 		>
 			<div class="flex min-w-0 flex-wrap items-start justify-end gap-2">
-				{#if graph && controller.rendering && !isEmpty}
+				{#if showsNodes}
 					<GraphSearch
 						{query}
 						onquery={(value) => (query = value)}
@@ -220,7 +219,7 @@
 					importing={notesImport.snapshot.importing}
 					onfiles={(files) => notesImport.add(files)}
 				/>
-				{#if graph && controller.rendering && !isEmpty}
+				{#if showsNodes}
 					<RenderSettingsPanel
 						settings={controller.settings}
 						onchange={(update) => controller.changeSettings(update)}

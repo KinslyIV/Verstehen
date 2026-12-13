@@ -53,6 +53,10 @@ export type SourceOrganization = components['schemas']['SourceOrganization'];
 export type SourcePlacement = components['schemas']['SourcePlacement'];
 export type SessionCoverage = components['schemas']['SessionCoverage'];
 export type GraphContext = components['schemas']['GraphContext'];
+export type PlannedLesson = components['schemas']['PlannedLesson'];
+export type StationPlan = components['schemas']['StationPlan'];
+export type Station = components['schemas']['Station'];
+export type StationIdea = components['schemas']['StationIdea'];
 export type SyncStatusResponse = components['schemas']['SyncStatusResponse'];
 export type ServerInstallStatus = components['schemas']['ServerInstallStatus'];
 export type InstallStep = components['schemas']['InstallStep'];
@@ -85,6 +89,8 @@ export type TreeEntry = components['schemas']['TreeEntry'];
 export type OpenFileTab = components['schemas']['OpenFileTab'];
 export type SessionViewerState = components['schemas']['SessionViewerState'];
 export type FileReference = components['schemas']['FileReference'];
+export type LessonReference = components['schemas']['LessonReference'];
+export type Reference = FileReference | LessonReference;
 export type UserImage = components['schemas']['UserImage'];
 export type PreviewKind = NonNullable<TreeEntry['preview']>;
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
@@ -126,15 +132,19 @@ async function endpoint(): Promise<Endpoint> {
 	};
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+/** `json`, when given, is sent as the JSON request body. */
+interface RequestOptions extends RequestInit {
+	json?: unknown;
+}
+
+async function request(path: string, { json, ...init }: RequestOptions = {}): Promise<Response> {
+	if (json !== undefined) init.body = JSON.stringify(json);
 	const { base, auth, rejectedToken } = await endpoint();
 	const response = await fetch(`${base}${path}`, {
 		...init,
 		...(clientMode() === 'remote' ? { redirect: 'error' } : {}),
 		headers: {
-			...(init.body && !(init.body instanceof FormData) && !(init.body instanceof Blob)
-				? { 'content-type': 'application/json' }
-				: {}),
+			...(json !== undefined ? { 'content-type': 'application/json' } : {}),
 			...init.headers,
 			...auth
 		}
@@ -153,9 +163,13 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
 	return response;
 }
 
+async function requestJson<T>(path: string, options?: RequestOptions): Promise<T> {
+	return (await request(path, options)).json();
+}
+
 /** Sends a non-streaming request and drains its body so navigation cannot abort an unread response. */
-async function requestSettled(path: string, init: RequestInit = {}): Promise<Response> {
-	const response = await request(path, init);
+async function requestSettled(path: string, options?: RequestOptions): Promise<Response> {
+	const response = await request(path, options);
 	await response.text();
 	return response;
 }
@@ -192,10 +206,10 @@ export async function pairDevice(
 }
 
 export async function health(): Promise<{ status: string; desktop?: boolean }> {
-	return (await request('/api/health')).json();
+	return requestJson('/api/health');
 }
 export async function listSessions(signal?: AbortSignal): Promise<SessionItem[]> {
-	return (await (await request('/api/sessions', { signal })).json()).sessions;
+	return (await requestJson<{ sessions: SessionItem[] }>('/api/sessions', { signal })).sessions;
 }
 export async function createSession(
 	title: string,
@@ -206,69 +220,55 @@ export async function createSession(
 	client_request_id?: string,
 	attachedPaths: string[] = []
 ): Promise<components['schemas']['Created']> {
-	return (
-		await request('/api/sessions', {
-			method: 'POST',
-			body: JSON.stringify({
-				title,
-				model,
-				graph_context,
-				kind,
-				folder_id,
-				...(client_request_id ? { client_request_id } : {}),
-				...(attachedPaths.length ? { attached_paths: attachedPaths } : {})
-			})
-		})
-	).json();
+	return requestJson('/api/sessions', {
+		method: 'POST',
+		json: {
+			title,
+			model,
+			graph_context,
+			kind,
+			folder_id,
+			...(client_request_id ? { client_request_id } : {}),
+			...(attachedPaths.length ? { attached_paths: attachedPaths } : {})
+		}
+	});
 }
 const sessionPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}`;
 
 const filesPath = (id: string) => `/api/files/sessions/${encodeURIComponent(id)}`;
 export async function pickSessionFolder(): Promise<string | null> {
-	return (await (await request('/api/files/pick-folder', { method: 'POST' })).json()).path;
+	return (await requestJson<{ path: string | null }>('/api/files/pick-folder', { method: 'POST' }))
+		.path;
 }
 export async function pickSessionFiles(): Promise<string[]> {
-	return (await (await request('/api/files/pick-files', { method: 'POST' })).json()).paths;
+	return (await requestJson<{ paths: string[] }>('/api/files/pick-files', { method: 'POST' }))
+		.paths;
 }
 export async function getSessionFiles(
 	id: string,
 	signal?: AbortSignal
 ): Promise<SessionFilesState> {
-	return (await request(filesPath(id), { signal })).json();
+	return requestJson(filesPath(id), { signal });
 }
 export async function attachSessionFiles(id: string, paths: string[]): Promise<SessionFilesState> {
-	return (
-		await request(`${filesPath(id)}/attachments`, {
-			method: 'POST',
-			body: JSON.stringify({ paths })
-		})
-	).json();
+	return requestJson(`${filesPath(id)}/attachments`, { method: 'POST', json: { paths } });
 }
 export async function detachSessionFile(id: string, path: string): Promise<SessionFilesState> {
-	return (
-		await request(`${filesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
-			method: 'DELETE'
-		})
-	).json();
+	return requestJson(`${filesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
+		method: 'DELETE'
+	});
 }
 const folderFilesPath = (id: string) => `/api/files/folders/${encodeURIComponent(id)}`;
 export async function getFolderFiles(id: string, signal?: AbortSignal): Promise<FolderFilesState> {
-	return (await request(folderFilesPath(id), { signal })).json();
+	return requestJson(folderFilesPath(id), { signal });
 }
 export async function attachFolderFiles(id: string, paths: string[]): Promise<FolderFilesState> {
-	return (
-		await request(`${folderFilesPath(id)}/attachments`, {
-			method: 'POST',
-			body: JSON.stringify({ paths })
-		})
-	).json();
+	return requestJson(`${folderFilesPath(id)}/attachments`, { method: 'POST', json: { paths } });
 }
 export async function detachFolderFile(id: string, path: string): Promise<FolderFilesState> {
-	return (
-		await request(`${folderFilesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
-			method: 'DELETE'
-		})
-	).json();
+	return requestJson(`${folderFilesPath(id)}/attachments?path=${encodeURIComponent(path)}`, {
+		method: 'DELETE'
+	});
 }
 export async function listSessionFileTree(
 	id: string,
@@ -277,19 +277,17 @@ export async function listSessionFileTree(
 	signal?: AbortSignal
 ): Promise<TreeEntry[]> {
 	const query = `root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`;
-	return (await request(`${filesPath(id)}/tree?${query}`, { signal })).json();
+	return requestJson(`${filesPath(id)}/tree?${query}`, { signal });
 }
 export async function saveSessionViewerState(
 	id: string,
 	state: SessionViewerState
 ): Promise<SessionFilesState> {
-	return (
-		await request(`${filesPath(id)}/state`, { method: 'PUT', body: JSON.stringify(state) })
-	).json();
+	return requestJson(`${filesPath(id)}/state`, { method: 'PUT', json: state });
 }
 /** The same-origin URL the viewer's `<img>` loads an attached file from. */
-export const sessionFileContentUrl = (id: string, path: string) =>
-	`${filesPath(id)}/content?path=${encodeURIComponent(path)}`;
+export const sessionFileContentUrl = (id: string, path: string, reloadToken = 0) =>
+	`${filesPath(id)}/content?path=${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
 export async function readSessionFileText(
 	id: string,
 	path: string,
@@ -297,49 +295,35 @@ export async function readSessionFileText(
 ): Promise<string> {
 	return (await request(sessionFileContentUrl(id, path), { signal })).text();
 }
-export async function readSessionFileBytes(
-	id: string,
-	path: string,
-	signal?: AbortSignal
-): Promise<Uint8Array> {
-	const response = await request(sessionFileContentUrl(id, path), { signal });
-	return new Uint8Array(await response.arrayBuffer());
-}
 export async function getSession(id: string, signal?: AbortSignal): Promise<SessionDetail> {
-	return (await request(sessionPath(id), { signal })).json();
+	return requestJson(sessionPath(id), { signal });
 }
 export async function getSessionStats(id: string, signal?: AbortSignal): Promise<SessionStats> {
-	return (await request(`${sessionPath(id)}/stats`, { signal })).json();
+	return requestJson(`${sessionPath(id)}/stats`, { signal });
 }
 export async function getSessionItem(
 	id: string,
 	signal?: AbortSignal
 ): Promise<SessionItem | null> {
-	return (await request(`${sessionPath(id)}/item`, { signal })).json();
+	return requestJson(`${sessionPath(id)}/item`, { signal });
 }
 export async function getSessionCoverage(
 	id: string,
 	signal?: AbortSignal
 ): Promise<SessionCoverage | null> {
-	return (await request(`${sessionPath(id)}/coverage`, { signal })).json();
+	return requestJson(`${sessionPath(id)}/coverage`, { signal });
 }
 export async function renameSession(
 	id: string,
 	title: string
 ): Promise<components['schemas']['Renamed']> {
-	return (
-		await request(sessionPath(id), { method: 'PATCH', body: JSON.stringify({ title }) })
-	).json();
+	return requestJson(sessionPath(id), { method: 'PATCH', json: { title } });
 }
 export async function deleteSession(id: string, mode: DeleteMode): Promise<void> {
 	await requestSettled(`${sessionPath(id)}?mode=${mode}`, { method: 'DELETE' });
 }
 export async function postInput(id: string, input: TurnInput, signal?: AbortSignal): Promise<void> {
-	await requestSettled(`${sessionPath(id)}/input`, {
-		method: 'POST',
-		body: JSON.stringify(input),
-		signal
-	});
+	await requestSettled(`${sessionPath(id)}/input`, { method: 'POST', json: input, signal });
 }
 export async function dismissQuestion(
 	id: string,
@@ -348,7 +332,7 @@ export async function dismissQuestion(
 ): Promise<boolean> {
 	const response = await requestSettled(`${sessionPath(id)}/dismiss`, {
 		method: 'POST',
-		body: JSON.stringify(input),
+		json: input,
 		signal
 	});
 	return response.status === 202;
@@ -357,25 +341,40 @@ export async function abortSession(id: string): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/abort`, { method: 'POST' });
 }
 
-const proposalPath = (id: string, toolCallId: string) =>
-	`${sessionPath(id)}/settings-proposals/${encodeURIComponent(toolCallId)}`;
+const proposalPath = (id: string, kind: 'settings' | 'graph', toolCallId: string) =>
+	`${sessionPath(id)}/${kind}-proposals/${encodeURIComponent(toolCallId)}`;
 export async function applySettingsProposal(
 	id: string,
 	toolCallId: string,
 	itemIds: string[]
 ): Promise<ProposalOutcome> {
-	return (
-		await request(`${proposalPath(id, toolCallId)}/apply`, {
-			method: 'POST',
-			body: JSON.stringify({ item_ids: itemIds })
-		})
-	).json();
+	return requestJson(`${proposalPath(id, 'settings', toolCallId)}/apply`, {
+		method: 'POST',
+		json: { item_ids: itemIds }
+	});
 }
 export async function dismissSettingsProposal(
 	id: string,
 	toolCallId: string
 ): Promise<ProposalOutcome> {
-	return (await request(`${proposalPath(id, toolCallId)}/dismiss`, { method: 'POST' })).json();
+	return requestJson(`${proposalPath(id, 'settings', toolCallId)}/dismiss`, { method: 'POST' });
+}
+
+export async function applyGraphProposal(
+	id: string,
+	toolCallId: string,
+	itemIds: string[]
+): Promise<ProposalOutcome> {
+	return requestJson(`${proposalPath(id, 'graph', toolCallId)}/apply`, {
+		method: 'POST',
+		json: { item_ids: itemIds }
+	});
+}
+export async function dismissGraphProposal(
+	id: string,
+	toolCallId: string
+): Promise<ProposalOutcome> {
+	return requestJson(`${proposalPath(id, 'graph', toolCallId)}/dismiss`, { method: 'POST' });
 }
 
 /** Decode complete SSE frames across arbitrary UTF-8 and network boundaries. */
@@ -434,7 +433,7 @@ export async function streamNotifications(
 }
 
 export async function getModels(): Promise<ModelCatalog> {
-	return (await request('/api/models')).json();
+	return requestJson('/api/models');
 }
 export async function refreshModels(force = false): Promise<void> {
 	await requestSettled(force ? '/api/models/refresh?force=true' : '/api/models/refresh', {
@@ -442,7 +441,7 @@ export async function refreshModels(force = false): Promise<void> {
 	});
 }
 export async function getSettings(): Promise<SettingsStatus> {
-	return (await request('/api/settings')).json();
+	return requestJson('/api/settings');
 }
 export async function saveSettings(
 	settings: SettingsStatus,
@@ -451,11 +450,17 @@ export async function saveSettings(
 	const body = { ...settings };
 	delete body.file_access_error;
 	if (!includeModels) delete body.models;
-	const saved: Settings = await (
-		await request('/api/settings', { method: 'PATCH', body: JSON.stringify(body) })
-	).json();
+	const saved = await requestJson<Settings>('/api/settings', { method: 'PATCH', json: body });
 	announceSettings(saved);
 	return saved;
+}
+/** Saves `update` applied to the latest stored settings; an update that returns them unchanged saves nothing. */
+export async function updateSettings(
+	update: (settings: SettingsStatus) => SettingsStatus
+): Promise<SettingsStatus> {
+	const settings = await getSettings();
+	const next = update(settings);
+	return next === settings ? settings : saveSettings(next);
 }
 function announceSettings(settings: Settings) {
 	if (typeof window !== 'undefined') {
@@ -469,64 +474,55 @@ export async function announceSavedSettings(): Promise<void> {
 const promptPath = (path: string) =>
 	`/api/prompts/${path.split('/').map(encodeURIComponent).join('/')}`;
 export async function getPrompts(signal?: AbortSignal): Promise<PromptSegments> {
-	return (await request('/api/prompts', { signal })).json();
+	return requestJson('/api/prompts', { signal });
 }
 export async function savePromptOverride(path: string, text: string): Promise<void> {
-	await requestSettled(`${promptPath(path)}/override`, {
-		method: 'PUT',
-		body: JSON.stringify({ text })
-	});
+	await requestSettled(`${promptPath(path)}/override`, { method: 'PUT', json: { text } });
 }
 export async function deletePromptOverride(path: string): Promise<void> {
 	await requestSettled(`${promptPath(path)}/override`, { method: 'DELETE' });
 }
 /** Resolves with the switch as the server stored it. */
 export async function setPromptEnabled(path: string, enabled: boolean): Promise<boolean> {
-	const reply = await request(`${promptPath(path)}/enabled`, {
+	const reply = await requestJson<{ enabled: boolean }>(`${promptPath(path)}/enabled`, {
 		method: 'PUT',
-		body: JSON.stringify({ enabled })
+		json: { enabled }
 	});
-	return (await reply.json()).enabled;
+	return reply.enabled;
 }
 export async function setDefaultModel(pick: ModelPick): Promise<ModelPick> {
-	return (
-		await request('/api/settings/default-model', { method: 'POST', body: JSON.stringify(pick) })
-	).json();
+	return requestJson('/api/settings/default-model', { method: 'POST', json: pick });
 }
 export async function setModelSlot(
 	slot: keyof ModelCatalog['slots'],
 	pick: ModelPick
 ): Promise<ModelPick> {
-	return (
-		await request(`/api/settings/models/${slot}`, { method: 'PUT', body: JSON.stringify(pick) })
-	).json();
+	return requestJson(`/api/settings/models/${slot}`, { method: 'PUT', json: pick });
 }
 export async function setSessionModel(id: string, model: ModelPick): Promise<void> {
-	await requestSettled(sessionPath(id), { method: 'PATCH', body: JSON.stringify({ model }) });
+	await requestSettled(sessionPath(id), { method: 'PATCH', json: { model } });
 }
 export async function listChatGPTAccounts(): Promise<Account[]> {
-	return (await request('/api/accounts/chatgpt')).json();
+	return requestJson('/api/accounts/chatgpt');
 }
 export async function startChatGPTSignIn(
 	account?: string
 ): Promise<components['schemas']['SignInStarted']> {
-	return (
-		await request(
-			account
-				? `/api/accounts/chatgpt/${encodeURIComponent(account)}/sign-in`
-				: '/api/accounts/chatgpt',
-			{ method: 'POST' }
-		)
-	).json();
+	return requestJson(
+		account
+			? `/api/accounts/chatgpt/${encodeURIComponent(account)}/sign-in`
+			: '/api/accounts/chatgpt',
+		{ method: 'POST' }
+	);
 }
 export async function getSignIn(id: string): Promise<SignInStatus> {
-	return (await request(`/api/accounts/chatgpt/sign-in/${encodeURIComponent(id)}`)).json();
+	return requestJson(`/api/accounts/chatgpt/sign-in/${encodeURIComponent(id)}`);
 }
 export async function removeChatGPTAccount(id: string): Promise<void> {
 	await requestSettled(`/api/accounts/chatgpt/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 export async function getClaudeCode(): Promise<BinaryStatus> {
-	return (await request('/api/accounts/claude-code')).json();
+	return requestJson('/api/accounts/claude-code');
 }
 export const CLAUDE_CODE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
 export function openExternal(url: string): void {
@@ -545,24 +541,22 @@ export type BrowserDownloadProgress = components['schemas']['BrowserDownloadProg
 export type SearchKeysStatus = components['schemas']['SearchKeysStatus'];
 export type SearchEngine = 'tavily' | 'brave';
 export async function getDemoBrowser(): Promise<DemoBrowser> {
-	return (await request('/api/demo-browser')).json();
+	return requestJson('/api/demo-browser');
 }
 export async function browserDownload(start = false): Promise<BrowserDownloadProgress> {
-	return (await request('/api/demo-browser/download', { method: start ? 'POST' : 'GET' })).json();
+	return requestJson('/api/demo-browser/download', { method: start ? 'POST' : 'GET' });
 }
 export async function getSearchKeys(): Promise<SearchKeysStatus> {
-	return (await request('/api/search-keys')).json();
+	return requestJson('/api/search-keys');
 }
 export async function setSearchKey(
 	engine: SearchEngine,
 	value: string | null
 ): Promise<SearchKeysStatus> {
-	return (
-		await request(`/api/search-keys/${engine}`, {
-			method: value === null ? 'DELETE' : 'PUT',
-			...(value === null ? {} : { body: JSON.stringify({ value }) })
-		})
-	).json();
+	return requestJson(`/api/search-keys/${engine}`, {
+		method: value === null ? 'DELETE' : 'PUT',
+		json: value === null ? undefined : { value }
+	});
 }
 
 export async function getImage(
@@ -577,20 +571,18 @@ export async function getImage(
 
 /** Uploads one image's raw bytes; the server normalizes it and returns the stored image. */
 export async function uploadImage(blob: Blob, signal?: AbortSignal): Promise<UserImage> {
-	return (await request('/api/images', { method: 'POST', body: blob, signal })).json();
+	return requestJson('/api/images', { method: 'POST', body: blob, signal });
 }
 
 /** Reads the image at a laptop path the learner pasted (desktop only). */
 export async function readPastedImage(path: string): Promise<Blob> {
-	return (
-		await request('/api/files/pasted-image', { method: 'POST', body: JSON.stringify({ path }) })
-	).blob();
+	return (await request('/api/files/pasted-image', { method: 'POST', json: { path } })).blob();
 }
 
 export type JobRecord = components['schemas']['JobRecord'];
 export type JobList = components['schemas']['JobList'];
 export async function getJobs(session: string, signal?: AbortSignal): Promise<JobList> {
-	return (await request(`/api/jobs?session=${encodeURIComponent(session)}`, { signal })).json();
+	return requestJson(`/api/jobs?session=${encodeURIComponent(session)}`, { signal });
 }
 export async function abortJob(id: string): Promise<void> {
 	await requestSettled(`/api/jobs/${encodeURIComponent(id)}/abort`, { method: 'POST' });
@@ -599,17 +591,17 @@ export async function steerSession(
 	id: string,
 	steerId: string,
 	text: string,
-	references: FileReference[] = [],
+	references: Reference[] = [],
 	images: UserImage[] = []
 ): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/steer`, {
 		method: 'POST',
-		body: JSON.stringify({
+		json: {
 			id: steerId,
 			text,
 			...(references.length > 0 && { references }),
 			...(images.length > 0 && { images })
-		})
+		}
 	});
 }
 export async function setArtifactView(
@@ -619,7 +611,7 @@ export async function setArtifactView(
 ): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/artifact-views/${encodeURIComponent(entryId)}`, {
 		method: 'PUT',
-		body: JSON.stringify({ inverted })
+		json: { inverted }
 	});
 }
 
@@ -633,16 +625,14 @@ export type SideAskBody = NonNullable<
 >['content']['application/json'];
 const sidePath = (id: string) => `${sessionPath(id)}/side-chats`;
 export async function getSideChats(id: string, signal?: AbortSignal): Promise<SideChatList> {
-	return (await request(sidePath(id), { signal })).json();
+	return requestJson(sidePath(id), { signal });
 }
 export async function askSideChat(
 	id: string,
 	body: SideAskBody,
 	signal?: AbortSignal
 ): Promise<SideThread> {
-	return (
-		await request(sidePath(id), { method: 'POST', body: JSON.stringify(body), signal })
-	).json();
+	return requestJson(sidePath(id), { method: 'POST', json: body, signal });
 }
 export async function streamSideChat(
 	id: string,
@@ -660,45 +650,51 @@ export async function stopSideChat(id: string, threadId: string): Promise<void> 
 }
 
 export async function getGraph(signal?: AbortSignal): Promise<GraphSnapshot> {
-	return (await request('/api/graph', { signal })).json();
+	return requestJson('/api/graph', { signal });
 }
 export async function getGraphTitles(signal?: AbortSignal): Promise<GraphTitles> {
-	return (await request('/api/graph/titles', { signal })).json();
+	return requestJson('/api/graph/titles', { signal });
 }
 /** Saves the layout; resolves with the graph revision the save produced. */
 export async function putGraphPositions(
 	positions: Record<string, { x: number; y: number }>
 ): Promise<number | null> {
-	const response = await request('/api/graph/positions', {
+	const saved = await requestJson<{ revision: number | null }>('/api/graph/positions', {
 		method: 'PUT',
-		body: JSON.stringify(positions)
+		json: positions
 	});
-	return (await response.json()).revision;
+	return saved.revision;
 }
 export async function getGraphRenderSettings(
 	signal?: AbortSignal
 ): Promise<GraphRenderSettings | null> {
-	return (await request('/api/graph/render-settings', { signal })).json();
+	return requestJson('/api/graph/render-settings', { signal });
 }
 export async function putGraphRenderSettings(settings: GraphRenderSettings): Promise<void> {
-	await requestSettled('/api/graph/render-settings', {
-		method: 'PUT',
-		body: JSON.stringify(settings)
-	});
+	await requestSettled('/api/graph/render-settings', { method: 'PUT', json: settings });
+}
+export async function listStationLessons(signal?: AbortSignal): Promise<PlannedLesson[]> {
+	return (await requestJson<{ lessons: PlannedLesson[] }>('/api/stations', { signal })).lessons;
+}
+export async function getStationPlan(id: string, signal?: AbortSignal): Promise<StationPlan> {
+	return requestJson(`/api/stations/${encodeURIComponent(id)}`, { signal });
 }
 export async function getGraphCosts(signal?: AbortSignal): Promise<GraphCostSummary> {
-	return (await request('/api/graph/costs', { signal })).json();
+	return requestJson('/api/graph/costs', { signal });
 }
 export async function getExtractionStatus(signal?: AbortSignal): Promise<RunningExtraction[]> {
-	return (await (await request('/api/graph/status', { signal })).json()).runs;
+	return (await requestJson<{ runs: RunningExtraction[] }>('/api/graph/status', { signal })).runs;
 }
 /** Imports one notes file; `path` is its folder-relative name, the identity of its source. */
 export async function importNotes(file: File, path: string): Promise<ImportResult> {
 	const form = new FormData();
 	form.append('files', file);
 	form.append('paths', path);
-	return (await (await request('/api/graph/import', { method: 'POST', body: form })).json())
-		.results[0];
+	const imported = await requestJson<{ results: ImportResult[] }>('/api/graph/import', {
+		method: 'POST',
+		body: form
+	});
+	return imported.results[0];
 }
 export type OrganizationAction =
 	| { action: 'create-folder'; name: string; parent_id: string | null }
@@ -708,21 +704,17 @@ export type OrganizationAction =
 	| { action: 'delete-folder'; id: string }
 	| { action: 'delete-folder-tree'; id: string };
 export async function getSourceDirectory(signal?: AbortSignal): Promise<SourceDirectory> {
-	return (await request('/api/graph/sources', { signal })).json();
+	return requestJson('/api/graph/sources', { signal });
 }
 export async function organizeSources(action: OrganizationAction): Promise<SourceDirectory> {
-	return (
-		await request('/api/graph/sources', { method: 'POST', body: JSON.stringify(action) })
-	).json();
+	return requestJson('/api/graph/sources', { method: 'POST', json: action });
 }
 export async function deleteSources(body: {
 	source_ids: string[];
 	folder_ids: string[];
 	delete_sessions: boolean;
 }): Promise<SourceDirectory> {
-	return (
-		await request('/api/graph/sources', { method: 'DELETE', body: JSON.stringify(body) })
-	).json();
+	return requestJson('/api/graph/sources', { method: 'DELETE', json: body });
 }
 export async function deleteGraphNode(id: string): Promise<void> {
 	await requestSettled(`/api/graph/nodes/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -734,7 +726,7 @@ export async function extractCoverage(
 	try {
 		const response = await request('/api/graph/coverage/extract', {
 			method: 'POST',
-			body: JSON.stringify({ session_id: sessionId })
+			json: { session_id: sessionId }
 		});
 		const body = (await response.json().catch(() => null)) as { started?: unknown } | null;
 		const started = body?.started === true || response.status === 202;
@@ -753,48 +745,39 @@ export async function abortExtraction(source: string): Promise<void> {
 }
 
 export async function getSyncStatus(signal?: AbortSignal): Promise<SyncStatusResponse> {
-	return (await request('/api/sync/status', { signal })).json();
+	return requestJson('/api/sync/status', { signal });
 }
 export async function syncNow(): Promise<SyncStatusResponse> {
-	return (await request('/api/sync/now', { method: 'POST' })).json();
+	return requestJson('/api/sync/now', { method: 'POST' });
 }
 export async function startServerInstall(body: ServerInstallInput): Promise<ServerInstallStatus> {
-	return (
-		await request('/api/server/install', { method: 'POST', body: JSON.stringify(body) })
-	).json();
+	return requestJson('/api/server/install', { method: 'POST', json: body });
 }
 export async function getServerInstallStatus(signal?: AbortSignal): Promise<ServerInstallStatus> {
-	return (await request('/api/server/install', { signal })).json();
+	return requestJson('/api/server/install', { signal });
 }
 export async function trustServerHost(body: TrustHostInput): Promise<void> {
-	await requestSettled('/api/server/trust-host', { method: 'POST', body: JSON.stringify(body) });
+	await requestSettled('/api/server/trust-host', { method: 'POST', json: body });
 }
 export async function connectServer(body: ServerConnectInput): Promise<SyncStatusResponse> {
-	return (
-		await request('/api/server/connect', { method: 'POST', body: JSON.stringify(body) })
-	).json();
+	return requestJson('/api/server/connect', { method: 'POST', json: body });
 }
 export async function disconnectServer(): Promise<SyncStatusResponse> {
-	return (await request('/api/server/disconnect', { method: 'POST' })).json();
+	return requestJson('/api/server/disconnect', { method: 'POST' });
 }
 export async function getServerClaudeCode(): Promise<BinaryStatus> {
-	return (await request('/api/server/accounts/claude-code')).json();
+	return requestJson('/api/server/accounts/claude-code');
 }
 export async function listServerChatGPTAccounts(): Promise<Account[]> {
-	return (await request('/api/server/accounts/chatgpt')).json();
+	return requestJson('/api/server/accounts/chatgpt');
 }
 export async function startServerChatGPTSignIn(
 	body?: ServerChatGPTSignInInput
 ): Promise<ServerSignInResponse> {
-	return (
-		await request('/api/server/accounts/chatgpt', {
-			method: 'POST',
-			...(body ? { body: JSON.stringify(body) } : {})
-		})
-	).json();
+	return requestJson('/api/server/accounts/chatgpt', { method: 'POST', json: body });
 }
 export async function getServerChatGPTSignIn(id: string): Promise<SignInStatus> {
-	return (await request(`/api/server/accounts/chatgpt/sign-in/${encodeURIComponent(id)}`)).json();
+	return requestJson(`/api/server/accounts/chatgpt/sign-in/${encodeURIComponent(id)}`);
 }
 export async function removeServerChatGPTAccount(id: string): Promise<void> {
 	await requestSettled(`/api/server/accounts/chatgpt/${encodeURIComponent(id)}`, {
@@ -802,18 +785,18 @@ export async function removeServerChatGPTAccount(id: string): Promise<void> {
 	});
 }
 export async function getOwnDeviceName(id: string): Promise<string | undefined> {
-	const { devices } = await (await request('/api/auth/devices')).json();
-	return devices.find((device: Device) => device.id === id)?.name;
+	const { devices } = await requestJson<{ devices: Device[] }>('/api/auth/devices');
+	return devices.find((device) => device.id === id)?.name;
 }
 /** Ends this device's pairing on the server it is paired with. */
 export async function revokeOwnDevice(id: string): Promise<void> {
 	await requestSettled(`/api/auth/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 export async function listServerDevices(): Promise<Device[]> {
-	return (await (await request('/api/server/devices')).json()).devices;
+	return (await requestJson<{ devices: Device[] }>('/api/server/devices')).devices;
 }
 export async function createServerPairingCode(): Promise<PairingCodeResponse> {
-	return (await request('/api/server/pairing-code', { method: 'POST' })).json();
+	return requestJson('/api/server/pairing-code', { method: 'POST' });
 }
 export async function revokeServerDevice(id: string): Promise<void> {
 	await requestSettled(`/api/server/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -821,15 +804,13 @@ export async function revokeServerDevice(id: string): Promise<void> {
 
 const pluginPath = (id: string) => `/api/plugins/${encodeURIComponent(id)}`;
 export async function listPlugins(signal?: AbortSignal): Promise<PluginList> {
-	return (await request('/api/plugins', { signal })).json();
+	return requestJson('/api/plugins', { signal });
 }
 export async function refreshPlugins(): Promise<PluginList> {
-	return (await request('/api/plugins/refresh', { method: 'POST' })).json();
+	return requestJson('/api/plugins/refresh', { method: 'POST' });
 }
 export async function setPluginEnabled(id: string, enabled: boolean): Promise<PluginInfo> {
-	return (
-		await request(`${pluginPath(id)}/enabled`, { method: 'PUT', body: JSON.stringify({ enabled }) })
-	).json();
+	return requestJson(`${pluginPath(id)}/enabled`, { method: 'PUT', json: { enabled } });
 }
 /** Calls a function the plugin's backend exposed; JSON in, JSON out, and a failure rejects with its message. */
 export async function callPlugin(
@@ -838,67 +819,55 @@ export async function callPlugin(
 	input?: unknown,
 	signal?: AbortSignal
 ): Promise<unknown> {
-	const response = await request(`${pluginPath(id)}/call/${encodeURIComponent(name)}`, {
+	return requestJson(`${pluginPath(id)}/call/${encodeURIComponent(name)}`, {
 		method: 'POST',
-		body: JSON.stringify(input ?? null),
+		json: input ?? null,
 		signal
 	});
-	return response.json();
 }
 /** The same-origin URL of a plugin's own file (`main`, `styles`, or something under `assets/`). */
 export const pluginFileUrl = (id: string, path: string) => `${pluginPath(id)}/files/${path}`;
 
 const codeSessionPath = (id: string) => `/api/code/sessions/${encodeURIComponent(id)}`;
 export async function pickCodeFolder(): Promise<string | null> {
-	return (await (await request('/api/code/pick-folder', { method: 'POST' })).json()).folder;
+	return (await requestJson<{ folder: string | null }>('/api/code/pick-folder', { method: 'POST' }))
+		.folder;
 }
 export async function listRecentCodeFolders(signal?: AbortSignal): Promise<string[]> {
-	return (await (await request('/api/code/recent-folders', { signal })).json()).folders;
+	return (await requestJson<{ folders: string[] }>('/api/code/recent-folders', { signal })).folders;
 }
 export async function createCodeSession(
 	folder: string,
 	folder_id?: string
 ): Promise<CodeSessionDetail> {
-	return (
-		await request('/api/code/sessions', {
-			method: 'POST',
-			body: JSON.stringify(folder_id ? { folder, folder_id } : { folder })
-		})
-	).json();
+	return requestJson('/api/code/sessions', {
+		method: 'POST',
+		json: folder_id ? { folder, folder_id } : { folder }
+	});
 }
 export async function getCodeSession(id: string, signal?: AbortSignal): Promise<CodeSessionDetail> {
-	return (await request(codeSessionPath(id), { signal })).json();
+	return requestJson(codeSessionPath(id), { signal });
 }
 /** Saves the layout, then the backend closes terminals of removed panes and opens missing ones. */
 export async function reconcileCodeSession(
 	id: string,
 	layout: ReconcileLayoutBody['layout']
 ): Promise<ReconciledLayout> {
-	return (
-		await request(`${codeSessionPath(id)}/layout`, {
-			method: 'PUT',
-			body: JSON.stringify({ layout })
-		})
-	).json();
+	return requestJson(`${codeSessionPath(id)}/layout`, { method: 'PUT', json: { layout } });
 }
 /** Reconciles the saved layout on the server, restarting exited terminals; `layout` is null if never saved. */
 export async function restoreCodeSession(
 	id: string,
 	signal?: AbortSignal
 ): Promise<ReconciledLayout> {
-	return (
-		await request(`${codeSessionPath(id)}/restore`, {
-			method: 'POST',
-			body: JSON.stringify({}),
-			signal
-		})
-	).json();
+	return requestJson(`${codeSessionPath(id)}/restore`, { method: 'POST', json: {}, signal });
 }
 export async function listTerminalAgents(signal?: AbortSignal): Promise<TerminalAgent[]> {
-	return (await (await request('/api/terminal/agents', { signal })).json()).agents;
+	return (await requestJson<{ agents: TerminalAgent[] }>('/api/terminal/agents', { signal }))
+		.agents;
 }
 export async function listTerminalFonts(signal?: AbortSignal): Promise<string[]> {
-	return (await (await request('/api/terminal/fonts', { signal })).json()).families;
+	return (await requestJson<{ families: string[] }>('/api/terminal/fonts', { signal })).families;
 }
 export function terminalWebSocketUrl(
 	terminalId: string,

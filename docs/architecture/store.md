@@ -12,15 +12,16 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 
 | File | What it holds |
 |---|---|
+| `atomic.py` | `atomic_write`: replace a file from a flushed temporary file in the same directory; shared by synced image blobs, prompt writes and rollback |
 | `database.py` | `Database`: one aiosqlite connection (WAL, foreign keys) behind one asyncio lock; `transaction()` (BEGIN, commit, rollback on any exception) and `read()` |
 | `migrate.py`, `migration_files.py`, `migrations/*.sql`, `migrations.lock` | the migration runner; numbered `NNNN_name.sql` files; SHA-256 lock entries that `make check` verifies |
-| `entries.py` | the entry models (`UserEntry` (with optional `references: list[FileReference]`, omitted when empty), `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
+| `entries.py` | the entry models (`UserEntry` (with optional `references: list[Reference]`, a `FileReference` or `LessonReference`, omitted when empty), `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
 | `model_identity.py` | `ModelIdentity`: provider and requested model id shared by projection and token estimates; no Pydantic AI dependency |
 | `sessions.py` | `Session` and `SessionsStore` (including image references for deletion) |
-| `settings.py` | the typed `Settings` model and `SettingsStore` (`read`/`write` whole top-level fields; `get`/`set` for prompt switches) |
+| `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models` and `read_compaction_limit` for individual typed values, `get` and `set` for prompt switches) |
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
-| `side_chats.py` | `SideChatsStore`: threads and exchanges |
-| `graph.py` | `GraphStore`: the graph ledgers; every mutation advances the revision and notifies after commit |
+| `side_chats.py` | `SideChatsStore` reads a session or a single thread with one ordered left join, including threads without messages |
+| `graph.py` | `GraphStore` owns the ledger transaction and exposes its connection for atomic writes. Every mutation advances the revision and notifies after commit |
 | `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; `inherited` and `roots` add the folder chain's attachments (targeted reads of the placement, folders, and `folder_files`); never synced |
 | `folder_files.py` | `FolderFilesStore`: a sidebar folder's attached paths (saving checks the folder exists); `delete_folder_files` runs in the graph transaction that removes folders; never synced |
 | `code_sessions.py` | `CodeSessionsStore`: a Code session's folder and layout, recent folders; `CodeAgentConversationsStore`: each agent pane's resume row and the session's conversation history; never synced ([terminal](terminal.md)) |
@@ -32,6 +33,19 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 The insert statements shared with the LearnHarness import live in each store module as functions
 over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_thread`,
 `insert_side_exchange`, `set_inverted`, `insert_usage`); the stores call the same functions.
+For local writes, `record_usage` logs a newly inserted row for sync in the same transaction.
+Import and inbound sync use `insert_usage` directly to avoid echoing those rows.
+
+`store/atomic.py` writes to a temporary file in the destination directory, flushes it to disk
+and replaces the target. Credentials, model catalogs and plugin state request mode `0600`.
+Credential temporary files keep the protected `.credentials-` prefix so the tutor cannot read
+them even after an interrupted write. Sync uses the same helper for prompt and image files.
+
+The app lifespan starts a five-minute memory cleanup task (`memory.py`): `Database.shrink_memory()`
+executes `PRAGMA shrink_memory` under the connection lock, then Python GC runs and glibc's
+`malloc_trim(0)` returns free native heap pages on Linux. Missing glibc is a no-op. Shutdown
+cancels and awaits the task before closing the database. This is periodic cleanup, including during
+active sessions; it does not evict live application state.
 
 ## Tables
 
@@ -50,13 +64,16 @@ over a connection (`insert_entry`, `insert_session`, `insert_job`, `insert_side_
 | `session_files` | 0016 | `session_id` (cascade delete), `attachments` and `viewer_state` JSON, `updated_at`; local only. The migration also raised the schema version because `UserEntry.references` now syncs inside entries, so older peers are refused at the handshake |
 | `folder_files` | 0020 | `folder_id` (no foreign key: folders live in the graph ledger), `attachments` JSON, `updated_at`; local only. Rows are deleted when `write_ledger` sees a folder removed locally; folders removed by sync leave rows that are ignored |
 | `side_exchanges.images` | 0017 | a JSON array of `UserImage` (`sha256`, `extension`, `width`, `height`) per side-chat exchange, `[]` by default. `UserEntry.images` lives in the entry's JSON payload, so entries need no column. The migration raised the schema version because both sync inside their rows: older peers are refused at the handshake |
+| `entries` payload | 0022 | an empty migration: `UserEntry.references`, `QuestionAnswer.references` and the `practice-thinking` marker's `details.references` may hold `LessonReference`s, which sync inside entries, so older peers are refused at the handshake |
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
 
-How sync uses these tables is in [sync](sync.md).
+How sync uses these tables is in [sync](sync.md). Migration 0008 also created
+`sync_session_baseline`. Sync no longer reads or writes it; leaving it in place avoids a
+schema-version change for existing peers.
 
 `SyncStore.configure` to a different URL, and `clear_config` (disconnect), reset all server-specific
-sync metadata (cursors, `sync_versions`, baselines, `sync_prompt_state` so prompt overrides are re-emitted, `last_sync_at`, `pushed` flags; `clear_config` also
+sync metadata (cursors, `sync_versions`, `sync_prompt_state` so prompt overrides are re-emitted, `last_sync_at`, `pushed` flags; `clear_config` also
 the URL, SSH meta and `server_device_id`). Local data stays and is pushed to the next server;
 `sync_tombstones` are kept.
 
@@ -97,6 +114,7 @@ side-chat exchange's `images`.
   that nothing live needs: queued or in-flight steers (`RuntimeRegistry.live_image_hashes`), blobs a
   pull is downloading or a deferred session still needs (`SyncService.live_image_hashes`), and blobs
   uploaded in the last 24 hours (`UploadPins`), which an unsent draft in another session may use.
+  Uploading the same bytes again renews that window even if the existing file is old.
 - **Orphans:** at startup, `prune_stale_unreferenced_images` deletes unreferenced blobs older than
   24 hours, which also clears blobs a pin kept after their session was deleted.
 - **Sync:** image refs inside synced rows travel with them. Push uploads the blobs first
@@ -105,6 +123,11 @@ side-chat exchange's `images`.
   (`ACTIVE_SYNC_LOG_PREDICATE`), so origin sequences never repeat and a late push needs no blobs.
 
 ## Rules
+
+During preparation, one turn can pass its own `Transcript` back to `EntriesStore.list`.
+SQLite's `total_changes` tracks local writes, including sync. `PRAGMA data_version` detects
+commits from other connections. Either change reloads the list, even for an unrelated write.
+The unchanged path returns the same list without fetching or decoding the entries.
 
 - **Sidebar reads.** The question badge uses the `(session_id, seq)` key to find each session's newest assistant entry and following tool results. Practice badges scan a growing window of recent history.
 - **Short transactions.** A transaction is never held across a model call.
@@ -225,3 +248,5 @@ The images copy only adds the backed-up files; images saved after the import sta
 - **Store cannot import session**, which is why the entry models live in `store/entries.py`.
 - **Each graph mutation rewrites only the changed ledgers** and notifies `graph-changed` only after
   the commit.
+
+**Chat graph proposals:** migration `0021_graph_proposal_outcome_marker.sql` advances the sync schema because `MarkerEntry` now accepts `graph-proposal-outcome`. Like 0012, it changes no table: the entry table checks entry kind and JSON, while the marker type is validated by the entry model. `GraphStore` already replaces changed ledger rows with fresh sync ids and tombstones the previous rows; graph proposal writes reuse that path. Graph writes and their outcome entry are atomic through `transaction_with_connection` and `EntriesStore.append_in_transaction`. Reads load `graph_nodes` before `graph_node_links`, retaining the kept identity after a synced merge.

@@ -1,0 +1,1 @@
+-- Synced entries gain graph-proposal-outcome; older peers must fail the schema handshake.

@@ -42,6 +42,8 @@ export class SessionFilesController {
 	treeOpen = $state(true);
 	loaded = $state(false);
 	busy = $state(false);
+	refreshing = $state(false);
+	reloadToken = $state(0);
 	private busyCount = 0;
 	error = $state<string | null>(null);
 	notice = $state<string | null>(null);
@@ -52,6 +54,8 @@ export class SessionFilesController {
 	private loading: Promise<void> | undefined;
 	/** Counts root reads, so a slower, older read is discarded. */
 	private rootRequests = 0;
+	private latestRootRefresh: Promise<boolean> | undefined;
+	private directoryRequests = new SvelteMap<string, symbol>();
 	private dirty = false;
 	private lastSaveError: string | null = null;
 	private refreshError: string | null = null;
@@ -84,20 +88,80 @@ export class SessionFilesController {
 
 	/** Re-reads the roots after a folder, placement, or attachment change elsewhere. */
 	async refresh(): Promise<void> {
-		if (!this.loaded) return this.load();
+		await this.refreshRoots();
+	}
+
+	private async refreshRoots(): Promise<boolean> {
+		if (!this.loaded) {
+			await this.load();
+			return this.loaded && !this.lifetime.signal.aborted;
+		}
 		const request = ++this.rootRequests;
+		const run = (async () => {
+			try {
+				const state = await getSessionFiles(this.sessionId, this.lifetime.signal);
+				if (this.lifetime.signal.aborted) return false;
+				if (request !== this.rootRequests) return (await this.latestRootRefresh) ?? false;
+				this.attachments = state.attachments;
+				this.inherited = state.inherited;
+				this.dropTabsOutsideRoots();
+				this.forgetDirectoriesOutsideRoots();
+				if (this.refreshError && this.error === this.refreshError) this.error = null;
+				this.refreshError = null;
+				return true;
+			} catch (cause) {
+				if (this.lifetime.signal.aborted) return false;
+				if (request !== this.rootRequests) return (await this.latestRootRefresh) ?? false;
+				this.error = this.refreshError = messageOf(cause);
+				return false;
+			}
+		})();
+		this.latestRootRefresh = run;
+		return run;
+	}
+
+	/** Re-reads roots, expanded folders, and the active document after an explicit refresh. */
+	async refreshAll(): Promise<void> {
+		if (this.refreshing || this.busy) return;
+		this.refreshing = true;
 		try {
-			const state = await getSessionFiles(this.sessionId, this.lifetime.signal);
-			if (request !== this.rootRequests) return;
-			this.attachments = state.attachments;
-			this.inherited = state.inherited;
-			this.dropTabsOutsideRoots();
-			this.forgetDirectoriesOutsideRoots();
-			if (this.refreshError && this.error === this.refreshError) this.error = null;
-			this.refreshError = null;
-		} catch (cause) {
-			if (this.lifetime.signal.aborted || request !== this.rootRequests) return;
-			this.error = this.refreshError = messageOf(cause);
+			if (!(await this.refreshRoots())) return;
+			for (const root of this.roots) if (!root.exists) this.forgetDirectory(root.path, root.path);
+			for (const key of [...this.directories.keys()])
+				if (!this.expanded.has(key)) this.directories.delete(key);
+			const parentsFirst = [...this.expanded].sort((a, b) => a.length - b.length);
+			for (const key of parentsFirst) {
+				if (this.lifetime.signal.aborted) return;
+				const [root, directory] = key.split('\0');
+				if (!this.expanded.has(key) || !this.hasRoot(root)) continue;
+				if (directory === root || this.isShownUnderParent(root, directory))
+					await this.expandDir(root, directory, true);
+				else this.forgetDirectory(root, directory);
+			}
+			if (!this.lifetime.signal.aborted) this.reloadToken++;
+		} finally {
+			this.refreshing = false;
+		}
+	}
+
+	/** Whether a nested folder's parent is expanded and, once listed, still holds it. */
+	private isShownUnderParent(root: string, directory: string): boolean {
+		const parentKey = directoryKey(root, directory.slice(0, directory.lastIndexOf('/')) || '/');
+		if (!this.expanded.has(parentKey)) return false;
+		const listing = this.directories.get(parentKey);
+		return (
+			listing?.status !== 'ready' ||
+			listing.entries.some((entry) => entry.kind === 'folder' && entry.path === directory)
+		);
+	}
+
+	private forgetDirectory(root: string, directory: string): void {
+		const prefix = directoryKey(root, directory);
+		for (const key of [...this.expanded, ...this.directories.keys()]) {
+			if (key === prefix || key.startsWith(`${prefix}/`)) {
+				this.expanded.delete(key);
+				this.directories.delete(key);
+			}
 		}
 	}
 
@@ -198,17 +262,26 @@ export class SessionFilesController {
 		);
 	}
 
-	async expandDir(root: string, directory: string): Promise<void> {
+	async expandDir(root: string, directory: string, reload = false): Promise<void> {
 		const key = directoryKey(root, directory);
-		if (this.directories.get(key)?.status === 'ready') return;
-		this.directories.set(key, { status: 'loading' });
+		if (!reload && this.directories.get(key)?.status === 'ready') return;
+		if (!reload) this.directories.set(key, { status: 'loading' });
+		const previous = this.directories.get(key);
+		const request = Symbol();
+		this.directoryRequests.set(key, request);
+		const current = () =>
+			!this.lifetime.signal.aborted &&
+			this.roots.some((item) => item.path === root && item.exists) &&
+			this.directories.get(key) === previous &&
+			this.directoryRequests.get(key) === request;
 		const rel = directory === root ? '' : directory.slice(root.length + 1);
 		try {
 			const entries = await listSessionFileTree(this.sessionId, root, rel, this.lifetime.signal);
-			if (this.hasRoot(root)) this.directories.set(key, { status: 'ready', entries });
+			if (current()) this.directories.set(key, { status: 'ready', entries });
 		} catch (cause) {
-			if (!this.lifetime.signal.aborted && this.hasRoot(root))
-				this.directories.set(key, { status: 'error', message: messageOf(cause) });
+			if (current()) this.directories.set(key, { status: 'error', message: messageOf(cause) });
+		} finally {
+			if (this.directoryRequests.get(key) === request) this.directoryRequests.delete(key);
 		}
 	}
 

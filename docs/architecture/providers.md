@@ -1,6 +1,6 @@
 # Providers and models
 
-Owns where model calls go: accounts (Claude Code and any number of ChatGPT accounts), the model
+Owns where model calls go: accounts (Claude Code, Google Antigravity, and any number of ChatGPT accounts), the model
 catalog, the three slots and the role map, model resolution, background consent, per-call usage,
 and the fake model used by tests and verify flows.
 
@@ -13,14 +13,15 @@ Backend, `backend/src/verstehen/providers/`:
 | File | What it holds |
 |---|---|
 | `accounts.py` | `Account`, `AccountAdapter` (discover accounts, refresh the catalog, build a model, report context limits), `AccountUnavailable`, `AccountsService` |
-| `resolve.py` | `ResolverService` and `ROLE_SLOT`: resolve a role or a session pick fresh, normalize thinking levels, never fall back; `ResolutionError` carries the 503 envelope |
+| `resolve.py` | `ResolverService` and `ROLE_SLOT`: use the session pick when applicable, otherwise read the current model slots alone, normalize thinking levels, never fall back; `ResolutionError` carries the 503 envelope |
 | `policy.py` | `ProviderPolicy.admit(purpose, account)`: foreground always; background only while the provider's switch is on |
-| `catalog.py` | `CatalogModel`, `default_thinking_level` (LH's preference order: medium, low, high, minimal, xhigh, max), context limits |
+| `catalog.py` | `CatalogModel.normalize_pick` for session picks, slot changes and dispatch, `default_thinking_level` (LH's preference order: medium, low, high, minimal, xhigh, max), context limits |
 | `catalog_store.py` | `AccountCatalog` and `ModelCatalogStore`: each account's last-known safe model list in `<data dir>/model-catalog.json` |
 | `service.py` | `ProviderService`: settings, the saved catalog read, the account refresh, Set as default |
 | `usage.py` | `UsageModel`: wraps every request, saves a `usage` row per call through `UsageStore` |
 | `claude_code/` | `ClaudeCodeAccountAdapter` and binary discovery (`binary.py`), plus the vendored `ClaudeCodeModel` (`model.py`, `_transport.py`, `_request.py`; see `VENDORED.md`) |
 | `chatgpt/` | `ChatGPTAccountAdapter` (with each account's model list cached for the process's lifetime), the lazily loaded provider/model wrappers (`client.py`: `AccountProvider`, `AccountModel`, `catalog_model`), the browser sign-in (`ChatGPTSignInService`), the credential source |
+| `antigravity/` | `AntigravityAccountAdapter` (account states, the catalog grouped from `agy`'s model list), `binary.py` (`agy` on `PATH` or `~/.local/bin`), `client.py` (`AgyProcess`: one `agy acp` process over ACP stdio, the only place that imports the `acp` package), `model.py` (`AntigravityModel`, requests without tools), `render.py` (history as a labelled transcript) |
 | `credentials.py` | `CredentialsStore`: the private atomic `<data dir>/credentials.json` (0600) for ChatGPT tokens and search keys |
 | `search_keys.py` | Tavily and Brave key status and storage |
 | `fake.py` | `FakeAccountAdapter` and the scripted streaming model, enabled only by `VERSTEHEN_FAKE_MODEL_SCRIPT` |
@@ -30,7 +31,7 @@ Frontend, `app/src/lib/`: `models/catalog.svelte.ts` (`ModelCatalogState`, the o
 catalog: read, refresh, stale-read guard), `components/model-menu.svelte` (the account rail, models,
 and a full-width Thinking slider under them, shared by the composer, Settings, and setup; one fixed size), `components/model-controls.svelte`
 (popover, shortcuts, which target a pick writes; `tabs={false}` is Settings' slot picker),
-`models/picks.ts` (pure selection rules), `components/settings-models.svelte` (slot pickers and the
+`models/picks.ts` (pure selection rules, including which accounts serve a session kind), `components/settings-models.svelte` (slot pickers and the
 manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog.svelte`.
 
 ## How it works
@@ -75,7 +76,7 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   accounts discovery no longer reports. An unreadable file reads as empty.
 - **Resolution is fresh every request** and never falls back. An unusable pick returns 503
   `model_unavailable` with the reason; Send keeps the draft and opens the menu.
-- **Background consent** is one switch per provider, Claude Code included, on by default. The
+- **Background consent** is one switch per provider, Claude Code and Antigravity included, on by default. The
   policy is asked *before* automatic input is added (wake turns, context updates, workers,
   extraction), so nothing has to be staged and rolled back as in LH. At dispatch the ChatGPT
   credential hook checks only the account itself (it still exists, wasn't replaced, and its
@@ -93,10 +94,17 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   Code login is personal use only; Verstehen is never distributed with it.
 - **ChatGPT** uses Pydantic AI's `openai-chatgpt` provider: browser OAuth on the loopback port
   1455, one pending sign-in at a time, five-minute expiry. Models come from the account's
-  `/v1/models`, kept only when Pydantic AI's model data knows them. The adapter accepts
-  the visibility-filtered `models` list and the public API's `data` list, which uses the model
-  ID as its display label. A stateless request keeps its newest images within 30 MiB and replaces
-  older ones with a note; an HTTP 413 surfaces as "request too large". A refused login renewal (any 4xx except 429 from the token endpoint)
+  `/v1/models`. The adapter accepts visible `models` entries and the public API's `data` list,
+  which uses the model ID as its display label. It skips known incompatible families (embedding,
+  moderation, media, realtime, Chat Completions search and legacy completions).
+  Pydantic AI's resolved profile supplies
+  thinking levels, image support and context window, and shapes each request; missing pricing
+  data never hides a model. A `gpt-N.M-<family>` model Pydantic AI doesn't know as reasoning
+  uses its family's newest known version (`gpt-6.3-astra` resolves as `gpt-6.2-astra`).
+  A stateless request keeps its newest images within 30 MiB and replaces
+  older ones with a note; an HTTP 413 surfaces as "request too large", and a reached usage
+  limit as "Your ChatGPT usage limit is reached". Any other failure logs the provider error and
+  shows "could not be reached". A refused login renewal (any 4xx except 429 from the token endpoint)
   marks the account "sign in again" and logs OpenAI's error code; server errors, 429, and network
   failures stay retryable. The list is cached per account
   (one shared fetch per miss, failures not cached) and used by every refresh and every resolution;
@@ -104,6 +112,30 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   refresh button forces a fetch (`POST /api/models/refresh?force=true`). Each account has its own
   refresh lock; the dispatch hook checks the account still exists, has consent, and wasn't
   replaced.
+- **Google Antigravity serves Teaching, Practice, and Chat.** The account (id `antigravity`)
+  runs the installed `agy acp`; `Account.session_kinds = ["chat", "teach", "practice"]` records its
+  session scope. Main and Set as default accept it; Cheap and Vision refuse it with a 400 before
+  catalog discovery, including Chat settings proposals. Resolution checks the slot on dispatch too.
+  The strong slot serves session roles and side questions only; workers, extraction, and titles
+  use Cheap or Vision. States: `not_installed`, `untested` until the first model listing, then
+  `ready`, or `needs_sign_in` when `agy` refuses `session/new` for authentication; no process runs
+  at app start. The catalog groups `agy`'s `<model>-<level>` ids into one model with thinking levels;
+  models are not priced and accept images. Target admission checks account metadata before
+  fetching models, including unavailable accounts; Chat settings proposals carry the same metadata.
+  Startup has a 30-second deadline; requests without tools have a 10-minute total deadline.
+  The ACP write observer tells steering when a prompt has been sent, even while the reply is pending.
+  An ACP initialization error becomes an account refresh error, so other accounts still refresh.
+  A successful refresh saves the post-handshake account state with its models.
+  Verstehen never reads `agy`'s login files: it only runs
+  the unmodified harness and speaks ACP to it. A turn is run by `agy` itself (see
+  [session](session.md)); `AntigravityModel` only answers requests without tools (compaction, side
+  questions) with a fresh process per request, and refuses function or output tools. The model
+  menu lists it for Main in all three session modes and Settings → Models. A new session keeps
+  its pick between these modes. Antigravity alone does not complete setup: Cheap and Vision
+  still require another account. Fake-script mode
+  adds it only when `VERSTEHEN_AGY_COMMAND` names a (fake) `agy`. Offline pytest blocks host `agy`
+  and Claude discovery; fake-Antigravity UI flows also prepend a private, version-only fake Claude
+  so opening Accounts cannot probe the installed CLI.
 - **Context limit:** the runtime report, then Pydantic AI's model data, else unknown. The user never
   enters it.
 

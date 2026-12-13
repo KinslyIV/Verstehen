@@ -242,10 +242,6 @@ class PtyProcess:
         self._delivered_bytes = 0
         backend.start(self._receive_output, self._finish_exit)
 
-    @property
-    def terminal_id(self) -> str:
-        return self.id
-
     @classmethod
     def spawn(
         cls,
@@ -322,8 +318,6 @@ class PtyProcess:
         else:
             self._subscribers.add(subscription)
         return subscription
-
-    subscribe = attach
 
     def _mark_delivered(self, end_offset: int) -> None:
         self._delivered_bytes = max(self._delivered_bytes, end_offset)

@@ -420,7 +420,44 @@ def test_a_session_deleted_on_the_server_does_not_free_the_laptop_origin_sequenc
     asyncio.run(run())
 
 
-def test_a_blob_removed_after_the_push_precheck_refuses_the_push(tmp_path: Path):
+def test_missing_image_for_a_deferred_session_does_not_block_other_changes(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server, _, token):
+            sessions = SessionsStore(server.state.database)
+            busy = await sessions.create("Busy")
+            ready = await sessions.create("Ready")
+            runtime = server.state.runtimes.get(busy.id)
+            runtime.run = TurnRun()
+            deferred = entry_change(
+                UserEntry(text="", images=[user_image(SHA)]), busy.id
+            )
+            accepted = entry_change(UserEntry(text="ready"), ready.id)
+            accepted.origin_seq = 2
+            accepted.change_seq = 2
+            try:
+                response = await push_changes(
+                    server, token, [deferred, accepted], "laptop"
+                )
+            finally:
+                runtime.run = None
+            assert response.status_code == 200
+            assert response.json()["deferred_session_ids"] == [busy.id]
+            entries = EntriesStore(server.state.database)
+            assert await entries.list(busy.id) == []
+            assert [
+                entry.text
+                for entry in await entries.list(ready.id)
+                if isinstance(entry, UserEntry)
+            ] == ["ready"]
+
+    asyncio.run(run())
+
+
+def test_a_blob_removed_while_waiting_for_the_session_lock_refuses_the_push(
+    tmp_path: Path,
+):
     async def run() -> None:
         async with two_backends(tmp_path) as (server_app, laptop_app, token):
             s_db = server_app.state.database

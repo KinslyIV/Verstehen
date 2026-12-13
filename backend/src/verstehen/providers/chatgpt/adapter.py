@@ -29,7 +29,15 @@ REQUEST_TOO_LARGE_RE = re.compile(
     r"\b413\b|payload too large|request too large|entity too large|body too large|request_too_large",
     re.IGNORECASE,
 )
+USAGE_LIMIT_REASON = "Your ChatGPT usage limit is reached. Try again after it resets."
+USAGE_LIMIT_RE = re.compile(r"usage limit", re.IGNORECASE)
 TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token"
+INCOMPATIBLE_MODEL = re.compile(
+    r"(?:text-embedding|text-moderation|omni-moderation|dall-e|sora|whisper|tts|"
+    r"chatgpt-image|gpt-image|gpt-live|gpt-3\.5-turbo-instruct|babbage|davinci|"
+    r"gpt-4o-(?:mini-)?search-preview|gpt-5-search-api|"
+    r"gpt-(?:4o-(?:mini-)?)?(?:audio|realtime|transcribe|tts))(?:-|$)"
+)
 
 
 class ChatGPTAccountAdapter:
@@ -56,9 +64,7 @@ class ChatGPTAccountAdapter:
     async def accounts(self) -> list[Account]:
         accounts = []
         for stored in self.credentials_store.read().accounts:
-            reason = stored.reason
-            if not stored.credentials().plan_usage_granted:
-                reason = "Approve ChatGPT plan usage by signing in again."
+            reason = stored.plan_usage_reason() or stored.reason
             accounts.append(
                 Account(
                     id=stored.id,
@@ -71,20 +77,22 @@ class ChatGPTAccountAdapter:
         return accounts
 
     def provider(self, account_id: str) -> AccountProvider:
+        if provider := self.providers.get(account_id):
+            provider.source.ensure_available()
+            return provider
+
         from verstehen.providers.chatgpt.client import AccountProvider
         from verstehen.providers.chatgpt.credentials import AccountCredentialSource
 
-        if account_id not in self.providers:
-            source = AccountCredentialSource(self.credentials_store, account_id)
-            source.ensure_available()
-            client = self.client_factory()
-            client.event_hooks["response"].append(
-                lambda response: self.refusal_check(source, response)
-            )
-            self.clients.append(client)
-            self.providers[account_id] = AccountProvider(source, client)
-        provider = self.providers[account_id]
-        provider.source.ensure_available()
+        source = AccountCredentialSource(self.credentials_store, account_id)
+        source.ensure_available()
+        client = self.client_factory()
+        client.event_hooks["response"].append(
+            lambda response: self.refusal_check(source, response)
+        )
+        self.clients.append(client)
+        provider = AccountProvider(source, client)
+        self.providers[account_id] = provider
         return provider
 
     async def refusal_check(
@@ -134,6 +142,7 @@ class ChatGPTAccountAdapter:
         error: Exception,
         source: AccountCredentialSource | None = None,
     ) -> AccountUnavailable:
+        from pydantic_ai.exceptions import ModelQuotaExceededError
         from pydantic_ai.providers.openai_chatgpt import CredentialsRefreshError
 
         if source is not None and source.invalidated:
@@ -160,9 +169,14 @@ class ChatGPTAccountAdapter:
             or REQUEST_TOO_LARGE_RE.search(str(error))
         ):
             return AccountUnavailable(REQUEST_TOO_LARGE_REASON, "unavailable")
+        if isinstance(error, ModelQuotaExceededError) or USAGE_LIMIT_RE.search(
+            str(error)
+        ):
+            return AccountUnavailable(USAGE_LIMIT_REASON, "unavailable")
         if status in (401, 403) or oauth_error == "invalid_grant":
             self.credentials_store.mark_unavailable(account_id, SIGN_IN_REASON)
             return AccountUnavailable(SIGN_IN_REASON)
+        logger.warning("ChatGPT request failed: %s: %s", type(error).__name__, error)
         return AccountUnavailable(
             "ChatGPT could not be reached. Try again.", "unavailable"
         )
@@ -174,11 +188,11 @@ class ChatGPTAccountAdapter:
         )
 
     async def models(self, account: Account) -> list[CatalogModel]:
-        if account.id in self.catalogs:
-            return self.catalogs[account.id]
+        if (cached := self.catalogs.get(account.id)) is not None:
+            return cached
         task = self.fetches.get(account.id)
         if task is None:
-            task = asyncio.create_task(self.load_models(account))
+            task = asyncio.create_task(self.load_models(account.id))
             task.add_done_callback(lambda t: t.cancelled() or t.exception())
             self.fetches[account.id] = task
         result = await asyncio.shield(task)
@@ -187,28 +201,28 @@ class ChatGPTAccountAdapter:
         return result
 
     async def load_models(
-        self, account: Account
+        self, account_id: str
     ) -> list[CatalogModel] | AccountUnavailable:
         """Fetch once for all waiting callers; only the current fetch caches or evicts."""
         task = asyncio.current_task()
         provider = None
         try:
-            provider = self.provider(account.id)
+            provider = self.provider(account_id)
             models = await self.fetch_models(provider)
-            if self.fetches.get(account.id) is task:
-                self.catalogs[account.id] = models
+            if self.fetches.get(account_id) is task:
+                self.catalogs[account_id] = models
             return models
         except Exception as error:
-            if self.fetches.get(account.id) is not task:
+            if self.fetches.get(account_id) is not task:
                 return AccountUnavailable(
                     "The ChatGPT model list changed. Try again.", "unavailable"
                 )
             return self.unavailable(
-                account.id, error, provider.source if provider else None
+                account_id, error, provider.source if provider else None
             )
         finally:
-            if self.fetches.get(account.id) is task:
-                del self.fetches[account.id]
+            if self.fetches.get(account_id) is task:
+                del self.fetches[account_id]
 
     async def fetch_models(self, provider: AccountProvider) -> list[CatalogModel]:
         from verstehen.providers.chatgpt.client import catalog_model
@@ -233,13 +247,12 @@ class ChatGPTAccountAdapter:
                 model_id = name = entry.get("id")
             if (
                 not isinstance(model_id, str)
-                or not model_id
+                or not model_id.strip()
                 or not isinstance(name, str)
+                or INCOMPATIBLE_MODEL.match(model_id)
             ):
                 continue
-            catalog = catalog_model(model_id, name, provider)
-            if catalog is not None:
-                models.append(catalog)
+            models.append(catalog_model(model_id, name, provider))
         return models
 
     async def build_model(self, account: Account, pick: ModelPick) -> Model:
@@ -247,11 +260,12 @@ class ChatGPTAccountAdapter:
 
         from verstehen.providers.chatgpt.client import AccountModel
 
+        provider = self.provider(account.id)
         return AccountModel(
-            OpenAIResponsesModel(pick.model, provider=self.provider(account.id)),
+            OpenAIResponsesModel(pick.model, provider=provider),
             self,
             account.id,
-            self.provider(account.id).source,
+            provider.source,
         )
 
     async def context_limit(self, account: Account, model: str) -> int | None:

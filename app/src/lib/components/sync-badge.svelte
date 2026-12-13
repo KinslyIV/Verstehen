@@ -7,27 +7,10 @@
 	import { live } from '#lib/api/live.svelte.js';
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { syncBadgeLabels, syncDotClasses } from '#lib/components/sync-status.js';
 
 	let status = $state<SyncStatusResponse | null>(null);
 	let requestNumber = 0;
-
-	const statusLabels: Record<SyncStatusResponse['status'], string> = {
-		disabled: 'Disabled',
-		idle: 'Synced',
-		syncing: 'Syncing…',
-		offline: 'Offline',
-		update_required: 'Update required',
-		error: 'Sync error'
-	};
-
-	const dotClasses: Record<SyncStatusResponse['status'], string> = {
-		disabled: 'bg-muted-foreground',
-		idle: 'bg-emerald-500',
-		syncing: 'bg-primary',
-		offline: 'bg-amber-500',
-		update_required: 'bg-amber-500',
-		error: 'bg-destructive'
-	};
 
 	async function refresh(signal?: AbortSignal) {
 		const ticket = ++requestNumber;
@@ -85,9 +68,11 @@
 		{#if status.status === 'syncing'}
 			<LoaderCircle class="size-3.5 animate-spin text-primary" aria-hidden="true" />
 		{:else}
-			<span class={`size-2 shrink-0 rounded-full ${dotClasses[status.status]}`} aria-hidden="true"
+			<span
+				class={`size-2 shrink-0 rounded-full ${syncDotClasses[status.status]}`}
+				aria-hidden="true"
 			></span>
 		{/if}
-		<span class="truncate text-xs">{statusLabels[status.status]}</span>
+		<span class="truncate text-xs">{syncBadgeLabels[status.status]}</span>
 	</Button>
 {/if}

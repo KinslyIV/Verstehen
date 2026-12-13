@@ -100,9 +100,12 @@ def test_moving_a_session_changes_its_inherited_roots_at_once(tmp_path: Path):
     run_with_stores(tmp_path, scenario)
 
 
-def test_code_sessions_and_rows_of_missing_folders_inherit_nothing(tmp_path: Path):
+def test_code_sessions_inherit_folder_files_and_missing_folders_inherit_nothing(
+    tmp_path: Path,
+):
     async def scenario(graph, sessions, folders, files):
-        await organization(graph, [("shelf", None)])
+        await organization(graph, [("top", None), ("shelf", "top")])
+        await folders.save("top", [folder_path("/top")])
         await folders.save("shelf", [folder_path("/shelf")])
         async with graph.database.transaction() as connection:
             await connection.execute(
@@ -111,12 +114,18 @@ def test_code_sessions_and_rows_of_missing_folders_inherit_nothing(tmp_path: Pat
             )
         code = await sessions.create("Code", kind="code")
         await place(graph, code.id, "shelf")
-        assert await files.inherited(code.id) == []
+        assert [item.path for item in await files.inherited(code.id)] == [
+            "/shelf",
+            "/top",
+        ]
         chat = await sessions.create("Chat")
         await place(graph, chat.id, "gone")
         assert await files.inherited(chat.id) == []
         await place(graph, chat.id, "shelf")
-        assert [item.path for item in await files.inherited(chat.id)] == ["/shelf"]
+        assert [item.path for item in await files.inherited(chat.id)] == [
+            "/shelf",
+            "/top",
+        ]
 
     run_with_stores(tmp_path, scenario)
 

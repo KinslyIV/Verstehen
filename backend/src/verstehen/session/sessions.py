@@ -1,16 +1,18 @@
 import asyncio
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import aclosing
+from contextlib import AsyncExitStack, aclosing, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List
+from weakref import WeakValueDictionary
 
 from verstehen.graph.context import GraphContext, graph_context_message
 from verstehen.graph.coverage import SessionCoverage
 from verstehen.graph.deletion import DeleteMode, delete_sources_traces
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.providers.resolve import ResolutionError, ResolverService
+from verstehen.session.antigravity import AntigravityService
 from verstehen.session.events import Notification, Notifications, TurnEvent
 from verstehen.session.files import FILES_UNAVAILABLE, validate_attached_paths
 from verstehen.session.projection import failed_response_at_end
@@ -86,7 +88,9 @@ class SessionService:
         files_available: bool = False,
         pinned_image_hashes: Callable[[], set[str]] | None = None,
         restore_handoff: Callable[[str], Awaitable[None]] | None = None,
+        antigravity_service: AntigravityService | None = None,
     ):
+        self.antigravity_service = antigravity_service
         self.sessions_store = sessions_store
         self.entries_store = entries_store
         self.runtimes = runtimes
@@ -104,7 +108,9 @@ class SessionService:
         self.images_lock = images_lock
         self.pinned_image_hashes = pinned_image_hashes
         self.restore_handoff = restore_handoff
-        self._create_locks: dict[str, asyncio.Lock] = {}
+        self._create_locks: WeakValueDictionary[str, asyncio.Lock] = (
+            WeakValueDictionary()
+        )
 
     async def list(self) -> List[ListedSession]:
         sessions = await self.sessions_store.list()
@@ -150,44 +156,30 @@ class SessionService:
         client_request_id: str | None = None,
         attached_paths: List[str] | None = None,
     ) -> Session | Refused:
-        request_id = client_request_id.strip() if client_request_id else None
-        if not request_id:
-            return await self._create_once(
-                title,
-                pick,
-                graph_context,
-                kind,
-                folder_id,
-                attached_paths=attached_paths,
-            )
-        lock = self._create_locks.setdefault(request_id, asyncio.Lock())
-        try:
-            async with lock:
+        request_id = (client_request_id or "").strip() or None
+        lock = (
+            self._create_locks.setdefault(request_id, asyncio.Lock())
+            if request_id is not None
+            else nullcontext()
+        )
+        async with lock:
+            if request_id is not None:
                 existing = await self.sessions_store.get_by_create_request(request_id)
                 if existing is not None:
                     return existing
-                return await self._create_once(
-                    title,
-                    pick,
-                    graph_context,
-                    kind,
-                    folder_id,
-                    client_request_id=request_id,
-                    attached_paths=attached_paths,
-                )
-        finally:
-            if self._create_locks.get(request_id) is lock and not lock.locked():
-                del self._create_locks[request_id]
+            return await self._create_once(
+                title, pick, graph_context, kind, folder_id, request_id, attached_paths
+            )
 
     async def _create_once(
         self,
         title: str | None,
-        pick: ModelPick | None = None,
-        graph_context: GraphContext | None = None,
-        kind: SessionKind = "teach",
-        folder_id: str | None = None,
-        client_request_id: str | None = None,
-        attached_paths: List[str] | None = None,
+        pick: ModelPick | None,
+        graph_context: GraphContext | None,
+        kind: SessionKind,
+        folder_id: str | None,
+        client_request_id: str | None,
+        attached_paths: List[str] | None,
     ) -> Session | Refused:
         attachments: List[AttachedPath] = []
         if attached_paths:
@@ -201,9 +193,9 @@ class SessionService:
             attachments = validated
         if pick is not None:
             try:
-                pick = await self.resolver_service.normalize(pick)
+                pick = await self.resolver_service.normalize(pick, kind)
             except ResolutionError as error:
-                return Refused(503, error.envelope())
+                return Refused(error.status, error.envelope())
         else:
             pick = (await self.resolver_service.settings_store.read()).models.strong
         title = title_from_prompt(title or "") or "Untitled session"
@@ -213,36 +205,29 @@ class SessionService:
             else None
         )
         session = self.sessions_store.new_session(title, pick, kind)
-        if folder_id is None:
-            async with self.sessions_store.database.transaction() as connection:
-                await self.sessions_store.insert(
-                    connection, session, client_request_id=client_request_id
+        async with AsyncExitStack() as transaction:
+            if folder_id is None:
+                connection = await transaction.enter_async_context(
+                    self.sessions_store.database.transaction()
                 )
-                if context_marker is not None:
-                    await self.entries_store.append_in_transaction(
-                        connection, session.id, [context_marker]
-                    )
-                if attachments:
-                    await insert_session_files(connection, session.id, attachments)
-        else:
-            async with self.graph_store.transaction_with_connection() as (
-                connection,
-                ledger,
-            ):
+            else:
+                connection, ledger = await transaction.enter_async_context(
+                    self.graph_store.transaction_with_connection()
+                )
                 if not any(f.id == folder_id for f in ledger.organization.folders):
                     return Refused(400, {"error": "Folder no longer exists."})
                 ledger.organization.placements[session.id] = SourcePlacement(
                     folder_id=folder_id
                 )
-                await self.sessions_store.insert(
-                    connection, session, client_request_id=client_request_id
+            await self.sessions_store.insert(
+                connection, session, client_request_id=client_request_id
+            )
+            if context_marker is not None:
+                await self.entries_store.append_in_transaction(
+                    connection, session.id, [context_marker]
                 )
-                if context_marker is not None:
-                    await self.entries_store.append_in_transaction(
-                        connection, session.id, [context_marker]
-                    )
-                if attachments:
-                    await insert_session_files(connection, session.id, attachments)
+            if attachments:
+                await insert_session_files(connection, session.id, attachments)
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session.id)
         )
@@ -316,19 +301,6 @@ class SessionService:
         await self.artifact_views_store.set(session_id, entry_id, inverted)
         return None
 
-    async def rename(self, session_id: str, title: str | None) -> str | Refused:
-        if await self.sessions_store.get(session_id) is None:
-            return Refused(404, {"error": "Not found"})
-        title = (title or "").strip()
-        if not title:
-            return Refused(400, {"error": "title must be a non-empty string"})
-        if not await self.sessions_store.rename(session_id, title):
-            return Refused(404, {"error": "Not found"})
-        self.notifications.publish(
-            Notification(type="chats-changed", session_id=session_id)
-        )
-        return title
-
     async def update(
         self,
         session_id: str,
@@ -336,33 +308,31 @@ class SessionService:
         pick: ModelPick | None,
         has_title: bool,
     ) -> str | Refused:
-        if await self.sessions_store.get(session_id) is None:
-            return Refused(404, {"error": "Not found"})
-        if pick is None:
-            return await self.rename(session_id, title)
-        if has_title and not (title or "").strip():
-            return Refused(400, {"error": "title must be a non-empty string"})
-        result = await self.set_model(session_id, pick)
-        if isinstance(result, Refused) or not has_title:
-            return result
-        return await self.rename(session_id, title)
-
-    async def set_model(self, session_id: str, pick: ModelPick) -> str | Refused:
         session = await self.sessions_store.get(session_id)
         if session is None:
             return Refused(404, {"error": "Not found"})
-        if "thinking_level" not in pick.model_fields_set:
-            pick = pick.model_copy(update={"thinking_level": session.thinking_level})
-        try:
-            pick = await self.resolver_service.normalize(pick)
-        except ResolutionError as error:
-            return Refused(503, error.envelope())
-        if not await self.sessions_store.set_model(session_id, pick):
+        if has_title or pick is None:
+            title = (title or "").strip()
+            if not title:
+                return Refused(400, {"error": "title must be a non-empty string"})
+        else:
+            title = None
+        if pick is not None:
+            if "thinking_level" not in pick.model_fields_set:
+                pick = pick.model_copy(
+                    update={"thinking_level": session.thinking_level}
+                )
+            try:
+                pick = await self.resolver_service.normalize(pick, session.kind)
+            except ResolutionError as error:
+                return Refused(error.status, error.envelope())
+        updated = await self.sessions_store.update(session_id, title=title, pick=pick)
+        if updated is None:
             return Refused(404, {"error": "Not found"})
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session_id)
         )
-        return session.title
+        return updated.title
 
     async def delete(
         self, session_id: str, mode: DeleteMode = "preserve-graph"
@@ -434,6 +404,8 @@ class SessionService:
             self.side_chat_service.stop_all(session_id)
         if kind == "code" and self.terminal_service is not None:
             await self.terminal_service.close_session(session_id)
+        if self.antigravity_service is not None:
+            await self.antigravity_service.close_session(session_id)
         self.extraction_service.forget_failure(session_id)
         runtime.mark_deleted()
         runtime.delivery.clear()

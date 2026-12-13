@@ -44,7 +44,7 @@ from verstehen.teaching.prompts import (
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
 LIST_PROMPTS_DESCRIPTION = (
-    "List every prompt segment across teacher, prober, practice, chat, code, shared, and side-chat, "
+    "List every prompt segment across teacher, prober, practice, chat, code, extraction, shared, and side-chat, "
     "showing its path, which agent(s) compose it, whether an override file exists on disk, and "
     "whether the override switch is currently active."
 )
@@ -108,7 +108,11 @@ def _mcp_tool_listing(server: McpServer) -> list[dict[str, str]]:
     ]
 
 
-def chat_tools(
+async def no_mcp_access() -> None:
+    return None
+
+
+async def chat_tools(
     *,
     settings_store: SettingsStore,
     data_dir: Path,
@@ -121,12 +125,12 @@ def chat_tools(
     read_accounts_status: Callable[[], Awaitable[Sequence[ChatAccountStatus]]],
     read_search_keys_status: Callable[[], Awaitable[ChatSearchKeysStatus]],
     read_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]],
-    read_mcp_access: Callable[[], Awaitable[McpAccess | None]],
-    mcp_running: bool,
     max_proposition_picks: int,
+    read_mcp_access: Callable[[], Awaitable[McpAccess | None]] = no_mcp_access,
     terminal_available: bool = False,
 ) -> tuple[Tool[None], ...]:
     """Build the Chat agent's inspection, session-preparation, and proposal tools; none writes."""
+    mcp_running = await read_mcp_access() is not None
 
     async def list_prompts() -> str:
         async with prompt_edit_lock:
@@ -139,7 +143,14 @@ def chat_tools(
                 for path, agents in segment_agents.items():
                     override = read_override(data_dir, path)
                     has_override = override is not None
-                    enabled = bool(switch_map.get(path) is True and has_override)
+                    enabled = bool(
+                        switch_map.get(path) is True
+                        and has_override
+                        and (
+                            not path.startswith("extraction/")
+                            or (override is not None and override.strip())
+                        )
+                    )
                     rows.append(
                         {
                             "path": path,
@@ -152,9 +163,8 @@ def chat_tools(
                     )
                 return {
                     "note": (
-                        "Settings → Prompts in the UI edits Teacher, Prober, Practice, Chat, Code "
-                        "(desktop app only), and Shared segments. side-chat/* segments are also listed here and "
-                        "can be overridden via files in <data_dir>/prompts/side-chat/."
+                        "Settings → Prompts in the UI edits Teacher, Prober, Practice, Chat, Side Chat, Code "
+                        "(desktop app only), Extraction, and Shared segments."
                     ),
                     "segments": rows,
                 }
@@ -185,7 +195,9 @@ def chat_tools(
                 default_text = source_text(cleaned)
                 override_text = read_override(data_dir, cleaned)
                 enabled = bool(
-                    switch_map.get(cleaned) is True and override_text is not None
+                    switch_map.get(cleaned) is True
+                    and override_text is not None
+                    and (not cleaned.startswith("extraction/") or override_text.strip())
                 )
                 return {
                     "path": cleaned,

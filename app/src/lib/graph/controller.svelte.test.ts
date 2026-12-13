@@ -33,6 +33,7 @@ const snapshot = (
 		revision,
 		teach_sessions: 1,
 		practice_sessions: 0,
+		chat_sessions: 0,
 		code_sessions: 0,
 		...overrides
 	}) as unknown as api.GraphSnapshot;

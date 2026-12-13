@@ -96,7 +96,11 @@ class NarrationGuard(AbstractCapability[None]):
         tool_def: ToolDefinition,
         args: ValidatedToolArgs,
     ) -> ValidatedToolArgs:
-        response = ctx.messages[-1]
+        response = (
+            ctx.metadata["tool_response"]()
+            if ctx.metadata and "tool_response" in ctx.metadata
+            else ctx.messages[-1]
+        )
         if (
             tool_def.name in self.question_names
             and self.blocked < NARRATION_GUARD_MAX_BLOCKS
@@ -129,7 +133,11 @@ class NarrationGuard(AbstractCapability[None]):
         args: ValidatedToolArgs,
         result: Any,
     ) -> Any:
-        response = ctx.messages[-1]
+        response = (
+            ctx.metadata["tool_response"]()
+            if ctx.metadata and "tool_response" in ctx.metadata
+            else ctx.messages[-1]
+        )
         if tool_def.name == "send_to_user" and isinstance(response, ModelResponse):
             self.delivered = response
         return result

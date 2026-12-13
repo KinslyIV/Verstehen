@@ -175,3 +175,35 @@ def test_cancelling_or_closing_leaves_no_running_check_and_no_page():
 )
 def test_a_demo_may_load_only_allowed_schemes(url: str, allowed: bool):
     assert scheme_allowed(url) is allowed
+
+
+@pytest.mark.slow
+def test_concurrent_desktop_checks_keep_documents_and_failures_separate(tmp_path):
+    demos = [
+        {
+            "name": "first",
+            "html": "<p>first</p><img src='file:///blocked-first'>",
+            "probe": "document.querySelector('p').textContent",
+        },
+        {
+            "name": "second",
+            "html": "<p>second</p>",
+            "probe": "document.querySelector('p').textContent",
+        },
+    ]
+    done = subprocess.run(
+        [sys.executable, str(PROBE), "--concurrent"],
+        input=json.dumps(demos),
+        env={**DESKTOP_ENVIRONMENT, "VERSTEHEN_DATA_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    results = json.loads(done.stdout.splitlines()[-1])
+    assert results["first"]["probe_result"] == "first"
+    assert results["second"]["probe_result"] == "second"
+    assert len(results["first"]["failed_requests"]) == 1
+    assert results["second"]["failed_requests"] == []
+    assert results["second"]["console_errors"] == []

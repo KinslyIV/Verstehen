@@ -1,4 +1,4 @@
-import { streamNotifications } from '#lib/api/client.js';
+import { getSettings, streamNotifications, type SettingsStatus } from '#lib/api/client.js';
 import { clientMode } from '#lib/api/connection.js';
 import { live } from '#lib/api/live.svelte.js';
 
@@ -14,4 +14,21 @@ export function onReconnect(reload: () => void): () => void {
 		lifetime.signal
 	);
 	return () => lifetime.abort();
+}
+
+/** Reads the settings now and, until a read succeeds, again on each reconnect. Returns the stop function. */
+export function loadSettings(
+	loaded: (settings: SettingsStatus) => void,
+	failed: (message: string) => void
+): () => void {
+	let current: SettingsStatus | undefined;
+	const load = () =>
+		void getSettings().then(
+			(settings) => loaded((current = settings)),
+			(cause: Error) => failed(cause.message)
+		);
+	load();
+	return onReconnect(() => {
+		if (!current) load();
+	});
 }

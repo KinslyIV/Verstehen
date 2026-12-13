@@ -1,18 +1,18 @@
 import asyncio
 import hashlib
-import os
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from pydantic import JsonValue
 
+from verstehen.store.atomic import atomic_write
 from verstehen.store.database import wait_for_completion
 from verstehen.store.sync import (
     PromptApplyHook,
     PromptRollbackHook,
     SyncChange,
     SyncStore,
+    validate_prompt_rel_path,
 )
 
 
@@ -23,22 +23,6 @@ class PromptScan:
     files: dict[str, tuple[str, str]] = field(default_factory=dict)
     skipped_all: bool = False
     skipped_paths: frozenset[str] = frozenset()
-
-
-def validate_prompt_rel_path(rel_path: str) -> PurePosixPath:
-    """Ensure a prompt override path is a canonical safe relative .md path."""
-    if not rel_path or "\0" in rel_path or "\\" in rel_path or rel_path.startswith("/"):
-        raise ValueError(f"Invalid prompt override path: {rel_path!r}")
-    pure = PurePosixPath(rel_path)
-    if (
-        pure.is_absolute()
-        or pure.as_posix() != rel_path
-        or any(part in ("", ".", "..") for part in pure.parts)
-    ):
-        raise ValueError(f"Invalid prompt override path: {rel_path!r}")
-    if pure.suffix != ".md":
-        raise ValueError(f"Prompt override must end with .md: {rel_path!r}")
-    return pure
 
 
 def _ensure_no_symlinks(root: Path, pure: PurePosixPath) -> Path:
@@ -82,28 +66,16 @@ def scan_prompts(data_dir: Path) -> PromptScan:
         except ValueError:
             skipped_all = True
 
-    for dirpath, dirnames, filenames in os.walk(
-        root, followlinks=False, onerror=on_walk_error
-    ):
-        current_dir = Path(dirpath)
-        kept_dirs: list[str] = []
-        for name in sorted(dirnames):
-            candidate = current_dir / name
-            rel_dir = candidate.relative_to(root).as_posix()
-            if candidate.is_symlink():
-                skipped.add(rel_dir)
-                continue
-            kept_dirs.append(name)
-        dirnames[:] = kept_dirs
+    for current_dir, _, filenames in root.walk(on_error=on_walk_error):
         for name in sorted(filenames):
-            if not name.endswith(".md"):
-                continue
             path = current_dir / name
             rel = path.relative_to(root).as_posix()
-            if path.is_symlink() or not path.is_file():
+            if path.is_symlink():
                 skipped.add(rel)
                 continue
-            if not path.resolve().is_relative_to(resolved_root):
+            if not name.endswith(".md"):
+                continue
+            if not path.is_file() or not path.resolve().is_relative_to(resolved_root):
                 skipped.add(rel)
                 continue
             try:
@@ -156,17 +128,9 @@ def read_prompt_file(data_dir: Path, rel_path: str) -> str | None:
 def write_prompt_file(data_dir: Path, rel_path: str, content: str) -> str:
     """Atomically write one prompt override file and return its sha256."""
     target = prompt_file_path(data_dir, rel_path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temp_name = tempfile.mkstemp(dir=target.parent, prefix=".prompt-")
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temp_name, target)
-    finally:
-        Path(temp_name).unlink(missing_ok=True)
-    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+    data = content.encode("utf-8")
+    atomic_write(target, data)
+    return hashlib.sha256(data).hexdigest()
 
 
 def delete_prompt_file(data_dir: Path, rel_path: str) -> None:
@@ -185,8 +149,7 @@ def delete_prompt_file(data_dir: Path, rel_path: str) -> None:
 
 def apply_prompt_change(data_dir: Path, change: SyncChange) -> tuple[str, str | None]:
     """Write or delete one remote prompt override file, returning (rel_path, sha256 | None)."""
-    raw_path = str(change.payload.get("path", change.entity_id))
-    rel = validate_prompt_rel_path(raw_path).as_posix()
+    rel = str(change.payload.get("path", change.entity_id))
     if change.op == "delete":
         delete_prompt_file(data_dir, rel)
         return rel, None
@@ -209,8 +172,7 @@ def apply_prompt_winners_with_rollback(
     try:
         for rel, change in coalesced.items():
             if rel not in backups:
-                pure = validate_prompt_rel_path(rel)
-                target = _ensure_no_symlinks(data_dir / "prompts", pure)
+                target = prompt_file_path(data_dir, rel)
                 backups[rel] = target.read_bytes() if target.is_file() else None
             applied_rel, digest = apply_prompt_change(data_dir, change)
             hashes[applied_rel] = digest
@@ -222,25 +184,12 @@ def apply_prompt_winners_with_rollback(
 
 def restore_prompt_backups(data_dir: Path, backups: dict[str, bytes | None]) -> None:
     """Restore prompt files after a failed or cancelled SQLite commit."""
-    root = data_dir / "prompts"
     for rel, original in backups.items():
-        pure = validate_prompt_rel_path(rel)
-        target = root / Path(*pure.parts)
+        target = prompt_file_path(data_dir, rel)
         if original is None:
             target.unlink(missing_ok=True)
         else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            descriptor, temp_name = tempfile.mkstemp(
-                dir=target.parent, prefix=".prompt-rb-"
-            )
-            try:
-                with os.fdopen(descriptor, "wb") as stream:
-                    stream.write(original)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(temp_name, target)
-            finally:
-                Path(temp_name).unlink(missing_ok=True)
+            atomic_write(target, original)
 
 
 def make_prompt_tx_hooks(

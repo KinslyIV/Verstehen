@@ -14,6 +14,7 @@ export type ResponseItem =
 	| { kind: 'conclude'; args: unknown; toolCallId: string }
 	| { kind: 'prepared-session'; result: ToolResult }
 	| { kind: 'settings-proposal'; result: ToolResult }
+	| { kind: 'graph-proposal'; result: ToolResult }
 	| { kind: 'tool-retry' }
 	| { kind: 'image'; result?: ToolResult }
 	| { kind: 'job'; jobKind: JobKind; toolCallId: string }
@@ -62,6 +63,9 @@ export function responseProse(
 		} else if (result && part.tool_name === 'prepare_session') {
 			flushText();
 			items.push({ kind: 'prepared-session', result });
+		} else if (result && part.tool_name === 'propose_graph_changes') {
+			flushText();
+			items.push({ kind: 'graph-proposal', result });
 		} else if (result && part.tool_name === 'propose_settings_change') {
 			flushText();
 			items.push({ kind: 'settings-proposal', result });

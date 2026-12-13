@@ -5,6 +5,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from pydantic_ai.settings import ThinkingEffort
 
+from verstehen.store.sessions import SessionKind
+
 PREPARE_SESSION_TOOL = "prepare_session"
 PROPOSE_SETTINGS_TOOL = "propose_settings_change"
 McpAgent = Literal["prober", "teacher", "practice", "chat"]
@@ -38,6 +40,7 @@ class ChatAccountCatalog(BaseModel):
     label: str
     usable: bool
     models: list[ChatCatalogModel]
+    session_kinds: list[SessionKind] | None = None
 
 
 class McpTool(BaseModel):

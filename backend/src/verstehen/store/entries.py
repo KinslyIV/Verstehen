@@ -1,5 +1,6 @@
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated, List, Literal
 from uuid import uuid4
@@ -17,7 +18,7 @@ from pydantic import (
 from verstehen.store.database import Database
 from verstehen.store.jobs import mark_delivered
 from verstehen.store.sync_log import append_sync_log
-from verstehen.store.usage import UsageRecord, insert_usage
+from verstehen.store.usage import UsageRecord, record_usage
 
 
 class TextPart(BaseModel):
@@ -58,6 +59,18 @@ MAX_USER_IMAGES = 5
 MAX_REFERENCE_QUOTE_CHARS = 4_000
 
 
+def trimmed_quote(quote: str | None) -> str | None:
+    quote = quote.strip() if quote else None
+    if not quote:
+        return None
+    units = len(quote.encode("utf-16-le", errors="surrogatepass")) // 2
+    if units > MAX_REFERENCE_QUOTE_CHARS:
+        raise ValueError(
+            f"quote must be at most {MAX_REFERENCE_QUOTE_CHARS} characters"
+        )
+    return quote
+
+
 class FileReference(BaseModel):
     """A passage of an attached file the learner quoted into a message."""
 
@@ -70,16 +83,47 @@ class FileReference(BaseModel):
 
     @field_validator("quote")
     @classmethod
-    def trimmed_quote(cls, quote: str | None) -> str | None:
-        quote = quote.strip() if quote else None
-        if not quote:
-            return None
-        units = len(quote.encode("utf-16-le", errors="surrogatepass")) // 2
-        if units > MAX_REFERENCE_QUOTE_CHARS:
-            raise ValueError(
-                f"quote must be at most {MAX_REFERENCE_QUOTE_CHARS} characters"
+    def trimmed(cls, quote: str | None) -> str | None:
+        return trimmed_quote(quote)
+
+
+class LessonReference(BaseModel):
+    """A passage of an earlier tutor message the learner quoted into a message."""
+
+    model_config = ConfigDict(revalidate_instances="always")
+
+    entry_id: str = Field(min_length=1)
+    quote: str
+
+    @field_validator("quote")
+    @classmethod
+    def trimmed(cls, quote: str) -> str:
+        if (trimmed := trimmed_quote(quote)) is None:
+            raise ValueError("quote must not be empty")
+        return trimmed
+
+
+Reference = FileReference | LessonReference
+REFERENCES = TypeAdapter(list[Reference])
+
+
+def format_references(references: Sequence[Reference]) -> str:
+    """The quoted passages as the blocks written above the learner's words; empty without references."""
+    blocks = []
+    for reference in references:
+        if isinstance(reference, LessonReference):
+            blocks.append(
+                f'[Quoted from an earlier tutor message]\n"{reference.quote}"'
             )
-        return quote
+            continue
+        label = f"[Referenced file: {reference.path}"
+        if reference.page is not None:
+            label += f", p. {reference.page}"
+        block = label + "]"
+        if reference.quote:
+            block += f'\n"{reference.quote}"'
+        blocks.append(block)
+    return "\n\n".join(blocks)
 
 
 class UserImage(BaseModel):
@@ -96,7 +140,7 @@ class UserImage(BaseModel):
 class UserEntry(EntryBase):
     kind: Literal["user"] = "user"
     text: str
-    references: list[FileReference] = Field(
+    references: list[Reference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES, exclude_if=lambda v: not v
     )
     images: list[UserImage] = Field(
@@ -125,15 +169,7 @@ def format_user_entry_text(
     entry: UserEntry, *, include_image_note: bool = False
 ) -> str:
     """The learner's text with quoted file references (and optionally an image note) written above it."""
-    blocks = []
-    for reference in entry.references:
-        label = f"[Referenced file: {reference.path}"
-        if reference.page is not None:
-            label += f", p. {reference.page}"
-        block = label + "]"
-        if reference.quote:
-            block += f'\n"{reference.quote}"'
-        blocks.append(block)
+    blocks = [format_references(entry.references)] if entry.references else []
     if include_image_note and entry.images:
         blocks.append(image_count_note(len(entry.images)))
     if not blocks:
@@ -200,6 +236,7 @@ class MarkerEntry(EntryBase):
         "side-question",
         "side-question-told",
         "settings-proposal-outcome",
+        "graph-proposal-outcome",
     ]
     content: str
     details: JsonValue = None
@@ -245,6 +282,14 @@ async def insert_entry(connection: Connection, session_id: str, entry: Entry) ->
     inserted = cursor.rowcount > 0
     await cursor.close()
     return inserted
+
+
+@dataclass
+class Transcript:
+    """One session's history, reused only during preparation of one turn."""
+
+    version: tuple[int, int] | None = None
+    entries: list[Entry] = field(default_factory=list)
 
 
 class EntriesStore:
@@ -295,15 +340,7 @@ class EntriesStore:
                 (datetime.now(UTC).isoformat(), session_id),
             )
             if usage is not None:
-                if await insert_usage(connection, usage):
-                    await append_sync_log(
-                        connection,
-                        entity="usage",
-                        op="upsert",
-                        entity_id=usage.request_id,
-                        session_id=usage.session_id,
-                        payload=usage.model_dump(mode="json"),
-                    )
+                await record_usage(connection, usage)
             self.database.mark_sync_dirty()
 
     async def _append(
@@ -312,13 +349,25 @@ class EntriesStore:
         async with self.database.transaction() as connection:
             await self.append_in_transaction(connection, session_id, entries, usage)
 
-    async def list(self, session_id: str) -> List[Entry]:
+    async def list(
+        self, session_id: str, *, reuse: Transcript | None = None
+    ) -> List[Entry]:
+        """Check local writes and other connections' commits before reusing a turn's history."""
+        version = None
         async with self.database.read() as connection:
-            async with connection.execute(
+            if reuse is not None:
+                (row,) = await connection.execute_fetchall("PRAGMA data_version")
+                version = connection.total_changes, row[0]
+                if reuse.version == version:
+                    return reuse.entries
+            rows = await connection.execute_fetchall(
                 "SELECT payload FROM entries WHERE session_id = ? ORDER BY seq",
                 (session_id,),
-            ) as cursor:
-                return [ENTRY.validate_json(row[0]) for row in await cursor.fetchall()]
+            )
+        entries = [ENTRY.validate_json(row[0]) for row in rows]
+        if reuse is not None:
+            reuse.version, reuse.entries = version, entries
+        return entries
 
     async def since_last_assistant(
         self, session_ids: Sequence[str]
@@ -361,26 +410,55 @@ class EntriesStore:
         assert row is not None
         return row[0], [ENTRY.validate_json(item[0]) for item in rows]
 
+    async def planned_session_ids(self) -> set[str]:
+        """The teaching sessions with a successful `plan_init` result, without reading transcripts."""
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT DISTINCT e.session_id FROM entries e "
+                "JOIN sessions s ON s.id = e.session_id AND s.kind = 'teach' "
+                "WHERE e.kind = 'tool_result' "
+                "AND json_extract(e.payload, '$.tool_name') = 'plan_init' "
+                "AND json_extract(e.payload, '$.is_error') = 0 "
+                "AND json_extract(e.payload, '$.details.ok') = 1"
+            ) as cursor:
+                return {row[0] for row in await cursor.fetchall()}
+
     async def problem_entries(
         self, session_id: str, tool_names: Sequence[str]
     ) -> List[Entry]:
-        """Only the entries that decide a practice problem: dismissals, calls to `tool_names`, their results."""
+        """Only the entries that decide a practice problem: see `deciding_entries`."""
+        return (await self.deciding_entries([session_id], tool_names)).get(
+            session_id, []
+        )
+
+    async def deciding_entries(
+        self, session_ids: Sequence[str], tool_names: Sequence[str]
+    ) -> dict[str, List[Entry]]:
+        """Per session, only the practice-deciding entries: the graph-context marker, dismissals, calls to `tool_names`, their results."""
         calls = (
-            "SELECT a.seq, json_extract(p.value, '$.tool_call_id') AS call_id "
+            "SELECT a.session_id, a.seq, json_extract(p.value, '$.tool_call_id') AS call_id "
             "FROM entries a, json_each(a.payload, '$.parts') p "
-            "WHERE a.session_id = ? AND a.kind = 'assistant' "
+            "WHERE a.session_id IN (SELECT value FROM json_each(?)) AND a.kind = 'assistant' "
             "AND json_extract(p.value, '$.tool_name') IN (SELECT value FROM json_each(?))"
         )
         async with self.database.read() as connection:
             async with connection.execute(
-                f"WITH calls AS ({calls}) SELECT payload FROM entries e "
-                "WHERE e.session_id = ? AND ("
-                "(e.kind = 'marker' AND json_extract(e.payload, '$.marker_type') = 'problem-dismissed') "
-                "OR e.seq IN (SELECT seq FROM calls) "
-                "OR (e.kind = 'tool_result' "
-                "AND json_extract(e.payload, '$.tool_call_id') IN (SELECT call_id FROM calls))"
-                ") ORDER BY e.seq",
-                (session_id, json.dumps(list(tool_names)), session_id),
+                f"WITH calls AS MATERIALIZED ({calls}) SELECT e.session_id, e.payload FROM entries e "
+                "WHERE e.session_id IN (SELECT value FROM json_each(?)) AND ("
+                "(e.kind = 'marker' AND json_extract(e.payload, '$.marker_type') "
+                "IN ('problem-dismissed', 'graph-context')) "
+                "OR (e.session_id, e.seq) IN (SELECT session_id, seq FROM calls) "
+                "OR (e.kind = 'tool_result' AND (e.session_id, json_extract(e.payload, '$.tool_call_id')) "
+                "IN (SELECT session_id, call_id FROM calls))"
+                ") ORDER BY e.session_id, e.seq",
+                (
+                    json.dumps(list(session_ids)),
+                    json.dumps(list(tool_names)),
+                    json.dumps(list(session_ids)),
+                ),
             ) as cursor:
                 rows = await cursor.fetchall()
-        return [ENTRY.validate_json(row[0]) for row in rows]
+        grouped: dict[str, List[Entry]] = {}
+        for session_id, payload in rows:
+            grouped.setdefault(session_id, []).append(ENTRY.validate_json(payload))
+        return grouped

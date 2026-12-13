@@ -1,8 +1,8 @@
-import os
-import tempfile
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+
+from verstehen.store.atomic import atomic_write
 
 
 class PluginsStateError(Exception):
@@ -42,14 +42,4 @@ class PluginsStore:
         self.write(state)
 
     def write(self, state: PluginsState) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor, name = tempfile.mkstemp(dir=self.path.parent, prefix=".plugins-")
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-                os.fchmod(stream.fileno(), 0o600)
-                stream.write(state.model_dump_json())
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(name, self.path)
-        finally:
-            Path(name).unlink(missing_ok=True)
+        atomic_write(self.path, state.model_dump_json().encode("utf-8"), mode=0o600)

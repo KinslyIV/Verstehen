@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import json
 from collections.abc import (
     AsyncIterable,
@@ -12,26 +11,20 @@ from collections.abc import (
 )
 from dataclasses import dataclass
 
-from pydantic import ValidationError
-from pydantic_ai import Agent, CallDeferred, ModelRetry, RunContext, Tool
-from pydantic_ai.capabilities import AbstractCapability
+from pydantic_ai import CallDeferred, RunContext, Tool
 from pydantic_ai.capabilities.abstract import ValidatedToolArgs
 from pydantic_ai.messages import (
     AgentStreamEvent,
     FunctionToolResultEvent,
-    ModelResponse,
     ToolCallPart,
     ToolReturnPart,
 )
-from pydantic_ai.models import Model
-from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import (
     DeferredToolRequests,
     DeferredToolResults,
     ToolDefinition,
     ToolReturn,
 )
-from pydantic_ai.toolsets import AbstractToolset
 
 from verstehen.store.entries import Entry
 from verstehen.teaching.practice.healing import (
@@ -49,10 +42,16 @@ from verstehen.teaching.practice.schemas import (
 )
 from verstehen.teaching.practice.state import active_problem_of
 from verstehen.teaching.questions.tools import (
-    QUESTION_RETRY_LIMIT,
+    ConversationAgentConfig,
     ConversationToolErrors,
     QuestionAgent,
-    invalid_input_text,
+    deferred_returns,
+    ends_turn,
+)
+from verstehen.teaching.questions.validation import (
+    ToolArgumentsError,
+    arguments_object,
+    validate_arguments,
 )
 from verstehen.teaching.tool_schema import ToolInputShape
 
@@ -74,7 +73,7 @@ PROBLEM_SCHEMA = ToolInputShape(ProblemInput.model_json_schema(by_alias=True)).w
 CONCLUDE_SCHEMA = ToolInputShape(ConcludeInput.model_json_schema(by_alias=True)).walk()
 
 GraphNodesSequence = Sequence[GraphNodeTarget | Mapping[str, str]]
-GraphNodesLookup = Callable[[], GraphNodesSequence | Awaitable[GraphNodesSequence]]
+GraphNodesLookup = Callable[[], Awaitable[GraphNodesSequence]]
 
 
 @dataclass
@@ -86,104 +85,6 @@ class PracticeGate:
 
 def create_practice_gate(entries: Sequence[Entry]) -> PracticeGate:
     return PracticeGate(problem_active=active_problem_of(entries) is not None)
-
-
-async def _read_graph_nodes(
-    graph_nodes: GraphNodesLookup | None,
-) -> GraphNodesSequence | None:
-    if graph_nodes is None:
-        return None
-    result = graph_nodes()
-    if inspect.isawaitable(result):
-        return await result
-    return result
-
-
-def prepare_problem_arguments(
-    args: object, nodes: GraphNodesSequence | None = None
-) -> object:
-    """Heal weak-model encodings, omit empty target lists, and normalize target names to ids."""
-    healed = heal_encoded_arguments(args, PROBLEM_SCHEMA)
-    if not isinstance(healed, dict) or "target" not in healed:
-        return healed
-    target = healed.get("target")
-    if not isinstance(target, list) or len(target) == 0:
-        return {key: value for key, value in healed.items() if key != "target"}
-    if nodes is None:
-        return healed
-    normalized = [
-        (resolve_target_id(item, nodes) or item) if isinstance(item, str) else item
-        for item in target
-    ]
-    if normalized == target:
-        return healed
-    return {**healed, "target": normalized}
-
-
-def admit_practice_problem(
-    gate: PracticeGate,
-    target: Sequence[str] | None,
-    nodes: GraphNodesSequence | None = None,
-    tool_name: str = PRACTICE_PROBLEM_TOOL,
-) -> list[str]:
-    """Validate gate and target proposition membership, arming the gate only on clean admission."""
-    if gate.problem_active:
-        return [
-            "a problem is already active — call conclude on it before posing the next one"
-        ]
-    if nodes is not None and target:
-        unknown = [item for item in target if resolve_target_id(item, nodes) is None]
-        if unknown:
-            formatted = json.dumps(unknown, ensure_ascii=False, separators=(",", ":"))
-            return [
-                f"target {formatted} is not a known proposition — targets must be proposition ids from the "
-                f"session context; if the material is not in the map, omit target entirely"
-            ]
-    gate.problem_active = True
-    return []
-
-
-def _parse_raw_args(name: str, raw: object) -> dict[str, object]:
-    if isinstance(raw, str):
-        try:
-            parsed = json.loads(raw) if raw.strip() else {}
-        except json.JSONDecodeError as error:
-            raise ValueError(
-                f'Invalid arguments for tool "{name}": {error.msg}\n\nReceived arguments:\n{raw}'
-            ) from error
-        if not isinstance(parsed, dict):
-            raise ValueError(
-                f'Invalid arguments for tool "{name}": Tool arguments must be a JSON object\n\nReceived arguments:\n{raw}'
-            )
-        return parsed
-    if isinstance(raw, dict):
-        return raw
-    raise ValueError(
-        f'Invalid arguments for tool "{name}": Tool arguments must be a JSON object'
-    )
-
-
-def _format_validation_error(
-    name: str, arguments: object, error: ValidationError
-) -> str:
-    lines = "\n".join(
-        f"  - {'.'.join(map(str, issue['loc'])) or 'root'}: {issue['msg']}"
-        for issue in error.errors(include_url=False)
-    )
-    raw_json = json.dumps(arguments, ensure_ascii=False, indent=2)
-    return f'Validation failed for tool "{name}":\n{lines}\n\nReceived arguments:\n{raw_json}'
-
-
-def all_problem_calls_posed(
-    response: ModelResponse, requests: DeferredToolRequests
-) -> bool:
-    """True when the batch has a problem call and each one posed cleanly: the turn then ends."""
-    called = {
-        part.tool_call_id
-        for part in response.parts
-        if isinstance(part, ToolCallPart) and part.tool_name == PRACTICE_PROBLEM_TOOL
-    }
-    return bool(called) and called <= {call.tool_call_id for call in requests.calls}
 
 
 class PracticeTools(ConversationToolErrors):
@@ -230,51 +131,63 @@ class PracticeTools(ConversationToolErrors):
         return args
 
     async def validate_problem(self, call: ToolCallPart) -> None:
-        raw = call.args if call.args is not None else {}
+        name = PRACTICE_PROBLEM_TOOL
         try:
-            parsed = _parse_raw_args(PRACTICE_PROBLEM_TOOL, raw)
-        except ValueError as error:
-            self.count_invalid_call(PRACTICE_PROBLEM_TOOL, str(error))
-            raise ModelRetry(str(error)) from error
-        nodes = await _read_graph_nodes(self.graph_nodes)
-        prepared = prepare_problem_arguments(parsed, nodes)
-        try:
-            problem_input = ProblemInput.model_validate(prepared)
-        except ValidationError as error:
-            message = _format_validation_error(PRACTICE_PROBLEM_TOOL, parsed, error)
-            self.count_invalid_call(PRACTICE_PROBLEM_TOOL, message)
-            raise ModelRetry(message) from error
-        call.args = problem_input.model_dump(
-            mode="json", by_alias=True, exclude_none=True
-        )
-        problems = admit_practice_problem(self.gate, problem_input.target, nodes)
-        if problems:
-            message = invalid_input_text(PRACTICE_PROBLEM_TOOL, problems)
-            self.count_invalid_call(PRACTICE_PROBLEM_TOOL, message)
-            self.problems[call.tool_call_id] = problems
-            raise ModelRetry(message)
+            arguments = arguments_object(name, call.args or {})
+            prepared = heal_encoded_arguments(arguments, PROBLEM_SCHEMA)
+            if isinstance(prepared, dict):
+                target = prepared.get("target")
+                if not isinstance(target, list) or not target:
+                    prepared = {
+                        key: value for key, value in prepared.items() if key != "target"
+                    }
+            problem = validate_arguments(name, ProblemInput, prepared, arguments)
+        except ToolArgumentsError as error:
+            self.retry_invalid_call(name, str(error))
+
+        unknown = []
+        if problem.target and self.graph_nodes is not None:
+            nodes = await self.graph_nodes()
+            for index, item in enumerate(problem.target):
+                resolved = resolve_target_id(item, nodes)
+                if resolved is None:
+                    unknown.append(item)
+                else:
+                    problem.target[index] = resolved
+        call.args = problem.model_dump(mode="json", by_alias=True, exclude_none=True)
+        if self.gate.problem_active:
+            self.reject_problems(
+                call,
+                name,
+                [
+                    "a problem is already active — call conclude on it before posing the next one"
+                ],
+            )
+        if unknown:
+            formatted = json.dumps(unknown, ensure_ascii=False, separators=(",", ":"))
+            self.reject_problems(
+                call,
+                name,
+                [
+                    f"target {formatted} is not a known proposition — targets must be proposition ids from the "
+                    "session context; if the material is not in the map, omit target entirely"
+                ],
+            )
+        self.gate.problem_active = True
 
     def validate_conclude(self, call: ToolCallPart) -> None:
-        raw = call.args if call.args is not None else {}
+        name = PRACTICE_CONCLUDE_TOOL
         try:
-            parsed = _parse_raw_args(PRACTICE_CONCLUDE_TOOL, raw)
-        except ValueError as error:
-            self.count_invalid_call(PRACTICE_CONCLUDE_TOOL, str(error))
-            raise ModelRetry(str(error)) from error
-        healed = heal_encoded_arguments(parsed, CONCLUDE_SCHEMA)
-        try:
-            conclude_input = ConcludeInput.model_validate(healed)
-        except ValidationError as error:
-            message = _format_validation_error(PRACTICE_CONCLUDE_TOOL, parsed, error)
-            self.count_invalid_call(PRACTICE_CONCLUDE_TOOL, message)
-            raise ModelRetry(message) from error
+            arguments = arguments_object(name, call.args or {})
+            healed = heal_encoded_arguments(arguments, CONCLUDE_SCHEMA)
+            conclude_input = validate_arguments(name, ConcludeInput, healed, arguments)
+        except ToolArgumentsError as error:
+            self.retry_invalid_call(name, str(error))
         call.args = conclude_input.model_dump(mode="json", by_alias=True)
         if not self.gate.problem_active:
-            problems = ["no active problem to conclude — pose one first"]
-            message = invalid_input_text(PRACTICE_CONCLUDE_TOOL, problems)
-            self.count_invalid_call(PRACTICE_CONCLUDE_TOOL, message)
-            self.problems[call.tool_call_id] = problems
-            raise ModelRetry(message)
+            self.reject_problems(
+                call, name, ["no active problem to conclude — pose one first"]
+            )
         self.gate.problem_active = False
 
     async def wrap_run_event_stream(
@@ -295,22 +208,14 @@ class PracticeTools(ConversationToolErrors):
     async def handle_deferred_tool_calls(
         self, ctx: RunContext[None], *, requests: DeferredToolRequests
     ) -> DeferredToolResults | None:
-        response = ctx.messages[-1]
-        assert isinstance(response, ModelResponse)
-        if all_problem_calls_posed(response, requests):
+        if ends_turn(ctx, requests, (PRACTICE_PROBLEM_TOOL,)):
             self.stopped_problems = [
                 call.tool_call_id
                 for call in requests.calls
                 if call.tool_name == PRACTICE_PROBLEM_TOOL
             ]
             return None
-        return DeferredToolResults(
-            calls={
-                call.tool_call_id: ToolReturn(return_value=PROBLEM_ACK_TEXT)
-                for call in requests.calls
-                if call.tool_name == PRACTICE_PROBLEM_TOOL
-            }
-        )
+        return deferred_returns(requests, (PRACTICE_PROBLEM_TOOL,), PROBLEM_ACK_TEXT)
 
 
 async def defer_problem() -> None:
@@ -322,15 +227,11 @@ async def execute_conclude() -> ToolReturn[str]:
 
 
 def build_practitioner(
-    model: Model,
-    instructions: str,
-    settings: ModelSettings | None = None,
+    config: ConversationAgentConfig,
     *,
     gate: PracticeGate | None = None,
     graph_nodes: GraphNodesLookup | None = None,
     extra_tools: tuple[Tool[None], ...] = (),
-    extra_toolsets: tuple[AbstractToolset[None], ...] = (),
-    extra_capabilities: tuple[AbstractCapability[None], ...] = (),
 ) -> QuestionAgent:
     """Build the practice agent with problem and conclude tools and turn-scoped gate."""
     practice_gate = gate if gate is not None else PracticeGate()
@@ -351,18 +252,4 @@ def build_practitioner(
         ),
         *extra_tools,
     ]
-    capabilities: list[AbstractCapability[None]] = [
-        PracticeTools(practice_gate, graph_nodes),
-        *extra_capabilities,
-    ]
-    return Agent(
-        model,
-        instructions=instructions,
-        deps_type=type(None),
-        retries={"tools": QUESTION_RETRY_LIMIT, "output": 0},
-        model_settings=settings,
-        tools=tools,
-        output_type=[str, DeferredToolRequests],
-        toolsets=extra_toolsets,
-        capabilities=capabilities,
-    )
+    return config.build(tools, [PracticeTools(practice_gate, graph_nodes)])

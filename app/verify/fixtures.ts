@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 const runFile = promisify(execFile);
 const appDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fakeAgentsDirectory = resolve(appDirectory, '../backend/tests/fixtures/fake_code_agents');
+const fakeAgy = resolve(appDirectory, '../backend/tests/fixtures/fake_agy/fake_agy.py');
 
 async function start(
 	command: string,
@@ -189,7 +190,7 @@ async def main():
     async with open_database(Path(sys.argv[1]) / "verstehen.db") as database:
         async with GraphStore(database).transaction() as ledger:
             for node in spec["nodes"]:
-                ledger.nodes.append(GraphNode(id=node["id"], name=node["name"], statement=node["statement"], provenance=[ProvenancePoint(session_id=session) for session in [node["session"], *node.get("also", [])]]))
+                ledger.nodes.append(GraphNode(id=node["id"], name=node["name"], statement=node["statement"], provenance=[ProvenancePoint(session_id=session, message_id=node.get("messageId", "") if session == node["session"] else "") for session in [node["session"], *node.get("also", [])]]))
             for chain in spec["chains"]:
                 ledger.chains.append(GraphChain(id=chain["id"], premises=chain["premises"], conclusion=chain["conclusion"], provenance=[ProvenancePoint(session_id=chain["session"])]))
             for source in spec.get("sources", []):
@@ -237,7 +238,15 @@ async function mintAdminToken(dataDirectory: string): Promise<string> {
 }
 
 export interface GraphSeed {
-	nodes: { id: string; name: string; statement: string; session: string; also?: string[] }[];
+	nodes: {
+		id: string;
+		name: string;
+		statement: string;
+		session: string;
+		also?: string[];
+		/** The teacher message in `session` that taught the idea. */
+		messageId?: string;
+	}[];
 	chains: { id: string; premises: string[]; conclusion: string; session: string }[];
 	sources?: { id: string; file_path: string }[];
 }
@@ -301,6 +310,8 @@ export const test = base.extend<
 		fakeFilePicker: 'temp' | 'cancel' | 'none';
 		/** Puts fake `claude`, `codex`, and `pi` programs first on the backend's PATH (see fake_code_agents). */
 		fakeAgents: boolean;
+		/** Offers the scripted stand-in for `agy` (fake_agy) as the Antigravity account. */
+		fakeAntigravity: boolean;
 		/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
 		ligatureTestFont: boolean;
 		/** A real folder inside the data directory for Code sessions. */
@@ -354,6 +365,7 @@ export const test = base.extend<
 	fakeFolderPicker: ['none', { option: true }],
 	fakeFilePicker: ['none', { option: true }],
 	fakeAgents: [false, { option: true }],
+	fakeAntigravity: [false, { option: true }],
 	ligatureTestFont: [false, { option: true }],
 	goesOffline: [false, { option: true }],
 	client: ['sidecar', { option: true }],
@@ -458,6 +470,7 @@ export const test = base.extend<
 			fakeFilePicker,
 			pickedFile,
 			fakeAgents,
+			fakeAntigravity,
 			ligatureTestFont,
 			projectFolder,
 			verifyToken,
@@ -481,8 +494,19 @@ export const test = base.extend<
 			...(fakeFilePicker === 'none'
 				? {}
 				: { VERSTEHEN_FAKE_FILE_PICKER: fakeFilePicker === 'temp' ? pickedFile : '' }),
-			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) })
+			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) }),
+			...(fakeAntigravity ? { VERSTEHEN_AGY_COMMAND: fakeAgy } : {})
 		});
+		if (fakeAntigravity) {
+			const offlineCli = resolve(dataDirectory, 'offline-cli');
+			await mkdir(offlineCli, { recursive: true });
+			await writeFile(
+				resolve(offlineCli, 'claude'),
+				"#!/bin/sh\nprintf '%s\\n' '2.1.327 (Claude Code)'\n",
+				{ mode: 0o700 }
+			);
+			env.PATH = `${offlineCli}:${env.PATH ?? ''}`;
+		}
 		if (fakeAgents) {
 			env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;
 			env.CODEX_HOME = resolve(dataDirectory, 'codex-home');

@@ -830,6 +830,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/stations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Stations */
+		get: operations['list_stations_api_stations_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/stations/{session_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Stations */
+		get: operations['get_stations_api_stations__session_id__get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/files/pick-folder': {
 		parameters: {
 			query?: never;
@@ -1210,6 +1244,40 @@ export interface paths {
 		put?: never;
 		/** Dismiss Settings Proposal */
 		post: operations['dismiss_settings_proposal_api_sessions__session_id__settings_proposals__tool_call_id__dismiss_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/sessions/{session_id}/graph-proposals/{tool_call_id}/apply': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Apply Graph Proposal */
+		post: operations['apply_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__apply_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/sessions/{session_id}/graph-proposals/{tool_call_id}/dismiss': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Dismiss Graph Proposal */
+		post: operations['dismiss_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__dismiss_post'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1674,7 +1742,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'fake' | 'claude_code' | 'chatgpt';
+			kind: 'fake' | 'claude_code' | 'chatgpt' | 'antigravity';
 			/** Label */
 			label: string;
 			/**
@@ -1684,6 +1752,8 @@ export interface components {
 			state: string;
 			/** Reason */
 			reason?: string | null;
+			/** Session Kinds */
+			session_kinds?: ('teach' | 'practice' | 'chat' | 'code')[] | null;
 		};
 		/**
 		 * AccountCatalog
@@ -1788,6 +1858,11 @@ export interface components {
 			 * @default true
 			 */
 			claude_code: boolean;
+			/**
+			 * Antigravity
+			 * @default true
+			 */
+			antigravity: boolean;
 		};
 		/** BinaryStatus */
 		BinaryStatus: {
@@ -2076,6 +2151,7 @@ export interface components {
 			propositions: components['schemas']['GraphContextPick'][];
 			/** Chains */
 			chains?: string[];
+			station?: components['schemas']['StationLink'] | null;
 		};
 		/** GraphContextPick */
 		GraphContextPick: {
@@ -2235,6 +2311,11 @@ export interface components {
 			practice_sessions: number;
 			/** Code Sessions */
 			code_sessions: number;
+			/**
+			 * Chat Sessions
+			 * @default 0
+			 */
+			chat_sessions: number;
 		};
 		/**
 		 * GraphTitles
@@ -2490,6 +2571,16 @@ export interface components {
 			job_ids: string[];
 		};
 		JsonValue: unknown;
+		/**
+		 * LessonReference
+		 * @description A passage of an earlier tutor message the learner quoted into a message.
+		 */
+		LessonReference: {
+			/** Entry Id */
+			entry_id: string;
+			/** Quote */
+			quote: string;
+		};
 		/** MarkerEntry */
 		MarkerEntry: {
 			/** Entry Id */
@@ -2520,7 +2611,8 @@ export interface components {
 				| 'compaction'
 				| 'side-question'
 				| 'side-question-told'
-				| 'settings-proposal-outcome';
+				| 'settings-proposal-outcome'
+				| 'graph-proposal-outcome';
 			/** Content */
 			content: string;
 			details?: components['schemas']['JsonValue'];
@@ -2869,6 +2961,18 @@ export interface components {
 			/** Path */
 			path: string | null;
 		};
+		/** PlannedLesson */
+		PlannedLesson: {
+			/** Session Id */
+			session_id: string;
+			/** Title */
+			title: string;
+		};
+		/** PlannedLessons */
+		PlannedLessons: {
+			/** Lessons */
+			lessons: components['schemas']['PlannedLesson'][];
+		};
 		/** PluginInfo */
 		PluginInfo: {
 			/** Id */
@@ -2950,18 +3054,19 @@ export interface components {
 			practice: components['schemas']['PromptSegment'][];
 			/** Chat */
 			chat: components['schemas']['PromptSegment'][];
+			/** Side Chat */
+			side_chat: components['schemas']['PromptSegment'][];
 			/** Code */
 			code: components['schemas']['PromptSegment'][];
+			/** Extraction */
+			extraction: components['schemas']['PromptSegment'][];
 		};
 		/** PromptSwitched */
 		PromptSwitched: {
 			/** Enabled */
 			enabled: boolean;
 		};
-		/**
-		 * ProposalOutcome
-		 * @description The outcome marker's details, and what the apply and dismiss routes return.
-		 */
+		/** ProposalOutcome */
 		ProposalOutcome: {
 			/** Tool Call Id */
 			tool_call_id: string;
@@ -3058,6 +3163,10 @@ export interface components {
 			explanation?: string | null;
 			/** Dismissed */
 			dismissed?: boolean | null;
+			/** References */
+			references?: (
+				components['schemas']['FileReference'] | components['schemas']['LessonReference']
+			)[];
 			/** Answered At */
 			answered_at: string;
 		};
@@ -3732,6 +3841,53 @@ export interface components {
 			/** Steps */
 			steps?: components['schemas']['EntryUsage'][];
 		};
+		/** Station */
+		Station: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/** Summary */
+			summary: string | null;
+			/**
+			 * Status
+			 * @enum {string}
+			 */
+			status: 'upcoming' | 'ready' | 'in_progress' | 'completed';
+			/** Ideas */
+			ideas: components['schemas']['StationIdea'][];
+			/** Resume Session Id */
+			resume_session_id: string | null;
+		};
+		/** StationIdea */
+		StationIdea: {
+			/** Id */
+			id: string;
+			/** Name */
+			name: string;
+			/** Statement */
+			statement: string;
+			/** Solved */
+			solved: number;
+		};
+		/** StationLink */
+		StationLink: {
+			/** Session Id */
+			session_id: string;
+			/** Station Id */
+			station_id: string;
+		};
+		/** StationPlan */
+		StationPlan: {
+			/** Session Id */
+			session_id: string;
+			/** Title */
+			title: string;
+			/** Stations */
+			stations: components['schemas']['Station'][];
+			/** Not Placed */
+			not_placed: components['schemas']['StationIdea'][];
+		};
 		/** SteerInput */
 		SteerInput: {
 			/** Id */
@@ -3739,7 +3895,9 @@ export interface components {
 			/** Text */
 			text: string;
 			/** References */
-			references?: components['schemas']['FileReference'][];
+			references?: (
+				components['schemas']['FileReference'] | components['schemas']['LessonReference']
+			)[];
 			/** Images */
 			images?: components['schemas']['UserImage'][];
 		};
@@ -4045,7 +4203,9 @@ export interface components {
 			/** Text */
 			text?: string | null;
 			/** References */
-			references?: components['schemas']['FileReference'][];
+			references?: (
+				components['schemas']['FileReference'] | components['schemas']['LessonReference']
+			)[];
 			/** Images */
 			images?: components['schemas']['UserImage'][];
 			/** Tool Call Id */
@@ -4095,7 +4255,9 @@ export interface components {
 			/** Text */
 			text: string;
 			/** References */
-			references?: components['schemas']['FileReference'][];
+			references?: (
+				components['schemas']['FileReference'] | components['schemas']['LessonReference']
+			)[];
 			/** Images */
 			images?: components['schemas']['UserImage'][];
 		};
@@ -7230,6 +7392,75 @@ export interface operations {
 			};
 		};
 	};
+	list_stations_api_stations_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PlannedLessons'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_stations_api_stations__session_id__get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StationPlan'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
 	pick_attached_folder_api_files_pick_folder_post: {
 		parameters: {
 			query?: never;
@@ -7268,6 +7499,15 @@ export interface operations {
 			};
 			/** @description Not Found */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -7331,6 +7571,15 @@ export interface operations {
 					'application/json': components['schemas']['ApiError'];
 				};
 			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
 			/** @description Service Unavailable */
 			503: {
 				headers: {
@@ -7382,6 +7631,15 @@ export interface operations {
 			};
 			/** @description Not Found */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -7451,6 +7709,15 @@ export interface operations {
 					'application/json': components['schemas']['ApiError'];
 				};
 			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
 			/** @description Validation Error */
 			422: {
 				headers: {
@@ -7511,6 +7778,15 @@ export interface operations {
 					'application/json': components['schemas']['ApiError'];
 				};
 			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
 			/** @description Validation Error */
 			422: {
 				headers: {
@@ -7562,6 +7838,15 @@ export interface operations {
 			};
 			/** @description Not Found */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -7631,6 +7916,15 @@ export interface operations {
 					'application/json': components['schemas']['ApiError'];
 				};
 			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
 			/** @description Validation Error */
 			422: {
 				headers: {
@@ -7684,6 +7978,15 @@ export interface operations {
 			};
 			/** @description Not Found */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -7752,6 +8055,15 @@ export interface operations {
 					'application/json': components['schemas']['ApiError'];
 				};
 			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
 			/** @description Validation Error */
 			422: {
 				headers: {
@@ -7805,6 +8117,15 @@ export interface operations {
 			};
 			/** @description Not Found */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -7890,6 +8211,15 @@ export interface operations {
 					'application/json': components['schemas']['ApiError'];
 				};
 			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
 			/** @description Content Too Large */
 			413: {
 				headers: {
@@ -7963,6 +8293,15 @@ export interface operations {
 			};
 			/** @description Not Found */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -8614,6 +8953,128 @@ export interface operations {
 		};
 	};
 	dismiss_settings_proposal_api_sessions__session_id__settings_proposals__tool_call_id__dismiss_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				tool_call_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProposalOutcome'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	apply_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__apply_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				tool_call_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApplyProposalInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProposalOutcome'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	dismiss_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__dismiss_post: {
 		parameters: {
 			query?: never;
 			header?: never;

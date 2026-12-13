@@ -18,7 +18,7 @@ Backend, `backend/src/verstehen/`:
 | [`terminal/fonts.py`](../../backend/src/verstehen/terminal/fonts.py) | monospace font listing and font-file resolution through fontconfig |
 | [`terminal/folder_picker.py`](../../backend/src/verstehen/terminal/folder_picker.py), [`desktop/folder_picker.py`](../../backend/src/verstehen/desktop/folder_picker.py) | the `FolderPicker` protocol and a fixed-answer picker; the Qt dialog bridge |
 | [`api/code.py`](../../backend/src/verstehen/api/code.py), [`api/terminal_ws.py`](../../backend/src/verstehen/api/terminal_ws.py) | Code and terminal routes; the WebSocket |
-| [`api/code_mcp.py`](../../backend/src/verstehen/api/code_mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP, tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py)) and `POST /api/code/agent-turn` (the end-of-turn hook); both take the pane's bearer token instead of the window cookie |
+| [`api/mcp.py`](../../backend/src/verstehen/api/mcp.py), [`api/code_agent.py`](../../backend/src/verstehen/api/code_agent.py) | the agents' routes: `/api/code/mcp` (stateless streamable-HTTP MCP, tools from [`teaching/chat/knowledge_tools.py`](../../backend/src/verstehen/teaching/chat/knowledge_tools.py)) and `POST /api/code/agent-turn` (the end-of-turn hook); both take the pane's bearer token instead of the window cookie |
 | [`store/code_sessions.py`](../../backend/src/verstehen/store/code_sessions.py) | `CodeSessionsStore`, `CodeAgentConversationsStore` |
 
 Frontend, `app/src/lib/code/`: `code-page.svelte` (tabs, split, one top bar), `terminal-pane.svelte`
@@ -145,7 +145,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   desktop CSP allows `ws://127.0.0.1:*`.
 - **The WebSocket** also needs an `Origin` equal to the addressed origin (`websocket_refusal`), is
   refused before `accept` with an HTTP denial, and sends 1000 on exit and 4001 on lag.
-- **Fonts.** macOS uses the default monospace font when Fontconfig is absent. `fc-list :spacing=mono` lists families. `font-file` resolves the family with `fc-match`
+- **Fonts.** macOS uses the default monospace font when Fontconfig is absent. One `fc-list` call per lookup
+  lists monospace families and files for both the regular face and the requested style. `font-file` resolves the family with `fc-match`
   and serves only a `.ttf`, `.otf`, or `.ttc` that fontconfig itself lists as monospace. `style`
   (`regular`, `bold`, `italic`, `bold-italic`) maps to `weight`/`slant` patterns; the match must
   report the requested family, and `fc-query` on the matched file and face index must show the file
@@ -162,9 +163,14 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 
 - **One top bar.** `code-page.svelte` hands its controls to the app's top bar (`setCodeControls` on
   the plan-panel context): folder badge (full path as tooltip), tabs, **+** (Shell, Claude Code, Codex, Pi
-  from `/api/terminal/agents`), and split buttons. A Code session has no composer, model controls,
-  stats bar, or right panel. The sidebar has **Code** in the header, the filter, and a folder menu
+  from `/api/terminal/agents`), and split buttons. A Code session has no composer, model controls, or
+  stats bar; on local desktop sessions, the top-bar right-panel toggle opens a **Files**-only right panel
+  (explicit attachments plus inherited sidebar-folder roots, viewer-only with no Plan, Jobs, Side chat,
+  Activity, Ask/quote actions, or Code agent prompt/MCP injection; hidden for remote clients and
+  `code_session_not_local` stubs). The sidebar has **Code** in the header, the filter, and a folder menu
   entry; all hidden for remote clients.
+- **Coverage.** Code snapshots omit coverage. The session controller keeps the last dedicated
+  coverage response across snapshot updates, serializes reads and polls during extraction. Code events still schedule a refresh after 250 ms.
 - **Tabs and one split.** `layout.ts` holds the reducer: a tab has one or two panes (right or down,
   draggable ratio 0.15 to 0.85), closing a pane collapses the split, closing the last tab leaves an
   **empty tab state** with only **+** ("No open terminals"). A saved empty layout restores empty; a
@@ -245,11 +251,12 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 
 Backend `backend/tests/terminal/` (real shells: echo, resize, exit, `close_session`, `close_all`,
 lag, delivered offset, reconcile, access refusals, WebSocket round trip, fonts), `backend/tests/store/test_code_sessions.py`,
+`backend/tests/session/test_session_files_api.py`, `backend/tests/store/test_folder_files.py`,
 `backend/tests/sync/test_sync.py`, `backend/tests/shell/folder_picker_probe.py` (offscreen Qt). The
 fixture font `app/src/lib/code/fixtures/verstehen-ligature-test.ttf` was generated for this repo
-(AGPL). Frontend lifecycle tests live in `live-xterm.svelte.test.ts`. The `code-session` and
-`code-terminal-settings` flows cover switching sessions and terminal accessibility settings
-([feature map](../feature-map.md#code-sessions)).
+(AGPL). Frontend lifecycle tests live in `live-xterm.svelte.test.ts`. The `code-session`,
+`code-session-files`, and `code-terminal-settings` flows cover switching sessions, the Files panel,
+and terminal accessibility settings ([feature map](../feature-map.md#code-sessions)).
 
 ## Traps
 

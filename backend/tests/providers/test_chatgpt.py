@@ -12,7 +12,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import Agent, BinaryContent
-from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -32,6 +32,7 @@ from verstehen.providers.accounts import AccountsService, AccountUnavailable
 from verstehen.providers.chatgpt.adapter import (
     REQUEST_TOO_LARGE_REASON,
     SIGN_IN_REASON,
+    USAGE_LIMIT_REASON,
     ChatGPTAccountAdapter,
 )
 from verstehen.providers.chatgpt.client import (
@@ -89,7 +90,7 @@ def test_credentials_round_trip_private_file_atomic_replace_and_stable_host(
     assert account.credentials() == original
     assert CredentialsStore(tmp_path).get(account.id).credentials() == original
     assert store.host_id() == host
-    assert not list(tmp_path.glob(".credentials-*"))
+    assert list(tmp_path.iterdir()) == [store.path]
     assert all(
         value not in repr(account)
         for value in (
@@ -142,17 +143,18 @@ def test_failed_atomic_replace_preserves_previous_file(
     store = CredentialsStore(tmp_path)
     first = store.sign_in(credentials())
 
-    def fail_replace(*args):
+    def fail_replace(source, destination):
+        assert Path(source).name.startswith(".credentials-")
         raise OSError("disk unavailable")
 
     monkeypatch.setattr(os, "replace", fail_replace)
     with pytest.raises(OSError):
         store.sign_in(credentials("two"))
     assert [a.id for a in store.read().accounts] == [first.id]
-    assert not list(tmp_path.glob(".credentials-*"))
+    assert list(tmp_path.iterdir()) == [store.path]
 
 
-def test_models_filter_visibility_known_data_and_keep_account_bearers_separate(
+def test_models_keep_new_visible_models_and_keep_account_bearers_separate(
     tmp_path: Path,
 ):
     async def scenario():
@@ -180,6 +182,11 @@ def test_models_filter_visibility_known_data_and_keep_account_bearers_separate(
                             "visibility": "hidden",
                         },
                         {
+                            "slug": "gpt-image-1",
+                            "display_name": "Image",
+                            "visibility": "list",
+                        },
+                        {
                             "slug": "unknown-model",
                             "display_name": "Unknown",
                             "visibility": "list",
@@ -195,7 +202,10 @@ def test_models_filter_visibility_known_data_and_keep_account_bearers_separate(
         try:
             for account in await adapter.accounts():
                 offered = await adapter.models(account)
-                assert [m.id for m in offered] == ["gpt-5"]
+                assert [m.id for m in offered] == ["gpt-5", "unknown-model"]
+                assert offered[1].name == "Unknown"
+                assert offered[1].context_limit is None
+                assert offered[1].default_thinking_level is None
                 assert offered[0].name == "GPT Five"
                 assert offered[0].thinking_levels == [
                     "minimal",
@@ -218,7 +228,7 @@ def test_models_filter_visibility_known_data_and_keep_account_bearers_separate(
     asyncio.run(scenario())
 
 
-def test_public_model_list_uses_ids_and_keeps_known_models(tmp_path: Path):
+def test_public_list_keeps_new_models_but_skips_incompatible_families(tmp_path: Path):
     async def scenario():
         store = CredentialsStore(tmp_path)
         store.sign_in(credentials())
@@ -231,7 +241,24 @@ def test_public_model_list_uses_ids_and_keeps_known_models(tmp_path: Path):
                     "object": "list",
                     "data": [
                         {"object": "model", "id": "gpt-5"},
-                        {"object": "model", "id": "unknown-model"},
+                        {"object": "model", "id": "gpt-6.3-astra"},
+                        {"object": "model", "id": "gpt-4o-search-preview"},
+                        {
+                            "object": "model",
+                            "id": "gpt-4o-mini-search-preview-2025-03-11",
+                        },
+                        {"object": "model", "id": "gpt-5-search-api"},
+                        {"object": "model", "id": "text-embedding-3-small"},
+                        {"object": "model", "id": "omni-moderation-latest"},
+                        {"object": "model", "id": "gpt-4o-mini-transcribe"},
+                        {"object": "model", "id": "gpt-4o-audio-preview"},
+                        {"object": "model", "id": "gpt-realtime-2"},
+                        {"object": "model", "id": "gpt-live-1"},
+                        {"object": "model", "id": "tts-1"},
+                        {"object": "model", "id": "whisper-1"},
+                        {"object": "model", "id": "dall-e-3"},
+                        {"object": "model", "id": "sora-2"},
+                        {"object": "model", "id": "gpt-3.5-turbo-instruct"},
                         {"object": "model", "id": None},
                     ],
                 },
@@ -242,7 +269,10 @@ def test_public_model_list_uses_ids_and_keeps_known_models(tmp_path: Path):
         )
         try:
             offered = await adapter.models((await adapter.accounts())[0])
-            assert [(model.id, model.name) for model in offered] == [("gpt-5", "gpt-5")]
+            assert [(model.id, model.name) for model in offered] == [
+                ("gpt-5", "gpt-5"),
+                ("gpt-6.3-astra", "gpt-6.3-astra"),
+            ]
             assert offered[0].accepts_images
             assert offered[0].default_thinking_level == "medium"
         finally:
@@ -564,6 +594,40 @@ def test_token_renewal_server_error_or_rate_limit_stays_retryable(
     assert reason is None
 
 
+def test_usage_limit_shows_the_real_reason(tmp_path: Path):
+    store = CredentialsStore(tmp_path)
+    stored = store.sign_in(credentials())
+    adapter = ChatGPTAccountAdapter(store)
+    error = ModelAPIError(
+        "gpt-6.3-astra",
+        "The ChatGPT user has reached their Subscription Sharing usage limit. "
+        "Ask the user to try again after their usage limit resets.",
+    )
+    try:
+        failure = adapter.unavailable(stored.id, error)
+        assert failure.state == "unavailable"
+        assert failure.reason == USAGE_LIMIT_REASON
+        assert store.get(stored.id).reason is None
+    finally:
+        asyncio.run(adapter.close())
+
+
+def test_unexplained_failure_logs_the_provider_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    store = CredentialsStore(tmp_path)
+    stored = store.sign_in(credentials())
+    adapter = ChatGPTAccountAdapter(store)
+    try:
+        failure = adapter.unavailable(stored.id, ValueError("stream said no"))
+        assert (
+            failure.state == "unavailable" and "could not be reached" in failure.reason
+        )
+        assert "ChatGPT request failed: ValueError: stream said no" in caplog.text
+    finally:
+        asyncio.run(adapter.close())
+
+
 def test_refused_token_renewal_stops_an_inference_request(tmp_path: Path):
     async def scenario():
         store = CredentialsStore(tmp_path)
@@ -704,7 +768,6 @@ def test_catalog_uses_resolved_image_support_and_explicit_reasoning_efforts(
     provider = adapter.provider(stored.id)
     try:
         model = catalog_model("gpt-5.5", "GPT Five", provider)
-        assert model is not None
         assert model.thinking_levels == [] and model.default_thinking_level is None
         assert model.accepts_images
         monkeypatch.setattr(
@@ -720,9 +783,37 @@ def test_catalog_uses_resolved_image_support_and_explicit_reasoning_efforts(
             ),
         )
         model = catalog_model("gpt-5.5", "GPT Five", provider)
-        assert model is not None and not model.accepts_images
+        assert not model.accepts_images
         assert model.thinking_levels == ["low", "medium", "high", "xhigh"]
         assert model.context_limit == 1000000
+    finally:
+        asyncio.run(adapter.close())
+
+
+@pytest.mark.parametrize(
+    "model_id", ["gpt-6.3-astra", "gpt-6.9-sol", "gpt-6.3-astra-2027-01-05"]
+)
+def test_catalog_resolves_unknown_reasoning_models_as_their_newest_known_family(
+    tmp_path: Path, model_id: str
+):
+    store = CredentialsStore(tmp_path)
+    stored = store.sign_in(credentials())
+    adapter = ChatGPTAccountAdapter(store)
+    try:
+        model = catalog_model(model_id, model_id, adapter.provider(stored.id))
+        assert model.thinking_levels == ["low", "medium", "high", "xhigh"]
+        assert model.default_thinking_level == "medium"
+    finally:
+        asyncio.run(adapter.close())
+
+
+def test_catalog_keeps_unknown_families_without_reasoning(tmp_path: Path):
+    store = CredentialsStore(tmp_path)
+    stored = store.sign_in(credentials())
+    adapter = ChatGPTAccountAdapter(store)
+    try:
+        model = catalog_model("gpt-4.1-mini", "Mini", adapter.provider(stored.id))
+        assert model.thinking_levels == []
     finally:
         asyncio.run(adapter.close())
 
@@ -746,7 +837,6 @@ def test_catalog_defaults_to_low_before_minimal_when_medium_is_unsupported(
     )
     try:
         model = catalog_model("gpt-5", "GPT Five", adapter.provider(stored.id))
-        assert model is not None
         assert model.thinking_levels == ["minimal", "low", "high"]
         assert model.default_thinking_level == "low"
     finally:

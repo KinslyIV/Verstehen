@@ -42,6 +42,9 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
   `AREA='...'` to `make check`, `make test`, `make verify`, or `make verify-run` scopes execution
   to those areas; area-scoped pytest runs pass `-m 'not live and not slow'` unless `SLOW=1` is set,
   while full `make check` runs all areas including `@pytest.mark.slow`.
+- **PDF refusal tests.** The Vitest browser command `refusePdf` intercepts a single request
+  through Playwright. An immediately resolved fetch mock could reject PDF.js's headers promise
+  before the worker requested those headers, even when the viewer showed the correct message.
 - **The fake model.** `VERSTEHEN_FAKE_MODEL_SCRIPT` enables only the fake account: `fake` streams
   scripted replies (text, thinking, tool calls, errors, delays, usage), `fake-title` serves titles
   and role-tagged worker replies.

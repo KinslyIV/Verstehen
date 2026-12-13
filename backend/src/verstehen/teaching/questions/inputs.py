@@ -5,7 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from verstehen.store.entries import Entry, ToolResultEntry
+from verstehen.store.entries import (
+    MAX_USER_REFERENCES,
+    Entry,
+    Reference,
+    ToolResultEntry,
+    format_references,
+)
 from verstehen.teaching.practice.state import (
     active_problem_of,
     new_problem_dismissed_marker,
@@ -74,6 +80,9 @@ class QuestionAnswer(BaseModel):
     committed: str | None = None
     explanation: str | None = None
     dismissed: bool | None = None
+    references: list[Reference] = Field(
+        default_factory=list, max_length=MAX_USER_REFERENCES, exclude_if=lambda v: not v
+    )
     answered_at: str
 
 
@@ -140,6 +149,8 @@ def compact_answer_for_model(answer: QuestionAnswer) -> str:
             compact["thinking"] = thinking
         if answer.reading_thinking:
             compact["thinkingWhileReading"] = answer.reading_thinking
+        if answer.references:
+            compact["quotes"] = format_references(answer.references)
     return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
 
 

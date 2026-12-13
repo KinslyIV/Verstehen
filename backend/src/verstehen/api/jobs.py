@@ -4,9 +4,8 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from starlette.responses import JSONResponse
 
-from verstehen.api.sessions import ApiError, Ok
+from verstehen.api.sessions import ApiError, Ok, require_accepted
 from verstehen.session.jobs import JobService
-from verstehen.session.results import Refused
 from verstehen.store.jobs import JobRecord
 
 
@@ -30,9 +29,7 @@ class JobNotRunning(BaseModel):
 
 @router.get("/api/jobs", response_model=JobList)
 async def list_jobs(session: str, job_service: JobServiceDependency):
-    result = await job_service.list(session)
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
+    result = require_accepted(await job_service.list(session))
     return JobList(jobs=result.jobs, turn_in_flight=result.turn_in_flight)
 
 

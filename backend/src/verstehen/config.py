@@ -17,6 +17,7 @@ class Settings:
     port: int = 0
     allowed_hosts: tuple[str, ...] = ()
     fake_model_script: Path | None = None
+    agy_command: Path | None = None
     fake_folder_picker: str | None = None
     fake_file_picker: list[str] | None = None
     provider_events: bool = False
@@ -95,6 +96,8 @@ def load_settings(
         from verstehen.providers.fake import load_script
 
         load_script(fake_model_script)
+    agy = os.environ.get("VERSTEHEN_AGY_COMMAND")
+    agy_command = Path(agy).expanduser() if agy else None
     data_dir = resolve_data_dir(create=create_data_dir)
     verify_token = os.environ.get("VERSTEHEN_VERIFY_TOKEN") or None
     if verify_token is not None and len(verify_token) < 64:
@@ -117,6 +120,7 @@ def load_settings(
         port=resolved_port,
         allowed_hosts=allowed_hosts,
         fake_model_script=fake_model_script,
+        agy_command=agy_command,
         fake_folder_picker=(
             os.environ.get("VERSTEHEN_FAKE_FOLDER_PICKER")
             if not desktop and not is_server

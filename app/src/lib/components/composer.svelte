@@ -8,14 +8,12 @@
 		FolderPlus,
 		ImagePlus,
 		Paperclip,
-		Square,
-		X
+		Square
 	} from '@lucide/svelte';
-	import type { FileReference } from '#lib/api/client.js';
+	import type { Reference } from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
-	import { MAX_REFERENCES } from '#lib/files/file-selection.js';
-	import FileIcon from '#lib/files/file-icon.svelte';
-	import { previewKindFromPath } from '#lib/files/preview.js';
+	import { MAX_REFERENCES } from '#lib/references/reference.js';
+	import ReferenceChips from '#lib/references/reference-chips.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { isPlainEnterOutsideFields } from '#lib/questions/keyboard.js';
 	import {
@@ -52,7 +50,7 @@
 		placeholder?: string;
 		queuedSteers?: { id: string; text: string }[];
 		nextReady?: boolean;
-		references?: FileReference[];
+		references?: Reference[];
 		onremovereference?: (index: number) => void;
 		images?: ComposerImages;
 		acceptsImages?: boolean;
@@ -145,40 +143,11 @@
 			else dropFiles(event, attach);
 		}}
 	>
-		{#if references.length}
-			<ul
-				data-testid="composer-references"
-				aria-label="Quoted passages"
-				class="flex w-full flex-wrap gap-1.5 px-1 pt-1"
-			>
-				{#each references as reference, index (index)}
-					<li
-						title={reference.path}
-						class="flex max-w-full min-w-0 items-start gap-1.5 rounded-md border bg-muted/40 py-1 pr-1 pl-2 text-xs"
-					>
-						<FileIcon kind={previewKindFromPath(reference.path)} />
-						<span class="flex min-w-0 flex-col">
-							<span class="truncate font-medium">
-								{reference.name}{#if reference.page}<span class="text-muted-foreground">
-										· p. {reference.page}
-									</span>{/if}
-							</span>
-							{#if reference.quote}<span class="line-clamp-1 text-muted-foreground">
-									{reference.quote}
-								</span>{/if}
-						</span>
-						<button
-							type="button"
-							aria-label="Remove reference {reference.name}"
-							class="rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-							onclick={() => onremovereference?.(index)}
-						>
-							<X class="size-3" aria-hidden="true" />
-						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
+		<ReferenceChips
+			{references}
+			testid="composer-references"
+			onremove={(index) => onremovereference?.(index)}
+		/>
 		{#if tooManyReferences}
 			<p role="alert" class="px-2 text-xs text-destructive" data-testid="composer-references-limit">
 				At most {MAX_REFERENCES} quotes per message — remove {references.length - MAX_REFERENCES} to send.

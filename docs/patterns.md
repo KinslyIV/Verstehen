@@ -20,7 +20,7 @@ is updated in the same commit.
 | Store module | [`store/settings.py`](../backend/src/verstehen/store/settings.py) (`SettingsStore`; `read`/`write` use typed defaults and whole top-level fields; `get`/`set` are for prompt switches; typed settings always use `write`) |
 | Append-only entry store and validated payloads | [`store/entries.py`](../backend/src/verstehen/store/entries.py) (`EntriesStore`; session imports entry models directly) |
 | Prompt composition | [`teaching/prompts.py`](../backend/src/verstehen/teaching/prompts.py) (`compose_instructions`) |
-| Turn stage | [`session/turns.py`](../backend/src/verstehen/session/turns.py) (`TurnService.model_gate`, `Refused` / `Continue`) |
+| Turn preparation | [`session/turns.py`](../backend/src/verstehen/session/turns.py) (`TurnService.start` calls each step directly and returns early on refusal) |
 | Service/store naming | `SessionService` / `TurnService`; `session_service` / `turn_service`; `sessions_store` / `entries_store` / `settings_store` (see [`app.py`](../backend/src/verstehen/app.py)) |
 | Session runtime and replay | [`session/runtime.py`](../backend/src/verstehen/session/runtime.py) (`SessionRuntime`, `TurnRun`) |
 | Session compaction | [`CompactionService`](../backend/src/verstehen/session/compactions.py) reserves one runtime task under the session lock. [`compaction.py`](../backend/src/verstehen/teaching/compaction.py) owns cut and summary logic. [`EntriesStore.append_compaction`](../backend/src/verstehen/store/entries.py) saves the checkpoint and usage together. |

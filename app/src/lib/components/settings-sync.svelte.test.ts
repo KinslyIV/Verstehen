@@ -3,6 +3,7 @@ import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import * as api from '#lib/api/client.js';
 import SettingsSync from './settings-sync.svelte';
+import SyncBadge from './sync-badge.svelte';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
@@ -502,4 +503,35 @@ test('event_during_the_initial_load_still_applies_install_status_and_starts_poll
 	await vi.waitFor(() =>
 		expect(vi.mocked(api.getServerInstallStatus).mock.calls.length).toBeGreaterThan(1)
 	);
+});
+
+test('timer_runs_only_while_a_pairing_countdown_install_or_sign_in_needs_it', async () => {
+	vi.mocked(api.getSyncStatus).mockResolvedValue(connectedStatus);
+	vi.mocked(api.createServerPairingCode).mockResolvedValue({
+		code: 'ABCD2345',
+		expires_at: new Date(Date.now() + 300_000).toISOString()
+	});
+	const intervals = vi.spyOn(globalThis, 'setInterval');
+	const polls = () => intervals.mock.calls.filter(([, delay]) => delay === 500).length;
+	try {
+		const screen = await render(SettingsSync);
+		await expect.element(screen.getByText('server@example.com')).toBeVisible();
+		expect(polls()).toBe(0);
+
+		await screen.getByRole('button', { name: 'Pair Android device' }).click();
+		await expect.element(screen.getByTestId('pairing-countdown')).toBeVisible();
+		expect(polls()).toBe(1);
+	} finally {
+		intervals.mockRestore();
+	}
+});
+
+test('badge_shows_the_sync_state_and_hides_while_sync_is_off', async () => {
+	vi.mocked(api.getSyncStatus).mockResolvedValue({ ...connectedStatus, status: 'error' });
+	const screen = await render(SyncBadge);
+	await expect.element(screen.getByTestId('sync-badge')).toHaveTextContent('Sync error');
+
+	vi.mocked(api.getSyncStatus).mockResolvedValue(unconfiguredStatus);
+	notify({ type: 'sync-status-changed', session_id: '' });
+	await expect.element(screen.getByTestId('sync-badge')).not.toBeInTheDocument();
 });

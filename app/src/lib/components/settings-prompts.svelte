@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { Switch } from 'bits-ui';
+	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
 		deletePromptOverride,
@@ -57,7 +57,9 @@
 			prober: update(prompts.prober),
 			practice: update(prompts.practice),
 			chat: update(prompts.chat),
-			code: update(prompts.code)
+			side_chat: update(prompts.side_chat),
+			code: update(prompts.code),
+			extraction: update(prompts.extraction)
 		};
 	}
 
@@ -172,19 +174,18 @@
 							</Button>
 							<span class="w-[20ch] text-xs text-muted-foreground">
 								In use: <span class="text-foreground">
-									{segment.enabled ? 'Your version' : 'Default'}
+									{segment.enabled &&
+									!(segment.path.startsWith('extraction/') && !segment.override_text?.trim())
+										? 'Your version'
+										: 'Default'}
 								</span>
 							</span>
-							<Switch.Root
+							<SettingsSwitch
 								aria-label={`Use your override for ${label}`}
 								bind:checked={() => segment.enabled, (on) => void toggle(segment.path, on)}
 								disabled={!hasOverride || status !== 'ready' || switching}
-								class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 disabled:opacity-40 data-[state=checked]:bg-primary"
-							>
-								<Switch.Thumb
-									class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
-								/>
-							</Switch.Root>
+								class="shrink-0 disabled:opacity-40"
+							/>
 						</div>
 					</div>
 					{#if switchError === segment.path}

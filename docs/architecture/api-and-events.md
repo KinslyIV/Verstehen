@@ -9,11 +9,23 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md#ev
 
 ## Code map
 
-Backend, `backend/src/verstehen/api/`: one router per area (`auth.py`, `sync.py`, `sync_status.py`,
-`server_setup.py`, `sessions.py`, `jobs.py`, `side_chats.py`, `graph.py`, `providers.py`,
-`chatgpt.py`, `claude_code.py`, `tools.py`, `plugins.py`, `code.py` and `terminal_ws.py` (desktop and verification only, [terminal](terminal.md)), `demo_browser.py` (not mounted on the desktop), `images.py`, `health.py`), `access.py`
+Backend, `backend/src/verstehen/api/`: routers grouped by area (`auth.py`, `sync.py`,
+`server_setup.py`, `sessions.py`, `proposals.py`, `jobs.py`, `side_chats.py`, `graph.py`, `providers.py`,
+`chatgpt.py`, `claude_code.py`, `tools.py`, `plugins.py`, `code.py` and `terminal_ws.py` (desktop and verification only, [terminal](terminal.md)), `demo_browser.py` (not mounted on the desktop), `images.py`, `stations.py`, `health.py`), `access.py`
 (`authenticate_server_request`, `request_refusal`), and `deps.py` (services from `app.state`, wired
 in `app.py`).
+
+- `proposals.py` serves both graph and settings Apply and Dismiss routes. Session, file, job and side chat
+  routes use `require_accepted` to send refusals to the app's HTTP error handler. Graph errors
+  have a separate handler that keeps their response format.
+- `mcp.py` checks the bearer token for the selected server before accepting a POST. Code requires
+  a running agent pane. Antigravity exposes tools only for the authorized turn and request.
+- The app lifespan registers cleanup in an `AsyncExitStack`. The plugin event watcher stops
+  before the services it calls. If a service fails to close, the remaining callbacks still run.
+
+The frontend client sends a JSON body when a request supplies `json`. Uploads and streams
+keep their own body and response handling. `requestJson` parses the response and
+`requestSettled` drains replies whose contents the caller does not need.
 
 Frontend, `app/src/lib/api/`: `client.ts` (every request; JSON and fetch-based SSE, same-origin on the desktop and with the bearer token in remote mode) and `schema.d.ts` (generated, never edited). Generated
 types stay behind the client.
@@ -23,6 +35,7 @@ types stay behind the client.
 | Area | Routes |
 |---|---|
 | Sessions | `GET POST /api/sessions` (`POST` takes `kind`: `teach`, `practice`, or `chat`, and optional `folder_id` (400 when the folder is gone); list items carry `kind`, `pending_question`, `pending_problem`); `GET PATCH DELETE /api/sessions/{id}`; `GET …/item` (one list row, built as the list builds it; `null` once the session is gone), `GET …/coverage` (the snapshot's coverage alone), and `GET …/stats` (context, cache hit rate, per-turn usage, plan labels); `POST …/input`, `…/steer`, `…/dismiss`, `…/abort`; `GET …/stream` (SSE); `PUT …/artifact-views/{entry_id}`; `POST …/settings-proposals/{tool_call_id}/apply` (`{item_ids}`) and `…/dismiss` (chat sessions; both reply `{tool_call_id, items}`) |
+| Stations | `GET /api/stations` (lessons with a plan, newest first: `{session_id, title}`); `GET /api/stations/{session_id}` (the plan's stations in order with status, ideas, and `resume_session_id`, and the ideas no station took; 404 for a missing session, a non-teaching one, or one without a plan). Everything is derived on read ([teaching](teaching.md#station-practice)) |
 | Events | `GET /api/events` (SSE) |
 | Jobs | `GET /api/jobs?session=…` (also runs the recovery sweep); `POST /api/jobs/{id}/abort` |
 | Side chat | `GET POST /api/sessions/{id}/side-chats`; `GET …/side-chats/{thread}/stream` (SSE); `POST …/side-chats/{thread}/stop` |
@@ -37,6 +50,7 @@ types stay behind the client.
 | Plugins | `GET /api/plugins`; `POST /api/plugins/refresh`; `PUT /api/plugins/{id}/enabled`; `POST /api/plugins/{id}/call/{name}` (JSON in and out); `GET /api/plugins/{id}/files/{path}` (the manifest's `main`, `styles`, and `assets/`). The list reports `error` for a plugins-level problem (an unreadable state file or folder). Plugins load only in the desktop app, or in browser-only mode with `VERSTEHEN_PLUGINS=1`; otherwise the list is empty ([plugins](plugins.md)). |
 | Code and terminals | `POST /api/code/sessions`; `GET /api/code/sessions/{id}` (folder, layout, running terminals); `PUT …/layout` (saves the layout and reconciles its terminals); `POST …/restore` (reconciles the saved layout, restarting exited panes); `GET /api/code/recent-folders`; `POST /api/code/pick-folder`; `GET /api/terminal/agents`; `GET /api/terminal/fonts`; `GET /api/terminal/font-file`; WebSocket `GET /api/terminals/{id}/ws` (desktop mode, or verification mode with `VERSTEHEN_VERIFY_TOKEN`; `404` elsewhere; cookie required; `Origin` must match; see [terminal](terminal.md)) |
 | Session files | `POST /api/files/pick-folder`; `POST /api/files/pick-files`; `GET /api/files/sessions/{id}` (attachments and viewer state); `POST DELETE /api/files/sessions/{id}/attachments`; `GET …/tree?root=&rel=` (one level); `GET …/content?path=` (an attached file, size-capped, `nosniff`); `PUT …/state` (viewer state, at most 64 KiB); `GET /api/files/folders/{id}` (a sidebar folder's attachments), `POST DELETE /api/files/folders/{id}/attachments` (same validation and 64 limit; `404` for an unknown folder); `GET /api/files/sessions/{id}` also lists `inherited` roots (attachment fields plus `folder_id`, `folder_name`); `POST /api/files/pasted-image` (`{path}`: the bytes of a PNG, JPEG, GIF, WebP, or BMP file at an absolute laptop path the learner pasted, at most 25 MB, protected locations refused). Desktop mode or verification mode only; `404` elsewhere, `403` without the cookie, `400` for Code sessions. `POST /api/sessions` also takes `attached_paths` |
+| Antigravity | `POST /api/antigravity/mcp`: stateless streamable-HTTP MCP that `agy` calls with a turn's bearer token, live before `session/new` discovery (401 otherwise; other methods 405). Available in all launch modes before the Code gate; see [session](session.md) |
 | Other | `GET /api/images/{sha256}.{ext}`; `GET /api/health` |
 
 ## Events

@@ -17,10 +17,3 @@ export function canRetry(messages: SideExchange[]): boolean {
 export function hasHistory(threads: SideThread[], segmentId: string): boolean {
 	return threads.some((thread) => thread.anchor.entry_id === segmentId && thread.messages?.length);
 }
-
-/** The toolbar's label: a selection over the quote limit cannot be asked about. */
-export function askLabel(text: string): { label: string; disabled: boolean } {
-	return text.length > SIDE_QUOTE_MAX_CHARS
-		? { label: 'Shorten selection', disabled: true }
-		: { label: 'Ask', disabled: false };
-}

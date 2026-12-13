@@ -1,8 +1,7 @@
 import type { GraphChain, GraphNode, SourceDirectory, SourceFolder } from '#lib/api/client.js';
 import { chainsForSelection, type ReasoningChain } from './chains.js';
 import { fuzzyScore } from './fuzzy.js';
-import { extractsToGraph } from './session-kinds.js';
-import { foldersOf, placementOf, sourceNameMatches } from './source-organization.js';
+import { folderPath, foldersOf, placedFolderId, sourceNameMatches } from './source-organization.js';
 
 export type SortColumn = 'name' | 'props' | 'created';
 export interface ChainSort {
@@ -51,7 +50,7 @@ export function sourceNodeSets(
 	return membership;
 }
 
-/** The source groups for the table: chains grouped by their conclusion's birth, searched and sorted; Practice and Chat sessions are left out. */
+/** The source groups for the table: chains grouped by their conclusion's birth, searched and sorted; Practice sessions are left out. */
 export function buildGroups(input: {
 	nodes: GraphNode[];
 	storedChains: GraphChain[];
@@ -63,9 +62,7 @@ export function buildGroups(input: {
 	const byId = new Map(nodes.map((node) => [node.id, node]));
 	const sources = new Map(directory.sources.map((source) => [source.id, source]));
 	const nonTeachSources = new Set(
-		directory.sources
-			.filter((source) => source.session_kind && !extractsToGraph(source.session_kind))
-			.map(({ id }) => id)
+		directory.sources.filter((source) => source.session_kind === 'practice').map(({ id }) => id)
 	);
 	const chains = chainsForSelection(nodes, storedChains).filter(
 		(chain) => !nonTeachSources.has(birthOf(byId.get(chain.conclusion)) ?? '')
@@ -175,14 +172,10 @@ export type LevelItem =
 
 /** Whether a source, placed by `birth`, sits in the folder or any folder below it. */
 function sitsUnder(directory: SourceDirectory, birth: string | null, folderId: string): boolean {
-	const folders = foldersOf(directory.organization);
-	let parent =
-		birth === null ? null : (placementOf(directory.organization, birth)?.folder_id ?? null);
-	while (parent !== null) {
-		if (parent === folderId) return true;
-		parent = folders.find((folder) => folder.id === parent)?.parent_id ?? null;
-	}
-	return false;
+	const { organization } = directory;
+	return folderPath(organization, placedFolderId(organization, birth)).some(
+		(folder) => folder.id === folderId
+	);
 }
 
 /** Every node of the sources under a folder, for its Props count and its pick check. */
@@ -230,12 +223,7 @@ export function levelItems(input: {
 }): LevelItem[] {
 	const { parentId, groups, directory, sourceNodes, query, sort } = input;
 	const sourceEntries = groups
-		.filter(
-			(group) =>
-				(group.birth === null
-					? null
-					: (placementOf(directory.organization, group.birth)?.folder_id ?? null)) === parentId
-		)
+		.filter((group) => placedFolderId(directory.organization, group.birth) === parentId)
 		.map((group) => ({
 			item: { kind: 'source' as const, id: group.key, group },
 			name: group.label ?? '\uffff',

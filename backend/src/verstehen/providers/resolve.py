@@ -12,7 +12,7 @@ from verstehen.providers.accounts import (
 )
 from verstehen.providers.catalog import CatalogModel, context_limit
 from verstehen.store.model_identity import ModelIdentity
-from verstehen.store.sessions import Session
+from verstehen.store.sessions import Session, SessionKind
 from verstehen.store.settings import ModelPick, SettingsStore, SlotName
 
 ModelRole = Literal[
@@ -48,11 +48,21 @@ ROLE_SLOT: dict[ModelRole, SlotName] = {
 NO_IMAGES_ERROR = "The current model does not accept images"
 
 
+def session_model_reason(label: str) -> str:
+    return f"{label} models support Teaching, Practice, and Chat sessions and the Main slot only; Cheap and Vision require another account."
+
+
 class ResolutionError(Exception):
-    def __init__(self, reason: str, missing: list[SlotName] | None = None):
+    def __init__(
+        self,
+        reason: str,
+        missing: list[SlotName] | None = None,
+        status: int = 503,
+    ):
         super().__init__(reason)
         self.reason = reason
         self.missing = missing
+        self.status = status
 
     def envelope(self) -> dict[str, object]:
         if self.missing is not None:
@@ -106,12 +116,20 @@ class ResolverService:
         self.accounts_service = accounts_service
 
     async def selection(
-        self, pick: ModelPick
+        self,
+        pick: ModelPick,
+        *,
+        session_kind: SessionKind | None = None,
+        slot: str | None = None,
     ) -> tuple[Account, AccountAdapter, CatalogModel]:
         found = await self.accounts_service.find(pick.account)
         if found is None:
             raise ResolutionError("The selected account was removed or is unavailable.")
         account, adapter = found
+        if (slot in ("cheap", "vision") and account.session_kinds is not None) or (
+            session_kind is not None and not account.serves(session_kind)
+        ):
+            raise ResolutionError(session_model_reason(account.label), status=400)
         if not account.usable:
             raise ResolutionError(
                 account.reason or "The selected account needs sign-in."
@@ -127,28 +145,35 @@ class ResolverService:
             "The selected model is no longer offered by this account."
         )
 
-    async def catalog_model(self, pick: ModelPick) -> CatalogModel:
-        return (await self.selection(pick))[2]
-
-    async def normalize(self, pick: ModelPick) -> ModelPick:
-        model = await self.catalog_model(pick)
-        return pick.model_copy(
-            update={"thinking_level": model.populate_level(pick.thinking_level)}
-        )
+    async def normalize(
+        self,
+        pick: ModelPick,
+        session_kind: SessionKind | None = None,
+        *,
+        slot: str | None = None,
+    ) -> ModelPick:
+        _, _, model = await self.selection(pick, session_kind=session_kind, slot=slot)
+        if slot == "vision" and not model.accepts_images:
+            raise ResolutionError(
+                "The vision slot requires a model that accepts images."
+            )
+        return model.normalize_pick(pick)
 
     async def resolve(
         self, role: ModelRole, session: Session | None = None
     ) -> ResolvedModel:
         slot = ROLE_SLOT[role]
-        settings = await self.settings_store.read()
         pick = session.model_pick if session is not None and slot == "strong" else None
-        pick = pick or getattr(settings.models, slot)
+        if pick is None:
+            pick = getattr(await self.settings_store.read_models(), slot)
         if pick is None:
             raise ResolutionError("No model configured", [slot])
-        account, adapter, catalog = await self.selection(pick)
-        pick = pick.model_copy(
-            update={"thinking_level": catalog.populate_level(pick.thinking_level)}
+        account, adapter, catalog = await self.selection(
+            pick,
+            slot=slot,
+            session_kind=session.kind if session and slot == "strong" else None,
         )
+        pick = catalog.normalize_pick(pick)
         try:
             model = await adapter.build_model(account, pick)
         except AccountUnavailable as error:

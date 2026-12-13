@@ -4,9 +4,10 @@ from pydantic import BaseModel
 from pydantic_ai.models import Model
 
 from verstehen.providers.catalog import CatalogModel
+from verstehen.store.sessions import SessionKind
 from verstehen.store.settings import ModelPick
 
-AccountKind = Literal["fake", "claude_code", "chatgpt"]
+AccountKind = Literal["fake", "claude_code", "chatgpt", "antigravity"]
 
 
 class Account(BaseModel):
@@ -15,6 +16,10 @@ class Account(BaseModel):
     label: str
     state: str = "ready"
     reason: str | None = None
+    session_kinds: list[SessionKind] | None = None
+
+    def serves(self, kind: SessionKind) -> bool:
+        return self.session_kinds is None or kind in self.session_kinds
 
     @property
     def usable(self) -> bool:

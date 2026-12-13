@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Switch } from 'bits-ui';
+	import SettingsSwitch from './settings-switch.svelte';
 	import {
 		getSettings,
 		listTerminalFonts,
@@ -12,7 +12,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import TerminalSwatches from '#lib/code/terminal-swatches.svelte';
 	import { MAX_FONT_SIZE, MIN_FONT_SIZE } from '#lib/code/terminal-settings.svelte.js';
-	import { onReconnect } from './settings-reconnect.js';
+	import { loadSettings } from './settings-reconnect.js';
 
 	type Terminal = NonNullable<Settings['terminal']>;
 	const defaults: Terminal = {
@@ -37,22 +37,17 @@
 			: families
 	);
 
-	function load() {
-		void getSettings()
-			.then((settings) => {
-				current = settings;
-				error = null;
-			})
-			.catch((cause: Error) => (error = cause.message));
-	}
 	onMount(() => {
-		load();
 		void listTerminalFonts()
 			.then((list) => (families = list))
 			.catch(() => {});
-		return onReconnect(() => {
-			if (!current) load();
-		});
+		return loadSettings(
+			(settings) => {
+				current = settings;
+				error = null;
+			},
+			(message) => (error = message)
+		);
 	});
 
 	let queue: Promise<void> = Promise.resolve();
@@ -155,17 +150,13 @@
 				Join character pairs like -> and != in a chosen font that has them
 			</p>
 		</div>
-		<Switch.Root
+		<SettingsSwitch
 			aria-label="Ligatures"
 			checked={terminal.ligatures}
 			disabled={!current || saving}
 			onCheckedChange={(on) => void save({ ligatures: on })}
-			class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 disabled:opacity-50 data-[state=checked]:bg-primary"
-		>
-			<Switch.Thumb
-				class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
-			/>
-		</Switch.Root>
+			class="shrink-0 disabled:opacity-50"
+		/>
 	</div>
 	<div
 		data-testid="terminal-row-gpu"
@@ -177,34 +168,26 @@
 				Faster for heavy output; turn off if characters show as black boxes
 			</p>
 		</div>
-		<Switch.Root
+		<SettingsSwitch
 			aria-label="GPU rendering"
 			checked={terminal.gpu_rendering}
 			disabled={!current || saving}
 			onCheckedChange={(on) => void save({ gpu_rendering: on })}
-			class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 disabled:opacity-50 data-[state=checked]:bg-primary"
-		>
-			<Switch.Thumb
-				class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
-			/>
-		</Switch.Root>
+			class="shrink-0 disabled:opacity-50"
+		/>
 	</div>
 	<div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-4">
 		<div>
 			<h3 class="text-sm font-medium">Screen reader support</h3>
 			<p class="text-sm text-muted-foreground">Make terminal output accessible to screen readers</p>
 		</div>
-		<Switch.Root
+		<SettingsSwitch
 			aria-label="Screen reader support"
 			checked={terminal.screen_reader}
 			disabled={!current || saving}
 			onCheckedChange={(on) => void save({ screen_reader: on })}
-			class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 disabled:opacity-50 data-[state=checked]:bg-primary"
-		>
-			<Switch.Thumb
-				class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
-			/>
-		</Switch.Root>
+			class="shrink-0 disabled:opacity-50"
+		/>
 	</div>
 	<div
 		data-testid="terminal-row-colors"

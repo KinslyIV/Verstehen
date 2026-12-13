@@ -1,8 +1,10 @@
 import json
 import os
+import shlex
 import signal
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -16,7 +18,15 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QCloseEvent, QDesktopServices, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import (
+    QCloseEvent,
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QKeySequence,
+    QResizeEvent,
+    QShortcut,
+)
 from PySide6.QtNetwork import QNetworkCookie
 from PySide6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
@@ -26,13 +36,13 @@ from PySide6.QtWebEngineCore import (
     QWebEngineSettings,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QWidget
 
 from verstehen.config import TOKEN_COOKIE, resolve_data_dir
 from verstehen.desktop.demo_runner import DesktopDemoRunner, register_demo_scheme
 from verstehen.desktop.folder_picker import DesktopFilePicker, DesktopFolderPicker
 from verstehen.desktop.links import navigation_for
-from verstehen.desktop.pages import failure_page, starting_page
+from verstehen.desktop.pages import failure_page
 from verstehen.desktop.server import DesktopServer, ServerStartupError
 
 WINDOW_SIZE = (1280, 800)
@@ -77,6 +87,12 @@ class ShellPage(QWebEnginePage):
         self.settings().setAttribute(
             QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True
         )
+        for attribute in (
+            QWebEngineSettings.WebAttribute.PdfViewerEnabled,
+            QWebEngineSettings.WebAttribute.PluginsEnabled,
+            QWebEngineSettings.WebAttribute.DnsPrefetchEnabled,
+        ):
+            self.settings().setAttribute(attribute, False)
         self.newWindowRequested.connect(self._open_requested_window)
 
     def show_html(self, content: str) -> None:
@@ -115,9 +131,37 @@ class ShellView(QWebEngineView):
     def __init__(self, shell: "DesktopShell") -> None:
         super().__init__()
         self._shell = shell
+        self.starting_overlay: QLabel | None = QLabel("Starting Verstehen…", self)
+        self.starting_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.starting_overlay.setStyleSheet(
+            "background: #09090b; color: #a1a1aa; font-size: 14px;"
+        )
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self.starting_overlay is not None:
+            self.starting_overlay.setGeometry(self.rect())
+
+    def hide_starting_overlay(self) -> None:
+        if self.starting_overlay is not None:
+            self.starting_overlay.hide()
+            self.starting_overlay.deleteLater()
+            self.starting_overlay = None
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self._shell.close()
+        super().closeEvent(event)
+
+
+class DevToolsView(QWebEngineView):
+    """A DevTools window that detaches and disposes its renderer when closed."""
+
+    def __init__(self, on_close: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_close = on_close
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._on_close()
         super().closeEvent(event)
 
 
@@ -138,6 +182,7 @@ class DesktopShell(QObject):
         self.demo_runner = DesktopDemoRunner()
         self.profile = QWebEngineProfile("verstehen", self)
         self.profile.setPersistentStoragePath(str(self._data_dir / "webengine"))
+        self.profile.setHttpCacheMaximumSize(8 * 1024 * 1024)
         self.profile.setCachePath(str(self._data_dir / "webengine-cache"))
         self.view = ShellView(self)
         self.folder_picker = DesktopFolderPicker(self.view)
@@ -149,6 +194,8 @@ class DesktopShell(QObject):
             file_picker=self.file_picker,
         )
         self.page = ShellPage(self.profile, self)
+        self.page.setBackgroundColor(QColor("#09090b"))
+        self.page.loadFinished.connect(self.view.hide_starting_overlay)
         self.view.setPage(self.page)
         self.view.setWindowTitle("Verstehen")
         self.view.setWindowIcon(window_icon())
@@ -162,8 +209,9 @@ class DesktopShell(QObject):
         self.server_exited.connect(self._server_exited)
 
     def show(self) -> None:
-        self.page.show_html(starting_page())
         self.view.show()
+        if self.view.starting_overlay is not None:
+            self.view.starting_overlay.raise_()
 
     def start_server(self) -> None:
         """Start the server and wait for health off the Qt thread; the result returns by signal."""
@@ -198,6 +246,7 @@ class DesktopShell(QObject):
 
     @Slot(str)
     def _show_failure(self, reason: str) -> None:
+        self.view.hide_starting_overlay()
         log_path = self._data_dir / "logs" / "verstehen.log"
         self.page.show_html(failure_page(reason, log_path))
 
@@ -235,15 +284,30 @@ class DesktopShell(QObject):
 
     def dispose(self) -> None:
         """Delete the pages before the profile, as Qt requires."""
-        if self.devtools is not None:
-            self.devtools.deleteLater()
+        self._detach_devtools()
         self.page.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
     def _enable_devtools(self) -> None:
-        self.devtools = QWebEngineView()
+        QShortcut(QKeySequence("F12"), self.view, self._open_devtools)
+
+    def _open_devtools(self) -> None:
+        if self.devtools is not None:
+            self.devtools.show()
+            self.devtools.raise_()
+            self.devtools.activateWindow()
+            return
+        self.devtools = DevToolsView(self._detach_devtools)
+        self.devtools.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         self.page.setDevToolsPage(self.devtools.page())
-        QShortcut(QKeySequence("F12"), self.view, self.devtools.show)
+        self.devtools.show()
+
+    def _detach_devtools(self) -> None:
+        devtools, self.devtools = self.devtools, None
+        if devtools is None:
+            return
+        self.page.setDevToolsPage(None)  # type: ignore[arg-type]
+        devtools.deleteLater()
 
 
 def quit_on_signals(app: QApplication) -> None:
@@ -267,14 +331,42 @@ def quit_on_signals(app: QApplication) -> None:
 
 
 def expose_page_gc() -> None:
-    """Let the page collect garbage when it goes quiet; Chromium otherwise keeps freed memory."""
-    flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = f"{flags} --js-flags=--expose-gc".strip()
+    """Expose page GC, limit dormant renderers, and disable unused browser services."""
+    flags = shlex.split(os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", ""))
+    js_flags = []
+    other_flags = []
+    for flag in flags:
+        if flag.startswith("--js-flags="):
+            js_flags.extend(flag.removeprefix("--js-flags=").replace(",", " ").split())
+        else:
+            other_flags.append(flag)
+    if "--expose-gc" not in js_flags:
+        js_flags.append("--expose-gc")
+    for flag in (
+        "--disable-back-forward-cache",
+        "--renderer-process-limit=1",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-extensions",
+        "--disable-sync",
+    ):
+        if flag not in other_flags:
+            other_flags.append(flag)
+    other_flags.append("--js-flags=" + ",".join(js_flags))
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = shlex.join(other_flags)
+
+
+def configure_heap_limits() -> None:
+    """Let Linux child processes inherit bounded glibc arenas, respecting user overrides."""
+    if sys.platform == "linux":
+        os.environ.setdefault("MALLOC_ARENA_MAX", "2")
+        os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
 
 
 def run_desktop() -> int:
     """Open the desktop window and run until it closes."""
     os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
+    configure_heap_limits()
     expose_page_gc()
     register_demo_scheme()
     app = QApplication(sys.argv)

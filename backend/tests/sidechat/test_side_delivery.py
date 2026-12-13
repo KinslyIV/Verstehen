@@ -17,7 +17,7 @@ from backend.tests.jobs.test_jobs import (
 )
 from verstehen.session.projection import side_budget_retry_drops, to_llm_messages
 from verstehen.session.results import Refused
-from verstehen.session.turns import Continue, TurnInput
+from verstehen.session.turns import TurnInput, TurnState
 from verstehen.sidechat.delivery import (
     SIDE_CONTEXT_BUDGET_ERROR,
     side_context_fits,
@@ -305,7 +305,7 @@ def test_side_updates_wait_for_a_pending_question_and_ride_the_answer_turn(
             await s.turn.pump_deliveries(s.session_id)
             assert not side_markers(await s.entries())
             result = await s.turn.start(s.session_id, ask_answer())
-            assert isinstance(result, Continue)
+            assert isinstance(result, TurnState)
             await s.idle()
             entries = await s.entries()
             assert [e.kind for e in entries[-4:]] == [
@@ -346,7 +346,7 @@ def test_retry_after_a_budget_failure_delivers_once_the_exchanges_fit(tmp_path: 
             await s.idle()
             threads[:] = [exchanges()]
             result = await s.turn.start(s.session_id, TurnInput(type="retry"))
-            assert isinstance(result, Continue)
+            assert isinstance(result, TurnState)
             await s.idle()
             entries = await s.entries()
             assert len(side_markers(entries)) == 2

@@ -22,42 +22,32 @@ class UsageRecord(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+USAGE_COLUMNS = (
+    "request_id, session_id, role, account, model, input_tokens, output_tokens, "
+    "cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at"
+)
+
+
 class UsageStore:
     def __init__(self, database: Database):
         self.database = database
 
     async def append(self, record: UsageRecord) -> None:
         async with self.database.transaction() as connection:
-            if await insert_usage(connection, record):
-                await append_sync_log(
-                    connection,
-                    entity="usage",
-                    op="upsert",
-                    entity_id=record.request_id,
-                    session_id=record.session_id,
-                    payload=record.model_dump(mode="json"),
-                )
+            if await record_usage(connection, record):
                 self.database.mark_sync_dirty()
 
     async def list(self, session_id: str) -> list[UsageRecord]:
-        async with self.database.read() as connection:
-            async with connection.execute(
-                "SELECT request_id, session_id, role, account, model, input_tokens, "
-                "output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, "
-                "created_at FROM usage WHERE session_id = ? ORDER BY created_at",
-                (session_id,),
-            ) as cursor:
-                return [
-                    UsageRecord.model_validate(dict(zip(UsageRecord.model_fields, row)))
-                    for row in await cursor.fetchall()
-                ]
+        return await self._select("session_id = ?", (session_id,))
 
     async def list_graph(self) -> List[UsageRecord]:
+        return await self._select("role IN ('extractor', 'auditor')", ())
+
+    async def _select(self, where: str, params: tuple[str, ...]) -> List[UsageRecord]:
         async with self.database.read() as connection:
             async with connection.execute(
-                "SELECT request_id, session_id, role, account, model, input_tokens, "
-                "output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, "
-                "created_at FROM usage WHERE role IN ('extractor', 'auditor') ORDER BY created_at"
+                f"SELECT {USAGE_COLUMNS} FROM usage WHERE {where} ORDER BY created_at",
+                params,
             ) as cursor:
                 return [
                     UsageRecord.model_validate(dict(zip(UsageRecord.model_fields, row)))
@@ -67,12 +57,25 @@ class UsageStore:
 
 async def insert_usage(connection: Connection, record: UsageRecord) -> bool:
     cursor = await connection.execute(
-        "INSERT INTO usage (request_id, session_id, role, account, model, "
-        "input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, "
-        "reasoning_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        f"INSERT INTO usage ({USAGE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(request_id) DO NOTHING",
         tuple(record.model_dump(mode="json").values()),
     )
     inserted = cursor.rowcount > 0
     await cursor.close()
     return inserted
+
+
+async def record_usage(connection: Connection, record: UsageRecord) -> bool:
+    """Insert a locally made usage record and log it for sync; False if already stored."""
+    if not await insert_usage(connection, record):
+        return False
+    await append_sync_log(
+        connection,
+        entity="usage",
+        op="upsert",
+        entity_id=record.request_id,
+        session_id=record.session_id,
+        payload=record.model_dump(mode="json"),
+    )
+    return True

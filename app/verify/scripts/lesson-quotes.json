@@ -1,0 +1,27 @@
+[
+	{
+		"text": "A derivative describes how quickly a quantity changes. What do you already know about slope?",
+		"title": "Quoting the tutor"
+	},
+	{
+		"text": "Slope is the rise over the run of a straight line.",
+		"tool_calls": [
+			{
+				"name": "probe",
+				"arguments": {
+					"question": "What is the slope of a horizontal line?",
+					"options": [
+						{ "label": "Zero", "value": "zero" },
+						{ "label": "One", "value": "one" }
+					],
+					"correctAnswer": "zero",
+					"explanation": "The height is constant, so the slope is zero."
+				}
+			}
+		]
+	},
+	{
+		"text": "Exactly. A horizontal line never rises or falls.",
+		"delay_ms": 400
+	}
+]

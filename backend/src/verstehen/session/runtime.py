@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from verstehen.session.context_updates import SessionDelivery
 from verstehen.session.events import TurnEvent
-from verstehen.store.entries import UserEntry
+from verstehen.store.entries import AssistantEntry, UserEntry
 from verstehen.teaching.questions.inputs import DismissInput
 
 UPDATE_COOLDOWN_SECONDS = 0.025
@@ -59,6 +59,17 @@ class TurnRun:
             for queue in self.subscribers:
                 queue.put_nowait(event)
 
+    def publish_update(
+        self, reply: AssistantEntry, completed: list[str] | None = None
+    ) -> None:
+        self.publish(
+            TurnEvent(
+                type="message_update",
+                message=reply.model_copy(deep=True),
+                completed_tool_call_ids=completed,
+            )
+        )
+
     def flush(self) -> None:
         if self.timer:
             self.timer.cancel()
@@ -102,7 +113,6 @@ class SessionRuntime:
         self.applying_proposal = False
         self.failure: str | None = None
         self.deleted = False
-        self.handoff_starting = False
         self.handoff_ready = asyncio.Event()
         self.handoff_ready.set()
         self.delivery = SessionDelivery()
@@ -111,23 +121,27 @@ class SessionRuntime:
     def turn_in_flight(self) -> bool:
         return self.run is not None or self.handoff_starting
 
+    @property
+    def handoff_starting(self) -> bool:
+        return not self.handoff_ready.is_set()
+
     def begin_handoff(self) -> None:
-        self.handoff_starting = True
         self.handoff_ready.clear()
 
     def end_handoff(self) -> None:
-        self.handoff_starting = False
         self.handoff_ready.set()
 
-    def claim_turn(self, *, for_handoff: bool = False) -> TurnRun | None:
-        if (
-            self.run is not None
-            or self.compaction is not None
-            or self.applying_proposal
-            or self.deleted
-            or (self.handoff_starting and not for_handoff)
-        ):
-            return None
+    def can_claim_turn(self, *, for_handoff: bool = False) -> bool:
+        return (
+            self.run is None
+            and self.compaction is None
+            and not self.applying_proposal
+            and not self.deleted
+            and (for_handoff or not self.handoff_starting)
+        )
+
+    def claim_turn(self, *, for_handoff: bool = False) -> TurnRun:
+        """Claim after a successful can_claim_turn check under the same lock."""
         self.failure = None
         self.run = TurnRun()
         if for_handoff:
@@ -156,7 +170,10 @@ class RuntimeRegistry:
         self.runtimes: dict[str, SessionRuntime] = {}
 
     def get(self, session_id: str) -> SessionRuntime:
-        return self.runtimes.setdefault(session_id, SessionRuntime())
+        runtime = self.runtimes.get(session_id)
+        if runtime is None:
+            runtime = self.runtimes[session_id] = SessionRuntime()
+        return runtime
 
     def live_image_hashes(self) -> set[str]:
         """Image hashes of queued or in-flight steers, which no saved entry references yet."""

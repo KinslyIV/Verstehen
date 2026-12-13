@@ -13,11 +13,13 @@ test.use({
 
 test('session-files-attach-view', async ({
 	page,
+	context,
 	request,
 	projectFolder,
 	pickedFile
 }, testInfo) => {
 	test.setTimeout(90_000);
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	await writePdf(resolve(projectFolder, 'lecture.pdf'), [
 		'Limits describe approach.',
 		'Derivatives measure change.'
@@ -55,6 +57,15 @@ test('session-files-attach-view', async ({
 	await fileTreeRow(page, 'sub').click();
 	await expect(fileTreeRow(page, 'extra.txt')).toBeVisible();
 
+	await page.getByRole('button', { name: 'Copy path of sub' }).click({ force: true });
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+		resolve(projectFolder, 'sub')
+	);
+	await page.getByRole('button', { name: 'Copy path of extra.txt' }).click({ force: true });
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+		resolve(projectFolder, 'sub', 'extra.txt')
+	);
+
 	await fileTreeRow(page, 'notes.md').click();
 	const markdown = page.getByTestId('markdown-viewer');
 	await expect(markdown.locator('.katex')).toBeVisible();
@@ -63,6 +74,22 @@ test('session-files-attach-view', async ({
 	await expect
 		.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth))
 		.toBeGreaterThan(0);
+	await writeFile(resolve(projectFolder, 'sub', 'new.txt'), 'Added on disk.\n');
+	await writeFile(
+		resolve(projectFolder, 'notes.md'),
+		'# Notes\n\nUpdated on disk.\n\nEnergy: $E = mc^2$\n\n![Diagram](./diagram.png)\n'
+	);
+	await expect(fileTreeRow(page, 'new.txt')).toHaveCount(0);
+	await expect(markdown).not.toContainText('Updated on disk.');
+	await page.getByRole('button', { name: 'Refresh files' }).click();
+	await expect(fileTreeRow(page, 'new.txt')).toBeVisible();
+	await expect(markdown).toContainText('Updated on disk.');
+	await expect(markdown.locator('.katex')).toBeVisible();
+	await expect
+		.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth))
+		.toBeGreaterThan(0);
+	await expect(page.getByRole('button', { name: /^Copied path of / })).toHaveCount(0);
+	await page.mouse.move(700, 450);
 	await page.screenshot({
 		path: testInfo.outputPath('files-markdown.png'),
 		animations: 'disabled'

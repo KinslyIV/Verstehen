@@ -39,6 +39,7 @@ function snapshot(positions: GraphSnapshot['positions'] = {}): GraphSnapshot {
 		revision: 1,
 		teach_sessions: 0,
 		practice_sessions: 0,
+		chat_sessions: 0,
 		code_sessions: 0
 	};
 }

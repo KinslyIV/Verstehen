@@ -17,11 +17,12 @@ from verstehen.session.sessions import ListedSession, SessionService
 from verstehen.session.stats import SessionStats, StatsService
 from verstehen.session.turns import TurnInput, TurnService
 from verstehen.sidechat.segments import SideSegments
+from verstehen.sidechat.service import SideChatRefused
 from verstehen.store.entries import (
     MAX_USER_IMAGES,
     MAX_USER_REFERENCES,
     Entry,
-    FileReference,
+    Reference,
     UserImage,
 )
 from verstehen.store.sessions import Session, SessionKind
@@ -29,13 +30,24 @@ from verstehen.store.settings import ModelPick, SlotName
 from verstehen.teaching.questions.inputs import DismissInput
 
 SessionServiceDependency = Annotated[SessionService, Depends(get_session_service)]
-TurnServiceDependency = Annotated[TurnService, Depends(get_turn_service)]
 StatsServiceDependency = Annotated[StatsService, Depends(get_stats_service)]
+TurnServiceDependency = Annotated[TurnService, Depends(get_turn_service)]
 HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
 
 
 class ApiError(BaseModel):
     error: str
+
+
+class ApiRefusal(Exception):
+    def __init__(self, result: Refused | SideChatRefused):
+        self.result = result
+
+
+def require_accepted[T](result: T | Refused | SideChatRefused) -> T:
+    if isinstance(result, Refused | SideChatRefused):
+        raise ApiRefusal(result)
+    return result
 
 
 class ModelsNotConfigured(ApiError):
@@ -110,7 +122,7 @@ class SessionDetail(Session):
 class SteerInput(BaseModel):
     id: str
     text: str
-    references: list[FileReference] = Field(
+    references: list[Reference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES
     )
     images: list[UserImage] = Field(default_factory=list, max_length=MAX_USER_IMAGES)
@@ -175,10 +187,7 @@ async def get_session_stats(session_id: str, stats_service: StatsServiceDependen
 async def get_session_coverage(
     session_id: str, session_service: SessionServiceDependency
 ):
-    result = await session_service.coverage(session_id)
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
-    return result
+    return require_accepted(await session_service.coverage(session_id))
 
 
 @router.post(
@@ -189,25 +198,23 @@ async def get_session_coverage(
 async def create_session(
     body: NewSessionInput, session_service: SessionServiceDependency
 ):
-    session = await session_service.create(
-        body.title,
-        body.model,
-        body.graph_context,
-        kind=body.kind,
-        folder_id=body.folder_id,
-        client_request_id=body.client_request_id,
-        attached_paths=body.attached_paths,
+    session = require_accepted(
+        await session_service.create(
+            body.title,
+            body.model,
+            body.graph_context,
+            kind=body.kind,
+            folder_id=body.folder_id,
+            client_request_id=body.client_request_id,
+            attached_paths=body.attached_paths,
+        )
     )
-    if isinstance(session, Refused):
-        return JSONResponse(session.reason, status_code=session.status)
     return Created(id=session.id)
 
 
 @router.get("/api/sessions/{session_id}", response_model=SessionDetail)
 async def get_session(session_id: str, session_service: SessionServiceDependency):
-    result = await session_service.get(session_id)
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
+    result = require_accepted(await session_service.get(session_id))
     return SessionDetail(
         **result.session.model_dump(),
         entries=result.entries,
@@ -229,11 +236,11 @@ async def get_session(session_id: str, session_service: SessionServiceDependency
 async def rename_session(
     session_id: str, body: SessionInput, session_service: SessionServiceDependency
 ):
-    result = await session_service.update(
-        session_id, body.title, body.model, "title" in body.model_fields_set
+    result = require_accepted(
+        await session_service.update(
+            session_id, body.title, body.model, "title" in body.model_fields_set
+        )
     )
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
     return Renamed(title=result)
 
 
@@ -255,9 +262,7 @@ async def delete_session(
             },
             status_code=400,
         )
-    result = await session_service.delete(session_id, mode)
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
+    require_accepted(await session_service.delete(session_id, mode))
     return Ok()
 
 
@@ -274,9 +279,7 @@ async def input_session(
 ):
     if body.type == "steers":
         return JSONResponse({"error": "unknown input type: steers"}, status_code=400)
-    result = await turn_service.start(session_id, body)
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
+    require_accepted(await turn_service.start(session_id, body))
     return Ok()
 
 
@@ -288,11 +291,11 @@ async def input_session(
 async def steer_session(
     session_id: str, body: SteerInput, turn_service: TurnServiceDependency
 ):
-    result = await turn_service.delivery_service.steer(
-        session_id, body.id, body.text, body.references, body.images
+    require_accepted(
+        await turn_service.delivery_service.steer(
+            session_id, body.id, body.text, body.references, body.images
+        )
     )
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
     return Ok()
 
 
@@ -303,11 +306,9 @@ async def put_artifact_view(
     body: ArtifactViewInput,
     session_service: SessionServiceDependency,
 ):
-    result = await session_service.set_artifact_view(
-        session_id, entry_id, body.inverted
+    require_accepted(
+        await session_service.set_artifact_view(session_id, entry_id, body.inverted)
     )
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
     return Ok()
 
 
@@ -319,9 +320,7 @@ async def put_artifact_view(
 async def dismiss_question(
     session_id: str, body: DismissInput, turn_service: TurnServiceDependency
 ):
-    parked = await turn_service.dismiss(session_id, body)
-    if isinstance(parked, Refused):
-        return JSONResponse(parked.reason, status_code=parked.status)
+    parked = require_accepted(await turn_service.dismiss(session_id, body))
     if parked:
         return JSONResponse(ParkedDismissal().model_dump(), status_code=202)
     return Ok()
@@ -333,9 +332,7 @@ async def dismiss_question(
     responses={409: {"model": NotRunning}},
 )
 async def abort_session(session_id: str, session_service: SessionServiceDependency):
-    result = await session_service.abort(session_id)
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
+    require_accepted(await session_service.abort(session_id))
     return Ok()
 
 
@@ -365,9 +362,7 @@ def frame(event: TurnEvent) -> str:
     },
 )
 async def stream_session(session_id: str, session_service: SessionServiceDependency):
-    result = await session_service.stream(session_id)
-    if isinstance(result, Refused):
-        return JSONResponse(result.reason, status_code=result.status)
+    result = require_accepted(await session_service.stream(session_id))
     return StreamingResponse(
         turn_frames(result),
         media_type="text/event-stream",

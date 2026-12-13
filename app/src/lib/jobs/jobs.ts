@@ -23,6 +23,14 @@ export function isJobKind(value: unknown): value is JobKind {
 	return JOB_KINDS.includes(value as JobKind);
 }
 
+export function jobTitle(job: JobRecord): string {
+	const input = asObject(job.input);
+	if (job.kind === 'pdf' && typeof input?.path === 'string')
+		return input.path.split(/[\\/]/).pop() || workerLabel.pdf;
+	const text = input?.title ?? input?.question ?? input?.brief;
+	return typeof text === 'string' && text.trim() ? text.trim() : workerLabel[job.kind];
+}
+
 /** LearnHarness's `planCostLabel` for unpriced runs: the plan name, else a dash. */
 export function jobCostLabel(job: JobRecord): string {
 	return job.usage?.account_kind === 'chatgpt' ? 'ChatGPT' : '—';
@@ -133,6 +141,30 @@ export function markerCard(entry: Entry): MarkerCard | undefined {
 	return typeof result.html === 'string' && typeof result.title === 'string'
 		? { type: 'demo', result: result as unknown as DemoResult }
 		: { type: 'unreadable' };
+}
+
+export function dispatchFailure(job: JobRecord | undefined) {
+	if (job?.status !== 'error' || job.delivery?.kind === 'abort' || job.delivery?.kind === 'failure')
+		return;
+	return job.error?.trim() || undefined;
+}
+
+export function failureShownAtDispatch(
+	entry: Entry,
+	jobsByCall: Map<string, JobRecord>,
+	dispatches: Map<string, JobKind>
+): boolean {
+	if (entry.kind !== 'marker' || entry.marker_type !== 'subagent-steer') return false;
+	const details = asObject(entry.details);
+	const call = details?.tool_call_id;
+	if (typeof call !== 'string' || dispatches.get(call) !== details?.kind) return false;
+	const job = jobsByCall.get(call);
+	if (!job?.id || job.id !== details?.job_id || job.kind !== details.kind || !dispatchFailure(job))
+		return false;
+	const card = markerCard(entry);
+	if (card?.type === 'visual') return !card.result.svg;
+	if (card?.type === 'demo') return !card.result.html;
+	return (card?.type === 'pdf' || card?.type === 'research') && card.failed;
 }
 
 export function isWebSourceUrl(url: string): boolean {

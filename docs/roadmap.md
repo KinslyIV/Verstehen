@@ -143,7 +143,8 @@ are known gaps until a milestone ports them or a decision records the difference
 
 | Left out | Why |
 |---|---|
-| Composer paperclip, drag-and-drop path chips, `PathInput`, citations, Cite | not scheduled; learner files are read by path through the file tools |
+| Composer paperclip, drag-and-drop path chips, `PathInput` | not scheduled; learner files are read by path through the file tools |
+| LH's per-quote comment, clickable quote cards, snipping, and jumping to the quoted message | quotes are read-only cards; see [decisions](decisions.md) |
 | LH's floating, draggable, docked side-chat window and thread list | the side chat is a right-panel tab |
 | Plan marginalia, the Plan chip, and the plan popup | the plan lives in the Plan tab |
 | `includeReasoning` compaction switch | signed same-model ChatGPT reasoning always gets the output-token floor; see [decisions](decisions.md) |
@@ -154,6 +155,34 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **A Code session reopened in a narrower pane can cut its terminal prompt.** When the prompt
+  is wider than the pane (for example with the Files panel open), the restored line ends early
+  until the next redraw. `code-session-files` checks the start of the prompt after its reload.
+- **Two-column PDF notes.** When a PDF draws left and right prose on each shared baseline,
+  Verstehen can join the two columns row by row. Reproduced on a six-row generated page before
+  Wave 4. LearnHarness (`069a6a11`, `src/agent/subagents/pdf-markdown.ts`, `splitColumns`)
+  reads each prose column in turn while keeping table cells on their row.
+- **A model change during turn preparation can leave the earlier model selected for that turn.**
+  LearnHarness (`069a6a11`, `src/server/chat-handler.ts`, `submissionIsCurrent`) checks the
+  selected model again before accepting fresh input and returns 412 if it changed. Verstehen
+  checks the input again after compaction but resolves the model again only if the role changes.
+  Wave 2 preserves existing behavior. Changing it needs a matching draft-retention path in the UI.
+- **Antigravity is partly checked with the real `agy`** (2026-12-11, Gemini 4 Neon, low): a
+  Teaching lesson (probes, teacher handoff, plan, checks), Practice (problem, conclude, next), and
+  Chat tool calls with a steer worked. Two of eight lesson replies took 2.5 and 3 minutes, with no
+  tool of ours running; the cause is unknown. Several questions in one reply, images, and Stop
+  remain unverified.
+- **Delayed graph assertions:** a peer link with a fresh sync id can recreate a merged/deleted node as a half-node. Logical-node deletion/redirection is not represented by the current sync protocol. A reproducer is in `backend/tests/sync/test_graph_writing.py`; a protocol decision is needed.
+- **Graph changes on two devices before they sync:** editing the same idea on both leaves two
+  identity rows, and each device can show a different wording; an edit can bring back an idea the
+  other deleted; one proposal card applied differently on both keeps both sets of changes.
+- **"Send to teacher" on a failed demo replaces the composer's draft** and sends its waiting quotes
+  and images with the error.
+- **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
+  `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
+  `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
+  every used dependency, with no late optimization or reload. The suspected optimizer cause is
+  unproven; no dependency was speculatively prebundled and no test was weakened or retried.
 - **Long transcript rendering.** Off-screen rows are `content-visibility` placeholders on the
   Chromium-based desktop, so layout and paint skip them, but every row's DOM nodes still mount on
   open. Confirm the open time of a long lesson on the laptop.
@@ -190,6 +219,15 @@ merges.
   restart ("did not print its port handshake within 15 seconds") and `code-session` at a new shell's
   prompt within 5 s; both passed in the full suite before and on a quiet rerun. Neither flow nor the
   fixture changed on that branch. The timing budgets are load-sensitive; not yet fixed.
+- **Concurrent backend checks on Pixal** (2026-12-12). With several pytest suites running,
+  the model-slot and MCP add/edit cases in `test_settings_proposals.py` failed. All three passed
+  together in isolation. Provider startup, Antigravity restart, completion and Stop checks also
+  timed out under load and passed individually. The session suite passed on rerun.
+- **Sidecar startup under concurrent verification** (2026-12-11, `feat/side-chat-prompt-settings`).
+  `antigravity-lessons`, `setup-dialog`, and `compaction-settle` timed out at the 15 s port handshake
+  while the full backend suite ran alongside Playwright. All three passed with one Playwright worker
+  after the backend run ended. On 2026-12-12, `settings-sync` also missed the handshake once
+  during parallel Wave 1 work, then passed five reruns. The cause is not confirmed.
 - **`test_the_window_shows_why_the_server_did_not_start` under full `make check` on Pixal.**
   It failed in two full runs on `t3/code-agent-extraction` (2026-12-02): first the probe read the page at a
   fixed 4 s while it still said *Starting Verstehen…*; the probe now waits for the starting page
@@ -198,12 +236,21 @@ merges.
   `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
   probe now waits for the text each test expects, and the next full `make check` passed (1829).
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
-  fails on them: the thinking auto-close timer,
+  fails on them: `backend/tests/teaching/test_chat.py::test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials`
+  (an `asyncio` `TimeoutError` once in a scoped backend run on the same branch, 2026-12-11; it
+  passed 3 of 3 alone and in the next full run, then timed out again in a later scoped run), the thinking auto-close timer,
   `teaching-handoff`,
-  `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
+  `side-chat-reload`, `question-ask`, `job-research-live` (30 s timeout during concurrent
+  backend checks on Pixal on 2026-12-12, passed separately), `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
-  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07), `graph-canvas`
-  (30 s test timeout in the same full run; both were its first two flows and passed when rerun). On the laptop, `composer-steer`, `session-rename-delete`,
+  5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07,
+  and with `graph-canvas` on `t3/pdf-content-selection-chat`, 2026-12-11;
+  on loaded Pixal, 2026-12-11, it failed 3 of 3 on both `origin/dev` `138777b` and
+  `feat/station-practice`), `graph-canvas`
+  (30 s test timeout in the same full run; both were its first two flows and passed when rerun),
+  and `question-layout-reading-position` (`before.top` read `-12.5` instead of `>= 0` once during a
+  full `make verify` on `feat/files-panel-refresh`, 2026-12-10, and passed on rerun; untouched on
+  that branch). On the laptop, `composer-steer`, `session-rename-delete`,
   and `question-ask` each failed with 6 local Playwright workers but passed alone; local workers
   are now capped at 3 (2026-11-21). The `session-rename-delete` fixture race is fixed on
   `reasoning-resend`: its initial Send assertion could match before the opening turn started,

@@ -14,14 +14,18 @@ Backend, `backend/src/verstehen/session/`:
 | File | What it holds |
 |---|---|
 | `sessions.py` | `SessionService`: list and one list row, create (with an optional graph context), get the snapshot, coverage alone, rename, set model, delete, abort, streams |
-| `turns.py` | `TurnService`: the turn stages (`validate` → `model_gate` → `compaction_gate` → `claim_and_write_ahead` → `build_agent` → `run_background`), `run`, `settle`, dismissal |
+| `turns.py` | `TurnService`: `start` (validate, resolve the model, compact, recheck, save input and build the agent), `run` (picks `run_agent` or the Antigravity loop), `settle`, dismissal |
+| `antigravity.py` | `AntigravityService`: the live `agy` conversations (process, ACP session, what it has seen), reuse or reseed, 5-minute idle close, MCP token lookup |
+| `antigravity_turn.py` | `AgyTurn`: one session turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
+| `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our session and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
 | `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, ~100 ms coalescing), `RuntimeRegistry` |
 | `projection.py` | `to_llm_messages`: the one place deciding what the model sees; `retry_drops` and `side_budget_retry_drops` |
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
 | `delivery.py` | `DeliveryService`: restores saved deliveries and starts wake turns for idle sessions |
 | `compactions.py` | `CompactionService`: one summary task per runtime, the turn gate and the settle kick |
 | `folder_files.py` | `FolderFilesService`: attach and detach for a sidebar folder's roots (same validation and 64 limit as `files.py`), `404` for an unknown folder |
-| `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`), one-level lazy tree listing, content reads confined to attached roots (`O_NOFOLLOW`, regular files, size caps), and viewer-state saves; routes in `api/session_files.py` |
+| `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`, refusing non-local synced Code stubs with `409 code_session_not_local`), one-level lazy tree listing, content reads and single byte ranges for explicitly attached files or descendants of readable attached folders (`O_NOFOLLOW`, regular files, size caps; full PDFs stream in 64 KiB chunks), and viewer-state saves; routes in `api/session_files.py` |
+| `proposals.py` | Shared checks for saved Chat proposals, selected item IDs and outcome markers. Graph and settings services each check their own snapshots before applying changes. |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
 | `stats.py` | `StatsService` and `session_stats`: the stats route's numbers, folded from the saved entries and the session's usage rows |
@@ -40,7 +44,7 @@ Frontend, `app/src/`:
 | `lib/components/stats-bar.svelte`, `lib/session/session-stats.svelte.ts`, `stats-format.ts` | the usage row under the composer and its Session stats popover; `SessionStatsReader` reads one session's stats single-flight |
 | `lib/components/session-list.svelte`, `new-session.svelte`, `rename-session.svelte` | sidebar rows, the new-session screen, rename |
 | `lib/session/session-rows.svelte.ts` | `SessionRows`: the sidebar's rows; one full read to start or recover, then one row read per changed session, one round at a time |
-| `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree, tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar ([frontend shell](frontend-shell.md)); the composer's removable quote chips (`FileReference[]`) and `learner-message.svelte` citation cards (read-only everywhere; they do not open the file) belong to `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` |
+| `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`copy-path-button.svelte`), tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); quote chips and cards live in `lib/references/` (`reference-chips.svelte` in the composer and both docks; `reference-card.svelte` in learner messages, answered cards and thinking cards; read-only everywhere, they do not open the file), and `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` use them |
 | `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
 
 ## How it works
@@ -54,11 +58,19 @@ Frontend, `app/src/`:
   messages and skips `problem-dismissed`, and settlement skips extraction.
 - **Chat sessions** (`kind = "chat"`) run the `chat` role (the strong slot) with the read-only
   inspection tools, `prepare_session` (in `STREAMED_RESULT_TOOLS` so Launch Card metadata streams
-  live), learner-file tools, `research`/`pdf` jobs, and plugin toolsets targeting `"chat"`.
+  live), `propose_settings_change`, `propose_graph_changes`, learner-file tools, `research`/`pdf` jobs, and plugin toolsets targeting `"chat"`.
+  The app supplies a Chat tool factory so each Chat turn checks current MCP availability.
   `TurnService` skips probe handoffs for `chat`, `SessionService` reports `coverage = None`, and
   `turn-settled` carries `kind` so plugin observers ignore Chat turns while sidebar/stats refresh
   normally.
-- **Settings proposals** (`api/settings_proposals.py`). Apply and dismiss re-read the proposal
+- **Session launch.** New sessions, prepared sessions and station practice share model readiness,
+  opening-message storage and launch errors in `opening.ts`. Prepared cards keep the two request
+  IDs in session storage until navigation succeeds. Retrying a lost reply after a reload reuses
+  the same ID. Starting outside a missing folder uses a separate ID because the request changed.
+- **Proposal cards.** Graph and settings cards share `ProposalDecision` for selections, pending
+  actions, errors and replies. The saved outcome in the transcript takes precedence over a local
+  reply. Each card still interprets its own item details and handles the effects of applying them.
+- **Settings proposals** (`api/proposals.py`). Apply and dismiss re-read the proposal
   from the saved tool result and refuse while a turn, compaction, or another apply runs. Apply
   checks each ticked item against its snapshot, writes it through `ProviderService`, the prompt
   override service, or the MCP Servers plugin (`plugins/mcp_servers.py`), and records `applied`,
@@ -72,9 +84,20 @@ Frontend, `app/src/`:
   (if any), and the `session_create_requests` receipt commit in one SQLite transaction. An unknown
   folder answers 400 "Folder no longer exists." without caching the request id; retrying a
   committed `client_request_id` returns the existing session without creating a duplicate.
+  Concurrent retries with the same ID stay serialized even when the first request is refused.
+- **Title and model changes.** A combined PATCH validates both fields before writing. SQLite
+  returns the updated session for one sync record and the service publishes one `chats-changed`
+  event. A model-only update leaves any concurrent rename intact.
+- **Turn startup.** `TurnService.start` returns `Refused` or the accepted `TurnState`. A successful
+  answer can leave sibling questions pending. In that case `run` stays empty and no agent starts.
+  Input appends and the pre-compaction retry snapshot stay local to preparation.
+  Validation, compaction and claim share one transcript. When the store replaces its entry list,
+  claim recomputes the role and history-dependent input. Steering also checks the live queue.
+  A dismissal during summarization can invalidate an answer before the turn starts.
 - **Write-ahead.** The input is saved before inference, so a crash never loses what the learner
   sent. A refusal from `validate`, `model_gate`, or the claim saves nothing; an exception in a
   later stage (for example `build_agent`) returns 500 after the input is already saved.
+  Interrupting preparation after the claim closes attached streams and releases the session.
 - **No request cap**, as in LH: a turn passes `UsageLimits(request_limit=None)` (Pydantic AI
   would otherwise stop it at 50 model requests); Stop is the learner's way out.
 - **One turn per session.** A second input gets 409; the controller waits a bounded time and
@@ -122,6 +145,63 @@ Frontend, `app/src/`:
 - **Titles.** The first accepted text input starts a foreground cheap-slot call in parallel with
   the turn. A successful title replaces the current one, including a rename made before it
   arrived; a failure keeps whatever title the session has, with no retry.
+
+## Turns on Google Antigravity
+
+A Teaching, Practice, or Chat session whose model is Antigravity skips the Pydantic AI loop: `TurnService.run` hands the
+turn to `AgyTurn`, and `agy` runs the loop itself. Saving, `TurnEvent`s, `settle`, and compaction
+are the shared ones.
+
+- **Tools.** `agy` calls the role’s tools and plugin tools over `POST /api/antigravity/mcp`
+  (stateless streamable HTTP, `AGENT_PATHS`, no cookie). The bearer token is random per
+  conversation, compared safely, and live before `session/new` discovers tools, through the end
+  of its turn. The route is available in desktop, browser and server modes, with its own bearer
+  check. One Pydantic AI run captures instructions and tools, then hosts MCP calls in batches;
+  calls arriving during execution wait for the next batch. Toolsets keep their run state and
+  retries. Plugin admission, validation, errors, images (`ToolReturnPart.files`), and `details`
+  use the normal tool machinery; saved results come from execution, not ACP. Every accepted call
+  receives one result, including ACP failures, fatal execution errors and cancellation. An
+  Antigravity-only capability ends a tool 170 seconds after its MCP request with a tool failure
+  before `agy`'s 180-second MCP timeout, including for plugin toolsets; later tools can still run.
+- **Matching.** An MCP request carries no ACP call id, so it belongs to the oldest permitted,
+  unstarted ACP call with the same tool name and arguments, else the same name; with none it is
+  refused. `agy`'s own tools are rejected at `session/request_permission` and never saved.
+- **Replies** are cut as in the normal loop. Steers, job results, and side updates are taken when
+  the last running tool call of a reply finishes. With actual updates, the reply ends before
+  those updates are saved and sent as a new `session/prompt`, written to ACP before the MCP result
+  returns. Without updates, the reply stays open until the next chunk or call, or prompt completion;
+  final usage and stop reason are then known before `message_end`. **Stop** revokes the token,
+  cancels and awaits handlers and the tool run, and bounds the
+  cancel send plus prompt completion by three seconds before killing and tearing down the process.
+  Slow toolset teardown is awaited without cancelling it a second time. The reply is saved `aborted`. Session prompts have no progress deadline.
+- **Questions and problems.** The hosted run resolves deferrals immediately but stays alive.
+  `AgyTurn` judges all question/problem calls in the ACP reply across hosted batches. All posed
+  questions, all posed problems, or a clean prober `probe_done` mark the turn as ending before
+  the MCP result returns. `.agents/hooks.json` runs a `PreInvocation` command that drains stdin
+  and returns strict JSON: terminate when `.agents/turn-ending` exists, otherwise `{}`. It also
+  counts model invocations: calls in one invocation share a reply, even announced late. Invalid
+  questions clear the marker. Ending turns keep steers, jobs, and side updates queued. Posed
+  questions are saved without results; a continuing invalid batch saves their placeholder returns.
+  Problems retain their acknowledgement and validated arguments; `conclude` continues normally.
+  The marker is removed before every prompt and after settlement. If the hook fails, the first
+  extra text or thought is dropped, later calls are refused, and ACP cancel gets three seconds to
+  finish; a process that responds stays reusable, one that errors or ignores it is discarded. `cancelled` then counts as a normal question end. Shared `settle`
+  performs the probe-to-teacher handoff, reseeding once because the prompt and tools change.
+- **Usage and context.** One usage record per finished `session/prompt`; the last reply's entry
+  usage is set before `message_end` and carries context size from `usage_update`, even if the
+  prompt result omits usage, so compaction and the meter stay right.
+- **Conversations.** Entries stay the source of truth. A live conversation is reused (only the new
+  messages are sent) when the model, thinking level, instructions, and tools are unchanged, the last
+  turn ended normally, and the projected history starts with what it has seen. Otherwise (restart,
+  Retry, model change, compaction) a fresh process gets the history rendered as text before the new
+  message. Fingerprints split individual tool returns and omit unanswered `interrupted` stand-ins,
+  so a new answer (or several sibling answers) is sent with its result label without replaying
+  other results from the same reply. It closes after 5 idle minutes, on session delete, and at shutdown. A crash ends the
+  reply with `error`; ACP `session/resume` is not used.
+- **MCP base URL.** `VerstehenServer.startup` supplies the bound host and listening port;
+  loopback and wildcard binds use `127.0.0.1`, otherwise callbacks use the bound host.
+- **Startup and idle close.** Launch, initialize, `session/new` and model selection share a
+  30-second deadline. A queued idle close checks idleness again immediately before removal.
 
 ## Turn minimap
 
@@ -230,17 +310,31 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   button, localized finish time, and folded `SideEntryButton`), and learner messages render a
   hover/focus/touch timestamp + Copy footer.
 
-- **Session files:** a Teaching, Practice, or Chat session can have attached folders and files
-  (`session_files`, laptop-only, never synced). `UserEntry.references` (up to 5 `FileReference`
+- **Session files:** any local desktop session (`teach`, `practice`, `chat`, or `code`) can have
+  attached folders and files (`session_files`, laptop-only, never synced; non-local synced Code
+  stubs return `409 code_session_not_local`). `UserEntry.references` (up to 5 `FileReference`
   items: `path`, `name`, optional `page`, optional `quote` of at most 4,000 characters) are saved
-  on the learner's entry by normal sends and mid-turn steers, formatted above the text by
-  projection, compaction, side chat, and the Chat transcript, and synced with the entry. Each turn's
-  instructions list the attached paths (`attached_files_block`, nothing when none, never the live
-  page, so prompt caching holds). Detaching never touches disk. A sidebar folder can have
-  attachments too (`folder_files`, never synced): every non-Code session placed in that folder or
-  below reads them live, after its own, nearest folder first (`SessionFilesStore.roots`, used by the
+  on the learner's entry by normal sends and mid-turn steers in Teaching/Practice/Chat, formatted
+  above the text by projection, compaction, side chat, and the Chat transcript, and synced with the
+  entry. A reference is a `FileReference` or a `LessonReference` (`entry_id` of the tutor message,
+  required non-empty `quote` under the same 4,000-unit limit), told apart by required fields; one
+  `format_references` writes both (`[Quoted from an earlier tutor message]` for a lesson quote).
+  **Lesson quotes:** selecting tutor text (messages, and question and problem text in docks and
+  cards, marked by `data-source-entry-id`) offers **Ask** (quote) and **Side chat** on one shared
+  toolbar (`selection-toolbar.svelte`; the lesson and file wrappers only find the selection). **Ask**
+  goes to the field that is open: the composer; the open question's notes (`QuestionAnswer.references`,
+  at most 5, read by the model as `quotes`, shown in the answered card); or the open problem's
+  thinking (`details.references` of the `practice-thinking` marker, quotes above the notes in its
+  content). `SessionController` keeps composer quotes in `pendingReferences` and dock quotes per
+  question key or problem call id, so neither leaks into the other; a refused submit keeps them. The
+  streaming message's `data-source-entry-id` is the id the reply is saved under. Each turn's instructions list the attached paths (`attached_files_block`, nothing when none,
+  never the live page, so prompt caching holds). Detaching never touches disk. A sidebar folder can
+  have attachments too (`folder_files`, never synced): every session placed in that folder or below
+  reads them live, after its own, nearest folder first (`SessionFilesStore.roots`, used by the
   tools, jobs, instructions, and the Files panel). An inherited root cannot be detached from the
-  session; moving the session changes it at once.
+  session; moving the session changes it at once. Code sessions expose `Files` viewer-only (no
+  Side chat, Ask/quote actions, or Code agent prompt/MCP wiring); all sessions and folder-files
+  dialogs have a **Copy path** action on every attached or browsed file and folder.
 
 ## Collaborators
 
@@ -260,3 +354,5 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
 - **Reserve the handoff before publishing settlement.** The reservation keeps
   `turn_in_flight = true` and holds stream listeners on `handoff_ready` until the Teacher claims
   the turn or the start fails. The frontend follows the server-started turn.
+
+**Graph proposals** (`api/proposals.py`, `session/graph_proposals.py`): the saved `propose_graph_changes` result is the sole apply input. Shared helpers in `session/proposals.py` check the saved result, idle/undecided state and build outcome markers for both settings and graph proposals. Preview and Apply use separate drafts that copy the node and chain lists and the positions map. Graph edits replace affected rows so a failed item cannot modify the saved ledger. Graph Apply takes `ExtractionService.deleting_graph` before recording anything; a running extraction returns 409 and leaves the card open. It reserves the session, rechecks its existence inside one GraphStore transaction, compares every selected item's snapshot to the transaction's initial ledger, then applies valid items. Unticked items are dismissed; a chain needs its selected, successfully applied local ideas. Graph rows and the `graph-proposal-outcome` marker commit together. Dismiss writes only the marker and is allowed during extraction. Both cards share `chat/proposal-shell.svelte`; graph checkboxes disable a chain until its new ideas are selected. Saved outcomes survive reload and project per-item applied/stale/failed/dismissed results into the agent's next turn.

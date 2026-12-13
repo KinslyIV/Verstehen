@@ -3,7 +3,7 @@ export const mainPick: ModelPick = { account: 'fake', model: 'fake', thinking_le
 export const titlePick: ModelPick = { account: 'fake', model: 'fake-title', thinking_level: 'low' };
 export const testSettings: Settings = {
 	models: { strong: mainPick, cheap: titlePick, vision: mainPick },
-	background: { chatgpt: true, claude_code: true }
+	background: { chatgpt: true, claude_code: true, antigravity: true }
 };
 export const testCatalog: ModelCatalog = {
 	slots: testSettings.models!,

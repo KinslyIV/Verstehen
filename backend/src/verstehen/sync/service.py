@@ -1,17 +1,17 @@
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
-from contextlib import AsyncExitStack, asynccontextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import UTC, datetime
+from itertools import chain
 from pathlib import Path
-from typing import Any
 
 import httpx2
 from pydantic import BaseModel, Field
 
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.session.events import Notification, Notifications
-from verstehen.session.runtime import RuntimeRegistry
+from verstehen.session.runtime import RuntimeRegistry, SessionRuntime
 from verstehen.store.database import wait_for_completion
 from verstehen.store.sync import (
     AcceptedChange,
@@ -50,6 +50,69 @@ class ConnectionSnapshot(BaseModel):
     ssh_port: int | None = None
 
 
+def emit_sync_notifications(
+    notifications: Notifications, summary: ApplySummary
+) -> None:
+    for kind, session_ids in (
+        ("chats-changed", summary.chats_changed),
+        ("jobs-changed", summary.jobs_changed),
+        ("side-chats-changed", summary.side_chats_changed),
+    ):
+        for sid in sorted(session_ids):
+            notifications.publish(
+                Notification(type=kind, session_id=sid, from_sync=True)
+            )
+    if summary.graph_revision is not None:
+        notifications.publish(
+            Notification(
+                type="graph-changed",
+                revision=summary.graph_revision,
+                from_sync=True,
+            )
+        )
+
+
+def _is_busy(runtime: SessionRuntime) -> bool:
+    return runtime.run is not None or runtime.compaction is not None
+
+
+@asynccontextmanager
+async def lock_sync_sessions(
+    runtimes: RuntimeRegistry, session_ids: set[str]
+) -> AsyncIterator[set[str]]:
+    """Lock affected sessions in ID order and report which changes must wait."""
+    async with AsyncExitStack() as stack:
+        busy: set[str] = set()
+        for sid in sorted(session_ids):
+            runtime = runtimes.get(sid)
+            await stack.enter_async_context(runtime.lock)
+            if _is_busy(runtime):
+                busy.add(sid)
+        yield busy
+
+
+class SyncRefused(Exception):
+    """The server will not sync with this device; the status says why."""
+
+    def __init__(self, message: str, status: SyncStatus = "error"):
+        super().__init__(message)
+        self.status: SyncStatus = status
+
+
+def _check_response(response: httpx2.Response) -> None:
+    if response.status_code == 409:
+        body = response.json()
+        if body.get("code") == "schema_mismatch":
+            message = body.get("error", "Schema version mismatch; update Verstehen.")
+            raise SyncRefused(message, "update_required")
+        if body.get("code") == "missing_images":
+            message = body.get("error", "Referenced image blobs missing on server.")
+            raise SyncRefused(message)
+    if response.status_code == 401:
+        raise SyncRefused("Device token was rejected or revoked.")
+    response.raise_for_status()
+
+
 class SyncService:
     """Coordinate laptop two-way sync: pull-first cycle, SSE listener, and active-turn deferral."""
 
@@ -86,7 +149,6 @@ class SyncService:
         self._backoff_schedule = backoff_schedule
         self._release_code_sessions = release_code_sessions
         self._releases: set[asyncio.Task[None]] = set()
-        self._applies: set[asyncio.Future[ApplySummary]] = set()
 
         self.lifecycle_lock = asyncio.Lock()
         self.connection_generation = 0
@@ -95,20 +157,17 @@ class SyncService:
         self._pinned_pull_hashes: set[str] = set()
         self._seen_seq: int = 0
         self._closed = False
-        self._debounce_handle: asyncio.TimerHandle | None = None
-        self._push_task: asyncio.Task[None] | None = None
+        self._local_changed = asyncio.Event()
         self._local_watch_task: asyncio.Task[None] | None = None
         self._sse_task: asyncio.Task[None] | None = None
         self._fallback_task: asyncio.Task[None] | None = None
 
     def live_image_hashes(self) -> set[str]:
         """Blobs a pull is downloading or a deferred session still needs; deleting another session keeps them."""
-        deferred = {
-            sha256
-            for queue in self._deferred.values()
-            for sha256, _ in extract_image_refs(queue)
+        queued = chain.from_iterable(self._deferred.values())
+        return self._pinned_pull_hashes | {
+            sha256 for sha256, _ in extract_image_refs(queued)
         }
-        return set(self._pinned_pull_hashes) | deferred
 
     @property
     def deferred_sessions(self) -> list[str]:
@@ -127,28 +186,15 @@ class SyncService:
         if self._fallback_task is None or self._fallback_task.done():
             self._fallback_task = asyncio.create_task(self._fallback_loop())
 
+    async def _cancel_loops(self, *others: asyncio.Task[None] | None) -> None:
+        """Cancel the remote loops, and any other given task, and wait for them to stop."""
+        tasks = [t for t in (self._sse_task, self._fallback_task, *others) if t]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     def publish_status_changed(self) -> None:
         self.notifications.publish(Notification(type="sync-status-changed"))
-
-    async def _update_state(
-        self,
-        *,
-        status: SyncStatus | None = None,
-        last_error: str | None = None,
-        clear_error: bool = False,
-        last_sync_at: datetime | None = None,
-        last_pushed_seq: int | None = None,
-        last_pulled_seq: int | None = None,
-    ) -> None:
-        await self.sync_store.update_state(
-            status=status,
-            last_error=last_error,
-            clear_error=clear_error,
-            last_sync_at=last_sync_at,
-            last_pushed_seq=last_pushed_seq,
-            last_pulled_seq=last_pulled_seq,
-        )
-        self.publish_status_changed()
 
     async def configure(
         self,
@@ -186,30 +232,27 @@ class SyncService:
         self.sync_store.configure_committed = False
         try:
             if switching:
-                await self._stop_remote_loops()
+                await self._cancel_loops()
             async with self._sync_lock, self._prompt_lock:
                 previous_token = self.credentials_store.sync_token()
                 self.credentials_store.set_sync_token(token)
                 try:
-                    state = await self.sync_store.configure(
+                    await self.sync_store.configure(
                         cleaned_url,
                         ssh_user=ssh_user,
                         ssh_port=ssh_port,
                         server_device_id=server_device_id,
                     )
-                except BaseException:
+                finally:
                     if not self.sync_store.configure_committed:
                         self.credentials_store.set_sync_token(previous_token)
-                    raise
-                finally:
-                    if switching and self.sync_store.configure_committed:
+                    elif switching:
                         self._deferred.clear()
                         self._seen_seq = 0
                 await self.sync_store.seed_initial_snapshot(
                     keep_prompt_changes=not switching
                 )
                 await record_prompt_snapshot(self.sync_store, self.data_dir)
-                self._seen_seq = state.last_pulled_seq
         finally:
             if self.sync_store.configure_committed or previous.server_url:
                 self._ensure_remote_loops()
@@ -241,39 +284,27 @@ class SyncService:
         self.publish_status_changed()
         return state
 
-    async def _stop_remote_loops(self) -> None:
-        if self._debounce_handle is not None:
-            self._debounce_handle.cancel()
-            self._debounce_handle = None
-        current = asyncio.current_task()
-        remote_tasks = [
-            task
-            for task in (self._push_task, self._sse_task, self._fallback_task)
-            if task is not None and not task.done() and task is not current
-        ]
-        for task in remote_tasks:
-            task.cancel()
-        if remote_tasks:
-            await asyncio.gather(*remote_tasks, return_exceptions=True)
+    def _client(self, server_url: str, token: str) -> httpx2.AsyncClient:
+        client = self._client_factory()
+        client.base_url = server_url
+        client.headers["Authorization"] = f"Bearer {token}"
+        return client
 
     async def disconnect(self) -> SyncState:
         """Stop remote sync loops, best-effort revoke server device, and clear sync config."""
         async with self.lifecycle_lock:
             self.connection_generation += 1
-            await self._stop_remote_loops()
+            await self._cancel_loops()
             async with self._sync_lock:
                 state = await self.sync_store.read_state()
                 token = self.credentials_store.sync_token()
                 if state.server_url and state.server_device_id and token:
-                    try:
-                        async with self._client_factory() as client:
+                    with suppress(Exception):
+                        async with self._client(state.server_url, token) as client:
                             await client.delete(
-                                f"{state.server_url}/api/auth/devices/{state.server_device_id}",
-                                headers={"Authorization": f"Bearer {token}"},
+                                f"/api/auth/devices/{state.server_device_id}",
                                 timeout=5.0,
                             )
-                    except Exception:
-                        pass
                 self.credentials_store.set_sync_token(None)
                 self._deferred.clear()
                 self._seen_seq = 0
@@ -282,49 +313,24 @@ class SyncService:
                 return cleared
 
     def notify_local_change(self) -> None:
-        """Schedule a debounced sync after a local SQLite commit settles."""
-        if self._closed:
-            return
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        if self._debounce_handle is not None:
-            self._debounce_handle.cancel()
-        self._debounce_handle = loop.call_later(
-            self._debounce_seconds, self._trigger_debounced_sync
-        )
-
-    def _trigger_debounced_sync(self) -> None:
-        self._debounce_handle = None
-        if self._closed:
-            return
-        if self._push_task is None or self._push_task.done():
-            self._push_task = asyncio.create_task(self._safe_sync_now())
+        """Ask for a sync once local SQLite commits have been quiet for the debounce window."""
+        self._local_changed.set()
 
     async def _safe_sync_now(self) -> None:
         try:
             await self.sync_now()
-        except asyncio.CancelledError:
-            raise
         except Exception:
             logger.exception("Background sync cycle failed")
 
     async def _watch_local_events(self) -> None:
         async for event in self.notifications.subscribe():
-            if event is None or event.from_sync:
+            if event is None or event.from_sync or not event.session_id:
                 continue
-            settled_turn = event.type == "turn-settled" and bool(event.session_id)
-            ended_compaction = (
-                event.type == "compaction-changed"
-                and event.running is False
-                and bool(event.session_id)
-            )
-            if settled_turn or ended_compaction:
+            if event.type == "turn-settled" or (
+                event.type == "compaction-changed" and event.running is False
+            ):
                 try:
                     await self.flush_deferred(event.session_id)
-                except asyncio.CancelledError:
-                    raise
                 except Exception:
                     logger.exception(
                         "Deferred sync flush failed for session %s", event.session_id
@@ -332,11 +338,18 @@ class SyncService:
                 self.notify_local_change()
 
     async def _fallback_loop(self) -> None:
+        """Debounce local writes without postponing the periodic sync indefinitely."""
+        clock = asyncio.get_running_loop().time
+        deadline = wake_at = clock() + self._fallback_seconds
         while not self._closed:
-            await asyncio.sleep(self._fallback_seconds)
-            state = await self.sync_store.read_state()
-            if state.server_url and self.credentials_store.sync_token():
+            try:
+                async with asyncio.timeout_at(wake_at):
+                    await self._local_changed.wait()
+                self._local_changed.clear()
+                wake_at = min(clock() + self._debounce_seconds, deadline)
+            except TimeoutError:
                 await self._safe_sync_now()
+                deadline = wake_at = clock() + self._fallback_seconds
 
     async def _sse_loop(self) -> None:
         attempt = 0
@@ -346,87 +359,66 @@ class SyncService:
             if not state.server_url or not token:
                 await asyncio.sleep(2.0)
                 continue
-            try:
-                async with self._client_factory() as client:
+            with suppress(Exception):
+                async with self._client(state.server_url, token) as client:
                     async with client.stream(
-                        "GET",
-                        f"{state.server_url}/api/events",
-                        headers={"Authorization": f"Bearer {token}"},
-                        timeout=None,
+                        "GET", "/api/events", timeout=None
                     ) as response:
-                        if response.status_code != 200:
-                            raise httpx2.HTTPError(f"SSE status {response.status_code}")
+                        response.raise_for_status()
                         await self._safe_sync_now()
                         event_name = ""
-                        in_frame = False
                         async for line in response.aiter_lines():
-                            if self._closed:
-                                return
-                            if line.startswith(":"):
-                                attempt = 0
-                            elif line.startswith("event:"):
+                            if line.startswith("event:"):
                                 event_name = line.partition(":")[2].strip()
-                                in_frame = True
-                            elif line.startswith("data:"):
-                                in_frame = True
-                            elif line == "":
-                                if in_frame:
-                                    attempt = 0
-                                    if event_name == "sync-changed":
-                                        await self._safe_sync_now()
+                            elif line.startswith(("data:", ":")):
+                                attempt = 0
+                            elif not line:
+                                if event_name == "sync-changed":
+                                    await self._safe_sync_now()
                                 event_name = ""
-                                in_frame = False
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                pass
-            if self._closed:
-                return
             delay = self._backoff_schedule[
                 min(attempt, len(self._backoff_schedule) - 1)
             ]
             attempt += 1
             await asyncio.sleep(delay)
 
-    async def _scan_local_prompts(self) -> None:
-        async with self._prompt_lock:
-            await record_prompt_snapshot(self.sync_store, self.data_dir)
+    def _make_prompt_hooks(self):
+        return make_prompt_tx_hooks(self.data_dir)
 
     async def _apply_pulled(
         self,
         changes: list[SyncChange],
-        bookkeeping: Callable[[], None],
-        **options: Any,
+        deferred: dict[str, list[SyncChange]],
+        seen_seq: int,
     ) -> ApplySummary:
-        """Apply pulled changes as one task: the commit, the caller's bookkeeping, the release of deleted
-        Code sessions, and the notifications. A cancelled caller keeps its locks until the task settles.
+        """Commit changes, then advance both pull cursors. A cancelled caller
+        keeps its locks until the commit and its follow-up have settled.
         """
-        work = asyncio.ensure_future(
-            self._apply_and_follow_up(changes, bookkeeping, options)
-        )
-        self._applies.add(work)
-        work.add_done_callback(self._applies.discard)
-        if await wait_for_completion(work):
-            work.exception()
-            raise asyncio.CancelledError
-        return work.result()
-
-    async def _apply_and_follow_up(
-        self,
-        changes: list[SyncChange],
-        bookkeeping: Callable[[], None],
-        options: dict[str, Any],
-    ) -> ApplySummary:
-        summary = await self.sync_store.apply_pulled_changes(changes, **options)
-        bookkeeping()
-        if summary.deleted_code_sessions and self._release_code_sessions is not None:
-            release = asyncio.create_task(
-                self._release_deleted(summary.deleted_code_sessions)
+        deferred_seqs = [c.change_seq for queue in deferred.values() for c in queue]
+        write_winners, rollback_winners = self._make_prompt_hooks()
+        async with self._edit_lock, self._images_lock:
+            work = asyncio.create_task(
+                self.sync_store.apply_pulled_changes(
+                    changes,
+                    advance_pulled_seq=min(deferred_seqs, default=seen_seq + 1) - 1,
+                    on_prompt_winners=write_winners,
+                    on_prompt_rollback=rollback_winners,
+                )
             )
-            self._releases.add(release)
-            release.add_done_callback(self._releases.discard)
-        self._emit_summary_notifications(summary)
-        return summary
+            cancelled = await wait_for_completion(work)
+            if work.exception() is None:
+                summary = work.result()
+                self._seen_seq, self._deferred = seen_seq, deferred
+                if summary.deleted_code_sessions and self._release_code_sessions:
+                    release = asyncio.create_task(
+                        self._release_deleted(summary.deleted_code_sessions)
+                    )
+                    self._releases.add(release)
+                    release.add_done_callback(self._releases.discard)
+                emit_sync_notifications(self.notifications, summary)
+            if cancelled:
+                raise asyncio.CancelledError
+            return work.result()
 
     async def _release_deleted(self, session_ids: set[str]) -> None:
         assert self._release_code_sessions is not None
@@ -440,73 +432,18 @@ class SyncService:
         if self._releases:
             await asyncio.wait(set(self._releases))
 
-    def _emit_summary_notifications(self, summary: ApplySummary) -> None:
-        for sid in sorted(summary.chats_changed):
-            self.notifications.publish(
-                Notification(type="chats-changed", session_id=sid, from_sync=True)
-            )
-        for sid in sorted(summary.jobs_changed):
-            self.notifications.publish(
-                Notification(type="jobs-changed", session_id=sid, from_sync=True)
-            )
-        for sid in sorted(summary.side_chats_changed):
-            self.notifications.publish(
-                Notification(type="side-chats-changed", session_id=sid, from_sync=True)
-            )
-        if summary.graph_revision is not None:
-            self.notifications.publish(
-                Notification(
-                    type="graph-changed",
-                    revision=summary.graph_revision,
-                    from_sync=True,
-                )
-            )
-
-    def _make_prompt_hooks(self):
-        return make_prompt_tx_hooks(self.data_dir)
-
-    @staticmethod
-    def _compute_db_cursor(deferred: dict[str, list[SyncChange]], seen_seq: int) -> int:
-        if not deferred:
-            return seen_seq
-        earliest = min(
-            change.change_seq for queue in deferred.values() for change in queue
-        )
-        return max(0, earliest - 1)
-
-    @asynccontextmanager
-    async def _held_images_lock(self, changes: list[SyncChange]):
-        """Hold the images lock while committing changes that reference image blobs."""
-        if not extract_image_refs(changes):
-            yield
-            return
-        async with self._images_lock:
-            yield
-
     async def _flush_deferred_unlocked(self, session_id: str) -> int:
         queued = self._deferred.get(session_id)
         if not queued:
             return 0
-        runtime = self.runtimes.get(session_id)
-        async with self._prompt_lock:
-            write_winners, rollback_winners = self._make_prompt_hooks()
-            async with runtime.lock:
-                if runtime.run is not None or runtime.compaction is not None:
-                    return 0
-                remaining = {k: v for k, v in self._deferred.items() if k != session_id}
-                cursor = self._compute_db_cursor(remaining, self._seen_seq)
-
-                def forget_deferred() -> None:
-                    self._deferred.pop(session_id, None)
-
-                async with self._edit_lock, self._held_images_lock(queued):
-                    summary = await self._apply_pulled(
-                        queued,
-                        forget_deferred,
-                        advance_pulled_seq=cursor,
-                        on_prompt_winners=write_winners,
-                        on_prompt_rollback=rollback_winners,
-                    )
+        async with (
+            self._prompt_lock,
+            lock_sync_sessions(self.runtimes, {session_id}) as busy,
+        ):
+            if busy:
+                return 0
+            remaining = {s: q for s, q in self._deferred.items() if s != session_id}
+            summary = await self._apply_pulled(queued, remaining, self._seen_seq)
         await self._wait_for_releases()
         return summary.applied
 
@@ -516,18 +453,12 @@ class SyncService:
             return await self._flush_deferred_unlocked(session_id)
 
     async def _download_missing_images(
-        self,
-        client: httpx2.AsyncClient,
-        server_url: str,
-        headers: dict[str, str],
-        changes: list[SyncChange],
+        self, client: httpx2.AsyncClient, image_refs: list[tuple[str, str]]
     ) -> None:
-        for sha256, ext in extract_image_refs(changes):
+        for sha256, ext in image_refs:
             if image_path(self.data_dir, sha256, ext).is_file():
                 continue
-            response = await client.get(
-                f"{server_url}/api/images/{sha256}.{ext}", headers=headers
-            )
+            response = await client.get(f"/api/images/{sha256}.{ext}")
             if response.status_code == 404:
                 raise RuntimeError(
                     f"Referenced image {sha256}.{ext} is missing on server."
@@ -538,11 +469,7 @@ class SyncService:
             )
 
     async def _upload_referenced_images(
-        self,
-        client: httpx2.AsyncClient,
-        server_url: str,
-        headers: dict[str, str],
-        changes: list[SyncChange],
+        self, client: httpx2.AsyncClient, changes: list[SyncChange]
     ) -> None:
         for sha256, ext in extract_image_refs(changes, self.data_dir):
             data = await asyncio.to_thread(read_local_image, self.data_dir, sha256, ext)
@@ -551,40 +478,11 @@ class SyncService:
                     f"Referenced image {sha256}.{ext} is missing locally."
                 )
             response = await client.post(
-                f"{server_url}/api/sync/images/{sha256}.{ext}",
+                f"/api/sync/images/{sha256}.{ext}",
                 content=data,
-                headers={**headers, "Content-Type": f"image/{ext}"},
+                headers={"Content-Type": f"image/{ext}"},
             )
             response.raise_for_status()
-
-    async def _handle_error_response(self, response: httpx2.Response) -> bool:
-        """Return True if the response represents a handled sync refusal."""
-        if response.status_code == 409:
-            body = response.json()
-            if body.get("code") == "schema_mismatch":
-                await self._update_state(
-                    status="update_required",
-                    last_error=body.get(
-                        "error", "Schema version mismatch; update Verstehen."
-                    ),
-                )
-                return True
-            if body.get("code") == "missing_images":
-                await self._update_state(
-                    status="error",
-                    last_error=body.get(
-                        "error", "Referenced image blobs missing on server."
-                    ),
-                )
-                return True
-        if response.status_code == 401:
-            await self._update_state(
-                status="error",
-                last_error="Device token was rejected or revoked.",
-            )
-            return True
-        response.raise_for_status()
-        return False
 
     async def sync_now(self) -> SyncState:
         """Run one full pull-then-push sync cycle against the configured server."""
@@ -593,218 +491,134 @@ class SyncService:
             token = self.credentials_store.sync_token()
             if not state.server_url or not token:
                 return state
-            server_url = state.server_url
-            headers = {"Authorization": f"Bearer {token}"}
             schema = await self.sync_store.schema_version()
             self._seen_seq = max(self._seen_seq, state.last_pulled_seq)
-            await self._update_state(status="syncing")
+            await self.sync_store.update_state(status="syncing")
+            self.publish_status_changed()
 
+            status: SyncStatus = "idle"
+            error: str | None = None
             try:
                 for sid in list(self._deferred):
                     try:
                         await self._flush_deferred_unlocked(sid)
-                    except asyncio.CancelledError:
-                        raise
                     except Exception:
                         logger.exception(
                             "Deferred sync retry failed for session %s", sid
                         )
-
-                await self._scan_local_prompts()
-
-                async with self._client_factory() as client:
-                    if not await self._pull_all(client, server_url, headers, schema):
-                        return await self.sync_store.read_state()
-                    if not await self._push_all(
-                        client, server_url, headers, state.device_id, schema
-                    ):
-                        return await self.sync_store.read_state()
-            except httpx2.HTTPError as error:
-                await self._update_state(status="offline", last_error=str(error))
-                return await self.sync_store.read_state()
-            except Exception as error:
+                async with self._prompt_lock:
+                    await record_prompt_snapshot(self.sync_store, self.data_dir)
+                async with self._client(state.server_url, token) as client:
+                    await self._pull_all(client, schema)
+                    await self._push_all(client, state.device_id, schema)
+            except SyncRefused as refusal:
+                status, error = refusal.status, str(refusal)
+            except httpx2.HTTPError as failure:
+                status, error = "offline", str(failure)
+            except Exception as failure:
                 logger.exception("Sync failed")
-                await self._update_state(status="error", last_error=str(error))
-                return await self.sync_store.read_state()
+                status, error = "error", str(failure)
 
-            await self._update_state(
-                status="idle", clear_error=True, last_sync_at=datetime.now(UTC)
+            succeeded = status == "idle"
+            await self.sync_store.update_state(
+                status=status,
+                last_error=error,
+                clear_error=succeeded,
+                last_sync_at=datetime.now(UTC) if succeeded else None,
             )
+            self.publish_status_changed()
             return await self.sync_store.read_state()
 
-    async def _pull_all(
-        self,
-        client: httpx2.AsyncClient,
-        server_url: str,
-        headers: dict[str, str],
-        schema: int,
-    ) -> bool:
-        while True:
+    async def _pull_all(self, client: httpx2.AsyncClient, schema: int) -> None:
+        has_more = True
+        while has_more:
             response = await client.get(
-                f"{server_url}/api/sync/pull",
+                "/api/sync/pull",
                 params={"since": self._seen_seq, "schema_version": schema},
-                headers=headers,
             )
-            if await self._handle_error_response(response):
-                return False
+            _check_response(response)
             data = response.json()
             server_schema = int(data["schema_version"])
             if server_schema != schema:
-                await self._update_state(
-                    status="update_required",
-                    last_error=f"Schema mismatch: local {schema}, server {server_schema}.",
+                raise SyncRefused(
+                    f"Schema mismatch: local {schema}, server {server_schema}.",
+                    "update_required",
                 )
-                return False
             changes = [SyncChange.model_validate(item) for item in data["changes"]]
-            latest_seq = int(data["latest_seq"])
-            has_more = bool(data["has_more"])
-            pull_hashes = {sha256 for sha256, _ in extract_image_refs(changes)}
-
+            image_refs = extract_image_refs(changes)
             try:
-                if pull_hashes:
-                    async with self._images_lock:
-                        self._pinned_pull_hashes |= pull_hashes
-                    await self._download_missing_images(
-                        client, server_url, headers, changes
-                    )
-                session_ids = sorted(
-                    {c.session_id for c in changes if c.session_id is not None}
-                )
-                async with self._prompt_lock:
-                    write_winners, rollback_winners = self._make_prompt_hooks()
-                    async with AsyncExitStack() as stack:
-                        for sid in session_ids:
-                            await stack.enter_async_context(self.runtimes.get(sid).lock)
-                        ready: list[SyncChange] = []
-                        new_deferred: dict[str, list[SyncChange]] = {}
-                        for change in changes:
-                            sid = change.session_id
-                            if sid is not None:
-                                runtime = self.runtimes.get(sid)
-                                is_busy = (
-                                    runtime.run is not None
-                                    or runtime.compaction is not None
-                                    or sid in self._deferred
-                                    or sid in new_deferred
-                                )
-                                if is_busy:
-                                    new_deferred.setdefault(sid, []).append(change)
-                                    continue
+                async with self._images_lock:
+                    self._pinned_pull_hashes.update(digest for digest, _ in image_refs)
+                await self._download_missing_images(client, image_refs)
+                session_ids = {
+                    c.session_id for c in changes if c.session_id is not None
+                }
+                async with (
+                    self._prompt_lock,
+                    lock_sync_sessions(self.runtimes, session_ids) as busy,
+                ):
+                    deferred = {s: q.copy() for s, q in self._deferred.items()}
+                    ready: list[SyncChange] = []
+                    for change in changes:
+                        sid = change.session_id
+                        if sid is not None and (sid in deferred or sid in busy):
+                            deferred.setdefault(sid, []).append(change)
+                        else:
                             ready.append(change)
-
-                        provisional_seen = max(self._seen_seq, latest_seq)
-                        provisional_deferred = {
-                            k: [*v] for k, v in self._deferred.items()
-                        }
-                        for sid, items in new_deferred.items():
-                            provisional_deferred.setdefault(sid, []).extend(items)
-                        db_cursor = self._compute_db_cursor(
-                            provisional_deferred, provisional_seen
-                        )
-
-                        def remember_pull() -> None:
-                            self._seen_seq = provisional_seen
-                            self._deferred = provisional_deferred
-
-                        async with (
-                            self._edit_lock,
-                            self._held_images_lock(changes),
-                        ):
-                            await self._apply_pulled(
-                                ready,
-                                remember_pull,
-                                advance_pulled_seq=db_cursor,
-                                on_prompt_winners=write_winners,
-                                on_prompt_rollback=rollback_winners,
-                            )
+                    seen_seq = max(self._seen_seq, int(data["latest_seq"]))
+                    await self._apply_pulled(ready, deferred, seen_seq)
             finally:
                 self._pinned_pull_hashes.clear()
-
             await self._wait_for_releases()
-            if not has_more:
-                return True
+            has_more = bool(data["has_more"])
 
     async def _push_all(
-        self,
-        client: httpx2.AsyncClient,
-        server_url: str,
-        headers: dict[str, str],
-        device_id: str,
-        schema: int,
-    ) -> bool:
+        self, client: httpx2.AsyncClient, device_id: str, schema: int
+    ) -> None:
         server_deferred: set[str] = set()
         while True:
-            local_busy = {
-                sid
-                for sid, rt in self.runtimes.runtimes.items()
-                if rt.run is not None or rt.compaction is not None
-            }
-            exclude = local_busy | set(self._deferred) | server_deferred
-            batch = await self.sync_store.list_pending_push(exclude_sessions=exclude)
+            busy = {s for s, rt in self.runtimes.runtimes.items() if _is_busy(rt)}
+            batch = await self.sync_store.list_pending_push(
+                exclude_sessions=busy | set(self._deferred) | server_deferred
+            )
             if not batch:
-                return True
-
+                return
             wire_batch = await asyncio.to_thread(
                 enrich_legacy_image_refs, batch, self.data_dir
             )
-            await self._upload_referenced_images(
-                client, server_url, headers, wire_batch
-            )
+            await self._upload_referenced_images(client, wire_batch)
             response = await client.post(
-                f"{server_url}/api/sync/push",
+                "/api/sync/push",
                 json={
                     "device_id": device_id,
                     "schema_version": schema,
                     "changes": [c.model_dump(mode="json") for c in wire_batch],
                 },
-                headers=headers,
             )
-            if await self._handle_error_response(response):
-                return False
+            _check_response(response)
             data = response.json()
             accepted = [
                 AcceptedChange.model_validate(item)
                 for item in data.get("accepted_changes", ())
             ]
-            deferred_ids = set(data.get("deferred_session_ids", ()))
-            prev_deferred_count = len(server_deferred)
-            server_deferred.update(deferred_ids)
-
+            newly_deferred = set(data.get("deferred_session_ids", ())) - server_deferred
+            server_deferred |= newly_deferred
             if accepted:
-                async with self._prompt_lock:
+                async with self._prompt_lock, self._edit_lock:
                     write_winners, rollback_winners = self._make_prompt_hooks()
-                    async with self._edit_lock:
-                        summary = await self.sync_store.mark_pushed_and_reconcile(
-                            batch,
-                            accepted,
-                            on_prompt_winners=write_winners,
-                            on_prompt_rollback=rollback_winners,
-                        )
-                self._emit_summary_notifications(summary)
-            elif len(server_deferred) > prev_deferred_count:
-                continue
-            else:
-                return True
+                    summary = await self.sync_store.mark_pushed_and_reconcile(
+                        batch,
+                        accepted,
+                        on_prompt_winners=write_winners,
+                        on_prompt_rollback=rollback_winners,
+                    )
+                emit_sync_notifications(self.notifications, summary)
+            elif not newly_deferred:
+                return
 
     async def close(self) -> None:
         self._closed = True
-        if self._debounce_handle is not None:
-            self._debounce_handle.cancel()
-            self._debounce_handle = None
-        tasks = [
-            task
-            for task in (
-                self._push_task,
-                self._local_watch_task,
-                self._sse_task,
-                self._fallback_task,
-            )
-            if task is not None
-        ]
-        for task in tasks:
-            task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
-        if self._applies:
-            await asyncio.wait(set(self._applies))
+        await self._cancel_loops(self._local_watch_task)
+        async with self._edit_lock:
+            pass
         await self._wait_for_releases()

@@ -2,7 +2,6 @@ import type { FileReference, PreviewKind } from '#lib/api/client.js';
 import { selectedText } from '#lib/sidechat/selection.js';
 import { SIDE_QUOTE_MAX_CHARS } from '#lib/sidechat/thread.js';
 
-export const MAX_REFERENCES = 5;
 export const MAX_REFERENCE_QUOTE_CHARS = SIDE_QUOTE_MAX_CHARS;
 const INTERACTIVE = 'button, input, textarea, select, [role="toolbar"]';
 

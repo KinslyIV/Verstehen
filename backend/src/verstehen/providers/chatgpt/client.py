@@ -1,10 +1,10 @@
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+import re
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx2
-from genai_prices.data_snapshot import get_snapshot
 from openai import APIError
 from pydantic_ai import RunContext
 from pydantic_ai.exceptions import ModelAPIError
@@ -19,6 +19,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.providers.openai_chatgpt import (
     CredentialsRefreshError,
@@ -35,8 +36,28 @@ if TYPE_CHECKING:
     from verstehen.providers.chatgpt.adapter import ChatGPTAccountAdapter
 
 
+VERSIONED_FAMILY = re.compile(r"gpt-(\d+)\.(\d+)-([a-z]+)")
+
+
+def known_family_profile(model_name: str) -> ModelProfile | None:
+    """Resolve a reasoning model newer than Pydantic AI as its family's newest known version."""
+    profile = OpenAIChatGPTProvider.model_profile(model_name)
+    match = VERSIONED_FAMILY.match(model_name)
+    if match is None or (profile and profile.get("supports_thinking")):
+        return profile
+    major, minor, family = match.groups()
+    for older in range(int(minor) - 1, -1, -1):
+        version = f"{major}.{older}" if older else major
+        known = OpenAIChatGPTProvider.model_profile(f"gpt-{version}-{family}")
+        if known and known.get("supports_thinking"):
+            return known
+    return profile
+
+
 class AccountProvider(OpenAIChatGPTProvider):
     """Keep Pydantic AI's refresh lifecycle, checking account removal at dispatch."""
+
+    model_profile = staticmethod(known_family_profile)
 
     def __init__(
         self, source: AccountCredentialSource, http_client: httpx2.AsyncClient
@@ -51,13 +72,7 @@ class AccountProvider(OpenAIChatGPTProvider):
 
 def catalog_model(
     model_id: str, name: str, provider: OpenAIChatGPTProvider
-) -> CatalogModel | None:
-    try:
-        get_snapshot().find_provider_model(
-            model_id, provider=None, provider_id="openai", provider_api_url=None
-        )
-    except LookupError:
-        return None
+) -> CatalogModel:
     model = OpenAIResponsesModel(model_id, provider=provider)
     profile = cast(OpenAIModelProfile, model.profile)
     efforts = profile.get("openai_reasoning_efforts", frozenset())
@@ -137,18 +152,10 @@ class AccountModel(WrapperModel):
         self.account_id = account_id
         self.source = source
 
-    async def request(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-    ) -> ModelResponse:
+    @contextmanager
+    def map_account_failure(self) -> Iterator[None]:
         try:
-            return await self.wrapped.request(
-                trim_chatgpt_images_to_budget(messages),
-                model_settings,
-                model_request_parameters,
-            )
+            yield
         except (
             APIError,
             ModelAPIError,
@@ -159,6 +166,19 @@ class AccountModel(WrapperModel):
                 self.account_id, error, self.source
             ) from None
 
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        with self.map_account_failure():
+            return await super().request(
+                trim_chatgpt_images_to_budget(messages),
+                model_settings,
+                model_request_parameters,
+            )
+
     @asynccontextmanager
     async def request_stream(
         self,
@@ -167,20 +187,11 @@ class AccountModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncIterator[StreamedResponse]:
-        try:
-            async with self.wrapped.request_stream(
+        with self.map_account_failure():
+            async with super().request_stream(
                 trim_chatgpt_images_to_budget(messages),
                 model_settings,
                 model_request_parameters,
                 run_context,
             ) as stream:
                 yield stream
-        except (
-            APIError,
-            ModelAPIError,
-            CredentialsRefreshError,
-            AccountUnavailable,
-        ) as error:
-            raise self.adapter.unavailable(
-                self.account_id, error, self.source
-            ) from None

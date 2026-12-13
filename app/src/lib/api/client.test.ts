@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import {
+	callPlugin,
 	deleteSession,
 	health,
 	listSessions,
@@ -17,6 +18,16 @@ test('health sends no token of its own: the shell supplies the cookie', async ()
 	vi.stubGlobal('fetch', request);
 	expect(await health()).toEqual({ status: 'ok' });
 	expect(request).toHaveBeenCalledWith('/api/health', { headers: {} });
+});
+
+test('a_plugin_call_sends_the_draft_as_it_was_when_called', async () => {
+	const request = vi.fn().mockResolvedValue(new Response('null'));
+	vi.stubGlobal('fetch', request);
+	const draft = { title: 'First' };
+	const saving = callPlugin('notes', 'save', draft);
+	draft.title = 'Second';
+	await saving;
+	expect(request.mock.calls[0][1].body).toBe('{"title":"First"}');
 });
 
 test('health reports an HTTP failure', async () => {
@@ -147,4 +158,34 @@ test('void_requests_drain_their_response_body_before_resolving', async () => {
 	await expect(refreshModels()).resolves.toBeUndefined();
 	await expect(deleteSession('s1', 'preserve-graph')).resolves.toBeUndefined();
 	expect(sessionResponse.bodyUsed).toBe(true);
+});
+
+test('json_bodies_are_serialized_with_a_json_content_type', async () => {
+	const { renameSession } = await import('./client');
+	const request = vi.fn().mockResolvedValue(new Response('{"title":"New"}'));
+	vi.stubGlobal('fetch', request);
+	expect(await renameSession('s1', 'New')).toEqual({ title: 'New' });
+	expect(request).toHaveBeenCalledWith('/api/sessions/s1', {
+		method: 'PATCH',
+		body: '{"title":"New"}',
+		headers: { 'content-type': 'application/json' }
+	});
+});
+
+test('settings_updates_save_the_latest_settings_and_skip_unchanged_ones', async () => {
+	const { updateSettings } = await import('./client');
+	const request = vi
+		.fn()
+		.mockImplementation((_url: string, init: RequestInit) =>
+			Promise.resolve(new Response(init.body ?? '{"quizzing":"free"}'))
+		);
+	vi.stubGlobal('fetch', request);
+	expect(await updateSettings((settings) => settings)).toEqual({ quizzing: 'free' });
+	expect(request).toHaveBeenCalledTimes(1);
+	await updateSettings((settings) => ({ ...settings, quizzing: 'choice' }));
+	expect(request).toHaveBeenLastCalledWith('/api/settings', {
+		method: 'PATCH',
+		body: '{"quizzing":"choice"}',
+		headers: { 'content-type': 'application/json' }
+	});
 });

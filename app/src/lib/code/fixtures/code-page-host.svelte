@@ -1,9 +1,13 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { onDestroy, type Snippet } from 'svelte';
+	import { SessionController } from '#lib/session/controller.svelte.js';
 	import { setPlanPanel } from '#lib/teaching/plan-panel.js';
 	import CodePage from '../code-page.svelte';
 
 	let controls = $state<Snippet | null>(null);
+	const controller = new SessionController('s1');
+	controller.record = { id: 's1', kind: 'code', entries: [], coverage: null } as never;
+	onDestroy(() => controller.dispose());
 	setPlanPanel({
 		watch: () => () => undefined,
 		open: () => undefined,
@@ -12,4 +16,4 @@
 </script>
 
 {#if controls}{@render controls()}{/if}
-<CodePage id="s1" />
+<CodePage {controller} />

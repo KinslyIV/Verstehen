@@ -1,13 +1,12 @@
 from typing import Annotated
 
-import httpx2
 from fastapi import APIRouter, Body, Depends, Request
 from pydantic import BaseModel, Field
-from starlette.responses import JSONResponse, Response
+from starlette.responses import Response
 
 from verstehen.api.auth import DeviceList, PairingCodeResponse
 from verstehen.api.sessions import ApiError, Ok
-from verstehen.api.sync_status import (
+from verstehen.api.sync import (
     SyncServiceDependency,
     SyncStatusResponse,
     SyncStoreDependency,
@@ -17,19 +16,15 @@ from verstehen.providers.accounts import Account
 from verstehen.providers.chatgpt.sign_in import SignInStatus
 from verstehen.providers.claude_code.binary import BinaryStatus
 from verstehen.sync.provision import (
-    HostKeyMismatchError,
-    InstallBusyError,
-    InstallMode,
+    ServerChatGPTSignInInput,
+    ServerInstallInput,
     ServerInstallService,
     ServerInstallStatus,
-    ServerOAuthBusyError,
-    ServerOAuthCancelledError,
     ServerOAuthService,
     ServerProxy,
-    ServerProxyError,
+    ServerSetupError,
     ServerSignInResponse,
-    SshAuthError,
-    SshUnreachableError,
+    json_object,
     trust_host_key,
     validate_host,
     validate_ssh_user,
@@ -65,16 +60,6 @@ router = APIRouter(
 )
 
 
-class ServerInstallInput(BaseModel):
-    host: str
-    server_port: int = Field(default=8420, ge=1, le=65535)
-    ssh_user: str
-    ssh_port: int = Field(default=22, ge=1, le=65535)
-    ssh_password: str | None = Field(default=None, repr=False)
-    device_name: str = "Laptop"
-    mode: InstallMode = "install"
-
-
 class TrustHostInput(BaseModel):
     host: str
     ssh_port: int = Field(default=22, ge=1, le=65535)
@@ -91,20 +76,6 @@ class ServerConnectInput(BaseModel):
     ssh_port: int | None = Field(default=None, ge=1, le=65535)
 
 
-class ServerChatGPTSignInInput(BaseModel):
-    account_id: str | None = None
-    ssh_user: str | None = None
-    ssh_port: int | None = Field(default=None, ge=1, le=65535)
-    ssh_password: str | None = Field(default=None, repr=False)
-
-
-def _proxy_error_response(error: ServerProxyError) -> JSONResponse:
-    body: dict[str, str] = {"error": error.message}
-    if error.code:
-        body["code"] = error.code
-    return JSONResponse(body, status_code=error.status_code)
-
-
 @router.post(
     "/api/server/install",
     status_code=202,
@@ -114,23 +85,7 @@ async def start_server_install(
     body: ServerInstallInput,
     install_service: ServerInstallDependency,
 ):
-    try:
-        status = install_service.start(
-            host=body.host,
-            server_port=body.server_port,
-            ssh_user=body.ssh_user,
-            ssh_port=body.ssh_port,
-            ssh_password=body.ssh_password,
-            device_name=body.device_name,
-            mode=body.mode,
-        )
-        return JSONResponse(status.model_dump(mode="json"), status_code=202)
-    except InstallBusyError as error:
-        return JSONResponse(
-            {"error": str(error), "code": "install_busy"}, status_code=409
-        )
-    except ValueError as error:
-        return JSONResponse({"error": str(error)}, status_code=400)
+    return install_service.start(body)
 
 
 @router.get("/api/server/install", response_model=ServerInstallStatus)
@@ -145,25 +100,14 @@ async def trust_server_host(
     body: TrustHostInput,
     install_service: ServerInstallDependency,
 ):
-    try:
-        await trust_host_key(
-            install_service.ssh_backend,
-            body.host,
-            body.ssh_port,
-            body.fingerprint_sha256,
-            install_service.known_hosts_path,
-        )
-        return Ok()
-    except ValueError as error:
-        return JSONResponse({"error": str(error)}, status_code=400)
-    except HostKeyMismatchError as error:
-        return JSONResponse(
-            {"error": str(error), "code": "host_key_mismatch"}, status_code=409
-        )
-    except SshUnreachableError as error:
-        return JSONResponse(
-            {"error": str(error), "code": "ssh_unreachable"}, status_code=502
-        )
+    await trust_host_key(
+        install_service.ssh_backend,
+        body.host,
+        body.ssh_port,
+        body.fingerprint_sha256,
+        install_service.known_hosts_path,
+    )
+    return Ok()
 
 
 @router.post("/api/server/connect", response_model=SyncStatusResponse)
@@ -173,92 +117,51 @@ async def connect_existing_server(
     sync_service: SyncServiceDependency,
     proxy: ServerProxyDependency,
 ):
-    try:
-        cleaned_host = validate_host(body.host)
-        cleaned_user = (
-            validate_ssh_user(body.ssh_user)
-            if body.ssh_user and body.ssh_user.strip()
-            else None
-        )
-    except ValueError as error:
-        return JSONResponse({"error": str(error)}, status_code=400)
-
+    host = validate_host(body.host)
+    ssh_user = (body.ssh_user or "").strip()
+    ssh_user = validate_ssh_user(ssh_user) if ssh_user else None
     pairing_code = (body.pairing_code or "").strip()
-    raw_token = (body.token or "").strip()
-    if not pairing_code and not raw_token:
-        return JSONResponse(
-            {"error": "Provide either a pairing code or a bearer token."},
-            status_code=400,
-        )
+    token = (body.token or "").strip()
+    if not pairing_code and not token:
+        raise ServerSetupError(400, "Provide either a pairing code or a bearer token.")
 
-    server_url = f"http://{cleaned_host}:{body.server_port}"
-    device_name = body.device_name.strip() or "Laptop"
-    resolved_token: str
-    resolved_device_id: str | None = None
-
-    try:
-        async with proxy.client_factory() as client:
-            if pairing_code:
-                resp = await client.post(
-                    f"{server_url}/api/auth/pair",
-                    json={"code": pairing_code, "device_name": device_name},
-                    timeout=10.0,
-                )
-                if resp.status_code >= 400:
-                    payload = (
-                        resp.json()
-                        if resp.headers.get("content-type", "").startswith(
-                            "application/json"
-                        )
-                        else {}
-                    )
-                    return JSONResponse(
-                        {
-                            "error": payload.get(
-                                "error", "Failed to pair with sync server."
-                            )
-                        },
-                        status_code=resp.status_code,
-                    )
-                paired = resp.json()
-                resolved_token = str(paired["token"])
-                resolved_device_id = str(paired["device_id"])
-            else:
-                resp = await client.get(
-                    f"{server_url}/api/auth/devices",
-                    headers={"Authorization": f"Bearer {raw_token}"},
-                    timeout=10.0,
-                )
-                if resp.status_code == 401:
-                    return JSONResponse(
-                        {
-                            "error": "Server rejected the bearer token.",
-                            "code": "server_unauthorized",
-                        },
-                        status_code=401,
-                    )
-                if resp.status_code >= 400:
-                    return JSONResponse(
-                        {"error": f"Server returned HTTP {resp.status_code}."},
-                        status_code=resp.status_code,
-                    )
-                resolved_token = raw_token
-                resolved_device_id = resp.json().get("current_device_id") or None
-    except (httpx2.HTTPError, OSError, TimeoutError) as error:
-        return JSONResponse(
-            {
-                "error": f"Could not reach sync server at {server_url}: {error}",
-                "code": "server_unreachable",
-            },
-            status_code=502,
+    server_url = f"http://{host}:{body.server_port}"
+    if pairing_code:
+        device_name = body.device_name.strip() or "Laptop"
+        response = await proxy.send(
+            "POST",
+            server_url,
+            "/api/auth/pair",
+            json_body={"code": pairing_code, "device_name": device_name},
+            timeout=10.0,
         )
+        if response.status_code >= 400:
+            message = json_object(response).get("error")
+            raise ServerSetupError(
+                response.status_code, message or "Failed to pair with sync server."
+            )
+        paired = response.json()
+        token, device_id = str(paired["token"]), str(paired["device_id"])
+    else:
+        response = await proxy.send(
+            "GET", server_url, "/api/auth/devices", token=token, timeout=10.0
+        )
+        if response.status_code == 401:
+            raise ServerSetupError(
+                401, "Server rejected the bearer token.", code="server_unauthorized"
+            )
+        if response.status_code >= 400:
+            raise ServerSetupError(
+                response.status_code, f"Server returned HTTP {response.status_code}."
+            )
+        device_id = response.json().get("current_device_id") or None
 
     await sync_service.configure(
         server_url,
-        resolved_token,
-        ssh_user=cleaned_user,
+        token,
+        ssh_user=ssh_user,
         ssh_port=body.ssh_port,
-        server_device_id=resolved_device_id,
+        server_device_id=device_id,
     )
     return await build_sync_status(sync_store, sync_service)
 
@@ -276,61 +179,23 @@ async def disconnect_server(
 
 @router.get("/api/server/accounts/claude-code", response_model=BinaryStatus)
 async def get_server_claude_code(proxy: ServerProxyDependency):
-    try:
-        return await proxy.get_claude_code()
-    except ServerProxyError as error:
-        return _proxy_error_response(error)
+    return (await proxy.request("GET", "/api/accounts/claude-code")).json()
 
 
 @router.get("/api/server/accounts/chatgpt", response_model=list[Account])
 async def list_server_chatgpt_accounts(proxy: ServerProxyDependency):
-    try:
-        return await proxy.list_chatgpt_accounts()
-    except ServerProxyError as error:
-        return _proxy_error_response(error)
+    return (await proxy.request("GET", "/api/accounts/chatgpt")).json()
 
 
 @router.post("/api/server/accounts/chatgpt", response_model=ServerSignInResponse)
 async def start_server_chatgpt_sign_in(
     oauth_service: ServerOAuthDependency,
+    response: Response,
     body: ServerChatGPTSignInInput | None = Body(default=None),
 ):
-    payload = body or ServerChatGPTSignInInput()
-    try:
-        result = await oauth_service.start_sign_in(
-            account_id=payload.account_id,
-            ssh_user=payload.ssh_user,
-            ssh_port=payload.ssh_port,
-            ssh_password=payload.ssh_password,
-        )
-        return JSONResponse(
-            result.model_dump(mode="json"),
-            headers={"Cache-Control": "no-store"},
-        )
-    except ValueError as error:
-        return JSONResponse({"error": str(error)}, status_code=400)
-    except ServerOAuthBusyError as error:
-        return JSONResponse(
-            {"error": str(error), "code": "oauth_busy"}, status_code=409
-        )
-    except ServerOAuthCancelledError as error:
-        return JSONResponse(
-            {"error": str(error), "code": "oauth_cancelled"}, status_code=409
-        )
-    except HostKeyMismatchError as error:
-        return JSONResponse(
-            {"error": str(error), "code": "host_key_mismatch"}, status_code=409
-        )
-    except SshAuthError as error:
-        return JSONResponse(
-            {"error": str(error), "code": "ssh_auth_failed"}, status_code=401
-        )
-    except SshUnreachableError as error:
-        return JSONResponse(
-            {"error": str(error), "code": "ssh_unreachable"}, status_code=502
-        )
-    except ServerProxyError as error:
-        return _proxy_error_response(error)
+    result = await oauth_service.start_sign_in(body or ServerChatGPTSignInInput())
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.get(
@@ -341,10 +206,7 @@ async def get_server_chatgpt_sign_in_status(
     sign_in_id: str,
     oauth_service: ServerOAuthDependency,
 ):
-    try:
-        return await oauth_service.poll_status(sign_in_id)
-    except ServerProxyError as error:
-        return _proxy_error_response(error)
+    return await oauth_service.poll_status(sign_in_id)
 
 
 @router.delete("/api/server/accounts/chatgpt/{account_id}", status_code=204)
@@ -353,34 +215,23 @@ async def remove_server_chatgpt_account(
     proxy: ServerProxyDependency,
     oauth_service: ServerOAuthDependency,
 ):
-    try:
-        await proxy.remove_chatgpt_account(account_id)
-    except ServerProxyError as error:
-        return _proxy_error_response(error)
+    await proxy.request("DELETE", f"/api/accounts/chatgpt/{account_id}")
     await oauth_service.cancel_for_account(account_id)
     return Response(status_code=204)
 
 
 @router.get("/api/server/devices", response_model=DeviceList)
 async def list_server_devices(proxy: ServerProxyDependency):
-    try:
-        return DeviceList(devices=await proxy.list_devices())
-    except ServerProxyError as error:
-        return _proxy_error_response(error)
+    response = await proxy.request("GET", "/api/auth/devices")
+    return DeviceList(devices=response.json().get("devices", []))
 
 
 @router.post("/api/server/pairing-code", response_model=PairingCodeResponse)
 async def create_server_pairing_code(proxy: ServerProxyDependency):
-    try:
-        return PairingCodeResponse.model_validate(await proxy.create_pairing_code())
-    except ServerProxyError as error:
-        return _proxy_error_response(error)
+    return (await proxy.request("POST", "/api/auth/pairing-code")).json()
 
 
 @router.delete("/api/server/devices/{id}", response_model=Ok)
 async def revoke_server_device(id: str, proxy: ServerProxyDependency):
-    try:
-        await proxy.revoke_device(id)
-        return Ok()
-    except ServerProxyError as error:
-        return _proxy_error_response(error)
+    await proxy.request("DELETE", f"/api/auth/devices/{id}")
+    return Ok()

@@ -10,7 +10,31 @@ from pydantic import JsonValue, ValidationError
 from verstehen.store.database import Database, open_database
 from verstehen.store.entries import AssistantEntry, EntriesStore, EntryUsage, TextPart
 from verstehen.store.migrate import MIGRATIONS, migrate
-from verstehen.store.settings import SettingsStore
+from verstehen.store.settings import ModelPick, ModelSlots, SettingsStore
+
+
+def test_narrow_settings_reads_use_fresh_typed_values(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            store = SettingsStore(database)
+            assert await store.read_models() == ModelSlots()
+            assert await store.read_compaction_limit() is None
+
+            pick = ModelPick(account="test", model="selected")
+            await store.set_model_slot("strong", pick)
+            await store.set("compaction_limit", 5)
+            assert await store.read_models() == ModelSlots(strong=pick)
+            assert await store.read_compaction_limit() == 32_000
+
+            await store.set("compaction_limit", "50000")
+            with pytest.raises(ValidationError):
+                await store.read_compaction_limit()
+            await store.set("models", {"strong": {"account": "test", "model": ""}})
+            with pytest.raises(ValidationError):
+                await store.read_models()
+
+    asyncio.run(run())
 
 
 def test_migrations_apply_in_order_once(tmp_path: Path):

@@ -13,6 +13,8 @@ JobKind = Literal["research", "demo", "visual", "pdf"]
 JobStatus = Literal["running", "done", "error"]
 DeliveryKind = Literal["result", "abort", "failure"]
 DeliveryStatus = Literal["pending", "delivered"]
+SETTLED = ("done", "error")
+OWNED = " AND (owner_device_id = ? OR owner_device_id IS NULL)"
 COLUMNS = (
     "id, session_id, kind, tool_call_id, input, status, activity, result, error, "
     "delivery_kind, delivery_status, usage, created_at, updated_at, owner_device_id"
@@ -127,16 +129,12 @@ def patch_assignments(patch: JobPatch) -> tuple[list[str], list[str | None]]:
     return columns, values
 
 
-async def _log_settled_job(connection: Connection, job_id: str) -> bool:
+async def _log_job(connection: Connection, job_id: str) -> None:
     async with connection.execute(
         f"SELECT {COLUMNS} FROM jobs WHERE id = ?", (job_id,)
     ) as cursor:
-        row = await cursor.fetchone()
-    if row is None:
-        return False
+        [row] = await cursor.fetchall()
     job = record_from_row(tuple(row))
-    if job.status not in ("done", "error"):
-        return False
     await append_sync_log(
         connection,
         entity="job",
@@ -144,39 +142,27 @@ async def _log_settled_job(connection: Connection, job_id: str) -> bool:
         entity_id=job.id,
         session_id=job.session_id,
         payload={
-            "id": job.id,
-            "session_id": job.session_id,
-            "kind": job.kind,
-            "tool_call_id": job.tool_call_id,
-            "input": job.input,
-            "status": job.status,
-            "activity": job.activity,
-            "result": job.result,
-            "error": job.error,
+            **job.model_dump(mode="json", exclude={"delivery"}),
             "delivery_kind": None if job.delivery is None else job.delivery.kind,
             "delivery_status": None if job.delivery is None else job.delivery.status,
-            "usage": None if job.usage is None else job.usage.model_dump(mode="json"),
             "created_at": job.created_at.isoformat(),
             "updated_at": job.updated_at.isoformat(),
-            "owner_device_id": job.owner_device_id,
         },
     )
-    return True
 
 
 async def mark_delivered(
     connection: Connection, job_id: str, *, log_sync: bool = False
 ) -> None:
     """Acknowledge delivery inside the caller's transaction, as the marker is saved."""
-    cursor = await connection.execute(
+    async with connection.execute(
         "UPDATE jobs SET delivery_status = 'delivered', updated_at = ? "
-        "WHERE id = ? AND delivery_status = 'pending'",
+        "WHERE id = ? AND delivery_status = 'pending' RETURNING status",
         (datetime.now(UTC).isoformat(), job_id),
-    )
-    updated = cursor.rowcount > 0
-    await cursor.close()
-    if updated and log_sync:
-        await _log_settled_job(connection, job_id)
+    ) as cursor:
+        row = await cursor.fetchone()
+    if log_sync and row is not None and row[0] in SETTLED:
+        await _log_job(connection, job_id)
 
 
 async def insert_job(connection: Connection, job: JobRecord) -> None:
@@ -239,7 +225,12 @@ class JobsStore:
                 row = await cursor.fetchone()
         return None if row is None else record_from_row(tuple(row))
 
-    async def select_all(self, where: str, parameters: tuple) -> list[JobRecord]:
+    async def select_all(
+        self, where: str, parameters: tuple, owner_device_id: str | None = None
+    ) -> list[JobRecord]:
+        """With an owner, keep only that device's jobs and unowned ones."""
+        if owner_device_id is not None:
+            where, parameters = where + OWNED, (*parameters, owner_device_id)
         async with self.database.read() as connection:
             async with connection.execute(
                 f"SELECT {COLUMNS} FROM jobs {where} ORDER BY created_at, id",
@@ -258,29 +249,20 @@ class JobsStore:
     async def pending_deliveries(
         self, session_id: str, *, owner_device_id: str | None = None
     ) -> List[JobRecord]:
-        if owner_device_id is not None:
-            return await self.select_all(
-                "WHERE session_id = ? AND delivery_status = 'pending' "
-                "AND (owner_device_id = ? OR owner_device_id IS NULL)",
-                (session_id, owner_device_id),
-            )
         return await self.select_all(
-            "WHERE session_id = ? AND delivery_status = 'pending'", (session_id,)
+            "WHERE session_id = ? AND delivery_status = 'pending'",
+            (session_id,),
+            owner_device_id,
         )
 
     async def unfinished(
         self, *, owner_device_id: str | None = None
     ) -> List[JobRecord]:
         """Jobs the recovery sweep may act on: pending delivery or a worker with no result."""
-        if owner_device_id is not None:
-            return await self.select_all(
-                "WHERE (delivery_status = 'pending' OR (status = 'running' AND result IS NULL)) "
-                "AND (owner_device_id = ? OR owner_device_id IS NULL)",
-                (owner_device_id,),
-            )
         return await self.select_all(
-            "WHERE delivery_status = 'pending' OR (status = 'running' AND result IS NULL)",
+            "WHERE (delivery_status = 'pending' OR (status = 'running' AND result IS NULL))",
             (),
+            owner_device_id,
         )
 
     async def update(
@@ -293,10 +275,14 @@ class JobsStore:
         condition = f" AND {only_if}" if only_if else ""
         async with self.database.transaction() as connection:
             async with connection.execute(
-                f"UPDATE jobs SET {', '.join(columns)} WHERE id = ?{condition}",
+                f"UPDATE jobs SET {', '.join(columns)} WHERE id = ?{condition} RETURNING status",
                 (*values, job_id),
             ) as cursor:
-                updated = cursor.rowcount > 0
-            if updated and await _log_settled_job(connection, job_id):
+                row = await cursor.fetchone()
+            if row is not None and row[0] in SETTLED:
+                await _log_job(connection, job_id)
                 self.database.mark_sync_dirty()
-            return updated
+        return row is not None
+
+    async def update_running(self, job_id: str, patch: JobPatch) -> bool:
+        return await self.update(job_id, patch, only_if="status = 'running'")

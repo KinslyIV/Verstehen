@@ -67,7 +67,16 @@ def check_prompts() -> str:
     if not (PROMPTS_DIR / "chat" / "guide.md").is_file():
         raise RuntimeError("chat/guide.md is missing")
     counts = {}
-    for directory in ("prober", "teacher", "shared", "practice", "chat", "side-chat"):
+    for directory in (
+        "prober",
+        "teacher",
+        "shared",
+        "practice",
+        "chat",
+        "side-chat",
+        "code",
+        "extraction",
+    ):
         folder = PROMPTS_DIR / directory
         counts[directory] = (
             sum(

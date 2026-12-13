@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { ArrowRight, Dumbbell, LoaderCircle, MessageSquare } from '@lucide/svelte';
+	import { ArrowRight, LoaderCircle } from '@lucide/svelte';
 	import * as Scroller from '#lib/components/ui/message-scroller/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
@@ -29,28 +29,21 @@
 	import TurnMinimap from '#lib/session/turn-minimap.svelte';
 	import { turnTicks } from '#lib/session/turn-minimap.js';
 	import { compactionDividers, cutDividerText } from '#lib/session/compaction.js';
-	import { phaseLabel } from '#lib/teaching/phases.js';
 	import { workingStatus } from '#lib/session/working-status.js';
 	import { copyableAssistantText, formatMessageTime } from '#lib/session/message-meta.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import { adaptiveQuestionLayout } from '#lib/layout/adaptive-question-layout.svelte.js';
-	import { transcriptWidth } from '#lib/layout/transcript-width.svelte.js';
-	import {
-		dockContainerMax,
-		layoutFontKey,
-		questionCardGeometry,
-		rootRem,
-		type QuestionLayout
-	} from '#lib/questions/question-layout.js';
+	import { WIDE_DOCK_REM } from '#lib/questions/question-layout.svelte.js';
 	import { cn } from '#lib/utils.js';
 	import MessageCopyButton from './message-copy-button.svelte';
 	import PhaseDivider from '#lib/teaching/phase-divider.svelte';
+	import { failureShownAtDispatch } from '#lib/jobs/jobs.js';
 	import DispatchCard from '#lib/jobs/dispatch-card.svelte';
 	import MarkerCard from '#lib/jobs/marker-card.svelte';
 	import ImageCard from '#lib/teaching/image-card.svelte';
 	import SideEntryButton from '#lib/sidechat/side-entry-button.svelte';
-	import CoverageRing from '#lib/graph/coverage-ring.svelte';
-	import SelectionAsk from '#lib/sidechat/selection-ask.svelte';
+	import SessionPhaseMeta from '#lib/session/session-phase-meta.svelte';
+	import LessonSelection from '#lib/sidechat/lesson-selection.svelte';
 	import PracticeDock from '#lib/practice/practice-dock.svelte';
 	import type { ActiveProblem } from '#lib/practice/state.js';
 	import ProblemCard from '#lib/practice/problem-card.svelte';
@@ -62,6 +55,7 @@
 	import { asObject } from '#lib/questions/question-input.js';
 	import ProbeAssessment from '#lib/teaching/probe-assessment.svelte';
 	import PrepareSessionCard from '#lib/chat/prepare-session-card.svelte';
+	import GraphProposalCard from '#lib/chat/graph-proposal-card.svelte';
 	import SettingsProposalCard from '#lib/chat/settings-proposal-card.svelte';
 	import { proposalOutcomes } from '#lib/chat/settings-proposal.js';
 	import ToolCallCard from '#lib/teaching/tool-call-card.svelte';
@@ -72,6 +66,7 @@
 	import { responseProse, type ResponseItem } from '#lib/teaching/response-prose.js';
 	import { questionNeedsReveal } from '#lib/questions/question-input.js';
 	import type { PendingQuestion } from '#lib/questions/pending.js';
+	import type { Reference } from '#lib/api/client.js';
 	import Composer from './composer.svelte';
 	import StatsBar from './stats-bar.svelte';
 	import ModelControls from './model-controls.svelte';
@@ -80,12 +75,14 @@
 	import RenameSession from './rename-session.svelte';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	let { id }: { id: string } = $props();
+	const savedReferences = (details: unknown) =>
+		asObject(details)?.references as Reference[] | undefined;
 	const controller = new SessionController(untrack(() => id));
 	const panel = getPlanPanel();
 	controller.onNewPlan = panel?.open;
 	const phases = $derived(controller.phases);
 	const phase = $derived(controller.phase);
-	const results = $derived(responseResults(controller.entries));
+	const { results, dispatches } = $derived(responseResults(controller.entries));
 	const latestAssistantId = $derived.by(() => {
 		for (let i = controller.entries.length - 1; i >= 0; i--) {
 			const entry = controller.entries[i]!;
@@ -141,6 +138,7 @@
 	let revealed = $state(FIRST_ROWS);
 	const deferredRows = $derived(Math.max(0, controller.entries.length - revealed));
 	let viewport = $state<HTMLDivElement | null>(null);
+	let lesson = $state<HTMLElement | null>(null);
 	let expanded = $state(true);
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
 	let previousHeight = 0;
@@ -150,41 +148,17 @@
 	let reservedFor: string | undefined;
 	let folderNotice = $state<string | null>(null);
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
-	let columnWidth = $state(0);
 	let columnHeight = $state(0);
-	let rem = $state(16);
-	let fontKey = $state('');
-	let questionLayout = $state.raw<QuestionLayout | null>(null);
-	const geometry = $derived(questionCardGeometry(rem));
-	/** The question card's budget: the transcript column less the dock's chrome; off on the phone. */
-	const layoutRequest = $derived(
-		adaptiveQuestionLayout.enabled && layout.tier !== 'phone' && columnWidth > 0
-			? {
-					available: Math.max(
-						dockContainerMax(columnWidth, rem, transcriptWidth.rem) - geometry.chrome,
-						0
-					),
-					base: geometry.base,
-					floor: geometry.floor,
-					key: fontKey
-				}
-			: null
-	);
-	const dockMax = $derived(
-		questionLayout && questionLayout.width + geometry.chrome > geometry.container
-			? questionLayout.width + geometry.chrome
-			: null
-	);
+	let wideDock = $state(false);
+	/** The question card may widen and split into columns; never on the phone. */
+	const adaptiveDock = $derived(adaptiveQuestionLayout.enabled && layout.tier !== 'phone');
 
-	/** The transcript column's width and the reading font, which the question card's layout follows. */
+	/** The transcript column's height: the dock's height budget. */
 	$effect(() => {
 		const column = viewport;
 		if (!column) return;
 		const sync = () => {
-			columnWidth = column.clientWidth;
 			columnHeight = column.clientHeight;
-			rem = rootRem(document);
-			fontKey = layoutFontKey(getComputedStyle(document.body));
 		};
 		sync();
 		const observer = new ResizeObserver(sync);
@@ -366,9 +340,10 @@
 {#if controller.isCode && clientMode() === 'remote'}
 	<OpenOnLaptop />
 {:else if controller.isCode}
-	<CodePage {id} />
+	<CodePage {controller} />
 {:else}
 	<section
+		bind:this={lesson}
 		class="relative flex h-full min-h-0 min-w-0 flex-col"
 		aria-label="Lesson"
 		style:--dock-reserve="{reserve}px"
@@ -387,30 +362,7 @@
 							controller.patchRecord({ title });
 						}}
 					/>{/if}
-				{#if controller.isPractice}<span
-						data-testid="phase-chip"
-						data-phase="practice"
-						class="flex shrink-0 items-center gap-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-					>
-						<Dumbbell class="size-3" aria-hidden="true" /> Practice
-					</span>{:else if controller.isChat}<span
-						data-testid="phase-chip"
-						data-phase="chat"
-						class="flex shrink-0 items-center gap-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-					>
-						<MessageSquare class="size-3" aria-hidden="true" /> Chat
-					</span>{:else}<span
-						data-testid="phase-chip"
-						data-phase={phase}
-						class="shrink-0 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-					>
-						{phaseLabel[phase]}
-					</span>
-					<CoverageRing
-						sessionId={id}
-						coverage={controller.record.coverage}
-						onextract={() => controller.refreshCoverage()}
-					/>{/if}
+				<SessionPhaseMeta {controller} />
 			</div>{/if}
 		<Scroller.Provider
 			autoScroll={controller.isPractice ||
@@ -563,7 +515,10 @@
 								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-thinking' && entry.display}
 									{@const text = asObject(entry.details)?.text}
 									<Scroller.Item>
-										<ThinkingCard text={typeof text === 'string' ? text : entry.content} />
+										<ThinkingCard
+											text={typeof text === 'string' ? text : entry.content}
+											references={savedReferences(entry.details)}
+										/>
 									</Scroller.Item>
 								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-next' && entry.display}
 									<Scroller.Item>
@@ -588,7 +543,7 @@
 											<PlanDiagram plan={block} />
 										</button>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort')}
+								{:else if entry.kind === 'marker' && (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort') && !failureShownAtDispatch(entry, jobsByCall, dispatches)}
 									<Scroller.Item>
 										<MarkerCard
 											{entry}
@@ -675,7 +630,7 @@
 						now={controller.jobs.now}
 					/>
 				{:else if item.kind === 'problem'}
-					<ProblemCard statement={item.statement} />
+					<ProblemCard statement={item.statement} {entryId} />
 				{:else if item.kind === 'conclude'}
 					<ConcludeCard
 						args={item.args}
@@ -686,6 +641,12 @@
 					<ProbeAssessment args={item.args} result={item.result} />
 				{:else if item.kind === 'prepared-session'}
 					<PrepareSessionCard result={item.result} sessionId={id} />
+				{:else if item.kind === 'graph-proposal'}
+					<GraphProposalCard
+						result={item.result}
+						sessionId={id}
+						saved={outcomes.get(item.result.tool_call_id)}
+					/>
 				{:else if item.kind === 'settings-proposal'}
 					<SettingsProposalCard
 						result={item.result}
@@ -708,21 +669,9 @@
 		{/snippet}
 		{#snippet models()}<ModelControls
 				sessionId={id}
-				pick={controller.record?.model_account && controller.record?.model_id
-					? {
-							account: controller.record.model_account,
-							model: controller.record.model_id,
-							thinking_level: controller.record.thinking_level
-						}
-					: null}
-				onpick={(pick) => {
-					controller.patchRecord({
-						model_account: pick.account,
-						model_id: pick.model,
-						thinking_level: pick.thinking_level
-					});
-					controller.notice = null;
-				}}
+				kind={controller.record?.kind}
+				pick={controller.modelPick}
+				onpick={(pick) => controller.choosePick(pick)}
 				bind:open={controller.modelMenuOpen}
 				notice={controller.notice}
 			/>{/snippet}
@@ -731,7 +680,9 @@
 				bind:clientHeight={dockHeight}
 				{@attach forwardDockWheel(() => viewport)}
 				class="pointer-events-auto relative bg-background"
-				style:--verstehen-dock-max={dockMax === null ? undefined : `${dockMax}px`}
+				style:--verstehen-dock-max={wideDock
+					? `min(${WIDE_DOCK_REM}rem, var(--verstehen-transcript-max, 100%))`
+					: undefined}
 			>
 				<div
 					aria-hidden="true"
@@ -771,6 +722,7 @@
 					{#key pending.key}
 						<QuestionDock
 							question={pending.question}
+							entryId={pending.messageId}
 							initialDraft={controller.getQuestionDraft(pending.key)}
 							teach={phase === 'teach'}
 							requiresReveal={questionNeedsReveal(
@@ -789,10 +741,13 @@
 							}}
 							onstop={() => void controller.stop()}
 							onworking={(text) => (controller.working = text)}
+							references={controller.activeReferences}
+							onremovereference={(index) => controller.removeReference(index)}
+							focusToken={controller.dockFocusToken}
 							{models}
 							layoutId={pending.key}
-							{layoutRequest}
-							onlayout={(next) => (questionLayout = next)}
+							adaptive={adaptiveDock}
+							onwiden={(wide) => (wideDock = wide)}
 							{columnHeight}
 						/>
 					{/key}
@@ -800,6 +755,7 @@
 					{#key controller.activeProblem.toolCallId}
 						<PracticeDock
 							statement={controller.activeProblem.statement}
+							entryId={controller.activeProblem.entryId}
 							bind:thinking={controller.thinkingDraft}
 							{expanded}
 							busy={controller.busy}
@@ -808,6 +764,9 @@
 							onexpand={() => void expand()}
 							onsubmit={() => void controller.sendThinking()}
 							onstop={() => void controller.stop()}
+							references={controller.activeReferences}
+							onremovereference={(index) => controller.removeReference(index)}
+							focusToken={controller.dockFocusToken}
 							{models}
 							{columnHeight}
 						/>
@@ -839,13 +798,7 @@
 				<StatsBar
 					sessionId={id}
 					busy={controller.busy || controller.compacting}
-					pick={controller.record?.model_account && controller.record?.model_id
-						? {
-								account: controller.record.model_account,
-								model: controller.record.model_id,
-								thinking_level: controller.record.thinking_level
-							}
-						: null}
+					pick={controller.modelPick}
 				/>
 			</div>
 		</div>
@@ -857,10 +810,12 @@
 				onconfirm={confirmAbort}
 			/>
 		{/if}
-		<SelectionAsk
-			{viewport}
+		<LessonSelection
+			viewport={lesson}
+			canAsk={controller.canAddReference}
 			segmentFor={(entryId) => controller.record?.side_segments.by_entry[entryId]}
-			onask={openSide}
+			onask={(reference) => controller.addReference(reference)}
+			onsidechat={openSide}
 		/>
 		{#if controller.setupOpen}<SetupDialog
 				onclose={() => (controller.setupOpen = false)}

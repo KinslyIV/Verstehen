@@ -1,8 +1,9 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ValidationError
+from starlette.background import BackgroundTask
 
 from verstehen.api.deps import (
     get_file_picker,
@@ -10,14 +11,14 @@ from verstehen.api.deps import (
     get_folder_picker,
     get_session_files_service,
 )
-from verstehen.api.sessions import ApiError
+from verstehen.api.sessions import ApiError, require_accepted
 from verstehen.session.files import (
+    FileStream,
     SessionFilesService,
     SessionFilesState,
     TreeEntry,
 )
 from verstehen.session.folder_files import FolderFilesService, FolderFilesState
-from verstehen.session.results import Refused
 from verstehen.store.session_files import SessionViewerState
 from verstehen.terminal.folder_picker import FilePicker, FolderPicker
 
@@ -35,6 +36,7 @@ router = APIRouter(
         400: {"model": ApiError},
         403: {"model": ApiError},
         404: {"model": ApiError},
+        409: {"model": ApiError},
     }
 )
 
@@ -60,10 +62,6 @@ class AttachInput(BaseModel):
 
 class PastedImageInput(BaseModel):
     path: str
-
-
-def refusal(result: Refused) -> JSONResponse:
-    return JSONResponse(result.reason, status_code=result.status)
 
 
 @router.post(
@@ -98,8 +96,7 @@ async def pick_attached_files(file_picker: FilePickerDependency):
 async def get_folder_files(
     folder_id: str, folder_files_service: FolderFilesServiceDependency
 ):
-    result = await folder_files_service.get(folder_id)
-    return refusal(result) if isinstance(result, Refused) else result
+    return require_accepted(await folder_files_service.get(folder_id))
 
 
 @router.post(
@@ -110,8 +107,7 @@ async def attach_folder_files(
     body: AttachInput,
     folder_files_service: FolderFilesServiceDependency,
 ):
-    result = await folder_files_service.attach(folder_id, body.paths)
-    return refusal(result) if isinstance(result, Refused) else result
+    return require_accepted(await folder_files_service.attach(folder_id, body.paths))
 
 
 @router.delete(
@@ -120,16 +116,14 @@ async def attach_folder_files(
 async def detach_folder_file(
     folder_id: str, path: str, folder_files_service: FolderFilesServiceDependency
 ):
-    result = await folder_files_service.detach(folder_id, path)
-    return refusal(result) if isinstance(result, Refused) else result
+    return require_accepted(await folder_files_service.detach(folder_id, path))
 
 
 @router.get("/api/files/sessions/{session_id}", response_model=SessionFilesState)
 async def get_session_files(
     session_id: str, session_files_service: SessionFilesServiceDependency
 ):
-    result = await session_files_service.get(session_id)
-    return refusal(result) if isinstance(result, Refused) else result
+    return require_accepted(await session_files_service.get(session_id))
 
 
 @router.post(
@@ -140,8 +134,7 @@ async def attach_session_files(
     body: AttachInput,
     session_files_service: SessionFilesServiceDependency,
 ):
-    result = await session_files_service.attach(session_id, body.paths)
-    return refusal(result) if isinstance(result, Refused) else result
+    return require_accepted(await session_files_service.attach(session_id, body.paths))
 
 
 @router.delete(
@@ -150,8 +143,7 @@ async def attach_session_files(
 async def detach_session_file(
     session_id: str, path: str, session_files_service: SessionFilesServiceDependency
 ):
-    result = await session_files_service.detach(session_id, path)
-    return refusal(result) if isinstance(result, Refused) else result
+    return require_accepted(await session_files_service.detach(session_id, path))
 
 
 @router.get("/api/files/sessions/{session_id}/tree", response_model=list[TreeEntry])
@@ -161,8 +153,9 @@ async def list_session_file_tree(
     session_files_service: SessionFilesServiceDependency,
     rel: str = "",
 ):
-    result = await session_files_service.list_tree(session_id, root, rel)
-    return refusal(result) if isinstance(result, Refused) else result
+    return require_accepted(
+        await session_files_service.list_tree(session_id, root, rel)
+    )
 
 
 @router.get(
@@ -177,12 +170,42 @@ async def list_session_file_tree(
 async def get_session_file_content(
     session_id: str,
     path: str,
+    request: Request,
     session_files_service: SessionFilesServiceDependency,
 ):
-    result = await session_files_service.read_content(session_id, path)
-    if isinstance(result, Refused):
-        return refusal(result)
-    return Response(result.data, media_type=result.media_type, headers=CONTENT_HEADERS)
+    result = require_accepted(
+        await session_files_service.read_content(
+            session_id, path, request.headers.get("range")
+        )
+    )
+    headers = {**CONTENT_HEADERS, "Accept-Ranges": "bytes"}
+    if isinstance(result, FileStream):
+        headers["Content-Length"] = str(result.size)
+        return StreamingResponse(
+            pdf_chunks(result),
+            media_type=result.media_type,
+            headers=headers,
+            background=BackgroundTask(result.stream.close),
+        )
+    return Response(
+        result.data,
+        status_code=result.status,
+        media_type=result.media_type,
+        headers={**headers, **result.headers},
+    )
+
+
+def pdf_chunks(content: FileStream):
+    try:
+        remaining = content.size
+        while remaining:
+            chunk = content.stream.read(min(64 * 1024, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+    finally:
+        content.stream.close()
 
 
 @router.post(
@@ -197,9 +220,7 @@ async def get_session_file_content(
 async def read_pasted_image(
     body: PastedImageInput, session_files_service: SessionFilesServiceDependency
 ):
-    result = await session_files_service.read_pasted_image(body.path)
-    if isinstance(result, Refused):
-        return refusal(result)
+    result = require_accepted(await session_files_service.read_pasted_image(body.path))
     return Response(result.data, media_type=result.media_type, headers=CONTENT_HEADERS)
 
 
@@ -238,5 +259,6 @@ async def save_session_viewer_state(
     state = await _read_viewer_state(request)
     if state is None:
         return JSONResponse({"error": "Invalid viewer state"}, status_code=400)
-    result = await session_files_service.save_viewer_state(session_id, state)
-    return refusal(result) if isinstance(result, Refused) else result
+    return require_accepted(
+        await session_files_service.save_viewer_state(session_id, state)
+    )

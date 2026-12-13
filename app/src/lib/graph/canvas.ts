@@ -108,13 +108,13 @@ export function clusterHue(id: string): number {
 }
 
 /** Wrap by words, then by characters; overflow past `maxLines` ends in an ellipsis. */
-export function wrapRegionLabel(
+export function wrapLabel(
 	text: string,
 	maxWidth: number,
 	maxLines: number,
 	measure: (s: string) => number
 ): string[] {
-	if (maxLines < 1 || measure(text) <= maxWidth) return [text];
+	if (maxLines < 1 || (Number.isFinite(maxLines) && measure(text) <= maxWidth)) return [text];
 	const lines: string[] = [];
 	const pending = text.split(/\s+/).filter(Boolean);
 	while (pending.length > 0 && lines.length < maxLines - 1) {
@@ -199,7 +199,7 @@ export function applyClusterLabels(
 		if (!labels.has(meta.id) || meta.label == null) continue;
 		const label = labels.get(meta.id) ?? null;
 		meta.label = label;
-		meta.lines = label ? wrapRegionLabel(label, maxWidth, maxLines, measure) : null;
+		meta.lines = label ? wrapLabel(label, maxWidth, maxLines, measure) : null;
 	}
 	return true;
 }
@@ -341,29 +341,6 @@ function rgbaFromHex(hex: string, alpha: number): string {
 	const g = Number.parseInt(hex.slice(3, 5), 16);
 	const b = Number.parseInt(hex.slice(5, 7), 16);
 	return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-/** Word-wrap for canvas text, hard-breaking words wider than the line. */
-function wrapLabel(context: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-	const lines: string[] = [];
-	for (const word of text.split(/\s+/).filter(Boolean)) {
-		const last = lines.length > 0 ? lines[lines.length - 1] : null;
-		if (last !== null && context.measureText(`${last} ${word}`).width <= maxWidth) {
-			lines[lines.length - 1] = `${last} ${word}`;
-			continue;
-		}
-		let chunk = '';
-		for (const char of graphemes(word)) {
-			if (chunk && context.measureText(`${chunk}${char}`).width > maxWidth) {
-				lines.push(chunk);
-				chunk = char;
-			} else {
-				chunk += char;
-			}
-		}
-		if (chunk) lines.push(chunk);
-	}
-	return lines;
 }
 
 interface WorldSizes {
@@ -1007,7 +984,10 @@ export class GraphCanvasRenderer {
 		const maxWidth = LABEL_MAX_WIDTH * (settings.label_size / LABEL_SIZE);
 		for (const node of data.nodes) {
 			if (isVisible(node.id) && !isImpNodeId(node.id))
-				this.labelLines.set(node.id, wrapLabel(ctx, node.label, maxWidth));
+				this.labelLines.set(
+					node.id,
+					wrapLabel(node.label, maxWidth, Infinity, (text) => ctx.measureText(text).width)
+				);
 		}
 		ctx.font = previousFont;
 	}
@@ -1096,7 +1076,7 @@ export class GraphCanvasRenderer {
 			ctx.font = `${LABEL_WEIGHT} ${settings.cluster_label_size}px ${data.fontFamily}`;
 			for (const meta of this.regionMeta) {
 				meta.lines = meta.label
-					? wrapRegionLabel(
+					? wrapLabel(
 							meta.label,
 							REGION_LABEL_MAX_WIDTH,
 							REGION_LABEL_MAX_LINES,

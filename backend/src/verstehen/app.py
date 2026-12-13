@@ -1,11 +1,11 @@
 import asyncio
 import importlib.metadata
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from functools import partial
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
-from pydantic import JsonValue
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.cors import CORSMiddleware
@@ -29,25 +29,28 @@ from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
 from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
-from verstehen.api.code_mcp import CodeMcpEndpoint
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
 from verstehen.api.images import router as images_router
 from verstehen.api.jobs import router as jobs_router
+from verstehen.api.mcp import StatelessMcpEndpoint
 from verstehen.api.plugins import router as plugins_router
 from verstehen.api.prompts import router as prompts_router
+from verstehen.api.proposals import router as proposals_router
 from verstehen.api.providers import router as providers_router
 from verstehen.api.server_setup import router as server_setup_router
 from verstehen.api.session_files import router as session_files_router
+from verstehen.api.sessions import ApiRefusal
 from verstehen.api.sessions import router as sessions_router
-from verstehen.api.settings_proposals import router as settings_proposals_router
 from verstehen.api.side_chats import router as side_chats_router
+from verstehen.api.stations import router as stations_router
 from verstehen.api.sync import router as sync_router
-from verstehen.api.sync_status import router as sync_status_router
+from verstehen.api.sync import status_router as sync_status_router
 from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
 from verstehen.config import Settings, code_token
+from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.model import nodes_and_chains
@@ -59,9 +62,12 @@ from verstehen.jobs.workers.browser import (
     playwright_runner_provider,
 )
 from verstehen.jobs.workers.headless import DemoRunner
+from verstehen.memory import trim_memory
 from verstehen.plugins.core import CORE_PLUGINS
+from verstehen.plugins.mcp_servers import read_mcp_access
 from verstehen.plugins.service import PluginService
 from verstehen.providers.accounts import AccountAdapter, AccountsService
+from verstehen.providers.antigravity.adapter import AntigravityAccountAdapter
 from verstehen.providers.catalog_store import ModelCatalogStore
 from verstehen.providers.chatgpt.adapter import ChatGPTAccountAdapter
 from verstehen.providers.chatgpt.callback_port import CallbackPort
@@ -73,13 +79,17 @@ from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import ResolverService
 from verstehen.providers.search_keys import SearchKeysService
 from verstehen.providers.service import ProviderService
+from verstehen.session.antigravity import AntigravityService
+from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH, antigravity_mcp_app
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
+from verstehen.session.graph_proposals import GraphProposalService
 from verstehen.session.jobs import JobService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
 from verstehen.session.settings_proposals import SettingsProposalService
+from verstehen.session.stations import StationService
 from verstehen.session.stats import StatsService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
@@ -109,6 +119,7 @@ from verstehen.sync.provision import (
     ServerInstallService,
     ServerOAuthService,
     ServerProxy,
+    ServerSetupError,
 )
 from verstehen.sync.service import SyncService
 from verstehen.teaching.chat import (
@@ -116,6 +127,7 @@ from verstehen.teaching.chat import (
     ChatAccountStatus,
     ChatCatalogModel,
     ChatSearchKeysStatus,
+    chat_tools,
 )
 from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
 from verstehen.teaching.prompts import compose_instructions
@@ -155,6 +167,12 @@ class SinglePageFiles(StaticFiles):
         return response
 
 
+async def cancel_task(task: asyncio.Task[None]) -> None:
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+
+
 def create_app(
     settings: Settings,
     demo_runner: DemoRunner | None = None,
@@ -165,64 +183,74 @@ def create_app(
     The desktop shell injects its `demo_runner`; without one, demos run in Playwright's Chromium.
     """
 
+    code_available = code_token(settings) is not None
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         """Keep a migrated database available to routes for the application lifetime."""
-        async with open_database(settings.data_dir / DATABASE_FILE) as database:
+        async with (
+            open_database(settings.data_dir / DATABASE_FILE) as database,
+            AsyncExitStack() as shutdown,
+        ):
             await migrate(database)
-            app.state.database = database
-            app.state.data_dir = settings.data_dir
-            app.state.devices_store = DevicesStore(database)
-            runtimes = RuntimeRegistry()
-            app.state.runtimes = runtimes
+            state = app.state
+            state.database = database
+            state.data_dir = settings.data_dir
+            state.devices_store = DevicesStore(database)
+            state.runtimes = runtimes = RuntimeRegistry()
             sessions_store = SessionsStore(database)
-            app.state.code_sessions_store = CodeSessionsStore(database)
-            app.state.session_files_store = SessionFilesStore(database)
-            app.state.session_files_service = SessionFilesService(
-                sessions_store,
-                app.state.session_files_store,
-                settings.data_dir,
+            state.code_sessions_store = code_sessions_store = CodeSessionsStore(
+                database
             )
-            app.state.folder_files_service = FolderFilesService(
+            state.session_files_store = session_files_store = SessionFilesStore(
+                database
+            )
+            state.session_files_service = SessionFilesService(
+                sessions_store,
+                session_files_store,
+                settings.data_dir,
+                code_sessions_store=code_sessions_store,
+            )
+            state.folder_files_service = FolderFilesService(
                 FolderFilesStore(database), settings.data_dir
             )
-            app.state.code_agent_conversations_store = CodeAgentConversationsStore(
-                database
+            state.code_agent_conversations_store = code_agent_conversations_store = (
+                CodeAgentConversationsStore(database)
             )
             entries_store = EntriesStore(database)
             settings_store = SettingsStore(database)
-            notifications = Notifications()
-            app.state.notifications = notifications
-            sync_store = SyncStore(database)
-            app.state.sync_store = sync_store
-            prompt_lock = asyncio.Lock()
-            app.state.prompt_lock = prompt_lock
-            prompt_edit_lock = asyncio.Lock()
-            app.state.prompt_edit_lock = prompt_edit_lock
+            state.notifications = notifications = Notifications()
+            state.sync_store = sync_store = SyncStore(database)
+            state.prompt_lock = prompt_lock = asyncio.Lock()
+            state.prompt_edit_lock = prompt_edit_lock = asyncio.Lock()
             claude_code_adapter = ClaudeCodeAccountAdapter(settings.provider_events)
             credentials_store = CredentialsStore(settings.data_dir)
             catalog_store = ModelCatalogStore(settings.data_dir)
             chatgpt_adapter = ChatGPTAccountAdapter(
                 credentials_store, on_invalidated=catalog_store.forget
             )
-            browser_download_service = (
+            state.browser_download_service = browser_download_service = (
                 None if settings.desktop else BrowserDownloadService(settings.data_dir)
             )
-            app.state.browser_download_service = browser_download_service
             callback_port = CallbackPort()
             chatgpt_sign_in_service = ChatGPTSignInService(
                 chatgpt_adapter, callback_port
             )
-            app.state.claude_code_adapter = claude_code_adapter
-            app.state.chatgpt_sign_in_service = chatgpt_sign_in_service
+            state.claude_code_adapter = claude_code_adapter
+            state.chatgpt_sign_in_service = chatgpt_sign_in_service
+            antigravity_adapter = AntigravityAccountAdapter(settings.agy_command)
+            state.antigravity_service = antigravity_service = AntigravityService()
             adapters: list[AccountAdapter] = (
-                [FakeAccountAdapter(settings.fake_model_script)]
+                [
+                    FakeAccountAdapter(settings.fake_model_script),
+                    *([antigravity_adapter] if settings.agy_command else []),
+                ]
                 if settings.fake_model_script
-                else [chatgpt_adapter, claude_code_adapter]
+                else [chatgpt_adapter, claude_code_adapter, antigravity_adapter]
             )
             accounts_service = AccountsService(adapters)
             resolver_service = ResolverService(settings_store, accounts_service)
-            app.state.search_keys_service = SearchKeysService(
+            state.search_keys_service = search_keys_service = SearchKeysService(
                 credentials_store, settings_store, accounts_service
             )
             provider_policy = ProviderPolicy(settings_store)
@@ -235,21 +263,10 @@ def create_app(
                 notifications,
                 settings.provider_events,
             )
-            app.state.provider_service = ProviderService(
+            state.provider_service = provider_service = ProviderService(
                 settings_store, accounts_service, resolver_service, catalog_store
             )
             jobs_store = JobsStore(database)
-
-            async def wake_session(session_id: str) -> None:
-                await turn_service.pump_deliveries(session_id)
-
-            async def restore_handoff(session_id: str) -> None:
-                await turn_service.delivery_service.restore_handoff(session_id)
-
-            def jobs_changed(session_id: str) -> None:
-                notifications.publish(
-                    Notification(type="jobs-changed", session_id=session_id)
-                )
 
             job_runner = JobRunner(
                 jobs_store,
@@ -265,22 +282,21 @@ def create_app(
                     if demo_runner
                     else playwright_runner_provider(settings.data_dir)
                 ),
-                wake_session,
-                jobs_changed,
+                lambda session_id: turn_service.pump_deliveries(session_id),
+                lambda session_id: notifications.publish(
+                    Notification(type="jobs-changed", session_id=session_id)
+                ),
                 settings.provider_events,
-                session_files_store=app.state.session_files_store,
+                session_files_store=session_files_store,
             )
+
+            state.images_lock = images_lock = job_runner.images_lock
 
             async def before_side_ask(session_id: str) -> None:
                 if task := runtimes.get(session_id).compaction:
                     await asyncio.shield(task)
 
-            def side_chats_changed(session_id: str) -> None:
-                notifications.publish(
-                    Notification(type="side-chats-changed", session_id=session_id)
-                )
-
-            side_chat_service = SideChatService(
+            state.side_chat_service = side_chat_service = SideChatService(
                 sessions_store,
                 entries_store,
                 SideChatsStore(database),
@@ -289,57 +305,53 @@ def create_app(
                 provider_policy,
                 settings.data_dir,
                 before_side_ask,
-                side_chats_changed,
+                lambda session_id: notifications.publish(
+                    Notification(type="side-chats-changed", session_id=session_id)
+                ),
                 lambda session_id: runtimes.get(session_id).lock,
                 settings.provider_events,
                 prompt_edit_lock,
-                job_runner.images_lock,
+                images_lock,
             )
 
-            def graph_changed(revision: int) -> None:
-                notifications.publish(
+            graph_store = GraphStore(
+                database,
+                lambda revision: notifications.publish(
                     Notification(type="graph-changed", revision=revision)
-                )
+                ),
+            )
 
-            graph_store = GraphStore(database, graph_changed)
-
-            def extractions_changed() -> None:
-                notifications.publish(Notification(type="extractions-changed"))
-
-            extraction_service = ExtractionService(
+            state.extraction_service = extraction_service = ExtractionService(
                 graph_store,
                 sessions_store,
                 entries_store,
-                app.state.code_agent_conversations_store,
+                code_agent_conversations_store,
                 settings_store,
                 resolver_service,
                 provider_policy,
                 usage_store,
                 job_runner.admission.request,
-                extractions_changed,
+                lambda: notifications.publish(Notification(type="extractions-changed")),
                 settings.provider_events,
+                data_dir=settings.data_dir,
+                prompt_edit_lock=prompt_edit_lock,
             )
-            app.state.extraction_service = extraction_service
-            app.state.side_chat_service = side_chat_service
-            terminal_service = TerminalService(
+            state.terminal_service = terminal_service = TerminalService(
                 code_agents=CodeAgentLauncher(
                     lambda: compose_instructions(
                         settings_store, settings.data_dir, "code", prompt_edit_lock
                     ),
-                    app.state.code_agent_conversations_store,
+                    code_agent_conversations_store,
                 )
             )
-            app.state.terminal_service = terminal_service
-            app.state.images_lock = job_runner.images_lock
-            app.state.upload_pins = UploadPins()
-            async with job_runner.images_lock:
+            state.upload_pins = upload_pins = UploadPins()
+            async with images_lock:
                 await asyncio.to_thread(
                     prune_stale_unreferenced_images,
                     settings.data_dir,
                     await sessions_store.list_referenced_image_hashes(),
                 )
-            sync_service: SyncService | None = None
-            app.state.session_service = SessionService(
+            state.session_service = session_service = SessionService(
                 sessions_store,
                 entries_store,
                 runtimes,
@@ -350,23 +362,24 @@ def create_app(
                 settings.data_dir,
                 extraction_service,
                 graph_store,
-                job_runner.images_lock,
+                images_lock,
                 side_chat_service,
                 terminal_service=terminal_service,
-                session_files_store=app.state.session_files_store,
-                files_available=code_token(settings) is not None,
-                restore_handoff=restore_handoff,
+                session_files_store=session_files_store,
+                files_available=code_available,
+                restore_handoff=lambda session_id: delivery_service.restore_handoff(
+                    session_id
+                ),
+                antigravity_service=antigravity_service,
                 pinned_image_hashes=lambda: (
-                    app.state.upload_pins.live_hashes()
-                    | (
-                        sync_service.live_image_hashes()
-                        if sync_service is not None
-                        else set()
-                    )
+                    upload_pins.live_hashes() | sync_service.live_image_hashes()
                 ),
             )
 
-            app.state.stats_service = StatsService(
+            state.station_service = StationService(
+                sessions_store, entries_store, graph_store
+            )
+            state.stats_service = StatsService(
                 sessions_store,
                 entries_store,
                 usage_store,
@@ -388,17 +401,16 @@ def create_app(
                     )
 
             async def delete_graph_session(session_id: str) -> None:
-                result = await app.state.session_service.delete(
-                    session_id, "delete-nodes"
-                )
+                result = await session_service.delete(session_id, "delete-nodes")
                 if result is not None:
+                    code = result.reason.get("code")
                     raise GraphRefused(
-                        result.reason.get("error", "Could not delete session"),
+                        str(result.reason.get("error", "Could not delete session")),
                         result.status,
-                        result.reason.get("code"),
+                        code if isinstance(code, str) else None,
                     )
 
-            app.state.graph_service = GraphService(
+            state.graph_service = GraphService(
                 graph_store,
                 sessions_store,
                 settings_store,
@@ -408,43 +420,31 @@ def create_app(
                 check_graph_session,
             )
 
-            def plugins_changed() -> None:
-                notifications.publish(Notification(type="plugins-changed"))
-
-            def plugin_message(plugin_id: str, topic: str, data: JsonValue) -> None:
-                notifications.publish(
+            state.plugin_service = plugin_service = PluginService(
+                PluginsStore(settings.data_dir),
+                settings.data_dir / "plugins",
+                importlib.metadata.version("verstehen"),
+                settings.plugins,
+                lambda: notifications.publish(Notification(type="plugins-changed")),
+                lambda plugin_id, topic, data: notifications.publish(
                     Notification(
                         type="plugin-message",
                         plugin_id=plugin_id,
                         topic=topic,
                         data=data,
                     )
-                )
-
-            plugin_service = PluginService(
-                PluginsStore(settings.data_dir),
-                settings.data_dir / "plugins",
-                importlib.metadata.version("verstehen"),
-                settings.plugins,
-                plugins_changed,
-                plugin_message,
+                ),
                 core_plugins=CORE_PLUGINS,
             )
-            app.state.plugin_service = plugin_service
 
             async def read_accounts_status() -> list[ChatAccountStatus]:
                 return [
-                    ChatAccountStatus(
-                        id=account.id,
-                        label=account.label,
-                        kind=account.kind,
-                        usable=account.usable,
-                    )
+                    ChatAccountStatus.model_validate(account, from_attributes=True)
                     for account in await accounts_service.list()
                 ]
 
             async def read_search_keys_status() -> ChatSearchKeysStatus:
-                status = await app.state.search_keys_service.status()
+                status = await search_keys_service.status()
                 return ChatSearchKeysStatus(
                     tavily=status.tavily.present,
                     brave=status.brave.present,
@@ -457,6 +457,7 @@ def create_app(
                         account_id=entry.account.id,
                         label=entry.account.label,
                         usable=entry.account.usable,
+                        session_kinds=entry.account.session_kinds,
                         models=[
                             ChatCatalogModel.model_validate(model, from_attributes=True)
                             for model in entry.models
@@ -465,7 +466,7 @@ def create_app(
                     for entry in await asyncio.to_thread(catalog_store.read)
                 ]
 
-            app.state.turn_service = turn_service = TurnService(
+            state.turn_service = turn_service = TurnService(
                 sessions_store,
                 entries_store,
                 settings_store,
@@ -476,7 +477,6 @@ def create_app(
                 title_service,
                 runtimes,
                 notifications,
-                jobs_store,
                 job_runner,
                 side_chat_service.snapshot,
                 extraction_service,
@@ -484,44 +484,69 @@ def create_app(
                 prompt_edit_lock,
                 settings.provider_events,
                 plugin_service,
-                accounts_status=read_accounts_status,
-                search_keys_status=read_search_keys_status,
-                saved_catalog=read_saved_catalog,
-                terminal_available=code_token(settings) is not None,
-                session_files_store=app.state.session_files_store,
-                images_lock=job_runner.images_lock,
+                build_chat_tools=partial(
+                    chat_tools,
+                    settings_store=settings_store,
+                    data_dir=settings.data_dir,
+                    prompt_edit_lock=prompt_edit_lock,
+                    read_sessions=sessions_store.list,
+                    read_session_by_id=sessions_store.get,
+                    read_entries=entries_store.list,
+                    read_ledger=graph_store.read,
+                    derive_graph=nodes_and_chains,
+                    read_accounts_status=read_accounts_status,
+                    read_search_keys_status=read_search_keys_status,
+                    read_catalog=read_saved_catalog,
+                    read_mcp_access=partial(read_mcp_access, plugin_service),
+                    max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
+                    terminal_available=code_available,
+                ),
+                session_files_store=session_files_store,
+                images_lock=images_lock,
+                antigravity_service=antigravity_service,
             )
 
-            app.state.job_service = JobService(
+            delivery_service = turn_service.delivery_service
+            state.job_service = JobService(
                 sessions_store,
                 jobs_store,
                 job_runner,
                 runtimes,
-                turn_service.delivery_service,
+                delivery_service,
             )
 
-            app.state.prompt_overrides_service = PromptOverridesService(
-                settings_store,
-                settings.data_dir,
-                prompt_lock,
-                sync_store,
-                prompt_edit_lock,
+            state.prompt_overrides_service = prompt_overrides_service = (
+                PromptOverridesService(
+                    settings_store,
+                    settings.data_dir,
+                    prompt_lock,
+                    sync_store,
+                    prompt_edit_lock,
+                )
             )
-            app.state.settings_proposal_service = SettingsProposalService(
+            state.graph_proposal_service = GraphProposalService(
+                sessions_store,
+                entries_store,
+                graph_store,
+                runtimes,
+                notifications,
+                extraction_service,
+            )
+            state.settings_proposal_service = SettingsProposalService(
                 sessions_store,
                 entries_store,
                 settings_store,
                 runtimes,
                 notifications,
-                app.state.provider_service,
-                app.state.prompt_overrides_service,
+                provider_service,
+                prompt_overrides_service,
                 plugin_service,
-                turn_service.delivery_service,
+                delivery_service,
                 settings.data_dir,
                 prompt_edit_lock,
-                terminal_available=code_token(settings) is not None,
+                terminal_available=code_available,
             )
-            sync_service = SyncService(
+            state.sync_service = sync_service = SyncService(
                 sync_store,
                 credentials_store,
                 runtimes,
@@ -529,20 +554,33 @@ def create_app(
                 settings.data_dir,
                 prompt_lock=prompt_lock,
                 prompt_edit_lock=prompt_edit_lock,
-                images_lock=job_runner.images_lock,
-                release_code_sessions=app.state.session_service.release_deleted_code_sessions,
+                images_lock=images_lock,
+                release_code_sessions=session_service.release_deleted_code_sessions,
             )
-            app.state.sync_service = sync_service
             server_proxy = ServerProxy(sync_service)
-            server_install_service = ServerInstallService(
-                sync_store, credentials_store, sync_service
-            )
-            server_oauth_service = ServerOAuthService(
-                sync_store, server_proxy, callback_port
-            )
-            app.state.server_proxy = server_proxy
-            app.state.server_install_service = server_install_service
-            app.state.server_oauth_service = server_oauth_service
+            server_install_service = ServerInstallService(sync_store, sync_service)
+            server_oauth_service = ServerOAuthService(server_proxy, callback_port)
+            state.server_proxy = server_proxy
+            state.server_install_service = server_install_service
+            state.server_oauth_service = server_oauth_service
+            shutdown.push_async_callback(chatgpt_adapter.close)
+            shutdown.push_async_callback(chatgpt_sign_in_service.close)
+            shutdown.callback(claude_code_adapter.close)
+            shutdown.push_async_callback(title_service.close)
+            if browser_download_service is not None:
+                shutdown.push_async_callback(browser_download_service.close)
+            shutdown.push_async_callback(job_runner.close)
+            shutdown.push_async_callback(side_chat_service.close)
+            shutdown.push_async_callback(extraction_service.close)
+            shutdown.push_async_callback(delivery_service.close)
+            shutdown.push_async_callback(sync_service.close)
+            shutdown.push_async_callback(server_install_service.close)
+            shutdown.push_async_callback(server_oauth_service.close)
+            shutdown.push_async_callback(plugin_service.close)
+            shutdown.push_async_callback(antigravity_service.close)
+            shutdown.push_async_callback(runtimes.close)
+            shutdown.push_async_callback(terminal_service.close_all)
+
             if settings.server:
                 database.on_sync_write = lambda: notifications.publish(
                     Notification(type="sync-changed")
@@ -561,9 +599,10 @@ def create_app(
                     ):
                         await plugin_service.turn_settled(event.session_id)
 
-            turn_service.delivery_service.start_watching()
+            delivery_service.start_watching()
             settled_watcher = asyncio.create_task(watch_settled_turns())
-            code_mcp = knowledge_mcp_app(
+            shutdown.push_async_callback(cancel_task, settled_watcher)
+            state.code_mcp = code_mcp = knowledge_mcp_app(
                 path=CODE_MCP_PATH,
                 read_sessions=sessions_store.list,
                 read_session_by_id=sessions_store.get,
@@ -571,56 +610,46 @@ def create_app(
                 read_ledger=graph_store.read,
                 derive_graph=nodes_and_chains,
             )
-            app.state.code_mcp = code_mcp
-            try:
-                await plugin_service.discover()
-                async with code_mcp.router.lifespan_context(code_mcp):
-                    yield
-            finally:
-                settled_watcher.cancel()
-                await terminal_service.close_all()
-                await runtimes.close()
-                await plugin_service.close()
-                await server_oauth_service.close()
-                await server_install_service.close()
-                await sync_service.close()
-                await turn_service.delivery_service.close()
-                await extraction_service.close()
-                await side_chat_service.close()
-                await job_runner.close()
-                if browser_download_service:
-                    await browser_download_service.close()
-                await title_service.close()
-                claude_code_adapter.close()
-                await chatgpt_sign_in_service.close()
-                await chatgpt_adapter.close()
+            state.antigravity_mcp = antigravity_mcp = antigravity_mcp_app()
+            memory_trimmer = asyncio.create_task(trim_memory(database))
+            shutdown.push_async_callback(cancel_task, memory_trimmer)
+            await plugin_service.discover()
+            await shutdown.enter_async_context(
+                code_mcp.router.lifespan_context(code_mcp)
+            )
+            await shutdown.enter_async_context(
+                antigravity_mcp.router.lifespan_context(antigravity_mcp)
+            )
+            yield
 
     app = FastAPI(lifespan=lifespan)
     app.state.settings = settings
     app.state.pairing_code_manager = PairingCodeManager()
-    app.state.folder_picker = (
-        folder_picker
-        if folder_picker is not None
-        else (
-            StaticFolderPicker(settings.fake_folder_picker or None)
-            if settings.fake_folder_picker is not None
-            and not settings.desktop
-            and not settings.server
-            else None
-        )
-    )
+    if not settings.desktop and not settings.server:
+        if folder_picker is None and settings.fake_folder_picker is not None:
+            folder_picker = StaticFolderPicker(settings.fake_folder_picker)
+        if file_picker is None and settings.fake_file_picker is not None:
+            file_picker = StaticFilePicker(settings.fake_file_picker)
+    app.state.folder_picker = folder_picker
+    app.state.file_picker = file_picker
 
-    app.state.file_picker = (
-        file_picker
-        if file_picker is not None
-        else (
-            StaticFilePicker(settings.fake_file_picker)
-            if settings.fake_file_picker is not None
-            and not settings.desktop
-            and not settings.server
-            else None
-        )
-    )
+    @app.exception_handler(ApiRefusal)
+    async def api_refusal(_request: Request, error: ApiRefusal) -> JSONResponse:
+        return JSONResponse(error.result.reason, status_code=error.result.status)
+
+    @app.exception_handler(GraphRefused)
+    async def graph_refusal(_request: Request, error: GraphRefused) -> JSONResponse:
+        body = {"error": str(error)}
+        if error.code is not None:
+            body["code"] = error.code
+        return JSONResponse(body, status_code=error.status)
+
+    @app.exception_handler(ServerSetupError)
+    async def server_setup_error(request: Request, error: ServerSetupError):
+        body = {"error": error.message}
+        if error.code is not None:
+            body["code"] = error.code
+        return JSONResponse(body, status_code=error.status_code)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, error: RequestValidationError):
@@ -639,8 +668,10 @@ def create_app(
         """Reject API requests that fail the launch mode’s access policy."""
         path = request.url.path
         if path == "/api" or path.startswith("/api/"):
+            if path == ANTIGRAVITY_MCP_PATH:
+                return await call_next(request)
             if is_agent_path(path):
-                if code_token(settings) is None:
+                if not code_available:
                     return JSONResponse({"error": CODE_UNAVAILABLE}, status_code=404)
                 return await call_next(request)
             code_refusal = (
@@ -709,12 +740,18 @@ def create_app(
         app.include_router(demo_browser_router)
     app.include_router(router)
     app.include_router(sessions_router)
+    app.include_router(stations_router)
     app.include_router(session_files_router)
     app.include_router(code_router)
     app.include_router(code_agent_router)
-    app.router.routes.append(Route(CODE_MCP_PATH, endpoint=CodeMcpEndpoint()))
+    app.router.routes.append(
+        Route(CODE_MCP_PATH, endpoint=StatelessMcpEndpoint("code_mcp"))
+    )
+    app.router.routes.append(
+        Route(ANTIGRAVITY_MCP_PATH, endpoint=StatelessMcpEndpoint("antigravity_mcp"))
+    )
     app.include_router(terminal_ws_router)
-    app.include_router(settings_proposals_router)
+    app.include_router(proposals_router)
     app.include_router(images_router)
     app.include_router(jobs_router)
     app.include_router(side_chats_router)

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { Switch } from 'bits-ui';
+	import SettingsSwitch from './settings-switch.svelte';
 	import { ArrowLeft } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { refreshPlugins, setPluginEnabled, type PluginInfo } from '#lib/api/client.js';
@@ -166,17 +166,13 @@
 					{/if}
 				</div>
 				{#if plugin.status !== 'invalid'}
-					<Switch.Root
+					<SettingsSwitch
 						aria-label={`Enable ${plugin.name}`}
 						checked={plugin.enabled}
 						disabled={busy[plugin.id]}
 						onCheckedChange={(value) => void toggle(plugin, value)}
-						class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 data-[state=checked]:bg-primary"
-					>
-						<Switch.Thumb
-							class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
-						/>
-					</Switch.Root>
+						class="shrink-0"
+					/>
 				{/if}
 			</li>
 		{:else}

@@ -19,10 +19,8 @@ class AccountCredentialSource(OpenAIChatGPTCredentialSource):
         account = self.credentials_store.get(self.account_id)
         if self.invalidated:
             raise AccountUnavailable("The ChatGPT account changed. Select it again.")
-        if account.reason:
-            raise AccountUnavailable(account.reason)
-        if not account.credentials().plan_usage_granted:
-            raise AccountUnavailable("Approve ChatGPT plan usage by signing in again.")
+        if reason := account.reason or account.plan_usage_reason():
+            raise AccountUnavailable(reason)
         return account
 
     async def load(self) -> OpenAIChatGPTCredentials:

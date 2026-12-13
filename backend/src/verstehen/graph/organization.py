@@ -4,11 +4,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from verstehen.graph.model import get_graph
-from verstehen.graph.snapshot import source_file_label
+from verstehen.graph.snapshot import notes_label
 from verstehen.store.graph import (
     GraphLedger,
-    NotesSource,
     SourceFolder,
     SourceOrganization,
     SourcePlacement,
@@ -33,12 +31,6 @@ class SourceDirectory(BaseModel):
     revision: int = 0
 
 
-def notes_label(source: NotesSource, placement: SourcePlacement | None) -> str:
-    if placement and placement.name is not None:
-        return placement.name
-    return source_file_label(source.file_path)
-
-
 def known_source_ids(ledger: GraphLedger, session_ids: set[str]) -> set[str]:
     """Every session, imported notes source, or provenance source known inside a transaction."""
     return (
@@ -46,7 +38,7 @@ def known_source_ids(ledger: GraphLedger, session_ids: set[str]) -> set[str]:
         | {source.id for source in ledger.sources}
         | {
             point.session_id
-            for node in get_graph(ledger).nodes
+            for node in [*ledger.nodes, *ledger.chains]
             for point in node.provenance
         }
     )
@@ -64,15 +56,14 @@ def source_directory(ledger: GraphLedger, sessions: list[Session]) -> SourceDire
         for session in sessions
     }
     for source in ledger.sources:
-        placement = ledger.organization.placements.get(source.id)
         entries[source.id] = SourceEntry(
             id=source.id,
             kind="notes",
-            label=notes_label(source, placement),
+            label=notes_label(source, ledger.organization.placements.get(source.id)),
             file_path=source.file_path,
             created_at=source.imported_at,
         )
-    for node in get_graph(ledger).nodes:
+    for node in [*ledger.nodes, *ledger.chains]:
         for point in node.provenance:
             entries.setdefault(
                 point.session_id,
@@ -255,19 +246,15 @@ def place_imported_source(
     if source_id in state.placements:
         return
     directories = file_path.split("/")[:-1]
-    parent_id = None
-    start = 0
-    for i in range(len(directories) - 1, -1, -1):
-        existing = next(
-            (
-                f
-                for f in state.folders
-                if f.import_path == "/".join(directories[: i + 1])
-            ),
-            None,
-        )
-        if existing:
-            parent_id, start = existing.id, i + 1
+    imported = {
+        f.import_path: f.id
+        for f in reversed(state.folders)
+        if f.import_path is not None
+    }
+    parent_id, start = None, 0
+    for i in range(len(directories), 0, -1):
+        if (existing := imported.get("/".join(directories[:i]))) is not None:
+            parent_id, start = existing, i
             break
     for i in range(start, len(directories)):
         folder = SourceFolder(

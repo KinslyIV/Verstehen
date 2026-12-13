@@ -27,6 +27,9 @@ const sameTitles = (a: Record<string, string>, b: Record<string, string>): boole
 	Object.keys(a).length === Object.keys(b).length &&
 	Object.entries(a).every(([id, t]) => b[id] === t);
 
+const renderingOf = (settings: { graph?: { rendering?: boolean } | null } | undefined) =>
+	settings?.graph?.rendering ?? true;
+
 /** A snapshot with every node placed: the saved positions, or the settle of the unplaced ones. */
 export interface LaidOutGraph {
 	snapshot: GraphSnapshot;
@@ -79,13 +82,13 @@ export class GraphController {
 			const epoch = ++this.settingsEpoch;
 			const detail = (event as CustomEvent<{ graph?: { rendering?: boolean } } | undefined>).detail;
 			if (detail) {
-				this.applyRendering(detail.graph?.rendering ?? true);
+				this.applyRendering(renderingOf(detail));
 				return;
 			}
 			void getSettings()
 				.then((settings) => {
 					if (!this.lifetime.signal.aborted && epoch === this.settingsEpoch) {
-						this.applyRendering(settings.graph?.rendering ?? true);
+						this.applyRendering(renderingOf(settings));
 					}
 				})
 				.catch(() => {});
@@ -108,7 +111,7 @@ export class GraphController {
 	private async start(): Promise<void> {
 		const epoch = ++this.settingsEpoch;
 		this.renderingKnown = getSettings().then((settings) => {
-			if (epoch === this.settingsEpoch) this.rendering = settings.graph?.rendering ?? true;
+			if (epoch === this.settingsEpoch) this.rendering = renderingOf(settings);
 		});
 		this.renderingKnown.catch(() => {});
 		void this.loadSettings();
@@ -142,6 +145,11 @@ export class GraphController {
 				return;
 			}
 		}
+		this.refresh();
+	}
+
+	/** Refetches the graph and its costs. */
+	refresh(): void {
 		void this.refreshGraph();
 		void this.refreshCosts();
 	}
@@ -262,10 +270,7 @@ export class GraphController {
 			const ids = runs.map((run) => run.id);
 			const finished = this.runIds.some((id) => !ids.includes(id));
 			this.runIds = ids;
-			if (finished) {
-				void this.refreshGraph();
-				void this.refreshCosts();
-			}
+			if (finished) this.refresh();
 		} catch {
 			/* Status is cosmetic. */
 		}

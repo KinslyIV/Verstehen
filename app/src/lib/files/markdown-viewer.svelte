@@ -11,12 +11,14 @@
 	let {
 		sessionId,
 		path,
+		reloadToken = 0,
 		scrollTop,
 		onstatechange,
 		onclose
 	}: {
 		sessionId: string;
 		path: string;
+		reloadToken?: number;
 		scrollTop?: number | null;
 		onstatechange: (position: { scroll_top: number }) => void;
 		onclose: () => void;
@@ -24,7 +26,7 @@
 
 	function imageUrl(src: string): string | null {
 		const resolved = resolveRelativeImagePath(path, src);
-		return resolved && sessionFileContentUrl(sessionId, resolved);
+		return resolved && sessionFileContentUrl(sessionId, resolved, reloadToken);
 	}
 </script>
 

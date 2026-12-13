@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '../fixtures';
+import { expectSubmitInsideDock } from '../questions';
 
 test.use({
 	script: async ({ client }, use, info) => {
@@ -77,6 +78,21 @@ test('practice-session', async ({ page, request }) => {
 	await bar.click();
 	await expect(field).toHaveValue('Bring down the exponent');
 
+	const desktop = page.viewportSize()!;
+	await page.setViewportSize({ width: 360, height: 780 });
+	await expect(page.getByTestId('phone-heading')).toBeVisible();
+	await expect(field).toBeInViewport({ ratio: 1 });
+	await expect(field).toHaveValue('Bring down the exponent');
+	await expect(dock.getByText(/Differentiate/)).toBeInViewport();
+	await expectSubmitInsideDock(dock);
+	await page.screenshot({
+		path: test.info().outputPath('phone-practice.png'),
+		animations: 'disabled'
+	});
+	await page.setViewportSize(desktop);
+	await expect(page.getByTestId('phone-heading')).toBeHidden();
+	await expect(field).toHaveValue('Bring down the exponent');
+
 	// Esc opens the discard confirmation; Cancel keeps the problem.
 	await page.keyboard.press('Escape');
 	const discard = page.getByRole('dialog', { name: 'Discard this problem?' });
@@ -84,6 +100,13 @@ test('practice-session', async ({ page, request }) => {
 	await page.screenshot({ path: test.info().outputPath('discard.png'), animations: 'disabled' });
 	await discard.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dock).toBeVisible();
+
+	// Selecting the problem offers to quote it.
+	await dock.getByText(/Differentiate/).click({ clickCount: 3 });
+	await page.getByTestId('selection-toolbar').getByRole('button', { name: 'Ask' }).click();
+	await expect(page.getByTestId('dock-references')).toContainText('say which rule');
+	await page.screenshot({ path: test.info().outputPath('problem-quote.png') });
+	await page.getByRole('button', { name: 'Remove reference Tutor quote' }).click();
 
 	// Submitting thinking concludes the problem and reveals the committed solution.
 	await field.fill('Bring down the exponent: $3x^2$, the power rule.');

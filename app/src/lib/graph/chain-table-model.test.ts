@@ -53,8 +53,8 @@ describe('chain table groups', () => {
 		expect(s1.newestCreatedAt).toBe('2026-01-03');
 	});
 
-	it('leaves practice and chat sessions and the chains born in them out', () => {
-		for (const session_kind of ['practice', 'chat'] as const) {
+	it('leaves practice sessions and the chains born in them out', () => {
+		for (const session_kind of ['practice'] as const) {
 			const nonTeach = {
 				...directory,
 				sources: directory.sources.map((source) =>
@@ -90,6 +90,24 @@ describe('chain table groups', () => {
 		});
 		expect(groups.map((group) => group.key)).toContain('s1');
 		expect(shown.map((chain) => chain.id)).toContain('arg_1');
+	});
+
+	it('keeps Chat sessions and their chains visible', () => {
+		const chat = {
+			...directory,
+			sources: directory.sources.map((s) =>
+				s.id === 's1' ? { ...s, session_kind: 'chat' as const } : s
+			)
+		};
+		const result = buildGroups({
+			nodes,
+			storedChains: chains,
+			directory: chat,
+			query: '',
+			sort: byName
+		});
+		expect(result.groups.map((g) => g.key)).toContain('s1');
+		expect(result.chains.map((c) => c.id)).toContain('arg_1');
 	});
 
 	it('shows a node in no chain as a chain of its own, and keeps sources without nodes', () => {
@@ -159,5 +177,19 @@ describe('source tree levels', () => {
 			sort: byName
 		});
 		expect(items.map((item) => item.id)).toEqual(['s2']);
+	});
+
+	it('counts folder nodes without looping on a folder cycle', () => {
+		const folder = (id: string, parent_id: string) => ({ id, name: id, parent_id, created_at: '' });
+		const cyclic: SourceDirectory = {
+			...directory,
+			organization: {
+				version: 1,
+				folders: [folder('a', 'b'), folder('b', 'a'), folder('f1', 'a')],
+				placements: { s2: { folder_id: 'f1' } }
+			}
+		};
+		expect(folderNodeIds(cyclic, sourceNodes, 'a').sort()).toEqual(['d', 'e']);
+		expect(folderNodeIds(cyclic, sourceNodes, 'missing')).toEqual([]);
 	});
 });

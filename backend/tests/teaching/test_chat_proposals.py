@@ -85,10 +85,13 @@ async def proposal_context(
         await plugin_service.set_enabled(PLUGIN_ID, True)
         await plugin_service.settled()
     try:
-        async with turn_service_context(tmp_path, model) as (service, _):
-            service.plugin_service = plugin_service
-            service.saved_catalog = lambda: asyncio.sleep(0, CATALOG)
-            service.terminal_available = terminal
+        async with turn_service_context(
+            tmp_path,
+            model,
+            plugin_service=plugin_service,
+            catalog=tuple(CATALOG),
+            terminal_available=terminal,
+        ) as (service, _):
             yield service
     finally:
         await plugin_service.close()
@@ -388,14 +391,14 @@ def test_prompt_switch_shows_the_text_it_would_use(tmp_path: Path):
     refused(missing, "no saved override")
 
 
-def test_unlisted_prompt_fragments_are_refused(tmp_path: Path):
+def test_prompt_fragments_outside_chat_proposal_scope_are_refused(tmp_path: Path):
     paths = ["chat/guide.md", "side-chat/00-base.md", "../secret.md", "teacher/no.md"]
     results = run_calls(
         tmp_path,
         *(proposal({"type": "prompt_text", "path": p, "text": "x"}) for p in paths),
     )
     for result in results:
-        refused(result, "is not a prompt fragment listed")
+        refused(result, "is not a prompt fragment Chat can propose editing")
 
 
 def test_read_mcp_servers_lists_env_names_without_values(tmp_path: Path):

@@ -1,10 +1,16 @@
-/** Bounded cache that drops the least recently used entry; a `Map` keeps insertion order. */
+import { registerCacheCleanup } from '#lib/layout/idle-cleanup.js';
+
+/** Bounded cache that drops the least recently used entry; a `Map` keeps insertion order.
+ * Idle cleanup clears it on eviction, and on every quiet cleanup when `clearWhenQuiet`. */
 export class LruCache<K, V> {
-	readonly maxSize: number;
+	readonly #maxSize: number;
 	readonly #entries = new Map<K, V>();
 
-	constructor(maxSize: number) {
-		this.maxSize = maxSize;
+	constructor(maxSize: number, { clearWhenQuiet = false }: { clearWhenQuiet?: boolean } = {}) {
+		this.#maxSize = maxSize;
+		registerCacheCleanup((evictCaches) => {
+			if (evictCaches || clearWhenQuiet) this.clear();
+		});
 	}
 
 	get size(): number {
@@ -26,11 +32,8 @@ export class LruCache<K, V> {
 	set(key: K, value: V): void {
 		this.#entries.delete(key);
 		this.#entries.set(key, value);
-		if (this.#entries.size > this.maxSize) this.#entries.delete(this.#entries.keys().next().value!);
-	}
-
-	delete(key: K): boolean {
-		return this.#entries.delete(key);
+		if (this.#entries.size > this.#maxSize)
+			this.#entries.delete(this.#entries.keys().next().value!);
 	}
 
 	clear(): void {

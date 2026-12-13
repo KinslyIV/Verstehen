@@ -1,0 +1,1 @@
+-- Synced entries gain lesson-quote references; older peers must fail the schema handshake.

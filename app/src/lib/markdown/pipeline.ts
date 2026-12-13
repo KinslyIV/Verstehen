@@ -83,7 +83,7 @@ function createProcessor({
 
 const processor = createProcessor({ allowedImagePrefixes: [], allowDataImages: true });
 
-const streamingTrees = new LruCache<string, Root>(32);
+const streamingTrees = new LruCache<string, Root>(32, { clearWhenQuiet: true });
 const settledTrees = new LruCache<string, Root>(256);
 
 /** Cached, shared read-only HAST; `mathTransformed` says `source` already ran `transformMathDelimiters`. */

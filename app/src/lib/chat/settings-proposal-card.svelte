@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { Check, CircleAlert, CircleSlash, LoaderCircle, SlidersHorizontal } from '@lucide/svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { Check, CircleAlert, CircleSlash } from '@lucide/svelte';
 	import {
-		ApiError,
 		announceSavedSettings,
 		applySettingsProposal,
 		dismissSettingsProposal,
@@ -10,7 +8,8 @@
 		type ToolResult
 	} from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import ProposalShell from './proposal-shell.svelte';
+	import { ProposalDecision, type ProposalAction } from './proposal-decision.svelte.js';
 	import McpCommandChange from './mcp-command-change.svelte';
 	import PromptChange from './prompt-change.svelte';
 	import TerminalChange from './terminal-change.svelte';
@@ -35,16 +34,13 @@
 		clientMode() !== 'remote' ||
 			!proposal?.items.some((item) => item.preview.kind === 'terminal_appearance')
 	);
-	const unticked = new SvelteSet<string>();
+	const decision = new ProposalDecision(() => ({ result, saved }));
+	const { unticked } = decision;
 	const ticked = $derived(
 		proposal?.items.filter((item) => !unticked.has(item.id)).map((item) => item.id) ?? []
 	);
-	let pending = $state<'apply' | 'dismiss'>();
-	let error = $state<string | null>(null);
-	let replied = $state.raw<ProposalOutcome>();
-	const outcome = $derived(
-		saved ?? (replied?.tool_call_id === result.tool_call_id ? replied : undefined)
-	);
+	const outcome = $derived(decision.outcome);
+	const pending = $derived(decision.pending);
 
 	const statuses = {
 		applied: { label: 'Applied', icon: Check, tone: 'text-foreground' },
@@ -66,44 +62,27 @@
 		return outcome?.items.find((item) => item.id === id);
 	}
 
-	async function decide(action: 'apply' | 'dismiss') {
-		if (pending) return;
-		pending = action;
-		error = null;
+	async function decide(action: ProposalAction) {
 		const callId = result.tool_call_id;
-		try {
-			replied =
-				action === 'apply'
-					? await applySettingsProposal(sessionId, callId, ticked)
-					: await dismissSettingsProposal(sessionId, callId);
-			if (appliedTerminalAppearance(replied)) void announceSavedSettings().catch(() => {});
-		} catch (cause) {
-			error =
-				cause instanceof ApiError
-					? cause.message
-					: "Couldn't reach Verstehen. Reload to check whether this was saved, then try again.";
-		} finally {
-			pending = undefined;
-		}
+		const replied = await decision.decide(action, () =>
+			action === 'apply'
+				? applySettingsProposal(sessionId, callId, ticked)
+				: dismissSettingsProposal(sessionId, callId)
+		);
+		if (replied && appliedTerminalAppearance(replied)) void announceSavedSettings().catch(() => {});
 	}
 </script>
 
-<div
-	data-testid="settings-proposal-card"
-	data-state={outcome ? 'decided' : 'open'}
-	class="space-y-3 rounded-xl border bg-card p-4 text-sm text-card-foreground"
+<ProposalShell
+	prefix="settings-proposal"
+	label="Settings proposal"
+	summary={proposal?.summary}
+	{decision}
+	disabled={!onLaptop}
+	canApply={!!ticked.length}
+	ondecide={(action) => void decide(action)}
 >
-	<span
-		class="inline-flex items-center gap-1 rounded-md border bg-muted/40 px-2 py-0.5 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-	>
-		<SlidersHorizontal class="size-3" aria-hidden="true" /> Settings proposal
-	</span>
-	{#if !proposal}
-		<p class="text-muted-foreground">This proposal can no longer be read.</p>
-	{:else}
-		<p data-testid="settings-proposal-summary" class="font-medium break-words">
-			{proposal.summary}
-		</p>
+	{#if proposal}
 		<ul class="divide-y rounded-lg border bg-background/60">
 			{#each proposal.items as item (item.id)}
 				{@const decided = outcomeOf(item.id)}
@@ -118,10 +97,7 @@
 								class="mt-0.5 size-4 shrink-0 accent-primary"
 								checked={!unticked.has(item.id)}
 								disabled={!!pending || !onLaptop}
-								onchange={(event) => {
-									if (event.currentTarget.checked) unticked.delete(item.id);
-									else unticked.add(item.id);
-								}}
+								onchange={(event) => decision.tick(item.id, event.currentTarget.checked)}
 							/>
 							<span class="min-w-0 wrap-anywhere">{itemTitle(item)}</span>
 						</label>
@@ -181,36 +157,8 @@
 				Apply on your laptop: this proposal changes the terminals, which exist only there.
 			</p>
 		{/if}
-		{#if !outcome}
-			<div class="flex flex-wrap items-center justify-end gap-2">
-				<Button
-					variant="ghost"
-					size="sm"
-					disabled={!!pending || !onLaptop}
-					onclick={() => void decide('dismiss')}
-				>
-					{#if pending === 'dismiss'}
-						<LoaderCircle class="size-3.5 animate-spin" aria-hidden="true" /> Dismissing…
-					{:else}Dismiss{/if}
-				</Button>
-				<Button
-					size="sm"
-					disabled={!!pending || !ticked.length || !onLaptop}
-					onclick={() => void decide('apply')}
-				>
-					{#if pending === 'apply'}
-						<LoaderCircle class="size-3.5 animate-spin" aria-hidden="true" /> Applying…
-					{:else}Apply{/if}
-				</Button>
-			</div>
-		{/if}
-		{#if error && !outcome}
-			<p role="alert" data-testid="settings-proposal-error" class="text-xs text-destructive">
-				{error}
-			</p>
-		{/if}
 	{/if}
-</div>
+</ProposalShell>
 
 {#snippet change(current: string, proposed: string)}
 	<p data-testid="settings-proposal-change" class="wrap-anywhere">

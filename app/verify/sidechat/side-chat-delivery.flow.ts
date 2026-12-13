@@ -48,7 +48,7 @@ test('side-chat-delivery', async ({ page, request }) => {
 	});
 	const toolbar = page.getByTestId('selection-toolbar');
 	await expect(toolbar).toBeVisible();
-	await toolbar.getByRole('button', { name: 'Ask a side question about this selection' }).click();
+	await toolbar.getByRole('button', { name: 'Side chat' }).click();
 	await expect(toolbar).toHaveCount(0);
 	const quote = sideThread(page).getByTestId('side-pending-quote');
 	await expect(quote).toHaveText('derivative describes how quickly');

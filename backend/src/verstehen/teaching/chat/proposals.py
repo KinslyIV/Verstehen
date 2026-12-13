@@ -557,6 +557,10 @@ def check_model_slot(change: ModelSlotChange, live: LiveState) -> Checked:
             f"Account {change.account!r} is not in the saved model catalog. Saved "
             f"accounts: {', '.join(accounts) or 'none (refresh Settings → Models)'}."
         )
+    if account.session_kinds is not None and change.slot != "strong":
+        raise ProposalRefused(
+            f"{account.label} models support the Main slot only; Cheap and Vision require another account."
+        )
     if not account.usable:
         raise ProposalRefused(f"Account {change.account!r} is not usable right now.")
     models = {model.id: model for model in account.models}
@@ -624,8 +628,8 @@ def prompt_state(path: str, live: LiveState) -> PromptState:
     """A listed fragment's text in use and saved override; unlisted paths are refused."""
     if path not in {key for kind in PROMPT_KINDS for key in segment_keys(kind)}:
         raise ProposalRefused(
-            f"{path!r} is not a prompt fragment listed in Settings → Prompts. "
-            "Call list_prompts for paths; side-chat/ fragments cannot be proposed."
+            f"{path!r} is not a prompt fragment Chat can propose editing. "
+            "Call list_prompts for paths. Edit side-chat/ fragments directly in Settings → Prompts."
         )
     override = read_override(live.data_dir, path)
     return PromptState(
@@ -637,7 +641,7 @@ def prompt_state(path: str, live: LiveState) -> PromptState:
 
 def check_prompt_text(change: PromptTextChange, live: LiveState) -> Checked:
     state = prompt_state(change.path, live)
-    if not change.text.strip():
+    if not change.text.strip() and not change.path.startswith("extraction/"):
         raise ProposalRefused("Prompt text cannot be blank.")
     if change.text == state.text:
         raise ProposalRefused(f"{change.path} already uses this text.")
@@ -646,7 +650,9 @@ def check_prompt_text(change: PromptTextChange, live: LiveState) -> Checked:
         state.snapshot(),
         PromptPreview(
             current_text=state.text,
-            proposed_text=change.text,
+            proposed_text=source_text(change.path)
+            if change.path.startswith("extraction/") and not change.text.strip()
+            else change.text,
             current_enabled=state.enabled,
             proposed_enabled=True,
         ),
@@ -662,6 +668,8 @@ def check_prompt_switch(change: PromptSwitchChange, live: LiveState) -> Checked:
         raise ProposalRefused(f"The override of {change.path} is already {position}.")
     proposed = state.override if change.enabled else source_text(change.path)
     assert proposed is not None
+    if change.path.startswith("extraction/") and not proposed.strip():
+        proposed = source_text(change.path)
     return (
         change,
         state.snapshot(),

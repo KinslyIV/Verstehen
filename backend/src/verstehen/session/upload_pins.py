@@ -9,12 +9,12 @@ class UploadPins:
 
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self.clock = clock
-        self.expires: dict[str, float] = {}
+        self._expires: dict[str, float] = {}
 
     def pin(self, sha256: str) -> None:
-        self.expires[sha256] = self.clock() + UPLOAD_PIN_SECONDS
+        self._expires[sha256] = self.clock() + UPLOAD_PIN_SECONDS
 
     def live_hashes(self) -> set[str]:
         now = self.clock()
-        self.expires = {h: until for h, until in self.expires.items() if until > now}
-        return set(self.expires)
+        self._expires = {h: until for h, until in self._expires.items() if until > now}
+        return set(self._expires)

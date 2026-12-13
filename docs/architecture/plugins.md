@@ -64,7 +64,8 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
   marks only that plugin `failed` with the error.
 - **Backend activation:** a plugin being started is `activating`. On first admission (`plugin.revision is None`),
   `snapshot_package` re-validates `dist/` (checking compatibility, entries, and symlinks without running plugin code),
-  computes the package revision, and snapshots public files (`main`, `styles`, `assets/**`). `load_backend`
+  then hashes the package and collects public files (`main`, `styles`, `assets/**`) in the same walk.
+  Public bytes are read once and included in that hash. Special files such as named pipes are refused. `load_backend`
   imports the package once per process and immediately pins `module`, `revision`, and `files` together (so even if
   `activate` fails, Refresh detects on-disk edits with `Restart required` and re-enabling never mixes a v1 module
   with v2 frontend bytes). `vendor/` goes on `sys.path` while the plugin runs, then `activate(ctx)` runs: the import

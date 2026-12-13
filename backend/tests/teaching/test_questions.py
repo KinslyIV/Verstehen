@@ -18,7 +18,7 @@ from backend.tests.session.test_turns import (
 from verstehen.session.events import Notification
 from verstehen.session.projection import INTERRUPTED_TEXT, to_llm_messages
 from verstehen.session.results import Refused
-from verstehen.session.turns import Continue, TurnInput
+from verstehen.session.turns import TurnInput, TurnState
 from verstehen.store.entries import (
     AssistantEntry,
     ToolCallPart,
@@ -49,6 +49,7 @@ from verstehen.teaching.questions.tools import (
     DESCRIPTIONS,
     OPTION_LETTER_DESCRIPTION,
     QUESTION_POSED_TEXT,
+    ConversationAgentConfig,
     invalid_input_text,
 )
 from verstehen.teaching.questions.validation import validate_question
@@ -440,11 +441,11 @@ def test_teach_question_requires_node_from_injected_plan(name, quizzing, argumen
             else:
                 yield posed(raw, name=name)
 
-        model = FunctionModel(stream_function=stream)
-        no_plan = await build_teacher(model, "", quizzing=quizzing).run("Teach.")
+        config = ConversationAgentConfig(FunctionModel(stream_function=stream), "")
+        no_plan = await build_teacher(config, quizzing=quizzing).run("Teach.")
         assert no_plan.output == "I need a plan."
         with_plan = await build_teacher(
-            model, "", quizzing=quizzing, plan_nodes=lambda: ["orbits"]
+            config, quizzing=quizzing, plan_nodes=lambda: ["orbits"]
         ).run("Teach.")
         assert isinstance(with_plan.output, DeferredToolRequests)
 
@@ -474,8 +475,8 @@ def test_answer_becomes_tool_result_and_model_reads_only_compact_json(tmp_path: 
         ) as (service, session):
             await completed(await start(service, session))
             response = await service.start(session, answer_input("probe-1"))
-            assert isinstance(response, Continue) and response.state.run is not None
-            await completed(response.state.run)
+            assert isinstance(response, TurnState) and response.run is not None
+            await completed(response.run)
             entries = await service.entries_store.list(session)
             result = entries[-2]
             assert isinstance(result, ToolResultEntry) and result.text == expected
@@ -582,10 +583,10 @@ def test_blocking_question_tools_do_not_tell_the_model_to_wait_or_end_its_turn()
             offered.update({tool.name: tool for tool in info.function_tools})
             yield "Done."
 
-        model = FunctionModel(stream_function=stream)
+        config = ConversationAgentConfig(FunctionModel(stream_function=stream), "")
         for quizzing in ("choice", "free"):
-            await build_prober(model, "", quizzing=quizzing).run("Probe.")
-            await build_teacher(model, "", quizzing=quizzing).run("Teach.")
+            await build_prober(config, quizzing=quizzing).run("Probe.")
+            await build_teacher(config, quizzing=quizzing).run("Teach.")
         for name in ("ask_user_question", "probe", "recall", "quiz", "explain"):
             tool = offered[name]
             assert not legacy.search(tool.description or ""), name
@@ -623,7 +624,7 @@ def test_sibling_answer_saves_without_turn_and_last_answer_starts_reaction(
         async with turn_service_context(tmp_path, model) as (service, session):
             await completed(await start(service, session))
             first = await service.start(session, answer_input("call-1-0"))
-            assert isinstance(first, Continue) and first.state.run is None
+            assert isinstance(first, TurnState) and first.run is None
             assert service.runtimes.get(session).run is None
             after_first = await service.entries_store.list(session)
             assert [entry.kind for entry in after_first] == [
@@ -633,8 +634,8 @@ def test_sibling_answer_saves_without_turn_and_last_answer_starts_reaction(
             ]
             assert not needs_continuation(after_first)
             second = await service.start(session, answer_input("call-1-1"))
-            assert isinstance(second, Continue) and second.state.run is not None
-            await completed(second.state.run)
+            assert isinstance(second, TurnState) and second.run is not None
+            await completed(second.run)
             entries = await service.entries_store.list(session)
             assert [entry.kind for entry in entries] == [
                 "user",
@@ -694,14 +695,14 @@ def test_answer_wins_when_wake_and_answer_collide(tmp_path: Path):
             assert not wake.done()
             unblock.set()
             accepted, refused = await asyncio.gather(answer, wake)
-            assert isinstance(accepted, Continue) and accepted.state.run is not None
+            assert isinstance(accepted, TurnState) and accepted.run is not None
             assert isinstance(refused, Refused) and refused.status == 409
-            await completed(accepted.state.run)
+            await completed(accepted.run)
             assert [
                 entry.kind for entry in await service.entries_store.list(session)
             ] == ["user", "assistant", "tool_result", "assistant"]
             stale = await service.start(session, TurnInput(type="continue"))
-            assert isinstance(stale, Continue) and stale.state.run is None
+            assert isinstance(stale, TurnState) and stale.run is None
 
     asyncio.run(scenario())
 
@@ -883,8 +884,8 @@ def test_retry_question_appends_errors_for_current_malformed_batch_only(tmp_path
             }
             assert await service.entries_store.list(session) == entries
             retry = await service.start(session, question)
-            assert isinstance(retry, Continue) and retry.state.run is not None
-            await completed(retry.state.run)
+            assert isinstance(retry, TurnState) and retry.run is not None
+            await completed(retry.run)
             entries = await service.entries_store.list(session)
             recovered = [
                 entry for entry in entries if isinstance(entry, ToolResultEntry)
@@ -966,11 +967,8 @@ def test_continue_wakes_after_durable_last_answer(tmp_path: Path):
                 ],
             )
             continuation = await service.start(session, TurnInput(type="continue"))
-            assert (
-                isinstance(continuation, Continue)
-                and continuation.state.run is not None
-            )
-            await completed(continuation.state.run)
+            assert isinstance(continuation, TurnState) and continuation.run is not None
+            await completed(continuation.run)
             entries = await service.entries_store.list(session)
             assert [entry.kind for entry in entries] == [
                 "user",

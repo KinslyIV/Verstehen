@@ -1,7 +1,6 @@
 import base64
 import json
 import os
-import tempfile
 from dataclasses import asdict
 from pathlib import Path
 from threading import RLock
@@ -11,6 +10,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, ValidationError
 
 from verstehen.providers.accounts import AccountUnavailable
+from verstehen.store.atomic import atomic_write
 
 if TYPE_CHECKING:
     from pydantic_ai.providers.openai_chatgpt import OpenAIChatGPTCredentials
@@ -37,6 +37,11 @@ class StoredAccount(BaseModel):
             id_token=self.id_token,
             scope=self.scope,
         )
+
+    def plan_usage_reason(self) -> str | None:
+        if not self.credentials().plan_usage_granted:
+            return "Approve ChatGPT plan usage by signing in again."
+        return None
 
 
 SearchKeyEngine = Literal["tavily", "brave"]
@@ -86,19 +91,12 @@ class CredentialsStore:
 
     def write(self, data: CredentialFile) -> None:
         with _lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            descriptor, name = tempfile.mkstemp(
-                dir=self.path.parent, prefix=".credentials-"
+            atomic_write(
+                self.path,
+                data.model_dump_json().encode("utf-8"),
+                mode=0o600,
+                prefix=".credentials-",
             )
-            try:
-                with os.fdopen(descriptor, "w") as stream:
-                    os.fchmod(stream.fileno(), 0o600)
-                    stream.write(data.model_dump_json())
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(name, self.path)
-            finally:
-                Path(name).unlink(missing_ok=True)
 
     def host_id(self) -> str:
         with _lock:

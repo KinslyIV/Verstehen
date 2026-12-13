@@ -3,9 +3,9 @@ import json
 import logging
 from collections.abc import Collection, Sequence
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Protocol
 
-from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic import BaseModel, ValidationError
 
 from verstehen.plugins.mcp_servers import (
     discover_mcp_tools,
@@ -17,9 +17,16 @@ from verstehen.providers.resolve import ResolutionError
 from verstehen.providers.service import ProviderService
 from verstehen.session.delivery import DeliveryService
 from verstehen.session.events import Notification, Notifications
+from verstehen.session.proposals import (
+    OutcomeItem,
+    ProposalOutcome,
+    open_proposal,
+    outcome_marker,
+    selected_items,
+)
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, SessionRuntime
-from verstehen.store.entries import EntriesStore, Entry, MarkerEntry, ToolResultEntry
+from verstehen.store.entries import EntriesStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import ModelPick, Settings, SettingsStore
 from verstehen.teaching.chat import (
@@ -56,22 +63,6 @@ TERMINAL_CLIENT_REFUSAL = Refused(
     },
 )
 logger = logging.getLogger(__name__)
-
-
-class OutcomeItem(BaseModel):
-    """`current` is set only for stale items, `error` only for failed ones."""
-
-    id: str
-    status: Literal["applied", "stale", "failed", "dismissed"]
-    current: JsonValue = None
-    error: str | None = None
-
-
-class ProposalOutcome(BaseModel):
-    """The outcome marker's details, and what the apply and dismiss routes return."""
-
-    tool_call_id: str
-    items: list[OutcomeItem]
 
 
 class PromptWriter(Protocol):
@@ -124,19 +115,15 @@ class SettingsProposalService:
             proposal = await self.open_proposal(session_id, tool_call_id, runtime)
             if isinstance(proposal, Refused):
                 return proposal
-            if self.needs_terminals(proposal):
-                return TERMINAL_CLIENT_REFUSAL
-            known = {item.id for item in proposal.items}
-            if not item_ids or not known.issuperset(item_ids):
-                return Refused(
-                    400, {"error": "Tick at least one change from this proposal."}
-                )
+            selected = selected_items(item_ids, (item.id for item in proposal.items))
+            if isinstance(selected, Refused):
+                return selected
             runtime.applying_proposal = True
         try:
             async with self.write_lock:
                 results = [
                     await self.apply_item(item)
-                    if item.id in item_ids
+                    if item.id in selected
                     else OutcomeItem(id=item.id, status="dismissed")
                     for item in proposal.items
                 ]
@@ -166,8 +153,6 @@ class SettingsProposalService:
             proposal = await self.open_proposal(session_id, tool_call_id, runtime)
             if isinstance(proposal, Refused):
                 return proposal
-            if self.needs_terminals(proposal):
-                return TERMINAL_CLIENT_REFUSAL
             results = [
                 OutcomeItem(id=item.id, status="dismissed") for item in proposal.items
             ]
@@ -175,39 +160,28 @@ class SettingsProposalService:
         self.notify_changed(session_id)
         return outcome
 
-    def needs_terminals(self, proposal: SettingsProposal) -> bool:
-        """A terminal change must be decided where terminals exist, so no outcome is recorded here."""
-        return not self.terminal_available and any(
-            isinstance(item.change, TerminalAppearanceChange) for item in proposal.items
-        )
-
     async def open_proposal(
         self, session_id: str, tool_call_id: str, runtime: SessionRuntime
     ) -> SettingsProposal | Refused:
-        """The saved proposal, if it is undecided and the session is idle. Hold the lock."""
-        session = await self.sessions_store.get(session_id)
-        if session is None or runtime.deleted or session.kind != "chat":
-            return Refused(404, {"error": "Not found"})
-        entries = await self.entries_store.list(session_id)
-        result = saved_result(entries, tool_call_id)
-        if result is None:
-            return Refused(404, {"error": "Unknown settings proposal"})
+        proposal = open_proposal(
+            await self.sessions_store.get(session_id),
+            await self.entries_store.list(session_id),
+            runtime,
+            tool_call_id,
+            PROPOSE_SETTINGS_TOOL,
+            OUTCOME_MARKER,
+            SettingsProposal,
+        )
         if (
-            runtime.turn_in_flight
-            or runtime.compaction is not None
-            or runtime.applying_proposal
+            isinstance(proposal, SettingsProposal)
+            and not self.terminal_available
+            and any(
+                isinstance(item.change, TerminalAppearanceChange)
+                for item in proposal.items
+            )
         ):
-            return Refused(
-                409, {"error": "This session is busy — try again when it finishes"}
-            )
-        if is_decided(entries, tool_call_id):
-            return Refused(
-                409, {"error": "This proposal was already applied or dismissed"}
-            )
-        try:
-            return SettingsProposal.model_validate(result.details)
-        except ValidationError:
-            return Refused(409, {"error": "This proposal can no longer be read"})
+            return TERMINAL_CLIENT_REFUSAL
+        return proposal
 
     async def record(
         self,
@@ -217,11 +191,8 @@ class SettingsProposalService:
         results: list[OutcomeItem],
     ) -> ProposalOutcome:
         outcome = ProposalOutcome(tool_call_id=tool_call_id, items=results)
-        marker = MarkerEntry(
-            entry_id=f"settings_outcome_{session_id}_{tool_call_id}",
-            marker_type=OUTCOME_MARKER,
-            content=outcome_text(proposal, results),
-            details=outcome.model_dump(mode="json", exclude_unset=True),
+        marker = outcome_marker(
+            session_id, outcome, OUTCOME_MARKER, outcome_text(proposal, results)
         )
         await self.entries_store.append(session_id, [marker])
         return outcome
@@ -356,30 +327,6 @@ class SettingsProposalService:
                 server_id,
             )
         return stale
-
-
-def saved_result(entries: Sequence[Entry], tool_call_id: str) -> ToolResultEntry | None:
-    return next(
-        (
-            entry
-            for entry in reversed(entries)
-            if isinstance(entry, ToolResultEntry)
-            and entry.tool_call_id == tool_call_id
-            and entry.tool_name == PROPOSE_SETTINGS_TOOL
-            and not entry.is_error
-        ),
-        None,
-    )
-
-
-def is_decided(entries: Sequence[Entry], tool_call_id: str) -> bool:
-    return any(
-        isinstance(entry, MarkerEntry)
-        and entry.marker_type == OUTCOME_MARKER
-        and isinstance(entry.details, dict)
-        and entry.details.get("tool_call_id") == tool_call_id
-        for entry in entries
-    )
 
 
 def merged_setting(settings: Settings, name: str, value: object) -> Settings:

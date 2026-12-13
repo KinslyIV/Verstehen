@@ -14,12 +14,184 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Frontend ([plan](plans/simplification.md#5-frontend))**
+
+- Let responsive CSS size the question card. LearnHarness at `069a6a11` measures copies of the
+  question and options at multiple widths to find the shortest layout. The same question can
+  wrap or switch columns at a different width in Verstehen. Long code lines in short questions
+  scroll inside their block. Resizing keeps a visible paragraph or option in view, but the
+  exact character may move. Answer order, scoring and stored answers stay the same.
+- Keep the measured height limit for question and practice docks. A fixed viewport fraction
+  can hide the editor in a short window when the draft, notices or model controls grow.
+  On narrow cards the model label shortens so the submit button fits.
+
+**Graph and teaching ([plan](plans/simplification.md))**
+
+- For PDF notes, use PyMuPDF text spans and first-word positions for indented lists. The old
+  per-character reader recovered some spaces around symbols that spans omit. In a comparison
+  of 867 pages, four had spacing differences. LearnHarness uses pdfjs and its own layout rules.
+
+**Files and workers ([plan](plans/simplification.md))**
+
+- Use resolved paths and a final no-follow file open. This removes the per-directory descriptor
+  chain. It assumes another local process does not deliberately swap a parent directory for a
+  symlink between the check and open. Protected locations and ordinary symlink checks remain.
+- Read the font inventory once per request. A process-wide cache would hide newly installed
+  fonts until restart.
+
+**Sessions and providers ([plan](plans/simplification.md)):**
+
+- Keep the 24-hour upload pin. File age alone can discard an older image that someone has just
+  attached again to an unsent draft. Uploading the same bytes renews the pin.
+- Continue shutting down services if one close fails. The previous sequence could leave later
+  services running. The application still reports the failure after cleanup.
+- Keep shared account fetches and catalog generations. A lock alone would either serialize
+  independent refreshes or let an old response restore a removed account.
+- Preserve the Claude quota distinctions. A generic API failure would hide whether a request
+  exhausted a subscription window or reported paid credit use.
+- Recheck input after compaction. Another writer can change the transcript during preparation,
+  so computing retry omissions only once could apply a retry to the wrong response.
+  Reuse prepared input only while the database is unchanged. Check live steering every time.
+- Keep explicit FastAPI dependencies. A factory accepting state attribute names would need a
+  separate type declaration for every service and introduce a string lookup for each dependency.
+- Keep the Chat status adapters. They project account and catalog data to the smaller set of
+  fields used by the tutor. Passing whole services would move the conversion into teaching code.
+
+**Sync simplification ([plan](plans/simplification.md)):**
+
+- Use normal metadata sync for the original lesson after a conflict instead of restoring an old
+  snapshot. A laptop rename or model change can now reach both copies; neither timeline is lost.
+- Keep the install lock, deployment checks and migration guard rather than treating any healthy
+  HTTP response as the new service. An interrupted update can still require manual recovery, but
+  another install cannot overwrite the only backup. A standalone `uv` update is best effort.
+- Keep rollback on failed prompt saves and distinguish unreadable folders from deletions. Writing
+  files only after advancing the sync cursor could lose a remote edit on disk failure. Shared
+  atomic writes and a single snapshot path remove duplication without that risk.
+- Keep device revocation tied to outstanding pairing codes. Dropping issuer tracking would let
+  a code from a revoked device pair another device for up to five minutes.
+- Keep pending Code session cleanup on cancellation. Dropping it could leave terminals running
+  after a remote deletion. Pulls now commit the cursor and deferred queue together without callbacks.
+
+**Lesson quotes ([plan](plans/lesson-quotes.md)):**
+
+- **A quote reads `[Quoted from an earlier tutor message]` then the passage in quotation marks**,
+  like a file quote. Alternative: the passage without marks. Consequence: the model sees one
+  format for both kinds; changing it is a one-line edit in `format_references`.
+- **The two reference kinds are told apart by required fields only**, and neither forbids extra
+  keys. Alternative: `extra="forbid"` on both or a `kind` field. Consequence: saved data stays
+  valid with no migration; an entry carrying both a file's and a lesson's fields would parse as a
+  file reference.
+- **The lesson toolbar shows for any tutor text, with **Side chat** disabled ("No side chat for
+  this message") when the message has no segment.** Before, such a selection showed no toolbar.
+  Alternative: hide the toolbar. Consequence: **Ask** works on every tutor message.
+- **Dock quotes are forgotten when their question or problem is no longer open** (answered,
+  dismissed, or gone after a refresh) and, for a problem, when its thinking is accepted.
+  Alternative: keep them until the problem ends. Consequence: a refused or failed submit keeps them,
+  a second thinking message starts empty.
+- **In the model's answer JSON the quotes are one string, `quotes`, after the other fields**, and
+  dismissed answers send none. Alternative: an array of quote strings. Consequence: one string is
+  easiest for the model to read and keeps older output byte-identical.
+- **Question and problem text is quotable (the question with its context, the problem statement),
+  not answer options or the Why.** Alternative: the whole card. Consequence: options stay plain
+  click targets, and the learner's own answer is never quoted as the tutor's.
+- **A selection spilling past tutor text is clipped to it**, as in LH; one ending in another tutor
+  message still offers nothing. Alternative: require both ends inside. Consequence: triple-clicking
+  a question works.
+- **Two identical quotes count as one only when both entry and text match**; a file quote and a
+  tutor quote never match.
+
 - **Code terminal idle eviction timeout set to 10 minutes (`IDLE_XTERM_TIMEOUT_MS`):** unmounted
   Code sessions' frontend xterms and sockets are disposed after 10 minutes hidden (while keeping
   their layout and backend PTYs, so returning replays scrollback losslessly). Alternative: a shorter
   (e.g. 2–5 min) or longer (e.g. 30 min) timeout, or a user setting. Consequence: hidden terminals
   stop holding xterm scrollback buffers after 10 minutes away, at the cost of a brief scrollback
   replay when returning after a longer break; trivial to adjust in one constant.
+
+- **Demo profiles remain isolated, with no HTTP cache:** sharing one profile would require routing
+  each document and attributing intercepted failures to the right concurrent check. Separate
+  profiles preserve that isolation and release their resources when each check ends.
+
+**Station Practice ([plan](plans/station-practice.md)):**
+
+- **The opening message is sent automatically.** The plugin's default waits for the learner to
+  type. Consequence: clicking Practice spends a model turn. Follows our Chat launch card.
+- **Resume uses only the saved link.** The plugin also guesses from overlapping ideas.
+  Consequence: practice started elsewhere counts toward solved but is not offered by Resume.
+- **A station without ideas is always upcoming**, even when it was taught but not yet extracted.
+- **The lesson list shows titles only.** The plugin shows counts per plan, which would read every
+  lesson's transcript each time the page opens.
+- **`n of m stations practiced` counts completed stations** (every idea solved at least once).
+  Alternative: count stations with any attempt. Consequence: a half-practiced station is not yet
+  counted.
+- **Station order is a stable topological sort** (the first station in plan order whose
+  prerequisites are already listed comes next). Alternative: plan order only.
+- **A Station Practice session keeps the title `Practice: {station}`**: `TurnService.write_ahead` skips the automatic title call when the session holds a station link. Alternative: let the first message rename it. Consequence: no model call for the title, and a descriptive name that links back to the lesson.
+- **Only 64 ideas fit a session's context**, so Practice sends the least-solved ideas first (stable); repeated launches on a large station reach every idea.
+- **Practice launch has its own small controller** (`PracticeLaunch`) instead of sharing code with
+  `new-session.svelte` and `prepare-session-card.svelte`. Alternative: extract the shared
+  steps and rewrite both. Consequence: a third copy of the model/setup/create/navigate steps.
+
+**Antigravity in Chat ([plan](plans/antigravity-chat.md)):**
+
+- **ACP is spoken with the SDK's low-level `Connection` and a raw handler**, not its typed agent
+  client. Alternative: the typed client. Consequence: `agy`'s `_meta` and call details reach us
+  unchanged, at the cost of reading plain dicts.
+- **One Pydantic AI run hosts our tools for each ACP turn.** Its `FunctionModel` captures the
+  instructions and tools, then forwards waiting MCP calls as batches. Alternative: a run per
+  call. Consequence: `for_run` toolsets keep their state and retries across calls; the owning
+  task enters, cancels and cleans up the run. A turn-only capability limits every tool execution,
+  including plugin toolsets, to 170 seconds. Alternative: let `agy` time out at 180 seconds.
+  Consequence: execution is cancelled and a tool failure returns before the MCP timeout, so later
+  calls can run without waiting for the timed-out tool.
+- **Antigravity session agents are built without `ContextUpdates`.** `AgyTurn` takes steers,
+  job results, and side updates itself at `agy`'s step boundaries. Alternative: reuse the
+  capability. Consequence: the same delivery points, in one more place.
+- **The session scope is `Account.session_kinds`**, with restricted accounts allowed only in Main.
+  Alternative: a per-model flag. Consequence: the account's models share Teaching, Practice,
+  and Chat support; Cheap and Vision still require another account.
+- **The MCP base URL is set in `VerstehenServer.startup`**, once the port and bound host are
+  known (loopback callback for loopback or wildcard binds). Alternative: a fixed loopback URL.
+  Consequence: callbacks also work when the server binds a specific network interface.
+- **The function model only hosts our tools.** `agy` still runs its own loop and chooses every
+  call; it is never used as a raw model behind Pydantic AI's loop (the Antigravity terms).
+  Alternative: calling tool functions directly. Consequence: normal tool admission and retry
+  handling remain in Pydantic AI without taking over `agy`'s decisions.
+- **Tests are isolated from the host `agy`** by an autouse `no_real_agy` fixture; the fake `agy`
+  is a wrapper script per test. Alternative: trusting `PATH`. Consequence: no test can start the
+  real one.
+- **No Install button for Antigravity**, since its install page is unknown. Alternative: a guessed
+  link. Consequence: Settings shows "not installed" with only text.
+- **New-session model selection derives an effective pick for the current mode.** Mode buttons
+  also clear an incompatible pick. Alternative: an effect after rendering. Consequence: display,
+  image admission and session creation always use a compatible pick, with no effect writing state.
+- **An idle `agy` process is closed after 5 minutes.** Alternative: keep it for the app's life.
+  Consequence: about 250 MB is freed per idle chat; the next message restarts it (about 2 s) and
+  sends the history again.
+
+**Antigravity lessons ([plan](plans/antigravity-lessons.md)):**
+
+- **Hosted deferrals use run metadata**, and `NarrationGuard` reads a shared ACP reply view from it.
+  Alternative: rebuild or replace the role capabilities for Antigravity. Consequence: existing
+  validation and per-run retries stay shared; the normal loop keeps its original stop behavior.
+- **Seen history fingerprints individual returns and omits interrupted stand-ins.** Alternative:
+  track entire request messages as before. Consequence: answering a dangling question sends only
+  the labelled answer, even beside ordinary tool results, while prefix mismatches still reseed.
+- **Remove the ending marker after settlement as well as before prompts.** Alternative: leave it
+  until the next prompt. Consequence: idle private workspaces have no stale stop marker; the hook
+  remains armed until the current prompt has finished.
+
+- **The `PreInvocation` hook also counts model invocations**, and calls in one invocation share a
+  reply however late `agy` announces them. Alternative: refuse every call after a posed question.
+  Consequence: late siblings count; if the hook fails, calls made before any text still run, and
+  that text or thought cancels the prompt.
+
+- **Offline tests also block host Claude discovery.** An inherited Antigravity refusal test used
+  normal account discovery, and the Chat flow's Accounts page also inspects Claude. Both started
+  installed Claude for `--version` during initial verification; neither made an inference request.
+  The unit test now uses fake mode, an autouse fixture limits default Claude discovery to each
+  test's temporary directory outside `live` tests, and fake-Antigravity UI flows put a version-only
+  fake Claude first on PATH. Alternative: isolate only the unit test. Consequence: these checks
+  cannot start host Claude; binary tests retain their real discovery against fixture paths.
 
 **Folder files ([plan](plans/folder-files.md)):**
 
@@ -43,6 +215,22 @@ alternative, and the consequence, until the user reviews them at the end of the 
   same root is reattached before the session is opened, its old tab comes back, readable again.
 - **Opening a citation re-reads the session's roots first.** Alternative: keep roots current while
   the panel is closed. Consequence: one small request per citation click.
+
+**Chat graph writing ([plan](plans/chat-graph-writing.md)):**
+
+- **Whole extractor prompts are editable; the auditor stays fixed.** Alternative: expose fragments or the auditor too. Consequence: the learner controls each complete extractor instruction while reconciliation remains fixed.
+- **Blank extraction overrides use the shipped default.** Alternative: send empty instructions. Consequence: an accidentally empty file retains extraction guidance.
+
+- **Duplicate checks run before graph preview.** Alternative: ask the auditor on Apply. Consequence: the learner sees the exact matched idea; Apply makes no model calls, and changed targets become stale.
+- **A running extraction refuses the whole graph Apply before any outcome.** Alternative: queue or partially apply. Consequence: the card stays open for a deliberate retry; Dismiss is still available.
+- **Chat is a graph provenance source.** Alternative: attribute its changes to a synthetic notes source. Consequence: folders, labels, costs and deletion use the originating Chat session; coverage and extraction remain off.
+- **Exact repeats of an edited identity's old statement are updated in link rows too.** Alternative: edit only the first row. Consequence: the old statement cannot reappear as an alias; provenance and other wordings remain.
+- **Chain additions snapshot the chain ledger as well as their endpoints.** Alternative: compare endpoints only. Consequence: changed reasoning makes a proposal stale before a new redundancy could surprise the learner.
+- **The graph proposal tool is assembled in the graph feature layer and injected by TurnService.** Alternative: put graph service dependencies in teaching/chat. Consequence: the existing import direction stays intact.
+- **A merge drops any chain whose conclusion would become one of its own premises.** Alternative: remove only that premise. Consequence: no reasoning is invented that the original never claimed; the preview lists the removed chain.
+- **A new idea's duplicate check is not repeated on Apply.** Alternative: make it stale whenever the graph changed. Consequence: an idea extracted in between can be added twice, to be merged later.
+- **Two devices deciding one card, or editing one idea, before syncing keep both sets of changes.** Alternative: settle decisions on one device, or a sync winner per idea. Consequence: the devices can show different wordings or outcomes ([known gap](roadmap.md#known-gaps)).
+- **Delayed peer half-nodes remain a reported sync limitation.** Alternative: invent logical-node tombstones or merge redirections in this feature. Consequence: old peer assertions can recreate removed ids until a separate protocol decision is implemented.
 
 ## Constraints
 
@@ -100,10 +288,15 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Background jobs
 
+- **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
+  error belongs to the attempt that failed. This avoids attributing an old error to a retry.
+  LearnHarness's tutor delivery timing stays intact, including the wait for an open question.
+
 - **Search engine setting:** Native, Tavily, or Brave, with fallbacks (Claude Code has no native
   search, so Native means Tavily, then Brave). LH has no native search, and its pinned engine never
   falls back. With native search the researcher prompt drops its `web_search` wording.
-- **The Jobs tab** shows the open session's jobs only; LH's Background agents section is app-wide.
+- **The Jobs tab** keeps running, finished, failed and cancelled attempts for the open session.
+  LearnHarness's Background agents section is app-wide. Only running jobs have an End button.
 - **The invert switch** for figures and demos is saved in `artifact_views`; LH rewrites the marker.
 - **Desktop demo checks run in the app's own QtWebEngine; server mode keeps Playwright.** Both
   return `DemoRunResult` through one `DemoRunner` protocol, and the desktop has no Playwright,
@@ -122,8 +315,17 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Side chat
 
+- **Base and Style are editable in Settings → Prompts → Side Chat.** LearnHarness's per-segment
+  editor leaves them out. Verstehen uses its existing file overrides and activation switches.
+
 - **A right-panel tab**, not LH's floating, docked window; no thread list. Entry points are the
-  segment button and selection **Ask**; no Cite.
+  segment button and the selection toolbar's **Side chat** (its **Ask** quotes into your message,
+  LH's Cite).
+- **Quotes of tutor text are read-only cards, not links**, and carry no comment: LH's Cite
+  has a per-quote comment, clickable cards that jump to the quoted message, and snipping. A question
+  answer holds one list of quotes (at most 5), shown in the answer card, where LH attaches
+  citations to the notes themselves. Quoting while a question or problem is open puts the quotes in
+  that dock's field, as in LH.
 - **Segments are computed on the server.**
 - **A wake whose side-chat updates don't fit is refused for every provider** (LH: subscriptions only).
 - **The size check reserves a fixed 16,384 tokens**; LH uses the smaller of that and the model's
@@ -163,12 +365,22 @@ alternative, and the consequence, until the user reviews them at the end of the 
   practitioner and pose a new problem before the dismissal's `conclude` pair is saved. Verstehen
   holds the delivered results until the learner's next input, which carries the pair and the results.
 
+### Station Practice
+
+- **A Verstehen-only page** (LH has none; it follows the community plugin
+  [station-practice](https://github.com/yummy2212cookie/learnharness/tree/feat/station-practice/plugins/station-practice),
+  AGPL-3.0, behavior reimplemented). A station is a node of a Teaching session's current plan;
+  ideas, counts, and status are derived on read. The only saved value is `station` in the details
+  of the Practice session's `graph-context` marker. The plugin guesses Resume from overlapping
+  ideas and waits for the learner to type; Verstehen resumes only through the saved link and sends
+  the opening message at once. No AI sorting, moving, pinning, hiding, or grading.
+
 ### General Chat agent
 
 - **Third session kind (`kind = "chat"`, **Chat**):** Verstehen-only (no LearnHarness counterpart),
   sitting alongside **Teaching** (`teach`) and **Practice** (`practice`) (`0011_chat_sessions.sql`).
   Uses the **Main (`strong`)** slot by default, exposes its own prompt segments in **Settings →
-  Prompts**, skips graph extraction, coverage, the Chains table, and plugin `turn-settled`
+  Prompts**, skips graph extraction, coverage, and plugin `turn-settled`
   observers, supports opt-in plugin agent hooks (`agents=["chat"]`) and `top-bar` actions
   (`sessions: ['chat']`), and provides 9 read-only inspection tools (prompts, MCP servers without environment values, non-secret
   settings/account/search-key status, sessions and folders, canonical graph nodes and chains,
@@ -185,7 +397,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
   Code, Codex, and pi panes are Code agents (the appended `code/` prompt, a read-only knowledge-base MCP
   server, end-of-turn hooks, resumed conversations; [terminal](architecture/terminal.md)).
 - **Code extraction has no mastery levels:** only ideas explained to or by the learner, with the
-  Code extractor prompt (not editable in Settings → Prompts); Code is treated like Teaching in the
+  Code extractor prompt; Code is treated like Teaching in the
   graph, and the Code session row syncs as a stub (id, title, kind) while everything else stays on
   the laptop ([graph](architecture/graph.md)).
 - **Session terminal (planned, not yet implemented; [plan](plans/session-terminal.md)):**
@@ -195,15 +407,22 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Session files & document viewer
 
-- **In-app document tree & viewer (Step 1, implemented, PR #64):** Verstehen-only
-  (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with no attached
-  file tree or in-app document viewer). Teaching, Practice, and Chat sessions gain a desktop-only
-  `Files` tab in the right panel (widened to max 65%), live laptop-only attached folders and
-  individual files stored in local SQLite (`session_files`, never synced) with persisted open tabs
-  and reading position, session-scoped `SourceAccess` and path awareness, embedded PDF.js /
-  Markdown / code / image viewers, **Ask** + **Side chat** selection actions, and structured
-  `UserEntry.references` rendered as read-only citation cards (they do not open the file).
-  Visual PDF snipping waits for Step 2.
+- **In-app document tree & viewer (Step 1, implemented, PR #64; extended to Code sessions & Copy path):**
+  Verstehen-only (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with
+  no attached file tree or in-app document viewer). Teaching, Practice, Chat, and local desktop Code
+  sessions gain a desktop-only `Files` tab in the right panel (widened to max 65%), live
+  laptop-only attached folders and individual files stored in local SQLite (`session_files`, never
+  synced) with persisted open tabs and reading position, embedded PDF.js / Markdown / code / image
+  viewers, and **Copy path** on every attached, inherited, subfolder, and file row (plus the folder
+  Files dialog). Teaching, Practice, and Chat sessions also expose session-scoped `SourceAccess` and
+  path awareness, **Ask** + **Side chat** selection actions, and structured `UserEntry.references`
+  rendered as read-only citation cards (they do not open the file); Code sessions keep `Files`
+  viewer-only (explicit attachments plus inherited sidebar-folder roots, no Side chat, Ask/quote
+  buttons, or Code agent prompt/MCP wiring, and hidden on remote clients and `code_session_not_local`
+  stubs). Visual PDF snipping waits for Step 2.
+- **Manual Refresh files:** re-read roots, refresh the expanded tree, and reload the active viewer
+  with saved reading positions; image/PDF URLs bypass browser caches. Automatic root refreshes stay
+  lightweight. Disk changes appear on demand, without a filesystem watcher.
 - **Folder attachments are read live from the folder chain:** a session reads the attachments of
   its folder and every ancestor when it needs them. Alternative: copy them into the session when
   it is created. Consequence: moving a session into or out of a folder changes its files at once.
@@ -224,8 +443,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **The user never enters a model's context limit.**
 - **ChatGPT model lists are cached** per account for the process's lifetime; LH refreshes every turn.
 - **ChatGPT model catalog accepts the public API's `data` list by model ID** as well as the
-  visibility-filtered `models` list. LH accepts only the latter. In either format Verstehen
-  keeps models only when its model metadata recognizes the ID.
+  visibility-filtered `models` list. LH accepts only the latter. In both formats Verstehen
+  excludes known incompatible families but does not require a match in `genai-prices`.
 - **Setup adds accounts in a nested Settings → Accounts dialog**, not its own connect step.
 - **A Claude Code stream the CLI drops and retries is not rolled back** (LH `e3cfff6e`). The
   Python SDK drops `abandoned_blocks`, and streamed text has already reached the learner, so the
@@ -233,6 +452,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **A Claude Code refusal keeps its category and explanation only from `message_delta`** (LH
   `68078340` also reads the assistant frame). The SDK parser drops `stop_details` there; the
   learner then gets the generic refusal text.
+
+- **Google Antigravity** runs Teaching, Practice, and Chat through unmodified `agy acp` over ACP;
+  LH has no Antigravity account. `agy` runs its own loop and calls our tools over MCP. Main can
+  default to it; Cheap and Vision require another account. A private hook stops at questions and
+  problems; answers continue the same process, and the teacher handoff restarts with history.
 
 ### Plugins
 
@@ -333,3 +557,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
   a markdown Copy button, timestamp, and right-aligned `SideEntryButton` (always visible on the
   latest reply or side-chat threads, muted hover/focus reveal on older desktop replies, always
   visible on touch), and `LearnerMessage` renders a hover/focus/touch timestamp + Copy footer.
+
+### Editable extraction prompts
+
+- Lessons, Notes and Code sessions expose whole extraction prompts in Settings → Prompts, unlike LearnHarness's fixed extractor instructions. Defaults remain byte-identical; the auditor remains fixed.
+
+### Chat graph proposals
+
+- Chat is Verstehen-only. `propose_graph_changes` shows learner-approved additions, edits, deletion and merges; nothing is written until selected Apply. Additions use the fixed auditor before preview, graph writes have Chat-session provenance and no coverage/checkpoints, and Code agents remain read-only.

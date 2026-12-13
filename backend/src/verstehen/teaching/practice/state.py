@@ -4,11 +4,14 @@ from dataclasses import dataclass
 from pydantic import JsonValue
 
 from verstehen.store.entries import (
+    REFERENCES,
     AssistantEntry,
     Entry,
     MarkerEntry,
+    Reference,
     ToolCallPart,
     ToolResultEntry,
+    format_references,
 )
 from verstehen.teaching.practice.schemas import (
     CONCLUDE_ACK_TEXT,
@@ -189,11 +192,31 @@ def has_problem_pose(results: Sequence[ToolResultEntry]) -> bool:
     )
 
 
-def new_thinking_message(problem_call_id: str, text: str) -> MarkerEntry:
+def notes_with_quotes(text: str, references: Sequence[Reference]) -> str:
+    quotes = format_references(references)
+    return f"{quotes}\n\n{text}" if quotes else text
+
+
+def thinking_notes(marker: MarkerEntry) -> str | None:
+    """A saved practice-thinking message's notes with its quotes above; None without notes."""
+    details = marker.details if isinstance(marker.details, dict) else {}
+    text = details.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    references = REFERENCES.validate_python(details.get("references") or [])
+    return notes_with_quotes(text.strip(), references)
+
+
+def new_thinking_message(
+    problem_call_id: str, text: str, references: Sequence[Reference] = ()
+) -> MarkerEntry:
+    details: dict[str, JsonValue] = {"problem_call_id": problem_call_id, "text": text}
+    if references:
+        details["references"] = REFERENCES.dump_python(list(references), mode="json")
     return MarkerEntry(
         marker_type="practice-thinking",
-        content=f"{THINKING_LABEL}:\n{text}",
-        details={"problem_call_id": problem_call_id, "text": text},
+        content=f"{THINKING_LABEL}:\n{notes_with_quotes(text, references)}",
+        details=details,
         display=True,
     )
 

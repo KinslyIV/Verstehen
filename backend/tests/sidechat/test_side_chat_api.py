@@ -1,13 +1,20 @@
 import json
 from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
 
 from backend.tests.session.test_sessions_api import client_for
+from verstehen.sidechat import service
 from verstehen.store.entries import AssistantEntry
 
 
 def test_side_chat_routes_return_threads_and_replay_sse_with_saved_session_segments(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
+    stream_answer = AsyncMock(wraps=service.stream_side_answer)
+    monkeypatch.setattr(service, "stream_side_answer", stream_answer)
     with client_for(
         tmp_path,
         [
@@ -35,6 +42,14 @@ def test_side_chat_routes_return_threads_and_replay_sse_with_saved_session_segme
             "entry_points": {assistant.entry_id: assistant.entry_id},
             "current": assistant.entry_id,
         }
+        style = "/api/prompts/side-chat/90-style.md"
+        override = "Explain with a worked example when helpful."
+        assert (
+            client.put(style + "/override", json={"text": override}).status_code == 200
+        )
+        assert client.put(style + "/enabled", json={"enabled": True}).json() == {
+            "enabled": True
+        }
         endpoint = root + "/side-chats"
         assert client.get(endpoint).json() == {"threads": [], "answering": {}}
         response = client.post(
@@ -61,6 +76,9 @@ def test_side_chat_routes_return_threads_and_replay_sse_with_saved_session_segme
         ]
         assert events[0]["type"] == "thread" and events[-1]["type"] == "done"
         assert events[-1]["thread"]["messages"][-1]["text"] == "Helper answer"
+        instructions = stream_answer.call_args.args[1]
+        assert instructions.endswith(override)
+        assert "normally one or two short sentences" not in instructions
         assert (
             len(
                 client.post(

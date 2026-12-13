@@ -316,6 +316,10 @@ def snippet_around(svg: str, target: str) -> str:
     )
 
 
+def failed(reason: str) -> VisualResult:
+    return VisualResult(svg="", notes=f"FAILED: {reason}")
+
+
 async def run_visual_maker(
     input: VisualInput,
     model: Model,
@@ -328,9 +332,8 @@ async def run_visual_maker(
 ) -> VisualResult:
     image = pdf.page_image if pdf else learner_image
     if input.image and image is None:
-        return VisualResult(
-            svg="",
-            notes="FAILED: showing the learner's image to the maker failed — no learner image supplied",
+        return failed(
+            "showing the learner's image to the maker failed — no learner image supplied"
         )
     if pdf:
         heading = "Brief for ONE annotated figure from the learner's PDF (from the teacher, verbatim — it is everything you know):"
@@ -360,6 +363,13 @@ async def run_visual_maker(
     note = on_activity or ignore_activity
     current = rendered = final_text = ""
 
+    def placement_problem(svg: str) -> str | None:
+        return (
+            annotation_placement_problem(svg, image.width, image.height)
+            if image
+            else None
+        )
+
     async def write(
         svg: Annotated[
             str,
@@ -371,9 +381,7 @@ async def run_visual_maker(
             return (
                 "ERROR: expected a complete <svg>…</svg> document in the `svg` field."
             )
-        if image and (
-            problem := annotation_placement_problem(svg, image.width, image.height)
-        ):
+        if problem := placement_problem(svg):
             return f"ERROR: {problem}."
         current = svg
         await note(f"write_svg: {len(svg) / 1024:.1f} KB")
@@ -399,9 +407,7 @@ async def run_visual_maker(
         if count > 1:
             return f"ERROR: old_text appears {count} times — it must match EXACTLY ONCE. Include more surrounding context to make it unique."
         edited = current.replace(old_text, new_text)
-        if image and (
-            problem := annotation_placement_problem(edited, image.width, image.height)
-        ):
+        if problem := placement_problem(edited):
             return f"ERROR: edit not applied — {problem}."
         current = edited
         await note("edit_svg: applied")
@@ -461,11 +467,10 @@ async def run_visual_maker(
 
     def finish(notes: str) -> VisualResult:
         if not current:
-            return VisualResult(
-                svg="",
-                notes="FAILED: the maker never wrote an SVG."
-                + (f" ({notes[:300]})" if notes else ""),
+            return failed(
+                "the maker never wrote an SVG." + (f" ({notes[:300]})" if notes else "")
             )
+        figure = image if isinstance(image, PdfFigureImage) else None
         return VisualResult(
             svg=current,
             notes=notes or None,
@@ -473,8 +478,8 @@ async def run_visual_maker(
                 path=image.path,
                 snapshot_id=image.sha256,
                 extension=image.extension,
-                page=image.page if isinstance(image, PdfFigureImage) else None,
-                crop=image.crop if isinstance(image, PdfFigureImage) else None,
+                page=figure.page if figure else None,
+                crop=figure.crop if figure else None,
             )
             if image
             else None,
@@ -515,10 +520,7 @@ async def run_visual_maker(
             try:
                 png = await run_cpu(render_svg, current, image)
             except Exception as error:
-                return VisualResult(
-                    svg="",
-                    notes=f"FAILED: rendering the final SVG failed — {error}",
-                )
+                return failed(f"rendering the final SVG failed — {error}")
             await note("render_svg: inspecting final render")
             rendered = current
             next_prompt = [
@@ -528,12 +530,9 @@ async def run_visual_maker(
     except UsageLimitExceeded:
         pass
     except Exception as error:
-        return VisualResult(svg="", notes=f"FAILED: the maker crashed — {error}")
+        return failed(f"the maker crashed — {error}")
     if current and rendered == current:
         return finish(
             final_text or "Iteration limit reached — delivering the last verified SVG."
         )
-    return VisualResult(
-        svg="",
-        notes=f"FAILED: iteration limit ({max_iterations}) reached without a verified SVG.",
-    )
+    return failed(f"iteration limit ({max_iterations}) reached without a verified SVG.")

@@ -1,5 +1,6 @@
 import asyncio
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 
@@ -150,14 +151,63 @@ def test_a_pasted_path_that_is_unsafe_or_not_a_readable_image_is_refused(
         assert response.json()["error"]
 
 
-def test_unknown_and_code_sessions_are_refused(
+def test_unknown_and_non_local_code_sessions_are_refused_while_local_code_sessions_work(
     client: TestClient, tmp_path: Path, library: Path
 ):
     assert client.get("/api/files/sessions/missing").status_code == 404
     assert attach(client, "missing", library).status_code == 404
-    code = client.post("/api/code/sessions", json={"folder": str(tmp_path)})
+
+    project = tmp_path / "project"
+    project.mkdir()
+    code = client.post("/api/code/sessions", json={"folder": str(project)})
     assert code.status_code == 200
-    assert client.get(f"/api/files/sessions/{code.json()['id']}").status_code == 400
+    code_id = code.json()["id"]
+
+    initial = client.get(f"/api/files/sessions/{code_id}")
+    assert initial.status_code == 200
+    assert initial.json()["attachments"] == []
+
+    attached = attach(client, code_id, library)
+    assert attached.status_code == 200
+    assert [item["path"] for item in attached.json()["attachments"]] == [str(library)]
+    assert tree(client, code_id, library).status_code == 200
+    assert content(client, code_id, library / "notes" / "ch1.md").status_code == 200
+
+    tab_path = str(library / "notes" / "ch1.md")
+    saved = client.put(
+        f"/api/files/sessions/{code_id}/state",
+        json={"tabs": [{"path": tab_path}], "active_path": tab_path, "tree_open": True},
+    )
+    assert saved.status_code == 200
+    assert [item["path"] for item in saved.json()["viewer_state"]["tabs"]] == [tab_path]
+
+    detached = client.delete(
+        f"/api/files/sessions/{code_id}/attachments", params={"path": str(library)}
+    )
+    assert detached.status_code == 200
+    assert detached.json()["attachments"] == []
+    assert detached.json()["viewer_state"]["tabs"] == []
+
+    folder_id = make_folder(client, "Course")
+    attach_folder(client, folder_id, library)
+    move_session(client, code_id, folder_id)
+    inherited = client.get(f"/api/files/sessions/{code_id}").json()
+    assert [(item["name"], item["folder_name"]) for item in inherited["inherited"]] == [
+        ("library", "Course")
+    ]
+    assert content(client, code_id, library / "notes" / "ch1.md").status_code == 200
+
+    sessions_store = cast(
+        FastAPI, client.app
+    ).state.session_files_service.sessions_store
+    assert client.portal is not None
+    remote_code = client.portal.call(
+        lambda: sessions_store.create("Remote code", kind="code")
+    )
+    refused = client.get(f"/api/files/sessions/{remote_code.id}")
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "code_session_not_local"
+    assert attach(client, remote_code.id, library).status_code == 409
 
 
 def test_attach_detach_and_dedupe_keep_the_disk_untouched(
@@ -289,6 +339,39 @@ def test_content_serves_a_single_attached_file_but_not_its_siblings(
     assert content(client, session_id, library / "code.py").status_code == 200
     assert content(client, session_id, library / "notes" / "ch1.md").status_code == 403
     assert content(client, session_id, "relative.md").status_code == 400
+
+
+def test_preview_reports_a_missing_attached_folder(
+    client: TestClient, session_id: str, library: Path
+):
+    attach(client, session_id, library)
+    library.rename(library.with_name("moved"))
+    assert content(client, session_id, library / "paper.pdf").status_code == 404
+
+
+def test_a_folder_attachment_cannot_be_replaced_by_a_file(
+    client: TestClient, session_id: str, library: Path
+):
+    folder = library / "notes.md"
+    folder.mkdir()
+    attach(client, session_id, folder)
+    folder.rmdir()
+    folder.write_text("replacement")
+    assert content(client, session_id, folder).status_code == 403
+
+
+def test_preview_needs_a_readable_root_or_another_attachment(
+    client: TestClient, session_id: str, library: Path
+):
+    attach(client, session_id, library, library / "paper.pdf")
+    library.chmod(0o111)
+    try:
+        if os.access(library, os.R_OK):
+            pytest.skip("This user can read search-only directories")
+        assert content(client, session_id, library / "code.py").status_code == 403
+        assert content(client, session_id, library / "paper.pdf").status_code == 200
+    finally:
+        library.chmod(0o700)
 
 
 def test_content_refuses_detached_files_and_symlink_escapes(
@@ -771,3 +854,159 @@ def test_a_tab_closed_by_a_detach_stays_closed_after_reattaching(
     assert detached.json()["viewer_state"]["tabs"] == []
     reattached = attach(client, session_id, library)
     assert reattached.json()["viewer_state"]["tabs"] == []
+
+
+@pytest.mark.parametrize(
+    ("range_header", "expected"),
+    [
+        ("bytes=0-3", b"%PDF"),
+        ("bytes=9-", b"fake"),
+        ("bytes=-4", b"fake"),
+        ("bytes=9-999", b"fake"),
+    ],
+)
+def test_content_serves_single_ranges_with_hardened_headers(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+    range_header: str,
+    expected: bytes,
+):
+    attach(client, session_id, library)
+    response = client.get(
+        f"/api/files/sessions/{session_id}/content",
+        params={"path": str(library / "paper.pdf")},
+        headers={"Range": range_header},
+    )
+    assert response.status_code == 206
+    assert response.content == expected
+    assert response.headers["accept-ranges"] == "bytes"
+    assert response.headers["content-length"] == str(len(expected))
+    start = 0 if range_header == "bytes=0-3" else 9
+    assert (
+        response.headers["content-range"]
+        == f"bytes {start}-{start + len(expected) - 1}/13"
+    )
+    for key, value in SECURITY_HEADERS.items():
+        assert response.headers[key] == value
+
+
+@pytest.mark.parametrize(
+    "range_header",
+    [
+        "bytes=99-",
+        "bytes=4-2",
+        "bytes=-0",
+        "bytes=-",
+        "bytes=0-1,4-5",
+        "items=0-3",
+        "bytes=x-3",
+        "bytes=" + "9" * 5000 + "-",
+    ],
+)
+def test_invalid_ranges_return_416_with_the_file_size(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+    range_header: str,
+):
+    attach(client, session_id, library)
+    response = client.get(
+        f"/api/files/sessions/{session_id}/content",
+        params={"path": str(library / "paper.pdf")},
+        headers={"Range": range_header},
+    )
+    assert response.status_code == 416
+    assert response.headers["content-range"] == "bytes */13"
+
+
+def test_ranges_keep_size_binary_and_attachment_checks(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+):
+    attach(client, session_id, library)
+    monkeypatch.setitem(PREVIEW_SIZE_LIMITS, "pdf", 2)
+    (library / "binary.txt").write_bytes(b"abc\0def")
+    outside = tmp_path / "outside.pdf"
+    outside.write_bytes(b"secret")
+    (library / "escape.pdf").symlink_to(outside)
+    for path, status in [
+        (library / "paper.pdf", 413),
+        (library / "binary.txt", 415),
+        (library / "escape.pdf", 403),
+        (outside, 403),
+    ]:
+        response = client.get(
+            f"/api/files/sessions/{session_id}/content",
+            params={"path": str(path)},
+            headers={"Range": "bytes=0-1"},
+        )
+        assert response.status_code == status
+
+
+def test_pdf_range_reads_only_the_requested_slice(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from verstehen.session import files
+
+    attach(client, session_id, library)
+    original = files.regular_file
+    reads = []
+
+    class TrackedFile:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def fileno(self):
+            return self.stream.fileno()
+
+        def seek(self, offset):
+            return self.stream.seek(offset)
+
+        def read(self, size):
+            reads.append(size)
+            return self.stream.read(size)
+
+    @contextmanager
+    def tracked_open(path):
+        with original(path) as stream:
+            yield TrackedFile(stream)
+
+    monkeypatch.setattr(files, "regular_file", tracked_open)
+    response = client.get(
+        f"/api/files/sessions/{session_id}/content",
+        params={"path": str(library / "paper.pdf")},
+        headers={"Range": "bytes=2-4"},
+    )
+    assert response.status_code == 206
+    assert response.content == b"DF-"
+    assert reads == [3]
+
+
+def test_full_pdf_response_streams_in_bounded_chunks_and_closes_the_file(
+    client: TestClient,
+    session_id: str,
+    library: Path,
+):
+    from verstehen.api.session_files import pdf_chunks
+    from verstehen.session.files import FileStream
+
+    path = library / "paper.pdf"
+    data = b"%PDF" + b"x" * (200 * 1024)
+    path.write_bytes(data)
+    attach(client, session_id, library)
+    response = content(client, session_id, path)
+    assert response.content == data
+    assert response.headers["content-length"] == str(len(data))
+    assert response.headers["accept-ranges"] == "bytes"
+    stream = path.open("rb")
+    chunks = pdf_chunks(FileStream(stream, len(data), "application/pdf"))
+    assert len(next(chunks)) == 64 * 1024
+    chunks.close()
+    assert stream.closed

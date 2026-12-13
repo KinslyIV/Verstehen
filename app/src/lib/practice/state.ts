@@ -7,6 +7,8 @@ export const CONCLUDE_TOOL = 'conclude';
 
 export interface ActiveProblem {
 	toolCallId: string;
+	/** The tutor entry that posed it. */
+	entryId: string;
 	statement: string;
 }
 
@@ -33,6 +35,7 @@ export function activeProblemOf(entries: Entry[]): ActiveProblem | undefined {
 				const statement = asObject(parseJson(part.arguments))?.statement;
 				return {
 					toolCallId: part.tool_call_id,
+					entryId: entry.entry_id!,
 					statement: typeof statement === 'string' ? statement : ''
 				};
 			}

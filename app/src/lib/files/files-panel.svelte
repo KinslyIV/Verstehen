@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { FilePlus, FolderOpen, FolderPlus, PanelLeft, X } from '@lucide/svelte';
+	import { FilePlus, FolderOpen, FolderPlus, PanelLeft, RefreshCw, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
 	import CodeViewer from './code-viewer.svelte';
@@ -21,6 +21,7 @@
 
 	let {
 		files,
+		emptyMessage = 'Attach a folder or file to read it here beside the lesson. Your tutor can read it too.',
 		canAsk = false,
 		askDisabledReason,
 		canSideChat = false,
@@ -28,6 +29,7 @@
 		onsidechat
 	}: {
 		files: SessionFilesController;
+		emptyMessage?: string;
 		canAsk?: boolean;
 		askDisabledReason?: string;
 		canSideChat?: boolean;
@@ -72,6 +74,17 @@
 			<PanelLeft aria-hidden="true" />
 		</Button>
 		{@render attachButtons('ghost', 'xs')}
+		<Button
+			class="ml-auto"
+			variant="ghost"
+			size="icon-xs"
+			aria-label="Refresh files"
+			title="Refresh files"
+			disabled={files.busy || files.refreshing}
+			onclick={() => void files.refreshAll()}
+		>
+			<RefreshCw class={files.refreshing ? 'animate-spin' : ''} aria-hidden="true" />
+		</Button>
 	</div>
 	{#if files.error}
 		<p
@@ -134,7 +147,7 @@
 		>
 			<FolderOpen class="size-6 text-muted-foreground" aria-hidden="true" />
 			<p class="max-w-xs text-sm text-muted-foreground">
-				Attach a folder or file to read it here beside the lesson. Your tutor can read it too.
+				{emptyMessage}
 			</p>
 			<div class="flex gap-2">{@render attachButtons('outline', 'sm')}</div>
 		</div>
@@ -147,12 +160,13 @@
 			{/if}
 			<section bind:this={documentEl} class="min-w-0 flex-1" aria-label="Document">
 				{#if active}
-					{#key active.path}
+					{#key `${active.path}\0${files.reloadToken}`}
 						{@const kind = previewKindFromPath(active.path)}
 						{@const close = () => files.closeTab(active.path)}
 						{@const update = (position: object) => files.updateTabPosition(active.path, position)}
 						{#if kind === 'markdown'}
 							<MarkdownViewer
+								reloadToken={files.reloadToken}
 								sessionId={files.sessionId}
 								path={active.path}
 								scrollTop={active.scroll_top}
@@ -168,9 +182,15 @@
 								onclose={close}
 							/>
 						{:else if kind === 'image'}
-							<ImageViewer sessionId={files.sessionId} path={active.path} onclose={close} />
+							<ImageViewer
+								reloadToken={files.reloadToken}
+								sessionId={files.sessionId}
+								path={active.path}
+								onclose={close}
+							/>
 						{:else if kind === 'pdf'}
 							<PdfViewer
+								reloadToken={files.reloadToken}
 								sessionId={files.sessionId}
 								path={active.path}
 								page={active.page}
@@ -179,8 +199,10 @@
 								onstatechange={update}
 								onclose={close}
 								canAskPage={canAsk}
-								onaskpage={(page) =>
-									onask?.({ path: active.path, name: fileName(active.path), page, quote: null })}
+								onaskpage={onask
+									? (page) =>
+											onask({ path: active.path, name: fileName(active.path), page, quote: null })
+									: undefined}
 							/>
 						{:else}
 							<p

@@ -2,6 +2,13 @@
 	import { onMount } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import SettingsSyncField from '#lib/components/settings-sync-field.svelte';
+	import {
+		stepStatusClasses,
+		stepStatusLabels,
+		syncDotClasses,
+		syncStatusLabels
+	} from '#lib/components/sync-status.js';
 	import { live } from '#lib/api/live.svelte.js';
 	import {
 		ApiError,
@@ -32,26 +39,6 @@
 		type SyncStatusResponse
 	} from '#lib/api/client.js';
 
-	const inputClass = 'h-9 min-w-0 rounded-md border bg-background px-3 text-sm disabled:opacity-50';
-
-	const syncStatusLabels: Record<SyncStatusResponse['status'], string> = {
-		disabled: 'Disabled',
-		idle: 'Synced',
-		syncing: 'Syncing…',
-		offline: 'Offline',
-		update_required: 'Update required',
-		error: 'Error'
-	};
-
-	const syncDotClasses: Record<SyncStatusResponse['status'], string> = {
-		disabled: 'bg-muted-foreground',
-		idle: 'bg-emerald-500',
-		syncing: 'bg-primary',
-		offline: 'bg-amber-500',
-		update_required: 'bg-amber-500',
-		error: 'bg-destructive'
-	};
-
 	const accountStateLabels: Record<string, string> = {
 		ready: 'Connected',
 		needs_sign_in: 'Needs sign-in',
@@ -60,14 +47,6 @@
 		too_old: 'Too old',
 		untested: 'Untested',
 		tested: 'Tested'
-	};
-
-	const stepStatusLabels: Record<string, string> = {
-		pending: 'Pending',
-		running: 'Running…',
-		done: 'Done',
-		warning: 'Warning',
-		failed: 'Failed'
 	};
 
 	let status = $state<SyncStatusResponse | null>(null);
@@ -105,8 +84,9 @@
 	let sshModalPort = $state('22');
 	let sshModalPassword = $state('');
 
-	let disconnectDialogOpen = $state(false);
-	let revokeSelfDevice = $state<Device | null>(null);
+	let confirmation = $state<
+		{ kind: 'disconnect' } | { kind: 'revoke-self'; device: Device } | null
+	>(null);
 
 	let busy = $state(false);
 	let syncBusy = $state(false);
@@ -195,8 +175,7 @@
 		installSshPassword = '';
 		sshModalPassword = '';
 		sshModalOpen = false;
-		revokeSelfDevice = null;
-		disconnectDialogOpen = false;
+		confirmation = null;
 	}
 
 	function applyDisconnected(next: SyncStatusResponse) {
@@ -208,40 +187,51 @@
 		clearPendingAttempts();
 	}
 
-	async function loadAccounts() {
+	async function loadDetail<T>(
+		request: () => Promise<T>,
+		apply: (value: T) => void,
+		fail: (message: string) => void
+	) {
 		const current = generation;
 		try {
-			const next = await listServerChatGPTAccounts();
-			if (disposed || current !== generation) return;
-			accounts = next;
-			accountsError = null;
+			const value = await request();
+			if (!disposed && current === generation) apply(value);
 		} catch (cause) {
-			if (!disposed && current === generation) accountsError = messageOf(cause);
+			if (!disposed && current === generation) fail(messageOf(cause));
 		}
 	}
 
-	async function loadClaude() {
-		const current = generation;
-		try {
-			const next = await getServerClaudeCode();
-			if (disposed || current !== generation) return;
-			claude = next;
-			claudeError = null;
-		} catch (cause) {
-			if (!disposed && current === generation) claudeError = messageOf(cause);
-		}
+	function loadAccounts() {
+		return loadDetail(
+			listServerChatGPTAccounts,
+			(next) => {
+				accounts = next;
+				accountsError = null;
+			},
+			(message) => (accountsError = message)
+		);
 	}
 
-	async function loadDevices() {
-		const current = generation;
-		try {
-			const next = await listServerDevices();
-			if (disposed || current !== generation) return;
-			devices = next;
-			devicesError = null;
-		} catch (cause) {
-			if (!disposed && current === generation) devicesError = messageOf(cause);
-		}
+	function loadClaude() {
+		return loadDetail(
+			getServerClaudeCode,
+			(next) => {
+				claude = next;
+				claudeError = null;
+			},
+			(message) => (claudeError = message)
+		);
+	}
+
+	function loadDevices() {
+		return loadDetail(
+			listServerDevices,
+			(next) => {
+				devices = next;
+				devicesError = null;
+			},
+			(message) => (devicesError = message)
+		);
 	}
 
 	async function refreshConnectedDetails() {
@@ -279,20 +269,8 @@
 		}
 	}
 
-	async function loadSyncStatus() {
-		const seq = ++statusSeq;
-		try {
-			const next = await getSyncStatus();
-			if (disposed || seq !== statusSeq) return;
-			status = next;
-			if (next.enabled) await refreshConnectedDetails();
-		} catch (cause) {
-			if (!disposed) error = messageOf(cause);
-		}
-	}
-
 	async function refreshAll() {
-		await Promise.all([loadSyncStatus(), loadInstallStatus()]);
+		await Promise.all([refreshStatus(true), loadInstallStatus()]);
 	}
 
 	function openSshModal(purpose: 'oauth' | 'update', user: string, port: number) {
@@ -382,16 +360,26 @@
 			() => void refreshAll(),
 			lifetime.signal
 		);
+		return () => {
+			disposed = true;
+			lifetime.abort();
+		};
+	});
+
+	const installLocked = $derived(busy || installStatus?.state === 'running');
+
+	const needsTicks = $derived(
+		installStatus?.state === 'running' || pendingSignInId !== null || pairingRemainingSeconds > 0
+	);
+
+	$effect(() => {
+		if (!needsTicks) return;
 		const timer = setInterval(() => {
 			nowMs = Date.now();
 			void pollInstall();
 			void pollSignIn();
 		}, 500);
-		return () => {
-			disposed = true;
-			lifetime.abort();
-			clearInterval(timer);
-		};
+		return () => clearInterval(timer);
 	});
 
 	function buildInstallRequest(
@@ -445,22 +433,31 @@
 		}
 	}
 
-	async function confirmInstallHostKey(challenge: HostKeyChallenge) {
+	async function trustHost(
+		challenge: HostKeyChallenge,
+		fail: (message: string) => void
+	): Promise<boolean> {
 		busy = true;
-		error = null;
 		try {
 			await trustServerHost({
 				host: challenge.host,
 				ssh_port: challenge.ssh_port,
 				fingerprint_sha256: challenge.fingerprint_sha256
 			});
+			return true;
 		} catch (cause) {
-			error = messageOf(cause);
-			return;
+			fail(messageOf(cause));
+			return false;
 		} finally {
 			busy = false;
 		}
-		await runInstall(installAttempt ?? buildInstallRequest(installStatus?.mode ?? 'install'));
+	}
+
+	async function confirmInstallHostKey(challenge: HostKeyChallenge) {
+		error = null;
+		if (await trustHost(challenge, (message) => (error = message))) {
+			await runInstall(installAttempt ?? buildInstallRequest(installStatus?.mode ?? 'install'));
+		}
 	}
 
 	function cancelInstallHostKey() {
@@ -573,21 +570,10 @@
 	}
 
 	async function confirmOAuthHostKey(challenge: HostKeyChallenge) {
-		busy = true;
 		accountsError = null;
-		try {
-			await trustServerHost({
-				host: challenge.host,
-				ssh_port: challenge.ssh_port,
-				fingerprint_sha256: challenge.fingerprint_sha256
-			});
-		} catch (cause) {
-			accountsError = messageOf(cause);
-			return;
-		} finally {
-			busy = false;
+		if (await trustHost(challenge, (message) => (accountsError = message))) {
+			await initiateServerSignIn(oauthAttempt ?? { accountId: null, ssh: null });
 		}
-		await initiateServerSignIn(oauthAttempt ?? { accountId: null, ssh: null });
 	}
 
 	function cancelOAuthHostKey() {
@@ -622,11 +608,7 @@
 		accountsError = null;
 		try {
 			await removeServerChatGPTAccount(accountId);
-			if (pendingSignInAccountId === accountId) {
-				pendingSignInId = null;
-				pendingSignInAccountId = null;
-				signInUrl = null;
-			}
+			if (pendingSignInAccountId === accountId) clearPendingSignIn();
 			await loadAccounts();
 		} catch (cause) {
 			accountsError = messageOf(cause);
@@ -653,7 +635,7 @@
 
 	async function handleRevokeDevice(device: Device) {
 		if (device.id === status?.server_device_id) {
-			revokeSelfDevice = device;
+			confirmation = { kind: 'revoke-self', device };
 			return;
 		}
 		busy = true;
@@ -680,6 +662,77 @@
 		}
 	}
 </script>
+
+{#snippet hostKeyCard(
+	challenge: HostKeyChallenge,
+	title: string,
+	trust: (challenge: HostKeyChallenge) => Promise<void>,
+	cancel: () => void
+)}
+	<div
+		role="region"
+		aria-label="Confirm SSH host key"
+		class="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4"
+	>
+		<h4 class="text-sm font-medium">{title}</h4>
+		<p class="text-xs text-muted-foreground">
+			Host <span class="font-mono text-foreground">{challenge.host}:{challenge.ssh_port}</span>
+			is not in your <code>~/.ssh/known_hosts</code> file. Verify its fingerprint before continuing:
+		</p>
+		<div class="rounded-md border bg-background p-3 font-mono text-xs">
+			<div>Type: <code>{challenge.key_type}</code></div>
+			<div class="mt-1 break-all">Fingerprint: <code>{challenge.fingerprint_sha256}</code></div>
+		</div>
+		<div class="flex gap-2">
+			<Button size="sm" disabled={busy} onclick={() => void trust(challenge)}>
+				Trust host & continue
+			</Button>
+			<Button variant="ghost" size="sm" disabled={busy} onclick={cancel}>Cancel</Button>
+		</div>
+	</div>
+{/snippet}
+
+{#snippet installProgress(
+	install: ServerInstallStatus,
+	label: string,
+	heading: string,
+	detailed: boolean
+)}
+	<div aria-label={label} class="space-y-2 border-t pt-3">
+		<h4 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">{heading}</h4>
+		<ul class="space-y-2 text-sm">
+			{#each install.steps as step (step.id)}
+				<li class="rounded-md border bg-background/60 px-3 py-2">
+					<div class="flex items-center justify-between gap-2">
+						<span class="font-medium">{step.label}</span>
+						<span class={`text-xs ${stepStatusClasses[step.status]}`}>
+							{stepStatusLabels[step.status]}
+						</span>
+					</div>
+					{#if detailed && step.detail}
+						<p class="mt-1 text-xs break-words text-muted-foreground">{step.detail}</p>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+
+		{#if install.error}
+			<p role="alert" class="text-sm text-destructive">{install.error}</p>
+		{/if}
+
+		{#if detailed && install.logs && install.logs.length > 0}
+			<details class="rounded-md border bg-background p-3 text-xs">
+				<summary class="cursor-pointer font-medium text-muted-foreground">
+					Install logs ({install.logs.length})
+				</summary>
+				<pre
+					class="mt-2 max-h-48 overflow-auto font-mono whitespace-pre-wrap text-muted-foreground">{install.logs.join(
+						'\n'
+					)}</pre>
+			</details>
+		{/if}
+	</div>
+{/snippet}
 
 <div class="mt-6 space-y-6">
 	{#if !status?.enabled}
@@ -719,86 +772,66 @@
 				</div>
 
 				<div class="grid gap-4 sm:grid-cols-2">
-					<div class="space-y-1.5">
-						<label for="install-host" class="block text-sm">Tailscale IP or host</label>
-						<input
-							id="install-host"
-							class={`${inputClass} w-full`}
-							placeholder="100.64.0.10"
-							bind:value={installHost}
-							disabled={busy || installStatus?.state === 'running'}
-						/>
-					</div>
-					<div class="space-y-1.5">
-						<label for="install-server-port" class="block text-sm">Server port</label>
-						<input
-							id="install-server-port"
-							type="number"
-							min="1"
-							max="65535"
-							class={`${inputClass} w-full`}
-							bind:value={installServerPort}
-							disabled={busy || installStatus?.state === 'running'}
-						/>
-					</div>
-					<div class="space-y-1.5">
-						<label for="install-ssh-user" class="block text-sm">SSH username</label>
-						<input
-							id="install-ssh-user"
-							class={`${inputClass} w-full`}
-							placeholder="ubuntu"
-							bind:value={installSshUser}
-							disabled={busy || installStatus?.state === 'running'}
-						/>
-					</div>
-					<div class="space-y-1.5">
-						<label for="install-ssh-port" class="block text-sm">SSH port</label>
-						<input
-							id="install-ssh-port"
-							type="number"
-							min="1"
-							max="65535"
-							class={`${inputClass} w-full`}
-							bind:value={installSshPort}
-							disabled={busy || installStatus?.state === 'running'}
-						/>
-					</div>
-					<div class="space-y-1.5">
-						<label for="install-ssh-password" class="block text-sm">
-							SSH password (optional)
-						</label>
-						<input
-							id="install-ssh-password"
-							type="password"
-							autocomplete="off"
-							placeholder="Leave blank for SSH keys / agent"
-							class={`${inputClass} w-full`}
-							bind:value={installSshPassword}
-							disabled={busy || installStatus?.state === 'running'}
-						/>
-						<p class="text-xs text-muted-foreground">
-							Leave blank to use ~/.ssh keys or ssh-agent. Used once in memory, never saved.
-						</p>
-					</div>
-					<div class="space-y-1.5">
-						<label for="install-device-name" class="block text-sm">Laptop device name</label>
-						<input
-							id="install-device-name"
-							class={`${inputClass} w-full`}
-							placeholder="Laptop"
-							bind:value={installDeviceName}
-							disabled={busy || installStatus?.state === 'running'}
-						/>
-					</div>
+					<SettingsSyncField
+						id="install-host"
+						label="Tailscale IP or host"
+						placeholder="100.64.0.10"
+						bind:value={installHost}
+						disabled={installLocked}
+					/>
+					<SettingsSyncField
+						id="install-server-port"
+						label="Server port"
+						type="number"
+						min="1"
+						max="65535"
+						bind:value={installServerPort}
+						disabled={installLocked}
+					/>
+					<SettingsSyncField
+						id="install-ssh-user"
+						label="SSH username"
+						placeholder="ubuntu"
+						bind:value={installSshUser}
+						disabled={installLocked}
+					/>
+					<SettingsSyncField
+						id="install-ssh-port"
+						label="SSH port"
+						type="number"
+						min="1"
+						max="65535"
+						bind:value={installSshPort}
+						disabled={installLocked}
+					/>
+					<SettingsSyncField
+						id="install-ssh-password"
+						label="SSH password (optional)"
+						type="password"
+						autocomplete="off"
+						placeholder="Leave blank for SSH keys / agent"
+						bind:value={installSshPassword}
+						disabled={installLocked}
+					>
+						{#snippet hint()}
+							<p class="text-xs text-muted-foreground">
+								Leave blank to use ~/.ssh keys or ssh-agent. Used once in memory, never saved.
+							</p>
+						{/snippet}
+					</SettingsSyncField>
+					<SettingsSyncField
+						id="install-device-name"
+						label="Laptop device name"
+						placeholder="Laptop"
+						bind:value={installDeviceName}
+						disabled={installLocked}
+					/>
 				</div>
 
 				<div class="flex items-center gap-3">
 					<Button
 						size="sm"
-						disabled={busy ||
-							installStatus?.state === 'running' ||
-							!installHost.trim() ||
-							!installSshUser.trim()}
+						disabled={installLocked || !installHost.trim() || !installSshUser.trim()}
 						onclick={() => void runInstall(buildInstallRequest('install'))}
 					>
 						{installStatus?.state === 'running' ? 'Installing…' : 'Install server'}
@@ -806,89 +839,16 @@
 				</div>
 
 				{#if installStatus?.state === 'host_key_required' && installStatus.host_key}
-					{@const challenge = installStatus.host_key}
-					<div
-						role="region"
-						aria-label="Confirm SSH host key"
-						class="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4"
-					>
-						<h4 class="text-sm font-medium">Confirm SSH host key</h4>
-						<p class="text-xs text-muted-foreground">
-							Host <span class="font-mono text-foreground">
-								{challenge.host}:{challenge.ssh_port}
-							</span>
-							is not in your <code>~/.ssh/known_hosts</code> file. Verify its fingerprint before continuing:
-						</p>
-						<div class="rounded-md border bg-background p-3 font-mono text-xs">
-							<div>Type: <code>{challenge.key_type}</code></div>
-							<div class="mt-1 break-all">
-								Fingerprint: <code>{challenge.fingerprint_sha256}</code>
-							</div>
-						</div>
-						<div class="flex gap-2">
-							<Button
-								size="sm"
-								disabled={busy}
-								onclick={() => void confirmInstallHostKey(challenge)}
-							>
-								Trust host & continue
-							</Button>
-							<Button variant="ghost" size="sm" disabled={busy} onclick={cancelInstallHostKey}>
-								Cancel
-							</Button>
-						</div>
-					</div>
+					{@render hostKeyCard(
+						installStatus.host_key,
+						'Confirm SSH host key',
+						confirmInstallHostKey,
+						cancelInstallHostKey
+					)}
 				{/if}
 
 				{#if installStatus?.steps && installStatus.steps.length > 0}
-					<div aria-label="Install progress" class="space-y-2 border-t pt-4">
-						<h4 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-							Install steps
-						</h4>
-						<ul class="space-y-2 text-sm">
-							{#each installStatus.steps as step (step.id)}
-								<li class="rounded-md border bg-background/60 px-3 py-2">
-									<div class="flex items-center justify-between gap-2">
-										<span class="font-medium">{step.label}</span>
-										<span
-											class={`text-xs ${
-												step.status === 'done'
-													? 'text-emerald-500'
-													: step.status === 'warning'
-														? 'text-amber-500'
-														: step.status === 'failed'
-															? 'text-destructive'
-															: step.status === 'running'
-																? 'text-primary'
-																: 'text-muted-foreground'
-											}`}
-										>
-											{stepStatusLabels[step.status] ?? step.status}
-										</span>
-									</div>
-									{#if step.detail}
-										<p class="mt-1 text-xs break-words text-muted-foreground">{step.detail}</p>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-
-						{#if installStatus.error}
-							<p role="alert" class="text-sm text-destructive">{installStatus.error}</p>
-						{/if}
-
-						{#if installStatus.logs && installStatus.logs.length > 0}
-							<details class="rounded-md border bg-background p-3 text-xs">
-								<summary class="cursor-pointer font-medium text-muted-foreground">
-									Install logs ({installStatus.logs.length})
-								</summary>
-								<pre
-									class="mt-2 max-h-48 overflow-auto font-mono whitespace-pre-wrap text-muted-foreground">{installStatus.logs.join(
-										'\n'
-									)}</pre>
-							</details>
-						{/if}
-					</div>
+					{@render installProgress(installStatus, 'Install progress', 'Install steps', true)}
 				{/if}
 			</section>
 		{:else}
@@ -905,28 +865,22 @@
 				</div>
 
 				<div class="grid gap-4 sm:grid-cols-2">
-					<div class="space-y-1.5">
-						<label for="connect-host" class="block text-sm">Tailscale IP or host</label>
-						<input
-							id="connect-host"
-							class={`${inputClass} w-full`}
-							placeholder="100.64.0.10"
-							bind:value={connectHost}
-							disabled={busy}
-						/>
-					</div>
-					<div class="space-y-1.5">
-						<label for="connect-server-port" class="block text-sm">Server port</label>
-						<input
-							id="connect-server-port"
-							type="number"
-							min="1"
-							max="65535"
-							class={`${inputClass} w-full`}
-							bind:value={connectServerPort}
-							disabled={busy}
-						/>
-					</div>
+					<SettingsSyncField
+						id="connect-host"
+						label="Tailscale IP or host"
+						placeholder="100.64.0.10"
+						bind:value={connectHost}
+						disabled={busy}
+					/>
+					<SettingsSyncField
+						id="connect-server-port"
+						label="Server port"
+						type="number"
+						min="1"
+						max="65535"
+						bind:value={connectServerPort}
+						disabled={busy}
+					/>
 				</div>
 
 				<div class="flex gap-2" role="group" aria-label="Authentication method">
@@ -950,40 +904,33 @@
 
 				<div class="grid gap-4 sm:grid-cols-2">
 					{#if connectAuthMode === 'code'}
-						<div class="space-y-1.5">
-							<label for="connect-pairing-code" class="block text-sm">Pairing code</label>
-							<input
-								id="connect-pairing-code"
-								class={`${inputClass} w-full font-mono uppercase`}
-								placeholder="ABCD-EFGH"
-								bind:value={connectPairingCode}
-								disabled={busy}
-							/>
-						</div>
-					{:else}
-						<div class="space-y-1.5">
-							<label for="connect-token" class="block text-sm">Bearer token</label>
-							<input
-								id="connect-token"
-								type="password"
-								autocomplete="off"
-								class={`${inputClass} w-full font-mono`}
-								placeholder="Device bearer token"
-								bind:value={connectToken}
-								disabled={busy}
-							/>
-						</div>
-					{/if}
-					<div class="space-y-1.5">
-						<label for="connect-device-name" class="block text-sm">Laptop device name</label>
-						<input
-							id="connect-device-name"
-							class={`${inputClass} w-full`}
-							placeholder="Laptop"
-							bind:value={connectDeviceName}
+						<SettingsSyncField
+							id="connect-pairing-code"
+							label="Pairing code"
+							class="font-mono uppercase"
+							placeholder="ABCD-EFGH"
+							bind:value={connectPairingCode}
 							disabled={busy}
 						/>
-					</div>
+					{:else}
+						<SettingsSyncField
+							id="connect-token"
+							label="Bearer token"
+							type="password"
+							autocomplete="off"
+							class="font-mono"
+							placeholder="Device bearer token"
+							bind:value={connectToken}
+							disabled={busy}
+						/>
+					{/if}
+					<SettingsSyncField
+						id="connect-device-name"
+						label="Laptop device name"
+						placeholder="Laptop"
+						bind:value={connectDeviceName}
+						disabled={busy}
+					/>
 				</div>
 
 				<Button
@@ -1022,7 +969,7 @@
 					<Button
 						variant={status.status === 'update_required' ? 'default' : 'outline'}
 						size="sm"
-						disabled={busy || installStatus?.state === 'running'}
+						disabled={installLocked}
 						onclick={handleUpdateServerClick}
 					>
 						{installStatus?.state === 'running' ? 'Updating…' : 'Update server'}
@@ -1031,7 +978,7 @@
 						variant="ghost"
 						size="sm"
 						disabled={busy}
-						onclick={() => (disconnectDialogOpen = true)}
+						onclick={() => (confirmation = { kind: 'disconnect' })}
 					>
 						Disconnect
 					</Button>
@@ -1074,55 +1021,16 @@
 			{/if}
 
 			{#if installStatus?.state === 'host_key_required' && installStatus.host_key}
-				{@const challenge = installStatus.host_key}
-				<div
-					role="region"
-					aria-label="Confirm SSH host key"
-					class="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4"
-				>
-					<h4 class="text-sm font-medium">Confirm SSH host key</h4>
-					<p class="text-xs text-muted-foreground">
-						Host <span class="font-mono text-foreground">
-							{challenge.host}:{challenge.ssh_port}
-						</span>
-						is not in your <code>~/.ssh/known_hosts</code> file.
-					</p>
-					<div class="rounded-md border bg-background p-3 font-mono text-xs">
-						<div>Type: {challenge.key_type}</div>
-						<div class="mt-1 break-all">Fingerprint: {challenge.fingerprint_sha256}</div>
-					</div>
-					<div class="flex gap-2">
-						<Button size="sm" disabled={busy} onclick={() => void confirmInstallHostKey(challenge)}>
-							Trust host & continue
-						</Button>
-						<Button variant="ghost" size="sm" disabled={busy} onclick={cancelInstallHostKey}>
-							Cancel
-						</Button>
-					</div>
-				</div>
+				{@render hostKeyCard(
+					installStatus.host_key,
+					'Confirm SSH host key',
+					confirmInstallHostKey,
+					cancelInstallHostKey
+				)}
 			{/if}
 
 			{#if installStatus && installStatus.mode === 'update' && installStatus.steps && installStatus.steps.length > 0}
-				<div aria-label="Update progress" class="space-y-2 border-t pt-3">
-					<h4 class="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-						Server update progress
-					</h4>
-					<ul class="space-y-1.5 text-xs">
-						{#each installStatus.steps as step (step.id)}
-							<li
-								class="flex items-center justify-between rounded border bg-background/60 px-2.5 py-1.5"
-							>
-								<span>{step.label}</span>
-								<span class="text-muted-foreground">
-									{stepStatusLabels[step.status] ?? step.status}
-								</span>
-							</li>
-						{/each}
-					</ul>
-					{#if installStatus.error}
-						<p role="alert" class="text-xs text-destructive">{installStatus.error}</p>
-					{/if}
-				</div>
+				{@render installProgress(installStatus, 'Update progress', 'Server update progress', false)}
 			{/if}
 		</section>
 
@@ -1200,27 +1108,12 @@
 				{/if}
 
 				{#if oauthHostKey}
-					{@const challenge = oauthHostKey}
-					<div
-						role="region"
-						aria-label="Confirm SSH host key"
-						class="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-4"
-					>
-						<h4 class="text-sm font-medium">Confirm SSH host key for OAuth tunnel</h4>
-						<div class="rounded-md border bg-background p-3 font-mono text-xs">
-							<div>Host: {challenge.host}:{challenge.ssh_port}</div>
-							<div>Type: {challenge.key_type}</div>
-							<div class="mt-1 break-all">Fingerprint: {challenge.fingerprint_sha256}</div>
-						</div>
-						<div class="flex gap-2">
-							<Button size="sm" disabled={busy} onclick={() => void confirmOAuthHostKey(challenge)}>
-								Trust host & continue
-							</Button>
-							<Button variant="ghost" size="sm" disabled={busy} onclick={cancelOAuthHostKey}>
-								Cancel
-							</Button>
-						</div>
-					</div>
+					{@render hostKeyCard(
+						oauthHostKey,
+						'Confirm SSH host key for OAuth tunnel',
+						confirmOAuthHostKey,
+						cancelOAuthHostKey
+					)}
 				{/if}
 			</div>
 
@@ -1396,37 +1289,35 @@
 				</Dialog.Description>
 			</Dialog.Header>
 			<div class="space-y-3">
-				<div class="space-y-1">
-					<label for="modal-ssh-user" class="block text-xs">SSH username</label>
-					<input id="modal-ssh-user" class={`${inputClass} w-full`} bind:value={sshModalUser} />
-				</div>
-				<div class="space-y-1">
-					<label for="modal-ssh-port" class="block text-xs">SSH port</label>
-					<input
-						id="modal-ssh-port"
-						type="number"
-						min="1"
-						max="65535"
-						class={`${inputClass} w-full`}
-						bind:value={sshModalPort}
-					/>
-				</div>
-				<div class="space-y-1">
-					<label for="modal-ssh-password" class="block text-xs">SSH password</label>
-					<input
-						id="modal-ssh-password"
-						type="password"
-						autocomplete="off"
-						class={`${inputClass} w-full`}
-						bind:value={sshModalPassword}
-						onkeydown={(e) => {
-							if (e.key === 'Enter' && sshModalUser.trim()) {
-								e.preventDefault();
-								void submitSshModal();
-							}
-						}}
-					/>
-				</div>
+				<SettingsSyncField
+					id="modal-ssh-user"
+					label="SSH username"
+					compact
+					bind:value={sshModalUser}
+				/>
+				<SettingsSyncField
+					id="modal-ssh-port"
+					label="SSH port"
+					compact
+					type="number"
+					min="1"
+					max="65535"
+					bind:value={sshModalPort}
+				/>
+				<SettingsSyncField
+					id="modal-ssh-password"
+					label="SSH password"
+					compact
+					type="password"
+					autocomplete="off"
+					bind:value={sshModalPassword}
+					onkeydown={(e) => {
+						if (e.key === 'Enter' && sshModalUser.trim()) {
+							e.preventDefault();
+							void submitSshModal();
+						}
+					}}
+				/>
 			</div>
 			<Dialog.Footer>
 				<Button variant="ghost" size="sm" onclick={cancelSshModal}>Cancel</Button>
@@ -1438,60 +1329,40 @@
 	</Dialog.Root>
 {/if}
 
-{#if disconnectDialogOpen}
+{#if confirmation}
+	{@const revoking = confirmation.kind === 'revoke-self'}
 	<Dialog.Root
 		open
 		onOpenChange={(open) => {
-			if (!open && !busy) disconnectDialogOpen = false;
+			if (!open && !busy) confirmation = null;
 		}}
 	>
-		<Dialog.Content class="sm:max-w-md" aria-label="Disconnect sync server">
+		<Dialog.Content
+			class="sm:max-w-md"
+			aria-label={revoking ? 'Revoke this laptop' : 'Disconnect sync server'}
+		>
 			<Dialog.Header>
-				<Dialog.Title class="text-sm text-destructive">Disconnect sync server?</Dialog.Title>
+				<Dialog.Title class="text-sm text-destructive">
+					{revoking ? 'Revoke this laptop?' : 'Disconnect sync server?'}
+				</Dialog.Title>
 				<Dialog.Description class="text-xs text-muted-foreground">
-					This stops background sync, revokes this laptop's device token on the server, and clears
-					the local server connection. All of your sessions, messages, and knowledge graph remain
-					intact on this laptop.
+					{#if confirmation.kind === 'revoke-self'}
+						Revoking <strong>{confirmation.device.name}</strong> disconnects this laptop: sync stops,
+						its token is revoked on the server, and the connection is cleared. Local sessions and graph
+						stay intact.
+					{:else}
+						This stops background sync, revokes this laptop's device token on the server, and clears
+						the local server connection. All of your sessions, messages, and knowledge graph remain
+						intact on this laptop.
+					{/if}
 				</Dialog.Description>
 			</Dialog.Header>
 			<Dialog.Footer>
-				<Button
-					variant="ghost"
-					size="sm"
-					disabled={busy}
-					onclick={() => (disconnectDialogOpen = false)}
-				>
+				<Button variant="ghost" size="sm" disabled={busy} onclick={() => (confirmation = null)}>
 					Cancel
 				</Button>
 				<Button variant="destructive" size="sm" disabled={busy} onclick={() => void disconnect()}>
-					Disconnect server
-				</Button>
-			</Dialog.Footer>
-		</Dialog.Content>
-	</Dialog.Root>
-{/if}
-
-{#if revokeSelfDevice}
-	<Dialog.Root
-		open
-		onOpenChange={(open) => {
-			if (!open && !busy) revokeSelfDevice = null;
-		}}
-	>
-		<Dialog.Content class="sm:max-w-md" aria-label="Revoke this laptop">
-			<Dialog.Header>
-				<Dialog.Title class="text-sm text-destructive">Revoke this laptop?</Dialog.Title>
-				<Dialog.Description class="text-xs text-muted-foreground">
-					Revoking <strong>{revokeSelfDevice.name}</strong> disconnects this laptop: sync stops, its token
-					is revoked on the server, and the connection is cleared. Local sessions and graph stay intact.
-				</Dialog.Description>
-			</Dialog.Header>
-			<Dialog.Footer>
-				<Button variant="ghost" size="sm" disabled={busy} onclick={() => (revokeSelfDevice = null)}>
-					Cancel
-				</Button>
-				<Button variant="destructive" size="sm" disabled={busy} onclick={() => void disconnect()}>
-					Revoke and disconnect
+					{revoking ? 'Revoke and disconnect' : 'Disconnect server'}
 				</Button>
 			</Dialog.Footer>
 		</Dialog.Content>

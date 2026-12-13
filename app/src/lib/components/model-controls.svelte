@@ -6,15 +6,23 @@
 		setModelSlot,
 		setDefaultModel,
 		setSessionModel,
-		type ModelPick
+		type ModelPick,
+		type SessionKind
 	} from '#lib/api/client.js';
 	import { models } from '#lib/models/catalog.svelte.js';
-	import { modelFor, modelLabel, cycleLevel, type ModelTab } from '#lib/models/picks.js';
+	import {
+		canBeDefault,
+		modelFor,
+		modelLabel,
+		cycleLevel,
+		type ModelTab
+	} from '#lib/models/picks.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ModelMenu from './model-menu.svelte';
 	let {
 		pick,
 		sessionId,
+		kind,
 		onpick,
 		notice,
 		open = $bindable(false),
@@ -27,6 +35,7 @@
 	}: {
 		pick?: ModelPick | null;
 		sessionId?: string;
+		kind?: SessionKind;
 		onpick: (pick: ModelPick) => void;
 		notice?: string | null;
 		open?: boolean;
@@ -105,7 +114,7 @@
 	});
 </script>
 
-<div class={shortcuts ? 'mr-auto' : ''}>
+<div class="max-w-80 min-w-0" class:mr-auto={shortcuts}>
 	<Popover.Root {open} onOpenChange={(value) => void opened(value)}>
 		<Popover.Trigger>
 			{#snippet child({ props })}<Button
@@ -113,12 +122,12 @@
 					aria-label={label ?? 'Choose model'}
 					variant="ghost"
 					size="sm"
-					class="max-w-80 rounded-full text-xs text-muted-foreground"
+					class="max-w-full rounded-full text-xs text-muted-foreground"
 				>
-					{modelLabel(
-						catalog,
-						initialTab === 'strong' ? main : catalog?.slots[initialTab]
-					)}<ChevronDown class="size-3" />
+					<span class="truncate">
+						{modelLabel(catalog, initialTab === 'strong' ? main : catalog?.slots[initialTab])}
+					</span>
+					<ChevronDown class="size-3" />
 				</Button>{/snippet}
 		</Popover.Trigger>
 		<Popover.Portal>
@@ -134,9 +143,12 @@
 						{catalog}
 						pick={selection}
 						{tab}
+						{kind}
 						ontab={(value) => (tab = value)}
 						onpick={(value) => void apply(value)}
-						ondefault={tabs || tab === 'strong' ? () => void makeDefault() : undefined}
+						ondefault={(tabs || tab === 'strong') && canBeDefault(catalog, main)
+							? () => void makeDefault()
+							: undefined}
 						{busy}
 						notice={notice ?? error ?? models.error}
 						showTabs={tabs}

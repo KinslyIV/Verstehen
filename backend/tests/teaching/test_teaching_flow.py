@@ -29,7 +29,7 @@ from backend.tests.teaching.test_questions import (
 from verstehen.session.jobs import JobService
 from verstehen.session.projection import to_llm_messages
 from verstehen.session.results import Refused
-from verstehen.session.turns import Continue, TurnInput
+from verstehen.session.turns import TurnInput, TurnState
 from verstehen.store.entries import (
     AssistantEntry,
     Entry,
@@ -71,6 +71,7 @@ from verstehen.teaching.questions.pending import (
     dangling_question_of,
     needs_continuation,
 )
+from verstehen.teaching.questions.tools import ConversationAgentConfig
 from verstehen.teaching.teacher import build_teacher
 
 ASSESSMENT = {
@@ -161,7 +162,9 @@ def test_probe_done_asks_for_an_evidence_led_assessment_and_ends_the_turn():
             offered.extend(t for t in info.function_tools if t.name == "probe_done")
             yield "Done."
 
-        await build_prober(FunctionModel(stream_function=stream), "").run("Probe.")
+        await build_prober(
+            ConversationAgentConfig(FunctionModel(stream_function=stream), "")
+        ).run("Probe.")
         tool = offered[0]
         assert tool.description == PROBE_DESCRIPTION
         assert "A topic request alone isn't that evidence." in PROBE_DESCRIPTION
@@ -376,8 +379,8 @@ def test_handoff_waits_for_pending_question_and_recovers_through_input(tmp_path:
             ).list(session_id)
             assert service.runtimes.get(session_id).run is None
             accepted = await service.start(session_id, TurnInput(type="handoff"))
-            assert isinstance(accepted, Continue) and accepted.state.run is not None
-            await completed(accepted.state.run)
+            assert isinstance(accepted, TurnState) and accepted.run is not None
+            await completed(accepted.run)
             assert not handoff_owed(await service.entries_store.list(session_id))
 
     asyncio.run(scenario())
@@ -589,8 +592,8 @@ def test_same_turn_plan_rewrite_saves_one_block_for_last_successful_call(
         async with turn_service_context(tmp_path, model) as (service, session_id):
             await service.entries_store.append(session_id, probe_assessment())
             result = await service.start(session_id, TurnInput(type="handoff"))
-            assert isinstance(result, Continue) and result.state.run is not None
-            await completed(result.state.run)
+            assert isinstance(result, TurnState) and result.run is not None
+            await completed(result.run)
             entries = await service.entries_store.list(session_id)
             results = [
                 entry
@@ -832,8 +835,7 @@ def test_narration_guard_credits_only_prior_delivery_in_response_and_blocks_at_m
                 yield "Visible ordinary prose."
 
         agent = build_teacher(
-            FunctionModel(stream_function=stream),
-            "teacher",
+            ConversationAgentConfig(FunctionModel(stream_function=stream), "teacher"),
             plan_nodes=lambda: ["period"],
             deliver_prose=True,
         )
@@ -879,8 +881,7 @@ def test_narration_guard_holds_sibling_question_when_same_response_send_to_user_
                 yield {1: question}
 
         agent = build_teacher(
-            FunctionModel(stream_function=stream),
-            "teacher",
+            ConversationAgentConfig(FunctionModel(stream_function=stream), "teacher"),
             plan_nodes=lambda: ["period"],
             deliver_prose=True,
         )
@@ -959,11 +960,11 @@ def test_probe_handoff_keeps_turn_in_flight_across_transition(tmp_path: Path):
             release_gate = asyncio.Event()
             original_gate = service.compaction_gate
 
-            async def pause_handoff_gate(state):
+            async def pause_handoff_gate(state, appends):
                 if state.input.type == "handoff":
                     entered_gate.set()
                     await release_gate.wait()
-                return await original_gate(state)
+                return await original_gate(state, appends)
 
             service.compaction_gate = pause_handoff_gate
             probe_run = await start(service, session_id)
@@ -1040,13 +1041,13 @@ def test_failed_probe_handoff_releases_turn_in_flight_and_settles(tmp_path: Path
             original_gate = service.compaction_gate
             fail_once = True
 
-            async def failing_gate(state):
+            async def failing_gate(state, appends):
                 nonlocal fail_once
                 if state.input.type == "handoff" and fail_once:
                     fail_once = False
                     assert service.runtimes.get(session_id).turn_in_flight
                     raise RuntimeError("Handoff compaction failed")
-                return await original_gate(state)
+                return await original_gate(state, appends)
 
             service.compaction_gate = failing_gate
             probe_run = await start(service, session_id)
@@ -1076,8 +1077,8 @@ def test_failed_probe_handoff_releases_turn_in_flight_and_settles(tmp_path: Path
             assert handoff_owed(snapshot.entries)
 
             recovered = await service.start(session_id, TurnInput(type="retry"))
-            assert isinstance(recovered, Continue) and recovered.state.run is not None
-            await completed(recovered.state.run)
+            assert isinstance(recovered, TurnState) and recovered.run is not None
+            await completed(recovered.run)
             assert not handoff_owed(await service.entries_store.list(session_id))
 
     asyncio.run(scenario())
