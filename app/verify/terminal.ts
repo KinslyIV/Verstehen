@@ -9,7 +9,7 @@ export async function loneMarkerRows(pane: Locator): Promise<number> {
 }
 
 /** Wait for the shell's prompt, so typed text is not echoed ahead of it. */
-export async function expectPrompt(pane: Locator, folderName: string) {
+export async function expectPrompt(pane: Locator, folderName: string | RegExp) {
 	await expect(pane).toHaveAttribute('data-terminal-ready', 'true');
 	await expect(pane).toContainText(folderName);
 }

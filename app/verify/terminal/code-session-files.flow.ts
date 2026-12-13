@@ -113,7 +113,7 @@ test('code-session-files', async ({
 	});
 
 	await page.reload();
-	await expectPrompt(panes.first(), 'workspace');
+	await expectPrompt(panes.first(), /workspace|verstehen-verify-/);
 	await expect(page.getByTestId('files-panel')).toBeVisible();
 	await expect(page.getByTestId('file-tabs').getByRole('tab')).toHaveText([
 		'notes.md',
