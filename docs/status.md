@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-13 (frontend simplification).
+> PRs. Last update: 2026-12-13 (background job failures and frontend simplification).
 
 ## Where we are
 
@@ -26,6 +26,10 @@
 - **[Simplification, wave 1](plans/simplification.md):** sync uses one table map for validation, snapshots
   and conflict copies. Server setup shares one recovery path across install failures. A busy lesson's missing image no longer blocks other lessons from syncing.
   See [sync](architecture/sync.md) and the [review queue](decisions.md#waiting-for-your-review).
+
+- **Background job failures** expand on their original chat rows as soon as the jobs feed reports
+  them. Answering a question no longer repeats those errors beside a retry. The Jobs tab
+  keeps the session's finished, failed and cancelled jobs available after reopening.
 
 - **ChatGPT discovery:** Settings → Models → Refresh model lists now includes new models before
   bundled pricing data knows their IDs. Known incompatible families stay out of the picker.

@@ -37,6 +37,7 @@
 	import { cn } from '#lib/utils.js';
 	import MessageCopyButton from './message-copy-button.svelte';
 	import PhaseDivider from '#lib/teaching/phase-divider.svelte';
+	import { failureShownAtDispatch } from '#lib/jobs/jobs.js';
 	import DispatchCard from '#lib/jobs/dispatch-card.svelte';
 	import MarkerCard from '#lib/jobs/marker-card.svelte';
 	import ImageCard from '#lib/teaching/image-card.svelte';
@@ -81,7 +82,7 @@
 	controller.onNewPlan = panel?.open;
 	const phases = $derived(controller.phases);
 	const phase = $derived(controller.phase);
-	const results = $derived(responseResults(controller.entries));
+	const { results, dispatches } = $derived(responseResults(controller.entries));
 	const latestAssistantId = $derived.by(() => {
 		for (let i = controller.entries.length - 1; i >= 0; i--) {
 			const entry = controller.entries[i]!;
@@ -542,7 +543,7 @@
 											<PlanDiagram plan={block} />
 										</button>
 									</Scroller.Item>
-								{:else if entry.kind === 'marker' && (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort')}
+								{:else if entry.kind === 'marker' && (entry.marker_type === 'subagent-steer' || entry.marker_type === 'subagent-abort') && !failureShownAtDispatch(entry, jobsByCall, dispatches)}
 									<Scroller.Item>
 										<MarkerCard
 											{entry}

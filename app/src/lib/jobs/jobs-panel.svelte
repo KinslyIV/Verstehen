@@ -6,13 +6,17 @@
 		elapsedSeconds,
 		formatElapsed,
 		jobCostLabel,
+		jobTitle,
 		totalCostLabel,
-		workerLabel,
-		type JobKind
+		workerLabel
 	} from './jobs.js';
 
 	let { feed, title }: { feed: JobsFeed; title: string } = $props();
 	const icons = { research: Search, demo: SquareMousePointer, visual: Pencil, pdf: FileText };
+	const jobs = $derived([
+		...feed.running,
+		...feed.jobs.filter((job) => job.status !== 'running').reverse()
+	]);
 	let openJob = $state<string>();
 	let abortStates = $state<Record<string, 'pending' | 'failed'>>({});
 	let extractionAborts = $state<Record<string, 'pending' | 'failed'>>({});
@@ -88,10 +92,18 @@
 				</button>
 			</div>
 		{/each}
-		{#each feed.running as job (job.id)}
-			{@const Icon = icons[job.kind as JobKind]}
-			{@const label = workerLabel[job.kind as JobKind]}
-			{@const state = abortStates[job.id!]}
+		{#each jobs as job (job.id)}
+			{@const Icon = icons[job.kind]}
+			{@const label = workerLabel[job.kind]}
+			{@const running = job.status === 'running'}
+			{@const state = running ? abortStates[job.id!] : undefined}
+			{@const name = jobTitle(job)}
+			{@const status =
+				job.status === 'done'
+					? 'Finished'
+					: job.delivery?.kind === 'abort'
+						? 'Cancelled'
+						: 'Failed'}
 			<div
 				data-testid="job-row"
 				class="relative rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent"
@@ -99,32 +111,42 @@
 				<button
 					type="button"
 					aria-expanded={openJob === job.id}
-					class="flex w-full items-center gap-2 pr-7 text-left"
+					class="flex w-full items-center gap-2 text-left"
+					class:pr-7={running}
 					onclick={() => (openJob = openJob === job.id ? undefined : job.id)}
 				>
 					<Icon class="size-3.5 shrink-0 text-muted-foreground" />
 					<span class="min-w-0 flex-1">
-						<span class="block truncate font-medium text-card-foreground">{title}</span>
-						<span class="block truncate text-muted-foreground" title={job.activity}>
-							{job.activity || label}
+						<span class="block truncate font-medium text-card-foreground" title={name}>{name}</span>
+						<span
+							class="block truncate text-muted-foreground"
+							title={running ? job.activity : label}
+						>
+							{running ? job.activity || label : label}
 						</span>
 					</span>
 					<span class="flex shrink-0 items-center gap-2 text-muted-foreground tabular-nums">
 						<span data-testid="job-cost">{jobCostLabel(job)}</span>
-						<span data-testid="job-elapsed">{formatElapsed(elapsedSeconds(job, feed.now))}</span>
+						{#if running}
+							<span data-testid="job-elapsed">{formatElapsed(elapsedSeconds(job, feed.now))}</span>
+						{:else}
+							<span class:text-destructive={status === 'Failed'}>{status}</span>
+						{/if}
 					</span>
 				</button>
-				<button
-					type="button"
-					data-testid="job-end"
-					disabled={state !== undefined}
-					title={state === 'failed' ? 'Abort failed — try again' : 'End this background process'}
-					aria-label={`End ${label} in ${title}`}
-					class="absolute top-1/2 right-1 -translate-y-1/2 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
-					onclick={() => void end(job.id!)}
-				>
-					<Square class="size-3" />
-				</button>
+				{#if running}
+					<button
+						type="button"
+						data-testid="job-end"
+						disabled={state !== undefined}
+						title={state === 'failed' ? 'Abort failed — try again' : 'End this background process'}
+						aria-label={`End ${label} in ${title}`}
+						class="absolute top-1/2 right-1 -translate-y-1/2 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+						onclick={() => void end(job.id!)}
+					>
+						<Square class="size-3" />
+					</button>
+				{/if}
 				{#if openJob === job.id}
 					<div
 						data-testid="job-detail"
@@ -134,11 +156,12 @@
 							<Icon class="size-3.5" />
 							<span class="font-medium">{label}</span>
 							<span class="ml-auto tabular-nums">
-								{formatElapsed(elapsedSeconds(job, feed.now))}
+								{running ? formatElapsed(elapsedSeconds(job, feed.now)) : status}
 							</span>
 						</div>
-						<div class="truncate text-card-foreground" {title}>{title}</div>
-						{#if job.activity}<div class="break-words">{job.activity}</div>{/if}
+						<div class="wrap-anywhere text-card-foreground">{name}</div>
+						{#if running && job.activity}<div class="wrap-anywhere">{job.activity}</div>
+						{:else if job.error}<div class="wrap-anywhere">{job.error}</div>{/if}
 						<div class="flex justify-between gap-2">
 							<span>Cost</span><span class="text-card-foreground tabular-nums">
 								{jobCostLabel(job)}

@@ -1,4 +1,5 @@
 import type { Entry, ToolResult } from '#lib/api/client.js';
+import { isJobKind, type JobKind } from '#lib/jobs/jobs.js';
 import { asObject } from '#lib/questions/question-input.js';
 import { parseJson } from '#lib/questions/question-core.js';
 
@@ -34,13 +35,25 @@ export function probeAssessment(args: unknown) {
 /** Index adjacent results by assistant occurrence, since providers can reuse call IDs. */
 export function responseResults(entries: Entry[]) {
 	const responses = new Map<string, Map<string, ToolResult>>();
-	let owner: string | undefined;
+	const dispatches = new Map<string, JobKind>();
+	let owner: Extract<Entry, { kind: 'assistant' }> | undefined;
 	for (const entry of entries) {
-		if (entry.kind === 'assistant') owner = entry.entry_id;
-		else if (entry.kind === 'tool_result' && owner) {
-			const results = responses.get(owner) ?? new Map<string, ToolResult>();
+		if (entry.kind === 'assistant') owner = entry;
+		else if (entry.kind === 'tool_result' && owner?.entry_id) {
+			const results = responses.get(owner.entry_id) ?? new Map<string, ToolResult>();
 			results.set(entry.tool_call_id, entry);
-			responses.set(owner, results);
+			responses.set(owner.entry_id, results);
+			if (
+				!entry.is_error &&
+				isJobKind(entry.tool_name) &&
+				owner.parts.some(
+					(part) =>
+						part.type === 'tool_call' &&
+						part.tool_call_id === entry.tool_call_id &&
+						part.tool_name === entry.tool_name
+				)
+			)
+				dispatches.set(entry.tool_call_id, entry.tool_name);
 		} else if (
 			entry.kind === 'user' ||
 			(entry.kind === 'marker' && entry.marker_type === 'probe-handoff')
@@ -48,5 +61,5 @@ export function responseResults(entries: Entry[]) {
 			owner = undefined;
 		}
 	}
-	return responses;
+	return { results: responses, dispatches };
 }
