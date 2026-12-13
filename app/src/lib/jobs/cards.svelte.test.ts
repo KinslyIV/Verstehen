@@ -190,6 +190,20 @@ test('marker_cards_render_research_pdf_visual_demo_abort_and_failures', async ()
 	await expect.element(screen.getByRole('alert')).toMatchTextContent(/Delivery failed/);
 });
 
+test('the_jobs_panel_keeps_cancelled_attempts_below_live_work', async () => {
+	const feed = new JobsFeed('one', vi.fn());
+	feed.jobs = [
+		job({ status: 'error', delivery: { kind: 'abort', status: 'delivered' } }),
+		job({ id: 'live', tool_call_id: 'call-2' })
+	];
+	const screen = await render(JobsPanel, { feed, title: 'Lesson' });
+	const rows = screen.getByTestId('job-row');
+	await expect.element(rows.nth(0).getByTestId('job-end')).toBeVisible();
+	await expect.element(rows.nth(1).getByText('Cancelled')).toBeVisible();
+	await expect.element(rows.nth(1).getByTestId('job-end')).not.toBeInTheDocument();
+	await expect.element(rows.nth(1).getByTestId('job-elapsed')).not.toBeInTheDocument();
+});
+
 test.each([undefined, 404, 409, 500])('jobs_panel_end_states_%s', async (status) => {
 	const feed = new JobsFeed('one', vi.fn());
 	flushSync(() => {

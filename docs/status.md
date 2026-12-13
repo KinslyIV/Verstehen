@@ -28,7 +28,8 @@
   See [sync](architecture/sync.md) and the [review queue](decisions.md#waiting-for-your-review).
 
 - **Background job failures** expand on their original chat rows as soon as the jobs feed reports
-  them. Answering a question no longer repeats those errors beside a retry.
+  them. Answering a question no longer repeats those errors beside a retry. The Jobs tab
+  keeps the session's finished, failed and cancelled jobs available after reopening.
 
 - **ChatGPT discovery:** Settings → Models → Refresh model lists now includes new models before
   bundled pricing data knows their IDs. Known incompatible families stay out of the picker.

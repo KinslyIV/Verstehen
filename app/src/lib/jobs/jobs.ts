@@ -23,6 +23,14 @@ export function isJobKind(value: unknown): value is JobKind {
 	return JOB_KINDS.includes(value as JobKind);
 }
 
+export function jobTitle(job: JobRecord): string {
+	const input = asObject(job.input);
+	if (job.kind === 'pdf' && typeof input?.path === 'string')
+		return input.path.split(/[\\/]/).pop() || workerLabel.pdf;
+	const text = input?.title ?? input?.question ?? input?.brief;
+	return typeof text === 'string' && text.trim() ? text.trim() : workerLabel[job.kind];
+}
+
 /** LearnHarness's `planCostLabel` for unpriced runs: the plan name, else a dash. */
 export function jobCostLabel(job: JobRecord): string {
 	return job.usage?.account_kind === 'chatgpt' ? 'ChatGPT' : '—';

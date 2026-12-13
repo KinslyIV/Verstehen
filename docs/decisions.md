@@ -295,7 +295,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Search engine setting:** Native, Tavily, or Brave, with fallbacks (Claude Code has no native
   search, so Native means Tavily, then Brave). LH has no native search, and its pinned engine never
   falls back. With native search the researcher prompt drops its `web_search` wording.
-- **The Jobs tab** shows the open session's jobs only; LH's Background agents section is app-wide.
+- **The Jobs tab** keeps running, finished, failed and cancelled attempts for the open session.
+  LearnHarness's Background agents section is app-wide. Only running jobs have an End button.
 - **The invert switch** for figures and demos is saved in `artifact_views`; LH rewrites the marker.
 - **Desktop demo checks run in the app's own QtWebEngine; server mode keeps Playwright.** Both
   return `DemoRunResult` through one `DemoRunner` protocol, and the desktop has no Playwright,

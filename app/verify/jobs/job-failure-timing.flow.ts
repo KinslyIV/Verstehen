@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { test, expect } from '../fixtures';
+import { openJobsTab } from '../jobs';
 import { writePdf } from '../files';
 import { selectOption, startLesson } from '../questions';
 
@@ -88,4 +89,13 @@ test('job-failure-timing', async ({ page, request }, info) => {
 		)
 	).toHaveLength(2);
 	await page.screenshot({ path: info.outputPath('after-retry.png'), animations: 'disabled' });
+
+	await page.reload();
+	await openJobsTab(page);
+	const rows = page.getByTestId('job-row');
+	await expect(rows).toHaveText([/Finished/, /Finished/, /Failed/, /Failed/]);
+	await expect(rows.filter({ hasText: 'notes.pdf' })).toHaveCount(2);
+	await expect(page.getByTestId('job-end')).toHaveCount(0);
+	await rows.filter({ hasText: 'Failed' }).first().getByRole('button').click();
+	await expect(page.getByTestId('job-detail')).toContainText('Reader usage limit reached');
 });

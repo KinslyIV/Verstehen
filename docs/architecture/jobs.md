@@ -57,6 +57,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
 - **No turn cap**, as in LH: workers run with `UsageLimits(request_limit=None)` (Pydantic AI would
   otherwise stop at 50 requests); `max_steps` / `max_iterations` remain as an optional cap for tests.
+- **Jobs tab.** Running session jobs come first with elapsed time and End. Finished, failed
+  and cancelled attempts follow, newest start first. Expand a row for details or the failure
+  message. The session feed already includes these jobs. Graph extractions remain live only.
 - **Failure display.** A failed worker row expands to its error and the recorded model when
   available. The transcript skips a failed result card only for a matching job ID, kind and
   acknowledged call with a readable error. Missing job history keeps the delivery card. Successful

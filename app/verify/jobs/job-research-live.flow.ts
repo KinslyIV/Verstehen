@@ -25,7 +25,9 @@ test(`job-research-live`, async ({ page, request, appendEntries }, testInfo) => 
 	await expect(badge).toBeVisible({ timeout: 15_000 });
 	await expect(badge).toContainText('2 sources');
 	await expect(page.getByTestId('dispatch-settled')).toHaveText(/Research agent\s*finished/);
-	await expect(page.getByTestId('job-row')).toHaveCount(0);
+	await expect(row).toContainText('Finished');
+	await expect(row.getByTestId('job-end')).toHaveCount(0);
+	await expect(row.getByTestId('job-elapsed')).toHaveCount(0);
 	await expect(page.getByText('The brief agrees', { exact: false })).toBeVisible();
 	await expect(page.getByTestId('tool-retry')).toHaveCount(0);
 	await badge.getByText('view brief').click();
