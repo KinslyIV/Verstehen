@@ -102,7 +102,9 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   data never hides a model. A `gpt-N.M-<family>` model Pydantic AI doesn't know as reasoning
   uses its family's newest known version (`gpt-6.3-astra` resolves as `gpt-6.2-astra`).
   A stateless request keeps its newest images within 30 MiB and replaces
-  older ones with a note; an HTTP 413 surfaces as "request too large". A refused login renewal (any 4xx except 429 from the token endpoint)
+  older ones with a note; an HTTP 413 surfaces as "request too large", and a reached usage
+  limit as "Your ChatGPT usage limit is reached". Any other failure logs the provider error and
+  shows "could not be reached". A refused login renewal (any 4xx except 429 from the token endpoint)
   marks the account "sign in again" and logs OpenAI's error code; server errors, 429, and network
   failures stay retryable. The list is cached per account
   (one shared fetch per miss, failures not cached) and used by every refresh and every resolution;
