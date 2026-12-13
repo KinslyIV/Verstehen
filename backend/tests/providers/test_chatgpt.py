@@ -12,7 +12,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import Agent, BinaryContent
-from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -32,6 +32,7 @@ from verstehen.providers.accounts import AccountsService, AccountUnavailable
 from verstehen.providers.chatgpt.adapter import (
     REQUEST_TOO_LARGE_REASON,
     SIGN_IN_REASON,
+    USAGE_LIMIT_REASON,
     ChatGPTAccountAdapter,
 )
 from verstehen.providers.chatgpt.client import (
@@ -591,6 +592,40 @@ def test_token_renewal_server_error_or_rate_limit_stays_retryable(
     )
     assert failure.state == "unavailable" and "could not be reached" in failure.reason
     assert reason is None
+
+
+def test_usage_limit_shows_the_real_reason(tmp_path: Path):
+    store = CredentialsStore(tmp_path)
+    stored = store.sign_in(credentials())
+    adapter = ChatGPTAccountAdapter(store)
+    error = ModelAPIError(
+        "gpt-6.3-astra",
+        "The ChatGPT user has reached their Subscription Sharing usage limit. "
+        "Ask the user to try again after their usage limit resets.",
+    )
+    try:
+        failure = adapter.unavailable(stored.id, error)
+        assert failure.state == "unavailable"
+        assert failure.reason == USAGE_LIMIT_REASON
+        assert store.get(stored.id).reason is None
+    finally:
+        asyncio.run(adapter.close())
+
+
+def test_unexplained_failure_logs_the_provider_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    store = CredentialsStore(tmp_path)
+    stored = store.sign_in(credentials())
+    adapter = ChatGPTAccountAdapter(store)
+    try:
+        failure = adapter.unavailable(stored.id, ValueError("stream said no"))
+        assert (
+            failure.state == "unavailable" and "could not be reached" in failure.reason
+        )
+        assert "ChatGPT request failed: ValueError: stream said no" in caplog.text
+    finally:
+        asyncio.run(adapter.close())
 
 
 def test_refused_token_renewal_stops_an_inference_request(tmp_path: Path):

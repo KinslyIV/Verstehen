@@ -6,6 +6,9 @@
 
 ## Where we are
 
+- **ChatGPT failures** say when the account's usage limit is reached, and the log records the
+  provider error behind "could not be reached".
+
 - **Newer ChatGPT model versions** such as `gpt-6.3-astra` get thinking levels and request
   settings from their family's newest version Pydantic AI knows. See [providers](architecture/providers.md).
 

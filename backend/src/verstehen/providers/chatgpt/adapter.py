@@ -29,6 +29,8 @@ REQUEST_TOO_LARGE_RE = re.compile(
     r"\b413\b|payload too large|request too large|entity too large|body too large|request_too_large",
     re.IGNORECASE,
 )
+USAGE_LIMIT_REASON = "Your ChatGPT usage limit is reached. Try again after it resets."
+USAGE_LIMIT_RE = re.compile(r"usage limit", re.IGNORECASE)
 TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token"
 INCOMPATIBLE_MODEL = re.compile(
     r"(?:text-embedding|text-moderation|omni-moderation|dall-e|sora|whisper|tts|"
@@ -140,6 +142,7 @@ class ChatGPTAccountAdapter:
         error: Exception,
         source: AccountCredentialSource | None = None,
     ) -> AccountUnavailable:
+        from pydantic_ai.exceptions import ModelQuotaExceededError
         from pydantic_ai.providers.openai_chatgpt import CredentialsRefreshError
 
         if source is not None and source.invalidated:
@@ -166,9 +169,14 @@ class ChatGPTAccountAdapter:
             or REQUEST_TOO_LARGE_RE.search(str(error))
         ):
             return AccountUnavailable(REQUEST_TOO_LARGE_REASON, "unavailable")
+        if isinstance(error, ModelQuotaExceededError) or USAGE_LIMIT_RE.search(
+            str(error)
+        ):
+            return AccountUnavailable(USAGE_LIMIT_REASON, "unavailable")
         if status in (401, 403) or oauth_error == "invalid_grant":
             self.credentials_store.mark_unavailable(account_id, SIGN_IN_REASON)
             return AccountUnavailable(SIGN_IN_REASON)
+        logger.warning("ChatGPT request failed: %s: %s", type(error).__name__, error)
         return AccountUnavailable(
             "ChatGPT could not be reached. Try again.", "unavailable"
         )
