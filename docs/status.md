@@ -1,9 +1,27 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-12 (job failures, sync simplification and ChatGPT model discovery).
+> PRs. Last update: 2026-12-13 (background job failures and frontend simplification).
 
 ## Where we are
+
+- **[Simplification, wave 5](plans/simplification.md)** replaces hidden question measurements
+  with a responsive grid, shares launch checks, proposal actions, settings controls and graph
+  dialogs, and simplifies file refresh. Short cards keep the default width. See the
+  [layout tradeoff](decisions.md#waiting-for-your-review).
+
+- **[Simplification, wave 4](plans/simplification.md)** shares question and practice validation,
+  batches extraction work, and avoids rebuilding the graph for position saves. PDF notes use
+  PyMuPDF text spans. See the [PDF tradeoff](decisions.md#waiting-for-your-review).
+
+- **[Simplification, wave 3](plans/simplification.md)** covers learner file access, Side Chat
+  queries, usage logging, worker progress, plugin activation and terminal fonts. The database
+  schema and learner workflows stay the same.
+
+- **[Simplification, wave 2](plans/simplification.md)** covers turn preparation, provider
+  transports, app shutdown and shared proposal routes. Turn startup shares agent configuration across roles
+  and reuses unchanged lesson history during preparation. See the [review queue](decisions.md#waiting-for-your-review)
+  and the [known gap](roadmap.md#known-gaps) when a model changes during preparation.
 
 - **[Simplification, wave 1](plans/simplification.md):** sync uses one table map for validation, snapshots
   and conflict copies. Server setup shares one recovery path across install failures. A busy lesson's missing image no longer blocks other lessons from syncing.

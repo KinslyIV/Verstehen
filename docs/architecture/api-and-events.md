@@ -10,10 +10,22 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md#ev
 ## Code map
 
 Backend, `backend/src/verstehen/api/`: routers grouped by area (`auth.py`, `sync.py`,
-`server_setup.py`, `sessions.py`, `jobs.py`, `side_chats.py`, `graph.py`, `providers.py`,
+`server_setup.py`, `sessions.py`, `proposals.py`, `jobs.py`, `side_chats.py`, `graph.py`, `providers.py`,
 `chatgpt.py`, `claude_code.py`, `tools.py`, `plugins.py`, `code.py` and `terminal_ws.py` (desktop and verification only, [terminal](terminal.md)), `demo_browser.py` (not mounted on the desktop), `images.py`, `stations.py`, `health.py`), `access.py`
 (`authenticate_server_request`, `request_refusal`), and `deps.py` (services from `app.state`, wired
 in `app.py`).
+
+- `proposals.py` serves both graph and settings Apply and Dismiss routes. Session, file, job and side chat
+  routes use `require_accepted` to send refusals to the app's HTTP error handler. Graph errors
+  have a separate handler that keeps their response format.
+- `mcp.py` checks the bearer token for the selected server before accepting a POST. Code requires
+  a running agent pane. Antigravity exposes tools only for the authorized turn and request.
+- The app lifespan registers cleanup in an `AsyncExitStack`. The plugin event watcher stops
+  before the services it calls. If a service fails to close, the remaining callbacks still run.
+
+The frontend client sends a JSON body when a request supplies `json`. Uploads and streams
+keep their own body and response handling. `requestJson` parses the response and
+`requestSettled` drains replies whose contents the caller does not need.
 
 Frontend, `app/src/lib/api/`: `client.ts` (every request; JSON and fetch-based SSE, same-origin on the desktop and with the bearer token in remote mode) and `schema.d.ts` (generated, never edited). Generated
 types stay behind the client.

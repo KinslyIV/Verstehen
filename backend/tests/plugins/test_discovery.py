@@ -2,9 +2,11 @@ import asyncio
 import json
 import shutil
 from pathlib import Path
+from stat import S_IMODE
 
 import pytest
 
+from verstehen.plugins.manifest import snapshot_package
 from verstehen.plugins.service import PluginInfo, PluginRefused, PluginService
 from verstehen.store.plugins import PluginsStateError, PluginsStore
 
@@ -41,6 +43,15 @@ def service_for(data_dir: Path, available: bool = True) -> PluginService:
 
 def discover(data_dir: Path) -> dict[str, PluginInfo]:
     return {info.id: info for info in asyncio.run(service_for(data_dir).discover())}
+
+
+def test_declared_entry_is_read_even_when_dist_cannot_be_listed(
+    tmp_path: Path, monkeypatch
+):
+    dist = install(tmp_path, "sample")
+    monkeypatch.setattr("os.walk", lambda path: iter(()))
+    _, _, files = snapshot_package(dist.parent, "0.2.0")
+    assert files["main.js"][0] == (dist / "main.js").read_bytes()
 
 
 def test_a_valid_package_is_listed_disabled(tmp_path: Path):
@@ -253,6 +264,15 @@ def test_the_enable_choice_survives_a_new_service(tmp_path: Path):
     assert discover(tmp_path)["sample"].enabled is True
     PluginsStore(tmp_path).set_enabled("sample", False)
     assert discover(tmp_path)["sample"].enabled is False
+
+
+def test_replacing_plugin_state_keeps_it_private(tmp_path: Path):
+    store = PluginsStore(tmp_path)
+    store.path.write_text('{"enabled":{"sample":true}}')
+    store.path.chmod(0o644)
+    store.set_enabled("sample", False)
+    assert store.read().enabled == {"sample": False}
+    assert S_IMODE(store.path.stat().st_mode) == 0o600
 
 
 def test_server_mode_discovers_nothing(tmp_path: Path):

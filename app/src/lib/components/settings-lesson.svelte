@@ -2,8 +2,7 @@
 	import { onMount } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
-		getSettings,
-		saveSettings,
+		updateSettings,
 		type FileAccess,
 		type Settings,
 		type SettingsStatus
@@ -12,7 +11,7 @@
 	import { compactionLimitDefault, parseCompactionLimit } from '#lib/session/compaction.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import SettingsFileAccess from './settings-file-access.svelte';
-	import { onReconnect } from './settings-reconnect.js';
+	import { loadSettings } from './settings-reconnect.js';
 	import { openFileAccess } from '#lib/teaching/file-access.js';
 
 	const options = [
@@ -25,29 +24,22 @@
 	let saving = $state(false);
 	let error = $state<string | null>(null);
 
-	function load() {
-		void getSettings()
-			.then((settings) => {
+	onMount(() =>
+		loadSettings(
+			(settings) => {
 				current = settings;
 				error = null;
-			})
-			.catch((cause: Error) => (error = cause.message));
-	}
-	onMount(() => {
-		load();
-		return onReconnect(() => {
-			if (!current) load();
-		});
-	});
+			},
+			(message) => (error = message)
+		)
+	);
 
 	async function save(update: (settings: Settings) => Settings): Promise<boolean> {
 		if (saving) return false;
 		saving = true;
 		error = null;
 		try {
-			const settings = await getSettings();
-			const next = update(settings);
-			current = next === settings ? settings : await saveSettings(next);
+			current = await updateSettings(update);
 			return true;
 		} catch (cause) {
 			error = (cause as Error).message;

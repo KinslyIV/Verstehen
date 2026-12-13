@@ -1,10 +1,7 @@
-import json
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from verstehen.teaching.questions.validation import strip_model_value_debris
-
-_MISSING = object()
+from verstehen.teaching.questions.validation import parse_json, strip_model_value_debris
 
 
 class GraphNodeTarget(Protocol):
@@ -13,13 +10,6 @@ class GraphNodeTarget(Protocol):
 
     @property
     def name(self) -> str: ...
-
-
-def _try_parse_json(raw: str) -> object:
-    try:
-        return json.loads(raw)
-    except ValueError:
-        return _MISSING
 
 
 def _literals_of(prop: Mapping[str, object]) -> list[object]:
@@ -46,54 +36,42 @@ def _accepts_type(prop: Mapping[str, object], expected: str) -> bool:
     return False
 
 
+def _healed_value(raw: str, prop: Mapping[str, object]) -> object:
+    literals = _literals_of(prop)
+    if raw in literals:
+        return raw
+    parsed = parse_json(raw)
+    if parsed in literals:
+        return parsed
+    if parsed is None and _accepts_type(prop, "null"):
+        return None
+    if isinstance(parsed, bool):
+        return parsed if _accepts_type(prop, "boolean") else raw
+    if isinstance(parsed, (int, float)) and (
+        _accepts_type(prop, "number") or _accepts_type(prop, "integer")
+    ):
+        return parsed
+    if isinstance(parsed, list) and _accepts_type(prop, "array"):
+        return parsed
+    return raw
+
+
 def heal_encoded_arguments(args: object, schema: Mapping[str, object]) -> object:
     """Heal JSON-encoded string arguments for literals, null, booleans, numbers, and arrays."""
-    if not isinstance(args, dict):
-        return args
     properties = schema.get("properties")
-    if not isinstance(properties, Mapping):
+    if not isinstance(args, dict) or not isinstance(properties, Mapping):
         return args
-    healed: dict[str, object] | None = None
+    healed = dict(args)
     for key, prop in properties.items():
-        if not isinstance(prop, Mapping):
-            continue
-        raw = args.get(key)
-        if not isinstance(raw, str):
-            continue
-        parsed = _try_parse_json(raw)
-        fixed: object = _MISSING
-        literals = _literals_of(prop)
-        if literals:
-            if raw in literals:
-                continue
-            if parsed is not _MISSING and parsed in literals:
-                fixed = parsed
-        if fixed is _MISSING and _accepts_type(prop, "null") and parsed is None:
-            fixed = None
-        if (
-            fixed is _MISSING
-            and _accepts_type(prop, "boolean")
-            and isinstance(parsed, bool)
-        ):
-            fixed = parsed
-        if (
-            fixed is _MISSING
-            and (_accepts_type(prop, "number") or _accepts_type(prop, "integer"))
-            and isinstance(parsed, (int, float))
-            and not isinstance(parsed, bool)
-        ):
-            fixed = parsed
-        if (
-            fixed is _MISSING
-            and _accepts_type(prop, "array")
-            and isinstance(parsed, list)
-        ):
-            fixed = parsed
-        if fixed is not _MISSING:
-            if healed is None:
-                healed = dict(args)
-            healed[key] = fixed
-    return healed if healed is not None else args
+        if isinstance(prop, Mapping) and isinstance(raw := args.get(key), str):
+            healed[key] = _healed_value(raw, prop)
+    return healed if healed != args else args
+
+
+def _id_and_name(node: GraphNodeTarget | Mapping[str, str]) -> tuple[str, str]:
+    if isinstance(node, Mapping):
+        return node["id"], node["name"]
+    return node.id, node.name
 
 
 def resolve_target_id(
@@ -103,22 +81,11 @@ def resolve_target_id(
     cleaned = strip_model_value_debris(target)
     if not cleaned:
         return None
-    for node in nodes:
-        node_id = node["id"] if isinstance(node, Mapping) else node.id
-        if node_id == cleaned:
-            return cleaned
+    if any(_id_and_name(node)[0] == cleaned for node in nodes):
+        return cleaned
     lower = cleaned.lower()
     for node in nodes:
-        node_id = node["id"] if isinstance(node, Mapping) else node.id
-        node_name = node["name"] if isinstance(node, Mapping) else node.name
-        if strip_model_value_debris(node_name).lower() == lower:
+        node_id, name = _id_and_name(node)
+        if strip_model_value_debris(name).lower() == lower:
             return node_id
     return None
-
-
-__all__ = [
-    "GraphNodeTarget",
-    "heal_encoded_arguments",
-    "resolve_target_id",
-    "strip_model_value_debris",
-]

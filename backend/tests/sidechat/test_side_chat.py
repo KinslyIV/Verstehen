@@ -571,6 +571,73 @@ async def finish(service, session_id, thread):
     return (await service.side_chats_store.list(session_id))[0]
 
 
+def test_store_reads_threads_with_exchanges_in_one_query_keeping_empty_threads(
+    tmp_path: Path,
+):
+    async def scenario():
+        async with side_context(tmp_path, scripted(tmp_path, [])) as (
+            service,
+            _,
+            session_id,
+            _,
+        ):
+            store = service.side_chats_store
+            first = SideThread(id="a", anchor=SideAnchor(entry_id="first"))
+            empty = SideThread(id="b", anchor=SideAnchor(entry_id="second"))
+            await store.append(session_id, first, SideExchange(role="user", text="Q"))
+            await store.append(session_id, empty, None)
+            await store.append(
+                session_id, first, SideExchange(role="assistant", text="A", error="x")
+            )
+            statements = []
+            async with store.database.read() as connection:
+                await connection.set_trace_callback(statements.append)
+            threads = await store.list(session_id)
+            empty_thread = await store.get(session_id, "b")
+            missing = [await store.get("other", "a"), await store.get(session_id, "c")]
+            assert len(statements) == 4
+            assert [t.id for t in threads] == ["a", "b"]
+            assert [(m.role, m.text, m.error) for m in threads[0].messages] == [
+                ("user", "Q", None),
+                ("assistant", "A", "x"),
+            ]
+            assert threads[1].messages == [] and empty_thread == threads[1]
+            assert missing == [None, None]
+            imported = SideThread(id="imported", anchor=SideAnchor(entry_id="first"))
+            await store.append(session_id, imported, None)
+            by_segment = [
+                await store.for_segment(session_id, "first"),
+                await store.for_segment(session_id, "second"),
+            ]
+            assert [thread and thread.id for thread in by_segment] == ["a", "b"]
+            assert await store.for_segment("other", "first") is None
+            async with store.database.read() as connection:
+                async with connection.execute(
+                    "SELECT payload FROM sync_log WHERE entity = 'side_exchange' "
+                    "ORDER BY change_seq"
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    assert row is not None
+                    payload = json.loads(row[0])
+            question = threads[0].messages[0]
+            assert payload == {
+                "id": question.id,
+                "thread_id": "a",
+                "session_id": session_id,
+                "role": "user",
+                "text": "Q",
+                "quotes": [],
+                "images": [],
+                "model": None,
+                "request_id": None,
+                "stopped": False,
+                "error": None,
+                "created_at": question.created_at.isoformat(),
+            }
+
+    asyncio.run(scenario())
+
+
 def test_ask_creates_one_thread_per_segment_and_followup_joins_it(tmp_path: Path):
     async def scenario():
         model = scripted(
@@ -795,9 +862,11 @@ def test_helper_has_no_tools_uses_session_model_and_side_question_script_role(
                 yield ""
 
             found[1].models_by_id["fake"] = FunctionModel(stream_function=wrong_model)
-            await turns.sessions_store.set_model(
+            await turns.sessions_store.update(
                 session_id,
-                ModelPick(account="fake", model="fake-claude", thinking_level="medium"),
+                pick=ModelPick(
+                    account="fake", model="fake-claude", thinking_level="medium"
+                ),
             )
             finished = await finish(
                 service,

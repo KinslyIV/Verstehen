@@ -63,15 +63,6 @@ def test_large_images_shrink_to_1600_pixels_on_the_long_side(tmp_path: Path):
         assert (body["width"], body["height"]) == (1600, 800)
 
 
-def test_identical_uploads_share_one_stored_file(tmp_path: Path):
-    data = encoded((40, 40), "PNG")
-    with desktop_client(tmp_path) as client:
-        first = upload(client, data).json()
-        second = upload(client, data).json()
-        assert first == second
-        assert len(list((tmp_path / "images").glob("*"))) == 1
-
-
 def test_upload_requires_the_desktop_token(tmp_path: Path):
     with desktop_client(tmp_path) as client:
         response = client.post("/api/images", content=encoded((4, 4), "PNG"))

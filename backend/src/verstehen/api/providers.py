@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from starlette.responses import JSONResponse, Response
 
-from verstehen.api.sessions import ApiError, ModelUnavailable
+from verstehen.api.sessions import ApiError, ModelUnavailable, TurnServiceDependency
 from verstehen.providers.resolve import ResolutionError
 from verstehen.providers.service import ModelCatalog, ProviderService
 from verstehen.store.settings import ModelPick, Settings, SlotName
@@ -37,13 +37,16 @@ async def get_settings(provider_service: ProviderServiceDependency) -> SettingsS
 @router.put("/api/settings", response_model=Settings)
 @router.patch("/api/settings", response_model=Settings)
 async def write_settings(
-    body: Settings, provider_service: ProviderServiceDependency, request: Request
+    body: Settings,
+    provider_service: ProviderServiceDependency,
+    turn_service: TurnServiceDependency,
+    request: Request,
 ):
     try:
         saved = await provider_service.save_settings(
             body, partial=request.method == "PATCH"
         )
-        await request.app.state.turn_service.delivery_service.pump_all()
+        await turn_service.delivery_service.pump_all()
         return saved
     except ResolutionError as error:
         return JSONResponse(error.envelope(), status_code=error.status)
@@ -79,11 +82,11 @@ async def put_model_slot(
     slot: SlotName,
     body: ModelPick,
     provider_service: ProviderServiceDependency,
-    request: Request,
+    turn_service: TurnServiceDependency,
 ):
     try:
         saved = await provider_service.set_slot(slot, body)
-        await request.app.state.turn_service.delivery_service.pump_all()
+        await turn_service.delivery_service.pump_all()
         return saved
     except ResolutionError as error:
         return JSONResponse(error.envelope(), status_code=error.status)

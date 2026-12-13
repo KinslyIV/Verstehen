@@ -62,6 +62,21 @@ test('question-layout-reading-position', async ({ page }) => {
 		animations: 'disabled'
 	});
 
+	// Scrolling on the phone replaces the paragraph remembered at desktop width.
+	await page.setViewportSize({ width: 360, height: 760 });
+	await expect(page.getByTestId('phone-heading')).toBeVisible();
+	await expect(dock).toHaveAttribute('data-question-layout', 'stacked');
+	const next = dock.locator('p', { hasText: /^Paragraph 5\./ });
+	await next.evaluate((el) => {
+		const scroller = el.closest('[data-dock-scroll-area]')!;
+		scroller.dispatchEvent(new Event('touchstart', { bubbles: true }));
+		scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+	});
+	await settle();
+	await page.setViewportSize({ width: 1400, height: 760 });
+	await expect(dock).toHaveAttribute('data-question-layout', 'columns');
+	await expect.poll(async () => Math.abs((await offsets(next)).top)).toBeLessThan(120);
+
 	// A focused option stays focused and visible across the switch.
 	await page.keyboard.press('Tab');
 	const focused = page.locator(':focus');

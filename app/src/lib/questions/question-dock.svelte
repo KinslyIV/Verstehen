@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import { ArrowDown, Check, Play, Square } from '@lucide/svelte';
+	import { ArrowDown, Check, Play } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import Nodes from '#lib/markdown/nodes.svelte';
@@ -36,25 +37,7 @@
 		visibleFocused,
 		type Anchor
 	} from './dock-switch.js';
-	import {
-		QC_CONTEXT,
-		QC_LABEL,
-		QC_OPTION_CONTENT,
-		QC_OPTION_LETTER,
-		QC_OPTION_LIST,
-		QC_OPTION_MARK,
-		QC_OPTION_ROW,
-		QC_QUESTION
-	} from './question-card.js';
-	import { QuestionLayoutState, type QuestionLayoutRequest } from './question-layout.svelte.js';
-	import {
-		ANSWER_COLUMN_FRAME,
-		ANSWER_OPTIONS_PAD,
-		CONFIDENCE_ROW_PAD,
-		QUESTION_COLUMN_PAD,
-		STACKED_AREA_PAD,
-		type QuestionLayout
-	} from './question-layout.js';
+	import { QuestionColumns } from './question-layout.svelte.js';
 	import ToolContent from './tool-content.svelte';
 
 	let {
@@ -77,8 +60,8 @@
 		focusToken = 0,
 		models,
 		layoutId,
-		layoutRequest = null,
-		onlayout,
+		adaptive = false,
+		onwiden,
 		columnHeight = 0
 	}: {
 		question: Question;
@@ -102,12 +85,12 @@
 		/** Changes when a quote is added, so the visible field takes focus. */
 		focusToken?: number;
 		models?: Snippet;
-		/** Cache identity of this question's measurements. */
+		/** Identity of this question's layout decision. */
 		layoutId?: string;
-		/** The adaptive layout's budget; null leaves the card at its default width. */
-		layoutRequest?: QuestionLayoutRequest | null;
-		/** Reports the solved layout (null when off, folded, or unmounted). */
-		onlayout?: (layout: QuestionLayout | null) => void;
+		/** Whether the card may widen and split into columns (setting on, not on a phone). */
+		adaptive?: boolean;
+		/** Whether the dock should widen for a tall question (false when folded or unmounted). */
+		onwiden?: (wide: boolean) => void;
 		/** The transcript's height: the dock's whole height budget. 0 leaves the caps at their default. */
 		columnHeight?: number;
 	} = $props();
@@ -144,7 +127,7 @@
 		return () => onworking?.('');
 	});
 	const rowClass = cn(
-		QC_OPTION_ROW,
+		'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm',
 		'outline-none transition-colors hover:bg-accent/50 focus-visible:ring-1 focus-visible:ring-ring'
 	);
 
@@ -153,39 +136,34 @@
 	let holdingPosition = false;
 	let holdingArrangement = false;
 	let stopHeightHold: (() => void) | null = null;
-	const request = $derived(expanded ? layoutRequest : null);
-	const adapting = $derived(request !== null);
-	const layoutState = new QuestionLayoutState(() => ({
-		cacheId: layoutId ?? '',
-		request: layoutId ? request : null,
-		identity: question,
-		live: () =>
-			card && questionPart
-				? {
-						root: card,
-						question: questionPart,
-						options: optionsPart,
-						observe: [questionPart, optionsPart]
-					}
-				: null,
-		parts: (live) => ({ ...live, confidence: confidencePart }),
-		onSwitch: (_, to) => {
+	const adapting = $derived(adaptive && expanded && !isText);
+	const questionColumns = new QuestionColumns(() => ({
+		id: layoutId,
+		enabled: adapting,
+		card,
+		question: questionPart,
+		answer: [optionsPart, confidencePart]
+	}));
+	const columns = $derived(questionColumns.columns);
+	const arrangement = $derived(columns ? 'columns' : 'stacked');
+
+	/** Before the arrangement changes, while the DOM still shows the old one: what was on screen. */
+	let shownColumns = false;
+	$effect.pre(() => {
+		const toColumns = columns;
+		if (toColumns === shownColumns) return;
+		shownColumns = toColumns;
+		untrack(() => {
 			const anchors =
 				readingPosition ??
-				(questionPart
-					? captureReadingPosition(questionPart, optionsPart, to?.kind === 'columns')
-					: []);
+				(questionPart ? captureReadingPosition(questionPart, optionsPart, toColumns) : []);
+			const host = viewport ?? card;
 			switchPosition = {
-				anchors:
-					to?.kind === 'columns'
-						? anchors
-						: anchors.filter((a) => a.edge === 'top' && a.section === questionPart),
-				focused: (viewport ?? card) && visibleFocused((viewport ?? card)!)
+				anchors: toColumns ? anchors : anchors.filter((a) => a.edge === 'top'),
+				focused: host && visibleFocused(host)
 			};
-		}
-	}));
-	const columns = $derived(layoutState.layout?.kind === 'columns' ? layoutState.layout : null);
-	const arrangement = $derived(columns ? 'columns' : 'stacked');
+		});
+	});
 
 	$effect(() => () => stopHeightHold?.());
 
@@ -254,11 +232,11 @@
 		};
 	});
 
-	$effect(() => onlayout?.(layoutState.layout));
-	$effect(() => () => onlayout?.(null));
+	$effect(() => onwiden?.(adapting && questionColumns.tall));
+	$effect(() => () => onwiden?.(false));
 
 	$effect(() => {
-		if (!adapting || !questionPart) return;
+		if (!expanded || isText || !questionPart) return;
 		return trackReadingPosition(
 			questionPart,
 			() => optionsPart,
@@ -456,7 +434,7 @@
 		aria-hidden="true"
 		data-option-mark=""
 		class={cn(
-			QC_OPTION_MARK,
+			'flex size-4 shrink-0 items-center justify-center border select-none',
 			square ? 'rounded-sm' : 'rounded-full',
 			selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'
 		)}
@@ -464,7 +442,7 @@
 		{#if letter}
 			<span
 				data-option-letter={letter}
-				class={cn(QC_OPTION_LETTER, !selected && 'text-muted-foreground')}
+				class={cn('text-[0.625rem] leading-none font-medium', !selected && 'text-muted-foreground')}
 			>
 				{letter}
 			</span>
@@ -476,7 +454,7 @@
 {/snippet}
 
 {#snippet optionContent(option: Option)}
-	<div class={QC_OPTION_CONTENT}>
+	<div class="min-w-0 flex-1">
 		<ToolContent content={option.label} />
 		{#if option.description}<ToolContent
 				content={option.description}
@@ -558,7 +536,7 @@
 				hidden={!expanded}
 				bind:this={card}
 				data-testid="question-dock"
-				data-question-layout={columns ? 'columns' : 'stacked'}
+				data-question-layout={arrangement}
 				class="relative rounded-xl border bg-card shadow-sm"
 			>
 				<div
@@ -566,28 +544,23 @@
 					data-testid={columns ? 'question-columns' : undefined}
 					data-dock-height-region={columns ? '' : undefined}
 					class={columns
-						? 'grid'
-						: cn(
-								'max-h-[var(--dock-max-h,42dvh)] overflow-y-auto overscroll-contain',
-								STACKED_AREA_PAD
-							)}
-					style:grid-template-columns={columns ? `minmax(0, 1fr) ${columns.answer}px` : undefined}
+						? 'grid grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]'
+						: 'max-h-[var(--dock-max-h,42dvh)] overflow-y-auto overscroll-contain px-4 pt-3'}
 				>
 					<div
 						data-dock-scroll-area={columns ? '' : undefined}
 						class={columns
-							? cn(
-									'max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto overscroll-contain',
-									QUESTION_COLUMN_PAD
-								)
+							? 'max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto overscroll-contain pt-3 pr-3 pb-2 pl-4'
 							: 'contents'}
 					>
 						<div bind:this={questionPart} data-question-part="" data-source-entry-id={entryId}>
-							<div class={cn(QC_LABEL, 'select-none')}>
+							<div
+								class="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
+							>
 								{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
 							</div>
-							<div class={QC_QUESTION}><ToolContent content={question.question} /></div>
-							{#if question.details}<div class={QC_CONTEXT}>
+							<div class="mb-3 font-medium"><ToolContent content={question.question} /></div>
+							{#if question.details}<div class="mb-3 text-sm text-muted-foreground">
 									<ToolContent content={question.details} />
 								</div>{/if}
 						</div>
@@ -596,21 +569,18 @@
 						{@const trailing = question.options.length}
 						<div
 							class={columns
-								? cn('max-h-[var(--dock-max-h,42dvh)] min-h-0 min-w-0', ANSWER_COLUMN_FRAME)
+								? 'flex max-h-[var(--dock-max-h,42dvh)] min-h-0 min-w-0 flex-col justify-center'
 								: 'contents'}
 						>
 							<div
 								data-dock-scroll-area={columns ? '' : undefined}
 								class={columns
-									? cn(
-											'flex min-h-0 flex-col overflow-y-auto overscroll-contain',
-											ANSWER_OPTIONS_PAD
-										)
+									? 'flex min-h-0 flex-col overflow-y-auto overscroll-contain pt-3 pr-4 pl-3'
 									: 'contents'}
 							>
 								<div bind:this={optionsPart} data-question-options="">
 									<div
-										class={QC_OPTION_LIST}
+										class="flex flex-col gap-2 pb-2"
 										role={mode === 'multi-select' ? 'group' : 'radiogroup'}
 										aria-label="Answer options"
 									>
@@ -695,11 +665,7 @@
 									</div>
 								</div>
 								{#if question.kind === 'quiz'}
-									<div
-										bind:this={confidencePart}
-										data-question-confidence=""
-										class={CONFIDENCE_ROW_PAD}
-									>
+									<div bind:this={confidencePart} data-question-confidence="" class="pt-1.5 pb-3.5">
 										<ConfidenceSlider
 											index={draft.confidenceIndex}
 											disabled={draft.selection.dontKnow}
@@ -746,26 +712,14 @@
 								onkeydown={fieldKey}
 							/>
 						{/if}
-						<InputGroup.Addon align="block-end" class="flex-wrap">
-							<span aria-hidden="true" class="text-xs font-normal text-muted-foreground">
-								{compacting ? 'compacting session…' : '↵ submits · ⇧↵ newline'}
-							</span>
-							<div class="ml-auto flex items-center gap-2">
-								{@render models?.()}
-								{#if busy}<Button
-										type="button"
-										size="icon-sm"
-										variant="ghost"
-										aria-label="Stop"
-										onclick={onstop}
-									>
-										<Square class="size-4" />
-									</Button>{/if}
-								<Button type="submit" size="sm" disabled={!canSubmit || busy || compacting}>
-									Submit answer
-								</Button>
-							</div>
-						</InputGroup.Addon>
+						<DockFooter
+							submitLabel="Submit answer"
+							disabled={!canSubmit || busy || compacting}
+							{busy}
+							{compacting}
+							{onstop}
+							{models}
+						/>
 					</InputGroup.Root>
 				</form>
 			</div>

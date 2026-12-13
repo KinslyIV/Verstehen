@@ -4,6 +4,7 @@ import { flushSync } from 'svelte';
 import type { Entry, JobRecord } from '#lib/api/client.js';
 import * as api from '#lib/api/client.js';
 import { responseProse } from '#lib/teaching/response-prose.js';
+import { responseResults } from '#lib/teaching/delivery.js';
 import { dispatchFailure, failureShownAtDispatch } from './jobs.js';
 import DispatchCard from './dispatch-card.svelte';
 import MarkerCard from './marker-card.svelte';
@@ -83,7 +84,15 @@ test('dispatch_card_shows_pending_activity_finished_and_failed', async () => {
 
 test('only_a_matching_worker_failure_replaces_its_delivery_card', () => {
 	const failed = job({ status: 'error', error: 'Quota reached' });
-	const rows = new Map([['call-1', failed]]);
+	const jobs = new Map([['call-1', failed]]);
+	const call = { tool_name: 'research', tool_call_id: 'call-1' };
+	const assistant: Entry = {
+		kind: 'assistant',
+		entry_id: 'attempt',
+		stop_reason: 'stop',
+		parts: [{ type: 'tool_call', ...call, arguments: {} }]
+	};
+	const ack: api.ToolResult = { kind: 'tool_result', ...call, text: 'Dispatched', is_error: false };
 	const entry: Entry = {
 		kind: 'marker',
 		marker_type: 'subagent-steer',
@@ -101,10 +110,17 @@ test('only_a_matching_worker_failure_replaces_its_delivery_card', () => {
 	expect(
 		dispatchFailure({ ...failed, delivery: { kind: 'abort', status: 'pending' } })
 	).toBeUndefined();
-	expect(failureShownAtDispatch(entry, rows)).toBe(true);
-	expect(failureShownAtDispatch(entry, new Map())).toBe(false);
-	expect(failureShownAtDispatch(entry, new Map([['call-1', job({ id: 'retry' })]]))).toBe(false);
-	expect(failureShownAtDispatch({ ...entry, marker_type: 'subagent-abort' }, rows)).toBe(false);
+	const { dispatches } = responseResults([assistant, ack]);
+	expect(failureShownAtDispatch(entry, jobs, dispatches)).toBe(true);
+	for (const entries of [[ack], [assistant], [assistant, { ...ack, is_error: true }]]) {
+		expect(failureShownAtDispatch(entry, jobs, responseResults(entries).dispatches)).toBe(false);
+	}
+	expect(failureShownAtDispatch(entry, new Map(), dispatches)).toBe(false);
+	expect(
+		failureShownAtDispatch({ ...entry, marker_type: 'subagent-abort' }, jobs, dispatches)
+	).toBe(false);
+	jobs.set('call-1', { ...failed, id: 'retry' });
+	expect(failureShownAtDispatch(entry, jobs, dispatches)).toBe(false);
 });
 
 test('marker_cards_render_research_pdf_visual_demo_abort_and_failures', async () => {

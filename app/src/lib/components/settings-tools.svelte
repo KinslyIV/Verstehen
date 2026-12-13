@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Switch } from 'bits-ui';
+	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import {
 		getSettings,
 		openExternal,
 		onLinkRefused,
-		saveSettings,
+		updateSettings,
 		getDemoBrowser,
 		health,
 		browserDownload,
@@ -105,7 +105,7 @@
 		busy = true;
 		error = null;
 		try {
-			settings = await saveSettings(update(await getSettings()));
+			settings = await updateSettings(update);
 			[keys, browser] = await Promise.all([
 				getSearchKeys(),
 				desktop ? undefined : getDemoBrowser()
@@ -162,7 +162,7 @@
 		{#each tools as tool (tool)}
 			<div class="flex items-center justify-between gap-4 text-sm">
 				<span>Tool · {tool}</span>
-				<Switch.Root
+				<SettingsSwitch
 					aria-label={`tool ${tool}`}
 					checked={settings?.tools?.[tool] ?? true}
 					disabled={busy || !settings}
@@ -178,12 +178,7 @@
 								[tool]: value
 							}
 						}))}
-					class="h-5 w-9 rounded-full bg-muted p-0.5 data-[state=checked]:bg-primary"
-				>
-					<Switch.Thumb
-						class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
-					/>
-				</Switch.Root>
+				/>
 			</div>
 		{/each}
 		<div class="flex items-start justify-between gap-6 border-t pt-4">

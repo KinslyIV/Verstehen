@@ -10,10 +10,7 @@ from verstehen.providers.accounts import (
     AccountUnavailable,
 )
 from verstehen.providers.catalog_store import AccountCatalog, ModelCatalogStore
-from verstehen.providers.resolve import (
-    ResolutionError,
-    ResolverService,
-)
+from verstehen.providers.resolve import ResolverService
 from verstehen.store.settings import (
     ModelPick,
     ModelSlots,
@@ -68,14 +65,7 @@ class ProviderService:
         return await self.set_slot("strong", pick)
 
     async def normalize_slot(self, slot: str, pick: ModelPick) -> ModelPick:
-        _, _, model = await self.resolver_service.selection(pick, slot=slot)
-        if slot == "vision" and not model.accepts_images:
-            raise ResolutionError(
-                "The vision slot requires a model that accepts images."
-            )
-        return pick.model_copy(
-            update={"thinking_level": model.populate_level(pick.thinking_level)}
-        )
+        return await self.resolver_service.normalize(pick, slot=slot)
 
     async def set_slot(self, slot: SlotName, pick: ModelPick) -> ModelPick:
         pick = await self.normalize_slot(slot, pick)

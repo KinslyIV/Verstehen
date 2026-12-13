@@ -9,7 +9,7 @@ from backend.tests.session.test_turns import completed, scripted, turn_service_c
 from verstehen.session.cause import is_background_cause
 from verstehen.session.projection import to_llm_messages
 from verstehen.session.results import Refused
-from verstehen.session.turns import Continue, TurnInput, TurnService
+from verstehen.session.turns import TurnInput, TurnService, TurnState
 from verstehen.store.entries import (
     AssistantEntry,
     Entry,
@@ -94,9 +94,9 @@ async def seed_nodes(service: TurnService) -> None:
 
 async def run_turn(service: TurnService, session_id: str, input: TurnInput):
     result = await service.start(session_id, input)
-    assert isinstance(result, Continue) and result.state.run is not None
-    await completed(result.state.run)
-    return result.state.run
+    assert isinstance(result, TurnState) and result.run is not None
+    await completed(result.run)
+    return result.run
 
 
 def text_input(text: str = "Drill me") -> TurnInput:
@@ -206,11 +206,15 @@ def test_pose_heals_arguments_and_canonicalizes_targets_on_the_record(tmp_path: 
     asyncio.run(scenario())
 
 
-def test_empty_target_is_omitted_from_the_record(tmp_path: Path):
+def test_empty_target_is_omitted_without_reading_the_graph(tmp_path: Path, monkeypatch):
+    async def unexpected_read():
+        raise AssertionError("an untagged problem needs no graph")
+
     async def scenario():
         model, _ = scripted_stream(calls(("problem", {**PROBLEM, "target": []}, "p1")))
         async with turn_service_context(tmp_path, model) as (service, _):
             session_id = await practice_session(service)
+            monkeypatch.setattr(service.graph_store, "read", unexpected_read)
             await run_turn(service, session_id, text_input())
             active = active_problem_of(await service.entries_store.list(session_id))
             assert active is not None and active.input == PROBLEM
@@ -580,13 +584,13 @@ def test_running_turn_parks_a_problem_dismissal_until_settlement(tmp_path: Path)
         ) as (service, _):
             session_id = await practice_session(service)
             result = await service.start(session_id, text_input())
-            assert isinstance(result, Continue) and result.state.run is not None
+            assert isinstance(result, TurnState) and result.run is not None
             parked = await service.dismiss(
                 session_id, DismissInput(problem_call_id="p1")
             )
             assert parked is True
             gate.set()
-            await completed(result.state.run)
+            await completed(result.run)
             entries = await service.entries_store.list(session_id)
             assert kinds(entries)[-2:] == ["tool_result", "problem-dismissed"]
             assert active_problem_of(entries) is None
@@ -677,7 +681,7 @@ def test_continue_after_a_pose_wakes_nothing(tmp_path: Path):
             session_id = await practice_session(service)
             await run_turn(service, session_id, text_input())
             result = await service.start(session_id, TurnInput(type="continue"))
-            assert isinstance(result, Continue) and result.state.saved_without_turn
+            assert isinstance(result, TurnState) and result.run is None
             assert len(requests) == 1
 
     asyncio.run(scenario())

@@ -126,35 +126,17 @@ export class SessionFilesController {
 		this.refreshing = true;
 		try {
 			if (!(await this.refreshRoots())) return;
-			for (const root of this.roots) {
-				if (!root.exists) this.forgetDirectory(root.path, root.path);
-			}
-			for (const key of [...this.expanded]) {
-				const [root, directory] = key.split('\0');
-				if (!this.isVisibleDirectory(root, directory)) this.forgetDirectory(root, directory);
-			}
-			for (const key of this.directories.keys()) {
+			for (const root of this.roots) if (!root.exists) this.forgetDirectory(root.path, root.path);
+			for (const key of [...this.directories.keys()])
 				if (!this.expanded.has(key)) this.directories.delete(key);
-			}
-			const expanded = [...this.expanded].sort((a, b) => a.length - b.length);
-			for (const key of expanded) {
+			const parentsFirst = [...this.expanded].sort((a, b) => a.length - b.length);
+			for (const key of parentsFirst) {
 				if (this.lifetime.signal.aborted) return;
 				const [root, directory] = key.split('\0');
 				if (!this.expanded.has(key) || !this.hasRoot(root)) continue;
-				await this.expandDir(root, directory, true);
-				const listing = this.directories.get(key);
-				if (listing?.status !== 'ready') continue;
-				for (const childKey of [...this.expanded]) {
-					const [childRoot, child] = childKey.split('\0');
-					if (childRoot !== root || !child.startsWith(`${directory}/`)) continue;
-					const next = child.slice(directory.length + 1).split('/')[0];
-					if (
-						!listing.entries.some(
-							(entry) => entry.kind === 'folder' && entry.path === `${directory}/${next}`
-						)
-					)
-						this.forgetDirectory(root, child);
-				}
+				if (directory === root || this.isShownUnderParent(root, directory))
+					await this.expandDir(root, directory, true);
+				else this.forgetDirectory(root, directory);
 			}
 			if (!this.lifetime.signal.aborted) this.reloadToken++;
 		} finally {
@@ -162,20 +144,20 @@ export class SessionFilesController {
 		}
 	}
 
-	private isVisibleDirectory(root: string, directory: string): boolean {
-		let current = directory;
-		while (current !== root) {
-			const slash = current.lastIndexOf('/');
-			if (slash < 0 || (root !== '/' && slash < root.length)) return false;
-			current = current.slice(0, slash) || '/';
-			if (!this.expanded.has(directoryKey(root, current))) return false;
-		}
-		return true;
+	/** Whether a nested folder's parent is expanded and, once listed, still holds it. */
+	private isShownUnderParent(root: string, directory: string): boolean {
+		const parentKey = directoryKey(root, directory.slice(0, directory.lastIndexOf('/')) || '/');
+		if (!this.expanded.has(parentKey)) return false;
+		const listing = this.directories.get(parentKey);
+		return (
+			listing?.status !== 'ready' ||
+			listing.entries.some((entry) => entry.kind === 'folder' && entry.path === directory)
+		);
 	}
 
 	private forgetDirectory(root: string, directory: string): void {
 		const prefix = directoryKey(root, directory);
-		for (const key of new SvelteSet([...this.expanded, ...this.directories.keys()])) {
+		for (const key of [...this.expanded, ...this.directories.keys()]) {
 			if (key === prefix || key.startsWith(`${prefix}/`)) {
 				this.expanded.delete(key);
 				this.directories.delete(key);

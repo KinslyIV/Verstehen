@@ -458,6 +458,17 @@ def test_node_and_argument_deletion_remove_only_their_traces(id, remaining):
     assert delete_node_traces(ledger, id) is None
 
 
+def test_deleting_one_endpoint_keeps_an_unrelated_synced_chain_with_the_same_id():
+    other = chain("arg_a", ["b"], "c")
+    ledger = GraphLedger(
+        nodes=[node("a"), node("b"), node("c")],
+        chains=[chain("arg_a", ["a"], "c"), other],
+    )
+    result = delete_node_traces(ledger, "a")
+    assert result and result.chains_removed == 1
+    assert ledger.chains == [other]
+
+
 def test_organization_moves_refuse_cycles_and_nonempty_folder_deletion():
     state = SourceOrganization()
     parent = apply_organization_action(

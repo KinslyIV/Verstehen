@@ -54,8 +54,7 @@ def resolve_binary(
     return None
 
 
-async def inspect_binary() -> BinaryStatus:
-    path = resolve_binary()
+async def inspect_binary(path: Path | None) -> BinaryStatus:
     if path is None:
         return BinaryStatus(
             state="not_installed",
@@ -78,7 +77,7 @@ async def inspect_binary() -> BinaryStatus:
         if process.returncode != 0 or match is None:
             raise ValueError("Cannot determine the Claude Code version.")
         version = match[1]
-    except OSError, ValueError, UnicodeError, TimeoutError:
+    except OSError, ValueError, TimeoutError:
         return BinaryStatus(
             state="not_installed",
             path=path,

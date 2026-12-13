@@ -68,9 +68,15 @@ test('job-failure-timing', async ({ page, request }, info) => {
 	await selectOption(page, 'Zero');
 	await dock.getByRole('textbox', { name: 'Your thinking' }).fill('Please retry both PDFs.');
 	await dock.getByRole('button', { name: 'Submit answer' }).click();
-	await expect(page.getByTestId('dispatch-settled').filter({ hasText: 'finished' })).toHaveCount(2);
+	const attempts = page.getByTestId('dispatch-settled').or(page.getByTestId('answered-card'));
+	await expect(attempts).toHaveText([
+		/Reader usage limit reached/,
+		/Reader usage limit reached/,
+		/What is the slope of a horizontal line/,
+		/finished/,
+		/finished/
+	]);
 	await expect(page.getByTestId('pdf-complete-badge')).toHaveCount(2);
-	await expect(failures).toHaveCount(2);
 	await expect(page.getByTestId('pdf-brief-card').filter({ hasText: 'failed' })).toHaveCount(0);
 	const id = new URL(page.url()).pathname.split('/').at(-1)!;
 	const { entries } = await (await request.get(`/api/sessions/${id}`)).json();

@@ -2,15 +2,15 @@
 
 Source: [h0rv/pydantic-ai-claude-code](https://github.com/h0rv/pydantic-ai-claude-code),
 commit **8a78bdda831d723a7eff3ad0667385b401cbeb5d** (`8a78bdd`).
-Fetched through GitHub's contents API at that revision. All files from
-`src/pydantic_ai_claude_code/` are retained here, alongside the original [MIT LICENSE](LICENSE).
+Fetched through GitHub's contents API at that revision. The model and transport code from
+`src/pydantic_ai_claude_code/` are retained here with the original [MIT LICENSE](LICENSE).
 Copyright notices: 2026 Armin Ronacher and 2026 chem.
 
 Local patches to upstream files:
 
 1. `_transport.py`: the generated SDK system prompt is the plain Pydantic AI instruction
    string, including an empty string when there are no instructions. Removed the Claude Code
-   preset and its append field (Q10). The upstream conflicting SDK/pydantic prompt check remains.
+   preset and its append field (Q10).
 2. `_transport.py`: clear stream-start usage and replace the held final message-delta usage
    with `ResultMessage.usage`. Pydantic AI maps those final counts, including cache reads/writes,
    into `RequestUsage`; assistant/partial stream counts are never summed.
@@ -22,7 +22,7 @@ Local patches to upstream files:
    `send_to_user` prose streams as it is written. `message_delta`, `message_stop`, and `error`
    still hold until `ResultMessage`, so final usage, termination, and SDK cleanup stay ordered.
 6. `__init__.py`: no package re-exports, so importing `binary` or `adapter` does not load
-   `claude_agent_sdk`; import from the submodules (`model`, `exceptions`, `diagnostics`).
+   `claude_agent_sdk`; import from the submodules.
 7. `_request.py`: `input_frames()` places a `cache_control: {"type": "ephemeral", "ttl": "1h"}`
    breakpoint on the last non-thinking block of the replayed prefix (`frames[:-1]`), before
    Claude Code's own `<system-reminder>` on the live final frame, so multi-turn and tool-loop
@@ -30,6 +30,11 @@ Local patches to upstream files:
 
 8. `_transport.py`: report refusal details from stream deltas and handle refusal-only SDK
    assistant messages when the CLI emits no native stream.
+9. The model and transport use the adapter's required SDK options. The transport registers
+   MCP tools from Pydantic AI's schemas and adds the hook that defers execution to Pydantic AI.
+   The adapter's adaptive thinking and effort take precedence over the mapped API values.
+10. Removed the upstream standalone diagnostics, module entry point, and model-resolution helper.
+    The SDK initialization preflight still checks subscription access before sending a prompt.
 
 App-owned files (not upstream): `adapter.py`, `binary.py`, and `context.py`.
 The adapter always supplies the discovered absolute CLI path and every lockdown option itself:
@@ -43,8 +48,6 @@ adaptive thinking plus the selected effort. The SDK retains authentication owner
 feeds the adapter runtime cache, keyed by binary path, version, and model alias. No catalog
 context estimate is used. Unsupported/failed probes leave the limit unknown.
 
-The original diagnostics and module entry point remain vendored; the app uses only the
-app-owned adapter and routes. The comment checker already excludes this directory.
 The Anthropic extra on the existing pinned `pydantic-ai-slim` dependency supplies the vendor's
 Anthropic client and model mapping; it does not change the provider's authentication path.
 

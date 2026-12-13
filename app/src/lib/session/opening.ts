@@ -1,4 +1,6 @@
-import type { Entry, UserImage } from '#lib/api/client.js';
+import { ApiError, type Entry, type UserImage } from '#lib/api/client.js';
+import { models as modelCatalog } from '#lib/models/catalog.svelte.js';
+import { slotsComplete } from '#lib/models/picks.js';
 
 export const OPENING_FAILURE =
 	'Couldn’t open the session. Your message is still here. Try sending again.';
@@ -51,3 +53,17 @@ export function clearOpeningNotice(id: string): void {
 export function awaitsOpening(entries: Entry[]): boolean {
 	return entries.every((entry) => entry.kind === 'marker' && entry.marker_type === 'graph-context');
 }
+
+/** Whether every model slot is set before a session starts; throws when the catalog cannot load. */
+export async function modelsReady(): Promise<boolean> {
+	const catalog = await modelCatalog.load();
+	if (!catalog) throw new Error(modelCatalog.error ?? 'Models could not be loaded.');
+	return slotsComplete(catalog.slots);
+}
+
+export const needsModelSetup = (cause: unknown): boolean =>
+	cause instanceof ApiError && cause.code === 'models_not_configured';
+
+/** What a failed session start shows: the server's reason, or the generic opening failure. */
+export const launchFailure = (cause: unknown): string =>
+	cause instanceof ApiError ? (cause.reason ?? cause.message) : OPENING_FAILURE;

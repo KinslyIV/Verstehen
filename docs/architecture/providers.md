@@ -13,9 +13,9 @@ Backend, `backend/src/verstehen/providers/`:
 | File | What it holds |
 |---|---|
 | `accounts.py` | `Account`, `AccountAdapter` (discover accounts, refresh the catalog, build a model, report context limits), `AccountUnavailable`, `AccountsService` |
-| `resolve.py` | `ResolverService` and `ROLE_SLOT`: resolve a role or a session pick fresh, normalize thinking levels, never fall back; `ResolutionError` carries the 503 envelope |
+| `resolve.py` | `ResolverService` and `ROLE_SLOT`: use the session pick when applicable, otherwise read the current model slots alone, normalize thinking levels, never fall back; `ResolutionError` carries the 503 envelope |
 | `policy.py` | `ProviderPolicy.admit(purpose, account)`: foreground always; background only while the provider's switch is on |
-| `catalog.py` | `CatalogModel`, `default_thinking_level` (LH's preference order: medium, low, high, minimal, xhigh, max), context limits |
+| `catalog.py` | `CatalogModel.normalize_pick` for session picks, slot changes and dispatch, `default_thinking_level` (LH's preference order: medium, low, high, minimal, xhigh, max), context limits |
 | `catalog_store.py` | `AccountCatalog` and `ModelCatalogStore`: each account's last-known safe model list in `<data dir>/model-catalog.json` |
 | `service.py` | `ProviderService`: settings, the saved catalog read, the account refresh, Set as default |
 | `usage.py` | `UsageModel`: wraps every request, saves a `usage` row per call through `UsageStore` |
@@ -119,6 +119,7 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   models are not priced and accept images. Target admission checks account metadata before
   fetching models, including unavailable accounts; Chat settings proposals carry the same metadata.
   Startup has a 30-second deadline; requests without tools have a 10-minute total deadline.
+  The ACP write observer tells steering when a prompt has been sent, even while the reply is pending.
   An ACP initialization error becomes an account refresh error, so other accounts still refresh.
   A successful refresh saves the post-handshake account state with its models.
   Verstehen never reads `agy`'s login files: it only runs

@@ -177,7 +177,28 @@ def test_mcp_calls_without_a_running_panes_token_are_unauthorized(
             headers={**MCP_HEADERS, **headers},
         )
         assert response.status_code == 401
-    assert client.get("/api/code/mcp", headers=pane_headers()).status_code == 405
+        assert response.json() == {
+            "error": "A running Code agent pane's token is required."
+        }
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+        assert response.headers["Cache-Control"] == "no-store"
+    response = client.get("/api/code/mcp", headers=pane_headers())
+    assert response.status_code == 405
+    assert response.json() == {"error": "Only POST is supported."}
+    assert response.headers["Allow"] == "POST"
+
+
+def test_antigravity_mcp_does_not_accept_a_code_pane_token(
+    client: Backend, tmp_path: Path
+):
+    open_pane(client, tmp_path)
+    response = client.get("/api/antigravity/mcp", headers=pane_headers())
+    assert response.status_code == 401
+    assert response.json() == {
+        "error": "A running Antigravity turn's token is required."
+    }
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert response.headers["Cache-Control"] == "no-store"
 
 
 def test_a_pane_token_stops_working_when_its_terminal_is_closed(

@@ -29,7 +29,7 @@ from verstehen.session.events import Notifications
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService
 from verstehen.session.titles import TitleService, clean_title
-from verstehen.session.turns import Continue, Refused, TurnInput, TurnService
+from verstehen.session.turns import Refused, TurnInput, TurnService, TurnState
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
@@ -116,7 +116,6 @@ async def core(tmp_path: Path):
             title_service,
             runtimes,
             notifications,
-            jobs_store,
             job_runner,
             lambda session_id: asyncio.sleep(0, []),
             extraction_service,
@@ -251,21 +250,15 @@ def test_switching_model_keeps_supported_level_or_uses_new_default(tmp_path: Pat
             await settings_store.write(Settings.model_validate({"models": picks()}))
             session = await session_service.create("first")
             assert not isinstance(session, Refused)
-            await session_service.set_model(
-                session.id, ModelPick(account="fake", model="fake")
-            )
-            saved = await session_service.sessions_store.get(session.id)
-            assert saved and saved.thinking_level == "high"
-            await session_service.set_model(
-                session.id, ModelPick(account="fake", model="fake-title")
-            )
-            saved = await session_service.sessions_store.get(session.id)
-            assert saved and saved.thinking_level == "low"
-            await session_service.set_model(
-                session.id, ModelPick(account="fake", model="fake")
-            )
-            saved = await session_service.sessions_store.get(session.id)
-            assert saved and saved.thinking_level == "low"
+            for model, expected in (
+                ("fake", "high"),
+                ("fake-title", "low"),
+                ("fake", "low"),
+            ):
+                pick = ModelPick(account="fake", model=model)
+                await session_service.update(session.id, None, pick, has_title=False)
+                saved = await session_service.sessions_store.get(session.id)
+                assert saved and saved.thinking_level == expected
             assert (await settings_store.read()).models.strong == ModelPick(
                 **picks()["strong"]
             )
@@ -404,14 +397,10 @@ def test_title_starts_with_first_turn_foreground_and_replaces_rename(tmp_path: P
             result = await turns.start(
                 session.id, TurnInput(type="text", text="Please explain plants")
             )
-            assert (
-                isinstance(result, Continue)
-                and result.state.run
-                and result.state.run.task
-            )
+            assert isinstance(result, TurnState) and result.run and result.run.task
             await asyncio.wait_for(started.wait(), 3)
-            await sessions.rename(session.id, "My rename")
-            await result.state.run.task
+            await sessions.update(session.id, "My rename", None, has_title=True)
+            await result.run.task
             proceed.set()
             await asyncio.gather(*turns.title_service.tasks)
             saved = await sessions.sessions_store.get(session.id)
@@ -583,12 +572,8 @@ def test_failed_title_is_not_requested_again_on_later_turns(tmp_path: Path):
                 result = await turns.start(
                     session.id, TurnInput(type="text", text=text)
                 )
-                assert (
-                    isinstance(result, Continue)
-                    and result.state.run
-                    and result.state.run.task
-                )
-                await result.state.run.task
+                assert isinstance(result, TurnState) and result.run and result.run.task
+                await result.run.task
                 await asyncio.gather(*turns.title_service.tasks)
             assert len(calls) == 1
             saved = await sessions.sessions_store.get(session.id)

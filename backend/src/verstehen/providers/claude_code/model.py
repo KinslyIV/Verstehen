@@ -1,8 +1,4 @@
-"""Claude Code model backed by the public Python Agent SDK.
-
-The public SDK owns the CLI process. This backend does not intercept HTTP,
-read credentials, or execute application tools inside Claude Code.
-"""
+"""Claude Code model backed by the public Python Agent SDK."""
 
 from __future__ import annotations
 
@@ -24,17 +20,14 @@ from pydantic_ai.exceptions import (
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import (
     ModelRequestParameters,
-    ModelResolutionContext,
     StreamedResponse,
-    check_allow_model_requests,
 )
 from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.native_tools import AbstractNativeTool
-from pydantic_ai.profiles import ModelProfileSpec, ToolAdditionMode, ToolDeferralMode
+from pydantic_ai.profiles import ToolAdditionMode, ToolDeferralMode
 from pydantic_ai.profiles.anthropic import AnthropicModelProfile
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.settings import ModelSettingName, ModelSettings
-from pydantic_ai.tools import AgentDepsT
 from pydantic_ai.usage import RequestUsage
 
 from ._request import application_headers
@@ -42,15 +35,8 @@ from ._transport import ClaudeCodeTransport
 
 
 class ClaudeCodeModel(AnthropicModel):
-    """Run installed or SDK-bundled Claude Code through the public Agent SDK.
-
-    Pydantic AI owns history, tools, structured output, and stream mapping.
-    Claude Code owns authentication and model access. SDK errors are preserved;
-    upstream HTTP metadata is unavailable unless the SDK exposes it.
-
-    `sdk_options` is the SDK's own configuration, not an adapter-specific copy.
-    `allow_usage_credits` accepts reported paid usage; it cannot prevent the
-    first charge or change account-level billing settings.
+    """Run the installed Claude Code through the SDK; Pydantic AI owns tools and history.
+    `allow_usage_credits` accepts reported paid usage; it cannot prevent the first charge.
     """
 
     unsupported_settings: ClassVar[frozenset[ModelSettingName]] = (
@@ -60,34 +46,17 @@ class ClaudeCodeModel(AnthropicModel):
 
     def __init__(
         self,
-        model_name: str | None = None,
+        model_name: str,
         *,
-        sdk_options: ClaudeAgentOptions | None = None,
+        sdk_options: ClaudeAgentOptions,
         event_handler: Callable[[Message], None] | None = None,
         idle_timeout: float = 300,
         total_timeout: float = 1800,
         allow_usage_credits: bool = False,
-        settings: ModelSettings | None = None,
-        profile: ModelProfileSpec | None = None,
     ) -> None:
         for timeout in (idle_timeout, total_timeout):
             if not math.isfinite(timeout) or timeout <= 0:
                 raise UserError("Claude SDK timeouts must be finite positive seconds.")
-        if (
-            model_name is not None
-            and sdk_options is not None
-            and sdk_options.model is not None
-            and model_name != sdk_options.model
-        ):
-            raise UserError(
-                "model_name and sdk_options.model must agree when both are provided."
-            )
-        if model_name is None:
-            model_name = (
-                sdk_options.model
-                if sdk_options is not None and sdk_options.model is not None
-                else "haiku"
-            )
         transport = ClaudeCodeTransport(
             sdk_options, idle_timeout, total_timeout, allow_usage_credits, event_handler
         )
@@ -98,10 +67,7 @@ class ClaudeCodeModel(AnthropicModel):
             http_client=httpx2.AsyncClient(transport=transport, trust_env=False),
         )
         super().__init__(
-            model_name,
-            provider=AnthropicProvider(anthropic_client=client),
-            settings=settings,
-            profile=profile,
+            model_name, provider=AnthropicProvider(anthropic_client=client)
         )
 
     supported_tool_addition_modes: ClassVar[frozenset[ToolAdditionMode]] = frozenset()
@@ -148,13 +114,10 @@ class ClaudeCodeModel(AnthropicModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[object] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
-        check_allow_model_requests()
-        for layer in (self.settings, model_settings):
-            if headers := (layer or {}).get("extra_headers"):
-                application_headers(headers.items())
-        if (model_settings or {}).get(
-            "max_retries", (self.settings or {}).get("max_retries", 0)
-        ):
+        settings = model_settings or {}
+        if headers := settings.get("extra_headers"):
+            application_headers(headers.items())
+        if settings.get("max_retries"):
             raise UserError(
                 "Automatic transport retries are disabled for subscription-backed requests."
             )
@@ -187,12 +150,3 @@ class ClaudeCodeModel(AnthropicModel):
         raise UserError(
             "The Agent SDK does not expose a quota-free token counting endpoint."
         )
-
-
-def resolve_model(
-    ctx: ModelResolutionContext[AgentDepsT], model_id: str
-) -> ClaudeCodeModel | None:
-    """Resolve claude-code:NAME through Pydantic AI's standard capability."""
-    if not model_id.startswith("claude-code:"):
-        return None
-    return ClaudeCodeModel(model_id.removeprefix("claude-code:"))

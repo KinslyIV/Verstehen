@@ -1,9 +1,7 @@
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { ApiError, createSession, type Station, type StationPlan } from '#lib/api/client.js';
-import { models as modelCatalog } from '#lib/models/catalog.svelte.js';
-import { slotsComplete } from '#lib/models/picks.js';
-import { OPENING_FAILURE, stashOpening } from '#lib/session/opening.js';
+import { createSession, type Station, type StationPlan } from '#lib/api/client.js';
+import { launchFailure, modelsReady, needsModelSetup, stashOpening } from '#lib/session/opening.js';
 import { practiceRequest } from './stations.js';
 
 /** Station ids are local to a plan, so everything here is keyed by both. */
@@ -36,9 +34,7 @@ export class PracticeLaunch {
 		this.launching = key;
 		this.failure = undefined;
 		try {
-			const catalog = await modelCatalog.load();
-			if (!catalog) throw new Error(modelCatalog.error ?? 'Models could not be loaded.');
-			if (!slotsComplete(catalog.slots)) {
+			if (!(await modelsReady())) {
 				this.setup = true;
 				return;
 			}
@@ -56,12 +52,8 @@ export class PracticeLaunch {
 			delete this.requestIds[key];
 			if (isCurrent()) await goto(resolve('/(lesson)/session/[id]', { id: created.id }));
 		} catch (cause) {
-			if (cause instanceof ApiError && cause.code === 'models_not_configured') this.setup = true;
-			else {
-				const message =
-					cause instanceof ApiError ? (cause.reason ?? cause.message) : OPENING_FAILURE;
-				this.failure = { key, message };
-			}
+			if (needsModelSetup(cause)) this.setup = true;
+			else this.failure = { key, message: launchFailure(cause) };
 		} finally {
 			this.launching = undefined;
 		}

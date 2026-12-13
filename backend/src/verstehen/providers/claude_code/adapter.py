@@ -85,14 +85,14 @@ def lockdown_options(
             "Claude Code supports low, medium, high, xhigh, or max effort."
         )
     return ClaudeAgentOptions(
-        cli_path=str(path),
-        cwd=directory,
         tools=[],
         max_turns=1,
         setting_sources=[],
         skills=[],
         strict_mcp_config=True,
         extra_args={"no-session-persistence": None},
+        cli_path=str(path),
+        cwd=directory,
         env={"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"},
         thinking={"type": "adaptive"},
         effort=effort,
@@ -127,7 +127,7 @@ class ClaudeCodeAccountAdapter:
                 except OSError:
                     self.binary_status = None
             if self.binary_status is None or identity != self.binary_identity:
-                self.binary_status = await binary.inspect_binary()
+                self.binary_status = await binary.inspect_binary(path)
                 self.binary_identity = identity
             return self.binary_status
 

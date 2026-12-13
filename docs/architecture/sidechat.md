@@ -25,6 +25,9 @@ message), `lesson-selection.svelte` and `selection.ts` (select teacher text → 
 
 ## How it works
 
+- **Thread reads.** Follow-ups by ID, stream attachment and answer completion fetch the
+  requested thread within its session. The lesson snapshot still includes every thread and
+  overlays any live partial answer.
 - **Segments.** A segment is the assistant output between learner inputs: a learner message or a
   successful question answer ends it, and its first assistant entry's id is the segment id.
 - **Practice sessions:** `practice-thinking` and `practice-next` markers end a segment like a

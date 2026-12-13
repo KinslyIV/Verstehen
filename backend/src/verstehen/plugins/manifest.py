@@ -87,42 +87,72 @@ def parse_manifest(value: object, folder: str, app_version: str) -> PluginManife
     return PluginManifest.model_validate(value)
 
 
+def refuse_symlink(path: Path, dist: Path) -> None:
+    if path.is_symlink():
+        raise PluginInvalid(
+            f"Unsafe plugin entry: {path.relative_to(dist)} is a symlink"
+        )
+
+
 def check_backend_unlinked(dist: Path, backend: str) -> None:
     """Raise `PluginInvalid` if the backend folder, or anything under it, is a symlink."""
-    package = dist / backend
-    if package.is_symlink():
-        raise PluginInvalid(f"Unsafe plugin entry: {backend} is a symlink")
-    for current, folders, files in os.walk(package):
+    refuse_symlink(dist / backend, dist)
+    for current, folders, files in os.walk(dist / backend):
         for name in (*folders, *files):
-            link = Path(current) / name
-            if link.is_symlink():
-                raise PluginInvalid(
-                    f"Unsafe plugin entry: {link.relative_to(dist)} is a symlink"
-                )
+            refuse_symlink(Path(current, name), dist)
 
 
 def package_revision(dist: Path) -> str:
     """A hash of every file under `dist/` but bytecode caches (path, size, bytes), read in chunks."""
+    return scan_dist(dist)[0]
+
+
+def scan_dist(
+    dist: Path, manifest: PluginManifest | None = None
+) -> tuple[str, dict[str, tuple[bytes, str]]]:
+    """Hash the package and, during activation, snapshot its public files."""
     digest = hashlib.sha256()
-    for directory, names, files in os.walk(dist):
-        names[:] = sorted(name for name in names if name != "__pycache__")
-        for folder in names:
-            link = Path(directory, folder)
-            if link.is_symlink():
-                raise PluginInvalid(
-                    f"Unsafe plugin entry: {link.relative_to(dist)} is a symlink"
-                )
-        for name in sorted(files):
+    files: dict[str, tuple[bytes, str]] = {}
+    asset_root = dist / "assets"
+    for directory, folders, names in os.walk(dist):
+        current = Path(directory)
+        assets = manifest is not None and current.is_relative_to(asset_root)
+        if assets:
+            for name in (*folders, *names):
+                if not ENTRY_PATTERN.match(name):
+                    relative = Path(directory, name).relative_to(dist)
+                    raise PluginInvalid(f"Unsafe plugin entry: {relative}")
+        folders[:] = sorted(name for name in folders if name != "__pycache__")
+        for folder in folders:
+            child = current / folder
+            refuse_symlink(child, dist)
+            if (
+                current == dist
+                and folder.lower() == "assets"
+                and asset_root.is_dir()
+                and child.samefile(asset_root)
+            ):
+                asset_root = child
+        for name in sorted(names):
             path = Path(directory, name)
-            if path.is_symlink():
+            refuse_symlink(path, dist)
+            relative = path.relative_to(dist).as_posix()
+            if not path.is_file():
                 raise PluginInvalid(
-                    f"Unsafe plugin entry: {path.relative_to(dist)} is a symlink"
+                    f"Unsafe plugin entry: {relative} is not a regular file"
                 )
-            digest.update(f"{path.relative_to(dist)}:{path.stat().st_size}:".encode())
+            digest.update(f"{relative}:{path.stat().st_size}:".encode())
+            if manifest and (assets or relative in (manifest.main, manifest.styles)):
+                data = path.read_bytes()
+                digest.update(data)
+                if assets:
+                    relative = "assets/" + path.relative_to(asset_root).as_posix()
+                files[relative] = (data, content_type(path))
+                continue
             with path.open("rb") as stream:
                 while chunk := stream.read(1 << 20):
                     digest.update(chunk)
-    return digest.hexdigest()
+    return digest.hexdigest(), files
 
 
 def content_type(path: Path) -> str:
@@ -132,58 +162,22 @@ def content_type(path: Path) -> str:
     return f"{guessed}; charset=utf-8" if guessed.startswith("text/") else guessed
 
 
-def read_public_file(
-    dist: Path, resolved_dist: Path, relative: str
-) -> tuple[bytes, str]:
-    """Read one allowlisted public file under `dist/`, refusing symlinks, bad segments, or escapes."""
-    parts = relative.split("/")
-    if not all(ENTRY_PATTERN.match(part) for part in parts):
-        raise PluginInvalid(f"Unsafe plugin entry: {relative}")
-    current = dist
-    for index, part in enumerate(parts):
-        current = current / part
-        if current.is_symlink():
-            raise PluginInvalid(f"Unsafe plugin entry: {relative} is a symlink")
-        if index == len(parts) - 1:
-            if not current.is_file():
-                raise PluginInvalid(f"Missing plugin entry: {relative}")
-        elif not current.is_dir():
-            raise PluginInvalid(f"Unsafe plugin entry: {relative}")
-    if not current.resolve().is_relative_to(resolved_dist):
-        raise PluginInvalid(f"Unsafe plugin entry: {relative}")
-    return current.read_bytes(), content_type(current)
-
-
 def snapshot_package(
     root: Path, app_version: str
 ) -> tuple[PluginManifest, str, dict[str, tuple[bytes, str]]]:
     """Validate `dist/`, hash it, and snapshot all public files (`main`, `styles`, `assets/**`)."""
     manifest = validate_package(root, app_version)
     dist = root / "dist"
-    resolved_dist = dist.resolve()
-    files: dict[str, tuple[bytes, str]] = {}
-    for entry in (manifest.main, manifest.styles):
-        if entry:
-            files[entry] = read_public_file(dist, resolved_dist, entry)
     assets = dist / "assets"
-    if assets.is_symlink():
-        raise PluginInvalid("Unsafe plugin entry: assets is a symlink")
-    if assets.exists():
-        if not assets.is_dir():
-            raise PluginInvalid("Unsafe plugin entry: assets")
-        for current, folders, names in os.walk(assets):
-            folders.sort()
-            for folder in folders:
-                path = Path(current, folder)
-                rel = path.relative_to(dist).as_posix()
-                if not ENTRY_PATTERN.match(folder):
-                    raise PluginInvalid(f"Unsafe plugin entry: {rel}")
-                if path.is_symlink():
-                    raise PluginInvalid(f"Unsafe plugin entry: {rel} is a symlink")
-            for name in sorted(names):
-                rel = Path(current, name).relative_to(dist).as_posix()
-                files[rel] = read_public_file(dist, resolved_dist, rel)
-    return manifest, package_revision(dist), files
+    if assets.exists() and not assets.is_dir():
+        raise PluginInvalid("Unsafe plugin entry: assets")
+
+    revision, files = scan_dist(dist, manifest)
+    for entry in (manifest.main, manifest.styles):
+        if entry and entry not in files:
+            path = dist / entry
+            files[entry] = (path.read_bytes(), content_type(path))
+    return manifest, revision, files
 
 
 def validate_package(root: Path, app_version: str) -> PluginManifest:

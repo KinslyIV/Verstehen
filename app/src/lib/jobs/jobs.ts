@@ -1,4 +1,4 @@
-import type { Entry, JobRecord, ToolResult } from '#lib/api/client.js';
+import type { Entry, JobRecord } from '#lib/api/client.js';
 import { asObject } from '#lib/questions/question-input.js';
 
 export type JobKind = JobRecord['kind'];
@@ -141,32 +141,18 @@ export function dispatchFailure(job: JobRecord | undefined) {
 	return job.error?.trim() || undefined;
 }
 
-export function failedJobRows(
-	entries: Entry[],
-	results: Map<string, Map<string, ToolResult>>,
-	jobsByCall: Map<string, JobRecord>
-) {
-	const failures = new Map<string, JobRecord>();
-	if (!jobsByCall.size) return failures;
-	for (const entry of entries) {
-		if (entry.kind !== 'assistant') continue;
-		const replies = results.get(entry.entry_id!);
-		for (const part of entry.parts) {
-			if (part.type !== 'tool_call') continue;
-			const job = jobsByCall.get(part.tool_call_id);
-			const reply = replies?.get(part.tool_call_id);
-			if (job && job.kind === part.tool_name && reply && !reply.is_error && dispatchFailure(job))
-				failures.set(part.tool_call_id, job);
-		}
-	}
-	return failures;
-}
-
-export function failureShownAtDispatch(entry: Entry, failures: Map<string, JobRecord>): boolean {
+export function failureShownAtDispatch(
+	entry: Entry,
+	jobsByCall: Map<string, JobRecord>,
+	dispatches: Map<string, JobKind>
+): boolean {
 	if (entry.kind !== 'marker' || entry.marker_type !== 'subagent-steer') return false;
 	const details = asObject(entry.details);
-	const job = typeof details?.tool_call_id === 'string' && failures.get(details.tool_call_id);
-	if (!job || !job.id || job.id !== details?.job_id || job.kind !== details.kind) return false;
+	const call = details?.tool_call_id;
+	if (typeof call !== 'string' || dispatches.get(call) !== details?.kind) return false;
+	const job = jobsByCall.get(call);
+	if (!job?.id || job.id !== details?.job_id || job.kind !== details.kind || !dispatchFailure(job))
+		return false;
 	const card = markerCard(entry);
 	if (card?.type === 'visual') return !card.result.svg;
 	if (card?.type === 'demo') return !card.result.html;

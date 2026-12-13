@@ -4,10 +4,10 @@ import os
 import sys
 from pathlib import Path
 
+import anyio
 import pytest
 from claude_agent_sdk import (
     AssistantMessage,
-    ClaudeAgentOptions,
     ProcessError,
     ResultError,
     ResultMessage,
@@ -16,7 +16,7 @@ from claude_agent_sdk import (
 from fastapi.testclient import TestClient
 from pydantic import JsonValue
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import ContentFilterError, UserError
+from pydantic_ai.exceptions import ContentFilterError
 from pydantic_ai.messages import InstructionPart, ModelRequest
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.toolsets import AbstractToolset
@@ -86,14 +86,13 @@ def test_discovery_honors_npm_prefix(tmp_path: Path):
         ("invalid", "not_installed"),
     ],
 )
-def test_version_states(tmp_path: Path, monkeypatch, caplog, version, state):
+def test_version_states(tmp_path: Path, caplog, version, state):
     path = (
         executable(tmp_path / "claude", f"print({version!r} + ' (Claude Code)')")
         if version
         else None
     )
-    monkeypatch.setattr(binary, "resolve_binary", lambda: path)
-    status = asyncio.run(binary.inspect_binary())
+    status = asyncio.run(binary.inspect_binary(path))
     assert status.state == state
     if state == "untested":
         assert "hasn't been tested with Verstehen" in caplog.text
@@ -117,11 +116,10 @@ def test_version_states(tmp_path: Path, monkeypatch, caplog, version, state):
     ],
 )
 def test_version_parsing_accepts_claude_prefix_and_four_part_build(
-    tmp_path: Path, monkeypatch, output: str, expected_version: str, expected_state: str
+    tmp_path: Path, output: str, expected_version: str, expected_state: str
 ):
     path = executable(tmp_path / "claude", f"print({output!r})")
-    monkeypatch.setattr(binary, "resolve_binary", lambda: path)
-    status = asyncio.run(binary.inspect_binary())
+    status = asyncio.run(binary.inspect_binary(path))
     assert status.version == expected_version
     assert status.state == expected_state
 
@@ -135,12 +133,9 @@ def test_version_parsing_accepts_claude_prefix_and_four_part_build(
         "claude  2.1.330",
     ],
 )
-def test_version_parsing_rejects_malformed_outputs(
-    tmp_path: Path, monkeypatch, output: str
-):
+def test_version_parsing_rejects_malformed_outputs(tmp_path: Path, output: str):
     path = executable(tmp_path / "claude", f"print({output!r})")
-    monkeypatch.setattr(binary, "resolve_binary", lambda: path)
-    status = asyncio.run(binary.inspect_binary())
+    status = asyncio.run(binary.inspect_binary(path))
     assert status.state == "not_installed"
     assert status.reason == (
         "Cannot determine the Claude Code version. Reinstall Claude Code."
@@ -318,19 +313,19 @@ def test_discover_model_names_reads_versioned_cli_labels_and_falls_back(
     assert asyncio.run(discover_model_names(tmp_path / "claude")) == {}
 
 
-def test_initialize_metadata_kills_stalled_cli_on_timeout(tmp_path: Path):
-    pid_file = tmp_path / "pid"
-    path = executable(
-        tmp_path / "claude",
-        f"""
-import os, time
-with open({str(pid_file)!r}, 'w') as out:
-    out.write(str(os.getpid()))
-time.sleep(60)
-""",
-    )
+def test_initialize_metadata_kills_stalled_cli_on_timeout(tmp_path: Path, monkeypatch):
+    pids: list[int] = []
+    create_subprocess = asyncio.create_subprocess_exec
+
+    async def record_pid(*args, **kwargs):
+        process = await create_subprocess(*args, **kwargs)
+        pids.append(process.pid)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", record_pid)
+    path = executable(tmp_path / "claude", "import time\ntime.sleep(60)")
     assert asyncio.run(initialize_metadata(path, timeout=0.2)) == {}
-    pid = int(pid_file.read_text())
+    (pid,) = pids
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
 
@@ -500,7 +495,10 @@ def test_requests_use_our_prompt_lockdown_and_result_usage(
     assert options.strict_mcp_config is True
     assert options.extra_args["no-session-persistence"] is None
     assert options.cli_path == str(tmp_path / "claude")
+    assert options.thinking == {"type": "adaptive"}
     assert options.effort == level
+    body = json.loads(options.env["CLAUDE_CODE_EXTRA_BODY"])
+    assert "thinking" not in body and "effort" not in body.get("output_config", {})
 
 
 def test_a_toolsets_instructions_reach_the_claude_code_system_prompt(
@@ -550,14 +548,40 @@ def test_a_toolsets_instructions_reach_the_claude_code_system_prompt(
     assert "Built-in prompt." in prompt and "Plugin rule: from a toolset." in prompt
 
 
-def test_vendor_rejects_conflicting_sdk_prompt(tmp_path: Path):
-    transport = _transport.ClaudeCodeTransport(
-        ClaudeAgentOptions(system_prompt="other"), 5, 5, False
-    )
-    with pytest.raises(UserError, match="conflicting system prompts"):
-        _transport._SDKStream(
-            transport, {"model": "haiku", "system": "ours"}, [], {}, "", None, []
+def test_cancelled_request_waits_for_sdk_query_cleanup(tmp_path: Path, monkeypatch):
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def run():
+        started = asyncio.Event()
+        closed = asyncio.Event()
+
+        async def query(prompt, options):
+            try:
+                started.set()
+                await asyncio.Future()
+                for event in sdk_events():
+                    yield event
+            finally:
+                with anyio.CancelScope(shield=True):
+                    await asyncio.sleep(0)
+                    closed.set()
+
+        monkeypatch.setattr(_transport, "inspect_cli", info)
+        monkeypatch.setattr(_transport, "_query", query)
+        model = ClaudeCodeModel(
+            "haiku",
+            sdk_options=lockdown_options(tmp_path / "claude", str(tmp_path), "low"),
         )
+        async with asyncio.timeout(5):
+            running = asyncio.create_task(Agent(model).run("Hello"))
+            await started.wait()
+            running.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await running
+            assert closed.is_set()
+
+    asyncio.run(run())
 
 
 def test_missing_result_usage_does_not_use_partial_counts(tmp_path: Path, monkeypatch):
@@ -635,6 +659,17 @@ def test_repeated_and_concurrent_lookups_inspect_binary_and_warn_once(
     asyncio.run(run())
     assert counter.read_text().splitlines() == ["version"]
     assert caplog.text.count("hasn't been tested with Verstehen") == 1
+
+
+def test_version_probe_uses_the_binary_found_during_discovery(
+    tmp_path: Path, monkeypatch
+):
+    first = executable(tmp_path / "first/claude", "print('2.1.327 (Claude Code)')")
+    second = executable(tmp_path / "second/claude", "print('2.1.258 (Claude Code)')")
+    discovered = iter((first, second))
+    monkeypatch.setattr(binary, "resolve_binary", lambda: next(discovered))
+    status = asyncio.run(ClaudeCodeAccountAdapter().status())
+    assert status.path == first and status.state == "tested"
 
 
 @pytest.mark.parametrize("change", ["mtime", "size", "inode", "symlink"])

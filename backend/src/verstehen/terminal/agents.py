@@ -18,9 +18,6 @@ class TerminalRefused(Exception):
         self.status_code = status_code
 
 
-TerminalUnavailableError = TerminalRefused
-
-
 class TerminalAgent(BaseModel):
     kind: PaneKind
     label: str

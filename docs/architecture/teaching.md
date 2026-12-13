@@ -16,7 +16,7 @@ Backend, `backend/src/verstehen/teaching/`:
 |---|---|
 | `prober.py`, `teacher.py` | `build_prober` (with `probe_done` and its assessment) and `build_teacher`; both use `build_question_agent` |
 | `prompts.py`, `prompts/` | `segment_keys` (an agent's fragments in order), `compose_instructions`, `side_chat_segment_keys`, `all_segment_agents`, and shipped/override reading (`source_text`, `read_override`, `fragment_text`, `join_fragments`); LH's prompt tree plus `chat/` (`00-base.md`, `10-tools.md`, and unnumbered bundled `guide.md`) and `code/` (`00-base.md`, `10-tools.md`) |
-| `questions/` | `tools.py` (`QuestionTools`: validation and the retry limit, `defer_question`), `schemas.py`, `validation.py`, `pending.py` (pending detection, dismissal and recovery tails, `needs_continuation`), `inputs.py` (answers, dismissals, recovery, the model-facing compact answer) |
+| `questions/` | `tools.py` (`ConversationAgentConfig.build` shares Pydantic AI defaults across Chat, Practice, Prober and Teacher, `QuestionTools` validates questions, `defer_question`), `schemas.py`, `validation.py`, `pending.py` (pending detection, dismissal and recovery tails, `needs_continuation`), `inputs.py` (answers, dismissals, recovery, the model-facing compact answer) |
 | `prompts/` | `segments.ts` (segment names, the Teacher/Prober/Practice/Chat/Shared sections) and `segment-dialog.svelte` (view default, edit with Markdown or Preview, save and activate, delete, discard confirmation); `components/settings-prompts.svelte` is the Settings section that lists them |
 | `practice/` | the practitioner: `schemas.py` (`problem` and `conclude` inputs, ack texts), `healing.py` (weak-model argument healing, target id resolution against the whole graph), `state.py` (derived folds: active problem, pending dismissal, model solution), `tools.py` (`PracticeGate`, both tools, `build_practitioner`) |
 | `chat/` | the general chat agent: `agent.py` (`build_chat`, `ConversationToolErrors`), `tools.py` (`chat_tools`: 9 read-only inspection tools, `prepare_session`, and `propose_settings_change`, using injected readers and the shared `MAX_GRAPH_CONTEXT_PICKS` limit), `proposals.py` (the proposable changes, their allowlist and validation, snapshots and card previews), `stale.py` (what changed since a proposal), `schemas.py` (`PrepareSessionPayload`, safe account and MCP shapes), `transcript.py` (`format_session_transcript` with serialized JSON char cap and base64 scrubbing) |
@@ -40,11 +40,15 @@ Frontend, `app/src/lib/`:
 |---|---|
 | `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
 | `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte`, `conclude-card.svelte` with `metadata-popover.svelte` |
-| `questions/` | `question-dock.svelte` (replaces the composer while a question is pending), `answered-card.svelte`, `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte`; adaptive layout: `question-layout.ts` (pure solver, off-screen probe, geometry), `question-layout.svelte.ts` (`QuestionLayoutState`, measures once and decides on width changes), `question-card.ts` (shared card classes and the answered card's stand-in), `dock-switch.ts` (reading position and focus across a switch), `dock-height.ts` (the dock's height budget: caps the areas to the transcript's height, else scrolls the whole card) |
+| `questions/` | `question-dock.svelte` (replaces the composer while a question is pending), `answered-card.svelte`, `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte`; adaptive layout in `question-layout.svelte.ts` (shared by pending and answered cards), `dock-switch.ts` (reading position and focus), `dock-height.ts` (the dock's height budget: caps the areas to the transcript's height, else scrolls the whole card) |
 | `stations/` | the Station Practice page: `stations-page.svelte` (lessons list, plan, states), `station-card.svelte`, `stations.svelte.ts` (`StationsState`: reads, refetch on `verstehen:graph-changed` and `verstehen:sessions-changed`, a slower older response never wins), `practice-launch.svelte.ts` (`PracticeLaunch`: models, setup dialog, one request id per attempt, `stashOpening`, navigate), `stations.ts` (labels and the launch payload) |
-| `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`), `send_to_user` prose (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
+| `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`), `send_to_user` prose and the shared index of tool replies and acknowledged job calls (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
 
 ## How it works
+
+The app reuses assembled prompts from the installed bundle by role and source directory.
+Each composition reads the switches under the prompt edit lock. If any override is enabled,
+it reads the current files instead. Only bundled text can enter the cache. Restart after editing bundled files.
 
 Antigravity uses the same role tools and validation. Its hosted Pydantic AI run is marked
 `hosted_tools` in run metadata: question and problem deferrals return acknowledgements immediately
@@ -53,26 +57,26 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
 ([session](session.md#turns-on-google-antigravity)); ordinary model runs keep their deferred stop.
 
 
-- **Learner file paths.** Directory traversal uses Linux's `O_PATH` or macOS's `O_SEARCH` with
-  descriptor-relative opens to reach files through searchable directories while refusing symlinks.
+- **Learner file paths.** Check the resolved path before opening it. Ancestors need search
+  permission. The final open refuses symlinks and checks the open file is regular.
   Protected path comparisons fold case and normalize Unicode for case-insensitive volumes.
   `read` returns a bounded preview when a file's first line alone is over the output limit;
   `ls`, `find`, and `grep` refuse a limit below 1; `**` in a glob matches whole directories only.
 
-- **Adaptive question layout** (LH's, ported). While a question is expanded and Settings → Appearance →
-  Adapt question layout is on, `session-thread.svelte` hands the dock a budget (the transcript column
-  or its set width, less the dock's chrome) and the dock may widen past `max-w-3xl` through
-  `--verstehen-dock-max` (120 ms transition). `QuestionLayoutState` clones the question and options
-  into an off-screen probe once per question and reading font, after diagrams, images, and fonts
-  settle, and solves from those numbers on every later width change; typing and Other drafts never
-  measure. Stacked, the card takes its widest unbreakable content (23rem floor, capped at the budget).
-  A question with options whose question part is at least as tall as its answer part at the default
-  width splits into columns (question left; options and confidence right in one scroller; Your thinking
-  full width below): 23rem floors, 70ch maxima, a diagram's or image's natural width as the preferred
-  minimum. The card is one DOM subtree (`display: contents` wrappers when stacked), so focus and the
-  caret survive a switch, and `dock-switch.ts` keeps the reading position. Answered cards use the
-  same rule in columns at transcript width, measured when they near the screen. The phone never adapts. The dock's height budget (`dock-height.ts`, LH's `dock-height.ts`, shared by `question-dock.svelte` and `practice-dock.svelte`) subtracts the fixed controls from the
-  transcript's height and caps the areas with `--dock-max-h`; below about three lines the whole card scrolls (`data-dock-viewport`) while keeping reading position and visible focus.
+- **Adaptive question layout.** When enabled outside the phone layout, `QuestionColumns` compares
+  the question and answer heights on the stacked card itself. It remembers tall cards so typing
+  or a change of width does not repeatedly reverse the decision. A tall question with options
+  can widen the dock to 72rem within the transcript. At 46rem of card width it splits into a grid
+  with the question on the left, options and confidence on the right, and thinking below.
+  Short questions stay at the default width, with long code lines scrolling inside the block.
+  Answered cards wait until they are near the viewport before measuring their own available
+  width. The same controls stay mounted across a switch.
+  `dock-switch.ts` tracks visible blocks and options so a resize can preserve the reading position
+  without finding individual characters.
+- **Dock height.** `dock-height.ts` subtracts fixed controls from the available height for both
+  questions and practice. Both forms use `dock-footer.svelte` for the model picker, keyboard
+  hint and submit controls. When the remaining scroll area would show fewer than about three
+  lines, the whole card scrolls instead. The focused editor stays reachable.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.
@@ -142,6 +146,9 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   [session](session.md) apply route.
 - **Practice images.** The practitioner can display an allowed learner file through
   `show_image`. The specialist annotation tool remains available to the Teacher.
+- **Question and practice tools** share JSON parsing, schema error messages, retry counting
+  and the rules for ending a turn with deferred calls. Practice loads the graph only when a
+  problem names targets. Resolve each target once by ID, then by name if needed.
 - **Practice sessions** (`kind = "practice"`) skip probing, planning, extraction, and graph
   mastery writes and run the practitioner: `practice/*.md` plus the allowlisted `shared/` fragments
   (voice, accuracy, mental model, side conversations, formatting), `problem` and `conclude`, the

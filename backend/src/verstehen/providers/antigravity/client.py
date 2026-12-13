@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import json
-import shutil
 import tempfile
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
@@ -175,7 +174,13 @@ class AgyProcess:
         from acp import RequestError
         from acp.stdio import spawn_stdio_connection
 
-        self.directory = Path(tempfile.mkdtemp(prefix="verstehen-agy-"))
+        self.directory = Path(
+            self.stack.enter_context(
+                tempfile.TemporaryDirectory(
+                    prefix="verstehen-agy-", ignore_cleanup_errors=True
+                )
+            )
+        )
         workspace = self.directory / "workspace"
         agents = workspace / ".agents" / "agents"
         agents.mkdir(parents=True)
@@ -208,11 +213,11 @@ class AgyProcess:
                     env={"AGY_CLI_DISABLE_AUTO_UPDATE": "true", "BROWSER": "true"},
                     stderr=asyncio.subprocess.DEVNULL,
                     limit=LINE_LIMIT,
+                    observers=[self.observe_write],
                 )
             )
         except OSError as error:
             raise AgyError(f"Cannot start Antigravity: {error}") from error
-        self.connection.add_observer(self.observe_write)
         try:
             await self.request(
                 "initialize", {"protocolVersion": 1, "clientCapabilities": {}}
@@ -293,15 +298,15 @@ class AgyProcess:
 
     async def permission(self, params: dict[str, Any]) -> dict[str, Any]:
         options = params.get("options") or []
-        can_allow = any(item.get("kind") == "allow_once" for item in options)
-        allowed = can_allow and await self.listener.permit(
-            tool_call_of(params.get("toolCall") or {})
-        )
-        kind = "allow_once" if allowed else "reject_once"
         option = next(
-            (item for item in params.get("options") or [] if item.get("kind") == kind),
-            None,
+            (item for item in options if item.get("kind") == "allow_once"), None
         )
+        if option is None or not await self.listener.permit(
+            tool_call_of(params.get("toolCall") or {})
+        ):
+            option = next(
+                (item for item in options if item.get("kind") == "reject_once"), None
+            )
         if option is None:
             return {"outcome": {"outcome": "cancelled"}}
         return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
@@ -384,6 +389,4 @@ class AgyProcess:
         try:
             await self.stack.aclose()
         finally:
-            if self.directory is not None:
-                shutil.rmtree(self.directory, ignore_errors=True)
-                self.directory = None
+            self.directory = None

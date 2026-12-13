@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { ApiError, deleteSession, type DeleteMode, type SessionItem } from '#lib/api/client.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import ConfirmDeleteDialog from './confirm-delete-dialog.svelte';
 	import { TRACES_COPY } from './delete-copy.js';
 	import { extractsToGraph } from './session-kinds.js';
 	import { onMount } from 'svelte';
@@ -37,44 +36,33 @@
 			);
 	});
 	let traces = $state(false);
-	let busy = $state(false);
-	let failure = $state<string>();
 
 	/** The mode follows the checkbox, so Try again is Delete pressed again. */
-	export async function run() {
-		if (busy || checkingTraces) return;
+	async function deleteWithMode() {
 		const mode: DeleteMode = traces && graphSource ? 'delete-nodes' : 'preserve-graph';
-		busy = true;
-		failure = undefined;
-		try {
-			await deleteSession(session.id, mode);
-			ondeleted(session.id);
-		} catch (cause) {
-			failure =
-				cause instanceof ApiError ? cause.message : 'Delete failed — network error. Try again.';
-			busy = false;
-		}
+		await deleteSession(session.id, mode);
+		ondeleted(session.id);
+	}
+
+	function failureText(cause: unknown): string {
+		return cause instanceof ApiError ? cause.message : 'Delete failed — network error. Try again.';
 	}
 </script>
 
-<Dialog.Root
-	open
-	onOpenChange={(open) => {
-		if (!open && !busy) onclose();
-	}}
+<ConfirmDeleteDialog
+	label="Delete session"
+	testid="delete-session-dialog"
+	prefix=""
+	title="Delete session?"
+	names={session.title}
+	namesTestid="session-name-code"
+	retry="alert"
+	blocked={checkingTraces}
+	{failureText}
+	action={deleteWithMode}
+	{onclose}
 >
-	<Dialog.Content
-		showCloseButton={false}
-		class="sm:max-w-lg"
-		aria-label="Delete session"
-		data-testid="delete-session-dialog"
-	>
-		<Dialog.Header>
-			<Dialog.Title class="text-sm text-destructive">Delete session?</Dialog.Title>
-			<Dialog.Description class="font-mono text-foreground" data-testid="session-name-code">
-				{session.title}
-			</Dialog.Description>
-		</Dialog.Header>
+	{#snippet children(busy)}
 		{#if !graphSource}<p class="text-sm text-muted-foreground">
 				This permanently removes the session and its background jobs. This cannot be undone.
 			</p>{:else}<p class="text-sm text-muted-foreground">
@@ -105,36 +93,5 @@
 					<span class="mt-1 block text-xs text-muted-foreground">{TRACES_COPY.body}</span>
 				</span>
 			</label>{/if}
-		{#if failure}
-			<div
-				role="alert"
-				data-testid="delete-failure"
-				class="flex items-center gap-3 rounded-sm border px-3 py-2 text-xs"
-			>
-				<span>{failure}</span>
-				<button
-					type="button"
-					data-testid="delete-retry"
-					class="underline-offset-2 hover:underline disabled:opacity-40"
-					disabled={busy}
-					onclick={() => void run()}
-				>
-					Try again
-				</button>
-			</div>
-		{/if}
-		<Dialog.Footer>
-			<Button variant="ghost" data-testid="delete-cancel" disabled={busy} onclick={onclose}>
-				Cancel
-			</Button>
-			<Button
-				variant="destructive"
-				data-testid="delete-confirm"
-				disabled={busy || checkingTraces}
-				onclick={() => void run()}
-			>
-				{busy ? 'Deleting…' : 'Delete'}
-			</Button>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+	{/snippet}
+</ConfirmDeleteDialog>

@@ -7,7 +7,7 @@ import {
 	isImpNodeId,
 	labelAlpha,
 	pickNode,
-	wrapRegionLabel,
+	wrapLabel,
 	zoomRatioOf,
 	LABELS_FADE_RATIO
 } from './canvas.js';
@@ -267,24 +267,24 @@ describe('boxBlurRound (premultiplied region blur)', () => {
 	});
 });
 
-describe('wrapRegionLabel (wave 7: session names / file paths)', () => {
+describe('wrapLabel (wave 7: session names / file paths)', () => {
 	// A fake measure: chars are 5px wide, spaces 4px — enough to drive
 	// wrap decisions deterministically.
 	const measure = (s: string) => s.length * 5;
 	const W = 20; // 4 chars per line
 
 	it('fits → single line, untouched', () => {
-		deepEqual(wrapRegionLabel('Plato', 100, 3, measure), ['Plato']);
+		deepEqual(wrapLabel('Plato', 100, 3, measure), ['Plato']);
 	});
 
 	it('wraps words, no cap hit', () => {
 		// W=20 at 5px/char = 3 chars a line: every word lands alone, four
 		// lines, cap 4 never reached, no ellipsis.
-		deepEqual(wrapRegionLabel('aaa bbb ccc ddd', W, 4, measure), ['aaa', 'bbb', 'ccc', 'ddd']);
+		deepEqual(wrapLabel('aaa bbb ccc ddd', W, 4, measure), ['aaa', 'bbb', 'ccc', 'ddd']);
 	});
 
 	it('caps at maxLines with an ellipsis on the last line', () => {
-		const lines = wrapRegionLabel('aaaa bbbb cccc dddd eeee', W, 2, measure);
+		const lines = wrapLabel('aaaa bbbb cccc dddd eeee', W, 2, measure);
 		equal(lines.length, 2);
 		ok(lines[1]!.endsWith('…'), 'last line ellipsized');
 		for (const line of lines) ok(measure(line) <= W || line.length <= 2, 'each line fits');
@@ -292,7 +292,7 @@ describe('wrapRegionLabel (wave 7: session names / file paths)', () => {
 
 	it('char-splits an unbroken path longer than the width (the notes case)', () => {
 		const path = '/users/amos/notes/physics/lecture-notes.md';
-		const lines = wrapRegionLabel(path, W, 3, measure);
+		const lines = wrapLabel(path, W, 3, measure);
 		equal(lines.length, 3);
 		// every kept line fits the width; the last carries the ellipsis
 		ok(lines[2]!.endsWith('…'), 'long path capped with ellipsis');
@@ -303,11 +303,11 @@ describe('wrapRegionLabel (wave 7: session names / file paths)', () => {
 	it('a remainder that FITS the width rides as a plain last line (no false ellipsis)', () => {
 		// W=25 at 5px/char = 5 chars a line: "aa bb" fits exactly, the
 		// tail "cc dd" fits too — two plain lines, cap never binds.
-		deepEqual(wrapRegionLabel('aa bb cc dd', 25, 3, measure), ['aa bb', 'cc dd']);
+		deepEqual(wrapLabel('aa bb cc dd', 25, 3, measure), ['aa bb', 'cc dd']);
 	});
 
 	it('the ellipsis itself never exceeds the width', () => {
-		const lines = wrapRegionLabel('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', W, 2, measure);
+		const lines = wrapLabel('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', W, 2, measure);
 		ok(measure(lines[1]!) <= W, 'ellipsized tail fits');
 	});
 
@@ -321,7 +321,7 @@ describe('wrapRegionLabel (wave 7: session names / file paths)', () => {
 				0
 			);
 		const word = '👨‍👩‍👧‍👦🇨🇦é🚀'.repeat(4);
-		const lines = wrapRegionLabel(word, W, 3, glyphs);
+		const lines = wrapLabel(word, W, 3, glyphs);
 		equal(lines.length, 3);
 		for (const line of lines) {
 			ok(line.isWellFormed(), `half a surrogate pair in ${JSON.stringify(line)}`);
@@ -329,6 +329,18 @@ describe('wrapRegionLabel (wave 7: session names / file paths)', () => {
 				ok(chars(word).includes(c), `broken character ${JSON.stringify(c)}`);
 			ok(glyphs(line) <= W, `${JSON.stringify(line)} wider than the line`);
 		}
+	});
+
+	it('node labels have no line cap: words join after a hard break and nothing is ellipsized', () => {
+		deepEqual(wrapLabel('  a   b ', 100, Infinity, measure), ['a b']);
+		deepEqual(wrapLabel('', 100, Infinity, measure), []);
+		deepEqual(wrapLabel('aaaaaaaaaaaa bb cc dddd', 25, Infinity, measure), [
+			'aaaaa',
+			'aaaaa',
+			'aa bb',
+			'cc',
+			'dddd'
+		]);
 	});
 });
 

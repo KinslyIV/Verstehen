@@ -19,7 +19,13 @@ from pydantic_ai.models.wrapper import WrapperModel
 from backend.tests.teaching.test_questions import ANSWER
 from backend.tests.teaching.test_teaching_flow import probe_assessment
 from verstehen.graph.extraction_service import ExtractionService
-from verstehen.jobs.contracts import ResearchResult, abort_text, steer_text
+from verstehen.jobs.contracts import (
+    PdfResult,
+    ResearchResult,
+    VisualResult,
+    abort_text,
+    steer_text,
+)
 from verstehen.jobs.runner import JobRunner
 from verstehen.jobs.workers.admission import AdmittedModel, WorkerAdmission
 from verstehen.providers.accounts import AccountsService
@@ -35,10 +41,10 @@ from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService
 from verstehen.session.titles import TitleService
-from verstehen.session.turns import Continue, TurnInput, TurnService
+from verstehen.session.turns import TurnInput, TurnService, TurnState
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeAgentConversationsStore
-from verstehen.store.database import open_database
+from verstehen.store.database import Database, open_database
 from verstehen.store.entries import (
     AssistantEntry,
     EntriesStore,
@@ -121,7 +127,7 @@ class Stack:
     recorder: Recorder
     settings_store: SettingsStore
     runtimes: RuntimeRegistry
-    database: object
+    database: Database
     data_dir: Path
 
     @property
@@ -234,7 +240,6 @@ async def stack(
             title_service,
             runtimes,
             notifications,
-            jobs_store,
             runner,
             side_threads,
             extraction_service,
@@ -279,7 +284,7 @@ async def stack(
 
 async def start_turn(s: Stack, text: str = "Go on") -> None:
     result = await s.turn.start(s.session_id, TurnInput(type="text", text=text))
-    assert isinstance(result, Continue)
+    assert isinstance(result, TurnState)
 
 
 async def finished_job(
@@ -397,6 +402,58 @@ def test_result_status_and_pending_delivery_are_saved_together(tmp_path: Path):
     asyncio.run(scenario())
 
 
+def test_only_settled_job_updates_append_their_full_row_to_the_sync_log(
+    tmp_path: Path,
+):
+    async def job_payloads(s: Stack) -> list[dict]:
+        async with s.database.read() as connection:
+            async with connection.execute(
+                "SELECT payload FROM sync_log WHERE entity = 'job' ORDER BY change_seq"
+            ) as cursor:
+                return [json.loads(row[0]) for row in await cursor.fetchall()]
+
+    async def scenario():
+        async with stack(tmp_path, []) as s:
+            job = await s.jobs.create(s.session_id, "research", "c", {"question": "Q"})
+            assert await s.jobs.update_running(job.id, JobPatch(activity="reading"))
+            assert await job_payloads(s) == []
+            settled = await finished_job(s, "d")
+            assert not await s.jobs.update_running(settled.id, JobPatch(activity="x"))
+            saved = await s.jobs.get(settled.id)
+            [payload] = await job_payloads(s)
+            assert saved and payload == {
+                "id": saved.id,
+                "session_id": s.session_id,
+                "kind": "research",
+                "tool_call_id": "d",
+                "input": {"question": "Q"},
+                "status": "done",
+                "activity": "starting",
+                "result": saved.result,
+                "error": None,
+                "delivery_kind": "result",
+                "delivery_status": "pending",
+                "usage": None,
+                "created_at": saved.created_at.isoformat(),
+                "updated_at": saved.updated_at.isoformat(),
+                "owner_device_id": saved.owner_device_id,
+            }
+            assert [
+                job.id
+                for job in await s.jobs.pending_deliveries(
+                    s.session_id, owner_device_id="other"
+                )
+            ] == []
+            assert [
+                job.id
+                for job in await s.jobs.pending_deliveries(
+                    s.session_id, owner_device_id=saved.owner_device_id
+                )
+            ] == [settled.id]
+
+    asyncio.run(scenario())
+
+
 def test_job_exposes_its_model_before_the_first_worker_reply(tmp_path: Path):
     async def scenario():
         async with stack(tmp_path, [worker(delay_ms=500), teacher(text="ok")]) as s:
@@ -502,7 +559,7 @@ def test_result_while_question_is_pending_waits_and_rides_answer_turn(tmp_path: 
             assert job.delivery == JobDelivery(kind="result", status="pending")
             assert not markers(await s.entries()) and s.runtime.run is None
             result = await s.turn.start(s.session_id, ask_answer())
-            assert isinstance(result, Continue)
+            assert isinstance(result, TurnState)
             await s.idle()
             entries = await s.entries()
             [marker] = markers(entries)
@@ -823,12 +880,12 @@ def test_delete_is_refused_while_a_job_computes_and_removes_jobs_views_and_image
                     )
                 ],
             )
-            await ArtifactViewsStore(s.database).set(s.session_id, "e1", True)  # pyrefly: ignore
+            await ArtifactViewsStore(s.database).set(s.session_id, "e1", True)
             assert await s.sessions.delete(s.session_id) is None
             assert not (images / f"{mine}.png").exists()
             assert (images / f"{shared}.png").exists()
             assert await s.jobs.list(s.session_id) == []
-            assert await ArtifactViewsStore(s.database).list(s.session_id) == {}  # pyrefly: ignore
+            assert await ArtifactViewsStore(s.database).list(s.session_id) == {}
 
     asyncio.run(scenario())
 
@@ -1011,5 +1068,37 @@ def test_runner_cleans_up_early_cancellation_and_ignores_progress_write_errors(
             done = await store.get(job.id)
             assert done is not None and done.status == "done"
             assert not s.runner.is_live(job.id)
+
+    asyncio.run(scenario())
+
+
+def test_pdf_and_visual_jobs_run_without_reading_full_settings(tmp_path: Path):
+    class FileAccessOnly(SettingsStore):
+        async def read(self):
+            raise AssertionError("pdf and visual jobs need only file access")
+
+    async def scenario():
+        async with stack(tmp_path, [worker("visualMaker")]) as s:
+            s.runner.settings_store = FileAccessOnly(s.database)
+            pdf = await s.jobs.create(
+                s.session_id, "pdf", "p1", {"path": str(tmp_path / "missing.pdf")}
+            )
+            visual = await s.jobs.create(
+                s.session_id, "visual", "v1", {"brief": "A number line"}
+            )
+            for job in (pdf, visual):
+                s.runner.start(job.id)
+                await s.runner.live[job.id]
+            pdf_done, visual_done = (
+                await s.jobs.get(pdf.id),
+                await s.jobs.get(visual.id),
+            )
+            assert pdf_done is not None and visual_done is not None
+            brief = PdfResult.model_validate(pdf_done.result).brief
+            assert brief.startswith("PDF failed:")
+            assert "only file access" not in brief
+            assert VisualResult.model_validate(visual_done.result).notes == (
+                f"FAILED: the maker never wrote an SVG. ({BRIEF[:300]})"
+            )
 
     asyncio.run(scenario())

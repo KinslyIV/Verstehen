@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import AsyncIterable, AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator, Collection, Sequence
+from dataclasses import dataclass
+from typing import NoReturn
 
 from pydantic import ValidationError
 from pydantic_ai import Agent, CallDeferred, ModelRetry, RunContext, Tool
@@ -33,7 +35,7 @@ from verstehen.teaching.delivery import (
 from verstehen.teaching.questions.validation import (
     QUESTION_SCHEMAS,
     PlanNodeLookup,
-    QuestionStructureError,
+    ToolArgumentsError,
     validate_question,
 )
 
@@ -117,6 +119,34 @@ DESCRIPTIONS = {
 QuestionAgent = Agent[None, str | DeferredToolRequests]
 
 
+@dataclass(frozen=True)
+class ConversationAgentConfig:
+    model: Model
+    instructions: str
+    settings: ModelSettings | None = None
+    toolsets: tuple[AbstractToolset[None], ...] = ()
+    capabilities: tuple[AbstractCapability[None], ...] = ()
+
+    def build(
+        self,
+        tools: Sequence[Tool[None]],
+        capabilities: Sequence[AbstractCapability[None]],
+        *,
+        instruction_suffix: str = "",
+    ) -> QuestionAgent:
+        return Agent(
+            self.model,
+            instructions=self.instructions + instruction_suffix,
+            deps_type=type(None),
+            retries={"tools": QUESTION_RETRY_LIMIT, "output": 0},
+            model_settings=self.settings,
+            tools=tools,
+            toolsets=self.toolsets,
+            output_type=[str, DeferredToolRequests],
+            capabilities=[*capabilities, *self.capabilities],
+        )
+
+
 def invalid_input_text(tool: str, problems: list[str]) -> str:
     return f'Invalid tool input for tool "{tool}":\n' + "\n".join(
         f"- {problem}" for problem in problems
@@ -130,15 +160,35 @@ def truncated_call_text(name: str) -> str:
     )
 
 
-def all_question_calls_succeeded(
-    response: ModelResponse, requests: DeferredToolRequests
+def ends_turn(
+    ctx: RunContext[None], requests: DeferredToolRequests, names: Collection[str]
 ) -> bool:
+    """True when the model called one of names and every such call was deferred cleanly."""
+    response = ctx.messages[-1]
+    assert isinstance(response, ModelResponse)
     called = {
         part.tool_call_id
         for part in response.parts
-        if isinstance(part, ToolCallPart) and part.tool_name in QUESTION_SCHEMAS
+        if isinstance(part, ToolCallPart) and part.tool_name in names
     }
-    return bool(called) and called <= {call.tool_call_id for call in requests.calls}
+    hosted = ctx.metadata and ctx.metadata.get("hosted_tools")
+    deferred = {call.tool_call_id for call in requests.calls}
+    return bool(called) and called <= deferred and not hosted
+
+
+def deferred_returns(
+    requests: DeferredToolRequests,
+    names: Collection[str],
+    text: str,
+    metadata: object = None,
+) -> DeferredToolResults:
+    return DeferredToolResults(
+        calls={
+            call.tool_call_id: ToolReturn(return_value=text, metadata=metadata)
+            for call in requests.calls
+            if call.tool_name in names
+        }
+    )
 
 
 class ConversationToolErrors(AbstractCapability[None]):
@@ -154,6 +204,18 @@ class ConversationToolErrors(AbstractCapability[None]):
             raise UnexpectedModelBehavior(
                 f"Tool '{name}' exceeded max retries count of {QUESTION_RETRY_LIMIT}.\n{message}"
             )
+
+    def retry_invalid_call(self, name: str, message: str) -> NoReturn:
+        self.count_invalid_call(name, message)
+        raise ModelRetry(message)
+
+    def reject_problems(
+        self, call: ToolCallPart, name: str, problems: list[str]
+    ) -> NoReturn:
+        message = invalid_input_text(name, problems)
+        self.count_invalid_call(name, message)
+        self.problems[call.tool_call_id] = problems
+        raise ModelRetry(message)
 
     def reject_truncated_call(self, ctx: RunContext[None], name: str) -> None:
         response = ctx.messages[-1]
@@ -230,7 +292,7 @@ class QuestionTools(ConversationToolErrors):
         if tool_def.name not in self.names:
             return args
         if tool_def.name not in ("quiz", "explain"):
-            self.validate_arguments(ctx, call, tool_def.name, args)
+            self.check_question(call, tool_def.name, args)
         return {}
 
     async def before_tool_execute(
@@ -242,40 +304,26 @@ class QuestionTools(ConversationToolErrors):
         args: ValidatedToolArgs,
     ) -> ValidatedToolArgs:
         if tool_def.name in self.names and tool_def.name in ("quiz", "explain"):
-            self.validate_arguments(ctx, call, tool_def.name, call.args or {})
+            self.check_question(call, tool_def.name, call.args or {})
         return args
 
-    def validate_arguments(
-        self, ctx: RunContext[None], call: ToolCallPart, name: str, args: object
+    def check_question(
+        self, call: ToolCallPart, name: str, args: str | dict[str, object]
     ) -> None:
         try:
             problems = validate_question(name, args, self.plan_nodes)
-        except QuestionStructureError as error:
-            self.count_invalid_call(name, str(error))
-            raise ModelRetry(str(error)) from error
+        except ToolArgumentsError as error:
+            self.retry_invalid_call(name, str(error))
         if problems:
-            message = invalid_input_text(name, problems)
-            self.count_invalid_call(name, message)
-            self.problems[call.tool_call_id] = problems
-            raise ModelRetry(message)
+            self.reject_problems(call, name, problems)
 
     async def handle_deferred_tool_calls(
         self, ctx: RunContext[None], *, requests: DeferredToolRequests
     ) -> DeferredToolResults | None:
-        response = ctx.messages[-1]
-        assert isinstance(response, ModelResponse)
-        if all_question_calls_succeeded(response, requests) and not (
-            ctx.metadata and ctx.metadata.get("hosted_tools")
-        ):
+        if ends_turn(ctx, requests, QUESTION_SCHEMAS):
             return None
-        return DeferredToolResults(
-            calls={
-                call.tool_call_id: ToolReturn(
-                    return_value=QUESTION_POSED_TEXT, metadata=QUESTION_PLACEHOLDER
-                )
-                for call in requests.calls
-                if call.tool_name in self.names
-            }
+        return deferred_returns(
+            requests, self.names, QUESTION_POSED_TEXT, QUESTION_PLACEHOLDER
         )
 
 
@@ -284,17 +332,13 @@ async def defer_question() -> None:
 
 
 def build_question_agent(
-    model: Model,
-    instructions: str,
-    settings: ModelSettings | None,
+    config: ConversationAgentConfig,
     names: tuple[str, ...],
     plan_nodes: PlanNodeLookup | None = None,
     *,
     extra_tools: tuple[Tool[None], ...] = (),
-    extra_toolsets: tuple[AbstractToolset[None], ...] = (),
     deliver_prose: bool = False,
     guard_narration: bool = False,
-    extra_capabilities: tuple[AbstractCapability[None], ...] = (),
 ) -> QuestionAgent:
     question_tools = [
         Tool.from_schema(
@@ -308,21 +352,11 @@ def build_question_agent(
     ]
     tools = [*question_tools, *extra_tools]
     capabilities: list[AbstractCapability[None]] = []
+    instruction_suffix = ""
     if deliver_prose:
         tools.append(send_to_user_tool())
         if guard_narration:
-            instructions += "\n\n---\n\n" + SEND_TO_USER_DELIVERY_RULE
+            instruction_suffix = "\n\n---\n\n" + SEND_TO_USER_DELIVERY_RULE
             capabilities.append(NarrationGuard(names))
     capabilities.append(QuestionTools(names, plan_nodes))
-    capabilities.extend(extra_capabilities)
-    return Agent(
-        model,
-        instructions=instructions,
-        deps_type=type(None),
-        retries={"tools": QUESTION_RETRY_LIMIT, "output": 0},
-        model_settings=settings,
-        tools=tools,
-        toolsets=extra_toolsets,
-        output_type=[str, DeferredToolRequests],
-        capabilities=capabilities,
-    )
+    return config.build(tools, capabilities, instruction_suffix=instruction_suffix)

@@ -57,7 +57,7 @@ const problemTurn: Entry[] = [
 ];
 
 function ticksOf(entries: Entry[]) {
-	return turnTicks(entries, answeredQuestions(entries), responseResults(entries));
+	return turnTicks(entries, answeredQuestions(entries), responseResults(entries).results);
 }
 
 test('ticks_cover_typed_messages_answered_questions_and_problems_in_order', () => {

@@ -14,6 +14,49 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Frontend ([plan](plans/simplification.md#5-frontend))**
+
+- Let responsive CSS size the question card. LearnHarness at `069a6a11` measures copies of the
+  question and options at multiple widths to find the shortest layout. The same question can
+  wrap or switch columns at a different width in Verstehen. Long code lines in short questions
+  scroll inside their block. Resizing keeps a visible paragraph or option in view, but the
+  exact character may move. Answer order, scoring and stored answers stay the same.
+- Keep the measured height limit for question and practice docks. A fixed viewport fraction
+  can hide the editor in a short window when the draft, notices or model controls grow.
+  On narrow cards the model label shortens so the submit button fits.
+
+**Graph and teaching ([plan](plans/simplification.md))**
+
+- For PDF notes, use PyMuPDF text spans and first-word positions for indented lists. The old
+  per-character reader recovered some spaces around symbols that spans omit. In a comparison
+  of 867 pages, four had spacing differences. LearnHarness uses pdfjs and its own layout rules.
+
+**Files and workers ([plan](plans/simplification.md))**
+
+- Use resolved paths and a final no-follow file open. This removes the per-directory descriptor
+  chain. It assumes another local process does not deliberately swap a parent directory for a
+  symlink between the check and open. Protected locations and ordinary symlink checks remain.
+- Read the font inventory once per request. A process-wide cache would hide newly installed
+  fonts until restart.
+
+**Sessions and providers ([plan](plans/simplification.md)):**
+
+- Keep the 24-hour upload pin. File age alone can discard an older image that someone has just
+  attached again to an unsent draft. Uploading the same bytes renews the pin.
+- Continue shutting down services if one close fails. The previous sequence could leave later
+  services running. The application still reports the failure after cleanup.
+- Keep shared account fetches and catalog generations. A lock alone would either serialize
+  independent refreshes or let an old response restore a removed account.
+- Preserve the Claude quota distinctions. A generic API failure would hide whether a request
+  exhausted a subscription window or reported paid credit use.
+- Recheck input after compaction. Another writer can change the transcript during preparation,
+  so computing retry omissions only once could apply a retry to the wrong response.
+  Reuse prepared input only while the database is unchanged. Check live steering every time.
+- Keep explicit FastAPI dependencies. A factory accepting state attribute names would need a
+  separate type declaration for every service and introduce a string lookup for each dependency.
+- Keep the Chat status adapters. They project account and catalog data to the smaller set of
+  fields used by the tutor. Passing whole services would move the conversion into teaching code.
+
 **Sync simplification ([plan](plans/simplification.md)):**
 
 - Use normal metadata sync for the original lesson after a conflict instead of restoring an old

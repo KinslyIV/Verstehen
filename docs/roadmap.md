@@ -155,6 +155,15 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **Two-column PDF notes.** When a PDF draws left and right prose on each shared baseline,
+  Verstehen can join the two columns row by row. Reproduced on a six-row generated page before
+  Wave 4. LearnHarness (`069a6a11`, `src/agent/subagents/pdf-markdown.ts`, `splitColumns`)
+  reads each prose column in turn while keeping table cells on their row.
+- **A model change during turn preparation can leave the earlier model selected for that turn.**
+  LearnHarness (`069a6a11`, `src/server/chat-handler.ts`, `submissionIsCurrent`) checks the
+  selected model again before accepting fresh input and returns 412 if it changed. Verstehen
+  checks the input again after compaction but resolves the model again only if the role changes.
+  Wave 2 preserves existing behavior. Changing it needs a matching draft-retention path in the UI.
 - **Antigravity is partly checked with the real `agy`** (2026-12-11, Gemini 4 Neon, low): a
   Teaching lesson (probes, teacher handoff, plan, checks), Practice (problem, conclude, next), and
   Chat tool calls with a steer worked. Two of eight lesson replies took 2.5 and 3 minutes, with no
@@ -166,12 +175,6 @@ merges.
   other deleted; one proposal card applied differently on both keeps both sets of changes.
 - **"Send to teacher" on a failed demo replaces the composer's draft** and sends its waiting quotes
   and images with the error.
-- **`pdf-viewer.svelte.test.ts` leaks unhandled rejections in a full multi-area Vitest run.** With
-  `AREA='session sidechat teaching store sync shell'`, the 403 and 413 cases of
-  `pdf-viewer.svelte.test.ts` end with a pdf.js `ResponseException` after their test finished, so
-  Vitest exits 1 although every test passes (also on `199d77c`, before lesson quotes). The file
-  passes alone and in smaller area sets. On 2026-12-12, a full Wave 1 run also leaked the 404
-  rejection from `http_404_shows_a_clear_file_error` despite all 1,026 tests passing.
 - **Vitest model-menu frame detachment remains unexplained.** One earlier scoped run failed with
   `frame.evaluate: Frame was detached`. A cold-cache, single-worker run of
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
@@ -213,6 +216,10 @@ merges.
   restart ("did not print its port handshake within 15 seconds") and `code-session` at a new shell's
   prompt within 5 s; both passed in the full suite before and on a quiet rerun. Neither flow nor the
   fixture changed on that branch. The timing budgets are load-sensitive; not yet fixed.
+- **Concurrent backend checks on Pixal** (2026-12-12). With several pytest suites running,
+  the model-slot and MCP add/edit cases in `test_settings_proposals.py` failed. All three passed
+  together in isolation. Provider startup, Antigravity restart, completion and Stop checks also
+  timed out under load and passed individually. The session suite passed on rerun.
 - **Sidecar startup under concurrent verification** (2026-12-11, `feat/side-chat-prompt-settings`).
   `antigravity-lessons`, `setup-dialog`, and `compaction-settle` timed out at the 15 s port handshake
   while the full backend suite ran alongside Playwright. All three passed with one Playwright worker
@@ -226,15 +233,12 @@ merges.
   `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
   probe now waits for the text each test expects, and the next full `make check` passed (1829).
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
-  fails on them: `src/lib/files/pdf-viewer.svelte.test.ts` (all 20 tests pass, but Vitest
-  exits non-zero on an unhandled PDF.js rejection, "Unexpected server response (415) while
-  retrieving PDF", after the 404, 413, and 415 cases of `http_*_shows_a_clear_file_error`; seen in 2 of 3 full
-  scoped `make check` runs and 2 of 3 isolated runs on `feat/station-practice`, 2026-12-11; a base-commit comparison was inconclusive because the scratch worktree failed 17 tests
-  for environment reasons), `backend/tests/teaching/test_chat.py::test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials`
+  fails on them: `backend/tests/teaching/test_chat.py::test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials`
   (an `asyncio` `TimeoutError` once in a scoped backend run on the same branch, 2026-12-11; it
   passed 3 of 3 alone and in the next full run, then timed out again in a later scoped run), the thinking auto-close timer,
   `teaching-handoff`,
-  `side-chat-reload`, `question-ask`, `job-demo` (its `scrollTo('end')` poll timed out at
+  `side-chat-reload`, `question-ask`, `job-research-live` (30 s timeout during concurrent
+  backend checks on Pixal on 2026-12-12, passed separately), `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
   5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07,
   and with `graph-canvas` on `t3/pdf-content-selection-chat`, 2026-12-11;

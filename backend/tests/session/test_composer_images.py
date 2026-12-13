@@ -1,4 +1,5 @@
 import asyncio
+import os
 from io import BytesIO
 from pathlib import Path
 from typing import cast
@@ -25,10 +26,16 @@ from verstehen.providers.resolve import NO_IMAGES_ERROR
 from verstehen.session.projection import to_llm_messages, tool_returns, user_message
 from verstehen.session.results import Refused
 from verstehen.session.runtime import SessionRuntime, TurnRun
-from verstehen.session.turns import Continue, TurnInput, TurnService, TurnState
+from verstehen.session.turns import TurnInput, TurnService, TurnState
 from verstehen.session.upload_pins import UPLOAD_PIN_SECONDS, UploadPins
 from verstehen.sidechat.service import SideChatRefused
-from verstehen.store.entries import MarkerEntry, ToolResultEntry, UserEntry, UserImage
+from verstehen.store.entries import (
+    Entry,
+    MarkerEntry,
+    ToolResultEntry,
+    UserEntry,
+    UserImage,
+)
 from verstehen.store.settings import Settings
 from verstehen.teaching.files.read import save_attachment
 
@@ -135,14 +142,14 @@ def test_a_marker_is_still_plain_text_and_ignores_images(tmp_path: Path):
 def test_text_input_needs_text_or_images_and_keeps_the_images(tmp_path: Path):
     image = stored_image(tmp_path)
     for text in (None, "", "  "):
-        state = TurnState("s", TurnInput(type="text", text=text), NO_RUNTIME, [])
+        state = TurnState("s", TurnInput(type="text", text=text), NO_RUNTIME)
         with pytest.raises(ValueError, match="non-empty text or images"):
             TurnService.input_appends(state)
-    state = TurnState("s", TurnInput(type="text", images=[image]), NO_RUNTIME, [])
+    state = TurnState("s", TurnInput(type="text", images=[image]), NO_RUNTIME)
     (entry,) = TurnService.input_appends(state)
     assert isinstance(entry, UserEntry)
     assert (entry.text, entry.images) == ("", [image])
-    other = TurnState("s", TurnInput(type="continue", images=[image]), NO_RUNTIME, [])
+    other = TurnState("s", TurnInput(type="continue", images=[image]), NO_RUNTIME)
     with pytest.raises(ValueError, match="images are only accepted on text input"):
         TurnService.input_appends(other)
 
@@ -225,15 +232,15 @@ def test_the_title_starts_for_a_text_opening_but_not_an_image_only_one(
             first = await service.start(
                 session_id, TurnInput(type="text", images=[image])
             )
-            assert isinstance(first, Continue) and first.state.run is not None
-            await completed(first.state.run)
+            assert isinstance(first, TurnState) and first.run is not None
+            await completed(first.run)
             assert started == []
             second_session = (await service.sessions_store.create("Two")).id
             second = await service.start(
                 second_session, TurnInput(type="text", text="Hello", images=[image])
             )
-            assert isinstance(second, Continue) and second.state.run is not None
-            await completed(second.state.run)
+            assert isinstance(second, TurnState) and second.run is not None
+            await completed(second.run)
             assert started == ["Hello"]
 
     asyncio.run(scenario())
@@ -319,8 +326,8 @@ def test_a_steer_with_images_reaches_the_model_as_bytes_or_as_a_note(tmp_path: P
             steer = UserEntry(entry_id="s1", text="See", images=[image])
             service.runtimes.get(session_id).delivery.add("composer_steer", steer)
             started = await service.start(session_id, TurnInput(type="text", text="Go"))
-            assert isinstance(started, Continue) and started.state.run is not None
-            await completed(started.state.run)
+            assert isinstance(started, TurnState) and started.run is not None
+            await completed(started.run)
         return [
             part
             for message in seen
@@ -384,8 +391,10 @@ def test_a_send_waiting_for_the_prompt_lock_leaves_the_images_lock_to_sync(
             async def one_pending_side_update(entries, state, threads=None):
                 return [side_note]
 
-            async def without_compaction(state: TurnState) -> Continue:
-                return Continue(state)
+            async def without_compaction(
+                state: TurnState, appends: list[Entry]
+            ) -> None:
+                pass
 
             monkeypatch.setattr(service, "side_updates", one_pending_side_update)
             monkeypatch.setattr(service, "compaction_gate", without_compaction)
@@ -402,8 +411,8 @@ def test_a_send_waiting_for_the_prompt_lock_leaves_the_images_lock_to_sync(
                     async with service.images_lock:
                         pass
             started = await asyncio.wait_for(sending, 5)
-            assert isinstance(started, Continue) and started.state.run is not None
-            await completed(started.state.run)
+            assert isinstance(started, TurnState) and started.run is not None
+            await completed(started.run)
 
     asyncio.run(scenario())
 
@@ -489,7 +498,7 @@ def test_deleting_a_session_keeps_an_image_a_live_steer_in_another_session_holds
         async def save_the_steer() -> None:
             runtime = state.runtimes.get(live_id)
             run = runtime.run = TurnRun()
-            turn = TurnState(live_id, TurnInput(type="text"), runtime, [], run=run)
+            turn = TurnState(live_id, TurnInput(type="text"), runtime, run=run)
             run.finishing = True
             await state.turn_service.settle(turn, [steer])
 
@@ -573,17 +582,17 @@ def test_incoming_image_tokens_are_part_of_the_compaction_cargo(
             cargos: list[list] = []
             original = service.compaction_service.ensure_compacted
 
-            async def ensure(session_id, role, resolved, cargo, omitted):
+            async def ensure(session_id, role, resolved, cargo, omitted, transcript):
                 cargos.append(cargo)
-                await original(session_id, role, resolved, cargo, omitted)
+                await original(session_id, role, resolved, cargo, omitted, transcript)
 
             monkeypatch.setattr(service.compaction_service, "ensure_compacted", ensure)
             images = [stored_image(tmp_path, color) for color in ("red", "blue")]
             result = await service.start(
                 session_id, TurnInput(type="text", text="Look", images=images)
             )
-            assert isinstance(result, Continue) and result.state.run is not None
-            await completed(result.state.run)
+            assert isinstance(result, TurnState) and result.run is not None
+            await completed(result.run)
             (cargo,) = cargos
             (pending,) = cargo
             assert isinstance(pending, UserEntry) and pending.images == images
@@ -599,17 +608,20 @@ def test_a_whitespace_only_title_becomes_untitled_session(tmp_path: Path):
         assert detail["title"] == "Untitled session"
 
 
-def test_deleting_a_session_keeps_a_recently_uploaded_draft_image_it_shared(
+def test_deleting_a_session_keeps_an_old_image_uploaded_again_for_a_draft(
     tmp_path: Path,
 ):
     buffer = BytesIO()
     Image.new("RGB", (8, 6), "green").save(buffer, format="PNG")
     with client_for(tmp_path) as client:
         deleted_id = client.post("/api/sessions", json={}).json()["id"]
-        uploaded = client.post("/api/images", content=buffer.getvalue()).json()
+        data = buffer.getvalue()
+        state = cast(FastAPI, client.app).state
+        now = 0.0
+        state.upload_pins.clock = lambda: now
+        uploaded = client.post("/api/images", content=data).json()
         image = UserImage.model_validate(uploaded)
         blob = tmp_path / "images" / f"{image.sha256}.{image.extension}"
-        state = cast(FastAPI, client.app).state
         assert client.portal is not None
         client.portal.call(
             state.turn_service.entries_store.append,
@@ -617,14 +629,24 @@ def test_deleting_a_session_keeps_a_recently_uploaded_draft_image_it_shared(
             [UserEntry(text="", images=[image])],
         )
 
+        now += UPLOAD_PIN_SECONDS
+        assert client.portal.call(state.upload_pins.live_hashes) == set()
+        os.utime(blob, (1, 1))
+        assert client.post("/api/images", content=data).json() == uploaded
+        assert list(blob.parent.iterdir()) == [blob]
+        os.utime(blob, (1, 1))
         assert client.delete(f"/api/sessions/{deleted_id}").status_code == 200
         assert blob.is_file()
 
 
-def test_an_upload_pin_expires_after_its_window():
+def test_reupload_renews_a_pin_for_its_full_window():
     now = 1000.0
     pins = UploadPins(lambda: now)
     pins.pin("a" * 64)
     assert pins.live_hashes() == {"a" * 64}
-    now += UPLOAD_PIN_SECONDS + 1
+    now += UPLOAD_PIN_SECONDS - 1
+    pins.pin("a" * 64)
+    now += UPLOAD_PIN_SECONDS - 1
+    assert pins.live_hashes() == {"a" * 64}
+    now += 1
     assert pins.live_hashes() == set()

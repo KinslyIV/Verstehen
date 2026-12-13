@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ThinkingEffort
 
+from verstehen.store.settings import ModelPick
+
 DEFAULT_THINKING_ORDER: tuple[ThinkingEffort, ...] = (
     "medium",
     "low",
@@ -31,6 +33,11 @@ class CatalogModel(BaseModel):
         if level in self.thinking_levels:
             return level
         return self.default_thinking_level
+
+    def normalize_pick(self, pick: ModelPick) -> ModelPick:
+        return pick.model_copy(
+            update={"thinking_level": self.populate_level(pick.thinking_level)}
+        )
 
 
 def context_limit(model: Model, kind: str, runtime_limit: int | None) -> int | None:

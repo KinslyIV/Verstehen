@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { memoized } from '../markdown/lru';
 import { parseMarkdown } from '../markdown/pipeline';
 import { registerCacheCleanup, scheduleCleanup } from './idle-cleanup';
-
-let unregister: (() => void) | undefined;
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -10,8 +9,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	unregister?.();
-	unregister = undefined;
 	vi.clearAllTimers();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
@@ -19,7 +16,7 @@ afterEach(() => {
 
 test('cleanup_waits_for_five_quiet_seconds_and_runs_before_gc', () => {
 	const calls: string[] = [];
-	unregister = registerCacheCleanup(() => calls.push('cache'));
+	registerCacheCleanup(() => calls.push('cache'));
 	const collect = vi.fn(() => calls.push('gc'));
 	vi.stubGlobal('gc', collect);
 	scheduleCleanup();
@@ -34,7 +31,7 @@ test('cleanup_waits_for_five_quiet_seconds_and_runs_before_gc', () => {
 
 test('quiet_cleanup_runs_without_exposed_gc_and_preserves_settled_caches', () => {
 	const cleanup = vi.fn();
-	unregister = registerCacheCleanup(cleanup);
+	registerCacheCleanup(cleanup);
 	scheduleCleanup();
 	vi.advanceTimersByTime(5_000);
 	expect(cleanup).toHaveBeenCalledExactlyOnceWith(false);
@@ -42,7 +39,7 @@ test('quiet_cleanup_runs_without_exposed_gc_and_preserves_settled_caches', () =>
 
 test('eviction_survives_later_quiet_requests_and_resets_after_cleanup', () => {
 	const cleanup = vi.fn();
-	unregister = registerCacheCleanup(cleanup);
+	registerCacheCleanup(cleanup);
 	scheduleCleanup({ evictCaches: true });
 	vi.advanceTimersByTime(3_000);
 	scheduleCleanup();
@@ -66,4 +63,17 @@ test('markdown_releases_streaming_trees_on_quiet_cleanup_and_settled_trees_on_ev
 	scheduleCleanup({ evictCaches: true });
 	vi.advanceTimersByTime(5_000);
 	expect(parseMarkdown(source, false)).not.toBe(settled);
+});
+
+test('memoized_results_survive_quiet_cleanup_and_recompute_after_eviction', () => {
+	const compute = vi.fn((text: string) => ({ text }));
+	const cached = memoized(compute, 2);
+	const first = cached('a');
+	scheduleCleanup();
+	vi.advanceTimersByTime(5_000);
+	expect(cached('a')).toBe(first);
+	scheduleCleanup({ evictCaches: true });
+	vi.advanceTimersByTime(5_000);
+	expect(cached('a')).not.toBe(first);
+	expect(compute).toHaveBeenCalledTimes(2);
 });

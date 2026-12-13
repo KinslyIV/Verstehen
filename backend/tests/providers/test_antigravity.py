@@ -366,6 +366,28 @@ def test_a_one_shot_request_has_a_total_deadline(
     asyncio.run(scenario())
 
 
+def test_prompt_signals_its_write_while_the_reply_is_pending(fake_agy):
+    from verstehen.providers.antigravity.client import AgyListener, AgyProcess
+
+    async def scenario():
+        agy = await AgyProcess.start(
+            fake_agy("--stall", "session/prompt"), "test", AgyListener()
+        )
+        written = asyncio.Event()
+        prompt = asyncio.create_task(
+            agy.prompt([{"type": "text", "text": "test"}], written)
+        )
+        try:
+            await asyncio.wait_for(written.wait(), timeout=2)
+            assert not prompt.done()
+        finally:
+            prompt.cancel()
+            await asyncio.gather(prompt, return_exceptions=True)
+            await agy.close()
+
+    asyncio.run(scenario())
+
+
 def test_permission_without_allow_once_never_accepts_the_call():
     from verstehen.providers.antigravity.client import AgyListener, AgyProcess
 

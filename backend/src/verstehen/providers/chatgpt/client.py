@@ -1,5 +1,5 @@
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -130,18 +130,10 @@ class AccountModel(WrapperModel):
         self.account_id = account_id
         self.source = source
 
-    async def request(
-        self,
-        messages: list[ModelMessage],
-        model_settings: ModelSettings | None,
-        model_request_parameters: ModelRequestParameters,
-    ) -> ModelResponse:
+    @contextmanager
+    def map_account_failure(self) -> Iterator[None]:
         try:
-            return await self.wrapped.request(
-                trim_chatgpt_images_to_budget(messages),
-                model_settings,
-                model_request_parameters,
-            )
+            yield
         except (
             APIError,
             ModelAPIError,
@@ -152,6 +144,19 @@ class AccountModel(WrapperModel):
                 self.account_id, error, self.source
             ) from None
 
+    async def request(
+        self,
+        messages: list[ModelMessage],
+        model_settings: ModelSettings | None,
+        model_request_parameters: ModelRequestParameters,
+    ) -> ModelResponse:
+        with self.map_account_failure():
+            return await super().request(
+                trim_chatgpt_images_to_budget(messages),
+                model_settings,
+                model_request_parameters,
+            )
+
     @asynccontextmanager
     async def request_stream(
         self,
@@ -160,20 +165,11 @@ class AccountModel(WrapperModel):
         model_request_parameters: ModelRequestParameters,
         run_context: RunContext[Any] | None = None,
     ) -> AsyncIterator[StreamedResponse]:
-        try:
-            async with self.wrapped.request_stream(
+        with self.map_account_failure():
+            async with super().request_stream(
                 trim_chatgpt_images_to_budget(messages),
                 model_settings,
                 model_request_parameters,
                 run_context,
             ) as stream:
                 yield stream
-        except (
-            APIError,
-            ModelAPIError,
-            CredentialsRefreshError,
-            AccountUnavailable,
-        ) as error:
-            raise self.adapter.unavailable(
-                self.account_id, error, self.source
-            ) from None

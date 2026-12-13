@@ -2,7 +2,7 @@ import json
 import re
 from collections.abc import Callable, Sequence
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from verstehen.teaching.questions.schemas import (
     AskInput,
@@ -28,8 +28,41 @@ DISPLAY_SCHEMAS = {**QUESTION_SCHEMAS, "quiz": ProbeInput, "explain": RecallInpu
 PlanNodeLookup = Callable[[], Sequence[str]]
 
 
-class QuestionStructureError(ValueError):
-    pass
+class ToolArgumentsError(ValueError):
+    """Raw tool arguments that fail to parse or validate; the message goes back to the model."""
+
+
+def arguments_object(name: str, raw: str | dict[str, object]) -> dict[str, object]:
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw) if raw.strip() else {}
+    except json.JSONDecodeError as error:
+        raise ToolArgumentsError(
+            f'Invalid arguments for tool "{name}": {error.msg}\n\nReceived arguments:\n{raw}'
+        ) from error
+    if not isinstance(parsed, dict):
+        raise ToolArgumentsError(
+            f'Invalid arguments for tool "{name}": Tool arguments must be a JSON object\n\nReceived arguments:\n{raw}'
+        )
+    return parsed
+
+
+def validate_arguments[Model: BaseModel](
+    name: str, schema: type[Model], prepared: object, received: object
+) -> Model:
+    """Validate prepared arguments, reporting the model's own received arguments on failure."""
+    try:
+        return schema.model_validate(prepared)
+    except ValidationError as error:
+        lines = "\n".join(
+            f"  - {'.'.join(map(str, issue['loc'])) or 'root'}: {issue['msg']}"
+            for issue in error.errors(include_url=False)
+        )
+        raw_json = json.dumps(received, ensure_ascii=False, indent=2)
+        raise ToolArgumentsError(
+            f'Validation failed for tool "{name}":\n{lines}\n\nReceived arguments:\n{raw_json}'
+        ) from error
 
 
 def parse_json(value: str) -> object:
@@ -166,33 +199,12 @@ def authoring_problems(question: QuestionArguments) -> list[str]:
 
 
 def validate_question(
-    name: str, arguments: object, plan_nodes: PlanNodeLookup | None
+    name: str, raw: str | dict[str, object], plan_nodes: PlanNodeLookup | None
 ) -> list[str]:
-    if isinstance(arguments, str):
-        raw = arguments
-        try:
-            arguments = json.loads(raw) if raw.strip() else {}
-        except json.JSONDecodeError as error:
-            raise QuestionStructureError(
-                f'Invalid arguments for tool "{name}": {error.msg}\n\nReceived arguments:\n{raw}'
-            ) from error
-        if not isinstance(arguments, dict):
-            raise QuestionStructureError(
-                f'Invalid arguments for tool "{name}": Tool arguments must be a JSON object\n\nReceived arguments:\n{raw}'
-            )
-    try:
-        question = QUESTION_SCHEMAS[name].model_validate(
-            prepare_question_arguments(arguments)
-        )
-    except ValidationError as error:
-        lines = "\n".join(
-            f"  - {'.'.join(map(str, issue['loc'])) or 'root'}: {issue['msg']}"
-            for issue in error.errors(include_url=False)
-        )
-        raw_json = json.dumps(arguments, ensure_ascii=False, indent=2)
-        raise QuestionStructureError(
-            f'Validation failed for tool "{name}":\n{lines}\n\nReceived arguments:\n{raw_json}'
-        ) from error
+    arguments = arguments_object(name, raw)
+    question = validate_arguments(
+        name, QUESTION_SCHEMAS[name], prepare_question_arguments(arguments), arguments
+    )
     problems = authoring_problems(question)
     if isinstance(question, TeachPosition):
         problem = node_id_problem(question.node_id, plan_nodes() if plan_nodes else ())

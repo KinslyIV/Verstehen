@@ -32,6 +32,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 
 ## How it works
 
+- **Worker settings.** Research selects a search engine and demos select a browser. PDF and
+  visual jobs skip that full settings read. They still check current file access before loading
+  learner files. Progress writes only update running jobs.
 - **Dispatch is fire-and-forget.** A tool call saves a `jobs` row once per tool call id and returns
   LH's acknowledgement; the turn goes on.
 - **`visual` takes a photo (`image`) or a PDF page (`pdf: {path, page}`), never both.** Dispatch

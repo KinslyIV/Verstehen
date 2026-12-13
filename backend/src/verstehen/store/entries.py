@@ -1,5 +1,6 @@
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Annotated, List, Literal
 from uuid import uuid4
@@ -17,7 +18,7 @@ from pydantic import (
 from verstehen.store.database import Database
 from verstehen.store.jobs import mark_delivered
 from verstehen.store.sync_log import append_sync_log
-from verstehen.store.usage import UsageRecord, insert_usage
+from verstehen.store.usage import UsageRecord, record_usage
 
 
 class TextPart(BaseModel):
@@ -283,6 +284,14 @@ async def insert_entry(connection: Connection, session_id: str, entry: Entry) ->
     return inserted
 
 
+@dataclass
+class Transcript:
+    """One session's history, reused only during preparation of one turn."""
+
+    version: tuple[int, int] | None = None
+    entries: list[Entry] = field(default_factory=list)
+
+
 class EntriesStore:
     """Append validated entries in session order; repeated entry ids are harmless."""
 
@@ -331,15 +340,7 @@ class EntriesStore:
                 (datetime.now(UTC).isoformat(), session_id),
             )
             if usage is not None:
-                if await insert_usage(connection, usage):
-                    await append_sync_log(
-                        connection,
-                        entity="usage",
-                        op="upsert",
-                        entity_id=usage.request_id,
-                        session_id=usage.session_id,
-                        payload=usage.model_dump(mode="json"),
-                    )
+                await record_usage(connection, usage)
             self.database.mark_sync_dirty()
 
     async def _append(
@@ -348,13 +349,25 @@ class EntriesStore:
         async with self.database.transaction() as connection:
             await self.append_in_transaction(connection, session_id, entries, usage)
 
-    async def list(self, session_id: str) -> List[Entry]:
+    async def list(
+        self, session_id: str, *, reuse: Transcript | None = None
+    ) -> List[Entry]:
+        """Check local writes and other connections' commits before reusing a turn's history."""
+        version = None
         async with self.database.read() as connection:
-            async with connection.execute(
+            if reuse is not None:
+                (row,) = await connection.execute_fetchall("PRAGMA data_version")
+                version = connection.total_changes, row[0]
+                if reuse.version == version:
+                    return reuse.entries
+            rows = await connection.execute_fetchall(
                 "SELECT payload FROM entries WHERE session_id = ? ORDER BY seq",
                 (session_id,),
-            ) as cursor:
-                return [ENTRY.validate_json(row[0]) for row in await cursor.fetchall()]
+            )
+        entries = [ENTRY.validate_json(row[0]) for row in rows]
+        if reuse is not None:
+            reuse.version, reuse.entries = version, entries
+        return entries
 
     async def since_last_assistant(
         self, session_ids: Sequence[str]

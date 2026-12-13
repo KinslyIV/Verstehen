@@ -22,7 +22,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/lib/api/connection.ts` | `ServerConnection`, the storage behind it (Capacitor Preferences on Android, `localStorage` for headless flows), the client mode, and server-address rules |
 | `src/routes/lesson-test-harness.svelte`, `session-thread-test-page.svelte` | wrappers for component tests |
 | `src/lib/code/`, `lib/components/settings-terminal.svelte` | Code sessions: the page (with its `CoverageRing`), xterm.js panes, tabs and split, the Settings → Terminal section ([terminal](terminal.md)). A remote client lists no Code sessions and, opening one by link, sees *Open on the laptop* instead of the page. |
-| `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps, manual refresh), `files-panel.svelte` (omits selection Ask/Side chat and PDF `Ask p. N` when callbacks aren't passed, as in Code sessions), `file-tree.svelte` (own roots, then **From {folder}** groups of inherited roots without detach; the panel refetches on `folder-files-changed`, `graph-changed`, and `sessions-changed`), `copy-path-button.svelte` (copies any root, subfolder, or file path in `file-tree.svelte` and `folder-files-dialog.svelte`), `folder-files-dialog.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, and `file-selection-ask.svelte` (finds the file selection for the shared `lib/components/selection-toolbar.svelte`, whose **Ask** and **Side chat** buttons also serve lesson text). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily from the same origin. Each open PDF owns a worker destroyed on close/abort, loads by URL with HTTP ranges and streaming, estimates page dimensions from page 1, and updates them lazily. Rendering keeps a two-page buffer and unloads beyond three pages, caps pixel density at 2×, clears canvas backing stores, and cleans PDF.js pages on unload; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
+| `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps, manual refresh of expanded directories in parent-first order), `files-panel.svelte` (omits selection Ask/Side chat and PDF `Ask p. N` when callbacks aren't passed, as in Code sessions), `file-tree.svelte` (own roots, then **From {folder}** groups of inherited roots without detach; the panel refetches on `folder-files-changed`, `graph-changed`, and `sessions-changed`), `copy-path-button.svelte` (copies any root, subfolder, or file path in `file-tree.svelte` and `folder-files-dialog.svelte`), `folder-files-dialog.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, and `file-selection-ask.svelte` (finds the file selection for the shared `lib/components/selection-toolbar.svelte`, whose **Ask** and **Side chat** buttons also serve lesson text). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily from the same origin. Each open PDF owns a worker destroyed on close/abort, loads by URL with HTTP ranges and streaming, estimates page dimensions from page 1, and updates them lazily. Rendering keeps a two-page buffer and unloads beyond three pages, caps pixel density at 2×, clears canvas backing stores, and cleans PDF.js pages on unload; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
 | `src/lib/markdown/` | LH's unified/remark stack parses and sanitizes Streamdown-style blocks of assistant Markdown. Supports math, Shiki code, and Mermaid diagrams rendered by Pele. Learner text stays plain. |
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
@@ -75,11 +75,17 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   with it (`layout.css`); as in LearnHarness, the composer, practice dock, and new-session screen keep
   their fixed `max-w-3xl`. The question dock and stats bar follow `--verstehen-dock-max` when an
   open question widens (see Adapt question layout below). A missing or invalid stored value means Full.
+- **Settings controls.** The page and dialog share section buttons in `settings.svelte`. The
+  phone list has its own back navigation. `SettingsSwitch` shares the standard appearance and
+  forwards each setting's accessible name, state and change handler. File access has its own style.
 - **Adapt question layout:** Settings → Appearance → **Adapt question layout** (after Transcript width)
   is a switch, on by default. `AdaptiveQuestionLayout` (`layout/adaptive-question-layout.svelte.ts`)
   keeps it per device in `localStorage` (`verstehen-adaptive-question-layout`, `off` when disabled).
   Off keeps question cards at the default width, stacked; the layout itself is in
   [teaching](teaching.md#how-it-works).
+- **File refresh:** a refreshed parent listing determines which expanded children still exist.
+  A collapsed parent hides its descendants. A failed listing leaves their expansion intact so
+  an inaccessible folder does not look like a deletion.
 - **Scroll to bottom:** the thread's `<Scroller.Button>` is always mounted (also while a turn or a
   question is pending) and shows only while scrolled away from the end; the turn minimap rail is
   documented in [session](session.md#turn-minimap).
@@ -104,7 +110,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
   Enter opens the walked row or the first match, and Enter or Esc blurs the field and keeps the
   query. A query change or a click on a row clears the walk. Ctrl or Cmd+Shift+F opens a
   collapsed sidebar or the closed drawer and focuses the field once it mounts (the listener is
-  `search-shortcut.svelte` in the lesson layout), unless a dialog, popover, or menu is open; a new
+  `sidebar-behavior.svelte` in the lesson layout), unless a dialog, popover, or menu is open; a new
   subfolder made during a search changes only the search state, never the saved open set.
 - **Layout state:** the sidebar collapses with Ctrl+B and remembers its state; it opens and closes
   at once with no slide, so a PDF or terminal beside it resizes once, not on every frame; the right panel
@@ -119,8 +125,8 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 - **Idle memory cleanup:** the desktop shell starts Chromium with `--expose-gc`, and
   `scheduleCleanup` (`layout/idle-cleanup.ts`) runs a last-resort collection 5 s after the last
   navigation, finished turn, closed PDF, hidden window (`visibilitychange`), or disposed Code
-  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. Every cleanup clears
-  streaming Markdown trees. Hiding the window also requests eviction of settled HAST, Shiki tokens,
+  terminal (`live-terminals.svelte.ts`), which returns freed memory to the system. Each module-level Markdown cache registers once through `LruCache`.
+  Every cleanup clears streaming Markdown trees. Hiding the window also requests eviction of settled HAST, Shiki tokens,
   memoized block/math/tool-content parses, and Mermaid SVGs before collection. A later quiet cleanup
   request preserves pending eviction; navigation and finished turns keep settled caches for fast
   session switching and reading. Cache callbacks run even in browsers without exposed GC. An open
@@ -233,7 +239,7 @@ root refreshes leave cached listings and the active viewer alone.
   duplicating the title below, and the four right-panel buttons) plus a slim phase/coverage
   strip above the transcript. A panel button opens that tab full screen over the inert lesson and
   the bar shows a "Lesson" back button; a new plan does not switch screens. The drawer closes on
-  navigation (`DrawerCloser`), and navigating to another lesson or the new-session screen returns
+  navigation (`SidebarBehavior`), and navigating to another lesson or the new-session screen returns
   to the lesson screen.
 - **Tablet:** the drawer plus `session-header` in the top bar and the right panel beside the
   lesson, closable; the width is remembered. **Desktop** renders the persistent sidebar,

@@ -1,8 +1,7 @@
 import asyncio
 import inspect
 import logging
-import re
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -21,12 +20,13 @@ from verstehen.plugins.context import (
     PluginTurnContext,
     Stopped,
     failure_text,
+    own_cancellation,
+    run_plugin_code,
 )
 from verstehen.plugins.loader import add_vendor, forget_backend, load_backend
 from verstehen.plugins.manifest import (
     PluginInvalid,
     PluginManifest,
-    check_backend_unlinked,
     package_revision,
     snapshot_package,
     validate_package,
@@ -35,7 +35,6 @@ from verstehen.plugins.toolsets import PluginToolset, PluginToolsets, PluginTurn
 from verstehen.store.plugins import PluginsStateError, PluginsStore
 
 PluginStatus = Literal["disabled", "activating", "active", "invalid", "failed"]
-SEGMENT = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
 JSON = TypeAdapter(JsonValue)
 logger = logging.getLogger(__name__)
 
@@ -77,6 +76,17 @@ class InstalledPlugin:
     files: dict[str, tuple[bytes, str]] | None = None
     restart: str | None = None
     turn_warnings: list[str] = field(default_factory=list)
+
+    @property
+    def in_use(self) -> bool:
+        """Work is queued or retiring, or its package was admitted, so its folder may not be reread."""
+        return bool(
+            self.queued
+            or self.worker is not None
+            or self.late_cleanups
+            or self.revision is not None
+            or self.context is not None
+        )
 
 
 class PluginService:
@@ -139,16 +149,10 @@ class PluginService:
         folders.update(self.core_plugins)
         for plugin_id in [name for name in self.plugins if name not in folders]:
             plugin = self.plugins[plugin_id]
-            if (
-                plugin.context is None
-                and not plugin.queued
-                and plugin.revision is None
-                and plugin.worker is None
-                and not plugin.late_cleanups
-            ):
-                del self.plugins[plugin_id]
-            else:
+            if plugin.in_use:
                 self.require_restart(plugin, "removed")
+            else:
+                del self.plugins[plugin_id]
         for plugin_id, root in folders.items():
             plugin = self.rescan(plugin_id, root)
             if plugin and plugin.info.enabled and plugin.manifest:
@@ -187,15 +191,7 @@ class PluginService:
         The enable choice is read here and nothing awaits before it is used.
         """
         known = self.plugins.get(plugin_id)
-        if known and (
-            known.queued
-            or known.worker is not None
-            or known.late_cleanups
-            or known.revision is not None
-            or known.module
-            or known.context
-            or known.info.status == "failed"
-        ):
+        if known and (known.in_use or known.info.status == "failed"):
             return None
         try:
             enabled = self.plugins_store.read().enabled.get(plugin_id, False)
@@ -257,20 +253,11 @@ class PluginService:
         if exposed is None:
             return PluginRefused(404, f"Unknown plugin function: {name}")
 
-        async def invoke():
-            call_fn = (
-                partial(exposed.function, value)
-                if exposed.takes_input
-                else exposed.function
-            )
-            if inspect.iscoroutinefunction(exposed.function):
-                result = await call_fn()
-            else:
-                result = await asyncio.to_thread(call_fn)
-            return await result if inspect.isawaitable(result) else result
-
+        args = (value,) if exposed.takes_input else ()
         try:
-            result = await context.operate(invoke)
+            result = await context.operate(
+                partial(run_plugin_code, exposed.function, *args)
+            )
         except Stopped:
             return PluginRefused(409, f"Plugin {plugin_id} is not active")
         except Exception as error:
@@ -288,30 +275,22 @@ class PluginService:
         plugin = self.plugins.get(plugin_id)
         if plugin is None:
             return unknown_plugin(plugin_id)
-        manifest = plugin.manifest
-        if manifest is None or plugin.info.status != "active" or plugin.files is None:
+        if plugin.info.status != "active" or plugin.files is None:
             return PluginRefused(409, f"Plugin {plugin_id} is not active")
-        parts = path.split("/")
-        public = path in (manifest.main, manifest.styles) or (
-            len(parts) > 1 and parts[0] == "assets"
-        )
-        if not public or not all(SEGMENT.match(part) for part in parts):
-            return PluginRefused(404, "Plugin file is not public")
-        root = plugin.root
-        dist = root / "dist"
-        if root.is_symlink() or dist.is_symlink():
+        admitted = plugin.files.get(path)
+        if admitted is None:
+            return PluginRefused(404, "Unknown plugin file")
+        dist = plugin.root / "dist"
+        if plugin.root.is_symlink() or dist.is_symlink():
             return PluginRefused(404, "Plugin file is not public")
         current = dist
-        for part in parts:
+        for part in path.split("/"):
             current = current / part
             if current.is_symlink():
                 return PluginRefused(404, "Plugin file is not public")
         if not current.resolve().is_relative_to(dist.resolve()):
             return PluginRefused(404, "Plugin file is not public")
         if not current.is_file():
-            return PluginRefused(404, "Unknown plugin file")
-        admitted = plugin.files.get(path)
-        if admitted is None:
             return PluginRefused(404, "Unknown plugin file")
         return admitted
 
@@ -324,22 +303,14 @@ class PluginService:
             for observer in list(context.observers.get("turn-settled", [])):
                 if context.closed:
                     break
-
-                async def invoke(obs=observer):
-                    if inspect.iscoroutinefunction(obs):
-                        result = await obs(session_id)
-                    else:
-                        result = await asyncio.to_thread(obs, session_id)
-                    if inspect.isawaitable(result):
-                        await result
-
                 try:
-                    await context.operate(invoke)
+                    await context.operate(
+                        partial(run_plugin_code, observer, session_id)
+                    )
                 except Stopped:
                     break
                 except asyncio.CancelledError:
-                    current = asyncio.current_task()
-                    if current and current.cancelling():
+                    if own_cancellation():
                         raise
                     logger.exception(
                         "Plugin %s turn-settled observer cancelled", plugin.info.id
@@ -359,12 +330,10 @@ class PluginService:
         members: list[PluginToolset] = []
         for plugin_id in sorted(self.plugins):
             context = self.plugins[plugin_id].context
-            chosen = [
-                item
-                for item in (context.contributions if context else [])
-                if agent in item.agents
-            ]
-            if context is None or not chosen:
+            if context is None:
+                continue
+            chosen = [item for item in context.contributions if agent in item.agents]
+            if not chosen:
                 continue
             try:
                 instructions, toolsets = build_contributions(chosen, agent, session_id)
@@ -426,15 +395,11 @@ class PluginService:
         info = PluginInfo(
             id=manifest.id,
             name=manifest.name,
-            version=manifest.version,
-            description=manifest.description,
-            author=manifest.author,
-            main=manifest.main,
-            styles=manifest.styles,
             enabled=enabled,
             core=core,
             status="disabled",
         )
+        show_manifest(info, manifest)
         return InstalledPlugin(root, info, manifest)
 
     def begin(self, plugin: InstalledPlugin) -> asyncio.Task[None]:
@@ -490,12 +455,7 @@ class PluginService:
                     plugin.info.error = str(error)
                     return
                 plugin.manifest = manifest
-                plugin.info.name = manifest.name
-                plugin.info.version = manifest.version
-                plugin.info.description = manifest.description
-                plugin.info.author = manifest.author
-                plugin.info.main = manifest.main
-                plugin.info.styles = manifest.styles
+                show_manifest(plugin.info, manifest)
             else:
                 manifest = plugin.manifest
                 assert manifest is not None
@@ -522,7 +482,6 @@ class PluginService:
                 context.data_directory.mkdir(parents=True, exist_ok=True)
                 add_vendor(manifest, dist, context)
                 if plugin.module is None:
-                    check_backend_unlinked(dist, manifest.backend)
                     await self.import_backend(plugin, manifest, dist, revision, files)
                 await self.run_activate(plugin, context)
                 await context.start_toolsets()
@@ -559,27 +518,13 @@ class PluginService:
         revision: str | None,
         files: dict[str, tuple[bytes, str]] | None,
     ) -> None:
-        outcome: list[BaseException] = []
-
         async def load() -> None:
-            current = asyncio.current_task()
-            try:
-                module = await asyncio.to_thread(load_backend, manifest, dist)
-                plugin.module = module
-                if plugin.revision is None:
-                    plugin.revision = revision
-                    plugin.files = files
-            except BaseException as error:
-                outcome.append(error)
-            finally:
-                if plugin.worker is current:
-                    plugin.worker = None
+            plugin.module = await asyncio.to_thread(load_backend, manifest, dist)
+            if plugin.revision is None:
+                plugin.revision = revision
+                plugin.files = files
 
-        worker = asyncio.create_task(load())
-        plugin.worker = worker
-        await asyncio.shield(worker)
-        if outcome:
-            raise outcome[0]
+        await self.run_worker(plugin, load)
 
     async def run_activate(
         self, plugin: InstalledPlugin, context: PluginContext
@@ -594,29 +539,39 @@ class PluginService:
             if returned is not None:
                 context.cleanup(returned)
             return
-        outcome: list[BaseException] = []
 
         async def run_sync() -> None:
-            current = asyncio.current_task()
             try:
-                returned = await asyncio.to_thread(activate, context)
-                if inspect.isawaitable(returned):
-                    returned = await returned
+                returned = await run_plugin_code(activate, context)
                 if returned is not None:
                     if context.closed:
                         await self.run_late_cleanup(plugin, context, returned)
                     else:
                         context.cleanup(returned)
-            except BaseException as error:
-                outcome.append(error)
             finally:
                 while late := context.take_late_cleanups():
                     for cleanup in reversed(late):
                         await self.run_late_cleanup(plugin, context, cleanup)
+
+        await self.run_worker(plugin, run_sync)
+
+    async def run_worker(
+        self, plugin: InstalledPlugin, work: Callable[[], Awaitable[None]]
+    ) -> None:
+        """Run `work` as the plugin's worker, shielded: cancelling the caller never interrupts plugin code."""
+        outcome: list[BaseException] = []
+
+        async def run() -> None:
+            current = asyncio.current_task()
+            try:
+                await work()
+            except BaseException as error:
+                outcome.append(error)
+            finally:
                 if plugin.worker is current:
                     plugin.worker = None
 
-        worker = asyncio.create_task(run_sync())
+        worker = asyncio.create_task(run())
         plugin.worker = worker
         await asyncio.shield(worker)
         if outcome:
@@ -651,15 +606,9 @@ class PluginService:
             )
             return
         try:
-            if inspect.iscoroutinefunction(cleanup):
-                result = await cleanup()
-            else:
-                result = await asyncio.to_thread(cleanup)
-            if inspect.isawaitable(result):
-                await result
+            await run_plugin_code(cleanup)
         except asyncio.CancelledError:
-            current = asyncio.current_task()
-            if current and current.cancelling():
+            if own_cancellation():
                 raise
             self.record_late_cleanup_failure(plugin, context, "Cancelled")
         except Exception as error:
@@ -724,6 +673,12 @@ def build_contributions(
         if item.toolset is not None:
             toolsets.append(item.toolset)
     return instructions, [FunctionToolset(tools), *toolsets]
+
+
+def show_manifest(info: PluginInfo, manifest: PluginManifest) -> None:
+    """Copy the manifest fields Settings shows into `info`."""
+    for name in ("name", "version", "description", "author", "main", "styles"):
+        setattr(info, name, getattr(manifest, name))
 
 
 def unknown_plugin(plugin_id: str) -> PluginRefused:

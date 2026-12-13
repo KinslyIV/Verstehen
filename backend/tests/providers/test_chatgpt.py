@@ -89,7 +89,7 @@ def test_credentials_round_trip_private_file_atomic_replace_and_stable_host(
     assert account.credentials() == original
     assert CredentialsStore(tmp_path).get(account.id).credentials() == original
     assert store.host_id() == host
-    assert not list(tmp_path.glob(".credentials-*"))
+    assert list(tmp_path.iterdir()) == [store.path]
     assert all(
         value not in repr(account)
         for value in (
@@ -142,14 +142,15 @@ def test_failed_atomic_replace_preserves_previous_file(
     store = CredentialsStore(tmp_path)
     first = store.sign_in(credentials())
 
-    def fail_replace(*args):
+    def fail_replace(source, destination):
+        assert Path(source).name.startswith(".credentials-")
         raise OSError("disk unavailable")
 
     monkeypatch.setattr(os, "replace", fail_replace)
     with pytest.raises(OSError):
         store.sign_in(credentials("two"))
     assert [a.id for a in store.read().accounts] == [first.id]
-    assert not list(tmp_path.glob(".credentials-*"))
+    assert list(tmp_path.iterdir()) == [store.path]
 
 
 def test_models_keep_new_visible_models_and_keep_account_bearers_separate(

@@ -147,10 +147,11 @@ test('staying_stacked_when_scrolled_to_options_keeps_the_visible_option_row', ()
 	);
 });
 
-test('in_columns_scrolling_only_the_options_pane_captures_its_visible_option_row', () => {
+test('scrolling_the_options_pane_tracks_its_visible_row_even_after_reading_the_question', () => {
 	const { viewport, root, area } = dock(0);
 	area.replaceChildren();
-	const question = el('div', 'height:450px', {}, 'question');
+	const question = el('div', 'height:450px');
+	question.append(el('p', 'height:450px', {}, 'question'));
 	area.append(question);
 	const right = el('div', 'position:relative;height:300px;overflow-y:auto', {
 		'data-dock-scroll-area': ''
@@ -162,9 +163,21 @@ test('in_columns_scrolling_only_the_options_pane_captures_its_visible_option_row
 	options.append(row);
 	right.append(options);
 	root.append(right);
-	// Question pane stays at top; only the options pane scrolled.
+	let anchors: ReturnType<typeof captureReadingPosition> = [];
+	const stop = trackReadingPosition(
+		question,
+		() => options,
+		(saved) => (anchors = saved)
+	);
 	right.scrollTop = 160;
-	const anchors = captureReadingPosition(question, options, false);
+	right.dispatchEvent(new Event('scroll'));
+	expect(anchors.map((a) => a.target)).toEqual([row]);
+	area.scrollTop = 100;
+	area.dispatchEvent(new Event('scroll'));
+	expect(anchors[0]?.section).toBe(question);
+	right.scrollTop = 170;
+	right.dispatchEvent(new Event('scroll'));
+	stop();
 	expect(anchors.map((a) => a.target)).toEqual([row]);
 
 	// Uncap inner areas and switch to whole-card scroll on the viewport.
@@ -181,19 +194,35 @@ test('in_columns_scrolling_only_the_options_pane_captures_its_visible_option_row
 	expect(rect.bottom > box.top && rect.top < box.bottom).toBe(true);
 });
 
-test('moving_from_the_question_text_keeps_its_first_visible_line_at_the_same_place', () => {
+test('moving_from_the_question_text_keeps_its_first_visible_paragraph_at_the_same_place', () => {
 	const { area } = dock(0);
 	area.replaceChildren();
 	const question = el('div', 'width:200px;font:16px/20px monospace');
-	question.textContent = 'word '.repeat(400);
+	for (let i = 0; i < 20; i++) question.append(el('p', 'margin:0 0 10px', {}, 'word '.repeat(20)));
 	area.append(question);
-	area.scrollTop = 600;
+	const third = question.children[3]!;
+	area.scrollTop += third.getBoundingClientRect().top - area.getBoundingClientRect().top - 4;
 	const anchors = captureReadingPosition(question, null, false);
-	expect(anchors).toHaveLength(1);
-	const before = (anchors[0]!.target as Range).getBoundingClientRect().top;
+	expect(anchors.map((a) => a.target)).toEqual([third]);
+	const before = third.getBoundingClientRect().top;
 	question.style.width = '300px';
 	restoreReadingPosition(anchors);
-	expect((anchors[0]!.target as Range).getBoundingClientRect().top).toBeCloseTo(before, 0);
+	expect(third.getBoundingClientRect().top).toBeCloseTo(before, 0);
+});
+
+test('a_paragraph_the_view_starts_inside_is_put_back_at_the_top_of_the_view', () => {
+	const { area } = dock(0);
+	area.replaceChildren();
+	const question = el('div', 'width:200px;font:16px/20px monospace');
+	for (let i = 0; i < 4; i++) question.append(el('p', 'margin:0', {}, 'word '.repeat(200)));
+	area.append(question);
+	const second = question.children[1]!;
+	area.scrollTop += second.getBoundingClientRect().top - area.getBoundingClientRect().top + 100;
+	const anchors = captureReadingPosition(question, null, false);
+	expect(anchors.map((a) => a.target)).toEqual([second]);
+	question.style.width = '300px';
+	restoreReadingPosition(anchors);
+	expect(second.getBoundingClientRect().top).toBeCloseTo(area.getBoundingClientRect().top, 0);
 });
 
 test('read_position_tracking_ignores_scroll_events_caused_by_resizing_the_old_scroller', async () => {

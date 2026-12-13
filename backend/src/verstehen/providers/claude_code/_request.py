@@ -97,11 +97,20 @@ def tool_name_key(block: dict[str, JsonValue]) -> str:
 def prepare(
     body: dict[str, JsonValue],
 ) -> tuple[dict[str, JsonValue], list[ToolDefinition], dict[str, str]]:
+    messages = _OBJECTS.validate_python(body.get("messages"), strict=True)
+    if any(message.get("role") == "system" for message in messages):
+        raise UserError(
+            "The SDK transport cannot preserve inline system history; it will not flatten it."
+        )
     definitions: list[ToolDefinition] = []
     tools = _OBJECTS.validate_python(body.get("tools", []), strict=True)
     for tool in tools:
         if tool.get("type", "custom") != "custom":
             raise UserError("Claude Code relay does not support provider-native tools.")
+        if tool.get("strict") is True or "cache_control" in tool:
+            raise UserError(
+                "SDK MCP tools do not expose API tool strict/cache-control overrides; use Pydantic validation and SDK caching."
+            )
         definitions.append(
             ToolDefinition(
                 name=text_value(tool.get("name")),
@@ -111,7 +120,6 @@ def prepare(
         )
     manifest, names = catalog(definitions)
     historical: set[str] = set()
-    messages = _OBJECTS.validate_python(body.get("messages"), strict=True)
     for message in messages:
         for block in tool_blocks(message.get("content")):
             historical.add(text_value(block.get(tool_name_key(block))))
@@ -122,15 +130,11 @@ def prepare(
         ]
     )
     forward = {original: alias for alias, original in all_names.items()}
-    for tool in tools:
-        tool["name"] = forward[text_value(tool.get("name"))]
     for message in messages:
         for block in tool_blocks(message.get("content")):
             key = tool_name_key(block)
             block[key] = forward[text_value(block.get(key))]
-    result: dict[str, JsonValue] = {**body, "messages": [*messages], "stream": True}
-    if "tools" in body:
-        result["tools"] = [*tools]
+    result: dict[str, JsonValue] = {**body, "messages": [*messages]}
     choice = result.get("tool_choice")
     if isinstance(choice, dict) and choice.get("type") == "tool":
         choice["name"] = forward[text_value(choice.get("name"))]
@@ -154,12 +158,12 @@ def extra_body(desired: dict[str, JsonValue]) -> dict[str, JsonValue]:
     body = {
         key: value
         for key, value in desired.items()
-        if key not in {"model", "messages", "system", "metadata"}
+        if key not in {"model", "messages", "system", "metadata", "tools", "thinking"}
     }
-    body.setdefault("tools", [])
-    body.setdefault("thinking", {"type": "disabled"})
-    if object_value(body["thinking"]).get("type") == "disabled":
-        body.setdefault("context_management", {"edits": []})
+    output = object_value(body.pop("output_config", {}))
+    output.pop("effort", None)
+    if output:
+        body["output_config"] = output
     return body
 
 
