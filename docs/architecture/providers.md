@@ -98,7 +98,9 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   which uses the model ID as its display label. It skips known incompatible families (embedding,
   moderation, media, realtime, Chat Completions search and legacy completions).
   Pydantic AI's resolved profile supplies
-  thinking levels, image support and context window; missing pricing data never hides a model.
+  thinking levels, image support and context window, and shapes each request; missing pricing
+  data never hides a model. A `gpt-N.M-<family>` model Pydantic AI doesn't know as reasoning
+  uses its family's newest known version (`gpt-6.3-astra` resolves as `gpt-6.2-astra`).
   A stateless request keeps its newest images within 30 MiB and replaces
   older ones with a note; an HTTP 413 surfaces as "request too large". A refused login renewal (any 4xx except 429 from the token endpoint)
   marks the account "sign in again" and logs OpenAI's error code; server errors, 429, and network

@@ -755,6 +755,34 @@ def test_catalog_uses_resolved_image_support_and_explicit_reasoning_efforts(
         asyncio.run(adapter.close())
 
 
+@pytest.mark.parametrize(
+    "model_id", ["gpt-6.3-astra", "gpt-6.9-sol", "gpt-6.3-astra-2027-01-05"]
+)
+def test_catalog_resolves_unknown_reasoning_models_as_their_newest_known_family(
+    tmp_path: Path, model_id: str
+):
+    store = CredentialsStore(tmp_path)
+    stored = store.sign_in(credentials())
+    adapter = ChatGPTAccountAdapter(store)
+    try:
+        model = catalog_model(model_id, model_id, adapter.provider(stored.id))
+        assert model.thinking_levels == ["low", "medium", "high", "xhigh"]
+        assert model.default_thinking_level == "medium"
+    finally:
+        asyncio.run(adapter.close())
+
+
+def test_catalog_keeps_unknown_families_without_reasoning(tmp_path: Path):
+    store = CredentialsStore(tmp_path)
+    stored = store.sign_in(credentials())
+    adapter = ChatGPTAccountAdapter(store)
+    try:
+        model = catalog_model("gpt-4.1-mini", "Mini", adapter.provider(stored.id))
+        assert model.thinking_levels == []
+    finally:
+        asyncio.run(adapter.close())
+
+
 def test_catalog_defaults_to_low_before_minimal_when_medium_is_unsupported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

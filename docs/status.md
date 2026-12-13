@@ -1,9 +1,13 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-13 (background job failures and frontend simplification).
+> PRs. Last update: 2026-12-13 (newer ChatGPT model versions, background job failures and frontend
+> simplification).
 
 ## Where we are
+
+- **Newer ChatGPT model versions** such as `gpt-6.3-astra` get thinking levels and request
+  settings from their family's newest version Pydantic AI knows. See [providers](architecture/providers.md).
 
 - **[Simplification, wave 5](plans/simplification.md)** replaces hidden question measurements
   with a responsive grid, shares launch checks, proposal actions, settings controls and graph
