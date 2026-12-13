@@ -169,6 +169,7 @@ class ChatGPTAccountAdapter:
         if status in (401, 403) or oauth_error == "invalid_grant":
             self.credentials_store.mark_unavailable(account_id, SIGN_IN_REASON)
             return AccountUnavailable(SIGN_IN_REASON)
+        logger.warning("ChatGPT request failed: %s: %s", type(error).__name__, error)
         return AccountUnavailable(
             "ChatGPT could not be reached. Try again.", "unavailable"
         )

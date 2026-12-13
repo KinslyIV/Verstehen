@@ -593,6 +593,22 @@ def test_token_renewal_server_error_or_rate_limit_stays_retryable(
     assert reason is None
 
 
+def test_unexplained_failure_logs_the_provider_error(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    store = CredentialsStore(tmp_path)
+    stored = store.sign_in(credentials())
+    adapter = ChatGPTAccountAdapter(store)
+    try:
+        failure = adapter.unavailable(stored.id, ValueError("stream said no"))
+        assert (
+            failure.state == "unavailable" and "could not be reached" in failure.reason
+        )
+        assert "ChatGPT request failed: ValueError: stream said no" in caplog.text
+    finally:
+        asyncio.run(adapter.close())
+
+
 def test_refused_token_renewal_stops_an_inference_request(tmp_path: Path):
     async def scenario():
         store = CredentialsStore(tmp_path)
