@@ -1,3 +1,4 @@
+import re
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
@@ -18,6 +19,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model, ModelRequestParameters, StreamedResponse
 from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.profiles import ModelProfile
 from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.providers.openai_chatgpt import (
     CredentialsRefreshError,
@@ -34,8 +36,28 @@ if TYPE_CHECKING:
     from verstehen.providers.chatgpt.adapter import ChatGPTAccountAdapter
 
 
+VERSIONED_FAMILY = re.compile(r"gpt-(\d+)\.(\d+)-([a-z]+)")
+
+
+def known_family_profile(model_name: str) -> ModelProfile | None:
+    """Resolve a reasoning model newer than Pydantic AI as its family's newest known version."""
+    profile = OpenAIChatGPTProvider.model_profile(model_name)
+    match = VERSIONED_FAMILY.match(model_name)
+    if match is None or (profile and profile.get("supports_thinking")):
+        return profile
+    major, minor, family = match.groups()
+    for older in range(int(minor) - 1, -1, -1):
+        version = f"{major}.{older}" if older else major
+        known = OpenAIChatGPTProvider.model_profile(f"gpt-{version}-{family}")
+        if known and known.get("supports_thinking"):
+            return known
+    return profile
+
+
 class AccountProvider(OpenAIChatGPTProvider):
     """Keep Pydantic AI's refresh lifecycle, checking account removal at dispatch."""
+
+    model_profile = staticmethod(known_family_profile)
 
     def __init__(
         self, source: AccountCredentialSource, http_client: httpx2.AsyncClient
