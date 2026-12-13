@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent, server } from 'vitest/browser';
@@ -435,6 +436,8 @@ test('delayed_rename_does_not_overwrite_next_sessions_header_title', async () =>
 	await expect.element(header.getByRole('button', { name: 'Geometry', exact: true })).toBeVisible();
 
 	deferred.resolve({ id: 'one', title: 'Calculus' });
+	await deferred.promise;
+	await tick();
 	await expect.element(header.getByRole('button', { name: 'Geometry', exact: true })).toBeVisible();
 	await expect
 		.element(header.getByRole('button', { name: 'Calculus', exact: true }))

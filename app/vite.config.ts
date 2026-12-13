@@ -166,6 +166,11 @@ export default defineConfig({
 						headless: true,
 						screenshotDirectory: '.svelte-kit/vitest',
 						commands: {
+							async refusePdf({ page }, status: number) {
+								await page.route('**/test-pdf-refused', (route) => route.fulfill({ status }), {
+									times: 1
+								});
+							},
 							async setColorScheme({ page }, colorScheme: 'dark' | 'light') {
 								await page.emulateMedia({ colorScheme });
 							}

@@ -1,8 +1,7 @@
 <script lang="ts">
 	import type { SourceEntry, SourceFolder } from '#lib/api/client.js';
-	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { deleteFailureText, nameList } from './delete-copy.js';
+	import ConfirmDeleteDialog from './confirm-delete-dialog.svelte';
+	import { nameList } from './delete-copy.js';
 
 	let {
 		sources,
@@ -16,49 +15,28 @@
 		onclose: () => void;
 	} = $props();
 	let deleteSessions = $state(false);
-	let busy = $state(false);
-	let failure = $state('');
 	const chats = $derived(sources.filter((source) => source.kind === 'chat'));
 	const names = $derived([
 		...sources.map((source) => source.label ?? source.id),
 		...folders.map((folder) => folder.name)
 	]);
-
-	async function run() {
-		if (busy) return;
-		busy = true;
-		failure = '';
-		try {
-			await ondelete(deleteSessions);
-			onclose();
-		} catch (cause) {
-			failure = deleteFailureText(cause);
-		} finally {
-			busy = false;
-		}
-	}
 </script>
 
-<Dialog.Root
-	open
-	onOpenChange={(open) => {
-		if (!open && !busy) onclose();
+<ConfirmDeleteDialog
+	label="Delete sources"
+	testid="delete-source-dialog"
+	prefix="source-"
+	title="Delete selected sources and folders?"
+	names={nameList(names)}
+	namesTestid="source-deletion-names"
+	retry="confirm"
+	action={async () => {
+		await ondelete(deleteSessions);
+		onclose();
 	}}
+	{onclose}
 >
-	<Dialog.Content
-		showCloseButton={false}
-		class="sm:max-w-lg"
-		aria-label="Delete sources"
-		data-testid="delete-source-dialog"
-	>
-		<Dialog.Header>
-			<Dialog.Title class="text-sm text-destructive">
-				Delete selected sources and folders?
-			</Dialog.Title>
-			<Dialog.Description class="font-mono text-foreground" data-testid="source-deletion-names">
-				{nameList(names)}
-			</Dialog.Description>
-		</Dialog.Header>
+	{#snippet children(busy)}
 		{#if sources.length > 0}
 			<p class="text-sm text-muted-foreground" data-testid="source-deletion-contributions">
 				Removes these sources’ contributions to propositions and reasoning chains. Knowledge
@@ -90,21 +68,5 @@
 				</span>
 			</label>
 		{/if}
-		{#if failure}
-			<p role="alert" data-testid="source-delete-failure" class="text-xs">{failure}</p>
-		{/if}
-		<Dialog.Footer>
-			<Button variant="ghost" data-testid="source-delete-cancel" disabled={busy} onclick={onclose}>
-				Cancel
-			</Button>
-			<Button
-				variant="destructive"
-				data-testid="source-delete-confirm"
-				disabled={busy}
-				onclick={() => void run()}
-			>
-				{busy ? 'Deleting…' : failure ? 'Try again' : 'Delete'}
-			</Button>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
+	{/snippet}
+</ConfirmDeleteDialog>

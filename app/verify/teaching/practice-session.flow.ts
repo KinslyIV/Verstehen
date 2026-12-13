@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '../fixtures';
+import { expectSubmitInsideDock } from '../questions';
 
 test.use({
 	script: async ({ client }, use, info) => {
@@ -75,6 +76,21 @@ test('practice-session', async ({ page, request }) => {
 	await expect(dock).toBeHidden();
 	await page.screenshot({ path: test.info().outputPath('collapsed.png'), animations: 'disabled' });
 	await bar.click();
+	await expect(field).toHaveValue('Bring down the exponent');
+
+	const desktop = page.viewportSize()!;
+	await page.setViewportSize({ width: 360, height: 780 });
+	await expect(page.getByTestId('phone-heading')).toBeVisible();
+	await expect(field).toBeInViewport({ ratio: 1 });
+	await expect(field).toHaveValue('Bring down the exponent');
+	await expect(dock.getByText(/Differentiate/)).toBeInViewport();
+	await expectSubmitInsideDock(dock);
+	await page.screenshot({
+		path: test.info().outputPath('phone-practice.png'),
+		animations: 'disabled'
+	});
+	await page.setViewportSize(desktop);
+	await expect(page.getByTestId('phone-heading')).toBeHidden();
 	await expect(field).toHaveValue('Bring down the exponent');
 
 	// Esc opens the discard confirmation; Cancel keeps the problem.

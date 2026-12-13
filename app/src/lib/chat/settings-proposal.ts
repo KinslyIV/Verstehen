@@ -2,6 +2,7 @@ import type { Entry, ProposalOutcome } from '#lib/api/client.js';
 import { modelTabs, levelName } from '#lib/models/picks.js';
 import type { TerminalColors } from '#lib/code/theme.js';
 import { asObject } from '#lib/questions/question-input.js';
+import { parseProposalDetails } from './proposal-decision.svelte.js';
 
 /** The saved metadata of a `propose_settings_change` call; the backend's `chat/proposals.py` shapes. */
 export type SettingValue = boolean | number | string | null;
@@ -72,10 +73,7 @@ const previewKinds = [
 
 /** The proposal in a tool result's details; undefined when any item cannot be shown. */
 export function parseProposal(details: unknown): Proposal | undefined {
-	const raw = asObject(details);
-	const items: unknown = raw?.items;
-	if (typeof raw?.summary !== 'string' || !Array.isArray(items) || !items.length) return;
-	const readable = items.every((item) => {
+	return parseProposalDetails<Proposal>(asObject(details), (item) => {
 		const parsed = asObject(item);
 		const kind = asObject(parsed?.preview)?.kind;
 		return (
@@ -85,7 +83,6 @@ export function parseProposal(details: unknown): Proposal | undefined {
 			previewKinds.includes(kind)
 		);
 	});
-	return readable ? (raw as unknown as Proposal) : undefined;
 }
 
 /** Each decided proposal's saved outcome marker, by the proposing tool call's id. */

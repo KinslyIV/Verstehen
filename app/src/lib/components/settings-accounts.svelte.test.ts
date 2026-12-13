@@ -11,7 +11,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	getModels: vi.fn(),
 	refreshModels: vi.fn(),
 	getSettings: vi.fn(),
-	saveSettings: vi.fn(),
+	updateSettings: vi.fn(),
 	listChatGPTAccounts: vi.fn(),
 	getClaudeCode: vi.fn()
 }));
@@ -42,7 +42,9 @@ beforeEach(() => {
 		tested_version: '2.1.327'
 	});
 	vi.mocked(api.getSettings).mockResolvedValue(structuredClone(testSettings));
-	vi.mocked(api.saveSettings).mockImplementation(async (settings) => settings);
+	vi.mocked(api.updateSettings).mockImplementation(async (update) =>
+		update(structuredClone(testSettings))
+	);
 });
 
 test('the_antigravity_account_shows_its_state_and_why_it_cannot_be_used', async () => {
@@ -72,8 +74,9 @@ test('the_antigravity_background_switch_saves_only_its_own_flag', async () => {
 		.getByRole('region', { name: 'Antigravity account' })
 		.getByRole('switch', { name: 'Allow background use' })
 		.click();
-	expect(api.saveSettings).toHaveBeenCalledOnce();
-	expect(vi.mocked(api.saveSettings).mock.calls[0][0].background).toEqual({
+	expect(api.updateSettings).toHaveBeenCalledOnce();
+	const [update] = vi.mocked(api.updateSettings).mock.calls[0];
+	expect(update(structuredClone(testSettings)).background).toEqual({
 		chatgpt: true,
 		claude_code: true,
 		antigravity: false

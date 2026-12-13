@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import { isTerminalFocused } from '#lib/code/focus.js';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
 	import { sidebarSearch } from '#lib/session/sidebar-search.svelte.js';
 	import { useSidebar } from '#lib/components/ui/sidebar/context.svelte.js';
 
 	const sidebar = useSidebar();
+	afterNavigate(() => sidebar.setOpenMobile(false));
 
 	/** Ctrl or Cmd+Shift+F opens the sidebar or the phone drawer, then the search field takes focus. */
 	function focusSearch(event: KeyboardEvent) {

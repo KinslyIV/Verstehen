@@ -1,11 +1,17 @@
 import '../../routes/layout.css';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { server, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
 import PdfViewer from './pdf-viewer.svelte';
 import { openPdfDocument } from './pdf-loader.js';
 import { highlightPageMatches } from './pdf-search.js';
+
+declare module 'vitest/browser' {
+	interface BrowserCommands {
+		refusePdf: (status: number) => Promise<void>;
+	}
+}
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
@@ -327,7 +333,7 @@ for (const [status, message] of [
 	[415, 'Preview not supported for this file type.']
 ] as const) {
 	test(`http_${status}_shows_a_clear_file_error`, async () => {
-		vi.spyOn(window, 'fetch').mockResolvedValue(new Response('{}', { status }));
+		await server.commands.refusePdf(status);
 		vi.mocked(api.sessionFileContentUrl).mockReturnValue('/test-pdf-refused');
 		const screen = await mount();
 		await expect.element(screen.getByText(message, { exact: false })).toBeVisible();

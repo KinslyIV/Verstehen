@@ -5,10 +5,13 @@
 	import { ApiError, createSession, type ToolResult } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SetupDialog from '#lib/components/setup-dialog.svelte';
-	import { models as modelCatalog } from '#lib/models/catalog.svelte.js';
-	import { slotsComplete } from '#lib/models/picks.js';
 	import { asObject } from '#lib/questions/question-input.js';
-	import { OPENING_FAILURE, stashOpening } from '#lib/session/opening.js';
+	import {
+		launchFailure,
+		modelsReady,
+		needsModelSetup,
+		stashOpening
+	} from '#lib/session/opening.js';
 
 	interface PreparedProposition {
 		id: string;
@@ -59,43 +62,60 @@
 	let created: { callId: string; id: string; note: string | null } | undefined;
 	let requestIds: { callId: string; primary: string; fallback: string } | undefined;
 
-	function launchStorageKey(callId: string): string {
-		return `verstehen.prepare-launch.${sessionId ?? ''}.${callId}`;
+	const launchKey = (callId: string) => `verstehen.prepare-launch.${sessionId ?? ''}.${callId}`;
+
+	function storedIds(callId: string): { primary?: unknown; fallback?: unknown } | null {
+		try {
+			return JSON.parse(sessionStorage.getItem(launchKey(callId)) ?? 'null');
+		} catch {
+			return null;
+		}
 	}
 
-	function resolveRequestIds(callId: string): {
-		callId: string;
-		primary: string;
-		fallback: string;
-	} {
+	/** The attempt's request ids, kept across remounts so a retry never makes a second session. */
+	function requestIdsFor(callId: string): { callId: string; primary: string; fallback: string } {
 		if (requestIds?.callId === callId) return requestIds;
-		try {
-			const stored = JSON.parse(sessionStorage.getItem(launchStorageKey(callId)) ?? 'null');
-			if (typeof stored?.primary === 'string' && typeof stored?.fallback === 'string') {
-				requestIds = { callId, primary: stored.primary, fallback: stored.fallback };
-				return requestIds;
-			}
-		} catch {
-			// Ignore unreadable storage and mint fresh IDs.
-		}
-		requestIds = { callId, primary: crypto.randomUUID(), fallback: crypto.randomUUID() };
+		const { primary, fallback } = storedIds(callId) ?? {};
+		requestIds =
+			typeof primary === 'string' && typeof fallback === 'string'
+				? { callId, primary, fallback }
+				: { callId, primary: crypto.randomUUID(), fallback: crypto.randomUUID() };
 		try {
 			sessionStorage.setItem(
-				launchStorageKey(callId),
+				launchKey(callId),
 				JSON.stringify({ primary: requestIds.primary, fallback: requestIds.fallback })
 			);
 		} catch {
-			// Ignore storage errors; in-memory IDs still guard same-mount retries.
+			return requestIds;
 		}
 		return requestIds;
 	}
 
-	function clearStoredRequestIds(callId: string): void {
+	function forgetRequestIds(callId: string): void {
 		requestIds = undefined;
 		try {
-			sessionStorage.removeItem(launchStorageKey(callId));
+			sessionStorage.removeItem(launchKey(callId));
 		} catch {
-			// Ignore storage errors after navigation completes.
+			return;
+		}
+	}
+
+	async function createWithFallback(ids: { primary: string; fallback: string }) {
+		const create = (folder: string | undefined, requestId: string) =>
+			createSession(
+				title ?? openingPrompt,
+				null,
+				propositions.length ? { propositions } : undefined,
+				kind,
+				folder,
+				requestId
+			);
+		try {
+			return { id: (await create(folderId, ids.primary)).id, note: null };
+		} catch (cause) {
+			if (!(cause instanceof ApiError && cause.status === 400 && folderId)) throw cause;
+			const { id } = await create(undefined, ids.fallback);
+			return { id, note: `${cause.message} Started at the top level instead.` };
 		}
 	}
 
@@ -103,46 +123,22 @@
 		if (!openingPrompt || busy) return;
 		busy = true;
 		error = null;
+		const callId = result.tool_call_id;
 		try {
-			const catalog = await modelCatalog.load();
-			if (!catalog) throw new Error(modelCatalog.error ?? 'Models could not be loaded.');
-			if (!slotsComplete(catalog.slots)) {
+			if (!(await modelsReady())) {
 				setup = true;
 				return;
 			}
-			if (created?.callId !== result.tool_call_id) {
-				const ids = resolveRequestIds(result.tool_call_id);
-				const sessionTitle = title ?? openingPrompt;
-				const graphContext = propositions.length ? { propositions } : undefined;
-				let res: { id: string };
-				let fallbackNote: string | null = null;
-				try {
-					res = await createSession(sessionTitle, null, graphContext, kind, folderId, ids.primary);
-				} catch (cause) {
-					if (cause instanceof ApiError && cause.status === 400 && folderId) {
-						res = await createSession(
-							sessionTitle,
-							null,
-							graphContext,
-							kind,
-							undefined,
-							ids.fallback
-						);
-						fallbackNote = `${cause.message} Started at the top level instead.`;
-					} else {
-						throw cause;
-					}
-				}
-				created = { callId: result.tool_call_id, id: res.id, note: fallbackNote };
-				folderNote = fallbackNote;
+			if (created?.callId !== callId) {
+				created = { callId, ...(await createWithFallback(requestIdsFor(callId))) };
+				folderNote = created.note;
 			}
 			stashOpening(created.id, openingPrompt, false, created.note);
 			await goto(resolve('/(lesson)/session/[id]', { id: created.id }));
-			clearStoredRequestIds(result.tool_call_id);
+			forgetRequestIds(callId);
 		} catch (cause) {
-			if (cause instanceof ApiError && cause.code === 'models_not_configured') setup = true;
-			else if (cause instanceof ApiError) error = cause.reason ?? cause.message;
-			else error = OPENING_FAILURE;
+			if (needsModelSetup(cause)) setup = true;
+			else error = launchFailure(cause);
 		} finally {
 			busy = false;
 		}

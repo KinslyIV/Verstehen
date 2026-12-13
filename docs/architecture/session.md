@@ -63,6 +63,13 @@ Frontend, `app/src/`:
   `TurnService` skips probe handoffs for `chat`, `SessionService` reports `coverage = None`, and
   `turn-settled` carries `kind` so plugin observers ignore Chat turns while sidebar/stats refresh
   normally.
+- **Session launch.** New sessions, prepared sessions and station practice share model readiness,
+  opening-message storage and launch errors in `opening.ts`. Prepared cards keep the two request
+  IDs in session storage until navigation succeeds. Retrying a lost reply after a reload reuses
+  the same ID. Starting outside a missing folder uses a separate ID because the request changed.
+- **Proposal cards.** Graph and settings cards share `ProposalDecision` for selections, pending
+  actions, errors and replies. The saved outcome in the transcript takes precedence over a local
+  reply. Each card still interprets its own item details and handles the effects of applying them.
 - **Settings proposals** (`api/proposals.py`). Apply and dismiss re-read the proposal
   from the saved tool result and refuse while a turn, compaction, or another apply runs. Apply
   checks each ticked item against its snapshot, writes it through `ProviderService`, the prompt

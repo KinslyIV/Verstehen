@@ -1149,22 +1149,36 @@ test('a_raced_steer_409_keeps_images_in_the_composer_when_the_model_takes_none',
 	expect(controller.queuedSteers).toEqual([]);
 	models.reset();
 });
+const coverage = {
+	total_messages: 2,
+	covered_count: 2,
+	uncovered_count: 0,
+	covered_tokens: 10,
+	uncovered_tokens: 0,
+	running: false,
+	last_folded_at: null,
+	failure_reason: null,
+	unreadable_reason: null
+};
 test('refreshing_coverage_resolves_after_the_read_is_applied_to_the_record', async () => {
 	await controller.load();
-	const coverage = {
-		total_messages: 2,
-		covered_count: 2,
-		uncovered_count: 0,
-		covered_tokens: 10,
-		uncovered_tokens: 0,
-		running: false,
-		last_folded_at: null,
-		failure_reason: null,
-		unreadable_reason: null
-	};
 	vi.mocked(api.getSessionCoverage).mockResolvedValue(coverage);
 	await controller.refreshCoverage();
 	expect(controller.record?.coverage).toEqual(coverage);
+});
+
+test('a_late_code_session_snapshot_keeps_the_latest_coverage_read', async () => {
+	const snapshot = { ...record([], false, 'code'), coverage: null };
+	vi.mocked(api.getSession).mockResolvedValueOnce(snapshot);
+	await controller.load();
+	const delayed = Promise.withResolvers<api.SessionDetail>();
+	vi.mocked(api.getSession).mockReturnValueOnce(delayed.promise);
+	const refresh = controller.synchronize();
+	vi.mocked(api.getSessionCoverage).mockResolvedValueOnce(coverage);
+	await controller.refreshCoverage();
+	delayed.resolve({ ...snapshot, title: 'Updated' });
+	await refresh;
+	expect(controller.record).toMatchObject({ title: 'Updated', coverage });
 });
 
 test('a_failed_completion_read_is_polled_every_two_seconds_until_the_ring_settles', async () => {
