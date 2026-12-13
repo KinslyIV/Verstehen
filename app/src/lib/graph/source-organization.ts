@@ -27,16 +27,27 @@ export function placementOf(
 	return Object.hasOwn(placements, id) ? placements[id] : undefined;
 }
 
-export function folderIsEmpty(
-	organization: SourceOrganization,
-	id: string,
-	sourceIds: ReadonlySet<string>
-): boolean {
-	return (
-		!foldersOf(organization).some((folder) => folder.parent_id === id) &&
-		![...sourceIds].some((sourceId) => placementOf(organization, sourceId)?.folder_id === id)
-	);
+export const placedFolderId = (organization: SourceOrganization, id: string | null) =>
+	id === null ? null : (placementOf(organization, id)?.folder_id ?? null);
+
+/** The folder and the folders above it, nearest first; stops at a missing folder or a cycle. */
+export function folderPath(organization: SourceOrganization, id: string | null): SourceFolder[] {
+	const path: SourceFolder[] = [];
+	const seen = new Set<string>();
+	for (let next = id; next !== null && !seen.has(next);) {
+		seen.add(next);
+		const folder = foldersOf(organization).find((candidate) => candidate.id === next);
+		if (!folder) break;
+		path.push(folder);
+		next = folder.parent_id;
+	}
+	return path;
 }
+
+/** True when the folder holds no subfolder and nothing is placed in it. */
+export const folderIsEmpty = (organization: SourceOrganization, id: string) =>
+	!foldersOf(organization).some((folder) => folder.parent_id === id) &&
+	!Object.values(organization.placements ?? {}).some((placement) => placement.folder_id === id);
 
 /** False when the move would put a folder inside itself or one of its descendants. */
 export function canMoveFolder(
@@ -44,34 +55,14 @@ export function canMoveFolder(
 	id: string,
 	parentId: string | null
 ): boolean {
-	const seen = new Set<string>([id]);
-	for (let next = parentId; next !== null;) {
-		if (seen.has(next)) return false;
-		seen.add(next);
-		const folder = foldersOf(organization).find((candidate) => candidate.id === next);
-		if (!folder) return false;
-		next = folder.parent_id;
-	}
-	return true;
+	if (parentId === null) return true;
+	const path = folderPath(organization, parentId);
+	return path.at(-1)?.parent_id === null && !path.some((folder) => folder.id === id);
 }
 
 /** The folder, its descendant folders, and every source placed in any of them. */
 export function folderEntries(directory: SourceDirectory, id: string) {
-	const folders = new Set([id]);
-	for (const folder of foldersOf(directory.organization)) {
-		const seen = new Set<string>();
-		let parent = folder.parent_id;
-		while (parent !== null && !seen.has(parent)) {
-			if (parent === id) {
-				folders.add(folder.id);
-				break;
-			}
-			seen.add(parent);
-			parent =
-				foldersOf(directory.organization).find((candidate) => candidate.id === parent)?.parent_id ??
-				null;
-		}
-	}
+	const folders = new Set(folderAndDescendants(directory.organization, id));
 	return {
 		folders: [...folders],
 		sources: directory.sources
@@ -118,17 +109,7 @@ export function toggleSourceEntries(
 		apply(folders, entries.folders);
 	}
 	const all = foldersOf(directory.organization);
-	const depth = (folderId: string) => {
-		let levels = 0;
-		let parent = all.find((folder) => folder.id === folderId)?.parent_id;
-		const seen = new Set<string>();
-		while (parent && !seen.has(parent)) {
-			seen.add(parent);
-			levels++;
-			parent = all.find((folder) => folder.id === parent)?.parent_id;
-		}
-		return levels;
-	};
+	const depth = (folderId: string) => folderPath(directory.organization, folderId).length;
 	for (const folder of [...all].sort((a, b) => depth(b.id) - depth(a.id))) {
 		const childFolders = all.filter((child) => child.parent_id === folder.id);
 		const childSources = directory.sources.filter(
@@ -155,16 +136,9 @@ export function sourceNameMatches(
 	if (!query.trim()) return true;
 	if (fuzzyScore(query, label ?? '') !== null) return true;
 	if (!directory) return false;
-	let parent = placementOf(directory.organization, id)?.folder_id ?? null;
-	const seen = new Set<string>();
-	while (parent !== null && !seen.has(parent)) {
-		seen.add(parent);
-		const folder = foldersOf(directory.organization).find((candidate) => candidate.id === parent);
-		if (!folder) break;
-		if (fuzzyScore(query, folder.name) !== null) return true;
-		parent = folder.parent_id;
-	}
-	return false;
+	return folderPath(directory.organization, placedFolderId(directory.organization, id)).some(
+		(folder) => fuzzyScore(query, folder.name) !== null
+	);
 }
 
 export interface DraggedEntry {
@@ -348,20 +322,11 @@ export function graphFolderIds(
 	organization: SourceOrganization,
 	graphSourceIds: ReadonlySet<string>
 ): Set<string> {
-	const listed = new Set<string>();
-	const folders = foldersOf(organization);
-	const folderIds = new Set(folders.map((folder) => folder.id));
-	for (const sourceId of graphSourceIds) {
-		let folder = placementOf(organization, sourceId)?.folder_id ?? null;
-		const seen = new Set<string>();
-		while (folder !== null && folderIds.has(folder) && !seen.has(folder)) {
-			seen.add(folder);
-			listed.add(folder);
-			const current: string = folder;
-			folder = folders.find((candidate) => candidate.id === current)?.parent_id ?? null;
-		}
-	}
-	return listed;
+	return new Set(
+		[...graphSourceIds].flatMap((sourceId) =>
+			folderPath(organization, placedFolderId(organization, sourceId)).map((folder) => folder.id)
+		)
+	);
 }
 
 /** Ticking a folder includes its listed subfolders; unticking removes them. */
@@ -406,10 +371,9 @@ export function graphFolderVisibleIds(input: {
 	if (active.size === 0) return null;
 	const visible = new Set<string>();
 	for (const id of input.propositionIds) {
-		const shown = (input.nodeSources[id] ?? []).some((source) => {
-			const folder = placementOf(input.organization, source)?.folder_id ?? null;
-			return folder !== null && active.has(folder);
-		});
+		const shown = (input.nodeSources[id] ?? []).some((source) =>
+			active.has(placedFolderId(input.organization, source) ?? '')
+		);
 		if (shown) visible.add(id);
 	}
 	for (const link of input.impLinks) {

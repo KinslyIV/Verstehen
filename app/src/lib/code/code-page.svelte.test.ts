@@ -313,7 +313,7 @@ test('the_top_bar_shows_the_coverage_ring_and_rereads_coverage_when_a_turn_settl
 	window.dispatchEvent(new CustomEvent('verstehen:sessions-changed', { detail: 'other-session' }));
 	window.dispatchEvent(new CustomEvent('verstehen:sessions-changed', { detail: 's1' }));
 	await expect.element(ring).toHaveAttribute('data-fill', '0.75');
-	expect(getSessionCoverage).toHaveBeenLastCalledWith('s1');
+	expect(getSessionCoverage).toHaveBeenLastCalledWith('s1', expect.any(AbortSignal));
 });
 
 test('coverage_rereads_keep_one_request_in_flight_and_one_follow_up_with_the_newest_answer_last', async () => {

@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { Check, CircleAlert, CircleSlash } from '@lucide/svelte';
-	import { SvelteSet } from 'svelte/reactivity';
 	import {
-		ApiError,
 		announceSavedSettings,
 		applySettingsProposal,
 		dismissSettingsProposal,
@@ -11,6 +9,7 @@
 	} from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import ProposalShell from './proposal-shell.svelte';
+	import { ProposalDecision, type ProposalAction } from './proposal-decision.svelte.js';
 	import McpCommandChange from './mcp-command-change.svelte';
 	import PromptChange from './prompt-change.svelte';
 	import TerminalChange from './terminal-change.svelte';
@@ -35,16 +34,13 @@
 		clientMode() !== 'remote' ||
 			!proposal?.items.some((item) => item.preview.kind === 'terminal_appearance')
 	);
-	const unticked = new SvelteSet<string>();
+	const decision = new ProposalDecision(() => ({ result, saved }));
+	const { unticked } = decision;
 	const ticked = $derived(
 		proposal?.items.filter((item) => !unticked.has(item.id)).map((item) => item.id) ?? []
 	);
-	let pending = $state<'apply' | 'dismiss'>();
-	let error = $state<string | null>(null);
-	let replied = $state.raw<ProposalOutcome>();
-	const outcome = $derived(
-		saved ?? (replied?.tool_call_id === result.tool_call_id ? replied : undefined)
-	);
+	const outcome = $derived(decision.outcome);
+	const pending = $derived(decision.pending);
 
 	const statuses = {
 		applied: { label: 'Applied', icon: Check, tone: 'text-foreground' },
@@ -66,25 +62,14 @@
 		return outcome?.items.find((item) => item.id === id);
 	}
 
-	async function decide(action: 'apply' | 'dismiss') {
-		if (pending) return;
-		pending = action;
-		error = null;
+	async function decide(action: ProposalAction) {
 		const callId = result.tool_call_id;
-		try {
-			replied =
-				action === 'apply'
-					? await applySettingsProposal(sessionId, callId, ticked)
-					: await dismissSettingsProposal(sessionId, callId);
-			if (appliedTerminalAppearance(replied)) void announceSavedSettings().catch(() => {});
-		} catch (cause) {
-			error =
-				cause instanceof ApiError
-					? cause.message
-					: "Couldn't reach Verstehen. Reload to check whether this was saved, then try again.";
-		} finally {
-			pending = undefined;
-		}
+		const replied = await decision.decide(action, () =>
+			action === 'apply'
+				? applySettingsProposal(sessionId, callId, ticked)
+				: dismissSettingsProposal(sessionId, callId)
+		);
+		if (replied && appliedTerminalAppearance(replied)) void announceSavedSettings().catch(() => {});
 	}
 </script>
 
@@ -92,9 +77,7 @@
 	prefix="settings-proposal"
 	label="Settings proposal"
 	summary={proposal?.summary}
-	decided={!!outcome}
-	{pending}
-	{error}
+	{decision}
 	disabled={!onLaptop}
 	canApply={!!ticked.length}
 	ondecide={(action) => void decide(action)}
@@ -114,10 +97,7 @@
 								class="mt-0.5 size-4 shrink-0 accent-primary"
 								checked={!unticked.has(item.id)}
 								disabled={!!pending || !onLaptop}
-								onchange={(event) => {
-									if (event.currentTarget.checked) unticked.delete(item.id);
-									else unticked.add(item.id);
-								}}
+								onchange={(event) => decision.tick(item.id, event.currentTarget.checked)}
 							/>
 							<span class="min-w-0 wrap-anywhere">{itemTitle(item)}</span>
 						</label>

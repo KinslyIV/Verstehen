@@ -100,13 +100,35 @@ Compare production, tests and docs separately against the merged Wave 2 branch o
 Compare against `de62faa`. Run scoped graph, teaching, session and store checks and the affected
 graph, proposal, question and practice flows.
 
-## Later waves
+## 5. Frontend
 
-For each wave compare the relevant [LearnHarness specification](../learnharness/) with pinned
-code `069a6a11`, document differences, update the corresponding feature-map rows and run the
-named areas' checks and UI flows. Preserve the importer, macOS support and both demo runners.
+Compare against `4b4ead5`. Keep the importer, macOS support and both demo runners.
 
-5. Frontend: replace question width solving and character pinning with responsive CSS; test short,
-   tall, answered and practice cards on phone and desktop. Share API, settings, graph, launch and
-   proposal code without losing retry identity, Markdown streaming, PDF search, terminal eviction
-   or graph navigation. Areas: session, teaching, graph, shell, terminal.
+- Replace the width solver in LearnHarness `069a6a11` (`components/question-layout.ts`) and
+  character pinning with responsive layout. Keep the per-device switch, focus, height limits,
+  answer order and drafts. Check short, tall, answered and practice cards on phone and desktop.
+- Share request handling in the API client and repeated settings operations. Preserve pairing,
+  Markdown streaming, PDF search and terminal eviction.
+- Share session launch and proposal actions where retry identity and conflicts work the same.
+  Keep the graph's navigation and rendering behavior when removing repeated graph work.
+
+Run scoped session, teaching, graph, shell and terminal checks plus affected settings and sync
+checks. Exercise the question layout, practice, mobile lesson, chat proposal, session creation,
+file viewer, graph canvas, settings and Code flows. Record the layout difference in decisions
+and update the [feature map](../feature-map.md).
+
+### Wave 5 review checklist
+
+Measure production code, tests and file count separately. The initial estimates assumed every
+candidate could be deleted. Check actual callers, lifecycle and failure paths before each cut.
+
+| Area | Candidates | What to check |
+|---|---|---|
+| Question cards | Width solver, stand-in card, character anchors, height caps and resize observers in the thread and both docks | Short windows, long options and diagrams, focus, reading position, practice drafts, answered cards and the appearance switch |
+| API | JSON reads, writes and empty replies, paired file, proposal and account routes | Error payloads, response draining, authentication and streaming |
+| Settings | Shared loading and saving, switch rows, page and dialog navigation | Failed saves, local and server scope, permissions and keyboard navigation |
+| Graph | Three deletion dialogs, render controls, bitmap blur, label wrapping, save notifications, source ancestors and chain table | Destructive choices and partial failures, visual fidelity, Unicode labels, concurrent saves and navigation |
+| Launch and proposals | New session, prepared session and station practice, proposal busy state and decisions | Retry after reload, missing folders, conflicts and one opening message |
+| Shell and Code | Phase metadata, model selection, tab controls, coverage updates, terminal panes and agent choices | Phone drawer, active terminal, keyboard focus, polling and eviction |
+| Memory and files | Idle hooks, directory refresh, PDF text and search layers | Hidden-window eviction, streamed Markdown, stale listings, search highlights and scroll restoration |
+| Small modules | Sidebar, keyboard shortcuts, settings tools, file helpers, session utilities and Markdown components | Count app and plugin callers and check context boundaries before inlining |

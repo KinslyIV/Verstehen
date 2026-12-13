@@ -32,16 +32,14 @@
 	import FilesPanel from '#lib/files/files-panel.svelte';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
-	import CoverageRing from '#lib/graph/coverage-ring.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
 	import PlanDiagram from '#lib/teaching/plan-diagram.svelte';
 	import { derivePlanStatuses } from '#lib/teaching/plan.js';
 	import { setPlanPanel } from '#lib/teaching/plan-panel.js';
-	import { phaseLabel } from '#lib/teaching/phases.js';
 	import type { SessionController } from '#lib/session/controller.svelte.js';
+	import SessionPhaseMeta from '#lib/session/session-phase-meta.svelte';
 	import { SIDEBAR_COOKIE_NAME } from '#lib/components/ui/sidebar/constants.js';
-	import DrawerCloser from '#lib/components/drawer-closer.svelte';
-	import SearchShortcut from '#lib/components/search-shortcut.svelte';
+	import SidebarBehavior from '#lib/components/sidebar-behavior.svelte';
 	import ReconnectingLine from '#lib/components/reconnecting-line.svelte';
 	import PluginActions, { type ActionSurface } from '#lib/plugins/plugin-actions.svelte';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
@@ -67,6 +65,8 @@
 	const tablet = $derived(layout.tier === 'tablet');
 	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
+	const renameHandler = (controller: SessionController) => (title: string) =>
+		controller.patchRecord({ title });
 	let codeControls = $state.raw<Snippet | null>(null);
 	let codeFilesAvailable = $state(false);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
@@ -103,6 +103,7 @@
 	const shownPhoneTab = $derived(
 		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
 	);
+	const shownPhoneLabel = $derived(tabs.find((tab) => tab.value === shownPhoneTab)?.label);
 	const pluginViewName = $derived(
 		plugins.runtimes.get(page.params.id ?? '')?.views.find((view) => view.id === page.params.view)
 			?.name
@@ -201,12 +202,6 @@
 	});
 	onDestroy(() => settingsOverlay.close());
 
-	function renameHandler(controller: SessionController) {
-		return (title: string) => {
-			controller.patchRecord({ title });
-		};
-	}
-
 	function showPhoneTab(value: string | null) {
 		phoneTab = value;
 		if (value) activeTab = value;
@@ -244,47 +239,51 @@
 
 <svelte:window onkeydown={sideChatShortcut} />
 
-{#snippet planBody()}
-	{#if plan}
-		{#key plan}<PlanDiagram {plan} {statuses} />{/key}
-	{:else}
-		<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
-	{/if}
+{#snippet tabBody(value: string)}
+	<div class={value === 'plan' ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1'}>
+		{#if value === 'plan'}
+			{#if plan}
+				{#key plan}<PlanDiagram {plan} {statuses} />{/key}
+			{:else}
+				<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
+			{/if}
+		{:else if value === 'jobs'}
+			{#if watched}
+				<JobsPanel feed={watched.jobs} title={watched.record?.title ?? ''} />
+			{/if}
+		{:else if value === 'files'}
+			{#if sessionFiles}
+				{#key sessionFiles.sessionId}<FilesPanel
+						files={sessionFiles}
+						emptyMessage={isCodeSession
+							? 'Attach a folder or file to read it here beside your terminals.'
+							: undefined}
+						canAsk={!isCodeSession && (watched?.canAddReference ?? false)}
+						askDisabledReason="Max 5 quotes"
+						canSideChat={!isCodeSession && Boolean(watched?.record?.side_segments.current)}
+						onask={isCodeSession ? undefined : (reference) => watched?.addReference(reference)}
+						onsidechat={isCodeSession ? undefined : openSideChatWithQuote}
+					/>{/key}
+			{/if}
+		{:else if value === 'side-chat' && watched}
+			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
+		{:else}
+			<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
+		{/if}
+	</div>
 {/snippet}
-{#snippet jobsBody()}
-	{#if watched}
-		<JobsPanel feed={watched.jobs} title={watched.record?.title ?? ''} />
-	{/if}
-{/snippet}
-{#snippet activityBody()}
-	<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
-{/snippet}
-{#snippet filesBody()}
-	{#if sessionFiles}
-		{#key sessionFiles.sessionId}<FilesPanel
-				files={sessionFiles}
-				emptyMessage={isCodeSession
-					? 'Attach a folder or file to read it here beside your terminals.'
-					: undefined}
-				canAsk={!isCodeSession && (watched?.canAddReference ?? false)}
-				askDisabledReason="Max 5 quotes"
-				canSideChat={!isCodeSession && Boolean(watched?.record?.side_segments.current)}
-				onask={isCodeSession ? undefined : (reference) => watched?.addReference(reference)}
-				onsidechat={isCodeSession ? undefined : openSideChatWithQuote}
-			/>{/key}
-	{/if}
-{/snippet}
-{#snippet sideChatBody()}
-	{#if watched}
-		<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
-	{:else}
-		<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
-	{/if}
+{#snippet sessionTitle(controller: SessionController)}
+	{#key controller.id}
+		<RenameSession
+			id={controller.id}
+			title={controller.record?.title ?? ''}
+			onrenamed={renameHandler(controller)}
+		/>
+	{/key}
 {/snippet}
 
 <Sidebar.Provider bind:open={sidebarOpen} class="h-svh overflow-hidden">
-	<DrawerCloser />
-	<SearchShortcut />
+	<SidebarBehavior />
 	<Sidebar.Root collapsible="offcanvas">
 		<Sidebar.Header class="gap-5 p-4">
 			<span class="px-2 text-sm font-semibold tracking-tight">Verstehen</span>
@@ -390,20 +389,14 @@
 				{/if}
 				{#if !shownPhoneTab && inSession && watched?.record}
 					<div class="min-w-0 flex-1 px-2" data-testid="phone-heading">
-						{#key watched.id}
-							<RenameSession
-								id={watched.id}
-								title={watched.record.title}
-								onrenamed={renameHandler(watched)}
-							/>
-						{/key}
+						{@render sessionTitle(watched)}
 					</div>
 				{:else}
 					<span
 						class={shownPhoneTab ? 'sr-only' : 'min-w-0 flex-1 truncate px-2 text-sm font-medium'}
 						data-testid="phone-heading"
 					>
-						{shownPhoneTab ? tabs.find((tab) => tab.value === shownPhoneTab)?.label : heading}
+						{shownPhoneTab ? shownPhoneLabel : heading}
 					</span>
 				{/if}
 				{#if shownPhoneTab}<span class="flex-1"></span>{/if}
@@ -433,45 +426,12 @@
 				{#if inSession && watched?.record}
 					<div class="flex min-w-0 flex-1 items-center gap-3 px-2" data-testid="session-header">
 						<div class={cn('min-w-0', isCodeSession ? 'max-w-48 shrink-0' : 'max-w-md')}>
-							{#key watched.id}
-								<RenameSession
-									id={watched.id}
-									title={watched.record.title}
-									onrenamed={renameHandler(watched)}
-								/>
-							{/key}
+							{@render sessionTitle(watched)}
 						</div>
-						{#if watched.isPractice}
-							<span
-								data-testid="phase-chip"
-								data-phase="practice"
-								class="flex shrink-0 items-center gap-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-							>
-								<Dumbbell class="size-3" aria-hidden="true" /> Practice
-							</span>
-						{:else if watched.isChat}
-							<span
-								data-testid="phase-chip"
-								data-phase="chat"
-								class="flex shrink-0 items-center gap-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-							>
-								<MessageSquare class="size-3" aria-hidden="true" /> Chat
-							</span>
-						{:else if watched.isCode}
+						{#if watched.isCode}
 							{#if codeControls}{@render codeControls()}{/if}
 						{:else}
-							<span
-								data-testid="phase-chip"
-								data-phase={watched.phase}
-								class="shrink-0 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-							>
-								{phaseLabel[watched.phase]}
-							</span>
-							<CoverageRing
-								sessionId={watched.id}
-								coverage={watched.record.coverage}
-								onextract={() => watched?.refreshCoverage()}
-							/>
+							<SessionPhaseMeta controller={watched} />
 						{/if}
 					</div>
 				{:else}
@@ -547,25 +507,11 @@
 											</Tabs.Trigger>
 										{/each}
 									</Tabs.List>
-									{#if !isCodeSession}
-										<Tabs.Content value="plan" class="flex min-h-0 flex-1 flex-col">
-											{@render planBody()}
+									{#each tabs as { value } (value)}
+										<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
+											{@render tabBody(value)}
 										</Tabs.Content>
-										<Tabs.Content value="jobs" class="min-h-0 flex-1">
-											{@render jobsBody()}
-										</Tabs.Content>
-										<Tabs.Content value="activity" class="min-h-0 flex-1">
-											{@render activityBody()}
-										</Tabs.Content>
-										<Tabs.Content value="side-chat" class="min-h-0 flex-1">
-											{@render sideChatBody()}
-										</Tabs.Content>
-									{/if}
-									{#if sessionFiles}
-										<Tabs.Content value="files" class="min-h-0 flex-1">
-											{@render filesBody()}
-										</Tabs.Content>
-									{/if}
+									{/each}
 								</Tabs.Root>
 							</aside>
 						</Resizable.Pane>
@@ -575,20 +521,10 @@
 			{#if shownPhoneTab}
 				<section
 					class="absolute inset-0 z-10 flex flex-col bg-background"
-					aria-label={tabs.find((tab) => tab.value === shownPhoneTab)?.label}
+					aria-label={shownPhoneLabel}
 					data-testid="phone-tab-screen"
 				>
-					{#if shownPhoneTab === 'plan'}<div class="flex min-h-0 flex-1 flex-col">
-							{@render planBody()}
-						</div>
-					{:else if shownPhoneTab === 'jobs'}<div class="min-h-0 flex-1">{@render jobsBody()}</div>
-					{:else if shownPhoneTab === 'files'}<div class="min-h-0 flex-1">
-							{@render filesBody()}
-						</div>
-					{:else if shownPhoneTab === 'side-chat'}<div class="min-h-0 flex-1">
-							{@render sideChatBody()}
-						</div>
-					{:else}<div class="min-h-0 flex-1">{@render activityBody()}</div>{/if}
+					{@render tabBody(shownPhoneTab)}
 				</section>
 			{/if}
 		</div>

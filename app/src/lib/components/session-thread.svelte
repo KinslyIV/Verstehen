@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { ArrowRight, Dumbbell, LoaderCircle, MessageSquare } from '@lucide/svelte';
+	import { ArrowRight, LoaderCircle } from '@lucide/svelte';
 	import * as Scroller from '#lib/components/ui/message-scroller/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
@@ -29,19 +29,11 @@
 	import TurnMinimap from '#lib/session/turn-minimap.svelte';
 	import { turnTicks } from '#lib/session/turn-minimap.js';
 	import { compactionDividers, cutDividerText } from '#lib/session/compaction.js';
-	import { phaseLabel } from '#lib/teaching/phases.js';
 	import { workingStatus } from '#lib/session/working-status.js';
 	import { copyableAssistantText, formatMessageTime } from '#lib/session/message-meta.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import { adaptiveQuestionLayout } from '#lib/layout/adaptive-question-layout.svelte.js';
-	import { transcriptWidth } from '#lib/layout/transcript-width.svelte.js';
-	import {
-		dockContainerMax,
-		layoutFontKey,
-		questionCardGeometry,
-		rootRem,
-		type QuestionLayout
-	} from '#lib/questions/question-layout.js';
+	import { WIDE_DOCK_REM } from '#lib/questions/question-layout.svelte.js';
 	import { cn } from '#lib/utils.js';
 	import MessageCopyButton from './message-copy-button.svelte';
 	import PhaseDivider from '#lib/teaching/phase-divider.svelte';
@@ -49,7 +41,7 @@
 	import MarkerCard from '#lib/jobs/marker-card.svelte';
 	import ImageCard from '#lib/teaching/image-card.svelte';
 	import SideEntryButton from '#lib/sidechat/side-entry-button.svelte';
-	import CoverageRing from '#lib/graph/coverage-ring.svelte';
+	import SessionPhaseMeta from '#lib/session/session-phase-meta.svelte';
 	import LessonSelection from '#lib/sidechat/lesson-selection.svelte';
 	import PracticeDock from '#lib/practice/practice-dock.svelte';
 	import type { ActiveProblem } from '#lib/practice/state.js';
@@ -155,41 +147,17 @@
 	let reservedFor: string | undefined;
 	let folderNotice = $state<string | null>(null);
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
-	let columnWidth = $state(0);
 	let columnHeight = $state(0);
-	let rem = $state(16);
-	let fontKey = $state('');
-	let questionLayout = $state.raw<QuestionLayout | null>(null);
-	const geometry = $derived(questionCardGeometry(rem));
-	/** The question card's budget: the transcript column less the dock's chrome; off on the phone. */
-	const layoutRequest = $derived(
-		adaptiveQuestionLayout.enabled && layout.tier !== 'phone' && columnWidth > 0
-			? {
-					available: Math.max(
-						dockContainerMax(columnWidth, rem, transcriptWidth.rem) - geometry.chrome,
-						0
-					),
-					base: geometry.base,
-					floor: geometry.floor,
-					key: fontKey
-				}
-			: null
-	);
-	const dockMax = $derived(
-		questionLayout && questionLayout.width + geometry.chrome > geometry.container
-			? questionLayout.width + geometry.chrome
-			: null
-	);
+	let wideDock = $state(false);
+	/** The question card may widen and split into columns; never on the phone. */
+	const adaptiveDock = $derived(adaptiveQuestionLayout.enabled && layout.tier !== 'phone');
 
-	/** The transcript column's width and the reading font, which the question card's layout follows. */
+	/** The transcript column's height: the dock's height budget. */
 	$effect(() => {
 		const column = viewport;
 		if (!column) return;
 		const sync = () => {
-			columnWidth = column.clientWidth;
 			columnHeight = column.clientHeight;
-			rem = rootRem(document);
-			fontKey = layoutFontKey(getComputedStyle(document.body));
 		};
 		sync();
 		const observer = new ResizeObserver(sync);
@@ -371,7 +339,7 @@
 {#if controller.isCode && clientMode() === 'remote'}
 	<OpenOnLaptop />
 {:else if controller.isCode}
-	<CodePage {id} />
+	<CodePage {controller} />
 {:else}
 	<section
 		bind:this={lesson}
@@ -393,30 +361,7 @@
 							controller.patchRecord({ title });
 						}}
 					/>{/if}
-				{#if controller.isPractice}<span
-						data-testid="phase-chip"
-						data-phase="practice"
-						class="flex shrink-0 items-center gap-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-					>
-						<Dumbbell class="size-3" aria-hidden="true" /> Practice
-					</span>{:else if controller.isChat}<span
-						data-testid="phase-chip"
-						data-phase="chat"
-						class="flex shrink-0 items-center gap-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-					>
-						<MessageSquare class="size-3" aria-hidden="true" /> Chat
-					</span>{:else}<span
-						data-testid="phase-chip"
-						data-phase={phase}
-						class="shrink-0 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-					>
-						{phaseLabel[phase]}
-					</span>
-					<CoverageRing
-						sessionId={id}
-						coverage={controller.record.coverage}
-						onextract={() => controller.refreshCoverage()}
-					/>{/if}
+				<SessionPhaseMeta {controller} />
 			</div>{/if}
 		<Scroller.Provider
 			autoScroll={controller.isPractice ||
@@ -724,21 +669,8 @@
 		{#snippet models()}<ModelControls
 				sessionId={id}
 				kind={controller.record?.kind}
-				pick={controller.record?.model_account && controller.record?.model_id
-					? {
-							account: controller.record.model_account,
-							model: controller.record.model_id,
-							thinking_level: controller.record.thinking_level
-						}
-					: null}
-				onpick={(pick) => {
-					controller.patchRecord({
-						model_account: pick.account,
-						model_id: pick.model,
-						thinking_level: pick.thinking_level
-					});
-					controller.notice = null;
-				}}
+				pick={controller.modelPick}
+				onpick={(pick) => controller.choosePick(pick)}
 				bind:open={controller.modelMenuOpen}
 				notice={controller.notice}
 			/>{/snippet}
@@ -747,7 +679,9 @@
 				bind:clientHeight={dockHeight}
 				{@attach forwardDockWheel(() => viewport)}
 				class="pointer-events-auto relative bg-background"
-				style:--verstehen-dock-max={dockMax === null ? undefined : `${dockMax}px`}
+				style:--verstehen-dock-max={wideDock
+					? `min(${WIDE_DOCK_REM}rem, var(--verstehen-transcript-max, 100%))`
+					: undefined}
 			>
 				<div
 					aria-hidden="true"
@@ -811,8 +745,8 @@
 							focusToken={controller.dockFocusToken}
 							{models}
 							layoutId={pending.key}
-							{layoutRequest}
-							onlayout={(next) => (questionLayout = next)}
+							adaptive={adaptiveDock}
+							onwiden={(wide) => (wideDock = wide)}
 							{columnHeight}
 						/>
 					{/key}
@@ -863,13 +797,7 @@
 				<StatsBar
 					sessionId={id}
 					busy={controller.busy || controller.compacting}
-					pick={controller.record?.model_account && controller.record?.model_id
-						? {
-								account: controller.record.model_account,
-								model: controller.record.model_id,
-								thinking_level: controller.record.thinking_level
-							}
-						: null}
+					pick={controller.modelPick}
 				/>
 			</div>
 		</div>

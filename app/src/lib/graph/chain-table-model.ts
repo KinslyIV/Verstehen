@@ -1,7 +1,7 @@
 import type { GraphChain, GraphNode, SourceDirectory, SourceFolder } from '#lib/api/client.js';
 import { chainsForSelection, type ReasoningChain } from './chains.js';
 import { fuzzyScore } from './fuzzy.js';
-import { foldersOf, placementOf, sourceNameMatches } from './source-organization.js';
+import { folderPath, foldersOf, placedFolderId, sourceNameMatches } from './source-organization.js';
 
 export type SortColumn = 'name' | 'props' | 'created';
 export interface ChainSort {
@@ -172,14 +172,10 @@ export type LevelItem =
 
 /** Whether a source, placed by `birth`, sits in the folder or any folder below it. */
 function sitsUnder(directory: SourceDirectory, birth: string | null, folderId: string): boolean {
-	const folders = foldersOf(directory.organization);
-	let parent =
-		birth === null ? null : (placementOf(directory.organization, birth)?.folder_id ?? null);
-	while (parent !== null) {
-		if (parent === folderId) return true;
-		parent = folders.find((folder) => folder.id === parent)?.parent_id ?? null;
-	}
-	return false;
+	const { organization } = directory;
+	return folderPath(organization, placedFolderId(organization, birth)).some(
+		(folder) => folder.id === folderId
+	);
 }
 
 /** Every node of the sources under a folder, for its Props count and its pick check. */
@@ -227,12 +223,7 @@ export function levelItems(input: {
 }): LevelItem[] {
 	const { parentId, groups, directory, sourceNodes, query, sort } = input;
 	const sourceEntries = groups
-		.filter(
-			(group) =>
-				(group.birth === null
-					? null
-					: (placementOf(directory.organization, group.birth)?.folder_id ?? null)) === parentId
-		)
+		.filter((group) => placedFolderId(directory.organization, group.birth) === parentId)
 		.map((group) => ({
 			item: { kind: 'source' as const, id: group.key, group },
 			name: group.label ?? '\uffff',

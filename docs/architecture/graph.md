@@ -34,7 +34,7 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 | `chain-table*.ts/.svelte`, `source-*.svelte`, `source-*.ts`, `tree-*.ts` | the chains table, folders, drag moves (`source-drop.svelte.ts`, shared with the sidebar), the sidebar tree builder in `source-organization.ts`, keyboard navigation |
 | `graph-folder-filter.svelte`, `graph-folder-selection.svelte.ts`, `search.ts` | the folder filter: the funnel popover, its remembered choice, and the visibility ids that combine it with the node search |
 | `picks*.ts`, `node-picker.svelte` | the shared pick selection for starting a session |
-| `delete-*-dialog.svelte` | node, source, and session-trace deletion |
+| `confirm-delete-dialog.svelte`, `delete-*-dialog.svelte` | Shared confirmation, busy and retry controls. Node, source and session dialogs own the choices and deletion requests. |
 | `coverage-ring.svelte`, `coverage-menu-block.svelte`, `extract-now-button.svelte` | coverage in the lesson header and session menu |
 | `render-settings*.ts/.svelte`, `cost-control.svelte`, `pipeline-pills.svelte`, `import-notes.svelte` | settings panel, cost pill, running extractions, notes import |
 
@@ -93,7 +93,9 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   and notes sources without reading the whole ledger.
 - **Folder filter (view only).** The graph page reads the shared source organization with
   `SourceDirectoryReader` and lists the folders whose subtree holds a source with propositions
-  (`graphFolderIds`). Ticking a folder includes its listed subfolders; the ticked set is remembered
+  (`graphFolderIds`). The chains table, source search, moves and filter use the same
+  `folderPath` walk. It stops at a missing parent or a repeated folder ID.
+  Ticking a folder includes its listed subfolders; the ticked set is remembered
   in `localStorage` (`verstehen-graph-folder-filter`) and folders that no longer exist drop out
   silently. A proposition shows when any of its sources sits directly in a ticked folder (a source
   in a parent folder does not count); an implication node shows only when its conclusion and every

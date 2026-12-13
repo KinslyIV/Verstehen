@@ -445,6 +445,18 @@ test('manual_refresh_prunes_deleted_expanded_subtrees_before_listing_children', 
 	expect([...files.directories.keys()]).toEqual([directoryKey('/notes', '/notes')]);
 });
 
+test('a_failed_parent_listing_does_not_prune_an_expanded_child', async () => {
+	const files = await loaded();
+	const list = vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/notes', '/notes');
+	await files.toggleDir('/notes', '/notes/sub');
+	list.mockClear().mockRejectedValueOnce(new Error('Cannot list notes'));
+	await files.refreshAll();
+	expect(list.mock.calls.map((call) => call[2])).toEqual(['', 'sub']);
+	expect(files.directories.get(directoryKey('/notes', '/notes'))?.status).toBe('error');
+	expect(files.expanded.has(directoryKey('/notes', '/notes/sub'))).toBe(true);
+});
+
 test('manual_refresh_reads_roots_and_relists_expanded_children_shallowest_first', async () => {
 	const files = await loaded();
 	const sub: api.TreeEntry = { name: 'sub', path: '/notes/sub', kind: 'folder' };

@@ -14,6 +14,17 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Frontend ([plan](plans/simplification.md#5-frontend))**
+
+- Let responsive CSS size the question card. LearnHarness at `069a6a11` measures copies of the
+  question and options at multiple widths to find the shortest layout. The same question can
+  wrap or switch columns at a different width in Verstehen. Long code lines in short questions
+  scroll inside their block. Resizing keeps a visible paragraph or option in view, but the
+  exact character may move. Answer order, scoring and stored answers stay the same.
+- Keep the measured height limit for question and practice docks. A fixed viewport fraction
+  can hide the editor in a short window when the draft, notices or model controls grow.
+  On narrow cards the model label shortens so the submit button fits.
+
 **Graph and teaching ([plan](plans/simplification.md))**
 
 - For PDF notes, use PyMuPDF text spans and first-word positions for indented lists. The old

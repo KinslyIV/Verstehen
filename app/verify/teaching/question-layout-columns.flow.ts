@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { startLesson } from '../questions';
 
@@ -5,6 +6,20 @@ test.use({
 	script: 'verify/scripts/question-columns.json',
 	viewport: { width: 1280, height: 900 }
 });
+
+/** The width once the dock's 120 ms widening has finished. */
+async function settledWidth(element: Locator) {
+	let last = -1;
+	await expect
+		.poll(async () => {
+			const width = (await element.boundingBox())!.width;
+			const same = width === last;
+			last = width;
+			return same;
+		})
+		.toBe(true);
+	return last;
+}
 
 test('question-layout-columns', async ({ page }) => {
 	await startLesson(page);
@@ -24,6 +39,7 @@ test('question-layout-columns', async ({ page }) => {
 	await expect(grid.getByRole('textbox', { name: 'Your thinking' })).toHaveCount(0);
 	const thinking = dock.getByRole('textbox', { name: 'Your thinking' });
 	await expect(thinking).toBeVisible();
+	await settledWidth(dock);
 	const card = (await dock.boundingBox())!;
 	const field = (await thinking.boundingBox())!;
 	expect(field.width).toBeGreaterThan(card.width * 0.9);

@@ -2,13 +2,12 @@
 	import type { Snippet } from 'svelte';
 	import { LoaderCircle } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import type { ProposalAction, ProposalDecision } from './proposal-decision.svelte.js';
 	let {
 		prefix,
 		label,
 		summary,
-		decided,
-		pending,
-		error,
+		decision,
 		disabled = false,
 		canApply,
 		ondecide,
@@ -17,14 +16,14 @@
 		prefix: string;
 		label: string;
 		summary?: string;
-		decided: boolean;
-		pending?: 'apply' | 'dismiss';
-		error: string | null;
+		decision: ProposalDecision;
 		disabled?: boolean;
 		canApply: boolean;
-		ondecide: (action: 'apply' | 'dismiss') => void;
+		ondecide: (action: ProposalAction) => void;
 		children: Snippet;
 	} = $props();
+	const decided = $derived(!!decision.outcome);
+	const pending = $derived(decision.pending);
 </script>
 
 <div
@@ -64,12 +63,12 @@
 				</Button>
 			</div>
 		{/if}
-		{#if error && !decided}<p
+		{#if decision.error && !decided}<p
 				role="alert"
 				data-testid={`${prefix}-error`}
 				class="text-xs text-destructive"
 			>
-				{error}
+				{decision.error}
 			</p>{/if}
 	{/if}
 </div>

@@ -110,6 +110,28 @@ export function fromOffSliderPosition(position: number, min: number, max: number
 	return position <= 0 ? 0 : fromSliderPosition(position, min, max);
 }
 
+/** How a slider maps its 0-100 position to a setting value. */
+export interface SliderScale {
+	step: number;
+	toPosition: (value: number) => number;
+	fromPosition: (position: number) => number;
+}
+
+export const ladderScale = (ladder: readonly number[]): SliderScale => ({
+	step: 10,
+	toPosition: (value) => toLadderPosition(value, ladder),
+	fromPosition: (position) => fromLadderPosition(position, ladder)
+});
+
+/** A log slider over the range; with `off`, position 0 is exactly 0. */
+export const logScale = ({ min, max }: { min: number; max: number }, off = false): SliderScale => ({
+	step: 5,
+	toPosition: (value) =>
+		off ? toOffSliderPosition(value, min, max) : toSliderPosition(value, min, max),
+	fromPosition: (position) =>
+		off ? fromOffSliderPosition(position, min, max) : fromSliderPosition(position, min, max)
+});
+
 /** The label gate in display units: ratio over 0.5, so the default reads 1×. */
 export function labelZoomDisplay(labelZoom: number): string {
 	return `${Math.round((labelZoom / 0.5) * 100) / 100}×`;

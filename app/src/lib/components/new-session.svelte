@@ -22,16 +22,17 @@
 	import NodePicker from '#lib/graph/node-picker.svelte';
 	import { picks } from '#lib/graph/picks.svelte.js';
 	import { fileName } from '#lib/files/preview.js';
-	import { OPENING_FAILURE, stashOpening } from '#lib/session/opening.js';
+	import {
+		OPENING_FAILURE,
+		modelsReady,
+		needsModelSetup,
+		stashOpening
+	} from '#lib/session/opening.js';
 	import { newSessionQuery, type NewSessionMode } from './new-session-query.js';
 	import Composer from './composer.svelte';
 	import ModelControls from './model-controls.svelte';
 	import SetupDialog from './setup-dialog.svelte';
-	import {
-		acceptsImages as modelAcceptsImages,
-		pickServes,
-		slotsComplete
-	} from '#lib/models/picks.js';
+	import { acceptsImages as modelAcceptsImages, pickServes } from '#lib/models/picks.js';
 	import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 	const toggleClass = (active: boolean) =>
 		cn(
@@ -164,9 +165,7 @@
 		busy = true;
 		error = null;
 		try {
-			const catalog = await modelCatalog.load();
-			if (!catalog) throw new Error(modelCatalog.error ?? 'Models could not be loaded.');
-			if (!slotsComplete(catalog.slots)) {
+			if (!(await modelsReady())) {
 				setup = true;
 				return;
 			}
@@ -192,7 +191,7 @@
 			if (kind !== 'chat') picks.clear();
 			await goto(resolve('/(lesson)/session/[id]', { id: created.id }));
 		} catch (cause) {
-			if (cause instanceof ApiError && cause.code === 'models_not_configured') setup = true;
+			if (needsModelSetup(cause)) setup = true;
 			else if (cause instanceof ApiError && cause.code === 'model_unavailable') {
 				notice = cause.reason ?? cause.message;
 				menu = true;

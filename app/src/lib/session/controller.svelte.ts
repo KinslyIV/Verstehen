@@ -12,6 +12,7 @@ import {
 	type Entry,
 	type Reference,
 	type DismissInput,
+	type ModelPick,
 	type QuestionAnswer,
 	type SessionDetail,
 	type TurnEvent,
@@ -85,19 +86,18 @@ export class SessionController {
 		return pending?.key === this.submittingQuestion ? undefined : pending;
 	});
 	compacting = $derived(this.record?.compacting ?? false);
-	/** Whether the session's model takes images; true until the catalog says otherwise. */
-	acceptsImages = $derived(
-		acceptsImages(
-			models.catalog,
-			this.record?.model_account && this.record.model_id
-				? {
-						account: this.record.model_account,
-						model: this.record.model_id,
-						thinking_level: this.record.thinking_level
-					}
-				: null
-		)
+	/** The session's chosen model, or null while it has none. */
+	modelPick = $derived<ModelPick | null>(
+		this.record?.model_account && this.record.model_id
+			? {
+					account: this.record.model_account,
+					model: this.record.model_id,
+					thinking_level: this.record.thinking_level
+				}
+			: null
 	);
+	/** Whether the session's model takes images; true until the catalog says otherwise. */
+	acceptsImages = $derived(acceptsImages(models.catalog, this.modelPick));
 	/** Whether the composer may attach images: a running turn keeps the model it started with. */
 	composerAcceptsImages = $derived(
 		this.busy ? (this.runAcceptsImages ?? this.acceptsImages) : this.acceptsImages
@@ -172,7 +172,10 @@ export class SessionController {
 		const ids = new SvelteSet(record.entries.map((entry) => entry.entry_id));
 		if (this.saved.some((entry) => !ids.has(entry.entry_id))) return;
 		const watched = this.record !== undefined;
-		this.record = record;
+		this.record =
+			record.kind === 'code' && this.record
+				? { ...record, coverage: this.record.coverage }
+				: record;
 		this.runAcceptsImages = record.turn_in_flight
 			? (record.running_accepts_images ?? this.runAcceptsImages)
 			: null;
@@ -513,6 +516,15 @@ export class SessionController {
 	/** Replaces some fields of the loaded record; the record is never changed in place. */
 	patchRecord(changes: Partial<SessionDetail>): void {
 		if (this.record) this.record = { ...this.record, ...changes };
+	}
+
+	choosePick(pick: ModelPick): void {
+		this.patchRecord({
+			model_account: pick.account,
+			model_id: pick.model,
+			thinking_level: pick.thinking_level
+		});
+		this.notice = null;
 	}
 
 	setInverted(entryId: string, inverted: boolean): void {

@@ -109,6 +109,7 @@ test('station-practice', async ({ page, request, appendEntries, seedGraph }) => 
 	await expect(page.getByText('Practice: Limits').first()).toBeVisible();
 	const field = dock.getByRole('textbox', { name: 'Your thinking' });
 	await field.fill('The limit is 6 because $2x$ is continuous.');
+	await expect(dock.getByRole('button', { name: 'Submit thinking' })).toBeEnabled();
 	await field.press('Enter');
 	await expect(page.getByTestId('conclude-outcome')).toHaveText('Solved');
 	await expect(page.getByText('Nicely done.')).toBeVisible();

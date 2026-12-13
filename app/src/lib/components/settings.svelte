@@ -5,7 +5,7 @@
 	import { page } from '$app/state';
 	import { ArrowLeft, ChevronRight, Monitor, Moon, Sun } from '@lucide/svelte';
 	import { setMode, userPrefersMode } from 'mode-watcher';
-	import { Switch } from 'bits-ui';
+	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { Slider } from '#lib/components/ui/slider/index.js';
@@ -144,19 +144,15 @@
 				<div>
 					<h3 id="adaptive-question-layout" class="text-sm font-medium">Adapt question layout</h3>
 					<p class="text-sm text-muted-foreground">
-						Wide content gets more room, and long questions sit beside their answers.
+						Long questions can sit beside their answers when there’s room.
 					</p>
 				</div>
-				<Switch.Root
+				<SettingsSwitch
 					aria-labelledby="adaptive-question-layout"
 					checked={adaptiveQuestionLayout.enabled}
 					onCheckedChange={(on) => adaptiveQuestionLayout.set(on)}
-					class="h-5 w-9 shrink-0 rounded-full bg-muted p-0.5 data-[state=checked]:bg-primary"
-				>
-					<Switch.Thumb
-						class="block size-4 rounded-full bg-background transition-transform data-[state=checked]:translate-x-4"
-					/>
-				</Switch.Root>
+					class="shrink-0"
+				/>
 			</div>
 		{/if}
 	{:else if active === 'Models'}
@@ -189,26 +185,30 @@
 	{/if}
 {/snippet}
 
+{#snippet sectionNav(navClass: string, headingClass: string)}
+	<nav aria-label="Settings sections" class={navClass}>
+		<h1 class={headingClass}>Settings</h1>
+		{#each sections as item (item)}
+			<Button
+				variant={section === item ? 'secondary' : 'ghost'}
+				class="justify-start"
+				aria-current={section === item ? 'page' : undefined}
+				onclick={() => void selectSection(item)}
+			>
+				{item}
+			</Button>
+		{/each}
+	</nav>
+{/snippet}
+
 {#if mode === 'dialog'}
 	<div class="flex min-h-0 flex-1 flex-col">
 		<ReconnectingLine />
 		<div class="flex min-h-0 flex-1 max-sm:flex-col">
-			<nav
-				aria-label="Settings sections"
-				class="flex w-44 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-muted/20 p-4 max-sm:w-full max-sm:flex-row max-sm:border-r-0 max-sm:border-b"
-			>
-				<h1 class="mb-4 px-3 text-lg font-semibold tracking-tight max-sm:hidden">Settings</h1>
-				{#each sections as item (item)}
-					<Button
-						variant={section === item ? 'secondary' : 'ghost'}
-						class="justify-start"
-						aria-current={section === item ? 'page' : undefined}
-						onclick={() => void selectSection(item)}
-					>
-						{item}
-					</Button>
-				{/each}
-			</nav>
+			{@render sectionNav(
+				'flex w-44 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-muted/20 p-4 max-sm:w-full max-sm:flex-row max-sm:border-r-0 max-sm:border-b',
+				'mb-4 px-3 text-lg font-semibold tracking-tight max-sm:hidden'
+			)}
 			<div class="min-w-0 flex-1 overflow-y-auto px-8 py-6 max-sm:px-4">
 				<h2 class="pr-10 text-lg font-medium">{section}</h2>
 				{@render sectionContent(section)}
@@ -248,19 +248,10 @@
 				</nav>
 			{:else}
 				{#if !phone}
-					<nav aria-label="Settings sections" class="flex w-44 shrink-0 flex-col gap-1">
-						<h1 class="mb-6 px-3 text-lg font-semibold tracking-tight">Settings</h1>
-						{#each sections as item (item)}
-							<Button
-								variant={section === item ? 'secondary' : 'ghost'}
-								class="justify-start"
-								aria-current={section === item ? 'page' : undefined}
-								onclick={() => void selectSection(item)}
-							>
-								{item}
-							</Button>
-						{/each}
-					</nav>
+					{@render sectionNav(
+						'flex w-44 shrink-0 flex-col gap-1',
+						'mb-6 px-3 text-lg font-semibold tracking-tight'
+					)}
 				{/if}
 				<main class="min-w-0 flex-1 pt-1">
 					<h2 class="text-lg font-medium">{section}</h2>

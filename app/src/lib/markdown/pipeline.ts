@@ -1,4 +1,3 @@
-import { registerCacheCleanup } from '#lib/layout/idle-cleanup.js';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
@@ -84,13 +83,8 @@ function createProcessor({
 
 const processor = createProcessor({ allowedImagePrefixes: [], allowDataImages: true });
 
-const streamingTrees = new LruCache<string, Root>(32);
+const streamingTrees = new LruCache<string, Root>(32, { clearWhenQuiet: true });
 const settledTrees = new LruCache<string, Root>(256);
-
-registerCacheCleanup((evictCaches) => {
-	streamingTrees.clear();
-	if (evictCaches) settledTrees.clear();
-});
 
 /** Cached, shared read-only HAST; `mathTransformed` says `source` already ran `transformMathDelimiters`. */
 export function parseMarkdown(

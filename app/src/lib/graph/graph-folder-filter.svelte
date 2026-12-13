@@ -50,17 +50,19 @@
 		(where === 'first' ? controls()[0] : controls().at(-1))?.focus();
 	}
 
+	const isWalkKey = (event: KeyboardEvent) =>
+		!(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) &&
+		['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key);
+
 	function openWith(event: KeyboardEvent) {
-		if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || open) return;
-		if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+		if (open || !isWalkKey(event)) return;
 		event.preventDefault();
 		enterAt = event.key === 'ArrowUp' || event.key === 'End' ? 'last' : 'first';
 		open = true;
 	}
 
 	function walk(event: KeyboardEvent) {
-		if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-		if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+		if (!isWalkKey(event)) return;
 		const options = controls();
 		if (options.length === 0) return;
 		event.preventDefault();

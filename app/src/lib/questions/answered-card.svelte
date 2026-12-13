@@ -7,15 +7,7 @@
 	import { answeredOptionLetters, answerForPresentation } from './answer-presentation.js';
 	import ConfidenceRail from './confidence-rail.svelte';
 	import { questionLabel, type Question } from './question-core.js';
-	import { questionCardStandIn } from './question-card.js';
-	import { QuestionLayoutState } from './question-layout.svelte.js';
-	import {
-		ANSWER_COLUMN_INSET_CSS,
-		COLUMN_GAP_CSS,
-		layoutFontKey,
-		questionCardGeometry,
-		rootRem
-	} from './question-layout.js';
+	import { QuestionColumns } from './question-layout.svelte.js';
 	import ReferenceCard from '#lib/references/reference-card.svelte';
 	import ToolContent from './tool-content.svelte';
 
@@ -29,7 +21,7 @@
 		source?: Question;
 		/** The tutor entry that asked the question, for quoting it. */
 		entryId?: string;
-		/** Identity of this card's measurements; without it the card never adapts. */
+		/** Identity of this card's layout decision; without it the card never adapts. */
 		cacheId?: string;
 	} = $props();
 	const answer = $derived(answerForPresentation(saved, source));
@@ -42,95 +34,40 @@
 
 	let card = $state<HTMLDivElement | null>(null);
 	let questionColumn = $state<HTMLDivElement | null>(null);
-	let questionText = $state<HTMLDivElement | null>(null);
-	let detailsText = $state<HTMLDivElement | null>(null);
-	let optionList = $state<HTMLDivElement | null>(null);
-	let near = $state(false);
-	let cardInner = $state(0);
-	let rem = $state(16);
-	let fontKey = $state('');
+	let answerColumn = $state<HTMLDivElement | null>(null);
+	const label = $derived(questionLabel(answer.kind, answer.tool, answer.question_type));
 	const adaptable = $derived(
-		adaptiveQuestionLayout.enabled &&
+		!!cacheId &&
+			adaptiveQuestionLayout.enabled &&
 			layout.tier !== 'phone' &&
-			!!cacheId &&
 			!answer.dismissed &&
 			(answer.kind === 'quiz' || answer.kind === 'ask') &&
 			(answer.options?.length ?? 0) > 0
 	);
-	const geometry = $derived(questionCardGeometry(rem));
-	const label = $derived(questionLabel(answer.kind, answer.tool, answer.question_type));
-	const layoutState = new QuestionLayoutState(() => ({
-		cacheId: `answered|${cacheId ?? ''}`,
-		request:
-			adaptable && near && cardInner > 0
-				? { available: cardInner, base: geometry.base, floor: geometry.floor, key: fontKey }
-				: null,
-		identity: cacheId,
-		live: () =>
-			card && questionColumn && questionText
-				? {
-						root: card,
-						question: questionColumn,
-						options: optionList,
-						observe: [questionText, detailsText, optionList]
-					}
-				: null,
-		parts: (live) => {
-			const labels = [
-				...(live.options?.querySelectorAll<HTMLElement>('[data-answered-option-label]') ?? [])
-			];
-			const standIn = questionCardStandIn(live.root.ownerDocument, {
-				label,
-				kind: answer.kind === 'quiz' ? 'quiz' : 'ask',
-				multiSelect: source?.mode === 'multi-select',
-				question: questionText!,
-				context: detailsText,
-				options: labels,
-				optionLetters: answer.options?.map(({ index }) => letters.get(index))
-			});
-			return {
-				root: live.root,
-				...standIn,
-				media: { question: live.question, options: live.options }
-			};
-		}
-	}));
-	const columns = $derived(layoutState.layout?.kind === 'columns' ? layoutState.layout : null);
+	let near = $state(false);
 
-	function scrollParent(element: HTMLElement): HTMLElement | null {
-		for (let p = element.parentElement; p; p = p.parentElement) {
-			if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
-		}
-		return null;
-	}
-
-	/** An adaptable card measures once, the first time it nears the screen. */
+	/** Defer geometry reads so opening a transcript skips layout for distant answers. */
 	$effect(() => {
 		if (!adaptable || near || !card) return;
+		const root = card.closest('[data-slot="message-scroller-viewport"]');
 		const observer = new IntersectionObserver(
 			(entries) => {
 				if (entries.some((entry) => entry.isIntersecting)) near = true;
 			},
-			{ root: scrollParent(card), rootMargin: '100% 0px' }
+			{ root, rootMargin: '100% 0px' }
 		);
 		observer.observe(card);
 		return () => observer.disconnect();
 	});
 
-	/** The card's inner width (padding included) is the question card's budget: the transcript width. */
-	$effect(() => {
-		const element = card;
-		if (!adaptable || !near || !element) return;
-		const sync = () => {
-			cardInner = element.clientWidth;
-			rem = rootRem(document);
-			fontKey = layoutFontKey(getComputedStyle(document.body));
-		};
-		sync();
-		const observer = new ResizeObserver(sync);
-		observer.observe(element);
-		return () => observer.disconnect();
-	});
+	const questionColumns = new QuestionColumns(() => ({
+		id: cacheId,
+		enabled: adaptable && near,
+		card,
+		question: questionColumn,
+		answer: [answerColumn]
+	}));
+	const columns = $derived(questionColumns.columns);
 </script>
 
 {#if answer.reading_thinking}
@@ -159,11 +96,7 @@
 		data-question-layout={columns ? 'columns' : 'stacked'}
 	>
 		<div
-			class={columns ? 'grid' : 'contents'}
-			style:grid-template-columns={columns
-				? `minmax(0, 1fr) calc(${columns.answer}px - ${ANSWER_COLUMN_INSET_CSS})`
-				: undefined}
-			style:column-gap={columns ? COLUMN_GAP_CSS : undefined}
+			class={columns ? 'grid grid-cols-[minmax(0,3fr)_minmax(21.25rem,2fr)] gap-x-6' : 'contents'}
 		>
 			<div
 				bind:this={questionColumn}
@@ -188,19 +121,19 @@
 						</span>
 					{/if}
 				</div>
-				<div bind:this={questionText} class="font-medium">
+				<div class="font-medium">
 					<ToolContent content={answer.question_text} />
 				</div>
-				{#if source?.details && answer.kind !== 'explain'}<div
-						bind:this={detailsText}
-						class="text-muted-foreground"
-					>
+				{#if source?.details && answer.kind !== 'explain'}<div class="text-muted-foreground">
 						<ToolContent content={source.details} />
 					</div>{/if}
 			</div>
-			<div class={columns ? 'flex min-w-0 flex-col justify-center gap-3' : 'contents'}>
+			<div
+				bind:this={answerColumn}
+				class={columns ? 'flex min-w-0 flex-col justify-center gap-3' : 'contents'}
+			>
 				{#if answer.options?.length || answer.other}
-					<div bind:this={optionList} class="flex flex-col gap-1.5">
+					<div class="flex flex-col gap-1.5">
 						{#each answer.options ?? [] as option (option.index)}
 							{@const picked = selected.has(option.index)}
 							{@const key = quiz && correct.has(option.index)}

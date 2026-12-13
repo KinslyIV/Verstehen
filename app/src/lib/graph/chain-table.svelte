@@ -34,6 +34,7 @@
 	import { SourceDrop } from './source-drop.svelte.js';
 	import {
 		folderEntryCheck,
+		folderIsEmpty,
 		noEntries,
 		toggleSourceEntries,
 		type SourceEntrySelection
@@ -213,11 +214,6 @@
 				sources: selectedSources,
 				folders: selectedFolders
 			})}
-			{@const empty =
-				!(directory.organization.folders ?? []).some((f) => f.parent_id === folder.id) &&
-				!Object.values(directory.organization.placements ?? {}).some(
-					(p) => p.folder_id === folder.id
-				)}
 			<div
 				data-testid="source-folder-{folder.id}"
 				class="relative border-b border-border/60"
@@ -275,7 +271,7 @@
 					</button>
 					<EditableName
 						name={folder.name}
-						muted={empty}
+						muted={folderIsEmpty(directory.organization, folder.id)}
 						bind:editing={
 							() => editingId === folder.id, (value) => (editingId = value ? folder.id : undefined)
 						}

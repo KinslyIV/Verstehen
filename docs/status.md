@@ -1,9 +1,14 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-12 (graph and teaching simplification).
+> PRs. Last update: 2026-12-13 (frontend simplification).
 
 ## Where we are
+
+- **[Simplification, wave 5](plans/simplification.md)** replaces hidden question measurements
+  with a responsive grid, shares launch checks, proposal actions, settings controls and graph
+  dialogs, and simplifies file refresh. Short cards keep the default width. See the
+  [layout tradeoff](decisions.md#waiting-for-your-review).
 
 - **[Simplification, wave 4](plans/simplification.md)** shares question and practice validation,
   batches extraction work, and avoids rebuilding the graph for position saves. PDF notes use

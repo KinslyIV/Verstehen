@@ -11,14 +11,12 @@
 	import {
 		ApiError,
 		getCodeSession,
-		getSessionCoverage,
 		listTerminalAgents,
 		restoreCodeSession,
-		type PaneKind,
-		type SessionCoverage
+		type PaneKind
 	} from '#lib/api/client.js';
 	import CoverageRing from '#lib/graph/coverage-ring.svelte';
-	import { runPolledRead } from '#lib/graph/serial-read.js';
+	import type { SessionController } from '#lib/session/controller.svelte.js';
 	import OpenOnLaptop from './open-on-laptop.svelte';
 	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
 	import { cn } from '#lib/utils.js';
@@ -34,6 +32,7 @@
 		splitPane,
 		tabLabel,
 		type CodeLayoutState,
+		type CodePaneState,
 		type SplitDirection
 	} from './layout.js';
 	import {
@@ -45,7 +44,8 @@
 	} from './live-terminals.svelte.js';
 	import TerminalPane from './terminal-pane.svelte';
 
-	let { id }: { id: string } = $props();
+	let { controller }: { controller: SessionController } = $props();
+	const id = $derived(controller.id);
 	const panel = getPlanPanel();
 
 	let folder = $state<string | null>(null);
@@ -58,8 +58,6 @@
 	let splitContainer = $state<HTMLDivElement | null>(null);
 	let dragging = $state(false);
 	let disposed = false;
-	let coverage = $state<SessionCoverage | null>(null);
-	let coverageTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const live = $derived(getLiveCodeSession(id));
 	const layout = $derived(live?.layout ?? emptyLayout());
@@ -143,25 +141,10 @@
 		change((layout) => setSplitRatio(layout, tabId, current + delta));
 	}
 
-	/** Rereads coverage one request at a time, so the newest answer lands last. */
-	const coveragePoll = runPolledRead(
-		async () => {
-			try {
-				const next = await getSessionCoverage(id);
-				if (!disposed) coverage = next;
-			} catch {
-				/* The poll or the next event carries the coverage. */
-			}
-		},
-		() => coverage?.running === true
-	);
-	const loadCoverage = coveragePoll.load;
-
 	function coverageEvent(event: Event) {
 		const detail = (event as CustomEvent<unknown>).detail;
 		if (event.type === 'verstehen:sessions-changed' && detail !== id && detail !== '') return;
-		clearTimeout(coverageTimer);
-		coverageTimer = setTimeout(() => void loadCoverage(), 250);
+		controller.scheduleCoverage();
 	}
 
 	let restoreAbort: AbortController | undefined;
@@ -210,7 +193,7 @@
 		disposed = false;
 		panel?.setCodeControls?.(controls);
 		void restore();
-		void loadCoverage();
+		void controller.refreshCoverage();
 		const events = [
 			'verstehen:sessions-changed',
 			'verstehen:extractions-changed',
@@ -220,8 +203,6 @@
 		return () => {
 			unmountSession();
 			for (const name of events) window.removeEventListener(name, coverageEvent);
-			clearTimeout(coverageTimer);
-			coveragePoll.stop();
 			disposed = true;
 			restoreAbort?.abort();
 			panel?.setCodeControls?.(null);
@@ -299,24 +280,19 @@
 					aria-label="New terminal type"
 					class="z-50 min-w-36 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
 				>
-					{#each agents as agent (agent.kind)}
-						<button
-							type="button"
-							data-testid={`code-add-agent-${agent.kind}`}
-							class="block w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent"
-							onclick={() => {
-								addMenuOpen = false;
-								addTab(agent.kind);
-							}}
-						>
-							{agent.label}
-						</button>
-					{/each}
+					{@render agentChoices('code-add-agent', (kind) => {
+						addMenuOpen = false;
+						addTab(kind);
+					})}
 				</Popover.Content>
 			</Popover.Portal>
 		</Popover.Root>
 		<div class="ml-auto flex shrink-0 items-center gap-1">
-			<CoverageRing sessionId={id} {coverage} onextract={loadCoverage} />
+			<CoverageRing
+				sessionId={id}
+				coverage={controller.record?.coverage ?? null}
+				onextract={controller.refreshCoverage}
+			/>
 			{@render splitMenu('right', 'Split right', Columns2)}
 			{@render splitMenu('down', 'Split down', Rows2)}
 		</div>
@@ -345,22 +321,38 @@
 				aria-label={`${label} terminal type`}
 				class="z-50 min-w-36 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
 			>
-				{#each agents as agent (agent.kind)}
-					<button
-						type="button"
-						data-testid={`code-split-${direction}-agent-${agent.kind}`}
-						class="block w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent"
-						onclick={() => {
-							splitMenuOpen = null;
-							splitActive(direction, agent.kind);
-						}}
-					>
-						{agent.label}
-					</button>
-				{/each}
+				{@render agentChoices(`code-split-${direction}-agent`, (kind) => {
+					splitMenuOpen = null;
+					splitActive(direction, kind);
+				})}
 			</Popover.Content>
 		</Popover.Portal>
 	</Popover.Root>
+{/snippet}
+
+{#snippet agentChoices(testId: string, choose: (kind: PaneKind) => void)}
+	{#each agents as agent (agent.kind)}
+		<button
+			type="button"
+			data-testid={`${testId}-${agent.kind}`}
+			class="block w-full rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent"
+			onclick={() => choose(agent.kind)}
+		>
+			{agent.label}
+		</button>
+	{/each}
+{/snippet}
+
+{#snippet terminal(tabId: string, pane: CodePaneState, split: boolean)}
+	{#key pane.id}
+		<TerminalPane
+			sessionId={id}
+			{pane}
+			{split}
+			onclose={() => removePane(tabId, pane.id)}
+			ondismissnotice={() => change((current) => dismissPaneNotice(current, pane.id), false)}
+		/>
+	{/key}
 {/snippet}
 
 {#if hostedElsewhere}
@@ -401,16 +393,7 @@
 						{@const first = activeTab.panes[0]!}
 						{@const second = activeTab.panes[1]!}
 						<div class="min-h-0 min-w-0" style:flex={`${activeTab.ratio} 1 0px`}>
-							{#key first.id}
-								<TerminalPane
-									sessionId={id}
-									pane={first}
-									split={true}
-									onclose={() => removePane(activeTab.id, first.id)}
-									ondismissnotice={() =>
-										change((current) => dismissPaneNotice(current, first.id), false)}
-								/>
-							{/key}
+							{@render terminal(activeTab.id, first, true)}
 						</div>
 						<button
 							type="button"
@@ -430,30 +413,12 @@
 							onkeydown={(event) => dividerKeydown(event, activeTab.id, direction)}
 						></button>
 						<div class="min-h-0 min-w-0" style:flex={`${1 - activeTab.ratio} 1 0px`}>
-							{#key second.id}
-								<TerminalPane
-									sessionId={id}
-									pane={second}
-									split={true}
-									onclose={() => removePane(activeTab.id, second.id)}
-									ondismissnotice={() =>
-										change((current) => dismissPaneNotice(current, second.id), false)}
-								/>
-							{/key}
+							{@render terminal(activeTab.id, second, true)}
 						</div>
 					{:else if activeTab.panes[0]}
 						{@const only = activeTab.panes[0]}
 						<div class="h-full min-h-0 min-w-0 flex-1">
-							{#key only.id}
-								<TerminalPane
-									sessionId={id}
-									pane={only}
-									split={false}
-									onclose={() => removePane(activeTab.id, only.id)}
-									ondismissnotice={() =>
-										change((current) => dismissPaneNotice(current, only.id), false)}
-								/>
-							{/key}
+							{@render terminal(activeTab.id, only, false)}
 						</div>
 					{/if}
 				</div>

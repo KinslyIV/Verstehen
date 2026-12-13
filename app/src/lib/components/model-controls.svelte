@@ -114,7 +114,7 @@
 	});
 </script>
 
-<div class={shortcuts ? 'mr-auto' : ''}>
+<div class="max-w-80 min-w-0" class:mr-auto={shortcuts}>
 	<Popover.Root {open} onOpenChange={(value) => void opened(value)}>
 		<Popover.Trigger>
 			{#snippet child({ props })}<Button
@@ -122,12 +122,12 @@
 					aria-label={label ?? 'Choose model'}
 					variant="ghost"
 					size="sm"
-					class="max-w-80 rounded-full text-xs text-muted-foreground"
+					class="max-w-full rounded-full text-xs text-muted-foreground"
 				>
-					{modelLabel(
-						catalog,
-						initialTab === 'strong' ? main : catalog?.slots[initialTab]
-					)}<ChevronDown class="size-3" />
+					<span class="truncate">
+						{modelLabel(catalog, initialTab === 'strong' ? main : catalog?.slots[initialTab])}
+					</span>
+					<ChevronDown class="size-3" />
 				</Button>{/snippet}
 		</Popover.Trigger>
 		<Popover.Portal>

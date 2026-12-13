@@ -23,6 +23,10 @@ in `app.py`).
 - The app lifespan registers cleanup in an `AsyncExitStack`. The plugin event watcher stops
   before the services it calls. If a service fails to close, the remaining callbacks still run.
 
+The frontend client sends a JSON body when a request supplies `json`. Uploads and streams
+keep their own body and response handling. `requestJson` parses the response and
+`requestSettled` drains replies whose contents the caller does not need.
+
 Frontend, `app/src/lib/api/`: `client.ts` (every request; JSON and fetch-based SSE, same-origin on the desktop and with the bearer token in remote mode) and `schema.d.ts` (generated, never edited). Generated
 types stay behind the client.
 

@@ -169,6 +169,8 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
   Activity, Ask/quote actions, or Code agent prompt/MCP injection; hidden for remote clients and
   `code_session_not_local` stubs). The sidebar has **Code** in the header, the filter, and a folder menu
   entry; all hidden for remote clients.
+- **Coverage.** Code snapshots omit coverage. The session controller keeps the last dedicated
+  coverage response across snapshot updates, serializes reads and polls during extraction. Code events still schedule a refresh after 250 ms.
 - **Tabs and one split.** `layout.ts` holds the reducer: a tab has one or two panes (right or down,
   draggable ratio 0.15 to 0.85), closing a pane collapses the split, closing the last tab leaves an
   **empty tab state** with only **+** ("No open terminals"). A saved empty layout restores empty; a

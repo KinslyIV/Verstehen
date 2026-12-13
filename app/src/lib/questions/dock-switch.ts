@@ -60,49 +60,25 @@ export function revealFocused(root: HTMLElement) {
 
 export type Anchor = {
 	section: HTMLElement;
-	target: Range | Element;
+	target: Element;
 	edge: 'top' | 'bottom';
 	inset: number;
 };
 
-/** The first readable line (or media) in view: the same character is found again after reflow. */
-function firstVisible(section: HTMLElement, top: number, bottom: number): Range | Element | null {
-	const doc = section.ownerDocument;
-	if (!doc.createTreeWalker || !doc.createRange) return null;
-	const walker = doc.createTreeWalker(section, 5); // SHOW_ELEMENT | SHOW_TEXT
-	const range = doc.createRange();
-	let node: Node | null;
-	while ((node = walker.nextNode())) {
-		if (node.nodeType === 1) {
-			const el = node as Element;
-			if (!el.matches('img, svg, canvas, .katex')) continue;
-			const r = el.getBoundingClientRect();
-			if (r.height > 0 && r.bottom > top && r.top < bottom) return el;
-			continue;
-		}
-		const text = node as Text;
-		if (!text.data.trim() || text.parentElement?.closest('[aria-hidden="true"], .katex-mathml'))
-			continue;
-		range.selectNodeContents(text);
-		const box = range.getBoundingClientRect();
-		if (!box.height || box.bottom <= top || box.top >= bottom) continue;
-		// Find the first readable line, not the clipped tail of the one
-		// above it. A pixel of slack covers fractional font geometry.
-		let lo = 0,
-			hi = text.length - 1;
-		while (lo < hi) {
-			const mid = (lo + hi) >>> 1;
-			range.setStart(text, mid);
-			range.setEnd(text, mid + 1);
-			if (range.getBoundingClientRect().top >= top - 1) hi = mid;
-			else lo = mid + 1;
-		}
-		range.setStart(text, lo);
-		range.setEnd(text, lo + 1);
-		const line = range.getBoundingClientRect();
-		if (line.height && line.top >= top - 1 && line.top < bottom) return range;
+const READING_BLOCKS =
+	'p, li, pre, table, blockquote, h1, h2, h3, h4, h5, h6, img, svg, .katex-display';
+
+/** The innermost block (paragraph, list item, code, media) the view starts inside, else the first
+ * one starting in view: after reflow its top is put back where it was, or at the view's top. */
+function firstVisible(section: HTMLElement, top: number, bottom: number): Element | null {
+	let covering: Element | null = null;
+	for (const block of section.querySelectorAll(READING_BLOCKS)) {
+		const r = block.getBoundingClientRect();
+		if (!r.height) continue;
+		if (r.top < top - 1 && r.bottom > top) covering = block;
+		else if (r.top >= top - 1 && r.top < bottom) return covering ?? block;
 	}
-	return null;
+	return covering;
 }
 
 function scrollingAncestor(el: HTMLElement): HTMLElement | null {
@@ -159,9 +135,8 @@ export function captureReadingPosition(
 	}
 	const target = firstVisible(question, top, bottom);
 	if (!target) return [];
-	return [
-		{ section: question, target, edge: 'top', inset: target.getBoundingClientRect().top - top }
-	];
+	const inset = Math.max(target.getBoundingClientRect().top - top, 0);
+	return [{ section: question, target, edge: 'top', inset }];
 }
 
 export function restoreReadingPosition(anchors: Anchor[]) {
@@ -191,10 +166,16 @@ export function trackReadingPosition(
 		lastWidth = width();
 	});
 	observer.observe(question);
-	const onScroll = (event: Event) => {
-		if (event.target !== viewport && event.target !== question.closest(SCROLLER)) return;
+	const onScroll = ({ target }: Event) => {
 		if (width() !== lastWidth) return;
-		save(captureReadingPosition(question, options(), true));
+		const answers = options();
+		if (target === viewport || target === question.closest(SCROLLER)) {
+			save(captureReadingPosition(question, answers, true));
+		} else if (target instanceof HTMLElement && target === answers?.closest(SCROLLER)) {
+			const { top, bottom } = view(target);
+			const row = visibleOptionAnchor(answers, top, bottom);
+			save(row ? [row] : []);
+		}
 	};
 	viewport.addEventListener('scroll', onScroll, { capture: true, passive: true });
 	return () => {

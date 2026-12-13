@@ -178,4 +178,18 @@ describe('source tree levels', () => {
 		});
 		expect(items.map((item) => item.id)).toEqual(['s2']);
 	});
+
+	it('counts folder nodes without looping on a folder cycle', () => {
+		const folder = (id: string, parent_id: string) => ({ id, name: id, parent_id, created_at: '' });
+		const cyclic: SourceDirectory = {
+			...directory,
+			organization: {
+				version: 1,
+				folders: [folder('a', 'b'), folder('b', 'a'), folder('f1', 'a')],
+				placements: { s2: { folder_id: 'f1' } }
+			}
+		};
+		expect(folderNodeIds(cyclic, sourceNodes, 'a').sort()).toEqual(['d', 'e']);
+		expect(folderNodeIds(cyclic, sourceNodes, 'missing')).toEqual([]);
+	});
 });
