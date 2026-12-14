@@ -1,0 +1,1 @@
+-- Synced folders gain learner instructions; older peers must fail the schema handshake.

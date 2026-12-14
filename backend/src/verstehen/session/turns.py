@@ -106,7 +106,7 @@ from verstehen.teaching.practice.state import (
 )
 from verstehen.teaching.practice.tools import build_practitioner, create_practice_gate
 from verstehen.teaching.prober import build_prober
-from verstehen.teaching.prompts import compose_instructions
+from verstehen.teaching.prompts import compose_instructions, folder_instructions_block
 from verstehen.teaching.questions.inputs import (
     DismissInput,
     QuestionAnswer,
@@ -268,13 +268,12 @@ class TurnService:
             self.sessions_store,
             self.entries_store,
             self.settings_store,
-            self.data_dir,
             self.resolver_service,
             self.provider_policy,
             self.runtimes,
             self.notifications,
             self.provider_events,
-            self.prompt_edit_lock,
+            self.turn_instructions,
         )
 
     @staticmethod
@@ -518,9 +517,7 @@ class TurnService:
 
     async def fits_side_context(self, state: TurnState, entries: list[Entry]) -> bool:
         assert state.resolved is not None
-        instructions = await compose_instructions(
-            self.settings_store, self.data_dir, state.role, self.prompt_edit_lock
-        )
+        instructions = await self.turn_instructions(state.session_id, state.role)
         compaction_limit = await self.settings_store.read_compaction_limit()
         request = [entry for entry in entries if entry.entry_id not in state.dropped]
         return side_context_fits(
@@ -629,10 +626,7 @@ class TurnService:
     async def build_agent(self, state: TurnState) -> None:
         assert state.resolved is not None
         role = state.role
-        instructions = await compose_instructions(
-            self.settings_store, self.data_dir, role, self.prompt_edit_lock
-        )
-        instructions += await self.attached_files_block(state.session_id)
+        instructions = await self.turn_instructions(state.session_id, role)
         settings = await self.settings_store.read()
         model = UsageModel(
             state.resolved,
@@ -673,6 +667,16 @@ class TurnService:
                 self.antigravity_service,
                 state.resolved.model,
             )
+
+    async def turn_instructions(self, session_id: str, role: TurnRole) -> str:
+        """The role's prompt, then the session's attached files and its folders' instructions."""
+        instructions = await compose_instructions(
+            self.settings_store, self.data_dir, role, self.prompt_edit_lock
+        )
+        instructions += await self.attached_files_block(session_id)
+        return instructions + folder_instructions_block(
+            await self.graph_store.folder_instructions(session_id)
+        )
 
     async def attached_files_block(self, session_id: str) -> str:
         """The session's attached paths for the agent; empty when none, so prompts stay cached."""

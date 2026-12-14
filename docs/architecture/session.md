@@ -336,6 +336,12 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   session; moving the session changes it at once. Code sessions expose `Files` viewer-only (no
   Side chat, Ask/quote actions, or Code agent prompt/MCP wiring); all sessions and folder-files
   dialogs have a **Copy path** action on every attached or browsed file and folder.
+- **Folder instructions**: a sidebar folder's optional Markdown `instructions` (on its synced
+  `graph_source_folders` payload). `TurnService.turn_instructions` appends
+  `folder_instructions_block(GraphStore.folder_instructions(session_id))` to every Teaching
+  (prober included), Practice and Chat turn, after the attached paths; the chain is read at each
+  turn, outermost first, nearest last and labelled as taking precedence. Code turns never go through
+  `TurnService`. Side-context checks and `CompactionService` budget with the same text.
 
 - **Markdown notes:** the same desktop sessions have a **Notes** tab (`session_notes`, local only)
   that edits Markdown files on disk, opened with native dialogs (`DesktopNotePicker`) or

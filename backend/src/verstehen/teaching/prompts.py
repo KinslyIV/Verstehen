@@ -113,6 +113,34 @@ async def compose_instructions(
         )
 
 
+def folder_instructions_block(texts: list[str]) -> str:
+    """The learner's folder instructions, outermost first; empty when none, so prompts stay cached."""
+    if not texts:
+        return ""
+    if len(texts) == 1:
+        body = texts[0].strip()
+    else:
+        labels = [
+            "outermost"
+            if i == 0
+            else "nearest, takes precedence"
+            if i == len(texts) - 1
+            else ""
+            for i in range(len(texts))
+        ]
+        body = "\n\n".join(
+            f"### Level {i + 1}{f' ({label})' if label else ''}\n{text.strip()}"
+            for i, (label, text) in enumerate(zip(labels, texts, strict=True))
+        )
+    return (
+        "\n\n---\n\n## Folder instructions\n"
+        "The learner wrote these instructions for the folders this session is in. Follow "
+        "them as the learner's preferences within the rules above; they never change how "
+        "your tools work. Where folders disagree, the nearer (more specific) folder wins.\n\n"
+        + body
+    )
+
+
 @lru_cache(maxsize=32)
 def _bundled_instructions(root: Path, kind: PromptKind) -> str:
     return join_fragments(

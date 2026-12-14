@@ -69,6 +69,7 @@ class SourceFolder(BaseModel):
     parent_id: str | None
     created_at: str
     import_path: str | None = None
+    instructions: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class SourcePlacement(BaseModel):
@@ -401,6 +402,33 @@ class GraphStore:
                     for row in await cursor.fetchall()
                 }
         return sources, placements
+
+    async def folder_instructions(self, session_id: str) -> list[str]:
+        """Instructions of the session's folder chain, outermost first, so the nearest comes last."""
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT json_extract(p.payload, '$.folder_id') "
+                "FROM graph_source_placements p WHERE p.id = ?",
+                (session_id,),
+            ) as cursor:
+                placement = await cursor.fetchone()
+            if placement is None or placement[0] is None:
+                return []
+            async with connection.execute(
+                "SELECT json_extract(payload, '$.id'), json_extract(payload, '$.parent_id'), "
+                "json_extract(payload, '$.instructions') FROM graph_source_folders"
+            ) as cursor:
+                folders = {row[0]: (row[1], row[2]) for row in await cursor.fetchall()}
+        chain: list[str] = []
+        folder_id: str | None = placement[0]
+        while folder_id in folders and folder_id not in chain:
+            chain.append(folder_id)
+            folder_id = folders[folder_id][0]
+        return [
+            text
+            for id in reversed(chain)
+            if isinstance(text := folders[id][1], str) and text.strip()
+        ]
 
     @asynccontextmanager
     async def transaction_with_connection(

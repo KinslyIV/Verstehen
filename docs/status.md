@@ -1,9 +1,17 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-14 (Markdown notes).
+> PRs. Last update: 2026-12-14 (folder instructions and Station Practice history).
 
 ## Where we are
+
+- **[Folder instructions and practice history](plans/folder-instructions-and-practice-history.md)**:
+  a sidebar folder's **Instructions…** holds synced Markdown that Teaching, Practice and Chat
+  sessions in it and below follow from their next turn (nearer folder wins; Code excluded).
+  Station Practice launches go to the lesson's folder and break ties by oldest practice, and the
+  page shows problems, last practice, per-idea counts and an attempt history that opens each
+  problem. An empty migration (0024) makes older peers refuse the sync handshake. Its decisions
+  wait in [decisions](decisions.md#waiting-for-your-review).
 
 - **[Markdown notes](plans/markdown-notes.md):** desktop sessions have a Notes tab that edits
   local Markdown files with Milkdown Crepe, with autosave, conflict handling, pasted images and an

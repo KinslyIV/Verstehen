@@ -247,6 +247,33 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Two devices deciding one card, or editing one idea, before syncing keep both sets of changes.** Alternative: settle decisions on one device, or a sync winner per idea. Consequence: the devices can show different wordings or outcomes ([known gap](roadmap.md#known-gaps)).
 - **Delayed peer half-nodes remain a reported sync limitation.** Alternative: invent logical-node tombstones or merge redirections in this feature. Consequence: old peer assertions can recreate removed ids until a separate protocol decision is implemented.
 
+**Folder instructions and practice history ([plan](plans/folder-instructions-and-practice-history.md))**
+
+- **Instructions live on the synced folder payload** (`graph_source_folders`), not in a new table.
+  Alternative: a separate synced table. Consequence: an edit replaces the folder row like a rename,
+  so two devices editing one folder offline can end with a duplicate folder, the same risk renames
+  already have. Migration 0024 is empty and only gates older peers.
+- **At most 10,000 characters per folder; saving blank text clears them.** Alternative: no limit.
+  Consequence: a long chain still adds bounded text to every turn.
+- **The prompt block names no folders.** Levels are labelled outermost to nearest, and the block
+  says the instructions sit within the tutor's rules and never change how tools work.
+  Alternative: include folder names. Consequence: renaming a folder does not change any prompt.
+- **Side-context and compaction budgets count attached files and folder instructions.** Before,
+  they counted only the base instructions. Consequence: a session with long folder instructions
+  compacts slightly earlier.
+- **A Station Practice launch uses the folder the lesson is in when the plan loaded.** If that folder
+  is deleted in between, the launch fails with the usual error and Retry; it is not silently
+  placed at the top level.
+- **History counts concluded attempts only.** Dismissed problems and problems never concluded are
+  left out; "independent" is outcome `solved`, "with hints" is `solvedWithHints`; last practice is
+  the time of the `conclude` result. A station's problem count counts a problem once even when it
+  targets several of its ideas.
+- **The plan sends every attempt once, with its targets**; the page groups them per idea. The
+  history shows no session titles. A row links to `/session/{id}?problem={assistant entry id}`,
+  which scrolls to and rings that problem.
+- **The Instructions… menu item is on every client, remote included**, because the text syncs
+  (unlike **Files…**, which is laptop-only).
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
@@ -392,6 +419,20 @@ alternative, and the consequence, until the user reviews them at the end of the 
   of the Practice session's `graph-context` marker. The plugin guesses Resume from overlapping
   ideas and waits for the learner to type; Verstehen resumes only through the saved link and sends
   the opening message at once. No AI sorting, moving, pinning, hiding, or grading.
+- **Launch order ties go to the idea practised longest ago** (never practised first, then station
+  order) after least solved first. Earlier outcomes are never added to the model's context.
+- **Practice history** on the page (counts per mode, independent vs with hints, every attempt
+  linking to its problem) is derived on read from existing practice entries, with no model calls
+  and no learner profile.
+- **A launched Practice session is placed in its lesson's folder**, so it inherits that folder's
+  files and instructions.
+
+### Folder instructions
+
+- **Verstehen-only** (LearnHarness has no folders). A sidebar folder's optional Markdown
+  instructions sync with the folder, apply to every Teaching (prober included), Practice and Chat
+  session in it or below it from the next turn, and the nearer folder takes precedence. Code
+  sessions never read them.
 
 ### General Chat agent
 

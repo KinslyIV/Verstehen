@@ -1,7 +1,7 @@
 import json
-from collections import Counter
 from collections.abc import Sequence
-from typing import Literal
+from datetime import datetime
+from typing import Literal, get_args
 
 from pydantic import BaseModel, JsonValue
 
@@ -23,11 +23,21 @@ from verstehen.teaching.practice.healing import resolve_target_id
 from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
+    MissClass,
+    ProblemMode,
+    Rung,
 )
 
 StationStatus = Literal["upcoming", "ready", "in_progress", "completed"]
+ConcludedOutcome = Literal["solved", "solvedWithHints", "movedOn", "surrendered"]
 SOLVED_OUTCOMES = ("solved", "solvedWithHints")
 ATTEMPTED_OUTCOMES = ("movedOn", "surrendered")
+
+
+class ModeCounts(BaseModel):
+    recall: int
+    discrimination: int
+    composition: int
 
 
 class StationIdea(BaseModel):
@@ -35,6 +45,10 @@ class StationIdea(BaseModel):
     name: str
     statement: str
     solved: int
+    modes: ModeCounts
+    independent: int
+    with_hints: int
+    last_practiced: datetime | None
 
 
 class Station(BaseModel):
@@ -44,13 +58,30 @@ class Station(BaseModel):
     status: StationStatus
     ideas: list[StationIdea]
     resume_session_id: str | None
+    problems: int
+    last_practiced: datetime | None
+
+
+class PracticeAttempt(BaseModel):
+    """One concluded practice problem; `problem_entry_id` is the teacher message that posed it."""
+
+    session_id: str
+    problem_entry_id: str
+    concluded_at: datetime
+    mode: ProblemMode | None
+    outcome: ConcludedOutcome
+    rung: Rung | None
+    miss_class: MissClass | None
+    targets: list[str]
 
 
 class StationPlan(BaseModel):
     session_id: str
     title: str
+    folder_id: str | None
     stations: list[Station]
     not_placed: list[StationIdea]
+    attempts: list[PracticeAttempt]
 
 
 class PlannedLesson(BaseModel):
@@ -111,25 +142,32 @@ def _arguments(call: ToolCallPart) -> dict[str, JsonValue]:
     return raw if isinstance(raw, dict) else {}
 
 
-def practice_outcomes(
-    entries: Sequence[Entry], nodes: Sequence[GraphNode]
-) -> tuple[Counter[str], set[str]]:
-    """Solved counts and attempted ideas of one practice session, from its deciding entries."""
-    calls: dict[str, ToolCallPart] = {}
-    targets: list[str] = []
-    solved: Counter[str] = Counter()
-    attempted: set[str] = set()
+def _choice[T](value: JsonValue, allowed: tuple[T, ...]) -> T | None:
+    return next((a for a in allowed if a == value), None)
+
+
+def practice_attempts(
+    session_id: str, entries: Sequence[Entry], nodes: Sequence[GraphNode]
+) -> list[PracticeAttempt]:
+    """The concluded problems of one practice session, from its deciding entries; dismissed ones are left out."""
+    calls: dict[str, tuple[str, ToolCallPart]] = {}
+    posed: tuple[str, dict[str, JsonValue], list[str]] | None = None
+    attempts: list[PracticeAttempt] = []
     for entry in entries:
         if isinstance(entry, MarkerEntry) and entry.marker_type == "problem-dismissed":
-            targets = []
+            posed = None
         elif isinstance(entry, AssistantEntry):
             calls.update(
-                {p.tool_call_id: p for p in entry.parts if isinstance(p, ToolCallPart)}
+                {
+                    p.tool_call_id: (entry.entry_id, p)
+                    for p in entry.parts
+                    if isinstance(p, ToolCallPart)
+                }
             )
         elif isinstance(entry, ToolResultEntry) and not entry.is_error:
-            call = calls.get(entry.tool_call_id)
-            if call is None:
+            if (found := calls.get(entry.tool_call_id)) is None:
                 continue
+            message_id, call = found
             arguments = _arguments(call)
             if call.tool_name == PRACTICE_PROBLEM_TOOL:
                 named = arguments.get("target")
@@ -139,14 +177,41 @@ def practice_outcomes(
                     else ()
                 )
                 targets = list(dict.fromkeys(t for t in resolved if t))
+                posed = (message_id, arguments, targets)
             elif call.tool_name == PRACTICE_CONCLUDE_TOOL:
-                outcome = arguments.get("outcome")
-                if outcome in SOLVED_OUTCOMES:
-                    solved.update(targets)
-                elif outcome in ATTEMPTED_OUTCOMES:
-                    attempted.update(targets)
-                targets = []
-    return solved, attempted
+                outcome = _choice(arguments.get("outcome"), get_args(ConcludedOutcome))
+                if posed is not None and outcome is not None:
+                    problem_entry_id, problem, targets = posed
+                    attempts.append(
+                        PracticeAttempt(
+                            session_id=session_id,
+                            problem_entry_id=problem_entry_id,
+                            concluded_at=entry.created_at,
+                            mode=_choice(problem.get("mode"), get_args(ProblemMode)),
+                            outcome=outcome,
+                            rung=_choice(arguments.get("rung"), get_args(Rung)),
+                            miss_class=_choice(
+                                arguments.get("missClass"), get_args(MissClass)
+                            ),
+                            targets=targets,
+                        )
+                    )
+                posed = None
+    return attempts
+
+
+def idea_practice(idea: StationIdea, attempts: Sequence[PracticeAttempt]) -> None:
+    """Fill the idea's counts and last practice from the attempts that target it."""
+    for attempt in attempts:
+        if idea.id not in attempt.targets:
+            continue
+        if attempt.mode is not None:
+            setattr(idea.modes, attempt.mode, getattr(idea.modes, attempt.mode) + 1)
+        idea.independent += attempt.outcome == "solved"
+        idea.with_hints += attempt.outcome == "solvedWithHints"
+        idea.solved += attempt.outcome in SOLVED_OUTCOMES
+        if idea.last_practiced is None or attempt.concluded_at > idea.last_practiced:
+            idea.last_practiced = attempt.concluded_at
 
 
 def linked_station(entries: Sequence[Entry]) -> tuple[str, str] | None:
@@ -164,14 +229,12 @@ def linked_station(entries: Sequence[Entry]) -> tuple[str, str] | None:
     return None
 
 
-def station_status(
-    ideas: Sequence[StationIdea], attempted: set[str], linked: bool
-) -> StationStatus:
+def station_status(ideas: Sequence[StationIdea], linked: bool) -> StationStatus:
     if not ideas:
         return "upcoming"
     if all(idea.solved for idea in ideas):
         return "completed"
-    if linked or any(idea.solved or idea.id in attempted for idea in ideas):
+    if linked or any(idea.last_practiced is not None for idea in ideas):
         return "in_progress"
     return "ready"
 
@@ -208,8 +271,9 @@ class StationService:
         tree = current_plan(entries)
         if tree is None:
             return None
-        nodes = get_graph(await self.graph_store.read()).nodes
-        solved, attempted, links = await self._practice(nodes)
+        ledger = await self.graph_store.read()
+        nodes = get_graph(ledger).nodes
+        attempts, links = await self._practice(nodes)
         placed = placed_stations(entries, tree)
         ideas: dict[str | None, list[StationIdea]] = {}
         for node in nodes:
@@ -219,20 +283,26 @@ class StationService:
             station = next(
                 (placed[p.message_id] for p in points if p.message_id in placed), None
             )
-            ideas.setdefault(station, []).append(
-                StationIdea(
-                    id=node.id,
-                    name=node.name,
-                    statement=node.statement,
-                    solved=solved[node.id],
-                )
+            idea = StationIdea(
+                id=node.id,
+                name=node.name,
+                statement=node.statement,
+                solved=0,
+                modes=ModeCounts(recall=0, discrimination=0, composition=0),
+                independent=0,
+                with_hints=0,
+                last_practiced=None,
             )
+            idea_practice(idea, attempts)
+            ideas.setdefault(station, []).append(idea)
         by_id = {node.id: node for node in tree.nodes}
         stations = []
         for station_id in stations_in_order(tree):
             station_ideas = ideas.get(station_id, [])
             linked = links.get((session_id, station_id), [])
-            status = station_status(station_ideas, attempted, bool(linked))
+            status = station_status(station_ideas, bool(linked))
+            idea_ids = {idea.id for idea in station_ideas}
+            practiced = [a for a in attempts if idea_ids.intersection(a.targets)]
             stations.append(
                 Station(
                     id=station_id,
@@ -243,31 +313,40 @@ class StationService:
                     resume_session_id=linked[0].id
                     if status == "in_progress" and linked
                     else None,
+                    problems=len(practiced),
+                    last_practiced=max(
+                        (a.concluded_at for a in practiced), default=None
+                    ),
                 )
             )
+        shown = {idea.id for group in ideas.values() for idea in group}
+        placement = ledger.organization.placements.get(session_id)
         return StationPlan(
             session_id=session_id,
             title=session.title,
+            folder_id=placement.folder_id if placement else None,
             stations=stations,
             not_placed=ideas.get(None, []),
+            attempts=sorted(
+                (a for a in attempts if shown.intersection(a.targets)),
+                key=lambda a: a.concluded_at,
+                reverse=True,
+            ),
         )
 
     async def _practice(
         self, nodes: Sequence[GraphNode]
-    ) -> tuple[Counter[str], set[str], dict[tuple[str, str], list[Session]]]:
-        """Solved counts and attempted ideas over all Practice sessions, and each station's linked sessions (newest first)."""
+    ) -> tuple[list[PracticeAttempt], dict[tuple[str, str], list[Session]]]:
+        """Concluded attempts over all Practice sessions, and each station's linked sessions (newest first)."""
         sessions = [s for s in await self.sessions_store.list() if s.kind == "practice"]
         deciding = await self.entries_store.deciding_entries(
             [s.id for s in sessions], (PRACTICE_PROBLEM_TOOL, PRACTICE_CONCLUDE_TOOL)
         )
-        solved: Counter[str] = Counter()
-        attempted: set[str] = set()
+        attempts: list[PracticeAttempt] = []
         links: dict[tuple[str, str], list[Session]] = {}
         for session in sessions:
             entries = deciding.get(session.id, [])
-            session_solved, session_attempted = practice_outcomes(entries, nodes)
-            solved.update(session_solved)
-            attempted |= session_attempted
+            attempts += practice_attempts(session.id, entries, nodes)
             if (link := linked_station(entries)) is not None:
                 links.setdefault(link, []).append(session)
-        return solved, attempted, links
+        return attempts, links

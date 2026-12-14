@@ -1,8 +1,7 @@
 import asyncio
 import logging
-from collections.abc import Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
 from pydantic_ai.messages import ModelRequest, UserPromptPart
@@ -29,7 +28,6 @@ from verstehen.teaching.compaction import (
     projected_context_tokens,
     serialize_for_summary,
 )
-from verstehen.teaching.prompts import compose_instructions
 
 logger = logging.getLogger(__name__)
 
@@ -45,13 +43,12 @@ class CompactionService:
     sessions_store: SessionsStore
     entries_store: EntriesStore
     settings_store: SettingsStore
-    data_dir: Path
     resolver_service: ResolverService
     provider_policy: ProviderPolicy
     runtimes: RuntimeRegistry
     notifications: Notifications
     provider_events: bool
-    prompt_edit_lock: asyncio.Lock
+    turn_instructions: Callable[[str, TurnRole], Awaitable[str]]
 
     async def ensure_compacted(
         self,
@@ -102,9 +99,7 @@ class CompactionService:
         try:
             entries = await self.entries_store.list(session_id, reuse=transcript)
             compaction_limit = await self.settings_store.read_compaction_limit()
-            instructions = await compose_instructions(
-                self.settings_store, self.data_dir, role, self.prompt_edit_lock
-            )
+            instructions = await self.turn_instructions(session_id, role)
             if resolved is None:
                 session = await self.sessions_store.get(session_id)
                 if session is None:

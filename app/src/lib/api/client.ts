@@ -57,6 +57,7 @@ export type PlannedLesson = components['schemas']['PlannedLesson'];
 export type StationPlan = components['schemas']['StationPlan'];
 export type Station = components['schemas']['Station'];
 export type StationIdea = components['schemas']['StationIdea'];
+export type PracticeAttempt = components['schemas']['PracticeAttempt'];
 export type SyncStatusResponse = components['schemas']['SyncStatusResponse'];
 export type ServerInstallStatus = components['schemas']['ServerInstallStatus'];
 export type InstallStep = components['schemas']['InstallStep'];
@@ -758,7 +759,8 @@ export type OrganizationAction =
 	| { action: 'rename-source'; id: string; name: string }
 	| { action: 'move'; kind: 'source' | 'folder'; id: string; parent_id: string | null }
 	| { action: 'delete-folder'; id: string }
-	| { action: 'delete-folder-tree'; id: string };
+	| { action: 'delete-folder-tree'; id: string }
+	| { action: 'set-folder-instructions'; id: string; instructions: string };
 export async function getSourceDirectory(signal?: AbortSignal): Promise<SourceDirectory> {
 	return requestJson('/api/graph/sources', { signal });
 }

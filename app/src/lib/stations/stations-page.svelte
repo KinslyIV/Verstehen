@@ -100,6 +100,7 @@
 							{#each plan.stations as station, index (station.id)}
 								<StationCard
 									{station}
+									attempts={plan.attempts}
 									number={index + 1}
 									launching={launch.isLaunching(plan, station)}
 									disabled={launch.busy}
@@ -108,7 +109,10 @@
 								/>
 							{/each}
 							{#if plan.not_placed.length > 0}
-								<StationCard station={{ title: 'Not placed', ideas: plan.not_placed }} />
+								<StationCard
+									station={{ title: 'Not placed', ideas: plan.not_placed }}
+									attempts={plan.attempts}
+								/>
 							{/if}
 						</ul>
 					{/key}
