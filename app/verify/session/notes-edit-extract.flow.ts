@@ -71,6 +71,11 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 			'f(x) = x +',
 			'$$',
 			'',
+			'```mermaid',
+			'graph LR',
+			'  L[Limit] --> D[Derivative]',
+			'```',
+			'',
 			'![Diagram](diagram.png)',
 			''
 		].join('\n')
@@ -97,6 +102,7 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	await page.keyboard.press('Enter');
 	await page.keyboard.type('/');
 	await expect(page.locator('.milkdown-slash-menu')).toBeVisible();
+	await expect(page.locator('.milkdown-slash-menu')).toContainText('Mermaid');
 	await page.screenshot({ path: testInfo.outputPath('notes-slash.png'), animations: 'disabled' });
 	await page.keyboard.press('Escape');
 	await page.keyboard.press('Backspace');
@@ -176,6 +182,7 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	await expect(editor.locator('.katex').first()).toBeVisible();
 	await expect(editor.getByRole('table')).toBeVisible();
 	await expect(editor).toContainText('def slope');
+	await expect(editor.locator('[data-testid="note-mermaid"] svg')).toBeVisible();
 	const diagram = editor.getByRole('img', { name: 'Diagram' });
 	await expect
 		.poll(() => diagram.evaluate((element) => (element as HTMLImageElement).naturalWidth))
