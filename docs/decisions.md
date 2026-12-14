@@ -179,9 +179,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **New-session model selection derives an effective pick for the current mode.** Mode buttons
   also clear an incompatible pick. Alternative: an effect after rendering. Consequence: display,
   image admission and session creation always use a compatible pick, with no effect writing state.
-- **An idle `agy` process is closed after 5 minutes.** Alternative: keep it for the app's life.
-  Consequence: about 250 MB is freed per idle chat; the next message restarts it (about 2 s) and
-  sends the history again.
+- **An idle `agy` process is closed after 15 minutes.** Alternative: 5 minutes, or keep it for
+  the app's life. Consequence: about 250 MB stays allocated for up to 15 idle minutes per chat,
+  avoiding cold flattened history restores across short reading or thinking pauses.
 
 **Antigravity lessons ([plan](plans/antigravity-lessons.md)):**
 
@@ -317,6 +317,15 @@ alternative, and the consequence, until the user reviews them at the end of the 
   **Extract** sends its saved text to LH's notes import (`importNotes`).
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
+- **Mid-session file attachment changes are append-only:** attached folders and files present at
+  the first turn of a role (or after a compaction) live in the system prompt's
+  `## Attached session files` block; adding or removing files mid-session keeps the system prompt
+  unchanged and appends `[Attached session files updated]` before the next turn's message so the
+  prompt cache prefix stays warm, refreshing the system prompt on role switch or compaction. LH
+  has no attached session-files list in turn instructions.
+- **Session stats show per-turn cache hit rate** alongside steps and plan cost in the Turns
+  popover whenever the session has positive cache reads or a turn wrote cache; LH reports only a
+  session-wide rate.
 
 ### Teaching and questions
 
@@ -375,6 +384,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **A wake whose side-chat updates don't fit is refused for every provider** (LH: subscriptions only).
 - **The size check reserves a fixed 16,384 tokens**; LH uses the smaller of that and the model's
   maximum output, which our catalog doesn't have.
+- **Frozen `<lesson>` in helper instructions with append-only deltas and working:** Verstehen puts
+  the initial `<lesson>` snapshot in the helper's system instructions (refreshed after compaction),
+  appends only new lesson entries in `<lesson-update>` on follow-ups, and keeps each exchange's
+  `Learner's current working` attached to that exchange rather than mutating earlier turns or
+  re-embedding `<lesson>` in `message[0]`. This preserves prompt-cache prefix reuse across side-chat
+  follow-ups; LH rewrites `<lesson>` inside the first user message on every ask.
 
 ### Knowledge graph
 
@@ -512,6 +527,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   `68078340` also reads the assistant frame). The SDK parser drops `stop_details` there; the
   learner then gets the generic refusal text.
 
+- **ChatGPT sticky prompt-cache routing:** ChatGPT session turns and side-chat answers send HTTP
+  header `session_id` and `openai_prompt_cache_key` set to the session ID (`prompt_cache_retention`
+  is rejected by the ChatGPT plan endpoint). LH relies on the underlying client's defaults.
 - **Google Antigravity** runs Teaching, Practice, and Chat through unmodified `agy acp` over ACP;
   LH has no Antigravity account. `agy` runs its own loop and calls our tools over MCP. Main can
   default to it; Cheap and Vision require another account. A private hook stops at questions and

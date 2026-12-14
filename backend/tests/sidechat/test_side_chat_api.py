@@ -77,8 +77,10 @@ def test_side_chat_routes_return_threads_and_replay_sse_with_saved_session_segme
         assert events[0]["type"] == "thread" and events[-1]["type"] == "done"
         assert events[-1]["thread"]["messages"][-1]["text"] == "Helper answer"
         instructions = stream_answer.call_args.args[1]
-        assert instructions.endswith(override)
+        assert f"{override}\n\n---\n\n<lesson>\n" in instructions
+        assert instructions.endswith("</lesson>")
         assert "normally one or two short sentences" not in instructions
+        assert stream_answer.call_args.kwargs["session_id"] == session_id
         assert (
             len(
                 client.post(

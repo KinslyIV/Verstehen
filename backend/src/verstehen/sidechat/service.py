@@ -2,7 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import List, Literal
@@ -25,10 +25,15 @@ from verstehen.sidechat.helper import (
     stream_side_answer,
 )
 from verstehen.sidechat.inputs import SideAskInput, clip
-from verstehen.sidechat.lesson import side_chat_lesson_document
+from verstehen.sidechat.lesson import side_chat_lesson_delta, side_chat_lesson_document
 from verstehen.sidechat.segments import side_segment_id
-from verstehen.sidechat.turns import SideModelTurn, side_chat_model_turns
-from verstehen.store.entries import EntriesStore
+from verstehen.sidechat.turns import (
+    SideModelTurn,
+    side_chat_lesson_instructions,
+    side_chat_model_turns,
+    side_chat_turn_extra,
+)
+from verstehen.store.entries import EntriesStore, Entry
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import (
@@ -40,6 +45,7 @@ from verstehen.store.side_chats import (
 from verstehen.teaching.compaction import (
     COMPACTION_RESERVE_TOKENS,
     IMAGE_TOKEN_ESTIMATE,
+    active_compaction,
     text_chars,
 )
 from verstehen.teaching.files.read import image_blobs_exist
@@ -99,6 +105,17 @@ class SideRun:
         self.publish(SideStreamEvent(type="text", text=text))
 
 
+@dataclass
+class SideLessonSnapshot:
+    """Frozen lesson prefix for one live side thread so follow-ups append deltas only."""
+
+    lesson_doc: str
+    compaction_id: str | None
+    last_entry_id: str | None
+    exchange_extras: dict[str, str] = field(default_factory=dict)
+    exchange_deltas: dict[str, str] = field(default_factory=dict)
+
+
 def request_tokens(instructions: str, turns: list[SideModelTurn]) -> int:
     """Estimated tokens of one helper request: its text plus a flat estimate per image."""
     chars = text_chars(instructions) + sum(text_chars(turn.text) for turn in turns)
@@ -141,7 +158,67 @@ class SideChatService:
         self.provider_events = provider_events
         self.prompt_edit_lock = prompt_edit_lock or asyncio.Lock()
         self.runs: dict[tuple[str, str], SideRun] = {}
+        self.snapshots: dict[tuple[str, str], SideLessonSnapshot] = {}
         self.closing = False
+
+    def prepare_snapshot(
+        self,
+        key: tuple[str, str],
+        entries: list[Entry],
+        exchange_id: str,
+        working: str | None,
+    ) -> SideLessonSnapshot:
+        """Reuse the thread's frozen lesson prefix when intact, else snapshot anew."""
+        compaction = active_compaction(entries)
+        compaction_id = compaction.entry_id if compaction is not None else None
+        latest_id = entries[-1].entry_id if entries else None
+        existing = self.snapshots.get(key)
+        after_index: int | None = None
+        if existing is not None and existing.compaction_id == compaction_id:
+            if existing.last_entry_id is None:
+                after_index = -1
+            else:
+                after_index = next(
+                    (
+                        i
+                        for i, entry in enumerate(entries)
+                        if entry.entry_id == existing.last_entry_id
+                    ),
+                    None,
+                )
+        if existing is None or after_index is None:
+            extras: dict[str, str] = {}
+            if extra := side_chat_turn_extra("", working):
+                extras[exchange_id] = extra
+            return SideLessonSnapshot(
+                lesson_doc=side_chat_lesson_document(entries),
+                compaction_id=compaction_id,
+                last_entry_id=latest_id,
+                exchange_extras=extras,
+            )
+        new_delta = (
+            side_chat_lesson_delta(entries, after_index)
+            if after_index < len(entries) - 1
+            else ""
+        )
+        deltas = dict(existing.exchange_deltas)
+        combined = "\n\n".join(
+            part for part in (deltas.get(exchange_id, ""), new_delta) if part
+        )
+        if combined:
+            deltas[exchange_id] = combined
+        extras = dict(existing.exchange_extras)
+        if extra := side_chat_turn_extra(combined, working):
+            extras[exchange_id] = extra
+        else:
+            extras.pop(exchange_id, None)
+        return SideLessonSnapshot(
+            lesson_doc=existing.lesson_doc,
+            compaction_id=compaction_id,
+            last_entry_id=latest_id,
+            exchange_extras=extras,
+            exchange_deltas=deltas,
+        )
 
     async def list(self, session_id: str) -> SideChatList | SideChatRefused:
         async with self.session_lock(session_id):
@@ -261,13 +338,17 @@ class SideChatService:
                 thread = model_thread = target.model_copy(
                     update={"messages": [*target.messages, question]}
                 )
+            active_id = model_thread.messages[-1].id
+            snapshot = self.prepare_snapshot(key, entries, active_id, input.working)
+            helper_instructions = side_chat_lesson_instructions(
+                instructions, snapshot.lesson_doc
+            )
             turns = side_chat_model_turns(
                 model_thread,
-                side_chat_lesson_document(entries),
-                input.working,
                 accepts_images=resolved.accepts_images,
+                exchange_extras=snapshot.exchange_extras,
             )
-            tokens = request_tokens(instructions, turns)
+            tokens = request_tokens(helper_instructions, turns)
             if resolved.context_limit is not None and tokens > max(
                 1, resolved.context_limit - COMPACTION_RESERVE_TOKENS
             ):
@@ -278,10 +359,13 @@ class SideChatService:
                         400, {"error": "An attached image was not found"}
                     )
                 await self.side_chats_store.append(session_id, target, question)
+            self.snapshots[key] = snapshot
             run = SideRun(f"{resolved.kind}:{resolved.pick.model}", input.request_id)
             self.runs[key] = run
             run.task = asyncio.create_task(
-                self.answer(session_id, thread, run, resolved, instructions, turns)
+                self.answer(
+                    session_id, thread, run, resolved, helper_instructions, turns
+                )
             )
             self.announce(session_id)
             return thread
@@ -302,7 +386,12 @@ class SideChatService:
                 try:
                     if await self.provider_policy.admit("foreground", resolved.account):
                         result = await stream_side_answer(
-                            resolved, instructions, turns, run.update, self.data_dir
+                            resolved,
+                            instructions,
+                            turns,
+                            run.update,
+                            self.data_dir,
+                            session_id=session_id,
                         )
                     else:
                         result = SideAnswerResult(
@@ -409,6 +498,8 @@ class SideChatService:
         for (owner, _), run in self.runs.items():
             if owner == session_id:
                 run.abort()
+        for key in [k for k in self.snapshots if k[0] == session_id]:
+            del self.snapshots[key]
 
     async def settled(self, session_id: str, thread_id: str) -> None:
         if (run := self.runs.get((session_id, thread_id))) and run.task:

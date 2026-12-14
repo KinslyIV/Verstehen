@@ -1,11 +1,13 @@
 import asyncio
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass, field
 from typing import List
 from uuid import uuid4
 
 from verstehen.session.context_updates import SessionDelivery
 from verstehen.session.events import TurnEvent
 from verstehen.store.entries import AssistantEntry, UserEntry
+from verstehen.store.session_files import AttachedPath
 from verstehen.teaching.questions.inputs import DismissInput
 
 UPDATE_COOLDOWN_SECONDS = 0.025
@@ -101,6 +103,16 @@ class TurnRun:
             self.subscribers.remove(queue)
 
 
+@dataclass
+class AttachedFilesState:
+    """Live prefix snapshot for session file attachments so mid-session changes append only."""
+
+    prefix_key: tuple[str, str | None]
+    initial_roots: list[AttachedPath]
+    announced_roots: list[AttachedPath]
+    updates: list[tuple[str, bool, str]] = field(default_factory=list)
+
+
 class SessionRuntime:
     """Hold one session's turn claim, compaction task, proposal apply, failure, and deletion state.
     Callers hold the lock for claims, question writes, snapshots, and deletion.
@@ -116,6 +128,7 @@ class SessionRuntime:
         self.handoff_ready = asyncio.Event()
         self.handoff_ready.set()
         self.delivery = SessionDelivery()
+        self.attached_files: AttachedFilesState | None = None
 
     @property
     def turn_in_flight(self) -> bool:
@@ -155,6 +168,7 @@ class SessionRuntime:
     def mark_deleted(self) -> None:
         self.deleted = True
         self.failure = None
+        self.attached_files = None
 
     def remember_failure(self, error_text: str) -> None:
         self.failure = error_text

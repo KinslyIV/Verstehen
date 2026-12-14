@@ -87,7 +87,7 @@
 					align="start"
 					sideOffset={8}
 					collisionPadding={12}
-					class="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border bg-popover p-3 text-xs text-popover-foreground shadow-xl outline-none"
+					class="z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border bg-popover p-3 text-xs text-popover-foreground shadow-xl outline-none"
 				>
 					<div class="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
 						Session stats
@@ -148,6 +148,15 @@
 										class="flex shrink-0 items-center gap-2 text-popover-foreground tabular-nums"
 									>
 										<span class="text-muted-foreground">{stepsLabel(turn.steps)}</span>
+										{#if turn.cache_hit_rate !== null}
+											<span
+												data-testid="stats-turn-cache-hit"
+												title="Cache hit rate"
+												class="text-muted-foreground"
+											>
+												{cacheHitText(turn.cache_hit_rate)}
+											</span>
+										{/if}
 										<span>{turnCostLabel(turn)}</span>
 									</span>
 								</li>

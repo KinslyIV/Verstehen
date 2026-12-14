@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal, cast
 
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
@@ -102,6 +102,14 @@ class ResolvedModel:
             if self.pick.thinking_level is None
             else {"thinking": self.pick.thinking_level}
         )
+
+    def session_settings(self, session_id: str) -> ModelSettings:
+        """Per-session request settings; ChatGPT adds its sticky cache-routing header and key."""
+        settings: dict[str, Any] = dict(self.settings)
+        if self.kind == "chatgpt":
+            settings["extra_headers"] = {"session_id": session_id}
+            settings["openai_prompt_cache_key"] = session_id
+        return cast(ModelSettings, settings)
 
 
 class ResolverService:

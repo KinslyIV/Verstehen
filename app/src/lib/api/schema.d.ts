@@ -4475,6 +4475,8 @@ export interface components {
 			steps: number;
 			/** Cost Label */
 			cost_label: string | null;
+			/** Cache Hit Rate */
+			cache_hit_rate: number | null;
 		};
 		/** UserEntry */
 		UserEntry: {

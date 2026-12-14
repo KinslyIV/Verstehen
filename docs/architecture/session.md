@@ -15,7 +15,7 @@ Backend, `backend/src/verstehen/session/`:
 |---|---|
 | `sessions.py` | `SessionService`: list and one list row, create (with an optional graph context), get the snapshot, coverage alone, rename, set model, delete, abort, streams |
 | `turns.py` | `TurnService`: `start` (validate, resolve the model, compact, recheck, save input and build the agent), `run` (picks `run_agent` or the Antigravity loop), `settle`, dismissal |
-| `antigravity.py` | `AntigravityService`: the live `agy` conversations (process, ACP session, what it has seen), reuse or reseed, 5-minute idle close, MCP token lookup |
+| `antigravity.py` | `AntigravityService`: the live `agy` conversations (process, ACP session, what it has seen), reuse or reseed, 15-minute idle close, MCP token lookup |
 | `antigravity_turn.py` | `AgyTurn`: one session turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
 | `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our session and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
 | `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, ~100 ms coalescing), `RuntimeRegistry` |
@@ -99,6 +99,11 @@ Frontend, `app/src/`:
   sent. A refusal from `validate`, `model_gate`, or the claim saves nothing; an exception in a
   later stage (for example `build_agent`) returns 500 after the input is already saved.
   Interrupting preparation after the claim closes attached streams and releases the session.
+- **Append-only mid-session file attachments.** `SessionRuntime.attached_files` pins the roots
+  present at the first turn of a role (or after a compaction) in `turn_instructions`. Adding or
+  removing session or folder files mid-session keeps the system prompt unchanged and injects an
+  anchored `[Attached session files updated]` message via `to_llm_messages` before the new turn's
+  user message, resetting cleanly on role switch or compaction.
 - **No request cap**, as in LH: a turn passes `UsageLimits(request_limit=None)` (Pydantic AI
   would otherwise stop it at 50 model requests); Stop is the learner's way out.
 - **One turn per session.** A second input gets 409; the controller waits a bounded time and
@@ -197,7 +202,7 @@ are the shared ones.
   Retry, model change, compaction) a fresh process gets the history rendered as text before the new
   message. Fingerprints split individual tool returns and omit unanswered `interrupted` stand-ins,
   so a new answer (or several sibling answers) is sent with its result label without replaying
-  other results from the same reply. It closes after 5 idle minutes, on session delete, and at shutdown. A crash ends the
+  other results from the same reply. It closes after 15 idle minutes, on session delete, and at shutdown. A crash ends the
   reply with `error`; ACP `session/resume` is not used.
 - **MCP base URL.** `VerstehenServer.startup` supplies the bound host and listening port;
   loopback and wildcard binds use `127.0.0.1`, otherwise callbacks use the bound host.
@@ -232,7 +237,9 @@ fine pointer at 768 px and wider, once there is at least one tick.
   (`input_tokens + output_tokens`, since Pydantic AI's normalized `input_tokens` already includes
   cached tokens), skipping aborted, failed, and unmeasured replies, and `null` at or after a
   compaction marker. **Cache hit rate** is `cache_read_tokens / input_tokens` (`null` until reads
-  are positive or if any input or cache bucket is negative).
+  are positive or if any input or cache bucket is negative). Each `TurnStats` row also carries its
+  own `cache_hit_rate` (allowing `0.0` once the session has positive cache reads or that turn wrote
+  cache), shown beside steps and plan cost in the Turns popover.
 - **`claude_code_limits`** is the Claude Code adapter's runtime-limit cache (`seen_limits()`, never
   a probe). It belongs to the server process, not to the session, and is empty until a Claude Code
   turn has run; without a limit the UI shows the numerator only.

@@ -237,17 +237,25 @@ def test_attaching_mid_session_applies_to_the_next_access(tmp_path: Path, home: 
     asyncio.run(scenario())
 
 
-def test_turn_instructions_list_attached_paths_and_stay_unchanged_without_them(
+def test_turn_instructions_list_attached_paths_and_keep_mid_session_changes_append_only(
     tmp_path: Path, home: Path
 ):
     folder = home / "course"
     folder.mkdir()
     paper = home / "paper.pdf"
     paper.write_bytes(b"%PDF")
-    seen: list[str] = []
+    notes = home / "notes.md"
+    notes.write_text("# Notes")
+    seen: list[tuple[str, list[str]]] = []
 
     async def stream(messages: list, info: AgentInfo):
-        seen.append(info.instructions or "")
+        prompts = [
+            str(part.content)
+            for message in messages
+            for part in message.parts
+            if getattr(part, "part_kind", None) == "user-prompt"
+        ]
+        seen.append((info.instructions or "", prompts))
         yield "ok"
 
     async def scenario():
@@ -268,15 +276,60 @@ def test_turn_instructions_list_attached_paths_and_stay_unchanged_without_them(
                 AttachedPath(path=str(paper), kind="file"),
             )
             await completed(await start(service, session_id))
+            await completed(await start(service, session_id))
+            await attach(service.session_files_store, session_id)
+            await completed(await start(service, session_id))
 
+        async with turn_service_context(
+            tmp_path / "initial", FunctionModel(stream_function=stream)
+        ) as (
+            service,
+            session_id,
+        ):
+            service.session_files_store = SessionFilesStore(
+                service.sessions_store.database
+            )
+            await attach(
+                service.session_files_store,
+                session_id,
+                AttachedPath(path=str(folder), kind="folder"),
+                AttachedPath(path=str(notes), kind="file"),
+            )
+            await completed(await start(service, session_id))
+
+    (tmp_path / "initial").mkdir()
     asyncio.run(scenario())
-    plain, attached = seen[0], seen[-1]
-    assert "Attached session files" not in plain
-    assert attached.startswith(plain)
-    block = attached[len(plain) :]
+    turn1_inst, turn1_prompts = seen[0]
+    turn2_inst, turn2_prompts = seen[1]
+    turn3_inst, turn3_prompts = seen[2]
+    turn4_inst, turn4_prompts = seen[3]
+    initial_inst, initial_prompts = seen[4]
+
+    assert "Attached session files" not in turn1_inst
+    assert turn2_inst == turn1_inst
+    assert turn3_inst == turn1_inst
+    assert turn4_inst == turn1_inst
+    assert len(turn2_prompts) == 3
+    assert turn2_prompts[0] == turn1_prompts[0]
+    assert turn2_prompts[1].startswith("[Attached session files updated]")
+    assert f"- Folder: {folder}" in turn2_prompts[1]
+    assert f"- File: {paper}" in turn2_prompts[1]
+    assert "tab" not in turn2_prompts[1].lower()
+    assert "page" not in turn2_prompts[1].lower()
+    assert turn3_prompts[:3] == turn2_prompts
+    assert len(turn3_prompts) == 4
+    assert turn4_prompts[:4] == turn3_prompts
+    assert turn4_prompts[4].startswith("[Attached session files updated]")
+    assert "Removed (no longer attached to this session):" in turn4_prompts[4]
+    assert f"- Folder: {folder}" in turn4_prompts[4]
+    assert f"- File: {paper}" in turn4_prompts[4]
+
+    assert initial_inst.startswith(turn1_inst)
+    block = initial_inst[len(turn1_inst) :]
     assert block.startswith("\n\n---\n\n## Attached session files\n")
-    assert f"- Folder: {folder}" in block and f"- File: {paper}" in block
+    assert f"- Folder: {folder}" in block and f"- File: {notes}" in block
     assert "tab" not in block.lower() and "page" not in block.lower()
+    assert len(initial_prompts) == 1
 
 
 def test_retargeted_attachments_are_unavailable_and_unreadable(

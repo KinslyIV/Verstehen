@@ -1,9 +1,18 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-14 (folder instructions and Station Practice history).
+> PRs. Last update: 2026-12-14 (prompt caching optimizations and per-turn cache hit stats).
 
 ## Where we are
+
+- **Prompt caching optimizations & per-turn cache hit stats:** ChatGPT session turns and Side Chat
+  answers now send sticky `session_id` routing headers and `openai_prompt_cache_key`; Side Chat
+  freezes the initial `<lesson>` in helper `instructions` and appends `<lesson-update>` deltas and
+  per-exchange working notes; mid-session file attachments append `[Attached session files updated]`
+  without mutating the system prompt; Antigravity idle eviction is raised from 5 to 15 minutes; and
+  the Session stats Turns popover shows per-turn cache hit percentages. See
+  [providers](architecture/providers.md), [sidechat](architecture/sidechat.md), and
+  [session](architecture/session.md).
 
 - **[Folder instructions and practice history](plans/folder-instructions-and-practice-history.md)**:
   a sidebar folder's **Instructions…** holds synced Markdown that Teaching, Practice and Chat
