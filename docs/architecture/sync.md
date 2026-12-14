@@ -47,6 +47,8 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
   (figure invert switches), usage, and **finished** jobs (`done` or `error`; a running job stays with
   the device running it).
 - **The knowledge graph:** every ledger table, node positions, and sidebar folder placements.
+  A folder's instructions travel in its `graph_source_folders` payload (left out when absent);
+  migration 0023 is empty and makes peers without them refuse the handshake.
 - **Settings in `SYNCED_SETTINGS_KEYS`:** graph, agent (including the prompt switches), background,
   tools, worker concurrency, search engine, quizzing, compaction limit.
 - **Prompt override files** under `<data dir>/prompts/` (regular `.md` files only; symlinks are

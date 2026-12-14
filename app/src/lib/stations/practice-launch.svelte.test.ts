@@ -3,6 +3,7 @@ import * as api from '#lib/api/client.js';
 import { models } from '#lib/models/catalog.svelte.js';
 import { testCatalog } from '#lib/models/test-fixtures.js';
 import { PracticeLaunch } from './practice-launch.svelte.js';
+import { ideaFixture, planFixture, stationFixture } from './station-fixtures.js';
 
 const { gotoCalls } = vi.hoisted(() => ({ gotoCalls: vi.fn() }));
 vi.mock('$app/navigation', () => ({
@@ -17,20 +18,9 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	createSession: vi.fn()
 }));
 
-const station: api.Station = {
-	id: 'limits',
-	title: 'Limits',
-	summary: null,
-	status: 'ready',
-	ideas: [{ id: 'n1', name: 'Limit', statement: 'x', solved: 0 }],
-	resume_session_id: null
-};
-const planOf = (session_id: string): api.StationPlan => ({
-	session_id,
-	title: session_id,
-	stations: [station],
-	not_placed: []
-});
+const station = stationFixture('limits', 'ready', [ideaFixture('n1')]);
+const planOf = (session_id: string, folder_id: string | null = null) =>
+	planFixture({ session_id, title: session_id, folder_id, stations: [station] });
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -59,4 +49,12 @@ test('a_launch_finishing_after_the_learner_moved_on_stashes_the_opening_without_
 	await launch.start(planOf('A'), station, () => false);
 	expect(gotoCalls).not.toHaveBeenCalled();
 	expect(sessionStorage.getItem('verstehen.opening.practice-new')).not.toBeNull();
+});
+
+test('a_station_launch_places_the_practice_session_in_the_lesson_folder', async () => {
+	const launch = new PracticeLaunch();
+	await launch.start(planOf('A', 'folder-1'), station, () => true);
+	expect(vi.mocked(api.createSession).mock.calls[0][4]).toBe('folder-1');
+	await launch.start(planOf('B'), station, () => true);
+	expect(vi.mocked(api.createSession).mock.calls[1][4]).toBeUndefined();
 });

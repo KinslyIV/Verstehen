@@ -2635,6 +2635,15 @@ export interface components {
 			/** Missing */
 			missing: string[];
 		};
+		/** ModeCounts */
+		ModeCounts: {
+			/** Recall */
+			recall: number;
+			/** Discrimination */
+			discrimination: number;
+			/** Composition */
+			composition: number;
+		};
 		/** ModelCatalog */
 		ModelCatalog: {
 			/** Accounts */
@@ -3030,6 +3039,34 @@ export interface components {
 			};
 			/** Revision */
 			revision: number | null;
+		};
+		/**
+		 * PracticeAttempt
+		 * @description One concluded practice problem; `problem_entry_id` is the teacher message that posed it.
+		 */
+		PracticeAttempt: {
+			/** Session Id */
+			session_id: string;
+			/** Problem Entry Id */
+			problem_entry_id: string;
+			/**
+			 * Concluded At
+			 * Format: date-time
+			 */
+			concluded_at: string;
+			/** Mode */
+			mode: ('recall' | 'discrimination' | 'composition') | null;
+			/**
+			 * Outcome
+			 * @enum {string}
+			 */
+			outcome: 'solved' | 'solvedWithHints' | 'movedOn' | 'surrendered';
+			/** Rung */
+			rung: ('R0' | 'R1' | 'R2' | 'R3' | 'R4' | 'R5') | null;
+			/** Miss Class */
+			miss_class: ('cue' | 'discrimination' | 'execution' | 'careless' | 'structural') | null;
+			/** Targets */
+			targets: string[];
 		};
 		/** PromptSegment */
 		PromptSegment: {
@@ -3809,6 +3846,8 @@ export interface components {
 			created_at: string;
 			/** Import Path */
 			import_path?: string | null;
+			/** Instructions */
+			instructions?: string | null;
 		};
 		/** SourceOrganization */
 		SourceOrganization: {
@@ -3858,6 +3897,10 @@ export interface components {
 			ideas: components['schemas']['StationIdea'][];
 			/** Resume Session Id */
 			resume_session_id: string | null;
+			/** Problems */
+			problems: number;
+			/** Last Practiced */
+			last_practiced: string | null;
 		};
 		/** StationIdea */
 		StationIdea: {
@@ -3869,6 +3912,13 @@ export interface components {
 			statement: string;
 			/** Solved */
 			solved: number;
+			modes: components['schemas']['ModeCounts'];
+			/** Independent */
+			independent: number;
+			/** With Hints */
+			with_hints: number;
+			/** Last Practiced */
+			last_practiced: string | null;
 		};
 		/** StationLink */
 		StationLink: {
@@ -3883,10 +3933,14 @@ export interface components {
 			session_id: string;
 			/** Title */
 			title: string;
+			/** Folder Id */
+			folder_id: string | null;
 			/** Stations */
 			stations: components['schemas']['Station'][];
 			/** Not Placed */
 			not_placed: components['schemas']['StationIdea'][];
+			/** Attempts */
+			attempts: components['schemas']['PracticeAttempt'][];
 		};
 		/** SteerInput */
 		SteerInput: {

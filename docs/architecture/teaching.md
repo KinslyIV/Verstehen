@@ -210,22 +210,32 @@ no such page; it follows the community plugin of the same name (behavior reimple
   first `quiz`/`explain` tag in the current plan; else, up to and including the first successful
   `plan_init` result, not at all; else at the next tag after it, or the last tag before it; with no
   tags, an unknown or empty id, not at all. Unplaced ideas show under **Not placed**.
-- **Solved counts** run over every Practice session's *deciding* entries
+- **Attempts** come from every Practice session's *deciding* entries
   (`EntriesStore.deciding_entries`: the `graph-context` marker, dismissals, `problem` and
-  `conclude` calls and their results, never whole transcripts). A clean `problem` result sets the
-  targets (`resolve_target_id`; unknown dropped); a clean `conclude` adds one to each distinct
-  target for `solved`/`solvedWithHints`, marks `movedOn`/`surrendered` attempted, and clears them;
-  a `problem-dismissed` marker clears them.
+  `conclude` calls and their results, never whole transcripts) through `practice_attempts`. A clean
+  `problem` result sets the targets (`resolve_target_id`; unknown dropped); a clean `conclude`
+  that is not `dismissed` records one `PracticeAttempt` (session, the problem's assistant entry id,
+  the conclude result's time, mode, outcome, rung, miss class, distinct targets) and clears them; a
+  `problem-dismissed` marker clears them.
+- **Per idea** (`idea_practice`): `solved` counts `solved`/`solvedWithHints`, `modes` counts
+  attempts per mode, `independent` and `with_hints` split the solved ones, `last_practiced` is the
+  newest attempt. **Per station**: `problems` counts distinct attempts targeting any of its ideas
+  (a multi-target problem once) and `last_practiced` is the newest. `StationPlan.attempts` holds
+  each attempt on a shown idea once, newest first, and `folder_id` is the lesson's folder.
 - **Status**: `upcoming` (no ideas), `completed` (every idea solved), `in_progress` (any idea
-  attempted or solved, or a linked Practice session), else `ready`. **Resume** is the
+  practised, or a linked Practice session), else `ready`. **Resume** is the
   newest-updated Practice session whose marker links the station, offered only while in progress.
 - **The link** is `station: {session_id, station_id}` in the details of the Practice session's
   `graph-context` marker (`GraphContext.station`; absent otherwise, and the marker's model-visible
   `content` is unchanged). It syncs and is deleted with the session; marker details are free-form
   JSON, so no migration.
-- **Practice** creates a `practice` session titled `Practice: {station}` (the automatic title is skipped for sessions with a station link) with the station's ideas, least solved first because only 64 fit the context,
+- **Practice** creates a `practice` session titled `Practice: {station}` (the automatic title is skipped for sessions with a station link) with the station's ideas (only 64 fit the context), least solved first, ties
+  practised longest ago first (never practised first, then station order), in the lesson's folder,
   and the link, and stashes the opening message, which the session page sends at once (as the
-  Chat launch card does).
+  Chat launch card does). Nothing about earlier attempts goes into the model's context.
+- **The page** shows three levels: the card line (ideas, problems, last practice), each idea's
+  counts when the card is expanded, and the idea's **History** of attempts, each a link to
+  `/session/{id}?problem={entry id}`, which scrolls to that problem card and rings it.
 
 ## Data and events
 

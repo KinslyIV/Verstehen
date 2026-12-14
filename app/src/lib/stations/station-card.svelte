@@ -1,15 +1,18 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { Check, ChevronRight, LoaderCircle } from '@lucide/svelte';
-	import type { Station, StationIdea } from '#lib/api/client.js';
+	import type { PracticeAttempt, Station, StationIdea } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ToolContent from '#lib/questions/tool-content.svelte';
 	import { cn } from '#lib/utils.js';
-	import { practiceLabel, statusLabel } from './stations.js';
+	import StationIdeaRow from './station-idea.svelte';
+	import { ideaAttempts, overviewParts, practiceLabel, statusLabel } from './stations.js';
 
 	type Props = {
 		/** A station, or the ideas no station took: they have no number, status, or buttons. */
 		station: Station | { title: string; ideas: StationIdea[] };
+		/** The plan's attempts, newest first; each idea shows those that target it. */
+		attempts: PracticeAttempt[];
 		number?: number;
 		launching?: boolean;
 		disabled?: boolean;
@@ -18,6 +21,7 @@
 	};
 	let {
 		station,
+		attempts,
 		number,
 		launching = false,
 		disabled = false,
@@ -27,9 +31,7 @@
 
 	let open = $state(false);
 	const planned = $derived('status' in station ? station : undefined);
-	const ideaCount = $derived(
-		`${station.ideas.length} ${station.ideas.length === 1 ? 'idea' : 'ideas'}`
-	);
+	const overview = $derived(overviewParts(station).join(' · '));
 </script>
 
 <li
@@ -66,13 +68,13 @@
 			{/if}
 			<span class="min-w-0 flex-1">
 				<span class="block truncate text-sm font-medium">{station.title}</span>
-				<span class="block text-xs text-muted-foreground">
+				<span class="block text-xs text-muted-foreground" data-testid="station-overview">
 					{#if planned}<span data-testid="station-status">{statusLabel(planned)}</span><span
 							aria-hidden="true"
 							class="px-1"
 						>
 							·
-						</span>{/if}{ideaCount}
+						</span>{/if}{overview}
 				</span>
 			</span>
 		</button>
@@ -116,20 +118,9 @@
 			{#if station.ideas.length === 0}
 				<p class="text-xs text-muted-foreground">No ideas yet.</p>
 			{:else}
-				<ul class="space-y-2.5">
+				<ul class="space-y-4">
 					{#each station.ideas as idea (idea.id)}
-						<li class="flex items-start gap-3" data-testid="station-idea">
-							<div class="min-w-0 flex-1">
-								<ToolContent content={idea.name} class="text-sm leading-snug font-medium" />
-								<ToolContent
-									content={idea.statement}
-									class="mt-0.5 text-xs leading-relaxed text-muted-foreground"
-								/>
-							</div>
-							<span class="shrink-0 text-xs text-muted-foreground" data-testid="idea-solved">
-								{idea.solved}×
-							</span>
-						</li>
+						<StationIdeaRow {idea} attempts={ideaAttempts(attempts, idea)} />
 					{/each}
 				</ul>
 			{/if}

@@ -74,7 +74,8 @@
 	import Reasoning from './reasoning.svelte';
 	import RenameSession from './rename-session.svelte';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
-	let { id }: { id: string } = $props();
+	/** `problem` is the id of a teacher message that posed a problem: the thread opens scrolled to it. */
+	let { id, problem }: { id: string; problem?: string } = $props();
 	const savedReferences = (details: unknown) =>
 		asObject(details)?.references as Reference[] | undefined;
 	const controller = new SessionController(untrack(() => id));
@@ -147,6 +148,7 @@
 	let reserve = $state(0);
 	let reservedFor: string | undefined;
 	let folderNotice = $state<string | null>(null);
+	let focusedProblem = $state<string>();
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
 	let columnHeight = $state(0);
 	let wideDock = $state(false);
@@ -229,6 +231,19 @@
 		viewport?.scrollTo({ top: viewport.scrollHeight });
 	}
 
+	/** Renders every row, then centers the problem posed by that message once layout settles. */
+	async function showProblem(entryId: string) {
+		revealed = Infinity;
+		await tick();
+		await new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled)));
+		const card = viewport?.querySelector<HTMLElement>(
+			`[data-problem-entry-id="${CSS.escape(entryId)}"]`
+		);
+		if (!card) return;
+		focusedProblem = entryId;
+		card.scrollIntoView({ block: 'center' });
+	}
+
 	function openSide(segmentId: string, quote?: string) {
 		controller.side.open(segmentId, quote);
 		panel?.open('side-chat');
@@ -275,6 +290,8 @@
 		void (async () => {
 			await controller.load();
 			if (controller.isCode) return;
+			const target = untrack(() => problem);
+			if (target) void showProblem(target);
 			void controller.jobs.refresh();
 			void controller.jobs.refreshExtractions();
 			void controller.side.refresh();
@@ -630,7 +647,7 @@
 						now={controller.jobs.now}
 					/>
 				{:else if item.kind === 'problem'}
-					<ProblemCard statement={item.statement} {entryId} />
+					<ProblemCard statement={item.statement} {entryId} focused={focusedProblem === entryId} />
 				{:else if item.kind === 'conclude'}
 					<ConcludeCard
 						args={item.args}

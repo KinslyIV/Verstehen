@@ -1977,3 +1977,41 @@ def test_a_cancelled_sync_keeps_its_locks_until_the_commit_settles_and_still_rel
             assert "chats-changed" in published
 
     asyncio.run(asyncio.wait_for(run(), 30))
+
+
+def test_folder_instructions_sync_both_ways(tmp_path: Path):
+    """Instructions travel with the folder row, and clearing them on another device syncs back."""
+
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            await laptop_app.state.sync_service.configure("http://server.local", token)
+            s_graph = server_app.state.graph_service
+            l_graph = laptop_app.state.graph_service
+            folder = (
+                await l_graph.organize(
+                    {"action": "create-folder", "name": "Physics", "parent_id": None}
+                )
+            ).created_folder_id
+            await l_graph.organize(
+                {
+                    "action": "set-folder-instructions",
+                    "id": folder,
+                    "instructions": "Use SI units.",
+                }
+            )
+            assert (await laptop_app.state.sync_service.sync_now()).status == "idle"
+            [synced] = (await s_graph.directory()).organization.folders
+            assert (synced.id, synced.instructions) == (folder, "Use SI units.")
+
+            await s_graph.organize(
+                {"action": "set-folder-instructions", "id": folder, "instructions": ""}
+            )
+            assert (await laptop_app.state.sync_service.sync_now()).status == "idle"
+            [cleared] = (await l_graph.directory()).organization.folders
+            assert (cleared.id, cleared.name, cleared.instructions) == (
+                folder,
+                "Physics",
+                None,
+            )
+
+    asyncio.run(run())

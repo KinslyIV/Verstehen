@@ -126,7 +126,23 @@ test('station-practice', async ({ page, request, appendEntries, seedGraph }) => 
 		.getByRole('button', { name: /Limits/ })
 		.click();
 	await expect(card('Limits').getByTestId('idea-solved')).toHaveText(['1×', '1×']);
+	await expect(card('Limits').getByTestId('station-overview')).toContainText('1 problem');
+	await expect(card('Limits').getByTestId('station-overview')).toContainText('last');
+	const limitIdea = card('Limits').getByTestId('station-idea').first();
+	await expect(limitIdea.getByTestId('idea-practice')).toContainText('Recall 1');
+	await expect(limitIdea.getByTestId('idea-practice')).toContainText('Independent 1');
+	await limitIdea.getByTestId('idea-history-toggle').click();
+	await expect(limitIdea.getByTestId('idea-attempt')).toHaveCount(1);
+	await expect(limitIdea.getByTestId('idea-attempt')).toContainText('Solved');
 	await page.screenshot({ path: test.info().outputPath('after.png'), animations: 'disabled' });
+
+	// An attempt opens its original problem in the original session.
+	await limitIdea.getByTestId('idea-attempt').click();
+	await expect(page).toHaveURL(new RegExp(`/session/${limitsPractice}\\?problem=`));
+	await expect(page.locator('[data-problem-entry-id][data-focused]')).toBeInViewport();
+	await page.screenshot({ path: test.info().outputPath('attempt.png'), animations: 'disabled' });
+	await sidebarButton.click();
+	await page.getByTestId('station-lesson').click();
 
 	// A started but unfinished practice session offers Resume.
 	await card('Derivatives')

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as api from '#lib/api/client.js';
+import { planFixture } from './station-fixtures.js';
 import { StationsState } from './stations.svelte.js';
 
 vi.mock('#lib/api/client.js', async (original) => ({
@@ -8,12 +9,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	getStationPlan: vi.fn()
 }));
 
-const plan = (title: string): api.StationPlan => ({
-	session_id: 'one',
-	title,
-	stations: [],
-	not_placed: []
-});
+const plan = (title: string) => planFixture({ session_id: 'one', title });
 const deferred = <T>() => {
 	let resolve!: (value: T) => void;
 	const promise = new Promise<T>((done) => (resolve = done));
