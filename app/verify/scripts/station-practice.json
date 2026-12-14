@@ -32,6 +32,34 @@
 			{
 				"name": "problem",
 				"arguments": {
+					"statement": "Compare the one-sided limits of a step function at its jump.",
+					"mode": "discrimination",
+					"target": ["n_limit"],
+					"modelSolution": "The limits differ at the jump."
+				}
+			}
+		]
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "conclude",
+				"arguments": {
+					"outcome": "solvedWithHints",
+					"verdict": "You compared both sides.",
+					"rung": "R1",
+					"missClass": "cue",
+					"retest": true
+				}
+			}
+		]
+	},
+	{ "text": "Both sides checked." },
+	{
+		"tool_calls": [
+			{
+				"name": "problem",
+				"arguments": {
 					"statement": "Differentiate $f(x) = x^4$.",
 					"mode": "recall",
 					"target": ["n_power"],

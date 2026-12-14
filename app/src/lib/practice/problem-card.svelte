@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { useMessageScroller } from '#lib/components/ui/message-scroller/index.js';
 	import ToolContent from '#lib/questions/tool-content.svelte';
 	import { cn } from '#lib/utils.js';
 	let {
@@ -6,6 +7,13 @@
 		entryId,
 		focused = false
 	}: { statement: string; entryId?: string; focused?: boolean } = $props();
+	const { scrollToMessage } = useMessageScroller();
+	$effect(() => {
+		const id = entryId;
+		if (!focused || !id) return;
+		const frame = requestAnimationFrame(() => scrollToMessage(id, { align: 'center' }));
+		return () => cancelAnimationFrame(frame);
+	});
 </script>
 
 <div

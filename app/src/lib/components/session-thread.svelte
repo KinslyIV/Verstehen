@@ -231,19 +231,6 @@
 		viewport?.scrollTo({ top: viewport.scrollHeight });
 	}
 
-	/** Renders every row, then centers the problem posed by that message once layout settles. */
-	async function showProblem(entryId: string) {
-		revealed = Infinity;
-		await tick();
-		await new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled)));
-		const card = viewport?.querySelector<HTMLElement>(
-			`[data-problem-entry-id="${CSS.escape(entryId)}"]`
-		);
-		if (!card) return;
-		focusedProblem = entryId;
-		card.scrollIntoView({ block: 'center' });
-	}
-
 	function openSide(segmentId: string, quote?: string) {
 		controller.side.open(segmentId, quote);
 		panel?.open('side-chat');
@@ -285,13 +272,17 @@
 		else if (target) void controller.dismissProblem(target);
 	}
 
+	$effect(() => {
+		if (controller.isCode) return;
+		if (problem) revealed = Infinity;
+		focusedProblem = problem;
+	});
+
 	onMount(() => {
 		const unwatchPlan = panel?.watch(controller);
 		void (async () => {
 			await controller.load();
 			if (controller.isCode) return;
-			const target = untrack(() => problem);
-			if (target) void showProblem(target);
 			void controller.jobs.refresh();
 			void controller.jobs.refreshExtractions();
 			void controller.side.refresh();
@@ -464,7 +455,9 @@
 											</Scroller.Item>{/if}
 										<Scroller.Item
 											class="group/row"
-											messageId={tickIds.has(entry.entry_id!) ? entry.entry_id : undefined}
+											messageId={tickIds.has(entry.entry_id!) || focusedProblem === entry.entry_id
+												? entry.entry_id
+												: undefined}
 										>
 											{#if thinking && !split}<Reasoning text={thinking} {streaming} />{/if}
 											{@render responseItems(

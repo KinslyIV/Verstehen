@@ -116,6 +116,13 @@ test('station-practice', async ({ page, request, appendEntries, seedGraph }) => 
 	const practiced = await (await request.get(`/api/sessions/${limitsPractice}`)).json();
 	expect(practiced.title).toBe('Practice: Limits');
 
+	// Leave enough content below the first problem to put it outside the bottom viewport.
+	await page.getByTestId('next-problem').click();
+	await expect(dock).toContainText('one-sided limits');
+	await field.fill('The values on the left and right approach different limits. '.repeat(60));
+	await field.press('Enter');
+	await expect(page.getByText('Both sides checked.')).toBeVisible();
+
 	// Back on the page the station is completed and its ideas show the solved count.
 	await sidebarButton.click();
 	await page.getByTestId('station-lesson').click();
@@ -125,21 +132,32 @@ test('station-practice', async ({ page, request, appendEntries, seedGraph }) => 
 	await card('Limits')
 		.getByRole('button', { name: /Limits/ })
 		.click();
-	await expect(card('Limits').getByTestId('idea-solved')).toHaveText(['1×', '1×']);
-	await expect(card('Limits').getByTestId('station-overview')).toContainText('1 problem');
+	await expect(card('Limits').getByTestId('idea-solved')).toHaveText(['2×', '1×']);
+	await expect(card('Limits').getByTestId('station-overview')).toContainText('2 problems');
 	await expect(card('Limits').getByTestId('station-overview')).toContainText('last');
 	const limitIdea = card('Limits').getByTestId('station-idea').first();
 	await expect(limitIdea.getByTestId('idea-practice')).toContainText('Recall 1');
 	await expect(limitIdea.getByTestId('idea-practice')).toContainText('Independent 1');
 	await limitIdea.getByTestId('idea-history-toggle').click();
-	await expect(limitIdea.getByTestId('idea-attempt')).toHaveCount(1);
-	await expect(limitIdea.getByTestId('idea-attempt')).toContainText('Solved');
+	await expect(limitIdea.getByTestId('idea-practice')).toContainText('With hints 1');
+	const attempts = limitIdea.getByTestId('idea-attempt');
+	await expect(attempts).toHaveCount(2);
+	await expect(attempts.first()).toContainText('Discrimination');
+	await expect(attempts.first()).toContainText('Hint R1');
 	await page.screenshot({ path: test.info().outputPath('after.png'), animations: 'disabled' });
 
 	// An attempt opens its original problem in the original session.
-	await limitIdea.getByTestId('idea-attempt').click();
+	await attempts.last().click();
 	await expect(page).toHaveURL(new RegExp(`/session/${limitsPractice}\\?problem=`));
-	await expect(page.locator('[data-problem-entry-id][data-focused]')).toBeInViewport();
+	const focused = page.locator('[data-problem-entry-id][data-focused]');
+	await expect(focused).toContainText('State the limit');
+	await expect(focused).toBeInViewport();
+	await page.setViewportSize({ width: 1000, height: 640 });
+	await expect(page.getByTestId('problem-card').last()).not.toBeInViewport();
+	await expect(focused).toBeInViewport();
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await expect(page.getByTestId('problem-card').last()).not.toBeInViewport();
+	await expect(focused).toBeInViewport();
 	await page.screenshot({ path: test.info().outputPath('attempt.png'), animations: 'disabled' });
 	await sidebarButton.click();
 	await page.getByTestId('station-lesson').click();
