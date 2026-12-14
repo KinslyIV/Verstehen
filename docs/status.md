@@ -7,7 +7,9 @@
 
 - **[Markdown notes](plans/markdown-notes.md):** desktop sessions have a Notes tab that edits
   local Markdown files with Milkdown Crepe, with autosave, conflict handling, pasted images and an
-  explicit **Extract** into the knowledge graph. See [session](architecture/session.md).
+  explicit **Extract** into the knowledge graph. **Symbol** (Ctrl+Shift+M) searches math
+  symbols by name, command or ML term and inserts them as inline math.
+  See [session](architecture/session.md).
 
 - **ChatGPT failures** say when the account's usage limit is reached, and the log records the
   provider error behind "could not be reached".

@@ -21,6 +21,8 @@ async function openNotesTab(page: Page): Promise<void> {
 }
 
 const editorText = (page: Page) => page.getByTestId('note-editor').locator('.ProseMirror');
+const mathPicker = (page: Page) => page.getByTestId('math-picker');
+const activeSymbol = (page: Page) => mathPicker(page).getByRole('option', { selected: true });
 
 async function expectSaved(page: Page): Promise<void> {
 	await expect(page.getByTestId('note-save-status')).toHaveText('Saved');
@@ -65,6 +67,10 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 			'    return b - a',
 			'```',
 			'',
+			'$$',
+			'f(x) = x +',
+			'$$',
+			'',
 			'![Diagram](diagram.png)',
 			''
 		].join('\n')
@@ -104,6 +110,51 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	await expect
 		.poll(() => readFile(pickedNote, 'utf8'))
 		.toMatch(/!\[[^\]]*\]\(lecture-notes\.assets\/[^)]*-figure\.png\)/);
+
+	await editorText(page).getByText('Limits describe approach.').click();
+	await page.keyboard.press('End');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('Step: ');
+	await page.keyboard.press('Control+Shift+M');
+	await expect(mathPicker(page).getByRole('combobox')).toBeFocused();
+	await page.keyboard.type('learning rate');
+	await expect(activeSymbol(page)).toContainText('\\eta');
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('ArrowUp');
+	await page.keyboard.press('Enter');
+	await expect(mathPicker(page)).toBeHidden();
+	await page.keyboard.type(' with ');
+
+	await page.getByRole('button', { name: 'Symbol', exact: true }).click();
+	await page.keyboard.type('mean');
+	await expect(activeSymbol(page)).toContainText('\\mu');
+	await expect(mathPicker(page).getByRole('option')).toContainText(['mu', 'expectation', 'bar']);
+	await page.keyboard.press('ArrowDown');
+	await expect(activeSymbol(page)).toContainText('expectation');
+	await expect(activeSymbol(page).locator('.katex')).toBeVisible();
+	await page.screenshot({ path: testInfo.outputPath('notes-math.png'), animations: 'disabled' });
+	await page.keyboard.press('Escape');
+	await expect(mathPicker(page)).toBeHidden();
+	await expect(editorText(page)).toBeFocused();
+	await page.keyboard.type('mean x ');
+
+	await page.keyboard.press('Control+Shift+M');
+	await page.keyboard.type('\\in');
+	await mathPicker(page)
+		.getByRole('option')
+		.filter({ has: page.getByText('element of', { exact: true }) })
+		.click();
+	await page.keyboard.press('Control+Shift+M');
+	await page.keyboard.type('real numbers');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type(' end');
+	await expectSaved(page);
+	await expect
+		.poll(() => readFile(pickedNote, 'utf8'))
+		.toContain('Step: $\\eta$ with mean x $\\in$ $\\mathbb{R}$ end');
+	await expect(editorText(page).locator('p', { hasText: 'Step:' }).locator('.katex')).toHaveCount(
+		3
+	);
 	await page.screenshot({ path: testInfo.outputPath('notes-editor.png'), animations: 'disabled' });
 
 	await page.goto(`/session/${second}`);
@@ -112,6 +163,9 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	await page.getByRole('button', { name: 'Open', exact: true }).click();
 	await expect(editorText(page)).toContainText('Limits describe approach.');
 
+	await expect(editorText(page).locator('p', { hasText: 'Step:' }).locator('.katex')).toHaveCount(
+		3
+	);
 	await page.getByRole('tab', { name: 'Files' }).click();
 	await page.getByRole('button', { name: 'Folder', exact: true }).click();
 	await fileTreeRow(page, 'rich.md').click({ button: 'right' });
@@ -128,6 +182,25 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 		.toBeGreaterThan(0);
 	expect((await (await request.get('/api/graph')).json()).propositions).toHaveLength(0);
 	await page.screenshot({ path: testInfo.outputPath('notes-rich.png'), animations: 'disabled' });
+
+	await editor.locator('.cm-content', { hasText: 'f(x) = x +' }).click();
+	await page.keyboard.press('End');
+	await page.keyboard.type(' ');
+	await page.keyboard.press('Control+Shift+M');
+	await page.keyboard.type('gradient');
+	await page.keyboard.press('Enter');
+	await expectSaved(page);
+	await expect
+		.poll(() => readFile(resolve(projectFolder, 'rich.md'), 'utf8'))
+		.toContain('$$\nf(x) = x + \\nabla\n$$');
+	await editor.locator('.cm-content', { hasText: 'f(x) = x +' }).click();
+	await page.keyboard.press('Home');
+	await page.keyboard.press('Control+Shift+M');
+	await page.keyboard.type('gradient');
+	await page.keyboard.press('Enter');
+	await expectSaved(page);
+	expect(await readFile(resolve(projectFolder, 'rich.md'), 'utf8')).toContain('\\nabla f(x)');
+	await expect(editor.getByText('No diagnostics')).toHaveCount(0);
 
 	await page.getByRole('button', { name: 'Extract', exact: true }).click();
 	await expect(page.getByTestId('note-extract-result')).toContainText(

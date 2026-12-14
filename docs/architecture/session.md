@@ -343,6 +343,8 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   the `version` last read; a mismatch is a conflict the learner settles. **Extract** reads the saved
   file and runs the graph's notes import (`import_notes_result`) under a name relative to home (or
   to `/` outside it), so its folders show in the sources sidebar; it never attaches the file.
+  **Symbol** (or Ctrl+Shift+M in the editor) opens an offline math symbol picker that searches
+  names, LaTeX commands and ML terms (`math-symbols.ts`) and inserts inline math at the cursor.
 
 ## Collaborators
 

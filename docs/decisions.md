@@ -25,6 +25,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - Use the path relative to home (or the filesystem root elsewhere) as the extraction source.
   This distinguishes same-named notes in different folders and includes the folder names in
   the graph and extraction prompt. A filename alone would combine unrelated notes.
+- The math symbol picker inserts after a selected text range or formula instead of replacing
+  it, so nothing typed is lost; Ctrl+Z still undoes the insertion. In a code or math block it
+  inserts the raw command, and its Ctrl+Shift+M replaces CodeMirror's lint panel shortcut there.
 
 **Frontend ([plan](plans/simplification.md#5-frontend))**
 

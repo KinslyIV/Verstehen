@@ -5,12 +5,14 @@
 		FolderOpen,
 		LoaderCircle,
 		NotebookPen,
+		Sigma,
 		TriangleAlert,
 		Waypoints,
 		X
 	} from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
+	import MathPicker from './math-picker.svelte';
 	import NoteEditor from './note-editor.svelte';
 	import type { SessionNotesController } from './notes.svelte.js';
 
@@ -28,6 +30,10 @@
 						? 'Unsaved'
 						: 'Saved'
 	);
+	let editor = $state<NoteEditor>();
+	const editorKey = $derived(draft ? `${draft.path}\0${draft.revision}` : undefined);
+	let mathPickerKey = $state<string>();
+	const mathPickerOpen = $derived(!!editorKey && mathPickerKey === editorKey);
 
 	$effect(() => {
 		void notes.load();
@@ -53,6 +59,15 @@
 			{saveLabel}
 		</span>
 		{#if draft?.status === 'ready'}
+			<Button
+				variant="ghost"
+				size="xs"
+				title="Insert a math symbol (Ctrl+Shift+M)"
+				aria-keyshortcuts="Control+Shift+M"
+				onclick={() => (mathPickerKey = editorKey)}
+			>
+				<Sigma aria-hidden="true" />Symbol
+			</Button>
 			<Button
 				variant="ghost"
 				size="xs"
@@ -167,7 +182,7 @@
 			<div class="flex gap-2">{@render pickButtons('outline', 'sm')}</div>
 		</div>
 	{:else if draft}
-		<section class="min-h-0 flex-1" aria-label="Note">
+		<section class="relative min-h-0 flex-1" aria-label="Note">
 			{#if draft.status === 'loading'}
 				<p class="flex items-center gap-2 p-5 text-xs text-muted-foreground">
 					<LoaderCircle class="size-3.5 animate-spin" aria-hidden="true" /> Loading…
@@ -181,14 +196,29 @@
 					{activeNote && !activeNote.exists ? 'This note is no longer on disk.' : draft.error}
 				</p>
 			{:else}
-				{#key `${draft.path}\0${draft.revision}`}
+				{#key editorKey}
 					<NoteEditor
+						bind:this={editor}
 						path={draft.path}
 						text={draft.text}
 						onchange={(markdown) => draft.edit(markdown)}
 						onerror={(message) => (draft.error = message)}
+						onmathpicker={() => (mathPickerKey = editorKey)}
 					/>
 				{/key}
+				{#if mathPickerOpen}
+					<MathPicker
+						oninsert={(symbol) => {
+							mathPickerKey = undefined;
+							editor?.insertMath(symbol.latex);
+						}}
+						oncancel={() => {
+							mathPickerKey = undefined;
+							editor?.focus();
+						}}
+						onleave={() => (mathPickerKey = undefined)}
+					/>
+				{/if}
 			{/if}
 		</section>
 	{/if}

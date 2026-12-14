@@ -17,3 +17,8 @@ deleting sessions. Opening the same path from another session edits the same fil
 4. Test file isolation, conflicts, persistence and extraction offline. Verify creating, editing,
    reopening, switching sessions, Files context action, image rendering and explicit extraction
    with the fake model. Inspect screenshots and map the flows in docs/feature-map.md.
+5. Add an offline math symbol picker: the Notes toolbar's **Symbol** and Ctrl+Shift+M in the
+   editor open a search over Greek letters, operators, sets and ML terms (gradient, learning rate,
+   expectation…) by name, LaTeX command with or without `\`, or alias, with KaTeX previews.
+   Arrows and Enter or a click insert inline math at the kept cursor, or the raw command inside a
+   code or math block; Escape closes and returns focus. No autocomplete, snippets or AI.
