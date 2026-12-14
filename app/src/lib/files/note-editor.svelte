@@ -1,12 +1,19 @@
 <script lang="ts">
 	import 'katex/dist/katex.min.css';
 	import '@milkdown/crepe/theme/common/style.css';
-	import { editorViewCtx } from '@milkdown/kit/core';
+	import { codeBlockConfig } from '@milkdown/kit/component/code-block';
+	import { commandsCtx, editorViewCtx } from '@milkdown/kit/core';
 	import { listenerConfigCtx } from '@milkdown/kit/plugin/listener';
+	import {
+		addBlockTypeCommand,
+		clearTextInCurrentBlockCommand,
+		codeBlockSchema
+	} from '@milkdown/kit/preset/commonmark';
 	import { TextSelection } from '@milkdown/kit/prose/state';
 	import { Crepe } from '@milkdown/crepe';
 	import { untrack } from 'svelte';
 	import { noteImageUrl, saveNoteImage } from '#lib/api/client.js';
+	import { renderMermaid, renderMermaidNow } from '#lib/markdown/mermaid-render.js';
 
 	let {
 		path,
@@ -63,6 +70,28 @@
 
 	const isRemote = (src: string) => /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//');
 
+	const mermaidIcon =
+		'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="5" rx="1"/><rect x="15" y="3" width="6" height="5" rx="1"/><rect x="9" y="16" width="6" height="5" rx="1"/><path d="M6 8v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8M12 13v3"/></svg>';
+
+	/** Minimal entry for Crepe's code-block language picker (no CodeMirror grammar). */
+	const mermaidLanguage = {
+		name: 'mermaid',
+		alias: ['mermaid'],
+		load: () => Promise.resolve(undefined)
+	};
+
+	function mermaidMarkup(svg: string): string {
+		return `<div class="note-mermaid" data-testid="note-mermaid">${svg}</div>`;
+	}
+
+	function mermaidError(cause: unknown): string {
+		const message = document.createElement('p');
+		message.className = 'note-mermaid-error';
+		message.dataset.testid = 'note-mermaid-error';
+		message.textContent = cause instanceof Error ? cause.message : String(cause);
+		return message.outerHTML;
+	}
+
 	async function upload(file: File): Promise<string> {
 		try {
 			return await saveNoteImage(path, file);
@@ -73,6 +102,7 @@
 	}
 
 	function editor(root: HTMLElement) {
+		let disposed = false;
 		const instance = new Crepe({
 			root,
 			defaultValue: untrack(() => text),
@@ -80,6 +110,42 @@
 			features: { [Crepe.Feature.TopBar]: false, [Crepe.Feature.AI]: false },
 			featureConfigs: {
 				[Crepe.Feature.Placeholder]: { text: 'Write, or type / for blocks…' },
+				[Crepe.Feature.CodeMirror]: {
+					renderPreview: (language, content, applyPreview) => {
+						if (language.toLowerCase() !== 'mermaid' || !content.trim()) return null;
+						try {
+							const svg = renderMermaidNow(content);
+							if (svg !== null) return mermaidMarkup(svg);
+						} catch (cause) {
+							return mermaidError(cause);
+						}
+						void renderMermaid(content)
+							.then((svg) => {
+								if (!disposed) applyPreview(mermaidMarkup(svg));
+							})
+							.catch((cause) => {
+								if (!disposed) applyPreview(mermaidError(cause));
+							});
+						return undefined;
+					}
+				},
+				[Crepe.Feature.BlockEdit]: {
+					buildMenu: (builder) => {
+						builder.getGroup('advanced').addItem('mermaid', {
+							label: 'Mermaid',
+							icon: mermaidIcon,
+							onRun: (ctx) => {
+								const commands = ctx.get(commandsCtx);
+								const codeBlock = codeBlockSchema.type(ctx);
+								commands.call(clearTextInCurrentBlockCommand.key);
+								commands.call(addBlockTypeCommand.key, {
+									nodeType: codeBlock,
+									attrs: { language: 'mermaid' }
+								});
+							}
+						});
+					}
+				},
 				[Crepe.Feature.ImageBlock]: {
 					onUpload: upload,
 					proxyDomURL: (src: string) =>
@@ -92,7 +158,16 @@
 				}
 			}
 		});
-		instance.editor.config((ctx) => ctx.set(listenerConfigCtx, { debounce: 0 }));
+		instance.editor.config((ctx) => {
+			ctx.set(listenerConfigCtx, { debounce: 0 });
+			ctx.update(codeBlockConfig.key, (prev) => ({
+				...prev,
+				languages: [
+					...prev.languages,
+					mermaidLanguage as unknown as (typeof prev.languages)[number]
+				]
+			}));
+		});
 		instance.on((listener) =>
 			listener.markdownUpdated((_ctx, markdown, previous) => {
 				if (markdown !== previous) onchange(markdown);
@@ -100,6 +175,7 @@
 		);
 		const created = instance.create().then(() => (crepe = instance));
 		return () => {
+			disposed = true;
 			crepe = undefined;
 			void created.then(() => instance.destroy());
 		};
@@ -144,5 +220,26 @@
 	.note-editor :global(.milkdown .ProseMirror) {
 		padding: 16px 20px 48px 44px;
 		min-height: 100%;
+	}
+	.note-editor :global(.note-mermaid) {
+		--pele-bg: var(--background);
+		--pele-fg: var(--foreground);
+		--pele-muted: var(--muted-foreground);
+		--pele-line: var(--muted-foreground);
+		--pele-surface: var(--muted);
+		--pele-surface-alt: var(--secondary);
+		--pele-border: var(--muted-foreground);
+		overflow-x: auto;
+	}
+	.note-editor :global(.note-mermaid svg) {
+		display: block;
+		max-width: 100%;
+		height: auto;
+		margin: auto;
+	}
+	.note-editor :global(.note-mermaid-error) {
+		margin: 0;
+		font-size: 12px;
+		color: var(--destructive);
 	}
 </style>
