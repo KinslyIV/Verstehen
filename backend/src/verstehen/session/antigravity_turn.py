@@ -201,11 +201,13 @@ class AgyTurn(AgyListener):
     @property
     def message_options(self) -> dict[str, Any]:
         assert self.state.resolved is not None
+        attached = self.state.runtime.attached_files
         return {
             "model": self.state.resolved.identity,
             "drops": self.state.dropped,
             "data_dir": self.turns.data_dir,
             "accepts_images": self.state.resolved.accepts_images,
+            "file_updates": tuple(attached.updates) if attached is not None else (),
         }
 
     async def run(self, progress: ReplyProgress) -> None:

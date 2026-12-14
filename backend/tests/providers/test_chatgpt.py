@@ -28,7 +28,7 @@ from pydantic_ai.providers.openai_chatgpt import (
 
 from verstehen.app import create_app
 from verstehen.config import Settings
-from verstehen.providers.accounts import AccountsService, AccountUnavailable
+from verstehen.providers.accounts import Account, AccountsService, AccountUnavailable
 from verstehen.providers.chatgpt.adapter import (
     REQUEST_TOO_LARGE_REASON,
     SIGN_IN_REASON,
@@ -50,7 +50,7 @@ from verstehen.providers.chatgpt.sign_in import (
     SignInStatus,
 )
 from verstehen.providers.credentials import CredentialsStore
-from verstehen.providers.resolve import ResolverService
+from verstehen.providers.resolve import ResolvedModel, ResolverService
 from verstehen.session.projection import to_llm_messages
 from verstehen.session.turns import update_response
 from verstehen.store.entries import AssistantEntry, UserEntry
@@ -1863,3 +1863,52 @@ def test_chatgpt_http_413_and_request_too_large_surface_actionable_reason_withou
             await adapter.close()
 
     asyncio.run(scenario())
+
+
+def test_chatgpt_session_settings_send_sticky_session_id_header_and_prompt_cache_key(
+    tmp_path: Path,
+):
+    seen_headers: list[dict[str, str]] = []
+    seen_bodies: list[dict] = []
+
+    def respond(request: httpx2.Request):
+        seen_headers.append(dict(request.headers))
+        seen_bodies.append(json.loads(request.content))
+        return httpx2.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=stream_content(reasoning_reply_events()),
+        )
+
+    async def scenario():
+        store = CredentialsStore(tmp_path)
+        store.sign_in(credentials())
+        adapter = ChatGPTAccountAdapter(
+            store, lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
+        )
+        try:
+            account = (await adapter.accounts())[0]
+            pick = ModelPick(account=account.id, model="gpt-5")
+            model = await adapter.build_model(account, pick)
+            resolved = ResolvedModel(model, account, pick, True, None)
+            settings = resolved.session_settings("session-abc")
+            assert settings == {
+                "extra_headers": {"session_id": "session-abc"},
+                "openai_prompt_cache_key": "session-abc",
+            }
+            for other_kind in ("claude_code", "antigravity", "fake"):
+                other = ResolvedModel(
+                    model,
+                    Account(id=other_kind, kind=other_kind, label=other_kind),
+                    pick,
+                    True,
+                    None,
+                )
+                assert other.session_settings("session-abc") == {}
+            await Agent(model).run("Hello", model_settings=settings)
+        finally:
+            await adapter.close()
+
+    asyncio.run(scenario())
+    assert seen_headers[0]["session_id"] == "session-abc"
+    assert seen_bodies[0]["prompt_cache_key"] == "session-abc"

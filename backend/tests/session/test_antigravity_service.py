@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from verstehen.session.antigravity import (
+    IDLE_SECONDS,
     AntigravityService,
     Conversation,
     ConversationKey,
@@ -86,3 +87,8 @@ def test_a_queued_idle_close_cannot_remove_a_claimed_conversation():
         existing.agy.close.assert_not_called()
 
     asyncio.run(scenario())
+
+
+def test_default_idle_timeout_is_fifteen_minutes():
+    assert IDLE_SECONDS == 900.0
+    assert AntigravityService().idle_seconds == 900.0

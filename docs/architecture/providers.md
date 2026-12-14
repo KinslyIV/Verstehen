@@ -111,7 +111,9 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   sign-in, removal, unavailability, or a model-call API error drops it, and the Settings → Models
   refresh button forces a fetch (`POST /api/models/refresh?force=true`). Each account has its own
   refresh lock; the dispatch hook checks the account still exists, has consent, and wasn't
-  replaced.
+  replaced. `ResolvedModel.session_settings(session_id)` attaches HTTP header `session_id` and
+  `openai_prompt_cache_key` on ChatGPT session turns and Side Chat answers for sticky prompt-cache
+  routing.
 - **Google Antigravity serves Teaching, Practice, and Chat.** The account (id `antigravity`)
   runs the installed `agy acp`; `Account.session_kinds = ["chat", "teach", "practice"]` records its
   session scope. Main and Set as default accept it; Cheap and Vision refuse it with a 400 before
