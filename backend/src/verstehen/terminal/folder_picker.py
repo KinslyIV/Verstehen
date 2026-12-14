@@ -31,3 +31,24 @@ class StaticFilePicker:
 
     async def __call__(self) -> list[str]:
         return list(self._paths)
+
+
+class NotePicker(Protocol):
+    """Native dialogs for a Markdown note: choose an existing one or name a new one."""
+
+    async def open(self) -> str | None: ...
+
+    async def create(self) -> str | None: ...
+
+
+class StaticNotePicker:
+    """A fixed-response note picker for browser-only verify flows and tests."""
+
+    def __init__(self, path: str | None) -> None:
+        self._path = path or None
+
+    async def open(self) -> str | None:
+        return self._path
+
+    async def create(self) -> str | None:
+        return self._path

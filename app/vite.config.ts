@@ -124,6 +124,8 @@ export default defineConfig({
 						'@lucide/svelte',
 						'@lucide/svelte/icons/panel-left',
 						'@lucide/svelte/icons/x',
+						'@milkdown/crepe',
+						'@milkdown/kit/plugin/listener',
 						'@xterm/xterm',
 						'@xterm/addon-fit',
 						'@xterm/addon-web-links',

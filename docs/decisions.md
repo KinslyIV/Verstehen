@@ -14,6 +14,18 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Desktop Notes ([plan](plans/markdown-notes.md))**
+
+- Remember up to 12 tabs per session, matching Files. Use local SQLite so they survive a
+  restart. Paired devices need matching schema versions even though the tabs stay local.
+- Limit the visual editor to UTF-8 `.md` and `.markdown` files up to 2 MiB to keep editing
+  responsive. Selecting an existing file in New opens it without truncating it.
+- Put pasted images in a sibling `<note>.assets` directory so Markdown links stay portable.
+  Move that directory with the note when moving files outside the app.
+- Use the path relative to home (or the filesystem root elsewhere) as the extraction source.
+  This distinguishes same-named notes in different folders and includes the folder names in
+  the graph and extraction prompt. A filename alone would combine unrelated notes.
+
 **Frontend ([plan](plans/simplification.md#5-frontend))**
 
 - Let responsive CSS size the question card. LearnHarness at `069a6a11` measures copies of the
@@ -270,6 +282,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   LH only cuts the first message.
 - **Legacy probe closings.** A trailing closing reply after the old `probe_done` acknowledgment
   can still owe a handoff. Earlier Verstehen releases saved that reply before starting the Teacher.
+- **Desktop Markdown notes.** LH has no note editor. A session's Notes tab edits local Markdown
+  files with Milkdown Crepe; a note grants no tutor access and is never an attachment, and only
+  **Extract** sends its saved text to LH's notes import (`importNotes`).
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
 

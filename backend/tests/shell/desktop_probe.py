@@ -114,9 +114,12 @@ def main() -> int:
             file.name: file.read_text() for file in sorted(SAVE_DIR.iterdir())
         }
         shell.view.close()
-        result["devtools_closed_with_window"] = (
-            shell.devtools is None or not shell.devtools.isVisible()
-        )
+        if os.environ.get("PROBE_NOTE_CONFLICT"):
+            QTimer.singleShot(500, resolve_note)
+
+    def resolve_note() -> None:
+        result["kept_open"] = shell.view.isVisible()
+        shell.page.runJavaScript("window.resolved = true", lambda _: shell.view.close())
 
     deadline = time.monotonic() + STARTUP_TIMEOUT_SECONDS
 
@@ -132,6 +135,9 @@ def main() -> int:
 
     QTimer.singleShot(int(sys.argv[1]) * 1000, wait_until_shown)
     app.exec()
+    result["devtools_closed_with_window"] = (
+        shell.devtools is None or not shell.devtools.isVisible()
+    )
     shell.close()
     shell.dispose()
     print(json.dumps(result))

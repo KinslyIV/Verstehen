@@ -40,6 +40,7 @@ const {
 }));
 
 vi.mock('$app/navigation', () => ({
+	beforeNavigate: vi.fn(),
 	goto: async (...args: unknown[]) => {
 		gotoCalls(...args);
 	},
@@ -462,7 +463,7 @@ test('settings_dialog_closes_on_escape_when_opened_above_an_existing_dialog', as
 	}
 });
 
-test('code_session_shows_only_the_files_right_panel_and_ignores_ctrl_j', async () => {
+test('code_session_shows_files_and_notes_and_ignores_ctrl_j', async () => {
 	await render(Lesson, { sessionId: 'code-local' });
 	const toggle = page.getByRole('button', { name: 'Toggle right panel' });
 	await expect.element(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -475,6 +476,7 @@ test('code_session_shows_only_the_files_right_panel_and_ignores_ctrl_j', async (
 	const panel = page.getByRole('complementary', { name: 'Files' });
 	await expect.element(panel).toBeVisible();
 	await expect.element(panel.getByRole('tab', { name: 'Files', exact: true })).toBeVisible();
+	await expect.element(panel.getByRole('tab', { name: 'Notes', exact: true })).toBeVisible();
 	for (const label of ['Plan', 'Jobs', 'Side chat', 'Activity'])
 		await expect
 			.element(panel.getByRole('tab', { name: label, exact: true }))

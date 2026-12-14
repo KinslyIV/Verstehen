@@ -128,6 +128,21 @@ def test_startup_uses_a_native_overlay_until_the_app_loads(tmp_path: Path):
 
 
 @pytest.mark.slow
+def test_desktop_close_waits_for_notes_and_stays_open_on_conflict(tmp_path: Path):
+    spa = tmp_path / "spa"
+    spa.mkdir()
+    (spa / "index.html").write_text(
+        "<body>notes<script>"
+        "let calls = 0;"
+        "window.saveNotesForClose = () => window.resolved ? 'ready' : "
+        "++calls === 1 ? 'saving' : 'blocked';"
+        "</script></body>"
+    )
+    result = run_probe(PROBE, tmp_path, spa, "1", "notes", PROBE_NOTE_CONFLICT="1")
+    assert result["kept_open"] is True
+
+
+@pytest.mark.slow
 def test_the_window_loads_the_app_with_the_token_cookie(tmp_path: Path):
     spa = tmp_path / "spa"
     spa.mkdir()
@@ -223,10 +238,16 @@ def test_stop_before_or_during_start_leaves_no_server_running(
     original_config = desktop_server.uvicorn_config
 
     def stop_during_start(
-        settings, demo_runner=None, folder_picker=None, file_picker=None
+        settings,
+        demo_runner=None,
+        folder_picker=None,
+        file_picker=None,
+        note_picker=None,
     ):
         racing.stop()
-        return original_config(settings, demo_runner, folder_picker, file_picker)
+        return original_config(
+            settings, demo_runner, folder_picker, file_picker, note_picker
+        )
 
     monkeypatch.setattr(desktop_server, "uvicorn_config", stop_during_start)
     racing.start()

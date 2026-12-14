@@ -7,13 +7,18 @@
 		TriangleAlert,
 		X
 	} from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
+	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import CopyPathButton from './copy-path-button.svelte';
 	import FileIcon from './file-icon.svelte';
 	import { directoryKey, type SessionFilesController } from './store.svelte.js';
 	import { previewKindFromPath } from './preview.js';
 	import type { AttachedItem, InheritedItem, TreeEntry } from '#lib/api/client.js';
 
-	let { files }: { files: SessionFilesController } = $props();
+	let {
+		files,
+		oneditnote
+	}: { files: SessionFilesController; oneditnote?: (path: string) => void } = $props();
 	const groups = $derived(
 		files.inherited.reduce<{ folderId: string; name: string; items: InheritedItem[] }[]>(
 			(found, item) => {
@@ -30,6 +35,19 @@
 	const hoverAction =
 		'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 coarse:opacity-100';
 </script>
+
+{#snippet noteMenu(path: string, kind: TreeEntry['preview'], row: Snippet)}
+	{#if oneditnote && kind === 'markdown'}
+		<ContextMenu.Root>
+			<ContextMenu.Trigger class="flex min-w-0 flex-1">{@render row()}</ContextMenu.Trigger>
+			<ContextMenu.Content data-testid="file-context-menu">
+				<ContextMenu.Item onclick={() => oneditnote(path)}>Edit in Notes</ContextMenu.Item>
+			</ContextMenu.Content>
+		</ContextMenu.Root>
+	{:else}
+		{@render row()}
+	{/if}
+{/snippet}
 
 {#snippet directoryRows(root: string, directory: string, depth: number, chain: string[])}
 	{@const state = files.directories.get(directoryKey(root, directory))}
@@ -86,18 +104,22 @@
 {/snippet}
 
 {#snippet fileRow(path: string, name: string, preview: TreeEntry['preview'], depth: number)}
+	{@const kind = preview ?? previewKindFromPath(path)}
 	<div class="group flex items-center">
-		<button
-			type="button"
-			class="{rowClass} {files.activePath === path ? 'bg-accent text-foreground' : ''}"
-			style:padding-left="{depth * 12 + 6}px"
-			title={path}
-			aria-current={files.activePath === path ? 'true' : undefined}
-			onclick={() => files.openTab(path)}
-		>
-			<FileIcon kind={preview ?? previewKindFromPath(path)} />
-			<span class="truncate">{name}</span>
-		</button>
+		{#snippet row()}
+			<button
+				type="button"
+				class="{rowClass} {files.activePath === path ? 'bg-accent text-foreground' : ''}"
+				style:padding-left="{depth * 12 + 6}px"
+				title={path}
+				aria-current={files.activePath === path ? 'true' : undefined}
+				onclick={() => files.openTab(path)}
+			>
+				<FileIcon {kind} />
+				<span class="truncate">{name}</span>
+			</button>
+		{/snippet}
+		{@render noteMenu(path, kind, row)}
 		<CopyPathButton {path} {name} class={hoverAction} />
 	</div>
 {/snippet}
@@ -120,15 +142,18 @@
 				<span class="truncate font-medium">{item.name}</span>
 			</button>
 		{:else}
-			<button
-				type="button"
-				class="{rowClass} {files.activePath === item.path ? 'bg-accent text-foreground' : ''}"
-				disabled={!item.exists}
-				onclick={() => files.openTab(item.path)}
-			>
-				<FileIcon kind={item.preview} />
-				<span class="truncate font-medium">{item.name}</span>
-			</button>
+			{#snippet row()}
+				<button
+					type="button"
+					class="{rowClass} {files.activePath === item.path ? 'bg-accent text-foreground' : ''}"
+					disabled={!item.exists}
+					onclick={() => files.openTab(item.path)}
+				>
+					<FileIcon kind={item.preview} />
+					<span class="truncate font-medium">{item.name}</span>
+				</button>
+			{/snippet}
+			{@render noteMenu(item.path, item.exists ? item.preview : null, row)}
 		{/if}
 		{#if !item.exists}
 			<span
