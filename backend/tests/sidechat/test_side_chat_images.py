@@ -27,7 +27,11 @@ from verstehen.sidechat.helper import side_model_message
 from verstehen.sidechat.inputs import SideChatInputError, parse_side_ask_input
 from verstehen.sidechat.lesson import side_chat_lesson_document
 from verstehen.sidechat.service import SIZE_ERROR, SideChatRefused, request_tokens
-from verstehen.sidechat.turns import SideModelTurn, side_chat_model_turns
+from verstehen.sidechat.turns import (
+    SideModelTurn,
+    side_chat_lesson_instructions,
+    side_chat_model_turns,
+)
 from verstehen.store.entries import UserEntry, UserImage
 from verstehen.store.settings import Settings
 from verstehen.store.side_chats import SideAnchor, SideExchange, SideThread
@@ -66,11 +70,11 @@ def test_model_turns_carry_images_or_name_them_for_a_text_only_model():
         SideExchange(role="assistant", text="A cat"),
         SideExchange(role="user", text="And now?", images=[image, image]),
     )
-    sent = side_chat_model_turns(thread, "lesson")
+    sent = side_chat_model_turns(thread)
     assert sent[0].text.endswith("Side question: [Attached image]")
     assert [len(turn.images) for turn in sent] == [1, 0, 2]
     assert sent[2].text == "Side question: And now?"
-    omitted = side_chat_model_turns(thread, "lesson", accepts_images=False)
+    omitted = side_chat_model_turns(thread, accepts_images=False)
     assert [len(turn.images) for turn in omitted] == [0, 0, 0]
     assert NOTE in omitted[0].text
     assert "[2 attached images omitted: current model" in omitted[2].text
@@ -189,8 +193,10 @@ def test_each_image_counts_1200_tokens_against_the_helper_budget(tmp_path: Path)
                 messages=[SideExchange(role="user", text="Why?")],
             )
             base = request_tokens(
-                instructions,
-                side_chat_model_turns(question, side_chat_lesson_document(entries)),
+                side_chat_lesson_instructions(
+                    instructions, side_chat_lesson_document(entries)
+                ),
+                side_chat_model_turns(question),
             )
             resolve = service.resolver_service.resolve
 

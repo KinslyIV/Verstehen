@@ -1,0 +1,21 @@
+[
+	{
+		"text": "Let us explore cache warming. What do you already know about prefix caching?",
+		"title": "Prompt caching",
+		"usage": {
+			"input_tokens": 2000,
+			"output_tokens": 300,
+			"cache_read_tokens": 0,
+			"cache_write_tokens": 0
+		}
+	},
+	{
+		"text": "Great intuition! Keeping the prompt prefix stable lets subsequent turns reuse cached tokens.",
+		"usage": {
+			"input_tokens": 2500,
+			"output_tokens": 400,
+			"cache_read_tokens": 2300,
+			"cache_write_tokens": 0
+		}
+	}
+]

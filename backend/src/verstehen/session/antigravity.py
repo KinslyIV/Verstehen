@@ -13,7 +13,7 @@ from verstehen.providers.antigravity.client import (
 )
 from verstehen.session.antigravity_mcp import ANTIGRAVITY_MCP_PATH, McpTools
 
-IDLE_SECONDS = 300.0
+IDLE_SECONDS = 900.0
 
 
 @dataclass(frozen=True)

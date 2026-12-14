@@ -144,10 +144,32 @@ def test_turns_are_labelled_by_plan_and_never_priced_as_zero():
 
 def test_cache_hit_rate_waits_for_a_positive_read_then_weighs_prompt_tokens():
     assert stats([call("a#1", 0)]).cache_hit_rate is None
+    assert stats([call("a#1", 0)]).turns[0].cache_hit_rate is None
+    cold = stats([call("a#1", 0, input=20, read=0, write=10)])
+    assert cold.cache_hit_rate is None
+    assert cold.turns[0].cache_hit_rate == 0.0
     result = stats(
         [call("a#1", 0, input=20, read=0, write=10), call("a#2", 1, input=80, read=80)]
     )
     assert result.cache_hit_rate == 80 / 100
+    assert result.turns[0].cache_hit_rate == 80 / 100
+
+
+def test_per_turn_cache_hit_rate_reports_misses_and_hits_once_session_caches():
+    result = stats(
+        [
+            call("a#1", 0, input=2000, read=0),
+            call("b#1", 1, input=2500, read=2300),
+            call("c#1", 2, input=3000, read=0),
+            call("c#2", 3, input=3200, read=1600),
+        ]
+    )
+    assert result.cache_hit_rate == (2300 + 1600) / (2000 + 2500 + 3000 + 3200)
+    assert [turn.cache_hit_rate for turn in result.turns] == [
+        0.0,
+        2300 / 2500,
+        1600 / 6200,
+    ]
 
 
 def test_legacy_disjoint_usage_rows_are_not_undercounted_or_over_100_percent():
@@ -228,6 +250,7 @@ def test_two_runs_never_share_a_request_id_and_make_two_turns(tmp_path: Path):
         body = client.get(url + "/stats").json()
         assert [turn["steps"] for turn in body["turns"]] == [1, 1]
         assert body["turns"][0]["cost_label"] is None
+        assert [turn["cache_hit_rate"] for turn in body["turns"]] == [0.4, 0.4]
         assert body["context_tokens"] == 15
         assert body["totals"]["dollars"] == 0
         assert body["claude_code_limits"] == {}
@@ -292,3 +315,4 @@ def test_negative_token_buckets_yield_unknown_cache_rate_without_breaking_stats(
         result = stats([bad])
         assert result.cache_hit_rate is None
         assert len(result.turns) == 1
+        assert result.turns[0].cache_hit_rate is None

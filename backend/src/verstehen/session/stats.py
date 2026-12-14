@@ -25,6 +25,7 @@ class TurnStats(BaseModel):
     model: str
     steps: int
     cost_label: str | None
+    cache_hit_rate: float | None
 
 
 class SessionStats(BaseModel):
@@ -72,7 +73,9 @@ def turns_of(records: list[UsageRecord]) -> list[list[UsageRecord]]:
     )
 
 
-def cache_hit_rate(records: list[UsageRecord]) -> float | None:
+def cache_hit_rate(
+    records: list[UsageRecord], *, allow_zero: bool = False
+) -> float | None:
     prompt = 0
     reads = 0
     for record in records:
@@ -89,7 +92,9 @@ def cache_hit_rate(records: list[UsageRecord]) -> float | None:
             else record.input_tokens
         )
         reads += record.cache_read_tokens
-    return reads / prompt if reads > 0 and prompt > 0 else None
+    if prompt <= 0:
+        return None
+    return reads / prompt if allow_zero or reads > 0 else None
 
 
 def session_stats(
@@ -104,9 +109,10 @@ def session_stats(
         for call in calls[1:]:
             for key in TOKEN_FIELDS:
                 totals.tokens[key] += getattr(call, key)
+    session_hit = cache_hit_rate([call for calls in turns for call in calls])
     return SessionStats(
         context_tokens=measured_context_tokens(entries),
-        cache_hit_rate=cache_hit_rate([call for calls in turns for call in calls]),
+        cache_hit_rate=session_hit,
         claude_code_limits=claude_code_limits,
         totals=totals,
         turns=[
@@ -118,6 +124,11 @@ def session_stats(
                 model=calls[0].model,
                 steps=len(calls),
                 cost_label=subscription_provider(calls[0].account),
+                cache_hit_rate=cache_hit_rate(
+                    calls,
+                    allow_zero=session_hit is not None
+                    or any(call.cache_write_tokens > 0 for call in calls),
+                ),
             )
             for calls in turns
         ],

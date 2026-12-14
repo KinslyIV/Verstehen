@@ -274,15 +274,9 @@ def concluded_markdown(
     return "### Concluded\n\n" + "\n\n".join(body)
 
 
-def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
-    blocks = []
-    start = kept_index(entries, active_compaction(entries))
-    if start >= 0:
-        blocks.append(
-            "### Earlier session history\n\nEarlier history is omitted after compaction; its private summary is not supplied to the helper."
-        )
-    else:
-        start = 0
+def _lesson_state(
+    entries: Sequence[Entry],
+) -> tuple[dict[str, ToolCallPart], dict[int, ToolCallPart], set[str], str | None]:
     calls: dict[str, ToolCallPart] = {}
     answered_calls: dict[int, ToolCallPart] = {}
     for index, entry in enumerate(entries):
@@ -307,22 +301,18 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
     }
     active_problem = active_problem_of(entries)
     open_problem_id = active_problem.tool_call_id if active_problem else None
-    for entry in entries[:start]:
-        if entry.kind == "assistant":
-            for part in entry.parts:
-                if (
-                    isinstance(part, ToolCallPart)
-                    and part.tool_call_id in open_questions
-                ):
-                    if text := open_question_markdown(part):
-                        blocks.append(text)
-        elif (
-            entry.kind == "tool_result"
-            and not entry.is_error
-            and entry.tool_call_id == open_problem_id
-        ):
-            if text := problem_markdown(calls.get(entry.tool_call_id), is_open=True):
-                blocks.append(text)
+    return calls, answered_calls, open_questions, open_problem_id
+
+
+def _render_lesson_slice(
+    entries: Sequence[Entry],
+    start: int,
+    calls: dict[str, ToolCallPart],
+    answered_calls: dict[int, ToolCallPart],
+    open_questions: set[str],
+    open_problem_id: str | None,
+) -> list[str]:
+    blocks: list[str] = []
     for index, entry in enumerate(entries[start:], start):
         if entry.kind == "user" and (entry.text.strip() or entry.images):
             text = format_user_entry_text(entry, include_image_note=True).strip()
@@ -354,4 +344,51 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
                     blocks.append(text)
             elif entry.tool_name == PRACTICE_CONCLUDE_TOOL:
                 blocks.append(concluded_markdown(entries, entry, call))
+    return blocks
+
+
+def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
+    blocks = []
+    start = kept_index(entries, active_compaction(entries))
+    if start >= 0:
+        blocks.append(
+            "### Earlier session history\n\nEarlier history is omitted after compaction; its private summary is not supplied to the helper."
+        )
+    else:
+        start = 0
+    calls, answered_calls, open_questions, open_problem_id = _lesson_state(entries)
+    for entry in entries[:start]:
+        if entry.kind == "assistant":
+            for part in entry.parts:
+                if (
+                    isinstance(part, ToolCallPart)
+                    and part.tool_call_id in open_questions
+                ):
+                    if text := open_question_markdown(part):
+                        blocks.append(text)
+        elif (
+            entry.kind == "tool_result"
+            and not entry.is_error
+            and entry.tool_call_id == open_problem_id
+        ):
+            if text := problem_markdown(calls.get(entry.tool_call_id), is_open=True):
+                blocks.append(text)
+    blocks.extend(
+        _render_lesson_slice(
+            entries, start, calls, answered_calls, open_questions, open_problem_id
+        )
+    )
     return "\n\n".join(blocks)
+
+
+def side_chat_lesson_delta(entries: Sequence[Entry], after_index: int) -> str:
+    """Render only entries appended after `after_index`, pairing answers with earlier calls."""
+    start = after_index + 1
+    if start >= len(entries):
+        return ""
+    calls, answered_calls, open_questions, open_problem_id = _lesson_state(entries)
+    return "\n\n".join(
+        _render_lesson_slice(
+            entries, start, calls, answered_calls, open_questions, open_problem_id
+        )
+    )

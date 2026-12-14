@@ -124,6 +124,8 @@ async def stream_side_answer(
     turns: list[SideModelTurn],
     on_text: Callable[[str], None],
     data_dir: Path,
+    *,
+    session_id: str | None = None,
 ) -> SideAnswerResult:
     model = SideAnswerModel(resolved)
     history = [side_model_message(turn, data_dir) for turn in turns]
@@ -132,12 +134,17 @@ async def stream_side_answer(
     error = None
     coalesced = CoalescedText(on_text)
     token = script_role.set("sideQuestion")
+    settings = (
+        resolved.session_settings(session_id)
+        if session_id is not None
+        else resolved.settings
+    )
     try:
         agent = Agent(
             model,
             instructions=instructions,
             retries=0,
-            model_settings=resolved.settings,
+            model_settings=settings,
         )
         async with agent.run_stream(message_history=history) as result:
             async for text in result.stream_text(debounce_by=None):
