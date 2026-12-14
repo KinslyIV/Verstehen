@@ -26,7 +26,8 @@
 		askDisabledReason,
 		canSideChat = false,
 		onask,
-		onsidechat
+		onsidechat,
+		oneditnote
 	}: {
 		files: SessionFilesController;
 		emptyMessage?: string;
@@ -35,6 +36,8 @@
 		canSideChat?: boolean;
 		onask?: (reference: FileReference) => void;
 		onsidechat?: (quote: string) => void;
+		/** Opens a Markdown file in Notes; the Files viewer stays read-only. */
+		oneditnote?: (path: string) => void;
 	} = $props();
 	let documentEl = $state<HTMLElement | null>(null);
 	const active = $derived(files.tabs.find((tab) => tab.path === files.activePath));
@@ -155,7 +158,7 @@
 		<div class="flex min-h-0 flex-1">
 			{#if files.treeOpen}
 				<aside class="w-56 shrink-0 overflow-y-auto border-r">
-					<FileTree {files} />
+					<FileTree {files} {oneditnote} />
 				</aside>
 			{/if}
 			<section bind:this={documentEl} class="min-w-0 flex-1" aria-label="Document">

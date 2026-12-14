@@ -1,0 +1,196 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import * as api from '#lib/api/client.js';
+import { SessionNotesController } from './notes.svelte.js';
+
+vi.mock('#lib/api/client.js', async (original) => ({
+	...(await original<typeof api>()),
+	getSessionNotes: vi.fn(),
+	saveSessionNotes: vi.fn(),
+	readNote: vi.fn(),
+	writeNote: vi.fn(),
+	extractNote: vi.fn(),
+	pickNote: vi.fn()
+}));
+
+const disk = new Map<string, string>();
+const version = (text: string) => `v:${text}`;
+const note = (path: string) => ({ path, name: path.split('/').at(-1)!, exists: true });
+
+beforeEach(() => {
+	vi.clearAllMocks();
+	vi.useFakeTimers();
+	disk.clear();
+	disk.set('/n/a.md', 'A');
+	disk.set('/n/b.md', 'B');
+	vi.mocked(api.getSessionNotes).mockResolvedValue({ notes: [], active_path: null });
+	vi.mocked(api.saveSessionNotes).mockImplementation(async (_id, state) => ({
+		notes: state.paths.map(note),
+		active_path: state.active_path
+	}));
+	vi.mocked(api.readNote).mockImplementation(async (path) => {
+		const text = disk.get(path);
+		if (text === undefined) throw new api.ApiError(404, undefined, 'That note no longer exists.');
+		return { text, version: version(text) };
+	});
+	vi.mocked(api.writeNote).mockImplementation(async (path, text, base) => {
+		const current = disk.get(path);
+		if ((current === undefined ? null : version(current)) !== base)
+			throw new api.ApiError(409, 'note_changed', 'This note changed on disk.');
+		disk.set(path, text);
+		return version(text);
+	});
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+async function opened(...paths: string[]) {
+	const notes = new SessionNotesController('s1');
+	for (const path of paths) await notes.open(path);
+	await vi.waitFor(() => expect(notes.active?.status).toBe('ready'));
+	return notes;
+}
+
+test('edits_autosave_after_a_pause_over_the_loaded_version', async () => {
+	const notes = await opened('/n/a.md');
+	notes.active!.edit('A edited');
+	expect(api.writeNote).not.toHaveBeenCalled();
+	await vi.advanceTimersByTimeAsync(800);
+	expect(disk.get('/n/a.md')).toBe('A edited');
+	expect(notes.active!.dirty).toBe(false);
+});
+
+test('switching_notes_saves_pending_edits_first', async () => {
+	const notes = await opened('/n/a.md', '/n/b.md');
+	await notes.activate('/n/a.md');
+	await vi.waitFor(() => expect(notes.active?.path).toBe('/n/a.md'));
+	notes.active!.edit('A typed');
+	await notes.activate('/n/b.md');
+	expect(disk.get('/n/a.md')).toBe('A typed');
+	expect(api.saveSessionNotes).toHaveBeenLastCalledWith('s1', {
+		paths: ['/n/a.md', '/n/b.md'],
+		active_path: '/n/b.md'
+	});
+});
+
+test('an_outside_change_is_a_conflict_that_keeps_the_edits_until_resolved', async () => {
+	const notes = await opened('/n/a.md');
+	const draft = notes.active!;
+	disk.set('/n/a.md', 'Changed elsewhere');
+	draft.edit('Mine');
+	await draft.save();
+	expect(draft.conflict).toBe(true);
+	expect(disk.get('/n/a.md')).toBe('Changed elsewhere');
+	draft.edit('Mine, more');
+	await draft.save();
+	expect(disk.get('/n/a.md')).toBe('Changed elsewhere');
+
+	await draft.keepMine();
+	expect(draft.conflict).toBe(false);
+	expect(disk.get('/n/a.md')).toBe('Mine, more');
+});
+
+test('reloading_after_a_conflict_takes_the_text_on_disk', async () => {
+	const notes = await opened('/n/a.md');
+	const draft = notes.active!;
+	const revision = draft.revision;
+	disk.set('/n/a.md', 'Theirs');
+	draft.edit('Mine');
+	await draft.save();
+	await draft.load();
+	expect(draft.text).toBe('Theirs');
+	expect(draft.conflict).toBe(false);
+	expect(draft.revision).toBe(revision + 1);
+});
+
+test('a_tab_with_unsaved_edits_does_not_close_and_closing_never_touches_the_file', async () => {
+	const notes = await opened('/n/a.md', '/n/b.md');
+	const draft = notes.active!;
+	disk.set('/n/b.md', 'Theirs');
+	draft.edit('Mine');
+	await notes.close('/n/b.md');
+	expect(notes.notes.map((item) => item.path)).toEqual(['/n/a.md', '/n/b.md']);
+	expect(notes.error).toMatch(/unsaved changes/);
+	await draft.load();
+	await notes.close('/n/b.md');
+	expect(notes.notes.map((item) => item.path)).toEqual(['/n/a.md']);
+	expect(notes.activePath).toBe('/n/a.md');
+	expect(disk.get('/n/b.md')).toBe('Theirs');
+});
+
+test('opened_notes_and_the_active_note_come_back_from_the_session', async () => {
+	vi.mocked(api.getSessionNotes).mockResolvedValue({
+		notes: [note('/n/a.md'), note('/n/b.md')],
+		active_path: '/n/b.md'
+	});
+	const notes = new SessionNotesController('s1');
+	await notes.load();
+	await vi.waitFor(() => expect(notes.active?.text).toBe('B'));
+	expect(notes.notes).toHaveLength(2);
+});
+
+test('extract_saves_first_and_reports_the_result_only_when_asked', async () => {
+	vi.mocked(api.extractNote).mockResolvedValue({
+		request_index: 0,
+		file_path: 'n/a.md',
+		outcome: 'completed',
+		ok: true,
+		stats: { nodes: 2, chains: 0, dropped_chains: 0 }
+	});
+	const notes = await opened('/n/a.md');
+	notes.active!.edit('A ideas');
+	await vi.advanceTimersByTimeAsync(800);
+	expect(api.extractNote).not.toHaveBeenCalled();
+	notes.active!.edit('A more ideas');
+	await notes.extractActive();
+	expect(disk.get('/n/a.md')).toBe('A more ideas');
+	expect(api.extractNote).toHaveBeenCalledWith('/n/a.md');
+	expect(notes.extract).toEqual({
+		status: 'done',
+		message: 'Extracted 2 ideas into the knowledge graph.'
+	});
+});
+
+test('a_failed_extraction_is_reported', async () => {
+	vi.mocked(api.extractNote).mockResolvedValue({
+		request_index: 0,
+		file_path: 'n/a.md',
+		outcome: 'failed',
+		ok: false,
+		error: 'No extraction model is configured.'
+	});
+	const notes = await opened('/n/a.md');
+	await notes.extractActive();
+	expect(notes.extract).toEqual({
+		status: 'failed',
+		message: 'No extraction model is configured.'
+	});
+});
+
+test('leaving_saves_recent_changes_and_reveals_any_unresolved_draft', async () => {
+	const notes = await opened('/n/a.md', '/n/b.md');
+	disk.set('/n/b.md', 'Changed externally');
+	notes.active!.edit('Pending');
+	await notes.activate('/n/a.md');
+	notes.active!.edit('Saved before leaving');
+	expect(await notes.prepareToLeave()).toBe(false);
+	expect(disk.get('/n/a.md')).toBe('Saved before leaving');
+	expect(notes.active?.conflict).toBe(true);
+	expect(notes.active?.text).toBe('Pending');
+	await notes.active!.keepMine();
+	expect(await notes.prepareToLeave()).toBe(true);
+	expect(disk.get('/n/b.md')).toBe('Pending');
+});
+
+test('typing_while_a_note_refreshes_keeps_the_new_edits', async () => {
+	const notes = await opened('/n/a.md');
+	const draft = notes.active!;
+	const refresh = draft.load();
+	draft.edit('Typed while loading');
+	await refresh;
+	expect(draft.text).toBe('Typed while loading');
+	expect(draft.dirty).toBe(true);
+	await draft.save();
+	expect(disk.get('/n/a.md')).toBe('Typed while loading');
+});

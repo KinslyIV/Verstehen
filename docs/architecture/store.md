@@ -62,6 +62,7 @@ active sessions; it does not evict live application state.
 | `code_agent_conversations` | 0014 | the conversation each Code agent pane resumes (`session_id`, `pane_id`, agent, conversation id, transcript path); deleted with the pane or session; never synced |
 | `code_agent_conversation_history` | 0015 | every conversation a Code session has had (`PRIMARY KEY (session_id, conversation_id)`), recorded by the same hook as the resume row and changed by neither closing a pane nor `/clear`; the migration copies the 0014 rows, one per conversation (earliest timestamp, the latest pane's agent and pane, the latest non-null transcript path); extraction and coverage read it; deleted with the session; never synced |
 | `session_files` | 0016 | `session_id` (cascade delete), `attachments` and `viewer_state` JSON, `updated_at`; local only. The migration also raised the schema version because `UserEntry.references` now syncs inside entries, so older peers are refused at the handshake |
+| `session_notes` | 0023 | `session_id` (cascade delete), `state` JSON (open note `paths`, `active_path`), `updated_at`; local only. The note files stay on disk. The new table raised the schema version, so older peers are refused at the handshake |
 | `folder_files` | 0020 | `folder_id` (no foreign key: folders live in the graph ledger), `attachments` JSON, `updated_at`; local only. Rows are deleted when `write_ledger` sees a folder removed locally; folders removed by sync leave rows that are ignored |
 | `side_exchanges.images` | 0017 | a JSON array of `UserImage` (`sha256`, `extension`, `width`, `height`) per side-chat exchange, `[]` by default. `UserEntry.images` lives in the entry's JSON payload, so entries need no column. The migration raised the schema version because both sync inside their rows: older peers are refused at the handshake |
 | `entries` payload | 0022 | an empty migration: `UserEntry.references`, `QuestionAnswer.references` and the `practice-thinking` marker's `details.references` may hold `LessonReference`s, which sync inside entries, so older peers are refused at the handshake |
@@ -143,7 +144,7 @@ The unchanged path returns the same list without fetching or decoding the entrie
   lock through pragma changes and rollback, then propagates any cancellation. The rebuild
   recreates the `delete_session_usage` trigger.
 - **Sync requires matching schema versions.** After updating a paired laptop to a new schema (now
-  `0017`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
+  `0023`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
   it marks the `settings-proposal-outcome` marker type, which older peers can't read. `0013` widens
   `sessions.kind` for laptop-only Code sessions.
 - **Applied migrations never change.** Add a new numbered file and run `make lock-migrations`.

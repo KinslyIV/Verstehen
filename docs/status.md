@@ -1,10 +1,15 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-13 (newer ChatGPT model versions, background job failures and frontend
-> simplification).
+> PRs. Last update: 2026-12-14 (Markdown notes).
 
 ## Where we are
+
+- **[Markdown notes](plans/markdown-notes.md):** desktop sessions have a Notes tab that edits
+  local Markdown files with Milkdown Crepe, with autosave, conflict handling, pasted images and an
+  explicit **Extract** into the knowledge graph. **Symbol** (Ctrl+Shift+M) searches math
+  symbols by name, command or ML term and inserts them as inline math.
+  See [session](architecture/session.md).
 
 - **ChatGPT failures** say when the account's usage limit is reached, and the log records the
   provider error behind "could not be reached".
