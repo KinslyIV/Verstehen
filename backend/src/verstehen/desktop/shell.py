@@ -40,7 +40,11 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QWidget
 
 from verstehen.config import TOKEN_COOKIE, resolve_data_dir
 from verstehen.desktop.demo_runner import DesktopDemoRunner, register_demo_scheme
-from verstehen.desktop.folder_picker import DesktopFilePicker, DesktopFolderPicker
+from verstehen.desktop.folder_picker import (
+    DesktopFilePicker,
+    DesktopFolderPicker,
+    DesktopNotePicker,
+)
 from verstehen.desktop.links import navigation_for
 from verstehen.desktop.pages import failure_page
 from verstehen.desktop.server import DesktopServer, ServerStartupError
@@ -131,6 +135,8 @@ class ShellView(QWebEngineView):
     def __init__(self, shell: "DesktopShell") -> None:
         super().__init__()
         self._shell = shell
+        self._checking_notes = False
+        self._notes_saved = False
         self.starting_overlay: QLabel | None = QLabel("Starting Verstehen…", self)
         self.starting_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.starting_overlay.setStyleSheet(
@@ -149,8 +155,28 @@ class ShellView(QWebEngineView):
             self.starting_overlay = None
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if not self._notes_saved and self._shell.page.origin:
+            event.ignore()
+            if not self._checking_notes:
+                self._checking_notes = True
+                self._check_notes()
+            return
         self._shell.close()
         super().closeEvent(event)
+
+    def _check_notes(self) -> None:
+        self.page().runJavaScript(
+            "window.saveNotesForClose?.() ?? 'ready'", self._notes_status
+        )
+
+    def _notes_status(self, status: object) -> None:
+        if status == "saving":
+            QTimer.singleShot(50, self._check_notes)
+            return
+        self._checking_notes = False
+        if status == "ready":
+            self._notes_saved = True
+            self.close()
 
 
 class DevToolsView(QWebEngineView):
@@ -187,11 +213,13 @@ class DesktopShell(QObject):
         self.view = ShellView(self)
         self.folder_picker = DesktopFolderPicker(self.view)
         self.file_picker = DesktopFilePicker(self.view)
+        self.note_picker = DesktopNotePicker(self.view)
         self.server = DesktopServer(
             on_exit=self.server_exited.emit,
             demo_runner=self.demo_runner,
             folder_picker=self.folder_picker,
             file_picker=self.file_picker,
+            note_picker=self.note_picker,
         )
         self.page = ShellPage(self.profile, self)
         self.page.setBackgroundColor(QColor("#09090b"))
@@ -280,6 +308,7 @@ class DesktopShell(QObject):
         self.demo_runner.abort_all()
         self.folder_picker.abort_all()
         self.file_picker.abort_all()
+        self.note_picker.abort_all()
         self.server.stop()
 
     def dispose(self) -> None:

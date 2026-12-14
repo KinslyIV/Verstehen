@@ -308,6 +308,8 @@ export const test = base.extend<
 		fakeFolderPicker: 'temp' | 'cancel' | 'none';
 		/** What the fake native file picker returns: `pickedFile`, a cancel, or no fake. */
 		fakeFilePicker: 'temp' | 'cancel' | 'none';
+		/** What the fake native note dialogs return: `pickedNote`, a cancel, or no fake. */
+		fakeNotePicker: 'temp' | 'cancel' | 'none';
 		/** Puts fake `claude`, `codex`, and `pi` programs first on the backend's PATH (see fake_code_agents). */
 		fakeAgents: boolean;
 		/** Offers the scripted stand-in for `agy` (fake_agy) as the Antigravity account. */
@@ -318,6 +320,8 @@ export const test = base.extend<
 		projectFolder: string;
 		/** A real file inside the data directory, outside `projectFolder`. */
 		pickedFile: string;
+		/** A note path in a `notes` folder of the data directory; the folder exists, the file not yet. */
+		pickedNote: string;
 		/** The token the backend requires in the cookie before it serves Code sessions. */
 		verifyToken: string;
 		verifyCookie: void;
@@ -364,6 +368,7 @@ export const test = base.extend<
 	expectedStatuses: [[], { option: true }],
 	fakeFolderPicker: ['none', { option: true }],
 	fakeFilePicker: ['none', { option: true }],
+	fakeNotePicker: ['none', { option: true }],
 	fakeAgents: [false, { option: true }],
 	fakeAntigravity: [false, { option: true }],
 	ligatureTestFont: [false, { option: true }],
@@ -434,6 +439,10 @@ export const test = base.extend<
 	pickedFile: async ({ dataDirectory }, use) => {
 		await use(resolve(dataDirectory, 'standalone.md'));
 	},
+	pickedNote: async ({ dataDirectory }, use) => {
+		await mkdir(resolve(dataDirectory, 'notes'));
+		await use(resolve(dataDirectory, 'notes', 'lecture-notes.md'));
+	},
 	appendEntries: async ({ dataDirectory }, use) => {
 		await use(async (sessionId, entries) => {
 			const file = resolve(dataDirectory, 'append-entries.json');
@@ -469,6 +478,8 @@ export const test = base.extend<
 			fakeFolderPicker,
 			fakeFilePicker,
 			pickedFile,
+			fakeNotePicker,
+			pickedNote,
 			fakeAgents,
 			fakeAntigravity,
 			ligatureTestFont,
@@ -494,6 +505,9 @@ export const test = base.extend<
 			...(fakeFilePicker === 'none'
 				? {}
 				: { VERSTEHEN_FAKE_FILE_PICKER: fakeFilePicker === 'temp' ? pickedFile : '' }),
+			...(fakeNotePicker === 'none'
+				? {}
+				: { VERSTEHEN_FAKE_NOTE_PICKER: fakeNotePicker === 'temp' ? pickedNote : '' }),
 			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) }),
 			...(fakeAntigravity ? { VERSTEHEN_AGY_COMMAND: fakeAgy } : {})
 		});

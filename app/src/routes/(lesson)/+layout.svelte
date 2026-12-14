@@ -3,9 +3,10 @@
 	import SyncBadge from '#lib/components/sync-badge.svelte';
 	import RenameSession from '#lib/components/rename-session.svelte';
 	import SettingsDialog from '#lib/components/settings-dialog.svelte';
-	import { onDestroy, type Snippet } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
+	import { onDestroy, onMount, type Snippet } from 'svelte';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { PathnameWithSearchOrHash } from '$app/types';
 	import { page } from '$app/state';
 	import {
 		Activity,
@@ -17,6 +18,7 @@
 		ListChecks,
 		MessageCircleQuestion,
 		MessageSquare,
+		NotebookPen,
 		PanelRight,
 		Plus,
 		Settings,
@@ -30,6 +32,7 @@
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
 	import { Tabs } from 'bits-ui';
 	import FilesPanel from '#lib/files/files-panel.svelte';
+	import NotesPanel from '#lib/files/notes-panel.svelte';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -58,6 +61,7 @@
 		{ value: 'activity', label: 'Activity', icon: Activity }
 	];
 	const filesTab = { value: 'files', label: 'Files', icon: FolderOpen };
+	const notesTab = { value: 'notes', label: 'Notes', icon: NotebookPen };
 	let activeTab = $state('plan');
 	/** On the phone the right panel is a screen: `null` is the lesson, else the tab shown full screen. */
 	let phoneTab = $state<string | null>(null);
@@ -85,13 +89,14 @@
 				? watched?.files
 				: null
 	);
+	const sessionNotes = $derived(sessionFiles ? watched?.notes : null);
 	const tabs = $derived(
 		isCodeSession
 			? sessionFiles
-				? [filesTab]
+				? [filesTab, notesTab]
 				: []
 			: sessionFiles
-				? [...baseTabs, filesTab]
+				? [...baseTabs, filesTab, notesTab]
 				: baseTabs
 	);
 	const shownTab = $derived(
@@ -146,6 +151,12 @@
 		else panelOpen = true;
 	}
 
+	function editInNotes(path: string) {
+		if (!sessionNotes) return;
+		openTab('notes');
+		void sessionNotes.open(path);
+	}
+
 	function openSideChatWithQuote(quote: string) {
 		const segment = watched?.record?.side_segments.current;
 		if (!watched || !segment) return;
@@ -192,6 +203,49 @@
 		panelOpen = !panelOpen;
 		localStorage.setItem('verstehen-right-panel-open', String(panelOpen));
 	}
+
+	async function saveBeforeLeaving() {
+		if (!watched?.notes || (await watched.notes.prepareToLeave())) return true;
+		openTab('notes');
+		return false;
+	}
+
+	beforeNavigate(({ cancel, to, willUnload }) => {
+		if (!watched?.notes?.pendingDraft) return;
+		cancel();
+		if (!willUnload && to) {
+			void saveBeforeLeaving().then((saved) => {
+				if (saved)
+					void goto(
+						resolve((to.url.pathname + to.url.search + to.url.hash) as PathnameWithSearchOrHash)
+					);
+			});
+		}
+	});
+
+	onMount(() => {
+		if (!desktopClient) return;
+		const desktop = window as Window & { saveNotesForClose?: () => string };
+		let closing = false;
+		let blocked = false;
+		desktop.saveNotesForClose = () => {
+			if (closing) return 'saving';
+			if (blocked) {
+				blocked = false;
+				return 'blocked';
+			}
+			if (!watched?.notes?.pendingDraft) return 'ready';
+			closing = true;
+			void saveBeforeLeaving().then((saved) => {
+				blocked = !saved;
+				closing = false;
+			});
+			return 'saving';
+		};
+		return () => {
+			delete desktop.saveNotesForClose;
+		};
+	});
 
 	const place = (url?: URL) => (url ? url.pathname + url.search : '');
 	afterNavigate(({ from, to }) => {
@@ -263,7 +317,12 @@
 						canSideChat={!isCodeSession && Boolean(watched?.record?.side_segments.current)}
 						onask={isCodeSession ? undefined : (reference) => watched?.addReference(reference)}
 						onsidechat={isCodeSession ? undefined : openSideChatWithQuote}
+						oneditnote={editInNotes}
 					/>{/key}
+			{/if}
+		{:else if value === 'notes'}
+			{#if sessionNotes}
+				{#key sessionNotes.sessionId}<NotesPanel notes={sessionNotes} />{/key}
 			{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />

@@ -1,0 +1,385 @@
+import asyncio
+import base64
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from verstehen.app import create_app
+from verstehen.config import TOKEN_COOKIE, Settings, load_settings
+from verstehen.session.notes import MAX_OPEN_NOTES, note_version
+
+VERIFY_TOKEN = "verify-token-" * 8
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+@pytest.fixture
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "home"
+    (path / "notes").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(path))
+    return path
+
+
+def notes_client(tmp_path: Path, **settings: object) -> TestClient:
+    data_dir = tmp_path / "data"
+    data_dir.mkdir(exist_ok=True)
+    return TestClient(
+        create_app(
+            Settings(data_dir, verify_token=VERIFY_TOKEN, **settings)  # type: ignore[arg-type]
+        ),
+        base_url="http://localhost",
+        cookies={TOKEN_COOKIE: VERIFY_TOKEN},
+    )
+
+
+@pytest.fixture
+def client(tmp_path: Path, home: Path):
+    with notes_client(tmp_path) as client:
+        yield client
+
+
+@pytest.fixture
+def note(home: Path) -> Path:
+    path = home / "notes" / "algebra.md"
+    path.write_text("# Algebra\n\nGroups have inverses.\n")
+    return path
+
+
+def new_session(client: TestClient) -> str:
+    return client.post("/api/sessions", json={}).json()["id"]
+
+
+def open_notes(client: TestClient, session_id: str, *paths: Path, active=None):
+    return client.put(
+        f"/api/files/notes/sessions/{session_id}",
+        json={
+            "paths": [str(path) for path in paths],
+            "active_path": str(active) if active else None,
+        },
+    )
+
+
+def read(client: TestClient, path: Path):
+    return client.get("/api/files/notes/content", params={"path": str(path)})
+
+
+def write(client: TestClient, path: Path, text: str, base: str | None):
+    return client.put(
+        "/api/files/notes/content",
+        json={"path": str(path), "text": text, "base_version": base},
+    )
+
+
+def test_notes_routes_exist_only_in_desktop_or_verify_windows(
+    tmp_path: Path, home: Path
+):
+    routes = (
+        ("POST", "/api/files/notes/pick-open"),
+        ("GET", "/api/files/notes/sessions/s1"),
+        ("GET", "/api/files/notes/content?path=/x.md"),
+        ("POST", "/api/files/notes/extract"),
+    )
+    settings = Settings(tmp_path / "server", server=True, host="127.0.0.1")
+    settings.data_dir.mkdir()
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
+        for method, path in routes:
+            assert client.request(method, path).status_code in (401, 404)
+
+
+def test_each_session_keeps_its_own_open_notes_and_deleting_it_keeps_the_file(
+    client: TestClient, note: Path, home: Path
+):
+    other_note = home / "notes" / "other.md"
+    other_note.write_text("Other")
+    first, second = new_session(client), new_session(client)
+    saved = open_notes(client, first, note, other_note, active=other_note).json()
+    assert [item["name"] for item in saved["notes"]] == ["algebra.md", "other.md"]
+    assert saved["active_path"] == str(other_note)
+    assert open_notes(client, second, note, active=note).status_code == 200
+
+    assert client.get(f"/api/files/notes/sessions/{first}").json() == saved
+    assert [
+        item["path"]
+        for item in client.get(f"/api/files/notes/sessions/{second}").json()["notes"]
+    ] == [str(note)]
+    assert client.delete(f"/api/sessions/{first}").status_code == 200
+    assert note.read_text().startswith("# Algebra") and other_note.exists()
+    assert client.get(f"/api/files/notes/sessions/{first}").status_code == 404
+    assert client.get(f"/api/files/notes/sessions/{second}").json()["notes"][0][
+        "exists"
+    ]
+
+
+def test_open_notes_are_canonical_and_a_closed_or_missing_note_is_not_an_error(
+    client: TestClient, note: Path, home: Path
+):
+    session_id = new_session(client)
+    link = home / "link.md"
+    link.symlink_to(note)
+    saved = open_notes(client, session_id, link, note, active=link).json()
+    assert saved["notes"] == [{"path": str(note), "name": "algebra.md", "exists": True}]
+    assert saved["active_path"] == str(note)
+    note.unlink()
+    assert not client.get(f"/api/files/notes/sessions/{session_id}").json()["notes"][0][
+        "exists"
+    ]
+    assert read(client, note).status_code == 404
+
+
+def test_notes_refuse_other_files_protected_places_and_bad_state(
+    client: TestClient, note: Path, home: Path, tmp_path: Path
+):
+    session_id = new_session(client)
+    text_file = home / "notes" / "plain.txt"
+    text_file.write_text("plain")
+    (home / ".ssh").mkdir()
+    secret = home / ".ssh" / "keys.md"
+    secret.write_text("secret")
+    env_note = home / "notes" / ".env.md"
+    for path in (text_file, secret, env_note):
+        assert open_notes(client, session_id, path).status_code in (400, 403)
+        assert read(client, path).status_code in (400, 403)
+        assert write(client, path, "x", None).status_code in (400, 403)
+    assert secret.read_text() == "secret" and not env_note.exists()
+    assert read(client, Path("relative.md")).status_code == 400
+    many = [home / "notes" / f"n{index}.md" for index in range(MAX_OPEN_NOTES + 1)]
+    assert open_notes(client, session_id, *many).status_code == 400
+    response = client.put(
+        f"/api/files/notes/sessions/{session_id}",
+        json={"paths": [str(note)], "active_path": "/elsewhere.md"},
+    )
+    assert response.status_code == 400
+    assert open_notes(client, "missing", note).status_code == 404
+
+
+def test_saving_needs_the_loaded_version_so_outside_edits_are_never_clobbered(
+    client: TestClient, note: Path
+):
+    loaded = read(client, note).json()
+    assert loaded["text"] == "# Algebra\n\nGroups have inverses.\n"
+    saved = write(client, note, "# Algebra\n\nMine\n", loaded["version"])
+    assert saved.status_code == 200
+    assert note.read_text() == "# Algebra\n\nMine\n"
+
+    note.write_text("Edited in another editor\n")
+    stale = write(client, note, "Mine again\n", saved.json()["version"])
+    assert stale.status_code == 409 and stale.json()["code"] == "note_changed"
+    assert note.read_text() == "Edited in another editor\n"
+    current = stale.json()["version"]
+    assert current == note_version(b"Edited in another editor\n")
+    assert write(client, note, "Mine again\n", current).status_code == 200
+    assert note.read_text() == "Mine again\n"
+    assert not [path for path in note.parent.iterdir() if path.name.endswith(".tmp")]
+
+
+def test_a_note_deleted_on_disk_is_a_conflict_and_overwriting_recreates_it(
+    client: TestClient, note: Path
+):
+    version = read(client, note).json()["version"]
+    note.unlink()
+    gone = write(client, note, "Recreated\n", version)
+    assert gone.status_code == 409 and gone.json()["version"] is None
+    assert write(client, note, "Recreated\n", None).status_code == 200
+    assert note.read_text() == "Recreated\n"
+
+
+def test_notes_must_be_utf8_text_within_two_mib(client: TestClient, home: Path):
+    latin = home / "notes" / "latin.md"
+    latin.write_bytes("caf\xe9".encode("latin-1"))
+    assert read(client, latin).status_code == 415
+    binary = home / "notes" / "binary.md"
+    binary.write_bytes(b"a\0b")
+    assert read(client, binary).status_code == 415
+    large = home / "notes" / "large.md"
+    assert write(client, large, "x" * (2 * 1024 * 1024 + 1), None).status_code == 413
+    assert not large.exists()
+
+
+def test_new_note_dialog_creates_an_empty_file_but_never_empties_an_existing_one(
+    tmp_path: Path, home: Path
+):
+    fresh = home / "notes" / "fresh.md"
+    with notes_client(tmp_path, fake_note_picker=str(fresh)) as client:
+        assert client.post("/api/files/notes/pick-new").json() == {"path": str(fresh)}
+        assert fresh.read_text() == ""
+        fresh.write_text("Kept")
+        assert client.post("/api/files/notes/pick-new").json() == {"path": str(fresh)}
+        assert fresh.read_text() == "Kept"
+        assert client.post("/api/files/notes/pick-open").json() == {"path": str(fresh)}
+
+
+def test_note_dialogs_are_unavailable_without_a_native_or_fake_picker(
+    client: TestClient,
+):
+    assert client.post("/api/files/notes/pick-open").status_code == 503
+    assert client.post("/api/files/notes/pick-new").status_code == 503
+
+
+def test_fake_note_picker_answers_for_browser_verification(
+    monkeypatch: pytest.MonkeyPatch, home: Path
+):
+    monkeypatch.setenv("VERSTEHEN_VERIFY_TOKEN", VERIFY_TOKEN)
+    monkeypatch.setenv("VERSTEHEN_FAKE_NOTE_PICKER", "/notes/a.md")
+    assert load_settings().fake_note_picker == "/notes/a.md"
+    monkeypatch.setenv("VERSTEHEN_FAKE_NOTE_PICKER", "")
+    assert load_settings().fake_note_picker == ""
+    monkeypatch.delenv("VERSTEHEN_FAKE_NOTE_PICKER")
+    assert load_settings().fake_note_picker is None
+
+
+def test_pasted_images_are_stored_beside_the_note_under_a_portable_link(
+    client: TestClient, note: Path
+):
+    saved = client.post(
+        "/api/files/notes/images",
+        params={"note": str(note), "name": "My Screenshot.png"},
+        content=PNG,
+    )
+    assert saved.status_code == 200
+    src = saved.json()["src"]
+    assert src.startswith("algebra.assets/") and src.endswith("-My-Screenshot.png")
+    assert (note.parent / src).read_bytes() == PNG
+    image = client.get("/api/files/notes/image", params={"note": str(note), "src": src})
+    assert image.status_code == 200 and image.content == PNG
+    assert image.headers["content-type"] == "image/png"
+    refused = client.post(
+        "/api/files/notes/images",
+        params={"note": str(note), "name": "x.png"},
+        content=b"not an image",
+    )
+    assert refused.status_code == 415
+
+
+def test_note_images_resolve_relative_links_but_refuse_others(
+    client: TestClient, note: Path, home: Path
+):
+    (home / "figures").mkdir()
+    (home / "figures" / "plot.png").write_bytes(PNG)
+    shown = client.get(
+        "/api/files/notes/image",
+        params={"note": str(note), "src": "../figures/plot.png"},
+    )
+    assert shown.status_code == 200
+    for src in ("/etc/passwd.png", "https://example.com/a.png", "algebra.md"):
+        response = client.get(
+            "/api/files/notes/image", params={"note": str(note), "src": src}
+        )
+        assert response.status_code in (400, 415)
+    (home / ".ssh").mkdir()
+    (home / ".ssh" / "key.png").write_bytes(PNG)
+    protected = client.get(
+        "/api/files/notes/image", params={"note": str(note), "src": "../.ssh/key.png"}
+    )
+    assert protected.status_code == 403
+
+
+def extraction_script(tmp_path: Path) -> Path:
+    script = tmp_path / "script.json"
+    findings = {
+        "propositions": [
+            {
+                "id": "p1",
+                "name": "Inverses",
+                "statement": "Groups have inverses",
+                "messageId": "m1",
+            }
+        ],
+        "chains": [],
+    }
+    script.write_text(
+        json.dumps(
+            [
+                {
+                    "role": "extractor",
+                    "tool_calls": [{"name": "submit_findings", "arguments": findings}],
+                },
+                {
+                    "role": "auditor",
+                    "tool_calls": [
+                        {"name": "submit_review", "arguments": {"links": []}}
+                    ],
+                },
+            ]
+        )
+    )
+    return script
+
+
+def test_only_extract_sends_the_saved_note_to_the_notes_importer(
+    tmp_path: Path, home: Path, note: Path
+):
+    with notes_client(
+        tmp_path, fake_model_script=extraction_script(tmp_path)
+    ) as client:
+        client.put(
+            "/api/settings",
+            json={"models": {"cheap": {"account": "fake", "model": "fake"}}},
+        )
+        session_id = new_session(client)
+        open_notes(client, session_id, note, active=note)
+        version = read(client, note).json()["version"]
+        write(client, note, "# Algebra\n\nGroups have inverses.\n", version)
+        assert not any(
+            source["kind"] == "notes"
+            for source in client.get("/api/graph/sources").json()["sources"]
+        )
+
+        result = client.post("/api/files/notes/extract", json={"path": str(note)})
+        assert result.json()["ok"] and result.json()["outcome"] == "completed"
+        assert result.json()["file_path"] == "notes/algebra.md"
+        sources = client.get("/api/graph/sources").json()["sources"]
+        assert [source["label"] for source in sources if source["kind"] == "notes"]
+        assert len(client.get("/api/graph").json()["propositions"]) == 1
+        files = client.get(f"/api/files/sessions/{session_id}").json()
+        assert files["attachments"] == []
+
+
+def test_a_note_outside_home_extracts_under_a_relative_name(tmp_path: Path, home: Path):
+    outside = tmp_path / "drive" / "physics.md"
+    outside.parent.mkdir()
+    outside.write_text("# Physics\n\nForce is mass times acceleration.\n")
+    with notes_client(
+        tmp_path, fake_model_script=extraction_script(tmp_path)
+    ) as client:
+        client.put(
+            "/api/settings",
+            json={"models": {"cheap": {"account": "fake", "model": "fake"}}},
+        )
+        result = client.post("/api/files/notes/extract", json={"path": str(outside)})
+        assert result.json()["file_path"] == str(outside.resolve()).lstrip("/")
+        assert client.get("/api/graph/sources").status_code == 200
+
+
+def test_extract_refuses_an_empty_or_unreadable_note(client: TestClient, home: Path):
+    empty = home / "notes" / "empty.md"
+    empty.write_text("  \n")
+    response = client.post("/api/files/notes/extract", json={"path": str(empty)})
+    assert response.status_code == 400
+    missing = client.post(
+        "/api/files/notes/extract", json={"path": str(home / "notes" / "gone.md")}
+    )
+    assert missing.status_code == 404
+
+
+def test_concurrent_saves_of_one_version_let_only_the_first_through(
+    client: TestClient, note: Path
+):
+    version = read(client, note).json()["version"]
+    app = client.app
+    service = app.state.session_notes_service  # type: ignore[attr-defined]
+
+    async def both():
+        return await asyncio.gather(
+            service.write(str(note), "First\n", version),
+            service.write(str(note), "Second\n", version),
+        )
+
+    assert client.portal is not None
+    first, second = client.portal.call(both)
+    assert getattr(first, "version", None) == note_version(b"First\n")
+    assert getattr(second, "status", None) == 409
+    assert note.read_text() == "First\n"

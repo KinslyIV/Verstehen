@@ -20,6 +20,7 @@ class Settings:
     agy_command: Path | None = None
     fake_folder_picker: str | None = None
     fake_file_picker: list[str] | None = None
+    fake_note_picker: str | None = None
     provider_events: bool = False
     server_invocation_id: str | None = None
     server_deployment_id: str | None = None
@@ -131,6 +132,11 @@ def load_settings(
             if not desktop
             and not is_server
             and "VERSTEHEN_FAKE_FILE_PICKER" in os.environ
+            else None
+        ),
+        fake_note_picker=(
+            os.environ.get("VERSTEHEN_FAKE_NOTE_PICKER")
+            if not desktop and not is_server
             else None
         ),
         provider_events=os.environ.get("VERSTEHEN_PROVIDER_EVENTS") == "1",

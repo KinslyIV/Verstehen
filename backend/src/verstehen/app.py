@@ -41,6 +41,7 @@ from verstehen.api.proposals import router as proposals_router
 from verstehen.api.providers import router as providers_router
 from verstehen.api.server_setup import router as server_setup_router
 from verstehen.api.session_files import router as session_files_router
+from verstehen.api.session_notes import router as session_notes_router
 from verstehen.api.sessions import ApiRefusal
 from verstehen.api.sessions import router as sessions_router
 from verstehen.api.side_chats import router as side_chats_router
@@ -86,6 +87,7 @@ from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
 from verstehen.session.graph_proposals import GraphProposalService
 from verstehen.session.jobs import JobService
+from verstehen.session.notes import SessionNotesService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
 from verstehen.session.settings_proposals import SettingsProposalService
@@ -109,6 +111,7 @@ from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
 from verstehen.store.plugins import PluginsStore
 from verstehen.store.session_files import SessionFilesStore
+from verstehen.store.session_notes import SessionNotesStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import SideChatsStore
@@ -135,8 +138,10 @@ from verstehen.terminal.code_agent import CODE_MCP_PATH, CodeAgentLauncher
 from verstehen.terminal.folder_picker import (
     FilePicker,
     FolderPicker,
+    NotePicker,
     StaticFilePicker,
     StaticFolderPicker,
+    StaticNotePicker,
 )
 from verstehen.terminal.service import TerminalService
 
@@ -178,6 +183,7 @@ def create_app(
     demo_runner: DemoRunner | None = None,
     folder_picker: FolderPicker | None = None,
     file_picker: FilePicker | None = None,
+    note_picker: NotePicker | None = None,
 ) -> FastAPI:
     """Build the API with database lifecycle and access checks; desktop mode also serves the app.
     The desktop shell injects its `demo_runner`; without one, demos run in Playwright's Chromium.
@@ -210,6 +216,9 @@ def create_app(
                 session_files_store,
                 settings.data_dir,
                 code_sessions_store=code_sessions_store,
+            )
+            state.session_notes_service = SessionNotesService(
+                sessions_store, SessionNotesStore(database), settings.data_dir
             )
             state.folder_files_service = FolderFilesService(
                 FolderFilesStore(database), settings.data_dir
@@ -630,8 +639,11 @@ def create_app(
             folder_picker = StaticFolderPicker(settings.fake_folder_picker)
         if file_picker is None and settings.fake_file_picker is not None:
             file_picker = StaticFilePicker(settings.fake_file_picker)
+        if note_picker is None and settings.fake_note_picker is not None:
+            note_picker = StaticNotePicker(settings.fake_note_picker)
     app.state.folder_picker = folder_picker
     app.state.file_picker = file_picker
+    app.state.note_picker = note_picker
 
     @app.exception_handler(ApiRefusal)
     async def api_refusal(_request: Request, error: ApiRefusal) -> JSONResponse:
@@ -742,6 +754,7 @@ def create_app(
     app.include_router(sessions_router)
     app.include_router(stations_router)
     app.include_router(session_files_router)
+    app.include_router(session_notes_router)
     app.include_router(code_router)
     app.include_router(code_agent_router)
     app.router.routes.append(

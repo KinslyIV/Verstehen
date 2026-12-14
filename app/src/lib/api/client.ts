@@ -89,6 +89,9 @@ export type FolderFilesState = components['schemas']['FolderFilesState'];
 export type TreeEntry = components['schemas']['TreeEntry'];
 export type OpenFileTab = components['schemas']['OpenFileTab'];
 export type SessionViewerState = components['schemas']['SessionViewerState'];
+export type SessionNotes = components['schemas']['SessionNotes'];
+export type NoteItem = components['schemas']['NoteItem'];
+export type NoteContent = components['schemas']['NoteContent'];
 export type FileReference = components['schemas']['FileReference'];
 export type LessonReference = components['schemas']['LessonReference'];
 export type Reference = FileReference | LessonReference;
@@ -295,6 +298,59 @@ export async function readSessionFileText(
 	signal?: AbortSignal
 ): Promise<string> {
 	return (await request(sessionFileContentUrl(id, path), { signal })).text();
+}
+const notesPath = '/api/files/notes';
+const sessionNotesPath = (id: string) => `${notesPath}/sessions/${encodeURIComponent(id)}`;
+/** Chooses an existing Markdown note in the native dialog; null when cancelled. */
+export async function pickNote(): Promise<string | null> {
+	return (await requestJson<{ path: string | null }>(`${notesPath}/pick-open`, { method: 'POST' }))
+		.path;
+}
+/** Names a new note in the native dialog; the server creates it empty unless it exists. */
+export async function pickNewNote(): Promise<string | null> {
+	return (await requestJson<{ path: string | null }>(`${notesPath}/pick-new`, { method: 'POST' }))
+		.path;
+}
+export async function getSessionNotes(id: string, signal?: AbortSignal): Promise<SessionNotes> {
+	return requestJson(sessionNotesPath(id), { signal });
+}
+export async function saveSessionNotes(
+	id: string,
+	state: { paths: string[]; active_path: string | null }
+): Promise<SessionNotes> {
+	return requestJson(sessionNotesPath(id), { method: 'PUT', json: state });
+}
+export async function readNote(path: string, signal?: AbortSignal): Promise<NoteContent> {
+	return requestJson(`${notesPath}/content?path=${encodeURIComponent(path)}`, { signal });
+}
+/** Saves over `baseVersion` only; a 409 `note_changed` carries the version now on disk. */
+export async function writeNote(
+	path: string,
+	text: string,
+	baseVersion: string | null
+): Promise<string> {
+	const saved = await requestJson<{ version: string }>(`${notesPath}/content`, {
+		method: 'PUT',
+		json: { path, text, base_version: baseVersion }
+	});
+	return saved.version;
+}
+/** Stores a pasted or dropped image beside the note and returns its portable relative link. */
+export async function saveNoteImage(note: string, file: File): Promise<string> {
+	const query = `note=${encodeURIComponent(note)}&name=${encodeURIComponent(file.name || 'image')}`;
+	const saved = await requestJson<{ src: string }>(`${notesPath}/images?${query}`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/octet-stream' },
+		body: file
+	});
+	return saved.src;
+}
+/** The same-origin URL the editor's `<img>` loads a note's relative image link from. */
+export const noteImageUrl = (note: string, src: string) =>
+	`${notesPath}/image?note=${encodeURIComponent(note)}&src=${encodeURIComponent(src)}`;
+/** Extracts the note as saved on disk into the knowledge graph. */
+export async function extractNote(path: string): Promise<ImportResult> {
+	return requestJson(`${notesPath}/extract`, { method: 'POST', json: { path } });
 }
 export async function getSession(id: string, signal?: AbortSignal): Promise<SessionDetail> {
 	return requestJson(sessionPath(id), { signal });

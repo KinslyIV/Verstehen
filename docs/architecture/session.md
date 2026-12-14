@@ -25,6 +25,7 @@ Backend, `backend/src/verstehen/session/`:
 | `compactions.py` | `CompactionService`: one summary task per runtime, the turn gate and the settle kick |
 | `folder_files.py` | `FolderFilesService`: attach and detach for a sidebar folder's roots (same validation and 64 limit as `files.py`), `404` for an unknown folder |
 | `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`, refusing non-local synced Code stubs with `409 code_session_not_local`), one-level lazy tree listing, content reads and single byte ranges for explicitly attached files or descendants of readable attached folders (`O_NOFOLLOW`, regular files, size caps; full PDFs stream in 64 KiB chunks), and viewer-state saves; routes in `api/session_files.py` |
+| `notes.py` | `SessionNotesService`: each session's open notes (12 at most, canonical paths, `SourceAccess.denied()`), note reads and writes (UTF-8, 2 MiB, atomic replace, a sha256 `version` so a changed or deleted file is a `409 note_changed` conflict, one lock per path), pasted images in `<note>.assets/` served only by relative links, and the saved text for **Extract**; routes in `api/session_notes.py` under `/api/files/notes` |
 | `proposals.py` | Shared checks for saved Chat proposals, selected item IDs and outcome markers. Graph and settings services each check their own snapshots before applying changes. |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
@@ -341,6 +342,15 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   (prober included), Practice and Chat turn, after the attached paths; the chain is read at each
   turn, outermost first, nearest last and labelled as taking precedence. Code turns never go through
   `TurnService`. Side-context checks and `CompactionService` budget with the same text.
+
+- **Markdown notes:** the same desktop sessions have a **Notes** tab (`session_notes`, local only)
+  that edits Markdown files on disk, opened with native dialogs (`DesktopNotePicker`) or
+  **Edit in Notes** in Files. A note is not an attachment and grants the tutor nothing. Saves send
+  the `version` last read; a mismatch is a conflict the learner settles. **Extract** reads the saved
+  file and runs the graph's notes import (`import_notes_result`) under a name relative to home (or
+  to `/` outside it), so its folders show in the sources sidebar; it never attaches the file.
+  **Symbol** (or Ctrl+Shift+M in the editor) opens an offline math symbol picker that searches
+  names, LaTeX commands and ML terms (`math-symbols.ts`) and inserts inline math at the cursor.
 
 ## Collaborators
 

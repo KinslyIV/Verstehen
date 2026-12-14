@@ -5,6 +5,7 @@ from verstehen.graph.extraction_service import ExtractionService
 from verstehen.plugins.service import PluginService
 from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
+from verstehen.session.notes import SessionNotesService
 from verstehen.session.sessions import SessionService
 from verstehen.session.stations import StationService
 from verstehen.session.stats import StatsService
@@ -15,7 +16,7 @@ from verstehen.store.code_sessions import (
     CodeSessionsStore,
 )
 from verstehen.store.database import Database
-from verstehen.terminal.folder_picker import FilePicker, FolderPicker
+from verstehen.terminal.folder_picker import FilePicker, FolderPicker, NotePicker
 from verstehen.terminal.service import TerminalService
 
 
@@ -41,6 +42,14 @@ def get_folder_picker(request: HTTPConnection) -> FolderPicker | None:
 
 def get_file_picker(request: HTTPConnection) -> FilePicker | None:
     return request.app.state.file_picker
+
+
+def get_note_picker(request: HTTPConnection) -> NotePicker | None:
+    return request.app.state.note_picker
+
+
+def get_session_notes_service(request: Request) -> SessionNotesService:
+    return request.app.state.session_notes_service
 
 
 def get_session_files_service(request: Request) -> SessionFilesService:

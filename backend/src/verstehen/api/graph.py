@@ -13,6 +13,7 @@ from verstehen.api.sessions import ApiError
 from verstehen.graph.costs import GraphCostSummary
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import (
+    ExtractionService,
     NotesImportError,
     RunningExtraction,
     format_extraction_error,
@@ -21,6 +22,7 @@ from verstehen.graph.merge import EmissionStats
 from verstehen.graph.notes import (
     MAX_IMPORT_BODY_BYTES,
     MAX_IMPORT_BYTES,
+    NotesFile,
     read_notes_file,
     valid_notes_path,
 )
@@ -66,6 +68,49 @@ class ImportResponse(BaseModel):
 
 class UploadTooLarge(MultiPartException):
     pass
+
+
+async def import_notes_result(
+    extraction_service: ExtractionService, index: int, path: str, notes: NotesFile
+) -> ImportResult:
+    """Extract one notes file into the graph and describe the outcome; never raises."""
+    try:
+        stats = await extraction_service.import_notes(path, notes.text)
+        return ImportResult(
+            request_index=index,
+            file_path=path,
+            outcome="completed",
+            ok=True,
+            stats=stats,
+            notice=notes.notice,
+        )
+    except ResolutionError as error:
+        return ImportResult.model_validate(
+            {
+                "request_index": index,
+                "file_path": path,
+                "outcome": "failed",
+                "ok": False,
+                **error.envelope(),
+            }
+        )
+    except NotesImportError as error:
+        return ImportResult(
+            request_index=index,
+            file_path=path,
+            outcome=error.outcome,
+            ok=False,
+            stats=error.stats,
+            error=str(error),
+        )
+    except Exception as error:
+        return ImportResult(
+            request_index=index,
+            file_path=path,
+            outcome="failed",
+            ok=False,
+            error=str(error),
+        )
 
 
 def get_graph_service(request: Request) -> GraphService:
@@ -306,36 +351,6 @@ async def import_notes(request: Request):
                     notes = await read_notes_file(
                         file.filename or "", await file.read()
                     )
-                    stats = await get_extraction_service(request).import_notes(
-                        path, notes.text
-                    )
-                    return ImportResult(
-                        request_index=index,
-                        file_path=path,
-                        outcome="completed",
-                        ok=True,
-                        stats=stats,
-                        notice=notes.notice,
-                    )
-                except ResolutionError as error:
-                    return ImportResult.model_validate(
-                        {
-                            "request_index": index,
-                            "file_path": path,
-                            "outcome": "failed",
-                            "ok": False,
-                            **error.envelope(),
-                        }
-                    )
-                except NotesImportError as error:
-                    return ImportResult(
-                        request_index=index,
-                        file_path=path,
-                        outcome=error.outcome,
-                        ok=False,
-                        stats=error.stats,
-                        error=str(error),
-                    )
                 except Exception as error:
                     return ImportResult(
                         request_index=index,
@@ -344,6 +359,9 @@ async def import_notes(request: Request):
                         ok=False,
                         error=str(error),
                     )
+                return await import_notes_result(
+                    get_extraction_service(request), index, path, notes
+                )
 
         return ImportResponse(
             results=await asyncio.gather(

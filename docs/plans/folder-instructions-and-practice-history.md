@@ -45,7 +45,7 @@ problem in its session.
 
 **Non-obvious effects.** Saving instructions changes the instructions of every session below the
 folder, so each one's next turn is uncached once (as with folder files). An empty migration
-(0023) makes older peers refuse the sync handshake, since an older peer rewriting a folder would
+(0024) makes older peers refuse the sync handshake, since an older peer rewriting a folder would
 drop its instructions. A folder payload without instructions is byte-for-byte unchanged.
 
 ## Tasks

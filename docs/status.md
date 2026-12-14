@@ -10,8 +10,14 @@
   sessions in it and below follow from their next turn (nearer folder wins; Code excluded).
   Station Practice launches go to the lesson's folder and break ties by oldest practice, and the
   page shows problems, last practice, per-idea counts and an attempt history that opens each
-  problem. An empty migration (0023) makes older peers refuse the sync handshake. Its decisions
+  problem. An empty migration (0024) makes older peers refuse the sync handshake. Its decisions
   wait in [decisions](decisions.md#waiting-for-your-review).
+
+- **[Markdown notes](plans/markdown-notes.md):** desktop sessions have a Notes tab that edits
+  local Markdown files with Milkdown Crepe, with autosave, conflict handling, pasted images and an
+  explicit **Extract** into the knowledge graph. **Symbol** (Ctrl+Shift+M) searches math
+  symbols by name, command or ML term and inserts them as inline math.
+  See [session](architecture/session.md).
 
 - **ChatGPT failures** say when the account's usage limit is reached, and the log records the
   provider error behind "could not be reached".
