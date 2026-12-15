@@ -34,9 +34,25 @@ test('mermaid_code_blocks_render_svg_previews_alongside_latex_blocks', async () 
 			timeout: 15000
 		})
 		.toContain('mc2');
+
+	const mermaidBlock = document
+		.querySelector('[data-testid="note-mermaid"]')!
+		.closest<HTMLElement>('.milkdown-code-block')!;
+	const latexBlock = document
+		.querySelector('[data-testid="note-editor"] .katex')!
+		.closest<HTMLElement>('.milkdown-code-block')!;
+	await expect
+		.poll(() => mermaidBlock.querySelector('.codemirror-host')?.classList.contains('hidden'))
+		.toBe(true);
+	expect(latexBlock.querySelector('.codemirror-host')?.classList.contains('hidden')).toBe(false);
+
+	mermaidBlock.querySelector<HTMLButtonElement>('.preview-toggle-button')!.click();
+	await expect
+		.poll(() => mermaidBlock.querySelector('.codemirror-host')?.classList.contains('hidden'))
+		.toBe(false);
 });
 
-test('invalid_mermaid_syntax_shows_an_inline_preview_error', async () => {
+test('invalid_mermaid_syntax_shows_an_inline_preview_error_and_keeps_source_visible', async () => {
 	render(NoteEditor, {
 		path: '/tmp/broken.md',
 		text: '```mermaid\nnot a valid diagram\n```\n',
@@ -46,4 +62,8 @@ test('invalid_mermaid_syntax_shows_an_inline_preview_error', async () => {
 	});
 
 	await expect.element(page.getByTestId('note-mermaid-error')).toBeVisible();
+	const brokenBlock = document
+		.querySelector('[data-testid="note-mermaid-error"]')!
+		.closest<HTMLElement>('.milkdown-code-block')!;
+	expect(brokenBlock.querySelector('.codemirror-host')?.classList.contains('hidden')).toBe(false);
 });

@@ -197,7 +197,13 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	await expect(editor.locator('.katex').first()).toBeVisible();
 	await expect(editor.getByRole('table')).toBeVisible();
 	await expect(editor).toContainText('def slope');
-	await expect(editor.locator('[data-testid="note-mermaid"] svg')).toBeVisible();
+	const mermaidPreview = editor.locator('[data-testid="note-mermaid"] svg');
+	await expect(mermaidPreview).toBeVisible();
+	await expect(
+		editor
+			.locator('.milkdown-code-block', { has: page.getByTestId('note-mermaid') })
+			.locator('.codemirror-host')
+	).toBeHidden();
 	const diagram = editor.getByRole('img', { name: 'Diagram' });
 	await expect
 		.poll(() => diagram.evaluate((element) => (element as HTMLImageElement).naturalWidth))

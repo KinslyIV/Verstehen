@@ -103,6 +103,30 @@
 
 	function editor(root: HTMLElement) {
 		let disposed = false;
+		const seenMermaid = new WeakSet<Element>();
+
+		/** Hides existing Mermaid blocks' source once rendered; newly inserted blocks stay open. */
+		function collapseInitialMermaid() {
+			for (const block of root.querySelectorAll<HTMLElement>('.milkdown-code-block')) {
+				if (seenMermaid.has(block)) continue;
+				if (block.querySelector('[data-testid="note-mermaid"]')) {
+					seenMermaid.add(block);
+					if (block.contains(document.activeElement)) continue;
+					const host = block.querySelector('.codemirror-host');
+					const toggle = block.querySelector<HTMLButtonElement>('.preview-toggle-button');
+					if (host && !host.classList.contains('hidden')) toggle?.click();
+				} else if (
+					block.contains(document.activeElement) ||
+					(block.querySelector('.cm-content') &&
+						!block.querySelector('.cm-content')?.textContent?.trim())
+				) {
+					seenMermaid.add(block);
+				}
+			}
+		}
+
+		const observer = new MutationObserver(collapseInitialMermaid);
+		observer.observe(root, { childList: true, subtree: true });
 		const instance = new Crepe({
 			root,
 			defaultValue: untrack(() => text),
@@ -176,6 +200,7 @@
 		const created = instance.create().then(() => (crepe = instance));
 		return () => {
 			disposed = true;
+			observer.disconnect();
 			crepe = undefined;
 			void created.then(() => instance.destroy());
 		};
