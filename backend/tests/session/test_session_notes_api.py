@@ -383,3 +383,56 @@ def test_concurrent_saves_of_one_version_let_only_the_first_through(
     assert getattr(first, "version", None) == note_version(b"First\n")
     assert getattr(second, "status", None) == 409
     assert note.read_text() == "First\n"
+
+
+def test_create_note_in_folder_appends_md_and_preserves_existing_files(
+    client: TestClient, home: Path
+):
+    folder = home / "notes"
+    created = client.post(
+        "/api/files/notes/create", json={"directory": str(folder), "name": "deduction"}
+    )
+    assert created.status_code == 200
+    target = folder / "deduction.md"
+    assert created.json()["path"] == str(target.resolve())
+    assert target.read_text() == ""
+
+    target.write_text("# Keep me\n")
+    reopened = client.post(
+        "/api/files/notes/create",
+        json={"directory": str(folder), "name": "deduction.md"},
+    )
+    assert reopened.status_code == 200
+    assert target.read_text() == "# Keep me\n"
+
+    markdown = client.post(
+        "/api/files/notes/create",
+        json={"directory": str(folder), "name": "outline.markdown"},
+    )
+    assert markdown.status_code == 200
+    assert (folder / "outline.markdown").is_file()
+
+
+def test_create_note_in_folder_refuses_bad_names_and_protected_or_missing_folders(
+    client: TestClient, home: Path
+):
+    folder = home / "notes"
+    for bad in ("", "   ", "../escape", "sub/file", "a\\b", ".", "..", ".md"):
+        response = client.post(
+            "/api/files/notes/create", json={"directory": str(folder), "name": bad}
+        )
+        assert response.status_code == 400
+
+    missing = client.post(
+        "/api/files/notes/create",
+        json={"directory": str(home / "no-such-folder"), "name": "note"},
+    )
+    assert missing.status_code == 404
+
+    protected = home / ".ssh"
+    protected.mkdir()
+    denied = client.post(
+        "/api/files/notes/create",
+        json={"directory": str(protected), "name": "note"},
+    )
+    assert denied.status_code == 403

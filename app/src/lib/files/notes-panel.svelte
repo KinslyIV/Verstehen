@@ -50,7 +50,7 @@
 {/snippet}
 
 <div class="flex h-full min-h-0 flex-col" data-testid="notes-panel">
-	<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1.5">
+	<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1">
 		{@render pickButtons('ghost', 'xs')}
 		<span
 			class="ml-auto truncate px-1 text-xs text-muted-foreground"
@@ -152,7 +152,7 @@
 						role="tab"
 						aria-selected={note.path === notes.activePath}
 						title={note.path}
-						class={cn('max-w-48 truncate py-1.5 pr-1 pl-3', !note.exists && 'line-through')}
+						class={cn('max-w-48 truncate py-1 pr-1 pl-2.5', !note.exists && 'line-through')}
 						onclick={() => void notes.activate(note.path)}
 					>
 						{note.name}

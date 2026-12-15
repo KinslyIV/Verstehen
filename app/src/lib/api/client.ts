@@ -311,6 +311,15 @@ export async function pickNewNote(): Promise<string | null> {
 	return (await requestJson<{ path: string | null }>(`${notesPath}/pick-new`, { method: 'POST' }))
 		.path;
 }
+/** Creates an empty Markdown note inside `directory` unless it already exists. */
+export async function createNoteInFolder(directory: string, name: string): Promise<string> {
+	return (
+		await requestJson<{ path: string }>(`${notesPath}/create`, {
+			method: 'POST',
+			json: { directory, name }
+		})
+	).path;
+}
 export async function getSessionNotes(id: string, signal?: AbortSignal): Promise<SessionNotes> {
 	return requestJson(sessionNotesPath(id), { signal });
 }

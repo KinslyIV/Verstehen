@@ -331,6 +331,35 @@
 		{/if}
 	</div>
 {/snippet}
+{#snippet panelToggle()}
+	<Button
+		variant="ghost"
+		size="icon-sm"
+		aria-label="Toggle right panel"
+		aria-expanded={panelOpen}
+		onclick={togglePanel}
+	>
+		<PanelRight class="size-4" />
+	</Button>
+{/snippet}
+{#snippet topNotices()}
+	<ReconnectingLine />
+	{#if plugins.actionFailure}
+		<div
+			role="alert"
+			class="flex shrink-0 items-center gap-3 border-b bg-destructive/10 px-4 py-2 text-xs text-destructive"
+			data-testid="plugin-action-failure"
+		>
+			<span class="min-w-0 flex-1 break-words">
+				{plugins.actionFailure.plugin}: {plugins.actionFailure.action} failed — {plugins
+					.actionFailure.message}
+			</span>
+			<Button variant="ghost" size="xs" onclick={() => (plugins.actionFailure = null)}>
+				Dismiss
+			</Button>
+		</div>
+	{/if}
+{/snippet}
 {#snippet sessionTitle(controller: SessionController)}
 	{#key controller.id}
 		<RenameSession
@@ -426,14 +455,11 @@
 		</Sidebar.Footer>
 	</Sidebar.Root>
 	<main class="flex min-w-0 flex-1 flex-col">
-		<header
-			class={cn(
-				'flex shrink-0 items-center gap-1 border-b px-4 pt-(--safe-top)',
-				phone ? 'h-[calc(3rem+var(--safe-top))] px-2' : 'h-[calc(3.5rem+var(--safe-top))]'
-			)}
-		>
-			<Sidebar.Trigger />
-			{#if phone}
+		{#if phone}
+			<header
+				class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-2 pt-(--safe-top)"
+			>
+				<Sidebar.Trigger />
 				{#if shownPhoneTab}
 					<Button
 						variant="ghost"
@@ -475,118 +501,118 @@
 						{/each}
 					</div>
 				{/if}
-			{:else}
-				{#if onPluginView || onStations}<span
-						class="px-2 text-sm font-medium"
-						data-testid={onStations ? 'stations-title' : 'plugin-view-title'}
+			</header>
+			{@render topNotices()}
+			<div class="relative min-h-0 flex-1">
+				<div class="h-full" inert={shownPhoneTab ? true : undefined}>
+					{@render children()}
+				</div>
+				{#if shownPhoneTab}
+					<section
+						class="absolute inset-0 z-10 flex flex-col bg-background"
+						aria-label={shownPhoneLabel}
+						data-testid="phone-tab-screen"
 					>
-						{heading}
-					</span>{/if}
-				{#if inSession && watched?.record}
-					<div class="flex min-w-0 flex-1 items-center gap-3 px-2" data-testid="session-header">
-						<div class={cn('min-w-0', isCodeSession ? 'max-w-48 shrink-0' : 'max-w-md')}>
-							{@render sessionTitle(watched)}
-						</div>
-						{#if watched.isCode}
-							{#if codeControls}{@render codeControls()}{/if}
-						{:else}
-							<SessionPhaseMeta controller={watched} />
-						{/if}
-					</div>
-				{:else}
-					<span class="flex-1"></span>
+						{@render tabBody(shownPhoneTab)}
+					</section>
 				{/if}
-				{#if topBarSurface}<PluginActions surface={topBarSurface} />{/if}
-				{#if !noPanel}<Button
-						variant="ghost"
-						size="icon"
-						aria-label="Toggle right panel"
-						aria-expanded={panelOpen}
-						onclick={togglePanel}
-					>
-						<PanelRight class="size-4" />
-					</Button>{/if}
-			{/if}
-		</header>
-		<ReconnectingLine />
-		{#if plugins.actionFailure}
-			<div
-				role="alert"
-				class="flex shrink-0 items-center gap-3 border-b bg-destructive/10 px-4 py-2 text-xs text-destructive"
-				data-testid="plugin-action-failure"
-			>
-				<span class="min-w-0 flex-1 break-words">
-					{plugins.actionFailure.plugin}: {plugins.actionFailure.action} failed — {plugins
-						.actionFailure.message}
-				</span>
-				<Button variant="ghost" size="xs" onclick={() => (plugins.actionFailure = null)}>
-					Dismiss
-				</Button>
 			</div>
-		{/if}
-
-		<div class="relative min-h-0 flex-1">
-			<div class="h-full" inert={shownPhoneTab ? true : undefined}>
-				<Resizable.PaneGroup
-					direction="horizontal"
-					autoSaveId={tablet ? 'verstehen-lesson-tablet' : 'verstehen-lesson'}
-					class="h-full"
+		{:else}
+			<Resizable.PaneGroup
+				direction="horizontal"
+				autoSaveId={tablet ? 'verstehen-lesson-tablet' : 'verstehen-lesson'}
+				class="min-h-0 flex-1"
+			>
+				<Resizable.Pane
+					id="lesson"
+					order={1}
+					defaultSize={tablet ? 55 : 75}
+					minSize={tablet ? 35 : 20}
 				>
-					<Resizable.Pane id="lesson" order={1} defaultSize={tablet ? 55 : 75} minSize={35}>
-						{@render children()}
-					</Resizable.Pane>
-					{#if panelOpen && !noPanel && !phone}
-						<Resizable.Handle aria-label="Resize right panel" />
-						<Resizable.Pane
-							id="right-panel"
-							order={2}
-							defaultSize={tablet ? 45 : 25}
-							minSize={tablet ? 35 : 20}
-							maxSize={65}
+					<div class="flex h-full min-w-0 flex-col">
+						<header
+							class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-3 pt-(--safe-top)"
 						>
-							<aside
-								class="h-full bg-sidebar/30"
-								aria-label={isCodeSession ? 'Files' : 'Plan and activity'}
+							<Sidebar.Trigger />
+							{#if onPluginView || onStations}<span
+									class="px-2 text-sm font-medium"
+									data-testid={onStations ? 'stations-title' : 'plugin-view-title'}
+								>
+									{heading}
+								</span>{/if}
+							{#if inSession && watched?.record}
+								<div
+									class="flex min-w-0 flex-1 items-center gap-3 px-2"
+									data-testid="session-header"
+								>
+									<div class={cn('min-w-0', isCodeSession ? 'max-w-48 shrink-0' : 'max-w-md')}>
+										{@render sessionTitle(watched)}
+									</div>
+									{#if watched.isCode}
+										{#if codeControls}{@render codeControls()}{/if}
+									{:else}
+										<SessionPhaseMeta controller={watched} />
+									{/if}
+								</div>
+							{:else}
+								<span class="flex-1"></span>
+							{/if}
+							{#if topBarSurface}<PluginActions surface={topBarSurface} />{/if}
+							{#if !noPanel && !panelOpen}{@render panelToggle()}{/if}
+						</header>
+						{@render topNotices()}
+						<div class="min-h-0 flex-1">
+							{@render children()}
+						</div>
+					</div>
+				</Resizable.Pane>
+				{#if panelOpen && !noPanel}
+					<Resizable.Handle aria-label="Resize right panel" />
+					<Resizable.Pane
+						id="right-panel"
+						order={2}
+						defaultSize={tablet ? 45 : 25}
+						minSize={tablet ? 35 : 20}
+						maxSize={tablet ? 65 : 80}
+					>
+						<aside
+							class="h-full bg-sidebar/30"
+							aria-label={isCodeSession ? 'Files' : 'Plan and activity'}
+						>
+							<Tabs.Root
+								value={shownTab}
+								onValueChange={(value) => (activeTab = value)}
+								class="flex h-full flex-col"
 							>
-								<Tabs.Root
-									value={shownTab}
-									onValueChange={(value) => (activeTab = value)}
-									class="flex h-full flex-col"
+								<div
+									class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-2 pt-(--safe-top)"
 								>
 									<Tabs.List
 										aria-label="Right panel"
-										class="flex shrink-0 gap-0.5 border-b px-2 pt-2"
+										class="flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto"
 									>
 										{#each tabs as { value, label } (value)}
 											<Tabs.Trigger
 												{value}
-												class="border-b-2 border-transparent px-2 py-2 text-sm whitespace-nowrap text-muted-foreground data-[state=active]:border-primary data-[state=active]:text-foreground"
+												class="flex items-center border-b-2 border-transparent px-2 text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:border-primary data-[state=active]:text-foreground"
 											>
 												{label}
 											</Tabs.Trigger>
 										{/each}
 									</Tabs.List>
-									{#each tabs as { value } (value)}
-										<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
-											{@render tabBody(value)}
-										</Tabs.Content>
-									{/each}
-								</Tabs.Root>
-							</aside>
-						</Resizable.Pane>
-					{/if}
-				</Resizable.PaneGroup>
-			</div>
-			{#if shownPhoneTab}
-				<section
-					class="absolute inset-0 z-10 flex flex-col bg-background"
-					aria-label={shownPhoneLabel}
-					data-testid="phone-tab-screen"
-				>
-					{@render tabBody(shownPhoneTab)}
-				</section>
-			{/if}
-		</div>
+									{@render panelToggle()}
+								</div>
+								{#each tabs as { value } (value)}
+									<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
+										{@render tabBody(value)}
+									</Tabs.Content>
+								{/each}
+							</Tabs.Root>
+						</aside>
+					</Resizable.Pane>
+				{/if}
+			</Resizable.PaneGroup>
+		{/if}
 	</main>
 	{#if settingsOverlay.open}
 		<SettingsDialog />

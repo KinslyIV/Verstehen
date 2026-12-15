@@ -198,7 +198,7 @@
 		--crepe-color-surface-low: var(--muted);
 		--crepe-color-on-surface: var(--popover-foreground);
 		--crepe-color-on-surface-variant: var(--muted-foreground);
-		--crepe-color-outline: var(--border);
+		--crepe-color-outline: var(--muted-foreground);
 		--crepe-color-primary: var(--primary);
 		--crepe-color-secondary: var(--secondary);
 		--crepe-color-on-secondary: var(--secondary-foreground);
@@ -206,19 +206,23 @@
 		--crepe-color-on-inverse: var(--background);
 		--crepe-color-inline-code: var(--foreground);
 		--crepe-color-error: var(--destructive);
-		--crepe-color-hover: var(--accent);
-		--crepe-color-selected: var(--accent);
-		--crepe-color-inline-area: var(--muted);
+		--crepe-color-hover: color-mix(in srgb, var(--foreground) 8%, var(--background));
+		--crepe-color-selected: color-mix(in srgb, var(--foreground) 16%, var(--background));
+		--crepe-color-inline-area: color-mix(in srgb, var(--foreground) 12%, var(--background));
 		--crepe-base-font-size: 14px;
 		--crepe-font-title: 'Inter Variable', sans-serif;
 		--crepe-font-default: 'Inter Variable', sans-serif;
 		--crepe-font-code: ui-monospace, SFMono-Regular, Menlo, monospace;
-		--crepe-shadow-1: 0 1px 2px rgb(0 0 0 / 0.2);
-		--crepe-shadow-2: 0 2px 8px rgb(0 0 0 / 0.25);
+		--crepe-shadow-1: 0 1px 3px rgb(0 0 0 / 0.16), 0 0 0 1px var(--border);
+		--crepe-shadow-2: 0 4px 12px rgb(0 0 0 / 0.2), 0 0 0 1px var(--border);
 		background: transparent;
 	}
+	.note-editor :global(.milkdown .milkdown-table-block th),
+	.note-editor :global(.milkdown .milkdown-table-block td) {
+		border-color: color-mix(in srgb, var(--crepe-color-outline), transparent 55%);
+	}
 	.note-editor :global(.milkdown .ProseMirror) {
-		padding: 16px 20px 48px 44px;
+		padding: 12px 16px 40px 40px;
 		min-height: 100%;
 	}
 	.note-editor :global(.note-mermaid) {
