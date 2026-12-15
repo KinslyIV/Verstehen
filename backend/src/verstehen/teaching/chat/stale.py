@@ -7,6 +7,9 @@ from verstehen.teaching.chat.hidden_args import hide_args
 from verstehen.teaching.chat.proposals import (
     Executable,
     LiveState,
+    MathSymbolRemoveChange,
+    MathSymbolSetChange,
+    MathSymbolSnapshot,
     McpAddServerChange,
     McpEditServerChange,
     McpServerSnapshot,
@@ -22,6 +25,7 @@ from verstehen.teaching.chat.proposals import (
     edited_env,
     env_digest,
     find_executable,
+    find_math_symbol,
     prompt_state,
     require_mcp,
     setting_value,
@@ -49,6 +53,8 @@ def find_stale(item: ProposalItem, live: LiveState) -> StaleItem | None:
             return stale_selection(item, change, live)
         case TerminalAppearanceChange():
             return stale_terminal(item, change, live)
+        case MathSymbolSetChange() | MathSymbolRemoveChange():
+            return stale_math_symbol(item, change, live)
     match snapshot:
         case SettingSnapshot():
             assert change.type in ("lesson_setting", "tool_setting")
@@ -86,6 +92,20 @@ def stale_terminal(
     if touched == snapshot.look:
         return None
     return StaleItem(touched)
+
+
+def stale_math_symbol(
+    item: ProposalItem,
+    change: MathSymbolSetChange | MathSymbolRemoveChange,
+    live: LiveState,
+) -> StaleItem | None:
+    """Only this symbol's entry counts, so one card can add or edit several symbols."""
+    snapshot = item.snapshot
+    assert isinstance(snapshot, MathSymbolSnapshot)
+    current = find_math_symbol(live.settings.math_symbols, change.latex)
+    if current == snapshot.symbol:
+        return None
+    return StaleItem(None if current is None else current.model_dump(mode="json"))
 
 
 def stale_add(

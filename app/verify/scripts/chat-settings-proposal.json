@@ -52,5 +52,26 @@
 	},
 	{
 		"text": "Here is a prompt edit and a new server. Review both before applying."
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "propose_settings_change",
+				"arguments": {
+					"summary": "Add semantic entailment to your Notes math symbol picker.",
+					"items": [
+						{
+							"type": "math_symbol_set",
+							"name": "entails",
+							"latex": "\\models",
+							"aliases": ["semantic entailment", "models"]
+						}
+					]
+				}
+			}
+		]
+	},
+	{
+		"text": "Apply this card to add entails to your math symbols."
 	}
 ]
