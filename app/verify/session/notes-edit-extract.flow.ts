@@ -174,6 +174,21 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	);
 	await page.getByRole('tab', { name: 'Files' }).click();
 	await page.getByRole('button', { name: 'Folder', exact: true }).click();
+	await page
+		.getByTestId('attached-item')
+		.first()
+		.getByRole('button')
+		.first()
+		.click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'New note here' }).click();
+	await expect(page.getByTestId('new-note-input')).toBeFocused();
+	await page.keyboard.type('quick-note');
+	await page.keyboard.press('Enter');
+	await expect(page.getByTestId('notes-panel')).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'quick-note.md', selected: true })).toBeVisible();
+	await expect.poll(() => readFile(resolve(projectFolder, 'quick-note.md'), 'utf8')).toBe('');
+	await page.getByRole('tab', { name: 'Files' }).click();
+	await expect(fileTreeRow(page, 'quick-note.md')).toBeVisible();
 	await fileTreeRow(page, 'rich.md').click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'Edit in Notes' }).click();
 	await expect(page.getByTestId('notes-panel')).toBeVisible();
@@ -189,6 +204,11 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 		.toBeGreaterThan(0);
 	expect((await (await request.get('/api/graph')).json()).propositions).toHaveLength(0);
 	await page.screenshot({ path: testInfo.outputPath('notes-rich.png'), animations: 'disabled' });
+	await page.evaluate(() => document.documentElement.classList.remove('dark'));
+	await editor.locator('h1').dblclick();
+	await expect(editor.locator('.milkdown-toolbar[data-show="true"]')).toBeVisible();
+	await page.screenshot({ path: testInfo.outputPath('notes-light.png'), animations: 'disabled' });
+	await page.evaluate(() => document.documentElement.classList.add('dark'));
 
 	await editor.locator('.cm-content', { hasText: 'f(x) = x +' }).click();
 	await page.keyboard.press('End');

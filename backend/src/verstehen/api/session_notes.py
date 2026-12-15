@@ -57,6 +57,23 @@ class NotePath(BaseModel):
     path: str
 
 
+class NewNoteInFolder(BaseModel):
+    directory: str
+    name: str
+
+
+@router.post("/create", response_model=NotePath)
+async def create_note_in_folder(
+    body: NewNoteInFolder, notes_service: SessionNotesServiceDependency
+):
+    """Create an empty Markdown note inside `directory` unless it already exists."""
+    return NotePath(
+        path=require_accepted(
+            await notes_service.create_in_folder(body.directory, body.name)
+        )
+    )
+
+
 @router.post(
     "/pick-open", response_model=PickedFolderPath, responses={503: {"model": ApiError}}
 )

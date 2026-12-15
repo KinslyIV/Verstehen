@@ -168,6 +168,32 @@ class SessionNotesService:
             return Refused(403, {"error": "That note cannot be created there."})
         return str(real)
 
+    async def create_in_folder(self, directory: str, name: str) -> str | Refused:
+        """Create an empty Markdown note inside an existing folder without path traversal."""
+        cleaned = name.strip()
+        if not cleaned:
+            return Refused(400, {"error": "Enter a file name."})
+        if (
+            "/" in cleaned
+            or "\\" in cleaned
+            or "\0" in cleaned
+            or cleaned.strip(".") == ""
+            or cleaned.lower() in MARKDOWN_SUFFIXES
+        ):
+            return Refused(400, {"error": "Enter a valid file name without folders."})
+        folder = Path(directory)
+        if not folder.is_absolute():
+            return Refused(400, {"error": "The folder path must be absolute."})
+        real_folder = real_path(folder)
+        access = self._access()
+        if access.denied(folder) or access.denied(real_folder):
+            return Refused(403, {"error": "That note is in a protected location."})
+        if not real_folder.is_dir():
+            return Refused(404, {"error": "That folder no longer exists."})
+        if Path(cleaned).suffix.lower() not in MARKDOWN_SUFFIXES:
+            cleaned = f"{cleaned}.md"
+        return await self.create(str(real_folder / cleaned))
+
     async def read(self, path: str) -> NoteContent | Refused:
         real = self.note_path(path)
         if isinstance(real, Refused):

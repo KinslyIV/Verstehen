@@ -351,8 +351,8 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   `TurnService`. Side-context checks and `CompactionService` budget with the same text.
 
 - **Markdown notes:** the same desktop sessions have a **Notes** tab (`session_notes`, local only)
-  that edits Markdown files on disk, opened with native dialogs (`DesktopNotePicker`) or
-  **Edit in Notes** in Files. A note is not an attachment and grants the tutor nothing. Saves send
+  that edits Markdown files on disk, opened with native dialogs (`DesktopNotePicker`),
+  **Edit in Notes**, or **New note here** on a folder in Files. A note is not an attachment and grants the tutor nothing. Saves send
   the `version` last read; a mismatch is a conflict the learner settles. **Extract** reads the saved
   file and runs the graph's notes import (`import_notes_result`) under a name relative to home (or
   to `/` outside it), so its folders show in the sources sidebar; it never attaches the file.

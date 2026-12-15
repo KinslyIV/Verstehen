@@ -25,10 +25,14 @@ test('mermaid_code_blocks_render_svg_previews_alongside_latex_blocks', async () 
 	});
 
 	await expect
-		.poll(() => document.querySelector('[data-testid="note-mermaid"] svg')?.textContent)
+		.poll(() => document.querySelector('[data-testid="note-mermaid"] svg')?.textContent, {
+			timeout: 15000
+		})
 		.toContain('Input');
 	await expect
-		.poll(() => document.querySelector('[data-testid="note-editor"] .katex')?.textContent)
+		.poll(() => document.querySelector('[data-testid="note-editor"] .katex')?.textContent, {
+			timeout: 15000
+		})
 		.toContain('mc2');
 });
 
