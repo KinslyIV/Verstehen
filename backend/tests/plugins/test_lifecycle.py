@@ -505,6 +505,17 @@ def test_shutdown_ends_running_turns_before_plugins_are_stopped(tmp_path: Path):
             },
         )
         client.put("/api/plugins/blocking-tool/enabled", json={"enabled": True})
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            info = next(
+                p
+                for p in client.get("/api/plugins").json()["plugins"]
+                if p["id"] == "blocking-tool"
+            )
+            if info["status"] == "active":
+                break
+            time.sleep(0.02)
+        assert info["status"] == "active"
         session_id = client.post("/api/sessions", json={}).json()["id"]
         client.post(
             f"/api/sessions/{session_id}/input", json={"type": "text", "text": "hi"}
@@ -513,6 +524,7 @@ def test_shutdown_ends_running_turns_before_plugins_are_stopped(tmp_path: Path):
             if (root / "data" / "events.txt").exists():
                 break
             time.sleep(0.01)
+        assert (root / "data" / "events.txt").exists()
     assert events(root) == ["tool started", "tool ended", "cleanup"]
 
 
