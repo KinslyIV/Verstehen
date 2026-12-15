@@ -4,6 +4,7 @@ from pydantic import Field
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.models import Model
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
 from verstehen.jobs.contracts import DemoInput, DemoResult
@@ -63,6 +64,7 @@ async def run_demo_builder(
     runner: DemoRunner | None,
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
+    model_settings: ModelSettings | None = None,
     max_steps: int | None = None,
 ) -> DemoResult:
     title = input.title.strip() or "Interactive demo"
@@ -135,6 +137,7 @@ async def run_demo_builder(
             worker_tool(write, "write_demo", WRITE_DESCRIPTION),
             worker_tool(run, "run_demo", RUN_DESCRIPTION),
         ],
+        model_settings=model_settings,
         retries=max_steps if max_steps is not None else 24,
     )
     final_text = ""

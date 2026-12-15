@@ -2,7 +2,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from verstehen.jobs.contracts import (
     DemoInput,
@@ -239,7 +239,11 @@ class JobRunner:
             add_usage(usage, request)
             await self.save_progress(job, JobPatch(usage=usage.model_copy()))
 
-        callbacks = {"on_activity": on_activity, "on_usage": on_usage}
+        callbacks: dict[str, Any] = {
+            "on_activity": on_activity,
+            "on_usage": on_usage,
+            "model_settings": resolved.settings,
+        }
         async with model:
             match job.kind:
                 case "research":

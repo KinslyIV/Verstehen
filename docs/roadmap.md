@@ -294,8 +294,6 @@ merges.
 - **Laptop checks never done:** ChatGPT sign-in, Codex completed device-code sign-in and a
   >10-minute live held question with real Verstehen prompts, Claude Code discovery, the model menu,
   and a real lesson through probe, plan, teaching, research, and a demo in the installed app.
-- **Pre-existing bug:** `JobRunner.work` never passes `resolved.settings`, so the four background
-  workers currently ignore the chosen thinking level on ChatGPT (tracked for its own small PR).
 - **Small upkeep:** remove the openapi-typescript TypeScript 6 override once it supports TS 6;
   re-check the mode-watcher pre-paint write after 1.1.0; graph cards could deep-link to a message
   once the thread has message anchors.
