@@ -1,0 +1,1 @@
+-- Synced background settings gain Codex; older peers must fail the schema handshake.

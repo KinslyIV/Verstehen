@@ -15,6 +15,7 @@ from verstehen.api.sync import (
 from verstehen.providers.accounts import Account
 from verstehen.providers.chatgpt.sign_in import SignInStatus
 from verstehen.providers.claude_code.binary import BinaryStatus
+from verstehen.providers.codex.sign_in import CodexSignIn, CodexStatus
 from verstehen.sync.provision import (
     ServerChatGPTSignInInput,
     ServerInstallInput,
@@ -217,6 +218,46 @@ async def remove_server_chatgpt_account(
 ):
     await proxy.request("DELETE", f"/api/accounts/chatgpt/{account_id}")
     await oauth_service.cancel_for_account(account_id)
+    return Response(status_code=204)
+
+
+@router.get("/api/server/accounts/codex", response_model=CodexStatus)
+async def get_server_codex(proxy: ServerProxyDependency, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return (await proxy.request("GET", "/api/accounts/codex")).json()
+
+
+@router.post("/api/server/accounts/codex/sign-in", response_model=CodexSignIn)
+async def start_server_codex_sign_in(proxy: ServerProxyDependency, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return (await proxy.request("POST", "/api/accounts/codex/sign-in")).json()
+
+
+@router.get(
+    "/api/server/accounts/codex/sign-in/{sign_in_id}", response_model=CodexSignIn
+)
+async def get_server_codex_sign_in_status(
+    sign_in_id: str, proxy: ServerProxyDependency, response: Response
+):
+    response.headers["Cache-Control"] = "no-store"
+    path = f"/api/accounts/codex/sign-in/{sign_in_id}"
+    return (await proxy.request("GET", path)).json()
+
+
+@router.delete(
+    "/api/server/accounts/codex/sign-in/{sign_in_id}", response_model=CodexSignIn
+)
+async def cancel_server_codex_sign_in(
+    sign_in_id: str, proxy: ServerProxyDependency, response: Response
+):
+    response.headers["Cache-Control"] = "no-store"
+    path = f"/api/accounts/codex/sign-in/{sign_in_id}"
+    return (await proxy.request("DELETE", path)).json()
+
+
+@router.delete("/api/server/accounts/codex", status_code=204)
+async def sign_out_server_codex(proxy: ServerProxyDependency):
+    await proxy.request("DELETE", "/api/accounts/codex")
     return Response(status_code=204)
 
 

@@ -7,6 +7,7 @@ from pydantic_ai import Agent, BinaryContent
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models import Model
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolReturn
 from pydantic_ai.usage import RunUsage, UsageLimits
 
@@ -74,6 +75,7 @@ async def run_pdf_reader(
     access: SourceAccess,
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
+    model_settings: ModelSettings | None = None,
     max_iterations: int | None = None,
 ) -> PdfResult:
     path = input.path
@@ -220,6 +222,7 @@ async def run_pdf_reader(
             worker_tool(render, "pdf_render", RENDER_DESCRIPTION),
             worker_tool(search, "pdf_search", SEARCH_DESCRIPTION),
         ],
+        model_settings=model_settings,
         retries=max_iterations if max_iterations is not None else 14,
     )
     usage = RunUsage()

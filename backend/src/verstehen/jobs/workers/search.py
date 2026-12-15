@@ -3,6 +3,8 @@ from typing import Literal
 import httpx2 as httpx
 from pydantic import BaseModel
 
+from verstehen.providers.accounts import NATIVE_SEARCH_KINDS
+
 SearchSetting = Literal["native", "tavily", "brave"]
 SearchChoice = SearchSetting | None
 
@@ -16,14 +18,14 @@ class SearchHit(BaseModel):
 def choose_search(
     setting: SearchSetting, provider_kind: str, keys: dict[str, str]
 ) -> SearchChoice:
-    if setting == "native" and provider_kind == "chatgpt":
+    if setting == "native" and provider_kind in NATIVE_SEARCH_KINDS:
         return "native"
     if setting != "native" and keys.get(setting):
         return setting
     for engine in ("tavily", "brave"):
         if keys.get(engine):
             return engine
-    return "native" if provider_kind == "chatgpt" else None
+    return "native" if provider_kind in NATIVE_SEARCH_KINDS else None
 
 
 async def tavily_search(

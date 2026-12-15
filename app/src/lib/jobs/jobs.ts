@@ -31,9 +31,16 @@ export function jobTitle(job: JobRecord): string {
 	return typeof text === 'string' && text.trim() ? text.trim() : workerLabel[job.kind];
 }
 
+export const providerLabel: Record<string, string> = {
+	chatgpt: 'ChatGPT',
+	claude_code: 'Claude Code',
+	codex: 'Codex'
+};
+
 /** LearnHarness's `planCostLabel` for unpriced runs: the plan name, else a dash. */
 export function jobCostLabel(job: JobRecord): string {
-	return job.usage?.account_kind === 'chatgpt' ? 'ChatGPT' : '—';
+	const kind = job.usage?.account_kind;
+	return kind === 'chatgpt' || kind === 'codex' ? providerLabel[kind] : '—';
 }
 
 export function totalCostLabel(jobs: JobRecord[]): string {

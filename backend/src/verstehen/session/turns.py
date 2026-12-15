@@ -976,7 +976,9 @@ class TurnService:
             file_updates=file_updates,
         )
         async with state.agent.iter(
-            message_history=history, usage_limits=UsageLimits(request_limit=None)
+            message_history=history,
+            usage_limits=UsageLimits(request_limit=None),
+            conversation_id=state.session_id,
         ) as agent_run:
             async for node in agent_run:
                 if Agent.is_model_request_node(node):

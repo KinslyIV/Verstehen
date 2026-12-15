@@ -50,7 +50,11 @@ from verstehen.store.entries import (
 from verstehen.store.entries import (
     TextPart as SavedText,
 )
-from verstehen.store.model_identity import CHATGPT_PROVIDER, ModelIdentity
+from verstehen.store.model_identity import (
+    CHATGPT_PROVIDER,
+    CODEX_PROVIDER,
+    ModelIdentity,
+)
 from verstehen.teaching.compaction import (
     COMPACTED_HISTORY_HEADER,
     SUMMARIZER_SYSTEM_PROMPT,
@@ -170,6 +174,12 @@ def test_same_model_chatgpt_reply_with_signed_thinking_is_floored_at_output_toke
     expected = estimate_entry_tokens(compacted) + 100
     assert projected_context_tokens(entries, "", CURRENT) == expected
     assert projected_context_tokens(entries, "") == expected - 99
+
+
+def test_signed_codex_thinking_is_floored_at_output_tokens_too():
+    reply = chatgpt_reply(provider=CODEX_PROVIDER)
+    assert estimate_entry_tokens(reply, ModelIdentity(CODEX_PROVIDER, "gpt-5")) == 100
+    assert estimate_entry_tokens(reply, CURRENT) == 1
 
 
 def test_output_floor_applies_when_cutting_history():

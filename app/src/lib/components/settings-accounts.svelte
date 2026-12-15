@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import CodexAccount, { type CodexAccountApi } from './codex-account.svelte';
 	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { models } from '#lib/models/catalog.svelte.js';
@@ -12,6 +13,11 @@
 		getSignIn,
 		removeChatGPTAccount,
 		getClaudeCode,
+		getCodexStatus,
+		startCodexSignIn,
+		getCodexSignInStatus,
+		cancelCodexSignIn,
+		signOutCodex,
 		openExternal,
 		CLAUDE_CODE_INSTALL_URL,
 		type Account,
@@ -20,10 +26,21 @@
 	} from '#lib/api/client.js';
 	import { onReconnect } from './settings-reconnect.js';
 	const readOnly = clientMode() === 'remote';
+	const codexApi: CodexAccountApi = {
+		status: getCodexStatus,
+		startSignIn: startCodexSignIn,
+		signInStatus: getCodexSignInStatus,
+		cancelSignIn: cancelCodexSignIn,
+		signOut: signOutCodex
+	};
 	let accounts = $state<Account[]>([]);
 	let claude = $state<BinaryStatus>();
 	let antigravity = $derived(
 		models.catalog?.accounts.find((item) => item.account.kind === 'antigravity')?.account
+	);
+	let codex = $state<ReturnType<typeof CodexAccount>>();
+	let codexUnavailable = $derived(
+		models.catalog?.accounts.find((item) => item.account.kind === 'codex')?.refresh_error
 	);
 	let settings = $state<Settings>();
 	let error = $state<string | null>(null);
@@ -76,6 +93,7 @@
 		void models.load();
 		const timer = setInterval(() => void poll(), 1000);
 		const stopReconnect = onReconnect(() => {
+			void codex?.load();
 			if (settings) return;
 			error = null;
 			void refresh();
@@ -115,17 +133,16 @@
 			busy = false;
 		}
 	}
-	async function background(provider: 'chatgpt' | 'claude_code' | 'antigravity', checked: boolean) {
+	async function codexChanged(signedIn: boolean) {
+		await models.load();
+		if (signedIn) void models.refresh(true);
+	}
+	async function background(provider: keyof NonNullable<Settings['background']>, checked: boolean) {
 		if (busy || !settings) return;
 		const previous = settings;
 		const withChoice = (current: Settings): Settings => ({
 			...current,
-			background: {
-				chatgpt: current.background?.chatgpt ?? true,
-				claude_code: current.background?.claude_code ?? true,
-				antigravity: current.background?.antigravity ?? true,
-				[provider]: checked
-			}
+			background: { ...current.background!, [provider]: checked }
 		});
 		settings = withChoice(settings);
 		busy = true;
@@ -238,6 +255,24 @@
 					checked={settings.background?.claude_code ?? true}
 					disabled={busy || readOnly}
 					onCheckedChange={(value) => void background('claude_code', value)}
+				/>
+			</div>{/if}
+	</section>
+	<section class="space-y-4 border-t pt-6" aria-label="Codex account">
+		<h3 class="font-medium">Codex</h3>
+		<CodexAccount
+			bind:this={codex}
+			account={codexApi}
+			unavailable={codexUnavailable}
+			{readOnly}
+			onchange={codexChanged}
+		/>
+		{#if settings}<div class="flex items-center justify-between text-sm">
+				<span id="codex-background">Allow background use</span><SettingsSwitch
+					aria-labelledby="codex-background"
+					checked={settings.background?.codex ?? true}
+					disabled={busy || readOnly}
+					onCheckedChange={(value) => void background('codex', value)}
 				/>
 			</div>{/if}
 	</section>

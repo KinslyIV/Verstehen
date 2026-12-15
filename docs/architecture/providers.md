@@ -1,6 +1,6 @@
 # Providers and models
 
-Owns where model calls go: accounts (Claude Code, Google Antigravity, and any number of ChatGPT accounts), the model
+Owns where model calls go: accounts (Claude Code, Google Antigravity, Codex, and any number of ChatGPT accounts), the model
 catalog, the three slots and the role map, model resolution, background consent, per-call usage,
 and the fake model used by tests and verify flows.
 
@@ -22,6 +22,8 @@ Backend, `backend/src/verstehen/providers/`:
 | `claude_code/` | `ClaudeCodeAccountAdapter` and binary discovery (`binary.py`), plus the vendored `ClaudeCodeModel` (`model.py`, `_transport.py`, `_request.py`; see `VENDORED.md`) |
 | `chatgpt/` | `ChatGPTAccountAdapter` (with each account's model list cached for the process's lifetime), the lazily loaded provider/model wrappers (`client.py`: `AccountProvider`, `AccountModel`, `catalog_model`), the browser sign-in (`ChatGPTSignInService`), the credential source |
 | `antigravity/` | `AntigravityAccountAdapter` (account states, the catalog grouped from `agy`'s model list), `binary.py` (`agy` on `PATH` or `~/.local/bin`), `client.py` (`AgyProcess`: one `agy acp` process over ACP stdio, the only place that imports the `acp` package), `model.py` (`AntigravityModel`, requests without tools), `render.py` (history as a labelled transcript) |
+| `codex/` | `CodexAccountAdapter` & `CodexSignInService` (private `<data dir>/codex/` `CODEX_HOME`, single `codex` account, device-code sign-in, all three slots), `binary.py` (`codex` discovery and version states), `catalog.py` (patched `verstehen-models.json` with unpatched context limits), `client.py` (one multiplexed `codex app-server` process, generation-tracked restarts), `model.py` (`CodexModel`, stateful held-call model in Pydantic AI's normal loop), `conversations.py` (explicit session-owned thread pool), `render.py` (structured Responses items & fingerprints), `errors.py` |
+| `images.py` | `trim_images_to_budget` (30 MiB newest-first image budget, shared by ChatGPT and Codex) |
 | `credentials.py` | `CredentialsStore`: the private atomic `<data dir>/credentials.json` (0600) for ChatGPT tokens and search keys |
 | `search_keys.py` | Tavily and Brave key status and storage |
 | `fake.py` | `FakeAccountAdapter` and the scripted streaming model, enabled only by `VERSTEHEN_FAKE_MODEL_SCRIPT` |
@@ -32,7 +34,7 @@ catalog: read, refresh, stale-read guard), `components/model-menu.svelte` (the a
 and a full-width Thinking slider under them, shared by the composer, Settings, and setup; one fixed size), `components/model-controls.svelte`
 (popover, shortcuts, which target a pick writes; `tabs={false}` is Settings' slot picker),
 `models/picks.ts` (pure selection rules, including which accounts serve a session kind), `components/settings-models.svelte` (slot pickers and the
-manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog.svelte`.
+manual refresh), `components/settings-accounts.svelte`, `components/codex-account.svelte` (shared by Settings → Accounts and Settings → Sync), `components/setup-dialog.svelte`.
 
 ## How it works
 
@@ -76,7 +78,7 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   accounts discovery no longer reports. An unreadable file reads as empty.
 - **Resolution is fresh every request** and never falls back. An unusable pick returns 503
   `model_unavailable` with the reason; Send keeps the draft and opens the menu.
-- **Background consent** is one switch per provider, Claude Code and Antigravity included, on by default. The
+- **Background consent** is one switch per provider, Claude Code, Antigravity, and Codex included, on by default. The
   policy is asked *before* automatic input is added (wake turns, context updates, workers,
   extraction), so nothing has to be staged and rolled back as in LH. At dispatch the ChatGPT
   credential hook checks only the account itself (it still exists, wasn't replaced, and its
@@ -138,6 +140,28 @@ manual refresh), `components/settings-accounts.svelte`, `components/setup-dialog
   adds it only when `VERSTEHEN_AGY_COMMAND` names a (fake) `agy`. Offline pytest blocks host `agy`
   and Claude discovery; fake-Antigravity UI flows also prepend a private, version-only fake Claude
   so opening Accounts cannot probe the installed CLI.
+- **Codex (`codex app-server`) serves Main, Cheap, and Vision (`session_kinds = None`).** The single
+  account (`id = "codex"`) runs the host-installed `codex` binary (PATH plus standard folders;
+  minimum `0.177.3`, `untested` warning above tested) against an isolated private
+  `<data dir>/codex/` (`CODEX_HOME`, `cli_auth_credentials_store="file"`, protected from learner
+  file tools). Sign-in uses `chatgptDeviceCode` (`api/codex.py` and `api/server_setup.py`), keeping
+  Verstehen separate from `~/.codex` and requiring no SSH tunnel for `--server`; checking
+  `auth.json` existence (never reading it) keeps Codex from starting when signed out. One shared
+  generation-tracked `codex app-server` process multiplexes all ephemeral threads with a locked-down
+  config (`environments: []`, `agents.enabled=false`, `features.hooks=false`,
+  `tool_output_token_limit=200000`, `web_search="live"` only when `WebSearchTool` is active) and a
+  patched `verstehen-models.json` (`tool_mode="direct"`, `use_responses_lite=false`,
+  `supports_parallel_tool_calls=true`, `872_000` context window to suppress Codex auto-compaction
+  while keeping unpatched `context_window × effective_context_window_percent` for Verstehen’s own
+  display and compaction). `CodexModel` runs inside Pydantic AI’s normal loop: it holds
+  `item/tool/call` open for tool execution and deferred questions, enters Main threads in a
+  30-thread pool keyed by `conversation_id=session_id` (and never pools worker, extraction, title,
+  side-chat, or compaction threads, which close on `async with model:` exit), reseeds via
+  `thread/inject_items` (retrying once without reasoning on `invalid_encrypted_content` and trimming
+  images at 30 MiB), and fails streamed lesson turns with Retry if a connection drops after text has
+  already appeared (while letting non-streamed background calls retry invisibly). Fake-script mode
+  exposes Codex only when `VERSTEHEN_CODEX_COMMAND` is set; offline pytest blocks host `codex`
+  discovery via `no_real_codex`.
 - **Context limit:** the runtime report, then Pydantic AI's model data, else unknown. The user never
   enters it.
 

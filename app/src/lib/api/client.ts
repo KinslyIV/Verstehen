@@ -34,6 +34,8 @@ export type SettingsStatus = components['schemas']['SettingsStatus'];
 export type ModelSlots = components['schemas']['ModelSlots'];
 export type Account = components['schemas']['Account'];
 export type BinaryStatus = components['schemas']['BinaryStatus'];
+export type CodexStatus = components['schemas']['CodexStatus'];
+export type CodexSignIn = components['schemas']['CodexSignIn'];
 export type SignInStatus = components['schemas']['SignInStatus'];
 export type GraphSnapshot = components['schemas']['GraphSnapshot'];
 export type GraphTitles = components['schemas']['GraphTitles'];
@@ -591,6 +593,24 @@ export async function getClaudeCode(): Promise<BinaryStatus> {
 	return requestJson('/api/accounts/claude-code');
 }
 export const CLAUDE_CODE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
+export async function getCodexStatus(): Promise<CodexStatus> {
+	return requestJson('/api/accounts/codex');
+}
+export async function startCodexSignIn(): Promise<CodexSignIn> {
+	return requestJson('/api/accounts/codex/sign-in', { method: 'POST' });
+}
+export async function getCodexSignInStatus(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/accounts/codex/sign-in/${encodeURIComponent(id)}`);
+}
+export async function cancelCodexSignIn(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/accounts/codex/sign-in/${encodeURIComponent(id)}`, {
+		method: 'DELETE'
+	});
+}
+export async function signOutCodex(): Promise<void> {
+	await requestSettled('/api/accounts/codex', { method: 'DELETE' });
+}
+export const CODEX_INSTALL_URL = 'https://developers.openai.com/codex/cli';
 export function openExternal(url: string): void {
 	window.open(url, '_blank', 'noopener,noreferrer');
 }
@@ -834,6 +854,23 @@ export async function disconnectServer(): Promise<SyncStatusResponse> {
 }
 export async function getServerClaudeCode(): Promise<BinaryStatus> {
 	return requestJson('/api/server/accounts/claude-code');
+}
+export async function getServerCodexStatus(): Promise<CodexStatus> {
+	return requestJson('/api/server/accounts/codex');
+}
+export async function startServerCodexSignIn(): Promise<CodexSignIn> {
+	return requestJson('/api/server/accounts/codex/sign-in', { method: 'POST' });
+}
+export async function getServerCodexSignInStatus(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/server/accounts/codex/sign-in/${encodeURIComponent(id)}`);
+}
+export async function cancelServerCodexSignIn(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/server/accounts/codex/sign-in/${encodeURIComponent(id)}`, {
+		method: 'DELETE'
+	});
+}
+export async function signOutServerCodex(): Promise<void> {
+	await requestSettled('/api/server/accounts/codex', { method: 'DELETE' });
 }
 export async function listServerChatGPTAccounts(): Promise<Account[]> {
 	return requestJson('/api/server/accounts/chatgpt');

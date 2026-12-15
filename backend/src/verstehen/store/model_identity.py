@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 CHATGPT_PROVIDER = "openai-chatgpt"
+CODEX_PROVIDER = "codex"
 
 
 @dataclass(frozen=True)

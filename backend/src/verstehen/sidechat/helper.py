@@ -59,7 +59,7 @@ class SideAnswerModel(WrapperModel):
         run_context: RunContext[Any] | None = None,
     ) -> AsyncIterator[StreamedResponse]:
         async with self.wrapped.request_stream(
-            messages, model_settings, model_request_parameters, run_context
+            messages, model_settings, model_request_parameters, None
         ) as stream:
             try:
                 yield stream
