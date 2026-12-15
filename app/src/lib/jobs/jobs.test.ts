@@ -19,7 +19,10 @@ import type { JobRecord } from '#lib/api/client.js';
 test('unpriced_job_cost_uses_the_subscription_label_and_total_deduplicates', () => {
 	const chatgpt = { usage: { account_kind: 'chatgpt' } } as JobRecord;
 	const claude = { usage: { account_kind: 'claude_code' } } as JobRecord;
+	const codex = { usage: { account_kind: 'codex' } } as JobRecord;
 	expect(jobCostLabel(chatgpt)).toBe('ChatGPT');
+	expect(jobCostLabel(codex)).toBe('Codex');
+	expect(totalCostLabel([chatgpt, codex])).toBe('ChatGPT + Codex');
 	expect(jobCostLabel(claude)).toBe('—');
 	expect(totalCostLabel([chatgpt, chatgpt, claude])).toBe('ChatGPT');
 	expect(totalCostLabel([claude])).toBe('—');

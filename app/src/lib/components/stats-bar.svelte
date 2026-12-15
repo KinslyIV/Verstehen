@@ -33,6 +33,10 @@
 	const limit = $derived(stats ? contextLimit(catalog, effective, stats) : null);
 	const context = $derived(stats ? contextLabel(stats.context_tokens, limit) : '');
 	const cost = $derived(stats ? costLabel(stats.totals) : '');
+	/** Codex signs in with a ChatGPT account, so both use the same plan. */
+	const usesChatGPTPlan = $derived(
+		stats?.totals.subscription_providers?.some((name) => name === 'ChatGPT' || name === 'Codex')
+	);
 	const usesPlan = $derived((stats?.totals.subscription_runs ?? 0) > 0);
 
 	$effect(() => {
@@ -112,7 +116,7 @@
 								</span>
 							</div>
 						{/if}
-						{#if stats.totals.subscription_providers?.includes('ChatGPT')}
+						{#if usesChatGPTPlan}
 							<a
 								href="https://chatgpt.com/settings/usage"
 								target="_blank"

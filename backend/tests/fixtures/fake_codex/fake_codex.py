@@ -61,6 +61,7 @@ def parse_options() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--fake-served-version")
     parser.add_argument("--fake-login", default="pending")
     parser.add_argument("--fake-login-seconds", type=float, default=0.0)
+    parser.add_argument("--fake-login-file", type=Path)
     parser.add_argument("--fake-logout-fails", action="store_true")
     parser.add_argument("--fake-no-experimental", action="store_true")
     parser.add_argument("--fake-crash-on-start", action="store_true")
@@ -228,15 +229,27 @@ class Server:
         login_id = str(uuid.uuid4())
 
         def finish() -> None:
-            del self.logins[login_id]
+            self.logins.pop(login_id, None)
             success = options.fake_login == "ok"
             if success:
                 account = {"type": "chatgpt", "email": None, "planType": "plus"}
                 self.account_file.write_text(json.dumps(account))
             self.login_completed(login_id, None if success else "Sign-in was refused.")
 
+        def wait_for_file() -> None:
+            """Finish once a test creates the login file, however long the test takes."""
+            if options.fake_login_file.exists():
+                finish()
+                return
+            self.logins[login_id] = asyncio.get_running_loop().call_later(
+                0.1, wait_for_file
+            )
+
         def wait() -> None:
             """Finish after the scripted time; a "pending" login only ends by being cancelled."""
+            if options.fake_login_file is not None:
+                wait_for_file()
+                return
             never = options.fake_login == "pending"
             seconds = 86_400 if never else options.fake_login_seconds
             self.logins[login_id] = asyncio.get_running_loop().call_later(

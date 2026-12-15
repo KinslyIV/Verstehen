@@ -92,7 +92,11 @@ vi.mock('#lib/api/client.js', async (original) => {
 		refreshModels: async () => {},
 		listChatGPTAccounts: async () => [],
 		getClaudeCode: async () => ({ state: 'not_installed', tested_version: '2.1.327' }),
-		getSettings: async () => ({ models: {}, background: { chatgpt: true, claude_code: true } }),
+		getCodexStatus: async () => ({ state: 'not_installed', installed: false, signed_in: false }),
+		getSettings: async () => ({
+			models: {},
+			background: { chatgpt: true, claude_code: true, antigravity: true, codex: true }
+		}),
 		getSyncStatus: async () => ({
 			enabled: false,
 			device_id: 'dev-1',

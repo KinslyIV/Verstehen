@@ -15,6 +15,11 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	connectServer: vi.fn(),
 	disconnectServer: vi.fn(),
 	getServerClaudeCode: vi.fn(),
+	getServerCodexStatus: vi.fn(),
+	startServerCodexSignIn: vi.fn(),
+	getServerCodexSignInStatus: vi.fn(),
+	cancelServerCodexSignIn: vi.fn(),
+	signOutServerCodex: vi.fn(),
 	listServerChatGPTAccounts: vi.fn(),
 	startServerChatGPTSignIn: vi.fn(),
 	getServerChatGPTSignIn: vi.fn(),
@@ -70,6 +75,15 @@ const idleInstall: api.ServerInstallStatus = {
 	error_code: null
 };
 
+const serverCodex: api.CodexStatus = {
+	state: 'tested',
+	version: '0.177.3',
+	minimum_version: '0.177.3',
+	tested_version: '0.177.3',
+	installed: true,
+	signed_in: false
+};
+
 type Receive = Parameters<typeof api.streamNotifications>[0];
 let notify: Receive = () => {};
 
@@ -87,6 +101,7 @@ beforeEach(() => {
 		tested_version: '2.1.327',
 		reason: null
 	});
+	vi.mocked(api.getServerCodexStatus).mockResolvedValue(serverCodex);
 	vi.mocked(api.listServerDevices).mockResolvedValue([
 		{
 			id: 'srv-laptop-1',
@@ -534,4 +549,39 @@ test('badge_shows_the_sync_state_and_hides_while_sync_is_off', async () => {
 	vi.mocked(api.getSyncStatus).mockResolvedValue(unconfiguredStatus);
 	notify({ type: 'sync-status-changed', session_id: '' });
 	await expect.element(screen.getByTestId('sync-badge')).not.toBeInTheDocument();
+});
+
+test('server_codex_signs_in_with_a_device_code_without_ssh_then_signs_out', async () => {
+	vi.mocked(api.getSyncStatus).mockResolvedValue(connectedStatus);
+	const pending: api.CodexSignIn = {
+		sign_in_id: 'srv-login',
+		verification_url: 'https://auth.openai.com/codex/device',
+		user_code: 'SRVR-12345',
+		status: 'pending'
+	};
+	vi.mocked(api.startServerCodexSignIn).mockResolvedValue(pending);
+	vi.mocked(api.getServerCodexSignInStatus).mockResolvedValue(pending);
+	vi.mocked(api.cancelServerCodexSignIn).mockResolvedValue({ ...pending, status: 'cancelled' });
+	vi.mocked(api.signOutServerCodex).mockResolvedValue(undefined);
+
+	const screen = await render(SettingsSync);
+	const signIn = screen.getByRole('button', { name: 'Sign in', exact: true });
+	await signIn.click();
+	await expect.element(screen.getByTestId('codex-user-code')).toHaveTextContent('SRVR-12345');
+	await screen.getByRole('button', { name: 'Cancel', exact: true }).click();
+	expect(api.cancelServerCodexSignIn).toHaveBeenCalledWith('srv-login');
+	await expect.element(screen.getByTestId('codex-user-code')).not.toBeInTheDocument();
+
+	await signIn.click();
+	await expect.element(screen.getByTestId('codex-user-code')).toBeVisible();
+	vi.mocked(api.getServerCodexStatus).mockResolvedValue({ ...serverCodex, signed_in: true });
+	vi.mocked(api.getServerCodexSignInStatus).mockResolvedValue({ ...pending, status: 'completed' });
+	const signOut = screen.getByRole('button', { name: 'Sign out' });
+	await expect.element(signOut).toBeVisible();
+	expect(api.startServerChatGPTSignIn).not.toHaveBeenCalled();
+
+	vi.mocked(api.getServerCodexStatus).mockResolvedValue(serverCodex);
+	await signOut.click();
+	expect(api.signOutServerCodex).toHaveBeenCalledOnce();
+	await expect.element(signIn).toBeVisible();
 });
