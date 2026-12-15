@@ -49,6 +49,7 @@ from verstehen.graph.pdf_markdown import (
     lines_to_markdown,
 )
 from verstehen.providers.accounts import Account, AccountUnavailable
+from verstehen.providers.codex.errors import CodexError
 from verstehen.providers.fake import script_role
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import ResolutionError, ResolvedModel, ResolverService
@@ -125,7 +126,7 @@ def resolved_model(model):
 
 
 @asynccontextmanager
-async def pipeline(tmp_path, respond):
+async def pipeline(tmp_path, respond=None, *, model=None):
     async with open_database(tmp_path / "test.db") as database:
         await migrate(database)
         settings_store = SettingsStore(database)
@@ -133,7 +134,7 @@ async def pipeline(tmp_path, respond):
         entries_store = EntriesStore(database)
         graph_store = GraphStore(database)
         usage_store = UsageStore(database)
-        resolved = resolved_model(function_model(respond))
+        resolved = resolved_model(model or function_model(respond))
 
         async def resolve(role):
             return resolved
@@ -376,6 +377,46 @@ def test_pipeline_extractor_and_auditor_run_past_their_former_turn_caps(tmp_path
             ] == ["Claim"]
 
     asyncio.run(scenario())
+
+
+def test_codex_runs_each_extraction_stage_on_one_thread_and_closes_it(
+    tmp_path, fake_codex
+):
+    finding = {
+        "id": "p1",
+        "name": "Claim",
+        "statement": "True",
+        "messageId": "message",
+    }
+
+    def submit(name, args, call_id="call"):
+        return {"calls": [{"id": call_id, "name": name, "args": args}]}
+
+    fake_codex.script(
+        submit("submit_findings", {"propositions": "wrong", "chains": []}, "first"),
+        submit("submit_findings", {"propositions": [finding], "chains": []}),
+        submit("submit_review", {"links": []}),
+    )
+
+    async def scenario():
+        async with (
+            fake_codex.model() as model,
+            pipeline(tmp_path, model=model) as service,
+        ):
+            session = await service.sessions_store.create("Lesson")
+            entry = AssistantEntry(
+                entry_id="message", parts=[TextPart(text="Some teaching")]
+            )
+            await service.entries_store.append(session.id, [entry])
+            await (await start_run(service, session.id))
+            nodes = get_graph(await service.graph_store.read()).nodes
+            assert [node.name for node in nodes] == ["Claim"]
+            assert not model.client.current.threads
+
+    asyncio.run(scenario())
+    assert len(fake_codex.model_requests()) == 3
+    assert len(fake_codex.requests("thread/start")) == 2
+    assert len(fake_codex.requests("turn/interrupt")) == 2
 
 
 def test_session_anchor_validation_and_notes_strip_stray_anchors():
@@ -2016,6 +2057,13 @@ def test_format_extraction_error_classifies_and_sanitizes_failures():
         format_extraction_error(RuntimeError("model_not_found unknown model"))
         == "The selected extraction model is unavailable. Check your model settings."
     )
+    for message, shown in {
+        "Codex ran out of room in the model's context window.": "Extraction exceeded the model's context limit. Try lowering the extraction chunk size.",
+        "You've hit your usage limit.": "Extraction was rate-limited by the provider. Try again later.",
+        "Codex stopped unexpectedly.": "Codex stopped during extraction. Try running extraction again.",
+        "Codex keeps stopping. Try again in 8 seconds.": "Codex stopped during extraction. Try running extraction again.",
+    }.items():
+        assert format_extraction_error(CodexError(message)) == shown
     generic = format_extraction_error(
         RuntimeError("boom Authorization: Bearer eyJsecret sk-proj-abc123")
     )

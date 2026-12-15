@@ -1718,6 +1718,35 @@ def test_chatgpt_reasoning_is_saved_and_resent_as_a_reasoning_item(tmp_path: Pat
     ]
 
 
+def test_a_run_can_enter_the_model_while_and_before_others_use_it(tmp_path: Path):
+    def respond(request: httpx2.Request):
+        return httpx2.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=stream_content(reasoning_reply_events()),
+        )
+
+    async def scenario():
+        store = CredentialsStore(tmp_path)
+        store.sign_in(credentials())
+        adapter = ChatGPTAccountAdapter(
+            store, lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(respond))
+        )
+        try:
+            account = (await adapter.accounts())[0]
+            pick = ModelPick(account=account.id, model="gpt-5")
+            model = await adapter.build_model(account, pick)
+            other = await adapter.build_model(account, pick)
+            async with model:
+                await Agent(model).run("Hello")
+            await Agent(model).run("Hello")
+            await Agent(other).run("Hello")
+        finally:
+            await adapter.close()
+
+    asyncio.run(scenario())
+
+
 def test_removing_one_account_keeps_another_accounts_pending_sign_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
