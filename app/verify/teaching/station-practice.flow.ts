@@ -153,10 +153,10 @@ test('station-practice', async ({ page, request, appendEntries, seedGraph }) => 
 	await expect(focused).toContainText('State the limit');
 	await expect(focused).toBeInViewport();
 	await page.setViewportSize({ width: 1000, height: 640 });
-	await expect(page.getByTestId('problem-card').last()).not.toBeInViewport();
+	await expect(page.getByText('Both sides checked.')).not.toBeInViewport();
 	await expect(focused).toBeInViewport();
 	await page.setViewportSize({ width: 1280, height: 720 });
-	await expect(page.getByTestId('problem-card').last()).not.toBeInViewport();
+	await expect(page.getByText('Both sides checked.')).not.toBeInViewport();
 	await expect(focused).toBeInViewport();
 	await page.screenshot({ path: test.info().outputPath('attempt.png'), animations: 'disabled' });
 	await sidebarButton.click();
