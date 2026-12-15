@@ -27,9 +27,11 @@ export function blockMarkdown(language: string, source: string): string {
 	return `\`\`\`\`${language}\n${source}\n\`\`\`\``;
 }
 
-/** Private-use characters that mark the range while the note is serialized once. */
-const RANGE_START = '';
-const RANGE_END = '';
+/** Mark the range while the note is serialized once. Punctuation, because the serializer encodes
+ * letters that touch `**` or `_`, and doubled, so a note's own character is not taken for one.
+ */
+const RANGE_START = '⸠⸠';
+const RANGE_END = '⸡⸡';
 
 const withinOneTextblock = ($from: ResolvedPos, $to: ResolvedPos) =>
 	$from.sameParent($to) && $from.parent.inlineContent;
@@ -43,7 +45,7 @@ function tableDepth($pos: ResolvedPos): number {
 
 /** A selection across blocks covers those blocks whole, and a table or container it fills. */
 function editRange({ $from, $to, from, to }: Selection): [number, number] {
-	if (withinOneTextblock($from, $to)) return [from, to];
+	if (from === to || withinOneTextblock($from, $to)) return [from, to];
 	const range = $from.blockRange($to)!;
 	let { start, end, depth } = range;
 	const table = tableDepth($from);
@@ -69,17 +71,24 @@ function rangeMarkdown(doc: Node, from: number, to: number, serialize: (doc: Nod
 		const marked = mark(RANGE_START).append(content).append(mark(RANGE_END));
 		return serialize(doc.type.create(null, schema.nodes.paragraph.create(null, marked)))
 			.trimEnd()
-			.slice(1, -1);
+			.slice(RANGE_START.length, -RANGE_END.length);
 	}
 	const blocks = doc.type.validContent(content) ? content : parent.copy(content);
 	return serialize(doc.type.create(null, blocks)).trimEnd();
+}
+
+/** Puts a range marker at `pos`, outside any bold, italic or link that starts or ends there. */
+function insertMarker(tr: Transaction, pos: number, marker: string) {
+	const { nodeBefore, nodeAfter } = tr.doc.resolve(pos);
+	const marks = nodeBefore?.marks.filter((mark) => nodeAfter && mark.isInSet(nodeAfter.marks));
+	return tr.replaceRangeWith(pos, pos, tr.doc.type.schema.text(marker, marks));
 }
 
 export function captureNoteSelection(ctx: Ctx): NoteSelection {
 	const { state } = ctx.get(editorViewCtx);
 	const serialize = ctx.get(serializerCtx);
 	const [from, to] = editRange(state.selection);
-	const marked = state.tr.insertText(RANGE_END, to).insertText(RANGE_START, from).doc;
+	const marked = insertMarker(insertMarker(state.tr, to, RANGE_END), from, RANGE_START).doc;
 	const [before, rest = ''] = serialize(marked).split(RANGE_START);
 	const { parent } = state.doc.resolve(from);
 	const inCode = !!parent.type.spec.code;
@@ -93,6 +102,13 @@ export function captureNoteSelection(ctx: Ctx): NoteSelection {
 		to,
 		doc: state.doc
 	};
+}
+
+/** Raw text with the edge newlines of the text it replaces, so the lines around it stay apart. */
+function withEdgeNewlines(text: string, replaced: string): string {
+	const start = /^\n*/.exec(replaced)![0];
+	const end = /\n*$/.exec(replaced.slice(start.length))![0];
+	return start + text.replace(/^\n+|\n+$/g, '') + end;
 }
 
 /** A single paragraph's content with the edge spaces of `spaced`, which Markdown drops; else null. */
@@ -147,8 +163,10 @@ export function applyNoteEdit(ctx: Ctx, target: NoteSelection, text: string): bo
 	if (!state.doc.eq(doc)) return false;
 	const tr = closeHistory(state.tr);
 	const $from = doc.resolve(from);
-	if (target.inCode) tr.insertText(text.replace(/^\n+|\n+$/g, ''), from, to);
-	else {
+	if (target.inCode) {
+		const replaced = doc.textBetween(from, to);
+		tr.insertText(from === to ? text : withEdgeNewlines(text, replaced), from, to);
+	} else {
 		const inCell = tableDepth($from) > 0;
 		const transformed = transformMathDelimiters(text);
 		const markdown = inCell ? transformed.trim().replace(/\s*\n\s*/g, ' ') : transformed;

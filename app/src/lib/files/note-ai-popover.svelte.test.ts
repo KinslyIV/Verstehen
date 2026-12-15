@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import { streamNoteEdit, type NoteEditEvent, type NoteEditInput } from '#lib/api/client.js';
@@ -139,6 +139,33 @@ test('escape_stops_a_running_edit_and_keeps_its_text_then_discards', async () =>
 	await expect.element(result.getByText('Partial')).toBeVisible();
 	await userEvent.keyboard('{Escape}');
 	expect(onclose).toHaveBeenCalledOnce();
+});
+
+test.each(['Write', 'Refine'])('escape_stops_an_edit_started_by_clicking_%s', async (name) => {
+	const { onclose } = await open();
+	if (name === 'Refine') finish(await ask('First'), 'First text');
+	await prompt.fill('Go on');
+	const count = calls.length;
+	await button(name).click();
+	await expect.element(button('Stop')).toBeVisible();
+	await userEvent.keyboard('{Escape}');
+	expect(calls[count].signal.aborted).toBe(true);
+	expect(onclose).not.toHaveBeenCalled();
+});
+
+test('a_finished_or_stopped_edit_announces_its_usage', async () => {
+	const announced = vi.fn((event: Event) => (event as CustomEvent<string>).detail);
+	window.addEventListener('verstehen:note-edit-finished', announced);
+	onTestFinished(() => window.removeEventListener('verstehen:note-edit-finished', announced));
+	await open();
+	const call = await ask('Write');
+	call.send({ type: 'text', text: 'Partial' });
+	expect(announced).not.toHaveBeenCalled();
+	finish(call, 'Text');
+	await expect.poll(() => announced.mock.results.map(({ value }) => value)).toEqual(['s1']);
+	(await ask('More')).send({ type: 'text', text: 'Partial' });
+	await userEvent.keyboard('{Escape}');
+	await expect.poll(() => announced.mock.calls.length).toBe(2);
 });
 
 test('a_failed_refinement_shows_the_error_and_keeps_the_last_result_and_the_prompt', async () => {

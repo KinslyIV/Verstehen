@@ -48,15 +48,17 @@
 			const detail = (event as CustomEvent<string>).detail;
 			if (!busy && (detail === sessionId || detail === '')) void reader.refresh();
 		};
-		const sideChanged = (event: Event) => {
+		const usageAdded = (event: Event) => {
 			const detail = (event as CustomEvent<string>).detail;
 			if (detail === sessionId || detail === '') void reader.refresh();
 		};
 		window.addEventListener('verstehen:sessions-changed', changed);
-		window.addEventListener('verstehen:side-chats-changed', sideChanged);
+		window.addEventListener('verstehen:side-chats-changed', usageAdded);
+		window.addEventListener('verstehen:note-edit-finished', usageAdded);
 		return () => {
 			window.removeEventListener('verstehen:sessions-changed', changed);
-			window.removeEventListener('verstehen:side-chats-changed', sideChanged);
+			window.removeEventListener('verstehen:side-chats-changed', usageAdded);
+			window.removeEventListener('verstehen:note-edit-finished', usageAdded);
 			reader.dispose();
 		};
 	});

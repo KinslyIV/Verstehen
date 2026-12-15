@@ -110,3 +110,17 @@ test('codex_turns_show_their_plan_and_link_to_the_chatgpt_usage_page', async () 
 	await summary.click();
 	await expect.element(screen.getByRole('link', { name: 'Manage ChatGPT usage' })).toBeVisible();
 });
+
+test('a_finished_note_edit_refreshes_its_own_session', async () => {
+	vi.mocked(api.getSessionStats).mockResolvedValue(baseStats());
+	const screen = await render(StatsBar, { sessionId: 's1', busy: false, pick: null });
+	const summary = screen.getByTestId('stats-summary');
+	await expect.element(summary).toHaveTextContent('2.9k · ChatGPT');
+	const finished = (detail: string) =>
+		window.dispatchEvent(new CustomEvent('verstehen:note-edit-finished', { detail }));
+	finished('other');
+	expect(api.getSessionStats).toHaveBeenCalledTimes(1);
+	vi.mocked(api.getSessionStats).mockResolvedValue(baseStats({ context_tokens: 3100 }));
+	finished('s1');
+	await expect.element(summary).toHaveTextContent('3.1k · ChatGPT');
+});

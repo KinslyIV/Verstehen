@@ -27,7 +27,8 @@
 		onchange,
 		onerror,
 		onmathpicker,
-		onai
+		onai,
+		onteardown
 	}: {
 		path: string;
 		/** The text the editor starts from; later edits flow out through `onchange` only. */
@@ -36,6 +37,8 @@
 		onerror: (message: string) => void;
 		onmathpicker: () => void;
 		onai: () => void;
+		/** This editor is going away, so selections captured from it can no longer be edited. */
+		onteardown?: () => void;
 	} = $props();
 
 	let crepe: Crepe | undefined;
@@ -234,6 +237,7 @@
 			disposed = true;
 			observer.disconnect();
 			crepe = undefined;
+			onteardown?.();
 			void created.then(() => instance.destroy());
 		};
 	}

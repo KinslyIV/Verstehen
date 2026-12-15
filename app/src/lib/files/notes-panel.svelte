@@ -44,13 +44,10 @@
 	const editorKey = $derived(draft ? `${draft.path}\0${draft.revision}` : undefined);
 	let mathPickerKey = $state<string>();
 	const mathPickerOpen = $derived(!!editorKey && mathPickerKey === editorKey);
-	let aiEdit = $state.raw<{ key?: string; target: NoteSelection }>();
-	const aiTarget = $derived(
-		editorKey && aiEdit?.key === editorKey && !mathPickerOpen ? aiEdit.target : undefined
-	);
+	let aiTarget = $state.raw<NoteSelection>();
 
 	function openMathPicker() {
-		aiEdit = undefined;
+		aiTarget = undefined;
 		mathPickerKey = editorKey;
 	}
 
@@ -59,17 +56,17 @@
 		const target = editor?.captureSelection();
 		if (!target) return;
 		mathPickerKey = undefined;
-		aiEdit = { key: editorKey, target };
+		aiTarget = target;
 	}
 
 	function closeAi() {
-		aiEdit = undefined;
+		aiTarget = undefined;
 		editor?.focus();
 	}
 
-	function acceptAi(target: NoteSelection, text: string): boolean {
-		const applied = editor?.applyEdit(target, text) ?? false;
-		if (applied) aiEdit = undefined;
+	function acceptAi(text: string): boolean {
+		const applied = !!aiTarget && !!editor?.applyEdit(aiTarget, text);
+		if (applied) aiTarget = undefined;
 		return applied;
 	}
 
@@ -252,6 +249,7 @@
 						onerror={(message) => (draft.error = message)}
 						onmathpicker={openMathPicker}
 						onai={openAi}
+						onteardown={() => (aiTarget = undefined)}
 					/>
 				{/key}
 				{#if mathPickerOpen}
@@ -274,7 +272,7 @@
 							path={draft.path}
 							source={aiTarget}
 							{canIncludeLesson}
-							onaccept={(text) => acceptAi(aiTarget, text)}
+							onaccept={acceptAi}
 							onclose={closeAi}
 						/>
 					{/key}

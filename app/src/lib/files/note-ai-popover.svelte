@@ -64,6 +64,7 @@
 		const previous = result;
 		let finished = false;
 		running = controller;
+		promptBox?.focus();
 		error = undefined;
 		result = '';
 		const failed = (message: string) => {
@@ -98,6 +99,7 @@
 			else if (!result.trim()) result = previous;
 		}
 		running = undefined;
+		window.dispatchEvent(new CustomEvent('verstehen:note-edit-finished', { detail: sessionId }));
 		if (error || result === previous) return;
 		turns = [...turns, { instruction: request, result }];
 		instruction = '';

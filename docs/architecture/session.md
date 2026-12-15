@@ -26,7 +26,7 @@ Backend, `backend/src/verstehen/session/`:
 | `folder_files.py` | `FolderFilesService`: attach and detach for a sidebar folder's roots (same validation and 64 limit as `files.py`), `404` for an unknown folder |
 | `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`, refusing non-local synced Code stubs with `409 code_session_not_local`), one-level lazy tree listing, content reads and single byte ranges for explicitly attached files or descendants of readable attached folders (`O_NOFOLLOW`, regular files, size caps; full PDFs stream in 64 KiB chunks), and viewer-state saves; routes in `api/session_files.py` |
 | `notes.py` | `SessionNotesService`: each session's open notes (12 at most, canonical paths, `SourceAccess.denied()`), note reads and writes (UTF-8, 2 MiB, atomic replace, a sha256 `version` so a changed or deleted file is a `409 note_changed` conflict, one lock per path), pasted images in `<note>.assets/` served only by relative links, and the saved text for **Extract**; routes in `api/session_notes.py` under `/api/files/notes` |
-| `note_edit.py` | `NoteEditService`: one AI edit of a note as a stream (`delta`, then `done` or `error`), saved nowhere. Refuses bad input, models and oversized contexts before streaming; the model call runs in its own task, so a disconnect cancels it; route `POST /api/files/notes/edit` in `api/session_notes.py` |
+| `note_edit.py` | `NoteEditService`: one AI edit of a note as a stream (`text`, then `done` or `error`), saved nowhere. Refuses bad input, models and oversized contexts before streaming; the model call runs in its own task, so a disconnect cancels it; route `POST /api/files/notes/edit` in `api/session_notes.py` |
 | `proposals.py` | Shared checks for saved Chat proposals, selected item IDs and outcome markers. Graph and settings services each check their own snapshots before applying changes. |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
@@ -237,7 +237,8 @@ fine pointer at 768 px and wider, once there is at least one tick.
   never `$0`; Verstehen has no priced provider yet). `CostTotals` is folded once per turn, so
   `runs`, `subscription_runs`, and `unpriced_runs` count turns, and `tokens` count every call.
   Finished `noteEdit` calls (Inline Notes AI) are added to these totals, one run each, but are
-  never listed as turns.
+  never listed as turns. The popover announces the end of each edit as the window event
+  `verstehen:note-edit-finished`, on which `stats-bar.svelte` reads the stats again.
 - **Context** is the newest assistant entry with positive `EntryUsage.context_tokens`
   (`input_tokens + output_tokens`, since Pydantic AI's normalized `input_tokens` already includes
   cached tokens), skipping aborted, failed, and unmeasured replies, and `null` at or after a
@@ -369,8 +370,10 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   Code and unpinned sessions). **Include lesson** waits for a running compaction, then attaches
   Side Chat's redacted lesson document; Code sessions ignore it. Refinements resend the popover's
   earlier turns. Accept is refused if the note changed since the capture. A selection across
-  blocks grows to whole blocks (a whole table when it crosses cells), and replies inside code or
-  math blocks are inserted as raw text.
+  blocks grows to whole blocks (a whole table when it crosses cells). Replies inside code or math
+  blocks go in as raw text: an insert keeps the reply's newlines, a replacement keeps those at the
+  edges of the selection. A cursor beside a table or divider inserts blocks there. The popover
+  closes with the editor it was opened from (tab switch, close, or reload).
 
 ## Collaborators
 

@@ -256,3 +256,67 @@ test('ctrl_shift_k_and_the_selection_toolbar_ask_for_an_ai_edit', async () => {
 	await button.click();
 	expect(onai).toHaveBeenCalledTimes(2);
 });
+
+test.each([
+	['**Definition:** a slope.\n', 'Definition:', '', '**Definition:**', ' a slope.\n'],
+	['**Definition:** a slope.\n', ' a slope', '**Definition:**', ' a slope', '.\n'],
+	['A **(note)** word.\n', '(note)', 'A ', '**(note)**', ' word.\n'],
+	['See **"Term"** here.\n', 'See ', '', 'See ', '**"Term"** here.\n'],
+	['An *(aside)* word.\n', '(aside)', 'An ', '*(aside)*', ' word.\n'],
+	['An _(aside)_ word.\n', 'An ', '', 'An ', '_(aside)_ word.\n'],
+	['An _aside_ word.\n', 'aside', 'An ', '_aside_', ' word.\n'],
+	['A **bold word** here.\n', 'bold', 'A ', '**bold**', ' word** here.\n']
+])('capture beside emphasis: %s → %s', async (note, text, before, selection, after) => {
+	const { editor } = await openNote(note);
+	expect(await select(editor, text)).toMatchObject({ before, selection, after });
+});
+
+test('a_replaced_code_line_keeps_its_line_break', async () => {
+	const { editor, markdown } = await openNote('```python\nx = 1\nz = 2\n```\n');
+	await expect.poll(() => document.querySelector('.cm-content')?.textContent).toContain('x = 1');
+	await userEvent.tripleClick(document.querySelector<HTMLElement>('.cm-line')!);
+	await expect.poll(() => editor.captureSelection()?.selection).toBe('x = 1\n');
+	editor.applyEdit(editor.captureSelection()!, 'y = 1');
+	await expect.poll(markdown).toBe('```python\ny = 1\nz = 2\n```\n');
+});
+
+test('code_written_at_a_cursor_keeps_its_leading_newline', async () => {
+	const { editor, markdown } = await openNote('```python\ndef f():\n```\n');
+	await expect.poll(() => document.querySelector('.cm-content')?.textContent).toContain('def f');
+	await userEvent.click(document.querySelector<HTMLElement>('.cm-line')!);
+	await userEvent.keyboard('{End}');
+	await expect.poll(() => editor.captureSelection()?.before).toBe('```python\ndef f():');
+	editor.applyEdit(editor.captureSelection()!, '\n    return 1');
+	await expect.poll(markdown).toBe('```python\ndef f():\n    return 1\n```\n');
+});
+
+/** Puts the cursor in the gap before the block holding `selector`, where no text can be. */
+async function placeGapCursor(selector: string) {
+	const element = prose().querySelector(selector)!;
+	const container = element.closest('blockquote') ?? prose();
+	const index = [...container.childNodes].findIndex((child) => child.contains(element));
+	prose().focus();
+	getSelection()!.collapse(container, index);
+	await expect.poll(() => document.querySelector('.ProseMirror-gapcursor')).not.toBeNull();
+}
+
+const TABLE_ONLY = '| A | B |\n| - | - |\n| one | two |\n';
+
+test.each([
+	['a divider', '***\n', 'hr'],
+	['a table', TABLE_ONLY, 'th'],
+	['a divider in a quote', '> ***\n', 'hr']
+])('a cursor before %s inserts there and undoes in one step', async (_name, note, block) => {
+	const { editor, markdown } = await openNote(note);
+	await expect.poll(() => prose().querySelector(block)).not.toBeNull();
+	await placeGapCursor(block);
+	const target = editor.captureSelection()!;
+	expect(target).toMatchObject({ selection: '', inCode: false });
+	expect(target.before.trim()).toBe(note.startsWith('>') ? '>' : '');
+	expect(target.after.trim()).toContain(note.startsWith('|') ? 'one' : '***');
+	expect(editor.applyEdit(target, '# Plan\n\nText.')).toBe(true);
+	const prefix = note.startsWith('>') ? '> # Plan\n>\n> Text.\n>\n' : '# Plan\n\nText.\n\n';
+	await expect.poll(markdown).toBe(prefix + note);
+	await userEvent.keyboard('{Control>}z{/Control}');
+	await expect.poll(markdown).toBe(note);
+});
