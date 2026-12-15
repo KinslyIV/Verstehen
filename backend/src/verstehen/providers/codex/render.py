@@ -22,7 +22,8 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.tools import ToolDefinition
 
-SYSTEM = "codex"
+from verstehen.store.model_identity import CODEX_PROVIDER
+
 FAILED_OUTCOMES = ("failed", "retried")
 Item = dict[str, Any]
 HistoryKey = tuple[object, ...]
@@ -165,7 +166,7 @@ def response_items(response: ModelResponse, *, reasoning: bool) -> list[Item]:
         elif (
             reasoning
             and isinstance(part, ThinkingPart)
-            and part.provider_name == SYSTEM
+            and part.provider_name == CODEX_PROVIDER
             and part.signature
         ):
             summary = [{"type": "summary_text", "text": part.content}]

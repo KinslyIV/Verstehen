@@ -146,6 +146,7 @@ def test_settings_defaults_round_trip_and_whole_top_level_fields(tmp_path: Path)
                 "chatgpt": True,
                 "claude_code": True,
                 "antigravity": True,
+                "codex": True,
             }
             await settings_store.write(Settings.model_validate({"models": picks()}))
             saved = await settings_store.read()

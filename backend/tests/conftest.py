@@ -50,7 +50,12 @@ def no_real_codex(
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "no-codex-home"))
     monkeypatch.delenv("VERSTEHEN_CODEX_COMMAND", raising=False)
     if not request.node.get_closest_marker("slow"):
-        monkeypatch.setattr(codex_binary, "resolve_binary", lambda *args, **kw: None)
+        resolve = codex_binary.resolve_binary
+
+        def configured_binary(env=None, home_dir=None, command=None):
+            return resolve(command=command) if command is not None else None
+
+        monkeypatch.setattr(codex_binary, "resolve_binary", configured_binary)
 
 
 class FakeCodex:
@@ -70,6 +75,18 @@ class FakeCodex:
         arguments = shlex.join([str(FAKE_CODEX), *files, *options])
         self.command.write_text(f'#!/bin/sh\nexec python3 {arguments} "$@"\n')
         self.command.chmod(0o755)
+
+    def sign_in(self, home: Path) -> None:
+        """Leave the login an earlier sign-in would have saved in a Codex home."""
+        home.mkdir(parents=True, exist_ok=True)
+        account = {"type": "chatgpt", "email": None, "planType": "plus"}
+        (home / "auth.json").write_text(json.dumps(account))
+
+    def servers(self) -> list[dict[str, Any]]:
+        """Each app-server process started so far."""
+        return [
+            line for line in self.logged("start") if line["command"][0] == "app-server"
+        ]
 
     def script(self, *replies: dict[str, Any]) -> None:
         self.script_path.write_text(json.dumps(replies))

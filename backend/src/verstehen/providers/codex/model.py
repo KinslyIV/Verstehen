@@ -33,7 +33,6 @@ from verstehen.providers.codex.conversations import (
 )
 from verstehen.providers.codex.errors import CodexError, CodexStopped
 from verstehen.providers.codex.render import (
-    SYSTEM,
     base_instructions,
     dynamic_tool,
     history_items,
@@ -43,6 +42,7 @@ from verstehen.providers.codex.render import (
     user_input,
 )
 from verstehen.providers.images import image_bytes, trim_images_to_budget
+from verstehen.store.model_identity import CODEX_PROVIDER
 
 IDLE_SECONDS = 300.0
 UNMATCHED_CALL_SECONDS = 5.0
@@ -277,7 +277,7 @@ class CodexStreamedResponse(StreamedResponse):
             vendor_part_id=item_id,
             content=delta if section == previous else f"\n\n{delta}",
             id=item_id,
-            provider_name=SYSTEM,
+            provider_name=CODEX_PROVIDER,
         )
 
     def _finished_items(self) -> Iterator[ModelResponseStreamEvent]:
@@ -294,7 +294,7 @@ class CodexStreamedResponse(StreamedResponse):
                 content=None if streamed else summary,
                 id=item["id"],
                 signature=item.get("encrypted_content"),
-                provider_name=SYSTEM,
+                provider_name=CODEX_PROVIDER,
             )
         elif item["type"] == "message" and item["role"] == "assistant" and not streamed:
             yield from self._parts_manager.handle_text_delta(
@@ -339,7 +339,7 @@ class CodexStreamedResponse(StreamedResponse):
 
     @property
     def provider_name(self) -> str:
-        return SYSTEM
+        return CODEX_PROVIDER
 
     @property
     def provider_url(self) -> str | None:
@@ -389,7 +389,7 @@ class CodexModel(Model):
 
     @property
     def system(self) -> str:
-        return SYSTEM
+        return CODEX_PROVIDER
 
     @classmethod
     def supported_native_tools(cls) -> frozenset[type[AbstractNativeTool]]:

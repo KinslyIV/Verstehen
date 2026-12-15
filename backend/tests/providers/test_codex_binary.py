@@ -93,7 +93,13 @@ def test_the_catalog_keeps_codex_limits_and_the_process_gets_the_patched_file(
         for line in fake_codex.logged("start")
         if line["command"][0] == "app-server"
     )
-    assert server == ["app-server", "-c", f'model_catalog_json="{path}"']
+    assert server == [
+        "app-server",
+        "-c",
+        f'model_catalog_json="{path}"',
+        "-c",
+        'cli_auth_credentials_store="file"',
+    ]
 
 
 def test_an_unreadable_model_list_is_a_codex_error(fake_codex, tmp_path: Path):

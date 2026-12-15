@@ -163,6 +163,7 @@ def credential_paths(home: Path, data_dir: Path) -> tuple[set[Path], set[Path]]:
         named.append(root / "credentials.json")
         named.extend(database_paths(root))
         named.append(root / "backups")
+        named.append(root / "codex")
         try:
             named.extend(root.glob(".credentials-*"))
         except OSError:

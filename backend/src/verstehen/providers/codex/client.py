@@ -160,6 +160,13 @@ class CodexProcess:
             )
         return message.get("result") or {}
 
+    async def start_device_login(self) -> dict[str, Any]:
+        """Codex's `loginId`, `userCode`, and `verificationUrl`; an account event reports the outcome."""
+        return await self.request("account/login/start", type="chatgptDeviceCode")
+
+    async def cancel_login(self, login_id: str) -> None:
+        await self.request("account/login/cancel", loginId=login_id)
+
     async def read(self) -> None:
         assert self.process.stdout is not None
         try:
@@ -253,13 +260,6 @@ class CodexClient:
     async def read_account(self) -> dict[str, Any]:
         return await self.request("account/read")
 
-    async def start_device_login(self) -> dict[str, Any]:
-        """Codex's `loginId`, `userCode`, and `verificationUrl`; an account event reports the outcome."""
-        return await self.request("account/login/start", type="chatgptDeviceCode")
-
-    async def cancel_login(self, login_id: str) -> dict[str, Any]:
-        return await self.request("account/login/cancel", loginId=login_id)
-
     async def logout(self) -> None:
         await self.request("account/logout")
 
@@ -308,10 +308,13 @@ class CodexClient:
         return self.loaded_catalog
 
     async def refresh_catalog(self) -> CodexCatalog:
-        """Read the models again; new work uses a fresh process when they changed."""
+        """Read the models again; new work uses a fresh process when they or Codex changed."""
         async with self.lock:
+            previous = self.loaded_catalog
             command, version = await self.find_usable()
             changed = await self.load_catalog(command, version)
+            if previous is not None and previous.version != version:
+                changed = True
         if changed:
             await self.retire()
         assert self.loaded_catalog is not None
@@ -363,6 +366,8 @@ class CodexClient:
                 "app-server",
                 "-c",
                 f"model_catalog_json={json.dumps(str(self.home / CATALOG_FILE))}",
+                "-c",
+                'cli_auth_credentials_store="file"',
                 cwd=cwd,
                 env=codex_environment(self.home),
                 stdin=asyncio.subprocess.PIPE,

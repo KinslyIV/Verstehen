@@ -285,8 +285,16 @@ def test_browser_routes_and_settings_roundtrip(tmp_path, monkeypatch):
         ("brave", False, False, False, None),
     ],
 )
+@pytest.mark.parametrize("native_kind", ["chatgpt", "codex"])
 def test_search_status_matches_selected_engine_and_fallback(
-    tmp_path, monkeypatch, selected, has_tavily, has_brave, native, expected
+    tmp_path,
+    monkeypatch,
+    selected,
+    has_tavily,
+    has_brave,
+    native,
+    expected,
+    native_kind,
 ):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
@@ -321,7 +329,8 @@ def test_search_status_matches_selected_engine_and_fallback(
                     find=AsyncMock(
                         return_value=(
                             SimpleNamespace(
-                                kind="chatgpt" if native else "claude_code", usable=True
+                                kind=native_kind if native else "claude_code",
+                                usable=True,
                             ),
                             None,
                         )

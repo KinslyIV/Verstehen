@@ -60,7 +60,8 @@ def parse_options() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--fake-version", default="0.177.3")
     parser.add_argument("--fake-served-version")
     parser.add_argument("--fake-login", default="pending")
-    parser.add_argument("--fake-signed-in", action="store_true")
+    parser.add_argument("--fake-login-seconds", type=float, default=0.0)
+    parser.add_argument("--fake-logout-fails", action="store_true")
     parser.add_argument("--fake-no-experimental", action="store_true")
     parser.add_argument("--fake-crash-on-start", action="store_true")
     return parser.parse_known_args()
@@ -160,7 +161,8 @@ class Server:
         self.calls: dict[int, asyncio.Future] = {}
         self.last_call = 0
         self.experimental = False
-        self.account_file = Path(os.environ["CODEX_HOME"]) / "fake-account.json"
+        self.logins: dict[str, asyncio.TimerHandle] = {}
+        self.account_file = Path(os.environ["CODEX_HOME"]) / "auth.json"
 
     async def serve(self) -> None:
         reader = asyncio.StreamReader(limit=LINE_LIMIT)
@@ -215,8 +217,6 @@ class Server:
         return {"userAgent": f"verstehen/{version} (Fake OS) fake"}, None
 
     def account(self) -> dict | None:
-        if options.fake_signed_in and not self.account_file.exists():
-            return {"type": "chatgpt", "email": None, "planType": "plus"}
         if self.account_file.exists():
             return json.loads(self.account_file.read_text())
         return None
@@ -228,19 +228,19 @@ class Server:
         login_id = str(uuid.uuid4())
 
         def finish() -> None:
-            if options.fake_login == "pending":
-                return
+            del self.logins[login_id]
             success = options.fake_login == "ok"
             if success:
                 account = {"type": "chatgpt", "email": None, "planType": "plus"}
                 self.account_file.write_text(json.dumps(account))
-            outcome = {"loginId": login_id, "success": success}
-            error = None if success else "Sign-in was refused."
-            send(
-                {
-                    "method": "account/login/completed",
-                    "params": {**outcome, "error": error},
-                }
+            self.login_completed(login_id, None if success else "Sign-in was refused.")
+
+        def wait() -> None:
+            """Finish after the scripted time; a "pending" login only ends by being cancelled."""
+            never = options.fake_login == "pending"
+            seconds = 86_400 if never else options.fake_login_seconds
+            self.logins[login_id] = asyncio.get_running_loop().call_later(
+                seconds, finish
             )
 
         return {
@@ -248,19 +248,35 @@ class Server:
             "loginId": login_id,
             "userCode": "FAKE-CODE",
             "verificationUrl": "https://auth.openai.com/codex/device",
-        }, finish
+        }, wait
+
+    def login_completed(self, login_id: str, error: str | None) -> None:
+        params = {"loginId": login_id, "success": error is None, "error": error}
+        send({"method": "account/login/completed", "params": params})
 
     def account_login_cancel(self, params: dict):
-        return {"status": "canceled"}, None
+        login_id = params["loginId"]
+        login = self.logins.pop(login_id, None)
+        if login is None:
+            return {"status": "notFound"}, None
+        login.cancel()
+        return {"status": "canceled"}, lambda: self.login_completed(
+            login_id, "Login was cancelled."
+        )
 
     def account_logout(self, params: dict):
+        if options.fake_logout_fails:
+            raise RpcError("logout failed")
         self.account_file.unlink(missing_ok=True)
-        options.fake_signed_in = False
         return {}, None
 
     def model_list(self, params: dict):
         models = [
-            {"id": model["slug"], "displayName": model["display_name"]}
+            {
+                "id": model["slug"],
+                "model": model["slug"],
+                "displayName": model.get("display_name", model["slug"]),
+            }
             for model in model_catalog()
             if model["visibility"] == "list"
         ]

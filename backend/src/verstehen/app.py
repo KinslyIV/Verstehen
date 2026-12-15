@@ -29,6 +29,7 @@ from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
 from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
+from verstehen.api.codex import router as codex_router
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
@@ -74,6 +75,8 @@ from verstehen.providers.chatgpt.adapter import ChatGPTAccountAdapter
 from verstehen.providers.chatgpt.callback_port import CallbackPort
 from verstehen.providers.chatgpt.sign_in import ChatGPTSignInService
 from verstehen.providers.claude_code.adapter import ClaudeCodeAccountAdapter
+from verstehen.providers.codex.adapter import CodexAccountAdapter
+from verstehen.providers.codex.sign_in import CodexSignInService
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.providers.fake import FakeAccountAdapter
 from verstehen.providers.policy import ProviderPolicy
@@ -249,13 +252,27 @@ def create_app(
             state.chatgpt_sign_in_service = chatgpt_sign_in_service
             antigravity_adapter = AntigravityAccountAdapter(settings.agy_command)
             state.antigravity_service = antigravity_service = AntigravityService()
+            codex_adapter = CodexAccountAdapter(
+                settings.data_dir,
+                settings.codex_command,
+                on_invalidated=catalog_store.forget,
+            )
+            state.codex_sign_in_service = codex_sign_in_service = CodexSignInService(
+                codex_adapter
+            )
             adapters: list[AccountAdapter] = (
                 [
                     FakeAccountAdapter(settings.fake_model_script),
                     *([antigravity_adapter] if settings.agy_command else []),
+                    *([codex_adapter] if settings.codex_command else []),
                 ]
                 if settings.fake_model_script
-                else [chatgpt_adapter, claude_code_adapter, antigravity_adapter]
+                else [
+                    chatgpt_adapter,
+                    claude_code_adapter,
+                    antigravity_adapter,
+                    codex_adapter,
+                ]
             )
             accounts_service = AccountsService(adapters)
             resolver_service = ResolverService(settings_store, accounts_service)
@@ -574,6 +591,8 @@ def create_app(
             state.server_oauth_service = server_oauth_service
             shutdown.push_async_callback(chatgpt_adapter.close)
             shutdown.push_async_callback(chatgpt_sign_in_service.close)
+            shutdown.push_async_callback(codex_adapter.close)
+            shutdown.push_async_callback(codex_sign_in_service.close)
             shutdown.callback(claude_code_adapter.close)
             shutdown.push_async_callback(title_service.close)
             if browser_download_service is not None:
@@ -773,6 +792,7 @@ def create_app(
     app.include_router(providers_router)
     app.include_router(claude_code_router)
     app.include_router(chatgpt_router)
+    app.include_router(codex_router)
     if settings.desktop and settings.spa_dir is not None:
 
         @app.middleware("http")

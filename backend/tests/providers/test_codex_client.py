@@ -31,14 +31,6 @@ async def until(condition) -> None:
             await asyncio.sleep(0.01)
 
 
-def servers(fake_codex) -> list[dict]:
-    return [
-        line
-        for line in fake_codex.logged("start")
-        if line["command"][0] == "app-server"
-    ]
-
-
 def test_concurrent_threads_share_one_process_and_get_only_their_own_events(fake_codex):
     fake_codex.script(
         {"when": "first", "text": "one", "delay": 0.1},
@@ -63,7 +55,7 @@ def test_concurrent_threads_share_one_process_and_get_only_their_own_events(fake
             ]
 
     asyncio.run(scenario())
-    assert len(servers(fake_codex)) == 1
+    assert len(fake_codex.servers()) == 1
 
 
 def test_codex_runs_in_the_private_home_without_inherited_settings(
@@ -81,7 +73,7 @@ def test_codex_runs_in_the_private_home_without_inherited_settings(
             await client.connect()
 
     asyncio.run(scenario())
-    assert servers(fake_codex)[0]["codex_home"] == str(fake_codex.home)
+    assert fake_codex.servers()[0]["codex_home"] == str(fake_codex.home)
     start = fake_codex.logged("request")[1]["params"]
     assert start["ephemeral"] is True
     assert start["environments"] == []
@@ -136,10 +128,10 @@ def test_codex_that_keeps_stopping_is_paused_until_reset(fake_codex):
                     await client.connect()
                 if client.resume_at:
                     break
-            started = len(servers(fake_codex))
+            started = len(fake_codex.servers())
             with pytest.raises(CodexError, match="Codex keeps stopping"):
                 await client.connect()
-            assert len(servers(fake_codex)) == started
+            assert len(fake_codex.servers()) == started
             fake_codex.install()
             await client.reset()
             assert (await client.connect()).alive
@@ -193,7 +185,7 @@ def test_device_login_reports_its_outcome_and_logout_signs_out(fake_codex):
             events = asyncio.Queue()
             client.on_account_event = lambda *event: events.put_nowait(event)
             assert (await client.read_account())["account"] is None
-            login = await client.start_device_login()
+            login = await (await client.connect()).start_device_login()
             assert login["userCode"] == "FAKE-CODE"
             method, params = await asyncio.wait_for(events.get(), 5)
             assert method == "account/login/completed"

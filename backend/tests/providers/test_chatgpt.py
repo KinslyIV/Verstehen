@@ -36,10 +36,8 @@ from verstehen.providers.chatgpt.adapter import (
     ChatGPTAccountAdapter,
 )
 from verstehen.providers.chatgpt.client import (
-    OMITTED_IMAGE_NOTE,
     AccountProvider,
     catalog_model,
-    trim_chatgpt_images_to_budget,
 )
 from verstehen.providers.chatgpt.credentials import (
     AccountCredentialSource,
@@ -50,6 +48,7 @@ from verstehen.providers.chatgpt.sign_in import (
     SignInStatus,
 )
 from verstehen.providers.credentials import CredentialsStore
+from verstehen.providers.images import OMITTED_IMAGE_NOTE, trim_images_to_budget
 from verstehen.providers.resolve import ResolvedModel, ResolverService
 from verstehen.session.projection import to_llm_messages
 from verstehen.session.turns import update_response
@@ -1786,7 +1785,7 @@ def test_removing_one_account_keeps_another_accounts_pending_sign_in(
     asyncio.run(scenario())
 
 
-def test_trim_chatgpt_images_to_budget_keeps_newest_contiguous_suffix_without_mutating_input():
+def test_trim_images_to_budget_keeps_newest_contiguous_suffix_without_mutating_input():
     def png(size: int) -> BinaryContent:
         return BinaryContent(data=b"x" * size, media_type="image/png")
 
@@ -1802,9 +1801,9 @@ def test_trim_chatgpt_images_to_budget_keeps_newest_contiguous_suffix_without_mu
     )
     history: list[ModelMessage] = [older_msg, tool_msg, latest_msg]
 
-    assert trim_chatgpt_images_to_budget(history, max_bytes=24) is history
+    assert trim_images_to_budget(history, max_bytes=24) is history
 
-    trimmed = trim_chatgpt_images_to_budget(history, max_bytes=8)
+    trimmed = trim_images_to_budget(history, max_bytes=8)
     assert isinstance(trimmed[0], ModelRequest)
     assert isinstance(trimmed[1], ModelRequest)
     assert isinstance(trimmed[2], ModelRequest)
@@ -1816,7 +1815,7 @@ def test_trim_chatgpt_images_to_budget_keeps_newest_contiguous_suffix_without_mu
     assert trimmed[2].parts[0].content == [small_old, "latest text", small_newest]
 
     # Even if an older image fits, once a newer image exceeds budget, older ones are omitted too.
-    over_new = trim_chatgpt_images_to_budget(
+    over_new = trim_images_to_budget(
         [
             ModelRequest(parts=[UserPromptPart(content=[small_old])]),
             ModelRequest(parts=[UserPromptPart(content=[medium_mid])]),
@@ -1925,7 +1924,7 @@ def test_chatgpt_session_settings_send_sticky_session_id_header_and_prompt_cache
                 "extra_headers": {"session_id": "session-abc"},
                 "openai_prompt_cache_key": "session-abc",
             }
-            for other_kind in ("claude_code", "antigravity", "fake"):
+            for other_kind in ("claude_code", "antigravity", "codex", "fake"):
                 other = ResolvedModel(
                     model,
                     Account(id=other_kind, kind=other_kind, label=other_kind),

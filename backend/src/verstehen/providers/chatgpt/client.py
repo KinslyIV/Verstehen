@@ -23,15 +23,12 @@ from pydantic_ai.settings import ModelSettings, ThinkingEffort
 from verstehen.providers.accounts import AccountUnavailable
 from verstehen.providers.catalog import CatalogModel, default_thinking_level
 from verstehen.providers.chatgpt.credentials import AccountCredentialSource
-from verstehen.providers.images import IMAGE_BYTE_BUDGET, trim_images_to_budget
-from verstehen.providers.images import OMITTED_IMAGE_NOTE as OMITTED_IMAGE_NOTE
+from verstehen.providers.images import trim_images_to_budget
 
 if TYPE_CHECKING:
     from verstehen.providers.chatgpt.adapter import ChatGPTAccountAdapter
 
 
-CHATGPT_IMAGE_BYTE_BUDGET = IMAGE_BYTE_BUDGET
-trim_chatgpt_images_to_budget = trim_images_to_budget
 VERSIONED_FAMILY = re.compile(r"gpt-(\d+)\.(\d+)-([a-z]+)")
 
 
