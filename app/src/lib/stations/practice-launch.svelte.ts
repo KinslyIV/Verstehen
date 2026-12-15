@@ -39,13 +39,13 @@ export class PracticeLaunch {
 				return;
 			}
 			const requestId = (this.requestIds[key] ??= crypto.randomUUID());
-			const { title, graphContext, opening } = practiceRequest(plan, station);
+			const { title, folderId, graphContext, opening } = practiceRequest(plan, station);
 			const created = await createSession(
 				title,
 				null,
 				graphContext,
 				'practice',
-				undefined,
+				folderId,
 				requestId
 			);
 			stashOpening(created.id, opening);

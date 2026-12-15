@@ -10,6 +10,7 @@
 	import { clientMode } from '#lib/api/connection.js';
 	import ProposalShell from './proposal-shell.svelte';
 	import { ProposalDecision, type ProposalAction } from './proposal-decision.svelte.js';
+	import MathSymbolChange from './math-symbol-change.svelte';
 	import McpCommandChange from './mcp-command-change.svelte';
 	import PromptChange from './prompt-change.svelte';
 	import TerminalChange from './terminal-change.svelte';
@@ -49,13 +50,12 @@
 		dismissed: { label: 'Dismissed', icon: CircleSlash, tone: 'text-muted-foreground' }
 	} as const;
 
-	function appliedTerminalAppearance(decided: ProposalOutcome): boolean {
-		return decided.items.some(
-			(item) =>
-				item.status === 'applied' &&
-				proposal?.items.find((candidate) => candidate.id === item.id)?.preview.kind ===
-					'terminal_appearance'
-		);
+	function appliedLiveSettings(decided: ProposalOutcome): boolean {
+		return decided.items.some((item) => {
+			if (item.status !== 'applied') return false;
+			const kind = proposal?.items.find((candidate) => candidate.id === item.id)?.preview.kind;
+			return kind === 'terminal_appearance' || kind === 'math_symbol';
+		});
 	}
 
 	function outcomeOf(id: string): OutcomeItem | undefined {
@@ -69,7 +69,7 @@
 				? applySettingsProposal(sessionId, callId, ticked)
 				: dismissSettingsProposal(sessionId, callId)
 		);
-		if (replied && appliedTerminalAppearance(replied)) void announceSavedSettings().catch(() => {});
+		if (replied && appliedLiveSettings(replied)) void announceSavedSettings().catch(() => {});
 	}
 </script>
 
@@ -123,6 +123,8 @@
 							</p>
 						{:else if preview.kind === 'terminal_appearance'}
 							<TerminalChange {preview} />
+						{:else if preview.kind === 'math_symbol'}
+							<MathSymbolChange {preview} />
 						{/if}
 					</div>
 					{#if decided}

@@ -41,7 +41,12 @@ from verstehen.session.projection import (
     to_llm_messages,
 )
 from verstehen.session.results import Refused
-from verstehen.session.runtime import RuntimeRegistry, SessionRuntime, TurnRun
+from verstehen.session.runtime import (
+    AttachedFilesState,
+    RuntimeRegistry,
+    SessionRuntime,
+    TurnRun,
+)
 from verstehen.session.stations import linked_station
 from verstehen.session.titles import TitleService
 from verstehen.session.tool_results import saved_tool_result
@@ -68,7 +73,7 @@ from verstehen.store.entries import (
 )
 from verstehen.store.graph import GraphStore
 from verstehen.store.model_identity import ModelIdentity
-from verstehen.store.session_files import SessionFilesStore
+from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.sessions import Session, SessionKind, SessionsStore
 from verstehen.store.settings import Settings, SettingsStore, ToolSettings
 from verstehen.store.side_chats import SideThread
@@ -78,6 +83,7 @@ from verstehen.teaching.chat import (
     PROPOSE_SETTINGS_TOOL,
     build_chat,
 )
+from verstehen.teaching.compaction import active_compaction
 from verstehen.teaching.delivery import needs_send_to_user
 from verstehen.teaching.files.read import image_blobs_exist
 from verstehen.teaching.files.tools import file_tools
@@ -106,7 +112,7 @@ from verstehen.teaching.practice.state import (
 )
 from verstehen.teaching.practice.tools import build_practitioner, create_practice_gate
 from verstehen.teaching.prober import build_prober
-from verstehen.teaching.prompts import compose_instructions
+from verstehen.teaching.prompts import compose_instructions, folder_instructions_block
 from verstehen.teaching.questions.inputs import (
     DismissInput,
     QuestionAnswer,
@@ -194,6 +200,7 @@ class TurnState:
     response: AssistantEntry | None = None
     saved: list[Entry] = field(default_factory=list)
     dropped: set[str] = field(default_factory=set)
+    first_appended_id: str | None = None
     role: TurnRole = "prober"
 
     @property
@@ -268,13 +275,12 @@ class TurnService:
             self.sessions_store,
             self.entries_store,
             self.settings_store,
-            self.data_dir,
             self.resolver_service,
             self.provider_policy,
             self.runtimes,
             self.notifications,
             self.provider_events,
-            self.prompt_edit_lock,
+            self.turn_instructions,
         )
 
     @staticmethod
@@ -518,9 +524,7 @@ class TurnService:
 
     async def fits_side_context(self, state: TurnState, entries: list[Entry]) -> bool:
         assert state.resolved is not None
-        instructions = await compose_instructions(
-            self.settings_store, self.data_dir, state.role, self.prompt_edit_lock
-        )
+        instructions = await self.turn_instructions(state.session_id, state.role)
         compaction_limit = await self.settings_store.read_compaction_limit()
         request = [entry for entry in entries if entry.entry_id not in state.dropped]
         return side_context_fits(
@@ -559,6 +563,7 @@ class TurnService:
             )
             if not appends:
                 return None
+            state.first_appended_id = appends[0].entry_id
             await self.entries_store.append(state.session_id, appends)
             opening = appends[0]
             if (
@@ -629,10 +634,8 @@ class TurnService:
     async def build_agent(self, state: TurnState) -> None:
         assert state.resolved is not None
         role = state.role
-        instructions = await compose_instructions(
-            self.settings_store, self.data_dir, role, self.prompt_edit_lock
-        )
-        instructions += await self.attached_files_block(state.session_id)
+        await self.sync_attached_files(state)
+        instructions = await self.turn_instructions(state.session_id, role)
         settings = await self.settings_store.read()
         model = UsageModel(
             state.resolved,
@@ -650,7 +653,7 @@ class TurnService:
         config = ConversationAgentConfig(
             model=model,
             instructions=instructions,
-            settings=state.resolved.settings,
+            settings=state.resolved.session_settings(state.session_id),
             toolsets=(plugins,) if plugins is not None else (),
             capabilities=()
             if state.resolved.kind == "antigravity"
@@ -674,13 +677,92 @@ class TurnService:
                 state.resolved.model,
             )
 
-    async def attached_files_block(self, session_id: str) -> str:
-        """The session's attached paths for the agent; empty when none, so prompts stay cached."""
+    async def sync_attached_files(self, state: TurnState) -> None:
+        """Keep the turn's initial attached files in instructions; append mid-session changes."""
         roots = (
-            await self.session_files_store.roots(session_id)
+            await self.session_files_store.roots(state.session_id)
             if self.session_files_store
             else []
         )
+        compaction = active_compaction(state.entries)
+        key = (state.role, compaction.entry_id if compaction is not None else None)
+        current = state.runtime.attached_files
+        if current is None or current.prefix_key != key:
+            state.runtime.attached_files = AttachedFilesState(
+                prefix_key=key,
+                initial_roots=list(roots),
+                announced_roots=list(roots),
+            )
+            return
+        prev_keys = {(item.kind, item.path) for item in current.announced_roots}
+        next_keys = {(item.kind, item.path) for item in roots}
+        added = [item for item in roots if (item.kind, item.path) not in prev_keys]
+        removed = [
+            item
+            for item in current.announced_roots
+            if (item.kind, item.path) not in next_keys
+        ]
+        if not added and not removed:
+            current.announced_roots = list(roots)
+            return
+        sections = ["[Attached session files updated]"]
+        if added:
+            sections.append(
+                "Added (inspect read-only with ls, read, find, grep, pdf and visual):\n"
+                + "\n".join(
+                    f"- {item.kind.capitalize()}: {item.path}" for item in added
+                )
+            )
+        if removed:
+            sections.append(
+                "Removed (no longer attached to this session):\n"
+                + "\n".join(
+                    f"- {item.kind.capitalize()}: {item.path}" for item in removed
+                )
+            )
+        if state.first_appended_id is not None:
+            anchor_id: str | None = state.first_appended_id
+            before = True
+        else:
+            anchor_id = next(
+                (
+                    entry.entry_id
+                    for entry in reversed(state.entries)
+                    if entry.entry_id not in state.dropped
+                ),
+                None,
+            )
+            before = False
+        if anchor_id is not None:
+            current.updates.append((anchor_id, before, "\n".join(sections)))
+        current.announced_roots = list(roots)
+
+    async def turn_instructions(self, session_id: str, role: TurnRole) -> str:
+        """The role's prompt, then the session's attached files and its folders' instructions."""
+        instructions = await compose_instructions(
+            self.settings_store, self.data_dir, role, self.prompt_edit_lock
+        )
+        pinned = self.runtimes.get(session_id).attached_files
+        roots = (
+            pinned.initial_roots
+            if pinned is not None and pinned.prefix_key[0] == role
+            else None
+        )
+        instructions += await self.attached_files_block(session_id, roots=roots)
+        return instructions + folder_instructions_block(
+            await self.graph_store.folder_instructions(session_id)
+        )
+
+    async def attached_files_block(
+        self, session_id: str, *, roots: Sequence[AttachedPath] | None = None
+    ) -> str:
+        """The session's attached paths for the agent; empty when none, so prompts stay cached."""
+        if roots is None:
+            roots = (
+                await self.session_files_store.roots(session_id)
+                if self.session_files_store
+                else []
+            )
         if not roots:
             return ""
         lines = [f"- {item.kind.capitalize()}: {item.path}" for item in roots]
@@ -880,12 +962,18 @@ class TurnService:
         reply = progress.reply
         assert state.resolved is not None
         model = state.resolved.identity
+        file_updates = (
+            tuple(state.runtime.attached_files.updates)
+            if state.runtime.attached_files is not None
+            else ()
+        )
         history = to_llm_messages(
             state.entries,
             model=model,
             drops=state.dropped,
             data_dir=self.data_dir,
             accepts_images=state.resolved.accepts_images,
+            file_updates=file_updates,
         )
         async with state.agent.iter(
             message_history=history, usage_limits=UsageLimits(request_limit=None)

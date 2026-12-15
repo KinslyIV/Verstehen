@@ -12,7 +12,7 @@
 		Search,
 		Terminal
 	} from '@lucide/svelte';
-	import type { SessionItem } from '#lib/api/client.js';
+	import type { SessionItem, SourceFolder } from '#lib/api/client.js';
 	import { forgetCodeSession } from '#lib/code/live-terminals.svelte.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
@@ -31,6 +31,7 @@
 		folderHoldsNoSources
 	} from '#lib/graph/source-organization.js';
 	import { newSessionQuery, type NewSessionMode } from './new-session-query.js';
+	import FolderInstructionsDialog from './folder-instructions-dialog.svelte';
 	import NewFolderRow from './new-folder-row.svelte';
 	import RenameSession from './rename-session.svelte';
 	import SidebarFolderRow from './sidebar-folder-row.svelte';
@@ -83,6 +84,7 @@
 	const walkedId = $derived(walked === null ? null : (shown[walked]?.id ?? null));
 	let deleting = $state<SessionItem | null>(null);
 	let filesFolder = $state<{ id: string; name: string } | null>(null);
+	let instructionsFolder = $state<SourceFolder | null>(null);
 	let renaming = $state<string | null>(null);
 	let renamingFolder = $state<string | null>(null);
 	let creatingIn = $state<{ parentId: string | null } | null>(null);
@@ -397,6 +399,7 @@
 				onnewsubfolder={() => startSubfolder(row.folder.id)}
 				onnewsession={(mode) => startSessionIn(row.folder.id, mode)}
 				onfiles={() => (filesFolder = { id: row.folder.id, name: row.folder.name })}
+				oninstructions={() => (instructionsFolder = row.folder)}
 				ondelete={() => deleteFolder(row.folder.id)}
 				ondragitem={(item) => drop.drag(item)}
 			/>
@@ -436,4 +439,13 @@
 {/if}
 {#if filesFolder}
 	<FolderFilesDialog folder={filesFolder} onclose={() => (filesFolder = null)} />
+{/if}
+{#if instructionsFolder}
+	{@const folder = instructionsFolder}
+	<FolderInstructionsDialog
+		{folder}
+		onsave={(instructions) =>
+			folders.change({ action: 'set-folder-instructions', id: folder.id, instructions })}
+		onclose={() => (instructionsFolder = null)}
+	/>
 {/if}

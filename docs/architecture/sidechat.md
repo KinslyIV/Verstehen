@@ -38,7 +38,11 @@ message), `lesson-selection.svelte` and `selection.ts` (select teacher text → 
 - **The lesson document** starts at the active compaction's kept entry and leaves out the private
   summary; an open question from before the cut stays in it. Each answer pairs with the question
   call before it, not a later reuse of its `tool_call_id`, and open options and `multiSelect` are
-  read through the same parser as the dock.
+  read through the same parser as the dock. For prompt-cache reuse across follow-ups, `SideChatService`
+  freezes the initial `<lesson>` snapshot in the helper's `instructions` (resetting after a
+  compaction), appends only new lesson entries as `<lesson-update>` on follow-up turns, keeps each
+  exchange's `working` text attached to that exchange, and passes `session_id` to `stream_side_answer`
+  for sticky ChatGPT cache routing.
 - **Options are lettered like the cards.** Open single-select questions list `- A. label` in the
   displayed (shuffled for quizzes) order, answered ones prefix `A. ` to each lettered option (saved
   `option_order`, else the older-answer rule in [teaching](teaching.md)); other questions keep

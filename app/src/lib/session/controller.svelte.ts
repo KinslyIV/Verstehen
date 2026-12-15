@@ -33,6 +33,7 @@ import { models } from '#lib/models/catalog.svelte.js';
 import { acceptsImages } from '#lib/models/picks.js';
 import { ComposerImages, TEXT_ONLY_NOTICE, type ReadyImage } from './composer-images.svelte.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
+import { SessionNotesController } from '#lib/files/notes.svelte.js';
 import { MAX_REFERENCES, sameReference } from '#lib/references/reference.js';
 import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
@@ -143,6 +144,8 @@ export class SessionController {
 	readonly side: SideChatFeed;
 	/** The attached files and viewer; desktop clients only. */
 	files = $state.raw<SessionFilesController | null>(null);
+	/** The learner's open Markdown notes; desktop clients only, never read by the tutor. */
+	notes = $state.raw<SessionNotesController | null>(null);
 	/** The open question's unsubmitted text, mirrored by the dock for side asks. */
 	working = '';
 	private steers = $state<{ id: string; text: string }[]>([]);
@@ -180,6 +183,7 @@ export class SessionController {
 			? (record.running_accepts_images ?? this.runAcceptsImages)
 			: null;
 		if (!this.files && clientMode() !== 'remote') this.files = new SessionFilesController(this.id);
+		if (!this.notes && clientMode() !== 'remote') this.notes = new SessionNotesController(this.id);
 		this.saved = record.entries;
 		this.live = this.live.filter(
 			(entry) => !ids.has(entry.entry_id) && (record.turn_in_flight || entry.kind !== 'tool_result')
@@ -745,6 +749,7 @@ export class SessionController {
 		this.jobs.dispose();
 		this.side.dispose();
 		this.files?.dispose();
+		this.notes?.dispose();
 		this.images.clear();
 		this.lifetime.abort();
 	}

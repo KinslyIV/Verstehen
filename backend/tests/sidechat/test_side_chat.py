@@ -35,7 +35,10 @@ from verstehen.sidechat.segments import (
     side_segments,
 )
 from verstehen.sidechat.service import SIZE_ERROR, SideChatRefused, SideChatService
-from verstehen.sidechat.turns import side_chat_model_turns
+from verstehen.sidechat.turns import (
+    side_chat_lesson_instructions,
+    side_chat_model_turns,
+)
 from verstehen.store.entries import (
     AssistantEntry,
     MarkerEntry,
@@ -466,22 +469,33 @@ def test_lesson_includes_delivered_send_to_user_prose_but_excludes_failed_output
     )
 
 
-def test_model_turns_include_lesson_only_in_first_turn_and_replay_stopped_and_failed_answers():
+def test_model_turns_replay_stopped_failed_and_per_exchange_extras():
+    first_user = SideExchange(role="user", text="why", quotes=["highlight"])
+    last_user = SideExchange(role="user", text="help")
     thread = SideThread(
         id="side_first",
         anchor=SideAnchor(entry_id="first", block_text="passage"),
         messages=[
-            SideExchange(role="user", text="why", quotes=["highlight"]),
+            first_user,
             SideExchange(role="assistant", text="partial", stopped=True),
             SideExchange(role="user", text="again"),
             SideExchange(role="assistant", text="failed partial", error="failure"),
-            SideExchange(role="user", text="help"),
+            last_user,
         ],
     )
-    turns = side_chat_model_turns(thread, "lesson", " draft ")
+    assert side_chat_lesson_instructions("base", "lesson") == (
+        "base\n\n---\n\n<lesson>\nlesson\n</lesson>"
+    )
+    turns = side_chat_model_turns(
+        thread,
+        " draft ",
+        exchange_extras={
+            first_user.id: "Learner's current working (not submitted):\nold"
+        },
+    )
     assert (
         turns[0].text
-        == "<lesson>\nlesson\n</lesson>\n\nThe learner opened this side question on the following passage of the lesson:\n\n<passage>\npassage\n</passage>\n\nThe learner highlighted:\n\n<quote>\nhighlight\n</quote>\n\nSide question: why"
+        == "The learner opened this side question on the following passage of the lesson:\n\n<passage>\npassage\n</passage>\n\nThe learner highlighted:\n\n<quote>\nhighlight\n</quote>\n\nSide question: why\n\nLearner's current working (not submitted):\nold"
     )
     assert turns[1].text == "partial\n\n(The learner stopped this answer here.)"
     assert turns[3].text == "failed partial\n\n(This answer failed before it finished.)"
@@ -489,7 +503,7 @@ def test_model_turns_include_lesson_only_in_first_turn_and_replay_stopped_and_fa
         turns[-1].text
         == "Side question: help\n\nLearner's current working (not submitted):\ndraft"
     )
-    assert all("<lesson>" not in turn.text for turn in turns[1:])
+    assert all("<lesson>" not in turn.text for turn in turns)
 
 
 @pytest.mark.parametrize(
@@ -1352,5 +1366,84 @@ def test_coalesced_text_flushes_first_update_now_and_the_rest_after_the_cooldown
         assert sent[-1] == "abcde" and coalesced.timer is None
         await asyncio.sleep(TEXT_COOLDOWN_SECONDS * 3)
         assert sent == ["a", "abc", "abcd", "abcde"]
+
+    asyncio.run(scenario())
+
+
+def test_side_chat_freezes_lesson_in_instructions_and_appends_deltas_and_working(
+    tmp_path: Path,
+):
+    async def scenario():
+        calls: list[tuple[str, list[str]]] = []
+
+        async def stream(messages: list[ModelMessage], info: AgentInfo):
+            texts = [
+                str(part.content)
+                for message in messages
+                for part in message.parts
+                if isinstance(part, UserPromptPart)
+            ]
+            calls.append((info.instructions or "", texts))
+            yield f"answer {len(calls)}"
+
+        async with side_context(tmp_path, FunctionModel(stream_function=stream)) as (
+            service,
+            turns,
+            session_id,
+            _,
+        ):
+            thread = await finish(
+                service,
+                session_id,
+                await service.ask(session_id, ask_input(working="first draft")),
+            )
+            await turns.entries_store.append(
+                session_id,
+                [
+                    UserEntry(text="New learner input"),
+                    prose("Second teacher paragraph", "second"),
+                ],
+            )
+            await finish(
+                service,
+                session_id,
+                await service.ask(
+                    session_id,
+                    SideAskInput(
+                        thread_id=thread.id, text="Follow-up?", working="second draft"
+                    ),
+                ),
+            )
+            compacted = new_compaction_marker(
+                "summary",
+                prose("Teacher", "first"),
+                prose("Second teacher paragraph", "second"),
+                100,
+                "fake",
+            )
+            await turns.entries_store.append(session_id, [compacted])
+            await finish(
+                service,
+                session_id,
+                await service.ask(
+                    session_id,
+                    SideAskInput(thread_id=thread.id, text="After compaction?"),
+                ),
+            )
+
+        first_instructions, first_users = calls[0]
+        second_instructions, second_users = calls[1]
+        third_instructions, third_users = calls[2]
+        assert "<lesson>\n### Teacher\n\nTeacher\n</lesson>" in first_instructions
+        assert second_instructions == first_instructions
+        assert len(first_users) == 1 and "<lesson>" not in first_users[0]
+        assert "first draft" in first_users[0]
+        assert second_users[0] == first_users[0]
+        assert "<lesson-update>" in second_users[1]
+        assert "Second teacher paragraph" in second_users[1]
+        assert "second draft" in second_users[1]
+        assert third_instructions != second_instructions
+        assert "Second teacher paragraph" in third_instructions
+        assert "<lesson-update>" not in third_users[-1]
 
     asyncio.run(scenario())

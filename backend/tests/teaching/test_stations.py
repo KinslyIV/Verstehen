@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -27,7 +28,13 @@ from verstehen.store.entries import (
     ToolCallPart,
     ToolResultEntry,
 )
-from verstehen.store.graph import GraphNode, GraphStore, ProvenancePoint
+from verstehen.store.graph import (
+    GraphNode,
+    GraphStore,
+    ProvenancePoint,
+    SourceFolder,
+    SourcePlacement,
+)
 from verstehen.store.migrate import migrate
 from verstehen.store.sessions import SessionsStore
 from verstehen.teaching.practice.state import (
@@ -86,26 +93,32 @@ class Lab:
         *,
         pose_error: bool = False,
         conclude_error: bool = False,
+        mode: str = "recall",
+        rung: str | None = None,
+        miss_class: str | None = None,
+        at: str = "2026-12-01T10:00:00Z",
     ) -> list[Entry]:
         self.calls += 1
         n = self.calls
-        arguments: dict = {"statement": "s", "mode": "recall", "modelSolution": "m"}
+        arguments: dict = {"statement": "s", "mode": mode, "modelSolution": "m"}
         if target is not None:
             arguments["target"] = target
+        concluded = {"outcome": outcome, "rung": rung, "missClass": miss_class}
         return [
-            assistant_calling(("problem", f"p{n}", arguments)),
+            assistant_calling(("problem", f"p{n}", arguments), id=f"problem-{n}"),
             ToolResultEntry(
                 tool_call_id=f"p{n}",
                 tool_name="problem",
                 text="ok",
                 is_error=pose_error,
             ),
-            assistant_calling(("conclude", f"c{n}", {"outcome": outcome})),
+            assistant_calling(("conclude", f"c{n}", concluded)),
             ToolResultEntry(
                 tool_call_id=f"c{n}",
                 tool_name="conclude",
                 text="ok",
                 is_error=conclude_error,
+                created_at=datetime.fromisoformat(at),
             ),
         ]
 
@@ -497,16 +510,23 @@ def test_the_stations_api_lists_lessons_and_returns_one_plan(tmp_path: Path):
                 "summary": "About a",
                 "status": "ready",
                 "resume_session_id": None,
+                "problems": 0,
+                "last_practiced": None,
                 "ideas": [
                     {
                         "id": "n1",
                         "name": "Limit",
                         "statement": "Limits exist.",
                         "solved": 0,
+                        "modes": {"recall": 0, "discrimination": 0, "composition": 0},
+                        "independent": 0,
+                        "with_hints": 0,
+                        "last_practiced": None,
                     }
                 ],
             }
         ]
+        assert (body["folder_id"], body["attempts"]) == (None, [])
         for missing in ("absent", chat, bare):
             assert client.get(f"/api/stations/{missing}").status_code == 404
 
@@ -572,3 +592,92 @@ def test_a_station_session_keeps_its_title_and_other_sessions_still_get_one(
             assert started == [plain.id]
 
     asyncio.run(scenario())
+
+
+def test_attempts_keep_mode_outcome_rung_and_miss_class_newest_first(tmp_path: Path):
+    async def scenario(lab: Lab):
+        session = await lab.lesson([*plan(["a"]), teacher("m1", "a")])
+        await lab.idea("n1", (session, "m1"))
+        await lab.idea("n2", (session, "m1"))
+        practice = await lab.practice(
+            *await lab.pose_and_conclude(["n1"], "solved", at="2026-12-01T10:00:00Z"),
+            *await lab.pose_and_conclude(
+                ["n1"],
+                "solvedWithHints",
+                mode="composition",
+                rung="R2",
+                miss_class="cue",
+                at="2026-12-03T10:00:00Z",
+            ),
+            *await lab.pose_and_conclude(
+                ["n1"], "movedOn", mode="discrimination", at="2026-12-02T10:00:00Z"
+            ),
+            *await lab.pose_and_conclude(["n2"], "dismissed"),
+        )
+        result = await stations_of(lab, session)
+        assert [
+            (a.problem_entry_id, a.mode, a.outcome, a.rung, a.miss_class)
+            for a in result.attempts
+        ] == [
+            ("problem-2", "composition", "solvedWithHints", "R2", "cue"),
+            ("problem-3", "discrimination", "movedOn", None, None),
+            ("problem-1", "recall", "solved", None, None),
+        ]
+        assert {a.session_id for a in result.attempts} == {practice}
+        station = result.stations[0]
+        n1, n2 = station.ideas
+        assert n1.modes.model_dump() == {
+            "recall": 1,
+            "discrimination": 1,
+            "composition": 1,
+        }
+        assert (n1.solved, n1.independent, n1.with_hints) == (2, 1, 1)
+        assert n1.last_practiced == datetime.fromisoformat("2026-12-03T10:00:00Z")
+        assert (n2.last_practiced, n2.modes.recall) == (None, 0)
+        assert (station.problems, station.last_practiced) == (3, n1.last_practiced)
+
+    run(scenario, tmp_path)
+
+
+def test_a_problem_on_several_ideas_counts_once_for_its_station(tmp_path: Path):
+    async def scenario(lab: Lab):
+        session = await lab.lesson(
+            [*plan(["a", "b"]), teacher("m1", "a"), teacher("m2", "b")]
+        )
+        await lab.idea("n1", (session, "m1"))
+        await lab.idea("n2", (session, "m1"))
+        await lab.idea("n3", (session, "m2"))
+        await lab.practice(
+            *await lab.pose_and_conclude(["n1", "n2", "n3"], "solved"),
+        )
+        result = await stations_of(lab, session)
+        assert [s.problems for s in result.stations] == [1, 1]
+        assert [i.modes.recall for s in result.stations for i in s.ideas] == [1, 1, 1]
+        assert len(result.attempts) == 1
+
+    run(scenario, tmp_path)
+
+
+def test_attempts_on_ideas_outside_the_plan_are_left_out(tmp_path: Path):
+    async def scenario(lab: Lab):
+        session = await lab.lesson([*plan(["a"]), teacher("m1", "a")])
+        await lab.idea("n1", (session, "m1"))
+        await lab.idea("elsewhere", ("other-lesson", "m9"))
+        await lab.practice(*await lab.pose_and_conclude(["elsewhere"], "solved"))
+        result = await stations_of(lab, session)
+        assert (result.attempts, result.stations[0].problems) == ([], 0)
+
+    run(scenario, tmp_path)
+
+
+def test_the_plan_names_the_lesson_folder(tmp_path: Path):
+    async def scenario(lab: Lab):
+        session = await lab.lesson([*plan(["a"])])
+        async with lab.graph.transaction() as ledger:
+            ledger.organization.folders.append(
+                SourceFolder(id="f", name="F", parent_id=None, created_at="x")
+            )
+            ledger.organization.placements[session] = SourcePlacement(folder_id="f")
+        assert (await stations_of(lab, session)).folder_id == "f"
+
+    run(scenario, tmp_path)

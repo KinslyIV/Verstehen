@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { selectedText, selectionSource } from '#lib/sidechat/selection.js';
 import AnsweredCard from './answered-card.svelte';
 import { buildAnswer, dismissedAnswer } from './question-core.js';
 import { parseQuestionInput } from './question-input.js';
@@ -76,4 +77,21 @@ test('dismissed_card_displays_the_skipped_question', async () => {
 	await expect
 		.element(screen.getByTestId('answered-card'))
 		.toHaveTextContent('What is two plus two? — skipped');
+});
+
+test('selecting_why_or_committed_answer_quotes_the_tutor_explanation_without_ui_labels', async () => {
+	const source = parseQuestionInput('probe', probeArguments)!;
+	const screen = await render(AnsweredCard, {
+		source,
+		entryId: 'tutor-q1',
+		answer: buildAnswer(source, { values: ['two'], confidence: 70 })
+	});
+	await screen.getByRole('button', { name: 'Why' }).click();
+	const why = screen.getByTestId('answered-why').element();
+	const selection = window.getSelection()!;
+	selection.selectAllChildren(why);
+	const found = selectionSource(selection, screen.container);
+	expect(found?.entryId).toBe('tutor-q1');
+	expect(selectedText(found!.range)).toBe(probeArguments.explanation);
+	selection.removeAllRanges();
 });

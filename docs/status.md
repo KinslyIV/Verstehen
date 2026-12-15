@@ -1,10 +1,34 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-13 (newer ChatGPT model versions, background job failures and frontend
-> simplification).
+> PRs. Last update: 2026-12-14 (prompt caching optimizations and per-turn cache hit stats).
 
 ## Where we are
+
+- **Prompt caching optimizations & per-turn cache hit stats:** ChatGPT session turns and Side Chat
+  answers now send sticky `session_id` routing headers and `openai_prompt_cache_key`; Side Chat
+  freezes the initial `<lesson>` in helper `instructions` and appends `<lesson-update>` deltas and
+  per-exchange working notes; mid-session file attachments append `[Attached session files updated]`
+  without mutating the system prompt; Antigravity idle eviction is raised from 5 to 15 minutes; and
+  the Session stats Turns popover shows per-turn cache hit percentages. See
+  [providers](architecture/providers.md), [sidechat](architecture/sidechat.md), and
+  [session](architecture/session.md).
+
+- **[Folder instructions and practice history](plans/folder-instructions-and-practice-history.md)**:
+  a sidebar folder's **Instructions…** holds synced Markdown that Teaching, Practice and Chat
+  sessions in it and below follow from their next turn (nearer folder wins; Code excluded).
+  Station Practice launches go to the lesson's folder and break ties by oldest practice, and the
+  page shows problems, last practice, per-idea counts and an attempt history that opens each
+  problem. An empty migration (0024) makes older peers refuse the sync handshake. Its decisions
+  wait in [decisions](decisions.md#waiting-for-your-review).
+
+- **[Markdown notes](plans/markdown-notes.md):** desktop sessions have a Notes tab that edits
+  local Markdown files with Milkdown Crepe (including live Mermaid diagram previews and `/mermaid`),
+  with autosave, conflict handling, pasted images, **New note here** on folders in Files, and an
+  explicit **Extract** into the knowledge graph. **Symbol** (Ctrl+Shift+M) searches math symbols
+  by name, command or ML term (including custom symbols added via Chat's `propose_settings_change`)
+  and inserts them as inline math. The desktop right panel now runs
+  full-height with its tabs in the top bar (up to 80% wide). See [session](architecture/session.md).
 
 - **ChatGPT failures** say when the account's usage limit is reached, and the log records the
   provider error behind "could not be reached".

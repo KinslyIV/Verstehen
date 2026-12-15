@@ -936,3 +936,74 @@ def test_the_routes_map_results_to_status_codes(tmp_path: Path):
         assert client.post(f"{base}/nope/dismiss").status_code == 404
         dismissed = client.post(f"{base}/two/dismiss")
         assert dismissed.json()["items"] == [{"id": "item-1", "status": "dismissed"}]
+
+
+def test_applying_and_removing_math_symbols_with_stale_check(tmp_path: Path):
+    async def check(lesson: Lesson):
+        assert await lesson.statuses("item-1", "item-2") == ["applied", "applied"]
+        saved = (await lesson.turns.settings_store.read()).math_symbols
+        assert [s.model_dump() for s in saved] == [
+            {
+                "name": "entails",
+                "latex": "\\models",
+                "aliases": ["semantic entailment"],
+            },
+            {"name": "proves", "latex": "\\vdash", "aliases": ["derives"]},
+        ]
+
+    run(
+        tmp_path / "apply",
+        [
+            {
+                "type": "math_symbol_set",
+                "name": "entails",
+                "latex": "\\models",
+                "aliases": ["semantic entailment"],
+            },
+            {
+                "type": "math_symbol_set",
+                "name": "proves",
+                "latex": "\\vdash",
+                "aliases": ["derives"],
+            },
+        ],
+        check,
+    )
+
+    async def check_stale_and_remove(lesson: Lesson):
+        await lesson.turns.settings_store.write(
+            Settings.model_validate(
+                {
+                    "math_symbols": [
+                        {
+                            "name": "already there",
+                            "latex": "\\models",
+                            "aliases": ["models"],
+                        }
+                    ]
+                }
+            ),
+            fields={"math_symbols"},
+        )
+        outcome = await lesson.apply("item-1")
+        assert isinstance(outcome, ProposalOutcome)
+        (item,) = outcome.items
+        assert item.status == "stale"
+        assert item.current == {
+            "name": "already there",
+            "latex": "\\models",
+            "aliases": ["models"],
+        }
+
+    run(
+        tmp_path / "stale",
+        [
+            {
+                "type": "math_symbol_set",
+                "name": "entails",
+                "latex": "\\models",
+                "aliases": [],
+            }
+        ],
+        check_stale_and_remove,
+    )

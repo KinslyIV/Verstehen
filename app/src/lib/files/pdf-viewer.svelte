@@ -98,6 +98,7 @@
 	const visible = new SvelteSet<number>();
 	let observer: IntersectionObserver | undefined;
 	let pendingRevealPage: number | null = null;
+	let programmaticScrollTop: number | null = null;
 
 	const numPages = $derived(doc?.numPages ?? 0);
 	const activeMatch = $derived(
@@ -177,6 +178,7 @@
 			sizes = [];
 			outline = [];
 			result = null;
+			programmaticScrollTop = null;
 			scheduleCleanup();
 		};
 	});
@@ -258,7 +260,7 @@
 			const mark = highlightPage(number);
 			if (pendingRevealPage === number) {
 				pendingRevealPage = null;
-				if (mark) scrollMarkIntoView(mark);
+				if (mark) scrollMarkIntoView(mark, number);
 			}
 		} catch {
 			if (!entry.cancelled) unloadPage(number);
@@ -273,7 +275,7 @@
 		return highlightPageMatches(layer, query, occurrence);
 	}
 
-	function scrollMarkIntoView(mark: HTMLElement) {
+	function scrollMarkIntoView(mark: HTMLElement, pageNumber?: number) {
 		if (!scroller) return;
 		const rect = mark.getBoundingClientRect();
 		const box = scroller.getBoundingClientRect();
@@ -281,6 +283,11 @@
 		const visibleLeft = box.left + scroller.clientLeft;
 		const visibleRight = visibleLeft + scroller.clientWidth;
 		scroller.scrollTop += rect.top - visibleTop - scroller.clientHeight / 3;
+		programmaticScrollTop = scroller.scrollTop;
+		if (pageNumber != null && pageNumber !== currentPage) {
+			currentPage = pageNumber;
+			onstatechange({ page: pageNumber });
+		}
 		if (rect.left < visibleLeft || rect.right > visibleRight) {
 			scroller.scrollLeft += rect.left - visibleLeft - (scroller.clientWidth - rect.width) / 2;
 		}
@@ -298,7 +305,7 @@
 		const match = activeMatch;
 		if (!match) return;
 		const mark = pageEls[match.page - 1]?.querySelector<HTMLElement>('mark.pdf-match-active');
-		if (mark) return scrollMarkIntoView(mark);
+		if (mark) return scrollMarkIntoView(mark, match.page);
 		pendingRevealPage = rendered.get(match.page)?.ready ? null : match.page;
 		jumpTo(match.page);
 	}
@@ -323,6 +330,7 @@
 		const element = pageEls[number - 1];
 		if (!scroller || !element) return;
 		scroller.scrollTop = element.offsetTop - 8;
+		programmaticScrollTop = scroller.scrollTop;
 		currentPage = number;
 	}
 
@@ -338,6 +346,10 @@
 		scrollFrame = requestAnimationFrame(() => {
 			scrollFrame = 0;
 			if (!scroller) return;
+			if (programmaticScrollTop !== null) {
+				if (Math.abs(scroller.scrollTop - programmaticScrollTop) < 2) return;
+				programmaticScrollTop = null;
+			}
 			const probe = scroller.scrollTop + scroller.clientHeight / 3;
 			let found = 1;
 			for (let index = 0; index < pageEls.length; index++) {
@@ -353,13 +365,16 @@
 
 	async function setScale(next: number, fit: boolean) {
 		if (!scroller) return;
+		const clamped = clampZoom(next);
+		if (fitting === fit && Math.abs(scale - clamped) < 0.001) return;
 		const ratio = scroller.scrollTop / Math.max(scroller.scrollHeight, 1);
 		fitting = fit;
-		scale = clampZoom(next);
+		scale = clamped;
 		onstatechange({ zoom: fit ? undefined : scale });
 		for (const number of [...rendered.keys()]) unloadPage(number);
 		await tick();
 		scroller.scrollTop = ratio * scroller.scrollHeight;
+		if (programmaticScrollTop !== null) programmaticScrollTop = scroller.scrollTop;
 		syncRendering();
 	}
 

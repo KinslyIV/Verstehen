@@ -26,7 +26,8 @@
 		askDisabledReason,
 		canSideChat = false,
 		onask,
-		onsidechat
+		onsidechat,
+		oneditnote
 	}: {
 		files: SessionFilesController;
 		emptyMessage?: string;
@@ -35,6 +36,8 @@
 		canSideChat?: boolean;
 		onask?: (reference: FileReference) => void;
 		onsidechat?: (quote: string) => void;
+		/** Opens a Markdown file in Notes; the Files viewer stays read-only. */
+		oneditnote?: (path: string) => void;
 	} = $props();
 	let documentEl = $state<HTMLElement | null>(null);
 	const active = $derived(files.tabs.find((tab) => tab.path === files.activePath));
@@ -63,7 +66,7 @@
 {/snippet}
 
 <div class="flex h-full min-h-0 flex-col" data-testid="files-panel">
-	<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1.5">
+	<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1">
 		<Button
 			variant="ghost"
 			size="icon-xs"
@@ -123,7 +126,7 @@
 						role="tab"
 						aria-selected={tab.path === files.activePath}
 						title={tab.path}
-						class="max-w-48 truncate py-1.5 pr-1 pl-3"
+						class="max-w-48 truncate py-1 pr-1 pl-2.5"
 						onclick={() => files.setActiveTab(tab.path)}
 					>
 						{fileName(tab.path)}
@@ -154,8 +157,8 @@
 	{:else}
 		<div class="flex min-h-0 flex-1">
 			{#if files.treeOpen}
-				<aside class="w-56 shrink-0 overflow-y-auto border-r">
-					<FileTree {files} />
+				<aside class="w-48 shrink-0 overflow-y-auto border-r">
+					<FileTree {files} {oneditnote} />
 				</aside>
 			{/if}
 			<section bind:this={documentEl} class="min-w-0 flex-1" aria-label="Document">

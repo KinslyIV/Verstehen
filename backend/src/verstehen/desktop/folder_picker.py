@@ -8,6 +8,8 @@ from typing import Any
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 from PySide6.QtWidgets import QFileDialog, QWidget
 
+MARKDOWN_FILTER = "Markdown (*.md *.markdown)"
+
 
 def choose_project_folder(parent: QWidget | None, start_dir: str) -> str:
     """Ask the user for a project directory; an empty string means cancelled."""
@@ -17,6 +19,28 @@ def choose_project_folder(parent: QWidget | None, start_dir: str) -> str:
 def choose_files(parent: QWidget | None, start_dir: str) -> list[str]:
     """Ask the user for any number of files; an empty list means cancelled."""
     chosen, _filter = QFileDialog.getOpenFileNames(parent, "Choose files", start_dir)
+    return chosen
+
+
+def choose_note(parent: QWidget | None, start_dir: str) -> str:
+    """Ask the user for an existing Markdown note; an empty string means cancelled."""
+    chosen, _filter = QFileDialog.getOpenFileName(
+        parent, "Open note", start_dir, MARKDOWN_FILTER
+    )
+    return chosen
+
+
+def choose_new_note(parent: QWidget | None, start_dir: str) -> str:
+    """Ask the user to name a note; choosing an existing note opens it rather than replacing it."""
+    chosen, _filter = QFileDialog.getSaveFileName(
+        parent,
+        "New note",
+        start_dir,
+        MARKDOWN_FILTER,
+        options=QFileDialog.Option.DontConfirmOverwrite,
+    )
+    if chosen and Path(chosen).suffix.lower() not in {".md", ".markdown"}:
+        return f"{chosen}.md"
     return chosen
 
 
@@ -123,3 +147,21 @@ class DesktopFilePicker(DesktopDialogPicker[list[str]]):
 
     async def __call__(self) -> list[str]:
         return await super().__call__() or []
+
+
+class DesktopNotePicker:
+    """The native open and new-note dialogs; each resolves to None on cancel."""
+
+    def __init__(self, parent: QWidget | None = None, start_dir: str | None = None):
+        self._open = DesktopDialogPicker[str](parent, choose_note, start_dir)
+        self._create = DesktopDialogPicker[str](parent, choose_new_note, start_dir)
+
+    async def open(self) -> str | None:
+        return await self._open()
+
+    async def create(self) -> str | None:
+        return await self._create()
+
+    def abort_all(self) -> None:
+        self._open.abort_all()
+        self._create.abort_all()

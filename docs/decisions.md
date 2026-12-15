@@ -14,6 +14,21 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Desktop Notes ([plan](plans/markdown-notes.md))**
+
+- Remember up to 12 tabs per session, matching Files. Use local SQLite so they survive a
+  restart. Paired devices need matching schema versions even though the tabs stay local.
+- Limit the visual editor to UTF-8 `.md` and `.markdown` files up to 2 MiB to keep editing
+  responsive. Selecting an existing file in New opens it without truncating it.
+- Put pasted images in a sibling `<note>.assets` directory so Markdown links stay portable.
+  Move that directory with the note when moving files outside the app.
+- Use the path relative to home (or the filesystem root elsewhere) as the extraction source.
+  This distinguishes same-named notes in different folders and includes the folder names in
+  the graph and extraction prompt. A filename alone would combine unrelated notes.
+- The math symbol picker inserts after a selected text range or formula instead of replacing
+  it, so nothing typed is lost; Ctrl+Z still undoes the insertion. In a code or math block it
+  inserts the raw command, and its Ctrl+Shift+M replaces CodeMirror's lint panel shortcut there.
+
 **Frontend ([plan](plans/simplification.md#5-frontend))**
 
 - Let responsive CSS size the question card. LearnHarness at `069a6a11` measures copies of the
@@ -91,9 +106,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **In the model's answer JSON the quotes are one string, `quotes`, after the other fields**, and
   dismissed answers send none. Alternative: an array of quote strings. Consequence: one string is
   easiest for the model to read and keeps older output byte-identical.
-- **Question and problem text is quotable (the question with its context, the problem statement),
-  not answer options or the Why.** Alternative: the whole card. Consequence: options stay plain
-  click targets, and the learner's own answer is never quoted as the tutor's.
+- **Question, problem, Why explanation, and explain reference-answer text are quotable, not answer
+  options or the learner's own answer.** Alternative: the whole card. Consequence: options stay
+  plain click targets, tutor explanations can be quoted into Ask / Side chat, and the learner's own
+  answer is never quoted as the tutor's.
 - **A selection spilling past tutor text is clipped to it**, as in LH; one ending in another tutor
   message still offers nothing. Alternative: require both ends inside. Consequence: triple-clicking
   a question works.
@@ -164,9 +180,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **New-session model selection derives an effective pick for the current mode.** Mode buttons
   also clear an incompatible pick. Alternative: an effect after rendering. Consequence: display,
   image admission and session creation always use a compatible pick, with no effect writing state.
-- **An idle `agy` process is closed after 5 minutes.** Alternative: keep it for the app's life.
-  Consequence: about 250 MB is freed per idle chat; the next message restarts it (about 2 s) and
-  sends the history again.
+- **An idle `agy` process is closed after 15 minutes.** Alternative: 5 minutes, or keep it for
+  the app's life. Consequence: about 250 MB stays allocated for up to 15 idle minutes per chat,
+  avoiding cold flattened history restores across short reading or thinking pauses.
 
 **Antigravity lessons ([plan](plans/antigravity-lessons.md)):**
 
@@ -232,6 +248,33 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Two devices deciding one card, or editing one idea, before syncing keep both sets of changes.** Alternative: settle decisions on one device, or a sync winner per idea. Consequence: the devices can show different wordings or outcomes ([known gap](roadmap.md#known-gaps)).
 - **Delayed peer half-nodes remain a reported sync limitation.** Alternative: invent logical-node tombstones or merge redirections in this feature. Consequence: old peer assertions can recreate removed ids until a separate protocol decision is implemented.
 
+**Folder instructions and practice history ([plan](plans/folder-instructions-and-practice-history.md))**
+
+- **Instructions live on the synced folder payload** (`graph_source_folders`), not in a new table.
+  Alternative: a separate synced table. Consequence: an edit replaces the folder row like a rename,
+  so two devices editing one folder offline can end with a duplicate folder, the same risk renames
+  already have. Migration 0024 is empty and only gates older peers.
+- **At most 10,000 characters per folder; saving blank text clears them.** Alternative: no limit.
+  Consequence: a long chain still adds bounded text to every turn.
+- **The prompt block names no folders.** Levels are labelled outermost to nearest, and the block
+  says the instructions sit within the tutor's rules and never change how tools work.
+  Alternative: include folder names. Consequence: renaming a folder does not change any prompt.
+- **Side-context and compaction budgets count attached files and folder instructions.** Before,
+  they counted only the base instructions. Consequence: a session with long folder instructions
+  compacts slightly earlier.
+- **A Station Practice launch uses the folder the lesson is in when the plan loaded.** If that folder
+  is deleted in between, the launch fails with the usual error and Retry; it is not silently
+  placed at the top level.
+- **History counts concluded attempts only.** Dismissed problems and problems never concluded are
+  left out; "independent" is outcome `solved`, "with hints" is `solvedWithHints`; last practice is
+  the time of the `conclude` result. A station's problem count counts a problem once even when it
+  targets several of its ideas.
+- **The plan sends every attempt once, with its targets**; the page groups them per idea. The
+  history shows no session titles. A row links to `/session/{id}?problem={assistant entry id}`,
+  which scrolls to and rings that problem.
+- **The Instructions… menu item is on every client, remote included**, because the text syncs
+  (unlike **Files…**, which is laptop-only).
+
 ## Constraints
 
 - **The Claude Code login is for personal use only.** Verstehen is never distributed with it.
@@ -270,8 +313,20 @@ alternative, and the consequence, until the user reviews them at the end of the 
   LH only cuts the first message.
 - **Legacy probe closings.** A trailing closing reply after the old `probe_done` acknowledgment
   can still owe a handoff. Earlier Verstehen releases saved that reply before starting the Teacher.
+- **Desktop Markdown notes.** LH has no note editor. A session's Notes tab edits local Markdown
+  files with Milkdown Crepe; a note grants no tutor access and is never an attachment, and only
+  **Extract** sends its saved text to LH's notes import (`importNotes`).
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
+- **Mid-session file attachment changes are append-only:** attached folders and files present at
+  the first turn of a role (or after a compaction) live in the system prompt's
+  `## Attached session files` block; adding or removing files mid-session keeps the system prompt
+  unchanged and appends `[Attached session files updated]` before the next turn's message so the
+  prompt cache prefix stays warm, refreshing the system prompt on role switch or compaction. LH
+  has no attached session-files list in turn instructions.
+- **Session stats show per-turn cache hit rate** alongside steps and plan cost in the Turns
+  popover whenever the session has positive cache reads or a turn wrote cache; LH reports only a
+  session-wide rate.
 
 ### Teaching and questions
 
@@ -330,6 +385,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **A wake whose side-chat updates don't fit is refused for every provider** (LH: subscriptions only).
 - **The size check reserves a fixed 16,384 tokens**; LH uses the smaller of that and the model's
   maximum output, which our catalog doesn't have.
+- **Frozen `<lesson>` in helper instructions with append-only deltas and working:** Verstehen puts
+  the initial `<lesson>` snapshot in the helper's system instructions (refreshed after compaction),
+  appends only new lesson entries in `<lesson-update>` on follow-ups, and keeps each exchange's
+  `Learner's current working` attached to that exchange rather than mutating earlier turns or
+  re-embedding `<lesson>` in `message[0]`. This preserves prompt-cache prefix reuse across side-chat
+  follow-ups; LH rewrites `<lesson>` inside the first user message on every ask.
 
 ### Knowledge graph
 
@@ -374,6 +435,20 @@ alternative, and the consequence, until the user reviews them at the end of the 
   of the Practice session's `graph-context` marker. The plugin guesses Resume from overlapping
   ideas and waits for the learner to type; Verstehen resumes only through the saved link and sends
   the opening message at once. No AI sorting, moving, pinning, hiding, or grading.
+- **Launch order ties go to the idea practised longest ago** (never practised first, then station
+  order) after least solved first. Earlier outcomes are never added to the model's context.
+- **Practice history** on the page (counts per mode, independent vs with hints, every attempt
+  linking to its problem) is derived on read from existing practice entries, with no model calls
+  and no learner profile.
+- **A launched Practice session is placed in its lesson's folder**, so it inherits that folder's
+  files and instructions.
+
+### Folder instructions
+
+- **Verstehen-only** (LearnHarness has no folders). A sidebar folder's optional Markdown
+  instructions sync with the folder, apply to every Teaching (prober included), Practice and Chat
+  session in it or below it from the next turn, and the nearer folder takes precedence. Code
+  sessions never read them.
 
 ### General Chat agent
 
@@ -453,6 +528,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   `68078340` also reads the assistant frame). The SDK parser drops `stop_details` there; the
   learner then gets the generic refusal text.
 
+- **ChatGPT sticky prompt-cache routing:** ChatGPT session turns and side-chat answers send HTTP
+  header `session_id` and `openai_prompt_cache_key` set to the session ID (`prompt_cache_retention`
+  is rejected by the ChatGPT plan endpoint). LH relies on the underlying client's defaults.
 - **Google Antigravity** runs Teaching, Practice, and Chat through unmodified `agy acp` over ACP;
   LH has no Antigravity account. `agy` runs its own loop and calls our tools over MCP. Main can
   default to it; Cheap and Vision require another account. A private hook stops at questions and

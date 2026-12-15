@@ -78,12 +78,16 @@ def source_directory(ledger: GraphLedger, sessions: list[Session]) -> SourceDire
     )
 
 
+MAX_FOLDER_INSTRUCTIONS = 10_000
+
+
 class OrganizationAction(BaseModel):
     action: str
     id: str = ""
     name: str = ""
     parent_id: str | None = None
     kind: str | None = None
+    instructions: str | None = None
 
 
 def parse_organization_action(raw: object) -> OrganizationAction:
@@ -97,6 +101,7 @@ def parse_organization_action(raw: object) -> OrganizationAction:
         "delete-folder",
         "delete-folder-tree",
         "move",
+        "set-folder-instructions",
     ):
         raise ValueError("Unknown source organization action.")
     if action != "create-folder" and (
@@ -115,6 +120,14 @@ def parse_organization_action(raw: object) -> OrganizationAction:
         raise ValueError("Invalid parent folder.")
     if action == "move" and raw.get("kind") not in ("source", "folder"):
         raise ValueError("Invalid move kind.")
+    instructions = raw.get("instructions")
+    if action == "set-folder-instructions":
+        if not isinstance(instructions, str):
+            raise ValueError("Instructions must be a string.")
+        if len(instructions) > MAX_FOLDER_INSTRUCTIONS:
+            raise ValueError(
+                f"Instructions can be at most {MAX_FOLDER_INSTRUCTIONS:,} characters."
+            )
     return OrganizationAction(
         action=action,
         id=raw["id"] if action != "create-folder" else "",
@@ -123,6 +136,11 @@ def parse_organization_action(raw: object) -> OrganizationAction:
         else "",
         parent_id=raw.get("parent_id") if action in ("create-folder", "move") else None,
         kind=raw.get("kind") if action == "move" else None,
+        instructions=instructions
+        if action == "set-folder-instructions"
+        and isinstance(instructions, str)
+        and instructions.strip()
+        else None,
     )
 
 
@@ -211,6 +229,8 @@ def apply_organization_action(
         raise ValueError("Folder no longer exists.")
     if action.action == "rename-folder":
         folder.name = action.name
+    elif action.action == "set-folder-instructions":
+        folder.instructions = action.instructions
     elif action.action == "move":
         if not can_move_folder(state, action.id, action.parent_id):
             raise ValueError("A folder cannot be moved into itself or its descendants.")

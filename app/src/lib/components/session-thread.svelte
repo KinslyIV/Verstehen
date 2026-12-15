@@ -74,7 +74,8 @@
 	import Reasoning from './reasoning.svelte';
 	import RenameSession from './rename-session.svelte';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
-	let { id }: { id: string } = $props();
+	/** `problem` is the id of a teacher message that posed a problem: the thread opens scrolled to it. */
+	let { id, problem }: { id: string; problem?: string } = $props();
 	const savedReferences = (details: unknown) =>
 		asObject(details)?.references as Reference[] | undefined;
 	const controller = new SessionController(untrack(() => id));
@@ -147,6 +148,7 @@
 	let reserve = $state(0);
 	let reservedFor: string | undefined;
 	let folderNotice = $state<string | null>(null);
+	let focusedProblem = $state<string>();
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
 	let columnHeight = $state(0);
 	let wideDock = $state(false);
@@ -269,6 +271,12 @@
 		else if (target && 'key' in target) void controller.dismissPending(target);
 		else if (target) void controller.dismissProblem(target);
 	}
+
+	$effect(() => {
+		if (controller.isCode) return;
+		if (problem) revealed = Infinity;
+		focusedProblem = problem;
+	});
 
 	onMount(() => {
 		const unwatchPlan = panel?.watch(controller);
@@ -447,7 +455,9 @@
 											</Scroller.Item>{/if}
 										<Scroller.Item
 											class="group/row"
-											messageId={tickIds.has(entry.entry_id!) ? entry.entry_id : undefined}
+											messageId={tickIds.has(entry.entry_id!) || focusedProblem === entry.entry_id
+												? entry.entry_id
+												: undefined}
 										>
 											{#if thinking && !split}<Reasoning text={thinking} {streaming} />{/if}
 											{@render responseItems(
@@ -630,7 +640,7 @@
 						now={controller.jobs.now}
 					/>
 				{:else if item.kind === 'problem'}
-					<ProblemCard statement={item.statement} {entryId} />
+					<ProblemCard statement={item.statement} {entryId} focused={focusedProblem === entryId} />
 				{:else if item.kind === 'conclude'}
 					<ConcludeCard
 						args={item.args}

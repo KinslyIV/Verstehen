@@ -41,6 +41,8 @@ from verstehen.teaching.chat import (
 from verstehen.teaching.chat.proposals import (
     TERMINAL_UNAVAILABLE,
     LessonSettingChange,
+    MathSymbolRemoveChange,
+    MathSymbolSetChange,
     McpAddServerChange,
     McpEditServerChange,
     McpToolSelectionChange,
@@ -52,6 +54,7 @@ from verstehen.teaching.chat.proposals import (
     edited_args,
     edited_env,
     require_mcp,
+    updated_math_symbols,
     updated_terminal,
 )
 
@@ -287,6 +290,17 @@ class SettingsProposalService:
                     ),
                     partial=True,
                 )
+            case MathSymbolSetChange() | MathSymbolRemoveChange():
+                await self.provider_service.save_settings(
+                    Settings.model_validate(
+                        {
+                            "math_symbols": updated_math_symbols(
+                                live.settings.math_symbols, change
+                            )
+                        }
+                    ),
+                    partial=True,
+                )
             case McpToolSelectionChange():
                 server = require_mcp(live).servers[change.server_id]
                 selections = server.selections | {change.agent: change.tools}
@@ -376,6 +390,10 @@ def describe(item: ProposalItem) -> str:
             return f"set the {change.agent} tools of MCP server {change.server_id} to {tools}"
         case TerminalAppearanceChange():
             return f"change the terminal appearance ({', '.join(change.given())})"
+        case MathSymbolSetChange():
+            return f"set custom math symbol {change.name!r} ({change.latex})"
+        case MathSymbolRemoveChange():
+            return f"remove custom math symbol {change.latex}"
 
 
 def describe_result(item: ProposalItem, result: OutcomeItem) -> str:

@@ -19,7 +19,7 @@ Backend, `backend/src/verstehen/graph/`:
 | `code_transcripts.py` | readers of Claude Code's, Codex's, and pi's transcript files: `TranscriptMessage` (learner and agent prose only; Codex `commentary` and `final_answer` are both agent prose; pi's ids are `<conversation>:<entry id>`, every branch in file order), `TranscriptUnreadable`, `read_history` (every history conversation whose file exists) |
 | `service.py` | `GraphService`: snapshot, node deletion, positions, render settings, source organization and deletion, costs |
 | `model.py`, `snapshot.py` | read-time merging (identity, aliases, chains), derived edges and implications, birth-session clusters, session index and birth-session formatters (`format_graph_sessions`, `format_graph_propositions`) |
-| `organization.py`, `deletion.py`, `positions.py` | folders and moves, deletion modes, position sanitization |
+| `organization.py`, `deletion.py`, `positions.py` | folders and moves (including `set-folder-instructions`, see [session](session.md#data-and-events)), deletion modes, position sanitization |
 | `notes.py`, `pdf_markdown.py` | notes files and PDF-to-Markdown on PyMuPDF |
 | `context.py` | the `graph-context` marker for a session started from picks |
 | `render_settings.py`, `costs.py`, `errors.py` | render settings sanitizer, cost summary, `GraphRefused` |

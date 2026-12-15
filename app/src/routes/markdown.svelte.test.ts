@@ -221,6 +221,26 @@ test('block_controls_copy_literal_code_tex_and_markdown_table', async () => {
 	copy.mockRestore();
 });
 
+test('copy_table_preserves_katex_math_and_inline_code_without_duplicating_text', async () => {
+	const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+	await render(Assistant, {
+		content: [
+			'| $A$ | $B$ | $F$ | $G$ | $F \\to G$ |',
+			'| --- | --- | --- | --- | --- |',
+			'| 0 | a \\| b | `foo` | $\\|x\\|$ | $A \\land B$ |'
+		].join('\n')
+	});
+	await page.getByRole('button', { name: 'Copy table', exact: true }).click();
+	expect(copy).toHaveBeenLastCalledWith(
+		[
+			'| $A$ | $B$ | $F$ | $G$ | $F \\to G$ |',
+			'| --- | --- | --- | --- | --- |',
+			'| 0 | a \\| b | `foo` | $\\|x\\|$ | $A \\land B$ |'
+		].join('\n')
+	);
+	copy.mockRestore();
+});
+
 test('mermaid_streaming_updates_render_latest_source_and_recover_after_error', async () => {
 	const screen = await render(Assistant, {
 		content: '```mermaid\ngraph LR\n A --> B',

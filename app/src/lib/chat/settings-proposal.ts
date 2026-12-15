@@ -23,6 +23,11 @@ export interface TerminalLook {
 	ligatures?: boolean;
 	colors?: TerminalColors | null;
 }
+export interface MathSymbolEntry {
+	name: string;
+	latex: string;
+	aliases: string[];
+}
 export type Preview =
 	| { kind: 'setting'; current: SettingValue; proposed: SettingValue }
 	| { kind: 'model_slot'; current: ModelLabel | null; proposed: ModelLabel }
@@ -50,7 +55,8 @@ export type Preview =
 			current: string[];
 			proposed: string[];
 	  }
-	| { kind: 'terminal_appearance'; current: TerminalLook; proposed: TerminalLook };
+	| { kind: 'terminal_appearance'; current: TerminalLook; proposed: TerminalLook }
+	| { kind: 'math_symbol'; current: MathSymbolEntry | null; proposed: MathSymbolEntry | null };
 export interface ProposalItem {
 	id: string;
 	change: { type: string; setting?: string; slot?: string; path?: string };
@@ -68,7 +74,8 @@ const previewKinds = [
 	'prompt',
 	'mcp_command',
 	'mcp_selection',
-	'terminal_appearance'
+	'terminal_appearance',
+	'math_symbol'
 ];
 
 /** The proposal in a tool result's details; undefined when any item cannot be shown. */
@@ -152,6 +159,11 @@ export function itemTitle({ change, preview }: ProposalItem): string {
 			return `MCP tools: ${preview.server_name} for ${preview.agent}`;
 		case 'terminal_appearance':
 			return 'Terminal appearance';
+		case 'math_symbol':
+			if (preview.current && preview.proposed)
+				return `Update math symbol: ${preview.proposed.name}`;
+			if (preview.proposed) return `Add math symbol: ${preview.proposed.name}`;
+			return `Remove math symbol: ${preview.current?.name ?? ''}`;
 	}
 }
 
@@ -198,6 +210,8 @@ export function staleText(
 		}
 		case 'terminal_appearance':
 			return { lines: staleTerminalLines(value) };
+		case 'math_symbol':
+			return { lines: staleMathSymbolLines(value) };
 		default:
 			return { lines: staleServerLines(value, preview) };
 	}
@@ -233,4 +247,11 @@ function staleTerminalLines(value: Record<string, unknown> | undefined): string[
 	if (value && 'colors' in value)
 		lines.push(`Colors now: ${value.colors ? 'custom' : 'the Verstehen theme'}`);
 	return lines;
+}
+
+function staleMathSymbolLines(value: Record<string, unknown> | undefined): string[] {
+	if (!value) return ['Now: not saved'];
+	const aliases = Array.isArray(value.aliases) ? value.aliases.map(String) : [];
+	const suffix = aliases.length ? ` (${aliases.join(', ')})` : '';
+	return [`Now: ${String(value.name)} (${String(value.latex)})${suffix}`];
 }

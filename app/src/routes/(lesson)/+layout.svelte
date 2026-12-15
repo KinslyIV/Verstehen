@@ -3,9 +3,10 @@
 	import SyncBadge from '#lib/components/sync-badge.svelte';
 	import RenameSession from '#lib/components/rename-session.svelte';
 	import SettingsDialog from '#lib/components/settings-dialog.svelte';
-	import { onDestroy, type Snippet } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
+	import { onDestroy, onMount, type Snippet } from 'svelte';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import type { PathnameWithSearchOrHash } from '$app/types';
 	import { page } from '$app/state';
 	import {
 		Activity,
@@ -17,6 +18,7 @@
 		ListChecks,
 		MessageCircleQuestion,
 		MessageSquare,
+		NotebookPen,
 		PanelRight,
 		Plus,
 		Settings,
@@ -30,6 +32,7 @@
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
 	import { Tabs } from 'bits-ui';
 	import FilesPanel from '#lib/files/files-panel.svelte';
+	import NotesPanel from '#lib/files/notes-panel.svelte';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -58,6 +61,7 @@
 		{ value: 'activity', label: 'Activity', icon: Activity }
 	];
 	const filesTab = { value: 'files', label: 'Files', icon: FolderOpen };
+	const notesTab = { value: 'notes', label: 'Notes', icon: NotebookPen };
 	let activeTab = $state('plan');
 	/** On the phone the right panel is a screen: `null` is the lesson, else the tab shown full screen. */
 	let phoneTab = $state<string | null>(null);
@@ -85,13 +89,14 @@
 				? watched?.files
 				: null
 	);
+	const sessionNotes = $derived(sessionFiles ? watched?.notes : null);
 	const tabs = $derived(
 		isCodeSession
 			? sessionFiles
-				? [filesTab]
+				? [filesTab, notesTab]
 				: []
 			: sessionFiles
-				? [...baseTabs, filesTab]
+				? [...baseTabs, filesTab, notesTab]
 				: baseTabs
 	);
 	const shownTab = $derived(
@@ -146,6 +151,12 @@
 		else panelOpen = true;
 	}
 
+	function editInNotes(path: string) {
+		if (!sessionNotes) return;
+		openTab('notes');
+		void sessionNotes.open(path);
+	}
+
 	function openSideChatWithQuote(quote: string) {
 		const segment = watched?.record?.side_segments.current;
 		if (!watched || !segment) return;
@@ -192,6 +203,49 @@
 		panelOpen = !panelOpen;
 		localStorage.setItem('verstehen-right-panel-open', String(panelOpen));
 	}
+
+	async function saveBeforeLeaving() {
+		if (!watched?.notes || (await watched.notes.prepareToLeave())) return true;
+		openTab('notes');
+		return false;
+	}
+
+	beforeNavigate(({ cancel, to, willUnload }) => {
+		if (!watched?.notes?.pendingDraft) return;
+		cancel();
+		if (!willUnload && to) {
+			void saveBeforeLeaving().then((saved) => {
+				if (saved)
+					void goto(
+						resolve((to.url.pathname + to.url.search + to.url.hash) as PathnameWithSearchOrHash)
+					);
+			});
+		}
+	});
+
+	onMount(() => {
+		if (!desktopClient) return;
+		const desktop = window as Window & { saveNotesForClose?: () => string };
+		let closing = false;
+		let blocked = false;
+		desktop.saveNotesForClose = () => {
+			if (closing) return 'saving';
+			if (blocked) {
+				blocked = false;
+				return 'blocked';
+			}
+			if (!watched?.notes?.pendingDraft) return 'ready';
+			closing = true;
+			void saveBeforeLeaving().then((saved) => {
+				blocked = !saved;
+				closing = false;
+			});
+			return 'saving';
+		};
+		return () => {
+			delete desktop.saveNotesForClose;
+		};
+	});
 
 	const place = (url?: URL) => (url ? url.pathname + url.search : '');
 	afterNavigate(({ from, to }) => {
@@ -263,7 +317,12 @@
 						canSideChat={!isCodeSession && Boolean(watched?.record?.side_segments.current)}
 						onask={isCodeSession ? undefined : (reference) => watched?.addReference(reference)}
 						onsidechat={isCodeSession ? undefined : openSideChatWithQuote}
+						oneditnote={editInNotes}
 					/>{/key}
+			{/if}
+		{:else if value === 'notes'}
+			{#if sessionNotes}
+				{#key sessionNotes.sessionId}<NotesPanel notes={sessionNotes} />{/key}
 			{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
@@ -271,6 +330,35 @@
 			<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
 		{/if}
 	</div>
+{/snippet}
+{#snippet panelToggle()}
+	<Button
+		variant="ghost"
+		size="icon-sm"
+		aria-label="Toggle right panel"
+		aria-expanded={panelOpen}
+		onclick={togglePanel}
+	>
+		<PanelRight class="size-4" />
+	</Button>
+{/snippet}
+{#snippet topNotices()}
+	<ReconnectingLine />
+	{#if plugins.actionFailure}
+		<div
+			role="alert"
+			class="flex shrink-0 items-center gap-3 border-b bg-destructive/10 px-4 py-2 text-xs text-destructive"
+			data-testid="plugin-action-failure"
+		>
+			<span class="min-w-0 flex-1 break-words">
+				{plugins.actionFailure.plugin}: {plugins.actionFailure.action} failed — {plugins
+					.actionFailure.message}
+			</span>
+			<Button variant="ghost" size="xs" onclick={() => (plugins.actionFailure = null)}>
+				Dismiss
+			</Button>
+		</div>
+	{/if}
 {/snippet}
 {#snippet sessionTitle(controller: SessionController)}
 	{#key controller.id}
@@ -367,167 +455,160 @@
 		</Sidebar.Footer>
 	</Sidebar.Root>
 	<main class="flex min-w-0 flex-1 flex-col">
-		<header
-			class={cn(
-				'flex shrink-0 items-center gap-1 border-b px-4 pt-(--safe-top)',
-				phone ? 'h-[calc(3rem+var(--safe-top))] px-2' : 'h-[calc(3.5rem+var(--safe-top))]'
-			)}
+		<Resizable.PaneGroup
+			direction="horizontal"
+			autoSaveId={tablet ? 'verstehen-lesson-tablet' : 'verstehen-lesson'}
+			class="min-h-0 flex-1"
 		>
-			<Sidebar.Trigger />
-			{#if phone}
-				{#if shownPhoneTab}
-					<Button
-						variant="ghost"
-						size="sm"
-						class="gap-1.5"
-						data-testid="phone-lesson"
-						onclick={() => showPhoneTab(null)}
+			<Resizable.Pane
+				id="lesson"
+				order={1}
+				defaultSize={tablet ? 55 : 75}
+				minSize={tablet ? 35 : 20}
+			>
+				<div class="flex h-full min-w-0 flex-col">
+					<header
+						class={cn(
+							'flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b pt-(--safe-top)',
+							phone ? 'px-2' : 'px-3'
+						)}
 					>
-						<ArrowLeft class="size-4" />
-						{isCodeSession ? 'Code' : 'Lesson'}
-					</Button>
-				{/if}
-				{#if !shownPhoneTab && inSession && watched?.record}
-					<div class="min-w-0 flex-1 px-2" data-testid="phone-heading">
-						{@render sessionTitle(watched)}
-					</div>
-				{:else}
-					<span
-						class={shownPhoneTab ? 'sr-only' : 'min-w-0 flex-1 truncate px-2 text-sm font-medium'}
-						data-testid="phone-heading"
-					>
-						{shownPhoneTab ? shownPhoneLabel : heading}
-					</span>
-				{/if}
-				{#if shownPhoneTab}<span class="flex-1"></span>{/if}
-				{#if isCodeSession && codeControls}{@render codeControls()}{/if}
-				{#if !noPanel}
-					<div role="group" aria-label="Right panel" class="flex shrink-0 gap-0.5">
-						{#each tabs as { value, label, icon: Icon } (value)}
-							<Button
-								variant={shownPhoneTab === value ? 'secondary' : 'ghost'}
-								size="icon"
-								aria-label={label}
-								aria-pressed={shownPhoneTab === value}
-								onclick={() => showPhoneTab(shownPhoneTab === value ? null : value)}
-							>
-								<Icon class="size-4" />
-							</Button>
-						{/each}
-					</div>
-				{/if}
-			{:else}
-				{#if onPluginView || onStations}<span
-						class="px-2 text-sm font-medium"
-						data-testid={onStations ? 'stations-title' : 'plugin-view-title'}
-					>
-						{heading}
-					</span>{/if}
-				{#if inSession && watched?.record}
-					<div class="flex min-w-0 flex-1 items-center gap-3 px-2" data-testid="session-header">
-						<div class={cn('min-w-0', isCodeSession ? 'max-w-48 shrink-0' : 'max-w-md')}>
-							{@render sessionTitle(watched)}
-						</div>
-						{#if watched.isCode}
-							{#if codeControls}{@render codeControls()}{/if}
+						<Sidebar.Trigger />
+						{#if phone}
+							{#if shownPhoneTab}
+								<Button
+									variant="ghost"
+									size="sm"
+									class="gap-1.5"
+									data-testid="phone-lesson"
+									onclick={() => showPhoneTab(null)}
+								>
+									<ArrowLeft class="size-4" />
+									{isCodeSession ? 'Code' : 'Lesson'}
+								</Button>
+							{/if}
+							{#if !shownPhoneTab && inSession && watched?.record}
+								<div class="min-w-0 flex-1 px-2" data-testid="phone-heading">
+									{@render sessionTitle(watched)}
+								</div>
+							{:else}
+								<span
+									class={shownPhoneTab
+										? 'sr-only'
+										: 'min-w-0 flex-1 truncate px-2 text-sm font-medium'}
+									data-testid="phone-heading"
+								>
+									{shownPhoneTab ? shownPhoneLabel : heading}
+								</span>
+							{/if}
+							{#if shownPhoneTab}<span class="flex-1"></span>{/if}
+							{#if isCodeSession && codeControls}{@render codeControls()}{/if}
+							{#if !noPanel}
+								<div role="group" aria-label="Right panel" class="flex shrink-0 gap-0.5">
+									{#each tabs as { value, label, icon: Icon } (value)}
+										<Button
+											variant={shownPhoneTab === value ? 'secondary' : 'ghost'}
+											size="icon"
+											aria-label={label}
+											aria-pressed={shownPhoneTab === value}
+											onclick={() => showPhoneTab(shownPhoneTab === value ? null : value)}
+										>
+											<Icon class="size-4" />
+										</Button>
+									{/each}
+								</div>
+							{/if}
 						{:else}
-							<SessionPhaseMeta controller={watched} />
+							{#if onPluginView || onStations}<span
+									class="px-2 text-sm font-medium"
+									data-testid={onStations ? 'stations-title' : 'plugin-view-title'}
+								>
+									{heading}
+								</span>{/if}
+							{#if inSession && watched?.record}
+								<div
+									class="flex min-w-0 flex-1 items-center gap-3 px-2"
+									data-testid="session-header"
+								>
+									<div class={cn('min-w-0', isCodeSession ? 'max-w-48 shrink-0' : 'max-w-md')}>
+										{@render sessionTitle(watched)}
+									</div>
+									{#if watched.isCode}
+										{#if codeControls}{@render codeControls()}{/if}
+									{:else}
+										<SessionPhaseMeta controller={watched} />
+									{/if}
+								</div>
+							{:else}
+								<span class="flex-1"></span>
+							{/if}
+							{#if topBarSurface}<PluginActions surface={topBarSurface} />{/if}
+							{#if !noPanel && !panelOpen}{@render panelToggle()}{/if}
+						{/if}
+					</header>
+					{@render topNotices()}
+					<div class="relative min-h-0 flex-1">
+						<div class="h-full" inert={shownPhoneTab ? true : undefined}>
+							{@render children()}
+						</div>
+						{#if shownPhoneTab}
+							<section
+								class="absolute inset-0 z-10 flex flex-col bg-background"
+								aria-label={shownPhoneLabel}
+								data-testid="phone-tab-screen"
+							>
+								{@render tabBody(shownPhoneTab)}
+							</section>
 						{/if}
 					</div>
-				{:else}
-					<span class="flex-1"></span>
-				{/if}
-				{#if topBarSurface}<PluginActions surface={topBarSurface} />{/if}
-				{#if !noPanel}<Button
-						variant="ghost"
-						size="icon"
-						aria-label="Toggle right panel"
-						aria-expanded={panelOpen}
-						onclick={togglePanel}
+				</div>
+			</Resizable.Pane>
+			{#if panelOpen && !noPanel && !phone}
+				<Resizable.Handle aria-label="Resize right panel" />
+				<Resizable.Pane
+					id="right-panel"
+					order={2}
+					defaultSize={tablet ? 45 : 25}
+					minSize={tablet ? 35 : 20}
+					maxSize={tablet ? 65 : 80}
+				>
+					<aside
+						class="h-full bg-sidebar/30"
+						aria-label={isCodeSession ? 'Files' : 'Plan and activity'}
 					>
-						<PanelRight class="size-4" />
-					</Button>{/if}
-			{/if}
-		</header>
-		<ReconnectingLine />
-		{#if plugins.actionFailure}
-			<div
-				role="alert"
-				class="flex shrink-0 items-center gap-3 border-b bg-destructive/10 px-4 py-2 text-xs text-destructive"
-				data-testid="plugin-action-failure"
-			>
-				<span class="min-w-0 flex-1 break-words">
-					{plugins.actionFailure.plugin}: {plugins.actionFailure.action} failed — {plugins
-						.actionFailure.message}
-				</span>
-				<Button variant="ghost" size="xs" onclick={() => (plugins.actionFailure = null)}>
-					Dismiss
-				</Button>
-			</div>
-		{/if}
-
-		<div class="relative min-h-0 flex-1">
-			<div class="h-full" inert={shownPhoneTab ? true : undefined}>
-				<Resizable.PaneGroup
-					direction="horizontal"
-					autoSaveId={tablet ? 'verstehen-lesson-tablet' : 'verstehen-lesson'}
-					class="h-full"
-				>
-					<Resizable.Pane id="lesson" order={1} defaultSize={tablet ? 55 : 75} minSize={35}>
-						{@render children()}
-					</Resizable.Pane>
-					{#if panelOpen && !noPanel && !phone}
-						<Resizable.Handle aria-label="Resize right panel" />
-						<Resizable.Pane
-							id="right-panel"
-							order={2}
-							defaultSize={tablet ? 45 : 25}
-							minSize={tablet ? 35 : 20}
-							maxSize={65}
+						<Tabs.Root
+							value={shownTab}
+							onValueChange={(value) => (activeTab = value)}
+							class="flex h-full flex-col"
 						>
-							<aside
-								class="h-full bg-sidebar/30"
-								aria-label={isCodeSession ? 'Files' : 'Plan and activity'}
+							<div
+								class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-2 pt-(--safe-top)"
 							>
-								<Tabs.Root
-									value={shownTab}
-									onValueChange={(value) => (activeTab = value)}
-									class="flex h-full flex-col"
+								<Tabs.List
+									aria-label="Right panel"
+									class="flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto"
 								>
-									<Tabs.List
-										aria-label="Right panel"
-										class="flex shrink-0 gap-0.5 border-b px-2 pt-2"
-									>
-										{#each tabs as { value, label } (value)}
-											<Tabs.Trigger
-												{value}
-												class="border-b-2 border-transparent px-2 py-2 text-sm whitespace-nowrap text-muted-foreground data-[state=active]:border-primary data-[state=active]:text-foreground"
-											>
-												{label}
-											</Tabs.Trigger>
-										{/each}
-									</Tabs.List>
-									{#each tabs as { value } (value)}
-										<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
-											{@render tabBody(value)}
-										</Tabs.Content>
+									{#each tabs as { value, label } (value)}
+										<Tabs.Trigger
+											{value}
+											class="flex items-center border-b-2 border-transparent px-2 text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:border-primary data-[state=active]:text-foreground"
+										>
+											{label}
+										</Tabs.Trigger>
 									{/each}
-								</Tabs.Root>
-							</aside>
-						</Resizable.Pane>
-					{/if}
-				</Resizable.PaneGroup>
-			</div>
-			{#if shownPhoneTab}
-				<section
-					class="absolute inset-0 z-10 flex flex-col bg-background"
-					aria-label={shownPhoneLabel}
-					data-testid="phone-tab-screen"
-				>
-					{@render tabBody(shownPhoneTab)}
-				</section>
+								</Tabs.List>
+								{@render panelToggle()}
+							</div>
+							{#each tabs as { value } (value)}
+								<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
+									{@render tabBody(value)}
+								</Tabs.Content>
+							{/each}
+						</Tabs.Root>
+					</aside>
+				</Resizable.Pane>
 			{/if}
-		</div>
+		</Resizable.PaneGroup>
 	</main>
 	{#if settingsOverlay.open}
 		<SettingsDialog />

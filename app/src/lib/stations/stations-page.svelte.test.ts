@@ -1,10 +1,11 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { page } from 'vitest/browser';
+import { page, type Locator } from 'vitest/browser';
 import * as api from '#lib/api/client.js';
 import { models } from '#lib/models/catalog.svelte.js';
 import { testCatalog } from '#lib/models/test-fixtures.js';
 import StationsPage from './stations-page.svelte';
+import { attemptFixture, ideaFixture, planFixture, stationFixture } from './station-fixtures.js';
 
 const { location, gotoCalls } = vi.hoisted(() => ({
 	location: { url: new URL('http://localhost/stations') },
@@ -28,28 +29,14 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	createSession: vi.fn()
 }));
 
-const idea = (id: string, solved = 0) => ({
-	id,
-	name: `Idea ${id}`,
-	statement: `${id} holds`,
-	solved
-});
+const idea = ideaFixture;
 const station = (
 	id: string,
 	status: api.Station['status'],
 	ideas: api.StationIdea[],
 	resume: string | null = null
-): api.Station => ({
-	id,
-	title: `Station ${id}`,
-	summary: `About ${id}`,
-	status,
-	ideas,
-	resume_session_id: resume
-});
-const plan: api.StationPlan = {
-	session_id: 'lesson',
-	title: 'Calculus',
+) => stationFixture(id, status, ideas, { resume_session_id: resume });
+const plan = planFixture({
 	stations: [
 		station('a', 'completed', [idea('n1', 2), idea('n2', 3)]),
 		station('b', 'in_progress', [idea('n3', 1), idea('n4')], 'practice-b'),
@@ -57,7 +44,7 @@ const plan: api.StationPlan = {
 		station('d', 'upcoming', [])
 	],
 	not_placed: [idea('n6')]
-};
+});
 
 function open(search = '?session=lesson') {
 	location.url = new URL(`http://localhost/stations${search}`);
@@ -223,4 +210,69 @@ test('a_launch_never_overrides_a_navigation_the_learner_has_started', async () =
 	expect(gotoCalls).not.toHaveBeenCalled();
 	await card('Station c').getByRole('button', { name: 'Practice' }).click();
 	await vi.waitFor(() => expect(gotoCalls).toHaveBeenCalledOnce());
+});
+
+/** Whitespace-collapsed text, since a card's text spans template line breaks. */
+const expectText = (locator: Locator, text: string) =>
+	vi.waitFor(() =>
+		expect(locator.element().textContent?.replace(/\s+/g, ' ').trim()).toContain(text)
+	);
+
+test('an_idea_shows_its_practice_counts_and_its_history_links_each_problem', async () => {
+	const practised = idea('n7', 1, {
+		modes: { recall: 1, discrimination: 0, composition: 1 },
+		independent: 0,
+		with_hints: 1,
+		last_practiced: '2026-12-03T10:00:00Z'
+	});
+	vi.mocked(api.getStationPlan).mockResolvedValue(
+		planFixture({
+			stations: [
+				stationFixture('e', 'completed', [practised], {
+					problems: 2,
+					last_practiced: '2026-12-03T10:00:00Z'
+				})
+			],
+			attempts: [
+				attemptFixture('problem-2', ['n7'], {
+					mode: 'composition',
+					outcome: 'solvedWithHints',
+					rung: 'R2',
+					miss_class: 'cue'
+				}),
+				attemptFixture('problem-1', ['n7'], { outcome: 'movedOn', session_id: 'practice-0' })
+			]
+		})
+	);
+	await render(StationsPage);
+	await expectText(card('Station e').getByTestId('station-overview'), '1 idea · 2 problems · last');
+	await card('Station e')
+		.getByRole('button', { name: /Station e/ })
+		.click();
+	await expectText(
+		card('Station e').getByTestId('idea-practice'),
+		'Recall 1Discrimination 0Composition 1 · Independent 0 With hints 1 · Last'
+	);
+	await expect.element(card('Station e').getByTestId('idea-history')).not.toBeInTheDocument();
+	await card('Station e').getByTestId('idea-history-toggle').click();
+	const rows = card('Station e').getByTestId('idea-attempt');
+	await expectText(rows.first(), 'Composition Solved with hints · Hint R2 · Miss: cue');
+	await expect
+		.element(rows.first())
+		.toHaveAttribute('href', '/session/practice-1?problem=problem-2');
+	await expectText(rows.last(), 'Recall Moved on · No hints');
+	await expect
+		.element(rows.last())
+		.toHaveAttribute('href', '/session/practice-0?problem=problem-1');
+});
+
+test('an_unpractised_idea_says_so_without_history', async () => {
+	await render(StationsPage);
+	await card('Station c')
+		.getByRole('button', { name: /Station c/ })
+		.click();
+	await expect.element(card('Station c').getByText('Not practised yet.')).toBeVisible();
+	await expect
+		.element(card('Station c').getByTestId('idea-history-toggle'))
+		.not.toBeInTheDocument();
 });
