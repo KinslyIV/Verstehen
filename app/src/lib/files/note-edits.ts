@@ -77,11 +77,35 @@ function rangeMarkdown(doc: Node, from: number, to: number, serialize: (doc: Nod
 	return serialize(doc.type.create(null, blocks)).trimEnd();
 }
 
+/** Marks shared by the content on both sides of `pos` (inside bold, italic or a link). */
+function sharedMarks($pos: ResolvedPos) {
+	const { nodeBefore, nodeAfter } = $pos;
+	return nodeBefore?.marks.filter((mark) => nodeAfter && mark.isInSet(nodeAfter.marks)) ?? [];
+}
+
 /** Puts a range marker at `pos`, outside any bold, italic or link that starts or ends there. */
 function insertMarker(tr: Transaction, pos: number, marker: string) {
-	const { nodeBefore, nodeAfter } = tr.doc.resolve(pos);
-	const marks = nodeBefore?.marks.filter((mark) => nodeAfter && mark.isInSet(nodeAfter.marks));
+	const marks = sharedMarks(tr.doc.resolve(pos));
 	return tr.replaceRangeWith(pos, pos, tr.doc.type.schema.text(marker, marks));
+}
+
+/** Applies marks shared by both sides of an empty cursor so inline inserts don't split them. */
+function withSharedMarks(fragment: Fragment, $pos: ResolvedPos): Fragment {
+	const marks = sharedMarks($pos);
+	if (!marks.length) return fragment;
+	const nodes: Node[] = [];
+	fragment.forEach((node) => {
+		let next = node.marks;
+		for (const mark of marks) {
+			if (
+				!next.some((existing) => existing.type === mark.type || existing.type.excludes(mark.type))
+			) {
+				next = mark.addToSet(next);
+			}
+		}
+		nodes.push(next === node.marks ? node : node.mark(next));
+	});
+	return Fragment.fromArray(nodes);
 }
 
 export function captureNoteSelection(ctx: Ctx): NoteSelection {
@@ -169,11 +193,13 @@ export function applyNoteEdit(ctx: Ctx, target: NoteSelection, text: string): bo
 	} else {
 		const inCell = tableDepth($from) > 0;
 		const transformed = transformMathDelimiters(text);
-		const markdown = inCell ? transformed.trim().replace(/\s*\n\s*/g, ' ') : transformed;
+		const markdown = inCell
+			? transformed.replace(/^\n+|\n+$/g, '').replace(/\s*\n\s*/g, ' ')
+			: transformed;
 		const parsed = ctx.get(parserCtx)(markdown);
 		const spaced = from === to ? markdown : doc.textBetween(from, to, '', '￼');
 		const inline = $from.parent.inlineContent ? inlineContent(parsed, spaced) : null;
-		if (inline) tr.replaceWith(from, to, inline);
+		if (inline) tr.replaceWith(from, to, from === to ? withSharedMarks(inline, $from) : inline);
 		else if (inCell) tr.insertText(markdown, from, to);
 		else if ($from.parent.inlineContent) replaceTextWithBlocks(tr, from, to, parsed);
 		else replaceBlocks(tr, from, to, parsed);

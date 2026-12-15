@@ -320,3 +320,35 @@ test.each([
 	await userEvent.keyboard('{Control>}z{/Control}');
 	await expect.poll(markdown).toBe(note);
 });
+
+async function placeCursorBefore(editor: EditorHandle, before: string) {
+	const [node, offset] = locate(before);
+	prose().focus();
+	getSelection()!.collapse(node, offset);
+	await expect.poll(() => editor.captureSelection()?.after.startsWith(before)).toBe(true);
+	return editor.captureSelection()!;
+}
+
+test('inserting_at_a_cursor_in_a_table_cell_keeps_edge_spaces', async () => {
+	const { editor, markdown } = await openNote(TABLE_ONLY);
+	editor.applyEdit(await placeCursor(editor, 'one'), ' more');
+	await expect.poll(markdown).toMatch(/\| one more +\| two \|/);
+
+	editor.applyEdit(await placeCursorBefore(editor, 'one more'), 'about ');
+	await expect.poll(markdown).toMatch(/\| about one more +\| two \|/);
+
+	editor.applyEdit(await placeCursor(editor, 'about one'), ' and');
+	await expect.poll(markdown).toMatch(/\| about one and more +\| two \|/);
+});
+
+test.each([
+	['link', '[the link](https://x.y)\n', 'the ', 'new ', '[the new link](https://x.y)\n'],
+	['bold', '**bold text**\n', 'bold ', 'new ', '**bold new text**\n']
+])(
+	'inserting_at_a_cursor_inside_%s_keeps_the_mark_intact',
+	async (_kind, note, after, reply, expected) => {
+		const { editor, markdown } = await openNote(note);
+		editor.applyEdit(await placeCursor(editor, after), reply);
+		await expect.poll(markdown).toBe(expected);
+	}
+);
