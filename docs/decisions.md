@@ -14,6 +14,39 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Codex app-server ([plan](plans/codex-app-server.md)):**
+
+- **Include tool-result text in thread-matching fingerprints** alongside call ID and binary
+  success/non-success. Alternative: compare call ID and success only. Consequence: when a turn
+  continues past a posed question (`"question posed"` later replayed as `"interrupted"`), Codex
+  reseeds instead of reusing stale context; ordinary turns still reuse their thread.
+- **Delete the old `trim_chatgpt_images_to_budget` aliases in `chatgpt/client.py`** and import the
+  shared 30 MiB trimmer directly from `providers/images.py`. Alternative: keep compatibility
+  aliases. Consequence: one shared pattern everywhere (`AGENTS.md`).
+- **Accept one leftover idle ephemeral thread if Stop lands mid-`thread/start`.** Alternative:
+  track and asynchronously reap late `thread/start` responses. Consequence: simpler cancel path; the
+  ephemeral thread holds negligible memory and exits when the Codex process stops.
+- **Detect signed-in state by checking `<data dir>/codex/auth.json` existence** (never reading it)
+  and launch Codex with `cli_auth_credentials_store="file"`. Alternative: start `codex app-server`
+  and call `account/read` on discovery. Consequence: Codex never spawns for a signed-out user; a
+  server-revoked login surfaces on the failed turn rather than automatically flipping the account to
+  `needs_sign_in` until sign-out or re-sign-in.
+- **Before the first model listing, a signed-in Codex account shows `untested` with no warning**,
+  then `ready`; a newer-than-tested binary stays `untested` with its warning. Alternative: probe
+  `codex` at startup. Consequence: matches Antigravity and keeps app startup fast.
+- **Sign-out deletes `<data dir>/codex/auth.json` even if `codex` cannot run or refuses logout.**
+  Alternative: fail sign-out when `account/logout` errors. Consequence: a broken CLI never traps a
+  saved login in Verstehen.
+- **Pending device-code sign-ins bind to the Codex process that started them and expire after 15
+  minutes.** Alternative: restart sign-in silently on process exit. Consequence: a crash fails the
+  pending sign-in with "Start again" instead of stranding a stale code.
+- **A Codex version change always retires the running process for new work** (letting active threads
+  drain). Alternative: restart only if the model list changed. Consequence: upgrades take effect
+  cleanly even when the model names match.
+- **Stats bar shows the "Manage ChatGPT usage" link for Codex sessions too.** Alternative: omit the
+  link on Codex. Consequence: convenient link to the underlying ChatGPT plan without adding
+  plan-limits UI.
+
 **Desktop Notes ([plan](plans/markdown-notes.md))**
 
 - Remember up to 12 tabs per session, matching Files. Use local SQLite so they survive a
@@ -535,6 +568,16 @@ alternative, and the consequence, until the user reviews them at the end of the 
   LH has no Antigravity account. `agy` runs its own loop and calls our tools over MCP. Main can
   default to it; Cheap and Vision require another account. A private hook stops at questions and
   problems; answers continue the same process, and the teacher handoff restarts with history.
+- **Codex (`codex app-server`)** runs alongside ChatGPT across Main, Cheap, and Vision
+  (`session_kinds = None`) on one shared multiplexed `codex app-server` process with a private
+  `<data dir>/codex/` (`CODEX_HOME`, protected from learner file tools) and `chatgptDeviceCode`
+  sign-in on desktop and `--server`; LH has no Codex app-server provider. `CodexModel` runs inside
+  Pydantic AI's normal loop by holding `item/tool/call` open, using `experimentalApi`,
+  `experimentalRawEvents`, and a patched `model_catalog_json` (`tool_mode="direct"`,
+  `use_responses_lite=false`, `872_000` window to prevent Codex auto-compaction while preserving
+  unpatched limits for Verstehen). Native web search works for Research jobs; streamed lesson drops
+  after partial text fail with Retry (like Claude Code) while background roles retry invisibly.
+  Plan-limits UI and fast `priority` tier are excluded from v1.
 
 ### Plugins
 
