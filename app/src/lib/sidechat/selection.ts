@@ -30,8 +30,13 @@ export function selectionSource(
 	const start = sourceOf(range.startContainer);
 	if (!start || !viewport.contains(start)) return;
 	const end = sourceOf(range.endContainer);
-	if (end && end !== start) return;
+	if (end && end !== start) {
+		const spill = document.createRange();
+		spill.setStart(end, 0);
+		spill.setEnd(range.endContainer, range.endOffset);
+		if (selectedText(spill)) return;
+	}
 	const clipped = range.cloneRange();
-	if (!end) clipped.setEnd(start, start.childNodes.length);
+	if (!end || end !== start) clipped.setEnd(start, start.childNodes.length);
 	return { entryId: start.dataset.sourceEntryId!, range: clipped };
 }

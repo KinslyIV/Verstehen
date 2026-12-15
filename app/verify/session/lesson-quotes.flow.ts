@@ -76,6 +76,16 @@ test('lesson-quotes', async ({ page, request }) => {
 	await expect(page.getByTestId('message-reference').nth(1)).toContainText('rise over the run');
 	await page.screenshot({ path: test.info().outputPath('answered-card.png') });
 
+	// Selecting the tutor's Why explanation on an answered card offers Ask and Side chat.
+	const whyText = 'The height is constant, so the slope is zero.';
+	await answered.getByRole('button', { name: 'Why', exact: true }).click();
+	await answered.getByText(whyText).click({ clickCount: 3 });
+	await expect(toolbar).toBeVisible();
+	await expect(toolbar.getByRole('button', { name: 'Side chat' })).toBeEnabled();
+	await toolbar.getByRole('button', { name: 'Ask', exact: true }).click();
+	await expect(page.getByTestId('composer-references')).toContainText(whyText);
+	await page.screenshot({ path: test.info().outputPath('why-quote.png') });
+
 	const id = new URL(page.url()).pathname.split('/').at(-1)!;
 	const { entries } = await (await request.get(`/api/sessions/${id}`)).json();
 	const user = entries.find(

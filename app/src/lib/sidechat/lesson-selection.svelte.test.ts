@@ -127,6 +127,24 @@ test('a_selection_ending_in_another_message_offers_nothing', async () => {
 	await expect.element(screen.getByTestId('selection-toolbar')).not.toBeInTheDocument();
 });
 
+test('a_triple_click_ending_at_the_start_of_the_next_message_quotes_the_first_message', async () => {
+	tutorText('The height is constant.');
+	viewport.insertAdjacentHTML('beforeend', '<div data-source-entry-id="tutor-2"><p>Next</p></div>');
+	const triple = document.createRange();
+	triple.setStart(viewport.querySelector('p')!.firstChild!, 0);
+	triple.setEnd(viewport.lastElementChild!.querySelector('p')!.firstChild!, 0);
+	window.getSelection()!.removeAllRanges();
+	window.getSelection()!.addRange(triple);
+	const handlers = props();
+	const screen = await render(LessonSelection, handlers);
+	document.dispatchEvent(new Event('selectionchange'));
+	await screen.getByRole('button', { name: 'Ask', exact: true }).click();
+	expect(handlers.onask).toHaveBeenCalledWith({
+		entry_id: 'tutor-1',
+		quote: 'The height is constant.'
+	});
+});
+
 test('quoted_code_keeps_its_lines_and_leaves_out_the_line_numbers', async () => {
 	viewport = document.createElement('div');
 	const line = (n: number, text: string) =>

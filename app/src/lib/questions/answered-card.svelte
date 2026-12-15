@@ -218,14 +218,22 @@
 			>
 				{whyOpen ? 'Hide why' : 'Why'}
 			</button>
-			{#if whyOpen}<div class="rounded-lg bg-muted p-3 text-muted-foreground">
-					<span class="font-medium">Why:</span>
+			{#if whyOpen}<div
+					class="rounded-lg bg-muted p-3 text-muted-foreground"
+					data-testid="answered-why"
+					data-source-entry-id={entryId}
+				>
+					<span class="font-medium select-none">Why:</span>
 					<ToolContent content={answer.explanation} class="inline [&>p:first-child]:inline" />
 				</div>{/if}
 		{/if}
 		{#if answer.kind === 'explain' && answer.committed}
-			<div class="rounded-lg bg-muted p-3 text-muted-foreground">
-				<span class="font-medium text-foreground">The answer:</span>
+			<div
+				class="rounded-lg bg-muted p-3 text-muted-foreground"
+				data-testid="answered-committed"
+				data-source-entry-id={entryId}
+			>
+				<span class="font-medium text-foreground select-none">The answer:</span>
 				<ToolContent content={answer.committed} class="inline [&>p:first-child]:inline" />
 			</div>
 		{/if}
