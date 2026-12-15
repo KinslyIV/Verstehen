@@ -1012,3 +1012,39 @@ def test_terminal_appearance_is_refused_where_terminals_do_not_exist(tmp_path: P
         tmp_path, proposal(terminal_change(font_size=15)), terminal=False
     )
     refused(result, "Terminal settings aren't available here (desktop app only).")
+
+
+def test_math_symbol_proposals_normalize_validate_and_reject_conflicts_and_no_ops(
+    tmp_path: Path,
+):
+    add = {
+        "type": "math_symbol_set",
+        "name": "  entails  ",
+        "latex": "  \\models  ",
+        "aliases": [" semantic entailment ", "MODELS", "models", "  "],
+    }
+    result, missing_remove, duplicate_target, blank_name = run_calls(
+        tmp_path,
+        proposal(add),
+        proposal({"type": "math_symbol_remove", "latex": "\\models"}),
+        proposal(
+            add,
+            {"type": "math_symbol_set", "name": "models", "latex": "\\models"},
+        ),
+        proposal({"type": "math_symbol_set", "name": "  ", "latex": "\\models"}),
+    )
+    (item,) = items_of(result)
+    expected = {
+        "name": "entails",
+        "latex": "\\models",
+        "aliases": ["semantic entailment", "MODELS"],
+    }
+    assert item["snapshot"] == {"kind": "math_symbol", "symbol": None}
+    assert item["preview"] == {
+        "kind": "math_symbol",
+        "current": None,
+        "proposed": expected,
+    }
+    refused(missing_remove, "No custom math symbol")
+    refused(duplicate_target, "another item already changes this")
+    assert blank_name.is_error

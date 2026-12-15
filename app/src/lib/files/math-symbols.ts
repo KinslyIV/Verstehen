@@ -118,12 +118,22 @@ function rank(symbol: MathSymbol, query: string, command: string): number | unde
 	return undefined;
 }
 
+/** Built-in symbols merged with custom entries; matching `latex` overrides the built-in entry. */
+export function allMathSymbols(custom: readonly MathSymbol[] = []): MathSymbol[] {
+	if (!custom.length) return [...mathSymbols];
+	const byLatex = new Map<string, MathSymbol>();
+	for (const entry of mathSymbols) byLatex.set(entry.latex, entry);
+	for (const entry of custom) byLatex.set(entry.latex, entry);
+	return [...byLatex.values()];
+}
+
 /** Symbols matching a name, LaTeX command (with or without `\`), or alias, best first. */
-export function searchMathSymbols(query: string): MathSymbol[] {
+export function searchMathSymbols(query: string, custom: readonly MathSymbol[] = []): MathSymbol[] {
+	const entries = allMathSymbols(custom);
 	const wanted = normalize(query);
-	if (!wanted) return [...mathSymbols];
+	if (!wanted) return entries;
 	const command = query.trim().replace(/^\\?/, '\\');
-	return mathSymbols
+	return entries
 		.map((symbol, index) => ({ symbol, index, rank: rank(symbol, wanted, command) }))
 		.filter((match) => match.rank !== undefined)
 		.sort((a, b) => a.rank! - b.rank! || a.index - b.index)

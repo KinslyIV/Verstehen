@@ -352,3 +352,52 @@ test('a_terminal_proposal_cannot_be_decided_on_a_client_without_terminals', asyn
 	await expect.element(screen.getByRole('button', { name: 'Dismiss' })).toBeDisabled();
 	await expect.element(screen.getByRole('checkbox').first()).toBeDisabled();
 });
+
+const mathSymbol = item(
+	'item-1',
+	{ type: 'math_symbol_set', name: 'entails', latex: '\\models', aliases: ['semantic entailment'] },
+	{
+		kind: 'math_symbol',
+		current: null,
+		proposed: { name: 'entails', latex: '\\models', aliases: ['semantic entailment'] }
+	}
+);
+
+test('a_math_symbol_item_renders_katex_and_announces_saved_settings_on_apply', async () => {
+	vi.mocked(api.applySettingsProposal).mockResolvedValueOnce(
+		outcome([{ id: 'item-1', status: 'applied' }])
+	);
+	const screen = await render(SettingsProposalCard, {
+		result: proposal([mathSymbol]),
+		sessionId: 's1'
+	});
+	const change = screen.getByTestId('settings-proposal-math-symbol');
+	await expect.element(change).toBeVisible();
+	const text = change.element().textContent ?? '';
+	expect(text).toContain('entails');
+	expect(text).toContain('\\models');
+	expect(text).toContain('semantic entailment');
+	expect(change.element().querySelector('.katex')).toBeTruthy();
+
+	await screen.getByRole('button', { name: 'Apply' }).click();
+	await vi.waitFor(() => expect(api.announceSavedSettings).toHaveBeenCalledTimes(1));
+});
+
+test('a_stale_math_symbol_item_reports_its_current_value', async () => {
+	vi.mocked(api.applySettingsProposal).mockResolvedValueOnce(
+		outcome([
+			{
+				id: 'item-1',
+				status: 'stale',
+				current: { name: 'models', latex: '\\models', aliases: ['satisfies'] }
+			}
+		])
+	);
+	const screen = await render(SettingsProposalCard, {
+		result: proposal([mathSymbol]),
+		sessionId: 's1'
+	});
+	await screen.getByRole('button', { name: 'Apply' }).click();
+	await expect.element(screen.getByText('Now: models (\\models) (satisfies)')).toBeVisible();
+	expect(api.announceSavedSettings).not.toHaveBeenCalled();
+});

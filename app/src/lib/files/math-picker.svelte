@@ -1,6 +1,7 @@
 <script lang="ts">
 	import LatexGlyph from '#lib/graph/latex-glyph.svelte';
 	import { cn } from '#lib/utils.js';
+	import { customMathSymbols, watchCustomMathSymbols } from './custom-math-symbols.svelte.js';
 	import { searchMathSymbols, type MathSymbol } from './math-symbols.js';
 
 	let {
@@ -15,9 +16,10 @@
 		onleave: () => void;
 	} = $props();
 
+	watchCustomMathSymbols();
 	let query = $state('');
 	let active = $state(0);
-	const results = $derived(searchMathSymbols(query));
+	const results = $derived(searchMathSymbols(query, customMathSymbols.items));
 	const activeIndex = $derived(Math.min(active, results.length - 1));
 
 	function onkeydown(event: KeyboardEvent) {

@@ -1,7 +1,11 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 
-test.use({ script: 'verify/scripts/chat-settings-proposal.json', pluginsEnabled: true });
+test.use({
+	script: 'verify/scripts/chat-settings-proposal.json',
+	pluginsEnabled: true,
+	fakeNotePicker: 'temp'
+});
 
 test('chat-settings-proposal', async ({ page, request }) => {
 	const enabled = await request.put('/api/plugins/mcp-servers/enabled', {
@@ -133,4 +137,36 @@ test('chat-settings-proposal', async ({ page, request }) => {
 	});
 	const servers = await request.post('/api/plugins/mcp-servers/call/get_servers', { data: null });
 	expect(JSON.stringify(await servers.json())).toContain('Local fixture');
+
+	await page
+		.getByRole('textbox', { name: 'What do you want to learn?' })
+		.fill('Add entails (\\models) to my math symbols.');
+	await page.keyboard.press('Enter');
+	await expect(
+		page.getByText('Apply this card to add entails to your math symbols.')
+	).toBeVisible();
+	const third = page.getByTestId('settings-proposal-card').nth(2);
+	const symbolChange = third.getByTestId('settings-proposal-math-symbol');
+	await expect(symbolChange).toContainText('entails');
+	await expect(symbolChange).toContainText('\\models');
+	await expect(symbolChange.locator('.katex')).toBeVisible();
+	await third.screenshot({
+		path: test.info().outputPath('math-symbol-proposal.png'),
+		animations: 'disabled'
+	});
+	await third.getByRole('button', { name: 'Apply' }).click();
+	await expect(third.getByTestId('settings-proposal-outcome')).toHaveText(['Applied']);
+	const afterSymbol = await (await request.get('/api/settings')).json();
+	expect(afterSymbol.math_symbols).toEqual([
+		{ name: 'entails', latex: '\\models', aliases: ['semantic entailment', 'models'] }
+	]);
+
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await page.getByRole('tab', { name: 'Notes' }).click();
+	await page.getByRole('button', { name: 'New', exact: true }).click();
+	await page.getByRole('button', { name: 'Symbol', exact: true }).click();
+	await page.keyboard.type('semantic entailment');
+	await expect(
+		page.getByTestId('math-picker').getByRole('option', { selected: true })
+	).toContainText('\\models');
 });

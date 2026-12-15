@@ -197,11 +197,57 @@ CompactionLimit = Annotated[
 COMPACTION_LIMIT_ADAPTER = TypeAdapter(CompactionLimit)
 
 
+MAX_CUSTOM_MATH_SYMBOLS = 200
+
+
+class MathSymbol(BaseModel):
+    """A learner-added math symbol merged into the Notes symbol picker."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=80)
+    latex: str = Field(min_length=1, max_length=120)
+    aliases: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("name", "latex", mode="before")
+    @classmethod
+    def clean_text(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        cleaned = value.strip()
+        if not cleaned or "\0" in cleaned or "\n" in cleaned or "\r" in cleaned:
+            raise ValueError("must be a non-empty single-line string")
+        return cleaned
+
+    @field_validator("aliases", mode="before")
+    @classmethod
+    def clean_aliases(cls, value: object) -> object:
+        if not isinstance(value, list):
+            return value
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            if not isinstance(item, str):
+                raise ValueError("aliases must be strings")
+            text = item.strip()
+            if not text:
+                continue
+            if "\0" in text or "\n" in text or "\r" in text or len(text) > 80:
+                raise ValueError("each alias must be a single line up to 80 characters")
+            key = text.casefold()
+            if key not in seen:
+                seen.add(key)
+                cleaned.append(text)
+        return cleaned
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     graph: GraphSettings = Field(default_factory=GraphSettings)
     agent: AgentSettings = Field(default_factory=AgentSettings)
     terminal: TerminalSettings = Field(default_factory=TerminalSettings)
+    math_symbols: list[MathSymbol] = Field(
+        default_factory=list, max_length=MAX_CUSTOM_MATH_SYMBOLS
+    )
     models: ModelSlots = Field(default_factory=ModelSlots)
     background: BackgroundSettings = Field(default_factory=BackgroundSettings)
     tools: ToolSettings = Field(default_factory=ToolSettings)
@@ -211,6 +257,14 @@ class Settings(BaseModel):
     quizzing: Quizzing = Field(default_factory=lambda: "choice")
     file_access: FileAccessSettings = Field(default_factory=FileAccessSettings)
     compaction_limit: CompactionLimit = None
+
+    @field_validator("math_symbols", mode="after")
+    @classmethod
+    def unique_math_symbols(cls, value: list[MathSymbol]) -> list[MathSymbol]:
+        by_latex: dict[str, MathSymbol] = {}
+        for symbol in value:
+            by_latex[symbol.latex] = symbol
+        return list(by_latex.values())
 
     @field_validator("worker_request_concurrency", mode="before")
     @classmethod

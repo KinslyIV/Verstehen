@@ -9,7 +9,7 @@ Verstehen is an AI learning application with a persistent knowledge graph. It of
 
 ## settings-proposals
 
-The Chat agent never changes a setting itself. With `propose_settings_change` it shows a card of proposed changes; nothing changes unless the learner applies them. It can propose lesson behavior (quizzing, compaction limit, graph settings and graph tools), tools settings (background tool switches, search engine, concurrent worker requests), the Main, Cheap, and Vision model slots, a prompt override's new text or switch, and, in the desktop app with MCP Servers enabled, adding an MCP server, editing its command, arguments, or environment, and choosing its tools per agent. Accounts, credentials, search API keys, File access, Sync, background-use consent, the demo browser, other plugins, removing MCP servers, and deleting prompt overrides stay manual.
+The Chat agent never changes a setting itself. With `propose_settings_change` it shows a card of proposed changes; nothing changes unless the learner applies them. It can propose lesson behavior (quizzing, compaction limit, graph settings and graph tools), tools settings (background tool switches, search engine, concurrent worker requests), the Main, Cheap, and Vision model slots, a prompt override's new text or switch, adding, updating, or removing custom math symbols in the Notes symbol picker, and, in the desktop app with MCP Servers enabled, adding an MCP server, editing its command, arguments, or environment, and choosing its tools per agent. Accounts, credentials, search API keys, File access, Sync, background-use consent, the demo browser, other plugins, removing MCP servers, and deleting prompt overrides stay manual.
 
 ## sessions-and-navigation
 

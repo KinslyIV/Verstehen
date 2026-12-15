@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from verstehen.store.settings import (
     COMPACTION_LIMIT_FLOOR,
+    MAX_CUSTOM_MATH_SYMBOLS,
+    MathSymbol,
     ModelPick,
     Quizzing,
     SearchEngine,
@@ -199,6 +201,36 @@ class TerminalAppearanceChange(Change):
         return self.model_dump(exclude={"type"}, exclude_none=True)
 
 
+class MathSymbolSetChange(Change):
+    """Add a custom math symbol to the Notes picker, or update an existing custom entry."""
+
+    type: Literal["math_symbol_set"]
+    name: str = Field(
+        min_length=1, max_length=80, description="Display name shown in the picker."
+    )
+    latex: str = Field(
+        min_length=1,
+        max_length=120,
+        description="LaTeX command inserted into the note (e.g. '\\models').",
+    )
+    aliases: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Extra search terms or meanings for finding this symbol.",
+    )
+
+
+class MathSymbolRemoveChange(Change):
+    """Remove a custom math symbol previously saved in the Notes picker."""
+
+    type: Literal["math_symbol_remove"]
+    latex: str = Field(
+        min_length=1,
+        max_length=120,
+        description="Exact LaTeX command of the custom symbol to remove.",
+    )
+
+
 SettingsChange = Annotated[
     LessonSettingChange
     | ToolSettingChange
@@ -208,7 +240,9 @@ SettingsChange = Annotated[
     | McpAddServerChange
     | McpEditServerChange
     | McpToolSelectionChange
-    | TerminalAppearanceChange,
+    | TerminalAppearanceChange
+    | MathSymbolSetChange
+    | MathSymbolRemoveChange,
     Field(discriminator="type"),
 ]
 
@@ -266,13 +300,19 @@ class TerminalSnapshot(BaseModel):
     look: TerminalLook
 
 
+class MathSymbolSnapshot(BaseModel):
+    kind: Literal["math_symbol"] = "math_symbol"
+    symbol: MathSymbol | None
+
+
 Snapshot = Annotated[
     SettingSnapshot
     | ModelSlotSnapshot
     | PromptSnapshot
     | McpServerSnapshot
     | McpNewServerSnapshot
-    | TerminalSnapshot,
+    | TerminalSnapshot
+    | MathSymbolSnapshot,
     Field(discriminator="kind"),
 ]
 
@@ -340,13 +380,20 @@ class TerminalPreview(BaseModel):
     proposed: TerminalLook
 
 
+class MathSymbolPreview(BaseModel):
+    kind: Literal["math_symbol"] = "math_symbol"
+    current: MathSymbol | None
+    proposed: MathSymbol | None
+
+
 Preview = Annotated[
     SettingPreview
     | ModelSlotPreview
     | PromptPreview
     | McpCommandPreview
     | McpSelectionPreview
-    | TerminalPreview,
+    | TerminalPreview
+    | MathSymbolPreview,
     Field(discriminator="kind"),
 ]
 
@@ -459,6 +506,8 @@ def target_of(change: SettingsChange) -> tuple[str, ...]:
             return ("mcp_selection", change.server_id, change.agent)
         case TerminalAppearanceChange():
             return ("terminal_appearance",)
+        case MathSymbolSetChange() | MathSymbolRemoveChange():
+            return ("math_symbol", change.latex.strip())
 
 
 def check_change(change: SettingsChange, live: LiveState) -> Checked:
@@ -481,6 +530,10 @@ def check_change(change: SettingsChange, live: LiveState) -> Checked:
             return check_mcp_selection(change, require_mcp(live))
         case TerminalAppearanceChange():
             return check_terminal_appearance(change, live)
+        case MathSymbolSetChange():
+            return check_math_symbol_set(change, live)
+        case MathSymbolRemoveChange():
+            return check_math_symbol_remove(change, live)
 
 
 def setting_value(settings: Settings, name: str) -> SettingValue:
@@ -889,4 +942,72 @@ def check_terminal_appearance(
         change,
         TerminalSnapshot(look=current),
         TerminalPreview(current=current, proposed=proposed),
+    )
+
+
+def find_math_symbol(symbols: Sequence[MathSymbol], latex: str) -> MathSymbol | None:
+    return next((symbol for symbol in symbols if symbol.latex == latex), None)
+
+
+def updated_math_symbols(
+    symbols: Sequence[MathSymbol],
+    change: MathSymbolSetChange | MathSymbolRemoveChange,
+) -> list[MathSymbol]:
+    match change:
+        case MathSymbolSetChange():
+            entry = MathSymbol(
+                name=change.name, latex=change.latex, aliases=change.aliases
+            )
+            if any(symbol.latex == entry.latex for symbol in symbols):
+                return [
+                    entry if symbol.latex == entry.latex else symbol
+                    for symbol in symbols
+                ]
+            if len(symbols) >= MAX_CUSTOM_MATH_SYMBOLS:
+                raise ProposalRefused(
+                    f"At most {MAX_CUSTOM_MATH_SYMBOLS} custom math symbols can be saved."
+                )
+            return [*symbols, entry]
+        case MathSymbolRemoveChange():
+            return [symbol for symbol in symbols if symbol.latex != change.latex]
+
+
+def check_math_symbol_set(change: MathSymbolSetChange, live: LiveState) -> Checked:
+    entry = MathSymbol(name=change.name, latex=change.latex, aliases=change.aliases)
+    current = find_math_symbol(live.settings.math_symbols, entry.latex)
+    if current == entry:
+        raise ProposalRefused(
+            f"The custom math symbol {entry.latex!r} already has that name and aliases."
+        )
+    if current is None and len(live.settings.math_symbols) >= MAX_CUSTOM_MATH_SYMBOLS:
+        raise ProposalRefused(
+            f"At most {MAX_CUSTOM_MATH_SYMBOLS} custom math symbols can be saved."
+        )
+    normalized = MathSymbolSetChange(
+        type="math_symbol_set",
+        name=entry.name,
+        latex=entry.latex,
+        aliases=entry.aliases,
+    )
+    return (
+        normalized,
+        MathSymbolSnapshot(symbol=current),
+        MathSymbolPreview(current=current, proposed=entry),
+    )
+
+
+def check_math_symbol_remove(
+    change: MathSymbolRemoveChange, live: LiveState
+) -> Checked:
+    latex = change.latex.strip()
+    if not latex:
+        raise ProposalRefused("latex cannot be blank.")
+    current = find_math_symbol(live.settings.math_symbols, latex)
+    if current is None:
+        raise ProposalRefused(f"No custom math symbol with LaTeX {latex!r} is saved.")
+    normalized = MathSymbolRemoveChange(type="math_symbol_remove", latex=latex)
+    return (
+        normalized,
+        MathSymbolSnapshot(symbol=current),
+        MathSymbolPreview(current=current, proposed=None),
     )
