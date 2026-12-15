@@ -55,7 +55,7 @@ READ_PROMPT_DESCRIPTION = (
 READ_SETTINGS_DESCRIPTION = (
     "Read Verstehen's current non-secret settings (models, quizzing, compaction_limit, tools, "
     "search_engine, graph, agent, background, file_access, worker_request_concurrency, "
-    "demo_browser, file_access_error), plus safe account status (id, label, kind, usable), "
+    "demo_browser, math_symbols, file_access_error), plus safe account status (id, label, kind, usable), "
     "search-key configured booleans (tavily, brave), and model_catalog: each account's saved "
     "models with their thinking levels, for proposing model slots. Never exposes secrets or tokens."
 )
@@ -72,7 +72,9 @@ PROPOSE_SETTINGS_DESCRIPTION = (
     "Propose changes to Verstehen settings. Writes nothing: the learner gets a card with one "
     "checkbox per change and applies or dismisses it, and you learn the outcome from a later "
     "message. Only these can be proposed: lesson behavior and tools settings, the strong, "
-    "cheap, and vision model slots, prompt override text or its switch, and (desktop app "
+    "cheap, and vision model slots, prompt override text or its switch, custom Notes math symbols "
+    "(math_symbol_set to add or update {name, latex, aliases}, math_symbol_remove to remove a "
+    "custom {latex}), and (desktop app "
     "only) adding an MCP server, editing its command, arguments, or environment, and "
     "choosing its tools per agent. Also desktop app only: terminal_appearance (the Code "
     "terminals' font, size, ligatures, and full color scheme). To port a theme from another "

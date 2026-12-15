@@ -2772,6 +2772,18 @@ export interface components {
 			 */
 			display: boolean;
 		};
+		/**
+		 * MathSymbol
+		 * @description A learner-added math symbol merged into the Notes symbol picker.
+		 */
+		MathSymbol: {
+			/** Name */
+			name: string;
+			/** Latex */
+			latex: string;
+			/** Aliases */
+			aliases?: string[];
+		};
 		/** MissingImagesError */
 		MissingImagesError: {
 			/** Error */
@@ -3841,6 +3853,8 @@ export interface components {
 			graph?: components['schemas']['GraphSettings'];
 			agent?: components['schemas']['AgentSettings'];
 			terminal?: components['schemas']['TerminalSettings'];
+			/** Math Symbols */
+			math_symbols?: components['schemas']['MathSymbol'][];
 			models?: components['schemas']['ModelSlots'];
 			background?: components['schemas']['BackgroundSettings'];
 			tools?: components['schemas']['ToolSettings'];
@@ -3867,6 +3881,8 @@ export interface components {
 			graph?: components['schemas']['GraphSettings'];
 			agent?: components['schemas']['AgentSettings'];
 			terminal?: components['schemas']['TerminalSettings'];
+			/** Math Symbols */
+			math_symbols?: components['schemas']['MathSymbol'][];
 			models?: components['schemas']['ModelSlots'];
 			background?: components['schemas']['BackgroundSettings'];
 			tools?: components['schemas']['ToolSettings'];

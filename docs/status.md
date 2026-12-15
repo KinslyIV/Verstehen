@@ -26,7 +26,8 @@
   local Markdown files with Milkdown Crepe (including live Mermaid diagram previews and `/mermaid`),
   with autosave, conflict handling, pasted images, **New note here** on folders in Files, and an
   explicit **Extract** into the knowledge graph. **Symbol** (Ctrl+Shift+M) searches math symbols
-  by name, command or ML term and inserts them as inline math. The desktop right panel now runs
+  by name, command or ML term (including custom symbols added via Chat's `propose_settings_change`)
+  and inserts them as inline math. The desktop right panel now runs
   full-height with its tabs in the top bar (up to 80% wide). See [session](architecture/session.md).
 
 - **ChatGPT failures** say when the account's usage limit is reached, and the log records the

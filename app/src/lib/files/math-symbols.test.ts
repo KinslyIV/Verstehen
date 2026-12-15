@@ -58,3 +58,14 @@ test('an_empty_query_lists_every_symbol_and_nonsense_finds_none', () => {
 	expect(searchMathSymbols('  ')).toHaveLength(mathSymbols.length);
 	expect(searchMathSymbols('zzqx')).toEqual([]);
 });
+
+test('custom_symbols_are_searchable_and_override_matching_built_in_latex', () => {
+	const custom = [
+		{ name: 'entails', latex: '\\models', aliases: ['semantic entailment', 'models'] },
+		{ name: 'step size', latex: '\\eta', aliases: ['custom lr'] }
+	];
+	expect(searchMathSymbols('semantic entailment', custom)[0]?.latex).toBe('\\models');
+	expect(searchMathSymbols('\\models', custom)[0]?.name).toBe('entails');
+	expect(searchMathSymbols('custom lr', custom)[0]?.latex).toBe('\\eta');
+	expect(searchMathSymbols('', custom).filter((s) => s.latex === '\\eta')).toHaveLength(1);
+});
