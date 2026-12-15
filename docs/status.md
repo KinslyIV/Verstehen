@@ -1,9 +1,15 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-15 (Codex app-server provider across Main, Cheap, and Vision).
+> PRs. Last update: 2026-12-15 (Inline Notes AI).
 
 ## Where we are
+
+- **[Inline Notes AI](plans/notes-ai-edit.md):** the Notes tab can rewrite selected text or write
+  at the cursor (selection toolbar, **AI** button, Ctrl+Shift+K). The reply streams into a preview
+  with Stop, Refine, Raw, Discard and Accept; Accept is one undoable change. It uses Cheap by
+  default, Main on request, and the redacted lesson only with **Include lesson**. Checked with the
+  fake model only. Its decisions wait in [decisions](decisions.md#waiting-for-your-review).
 
 - **[Codex app-server provider](plans/codex-app-server.md):** Codex (`codex app-server`, min
   `0.177.3`) is added alongside ChatGPT, Claude Code, and Antigravity and serves Main, Cheap, and

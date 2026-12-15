@@ -233,6 +233,9 @@ async def main():
 asyncio.run(main())
 `;
 
+/** POSTs the app itself aborts: a superseded model refresh and a stopped note edit. */
+const abortablePosts = ['/api/models/refresh', '/api/files/notes/edit'];
+
 const pluginFixtures = resolve(appDirectory, '../backend/tests/fixtures/plugins');
 
 export const learnHarnessFixture = resolve(
@@ -662,7 +665,7 @@ export const test = base.extend<
 						request.failure()?.errorText.includes('ERR_ABORTED') &&
 						(request.method() === 'GET' ||
 							(request.method() === 'POST' &&
-								new URL(request.url()).pathname === '/api/models/refresh'))
+								abortablePosts.includes(new URL(request.url()).pathname)))
 					) &&
 					errors.push(
 						`Failed request: ${request.method()} ${request.url()}: ${request.failure()?.errorText}`

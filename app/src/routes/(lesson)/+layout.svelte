@@ -322,7 +322,10 @@
 			{/if}
 		{:else if value === 'notes'}
 			{#if sessionNotes}
-				{#key sessionNotes.sessionId}<NotesPanel notes={sessionNotes} />{/key}
+				{#key sessionNotes.sessionId}<NotesPanel
+						notes={sessionNotes}
+						canIncludeLesson={!isCodeSession}
+					/>{/key}
 			{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />

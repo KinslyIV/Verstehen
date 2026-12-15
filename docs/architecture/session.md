@@ -26,6 +26,7 @@ Backend, `backend/src/verstehen/session/`:
 | `folder_files.py` | `FolderFilesService`: attach and detach for a sidebar folder's roots (same validation and 64 limit as `files.py`), `404` for an unknown folder |
 | `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`, refusing non-local synced Code stubs with `409 code_session_not_local`), one-level lazy tree listing, content reads and single byte ranges for explicitly attached files or descendants of readable attached folders (`O_NOFOLLOW`, regular files, size caps; full PDFs stream in 64 KiB chunks), and viewer-state saves; routes in `api/session_files.py` |
 | `notes.py` | `SessionNotesService`: each session's open notes (12 at most, canonical paths, `SourceAccess.denied()`), note reads and writes (UTF-8, 2 MiB, atomic replace, a sha256 `version` so a changed or deleted file is a `409 note_changed` conflict, one lock per path), pasted images in `<note>.assets/` served only by relative links, and the saved text for **Extract**; routes in `api/session_notes.py` under `/api/files/notes` |
+| `note_edit.py` | `NoteEditService`: one AI edit of a note as a stream (`delta`, then `done` or `error`), saved nowhere. Refuses bad input, models and oversized contexts before streaming; the model call runs in its own task, so a disconnect cancels it; route `POST /api/files/notes/edit` in `api/session_notes.py` |
 | `proposals.py` | Shared checks for saved Chat proposals, selected item IDs and outcome markers. Graph and settings services each check their own snapshots before applying changes. |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
@@ -45,6 +46,7 @@ Frontend, `app/src/`:
 | `lib/components/stats-bar.svelte`, `lib/session/session-stats.svelte.ts`, `stats-format.ts` | the usage row under the composer and its Session stats popover; `SessionStatsReader` reads one session's stats single-flight |
 | `lib/components/session-list.svelte`, `new-session.svelte`, `rename-session.svelte` | sidebar rows, the new-session screen, rename |
 | `lib/session/session-rows.svelte.ts` | `SessionRows`: the sidebar's rows; one full read to start or recover, then one row read per changed session, one round at a time |
+| `lib/files/note-edits.ts`, `note-ai-popover.svelte` | Inline Notes AI: capturing the selection as Markdown and applying a reply in one transaction; the prompt, preview and refine popover |
 | `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`copy-path-button.svelte`), tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); quote chips and cards live in `lib/references/` (`reference-chips.svelte` in the composer and both docks; `reference-card.svelte` in learner messages, answered cards and thinking cards; read-only everywhere, they do not open the file), and `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` use them |
 | `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
 
@@ -234,6 +236,8 @@ fine pointer at 768 px and wider, once there is at least one tick.
   and `chatgpt:…` to `ChatGPT`; anything else is unpriced and has no label (the UI shows `—`,
   never `$0`; Verstehen has no priced provider yet). `CostTotals` is folded once per turn, so
   `runs`, `subscription_runs`, and `unpriced_runs` count turns, and `tokens` count every call.
+  Finished `noteEdit` calls (Inline Notes AI) are added to these totals, one run each, but are
+  never listed as turns.
 - **Context** is the newest assistant entry with positive `EntryUsage.context_tokens`
   (`input_tokens + output_tokens`, since Pydantic AI's normalized `input_tokens` already includes
   cached tokens), skipping aborted, failed, and unmeasured replies, and `null` at or after a
@@ -359,6 +363,14 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   to `/` outside it), so its folders show in the sources sidebar; it never attaches the file.
   **Symbol** (or Ctrl+Shift+M in the editor) opens an offline math symbol picker that searches
   names, LaTeX commands and ML terms (`math-symbols.ts`) and inserts inline math at the cursor.
+- **Inline Notes AI:** `captureNoteSelection` sends the Markdown before, inside and after the
+  selection (at most 12,000 characters each side); an empty selection means insert. `noteEdit`
+  resolves to Cheap, or with `slot: main` to the session's pinned Main (the global Main slot for
+  Code and unpinned sessions). **Include lesson** waits for a running compaction, then attaches
+  Side Chat's redacted lesson document; Code sessions ignore it. Refinements resend the popover's
+  earlier turns. Accept is refused if the note changed since the capture. A selection across
+  blocks grows to whole blocks (a whole table when it crosses cells), and replies inside code or
+  math blocks are inserted as raw text.
 
 ## Collaborators
 

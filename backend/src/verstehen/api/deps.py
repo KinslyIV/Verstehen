@@ -5,6 +5,7 @@ from verstehen.graph.extraction_service import ExtractionService
 from verstehen.plugins.service import PluginService
 from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
+from verstehen.session.note_edit import NoteEditService
 from verstehen.session.notes import SessionNotesService
 from verstehen.session.sessions import SessionService
 from verstehen.session.stations import StationService
@@ -50,6 +51,10 @@ def get_note_picker(request: HTTPConnection) -> NotePicker | None:
 
 def get_session_notes_service(request: Request) -> SessionNotesService:
     return request.app.state.session_notes_service
+
+
+def get_note_edit_service(request: Request) -> NoteEditService:
+    return request.app.state.note_edit_service
 
 
 def get_session_files_service(request: Request) -> SessionFilesService:

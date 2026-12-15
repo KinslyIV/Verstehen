@@ -39,9 +39,10 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
 ## How it works
 
 - **Slots and roles.** Three slots: strong, cheap, vision. Roles map to them as in LH: prober,
-  teacher, side questions → strong; researcher, demo builder, extractor, auditor, title → cheap;
-  visual maker, PDF reader → vision. No slot means 503 `models_not_configured`, which opens the
-  setup dialog.
+  teacher, side questions → strong; researcher, demo builder, extractor, auditor, title,
+  note edit → cheap; visual maker, PDF reader → vision. No slot means 503
+  `models_not_configured`, which opens the setup dialog. `resolve(role)` follows this map;
+  `resolve_slot(slot, session)` takes the slot directly, for Inline Notes AI's `Cheap / Main` choice.
 - **Sessions own their model.** A session is created with an explicit pick or stamped from the
   strong slot. An older session with no pin resolves the current strong slot. In the composer menu
   the Main tab changes the session, Cheap and Vision change the global slots, and only **Set as

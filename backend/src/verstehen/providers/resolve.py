@@ -28,6 +28,7 @@ ModelRole = Literal[
     "visualMaker",
     "pdfReader",
     "title",
+    "noteEdit",
 ]
 ROLE_SLOT: dict[ModelRole, SlotName] = {
     "prober": "strong",
@@ -42,6 +43,7 @@ ROLE_SLOT: dict[ModelRole, SlotName] = {
     "visualMaker": "vision",
     "pdfReader": "vision",
     "title": "cheap",
+    "noteEdit": "cheap",
 }
 
 
@@ -170,7 +172,12 @@ class ResolverService:
     async def resolve(
         self, role: ModelRole, session: Session | None = None
     ) -> ResolvedModel:
-        slot = ROLE_SLOT[role]
+        return await self.resolve_slot(ROLE_SLOT[role], session)
+
+    async def resolve_slot(
+        self, slot: SlotName, session: Session | None = None
+    ) -> ResolvedModel:
+        """Resolve a slot the learner chose directly; strong means the session's pinned model."""
         pick = session.model_pick if session is not None and slot == "strong" else None
         if pick is None:
             pick = getattr(await self.settings_store.read_models(), slot)
