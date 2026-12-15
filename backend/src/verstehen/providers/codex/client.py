@@ -9,7 +9,11 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from verstehen.providers.codex.binary import MIN_VERSION, inspect_binary
+from verstehen.providers.codex.binary import (
+    MIN_VERSION,
+    inspect_binary,
+    prepend_binary_folder,
+)
 from verstehen.providers.codex.catalog import (
     CATALOG_FILE,
     CodexCatalog,
@@ -38,14 +42,17 @@ AccountListener = Callable[[str, dict[str, Any]], None]
 logger = logging.getLogger(__name__)
 
 
-def codex_environment(home: Path) -> dict[str, str]:
+def codex_environment(home: Path, command: Path | None = None) -> dict[str, str]:
     """Our private Codex home, without inherited settings that could pick another login."""
     inherited = {
         name: value
         for name, value in os.environ.items()
         if not name.startswith(("CODEX_", "OPENAI_"))
     }
-    return {**inherited, "CODEX_HOME": str(home)}
+    env = (
+        prepend_binary_folder(command, inherited) if command is not None else inherited
+    )
+    return {**env, "CODEX_HOME": str(home)}
 
 
 def tool_names(tools: list[dict[str, Any]]) -> frozenset[str]:
@@ -126,6 +133,7 @@ class CodexProcess:
         self.started_at = time.monotonic()
         self.alive = True
         self.retired = False
+        self.starting = 0
         self.threads: dict[str, CodexThread] = {}
         self.waiting: dict[int, asyncio.Future[Message]] = {}
         self.last_request = 0
@@ -218,7 +226,12 @@ class CodexProcess:
         self.on_stopped(self)
 
     def stop_if_drained(self) -> None:
-        if self.retired and not self.threads and self.stopping is None:
+        if (
+            self.retired
+            and not self.threads
+            and not self.starting
+            and self.stopping is None
+        ):
             self.stopping = asyncio.create_task(self.close())
 
     async def close(self) -> None:
@@ -286,20 +299,27 @@ class CodexClient:
     async def open_thread(
         self, process: CodexProcess, tools: list[dict[str, Any]], **params: Any
     ) -> CodexThread:
-        started = await process.request(
-            "thread/start",
-            ephemeral=True,
-            environments=[],
-            sandbox="read-only",
-            approvalPolicy="never",
-            cwd=str(self.home / "empty-cwd"),
-            dynamicTools=tools,
-            experimentalRawEvents=True,
-            **params,
-        )
-        thread = CodexThread(process, str(started["thread"]["id"]), tool_names(tools))
-        process.threads[thread.id] = thread
-        return thread
+        process.starting += 1
+        try:
+            started = await process.request(
+                "thread/start",
+                ephemeral=True,
+                environments=[],
+                sandbox="read-only",
+                approvalPolicy="never",
+                cwd=str(self.home / "empty-cwd"),
+                dynamicTools=tools,
+                experimentalRawEvents=True,
+                **params,
+            )
+            thread = CodexThread(
+                process, str(started["thread"]["id"]), tool_names(tools)
+            )
+            process.threads[thread.id] = thread
+            return thread
+        finally:
+            process.starting -= 1
+            process.stop_if_drained()
 
     async def catalog(self) -> CodexCatalog:
         """The models of the installed Codex, read once per version."""
@@ -349,7 +369,7 @@ class CodexClient:
     async def load_catalog(self, command: Path, version: str) -> bool:
         self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.loaded_catalog, changed = await load_catalog(
-            command, self.home, codex_environment(self.home), version
+            command, self.home, codex_environment(self.home, command), version
         )
         return changed
 
@@ -369,7 +389,7 @@ class CodexClient:
                 "-c",
                 'cli_auth_credentials_store="file"',
                 cwd=cwd,
-                env=codex_environment(self.home),
+                env=codex_environment(self.home, command),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,

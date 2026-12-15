@@ -113,3 +113,19 @@ def test_an_unreadable_model_list_is_a_codex_error(fake_codex, tmp_path: Path):
 
     with pytest.raises(CodexError, match="model list Verstehen can't read"):
         asyncio.run(scenario())
+
+
+def test_nvm_style_env_node_shim_runs_without_node_on_path(tmp_path: Path, monkeypatch):
+    nvm_bin = tmp_path / ".nvm/versions/node/v22.1.0/bin"
+    nvm_bin.mkdir(parents=True)
+    node = nvm_bin / "node"
+    node.write_text('#!/bin/sh\necho "codex-cli 0.177.3"\n')
+    node.chmod(0o755)
+    shim = nvm_bin / "codex"
+    shim.write_text("#!/usr/bin/env node\nconsole.log('ignored');\n")
+    shim.chmod(0o755)
+
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    status = asyncio.run(inspect_binary(shim))
+    assert status.state == "tested"
+    assert status.version == "0.177.3"

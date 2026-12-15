@@ -83,6 +83,21 @@ def resolve_binary(
     return None
 
 
+def prepend_binary_folder(
+    path: Path, env: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Put the binary's folder first on PATH so npm/nvm `#!/usr/bin/env node` shims find `node`."""
+    result = dict(os.environ if env is None else env)
+    folders = list(dict.fromkeys([str(path.parent), str(path.resolve().parent)]))
+    existing = [
+        part
+        for part in result.get("PATH", "").split(os.pathsep)
+        if part and part not in folders
+    ]
+    result["PATH"] = os.pathsep.join([*folders, *existing])
+    return result
+
+
 async def read_version(path: Path) -> Version | None:
     process = None
     try:
@@ -90,6 +105,7 @@ async def read_version(path: Path) -> Version | None:
             process = await asyncio.create_subprocess_exec(
                 str(path),
                 "--version",
+                env=prepend_binary_folder(path),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
             )

@@ -105,7 +105,8 @@ Frontend, `app/src/`:
   anchored `[Attached session files updated]` message via `to_llm_messages` before the new turn's
   user message, resetting cleanly on role switch or compaction.
 - **No request cap**, as in LH: a turn passes `UsageLimits(request_limit=None)` (Pydantic AI
-  would otherwise stop it at 50 model requests); Stop is the learner's way out.
+  would otherwise stop it at 50 model requests) and `conversation_id=session_id` (so stateful
+  providers such as `CodexModel` own threads per lesson); Stop is the learner's way out.
 - **One turn per session.** A second input gets 409; the controller waits a bounded time and
   retries the same input.
 - **Saved without a turn:** an answer that leaves sibling questions unanswered is saved and no

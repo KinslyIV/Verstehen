@@ -721,3 +721,72 @@ def test_an_agent_runs_its_tools_on_one_thread(fake_codex):
     assert run(fake_codex, scenario) == "Finished."
     assert len(fake_codex.requests("thread/start")) == 1
     assert texts(fake_codex.model_requests()[-1]) == ["Go", "tool ran"]
+
+
+def test_side_chat_does_not_enter_the_shared_lesson_pool(fake_codex, tmp_path):
+    from verstehen.providers.accounts import Account
+    from verstehen.providers.resolve import ResolvedModel
+    from verstehen.sidechat.helper import stream_side_answer
+    from verstehen.sidechat.turns import SideModelTurn
+    from verstehen.store.settings import ModelPick
+
+    fake_codex.script({"text": "one"}, {"text": "two"}, {"text": "three"})
+
+    async def scenario(model):
+        resolved = ResolvedModel(
+            model=model,
+            account=Account(id="codex", kind="codex", label="Codex", state="ready"),
+            pick=ModelPick(account="codex", model="gpt-fake"),
+            priced=False,
+            context_limit=258_400,
+        )
+        replies = []
+        for question in ("q1", "q2", "q3"):
+            result = await stream_side_answer(
+                resolved,
+                "Be brief.",
+                [SideModelTurn(role="user", text=question)],
+                lambda _: None,
+                tmp_path,
+            )
+            assert result.outcome == "done"
+            replies.append(result.text)
+        assert not model.pool.conversations
+        return replies
+
+    assert run(fake_codex, scenario) == ["one", "two", "three"]
+
+
+def test_entered_streaming_extraction_retries_dropped_connections(fake_codex):
+    fake_codex.script({"dropped": "partial ", "text": "Recovered cleanly."})
+
+    async def scenario(model):
+        async with model:
+            async with model.request_stream(
+                [opening("Extract")], None, ModelRequestParameters()
+            ) as stream:
+                async for _ in stream:
+                    pass
+                return stream.get().text
+
+    assert run(fake_codex, scenario) == "Recovered cleanly."
+
+
+def test_unauthorized_turn_error_points_to_accounts_and_matches_extraction_auth(
+    fake_codex,
+):
+    from verstehen.graph.extraction_service import format_extraction_error
+
+    fake_codex.script(
+        {
+            "error": {
+                "message": "Your refresh token was revoked.",
+                "codexErrorInfo": "unauthorized",
+            }
+        }
+    )
+
+    with pytest.raises(CodexError, match="Settings → Accounts") as caught:
+        run(fake_codex, lambda model: ask(model, [opening()]))
+    assert caught.value.code == "unauthorized"
+    assert "authentication" in format_extraction_error(caught.value).lower()

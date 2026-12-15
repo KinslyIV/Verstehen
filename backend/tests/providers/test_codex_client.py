@@ -213,3 +213,33 @@ def test_closing_stops_a_process_that_ignores_its_input_closing(
                 await client.connect()
 
     asyncio.run(scenario())
+
+
+def test_a_retired_process_waits_for_an_in_flight_thread_start(fake_codex):
+    async def scenario():
+        async with fake_codex.client() as client:
+            process = await client.connect()
+            started = asyncio.Event()
+            release = asyncio.Event()
+            real_request = process.request
+
+            async def delayed_request(method: str, **params):
+                if method == "thread/start":
+                    started.set()
+                    await release.wait()
+                return await real_request(method, **params)
+
+            process.request = delayed_request  # type: ignore[method-assign]
+            opening = asyncio.create_task(client.open_thread(process, []))
+            await started.wait()
+            await client.retire()
+            assert process.alive
+            assert process.stopping is None
+            release.set()
+            thread = await opening
+            assert process.alive
+            await thread.unsubscribe()
+            thread.forget()
+            await until(lambda: not process.alive)
+
+    asyncio.run(scenario())

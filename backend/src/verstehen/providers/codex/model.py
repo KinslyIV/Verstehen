@@ -57,13 +57,19 @@ COMPACTION_TYPES = frozenset({"contextCompaction", "compaction", "context_compac
 
 def turn_error(error: dict[str, Any]) -> CodexError:
     """Codex's failure in plain words; a refused request carries the service's JSON as its message."""
+    info = error.get("codexErrorInfo")
+    code = next(iter(info)) if isinstance(info, dict) else info
+    if code == "unauthorized":
+        return CodexError(
+            "Codex sign-in expired. Sign out and sign in again in Settings → Accounts.",
+            "unauthorized",
+        )
     message = str(error.get("message") or "Codex failed.")
     try:
         message = json.loads(message)["error"]["message"]
     except ValueError, KeyError, TypeError:
         pass
-    info = error.get("codexErrorInfo")
-    return CodexError(message, next(iter(info)) if isinstance(info, dict) else info)
+    return CodexError(message, code)
 
 
 class CodexStep:
@@ -434,7 +440,11 @@ class CodexModel(Model):
         run_context: RunContext[Any] | None = None,
     ) -> AsyncGenerator[StreamedResponse]:
         async with self.step(
-            messages, model_settings, model_request_parameters, run_context, live=True
+            messages,
+            model_settings,
+            model_request_parameters,
+            run_context,
+            live=self.run_pool is None,
         ) as response:
             yield response
 
