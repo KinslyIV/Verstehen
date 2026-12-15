@@ -343,7 +343,8 @@ test('inserting_at_a_cursor_in_a_table_cell_keeps_edge_spaces', async () => {
 
 test.each([
 	['link', '[the link](https://x.y)\n', 'the ', 'new ', '[the new link](https://x.y)\n'],
-	['bold', '**bold text**\n', 'bold ', 'new ', '**bold new text**\n']
+	['bold', '**bold text**\n', 'bold ', 'new ', '**bold new text**\n'],
+	['inline_code_with_math', '`x + y`\n', 'x ', 'plus $z$ and ', '`x plus `$z$` and + y`\n']
 ])(
 	'inserting_at_a_cursor_inside_%s_keeps_the_mark_intact',
 	async (_kind, note, after, reply, expected) => {

@@ -97,6 +97,7 @@ function withSharedMarks(fragment: Fragment, $pos: ResolvedPos): Fragment {
 	fragment.forEach((node) => {
 		let next = node.marks;
 		for (const mark of marks) {
+			if (mark.type.spec.code && !node.isText) continue;
 			if (
 				!next.some((existing) => existing.type === mark.type || existing.type.excludes(mark.type))
 			) {
