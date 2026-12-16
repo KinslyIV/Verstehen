@@ -394,6 +394,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Invalid question arguments go back to the model at most 10 times per tool per turn**, then the
   turn fails with Retry. LH has no limit.
 - **The question dock keeps the model menu** beside Submit; LH's dock has none.
+- **Question and practice docks have a Collapse button**, and on Android **Back** folds an open
+  dock into its bottom bar first (keeping the draft intact) and opens the Dismiss/Discard
+  confirmation on a second press when already folded (or before a teach check is revealed). LH has
+  no phone app and folds only by scrolling up; desktop `Esc` still opens the confirmation directly.
 - **Space on a focused button** outside the answer rows presses that button.
 - **The plan diagram lives only in the right panel's Plan tab**, opening on each new plan. LH's
   marginalia, Plan chip, and popup are not ported.

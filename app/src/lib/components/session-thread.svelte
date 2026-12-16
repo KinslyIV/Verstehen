@@ -64,7 +64,7 @@
 	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
 	import { responseResults } from '#lib/teaching/delivery.js';
 	import { responseProse, type ResponseItem } from '#lib/teaching/response-prose.js';
-	import { questionNeedsReveal } from '#lib/questions/question-input.js';
+	import { questionNeedsReveal, revealArrival } from '#lib/questions/question-input.js';
 	import type { PendingQuestion } from '#lib/questions/pending.js';
 	import type { Reference } from '#lib/api/client.js';
 	import Composer from './composer.svelte';
@@ -140,7 +140,10 @@
 	const deferredRows = $derived(Math.max(0, controller.entries.length - revealed));
 	let viewport = $state<HTMLDivElement | null>(null);
 	let lesson = $state<HTMLElement | null>(null);
+	let dockBlock = $state<HTMLDivElement | null>(null);
 	let expanded = $state(true);
+	let collapsedFor = $state<string>();
+	let revealedKey = $state<string>();
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
 	let previousHeight = 0;
 	let previousContentHeight = 0;
@@ -150,6 +153,22 @@
 	let folderNotice = $state<string | null>(null);
 	let focusedProblem = $state<string>();
 	const dockOwner = $derived(pending?.key ?? controller.activeProblem?.toolCallId);
+	const manuallyCollapsed = $derived(dockOwner !== undefined && collapsedFor === dockOwner);
+	const dockExpanded = $derived(expanded && !manuallyCollapsed);
+	const pendingNeedsReveal = $derived(
+		pending
+			? questionNeedsReveal(pending.question.tool, { type: pending.question.questionType }, phase)
+			: false
+	);
+	const pendingRevealed = $derived(
+		!pending ||
+			!pendingNeedsReveal ||
+			revealArrival(controller.questionArrival.wasQuestion).revealed ||
+			revealedKey === pending.key
+	);
+	const dockCardOpen = $derived(
+		dockExpanded && ((!!pending && pendingRevealed) || (!pending && !!controller.activeProblem))
+	);
 	let columnHeight = $state(0);
 	let wideDock = $state(false);
 	/** The question card may widen and split into columns; never on the phone. */
@@ -216,7 +235,7 @@
 
 	function handleWheel(event: WheelEvent) {
 		if (
-			!expanded &&
+			!dockExpanded &&
 			event.deltaY > 0 &&
 			viewport &&
 			viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 16
@@ -225,7 +244,20 @@
 		}
 	}
 
+	async function collapse() {
+		if (!dockOwner) return;
+		const openHeight = dockBlock?.offsetHeight ?? dockHeight;
+		collapsedFor = dockOwner;
+		await tick();
+		const closedHeight = dockBlock?.offsetHeight ?? 0;
+		if (viewport && openHeight > closedHeight) {
+			viewport.scrollTop = Math.max(0, viewport.scrollTop - (openHeight - closedHeight));
+		}
+	}
+
 	async function expand() {
+		collapsedFor = undefined;
+		if (pending) revealedKey = pending.key;
 		expanded = true;
 		await tick();
 		viewport?.scrollTo({ top: viewport.scrollHeight });
@@ -262,6 +294,22 @@
 		abortTarget =
 			target === 'question' ? pending : target === 'problem' ? controller.activeProblem : target;
 		return true;
+	}
+
+	/** Android Back folds an open dock first so the learner can read the lesson, then asks to abort. */
+	function handleAndroidBack(): boolean {
+		if (controller.isCode) return false;
+		if (
+			dockCardOpen &&
+			!abortTarget &&
+			!controller.setupOpen &&
+			!controller.modelMenuOpen &&
+			!hasOpenOverlay()
+		) {
+			void collapse();
+			return true;
+		}
+		return requestAbort();
 	}
 
 	function confirmAbort() {
@@ -329,7 +377,7 @@
 		window.addEventListener('verstehen:side-chats-changed', syncSideChats);
 		window.addEventListener('verstehen:extractions-changed', syncExtractions);
 		window.addEventListener('verstehen:graph-changed', syncCoverage);
-		const stopAndroidBack = onAndroidBack(() => (controller.isCode ? false : requestAbort()));
+		const stopAndroidBack = onAndroidBack(handleAndroidBack);
 		return () => {
 			stopAndroidBack();
 			window.removeEventListener('verstehen:sessions-changed', sync);
@@ -687,6 +735,7 @@
 			/>{/snippet}
 		<div class="pointer-events-none absolute inset-x-0 bottom-0 z-20">
 			<div
+				bind:this={dockBlock}
 				bind:clientHeight={dockHeight}
 				{@attach forwardDockWheel(() => viewport)}
 				class="pointer-events-auto relative bg-background"
@@ -735,18 +784,16 @@
 							entryId={pending.messageId}
 							initialDraft={controller.getQuestionDraft(pending.key)}
 							teach={phase === 'teach'}
-							requiresReveal={questionNeedsReveal(
-								pending.question.tool,
-								{ type: pending.question.questionType },
-								phase
-							)}
+							requiresReveal={pendingNeedsReveal}
 							wasQuestion={controller.questionArrival.wasQuestion}
-							{expanded}
+							expanded={dockExpanded}
 							busy={controller.busy}
 							compacting={controller.compacting}
 							modelMenuOpen={controller.modelMenuOpen}
 							onexpand={() => void expand()}
+							oncollapse={() => void collapse()}
 							onsubmit={(answer, draft) => {
+								revealedKey = undefined;
 								if (pending) void controller.answerQuestion(pending, answer, draft);
 							}}
 							onstop={() => void controller.stop()}
@@ -767,11 +814,12 @@
 							statement={controller.activeProblem.statement}
 							entryId={controller.activeProblem.entryId}
 							bind:thinking={controller.thinkingDraft}
-							{expanded}
+							expanded={dockExpanded}
 							busy={controller.busy}
 							compacting={controller.compacting}
 							modelMenuOpen={controller.modelMenuOpen}
 							onexpand={() => void expand()}
+							oncollapse={() => void collapse()}
 							onsubmit={() => void controller.sendThinking()}
 							onstop={() => void controller.stop()}
 							references={controller.activeReferences}

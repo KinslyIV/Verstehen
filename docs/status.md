@@ -1,9 +1,15 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-15 (Inline Notes AI).
+> PRs. Last update: 2026-12-16 (Collapsible question/practice docks & Android Back fold-first).
 
 ## Where we are
+
+- **Collapsible question and practice docks:** expanded question and practice cards now have a
+  header **Collapse** button that folds them into their bottom bar while preserving selections and
+  drafts (staying folded across scrolling until reopened), and Android **Back** folds an open card
+  before offering Dismiss/Discard on a second press. See
+  [frontend shell](architecture/frontend-shell.md) and [decisions](decisions.md).
 
 - **[Inline Notes AI](plans/notes-ai-edit.md):** the Notes tab can rewrite selected text or write
   at the cursor (selection toolbar, **AI** button, Ctrl+Shift+K). The reply streams into a preview

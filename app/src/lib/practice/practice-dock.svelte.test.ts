@@ -50,3 +50,10 @@ test('the_problem_statement_is_quotable_as_the_message_that_posed_it', async () 
 	expect(source.textContent).toContain('Differentiate');
 	expect(source.textContent).not.toContain('Problem');
 });
+
+test('collapse_button_calls_oncollapse_when_provided', async () => {
+	const collapse = vi.fn();
+	const screen = await render(PracticeDock, dockProps({ oncollapse: collapse }));
+	await screen.getByRole('button', { name: 'Collapse problem' }).click();
+	expect(collapse).toHaveBeenCalledOnce();
+});

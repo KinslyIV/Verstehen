@@ -97,10 +97,12 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   practice dock (and their folded bars), and the stats bar sit in one overlay over the bottom of the
   transcript (`session-thread.svelte`), with a short gradient above it. The overlay's height
   (`bind:clientHeight`) becomes the transcript's bottom padding (`--dock-reserve`); while one
-  question or problem owns the dock the reserve only grows, so folding and unfolding (still at 96 and
-  16 px from the end) are visual only and never change the scroll area's height. The scroll-to-bottom
-  button follows the live overlay height. A wheel over the overlay scrolls the transcript unless
-  something inside it can scroll (`session/dock-wheel.ts`).
+  question or problem owns the dock the reserve only grows, so folding and unfolding (at 96 and
+  16 px from the end, or through the card's Collapse button) are visual only and never change the
+  scroll area's height. A manually folded dock stays folded across scrolling until reopened from its
+  bar, a downward wheel at the bottom, or a new question or problem. The scroll-to-bottom button
+  follows the live overlay height. A wheel over the overlay scrolls the transcript unless something
+  inside it can scroll (`session/dock-wheel.ts`).
 - **Stats bar:** `stats-bar.svelte` sits under the composer or dock on `/session/{id}` once stats
   load (`41k / 200k · CLI`, `? · —` before a completed reply, absent on `/` or `/session/new`):
   `—` for an unpriced model, never a dollar zero. Its popover is Session stats (see [session](session.md#session-stats)); outside
@@ -257,9 +259,11 @@ root refreshes leave cached listings and the active viewer alone.
   The node card is capped to the canvas height and scrolls inside.
 - **Android Back:** `session/android-back.ts` keeps one native listener for every caller; the root
   layout registers it so every page is covered. It closes an open overlay first (the phone drawer,
-  a dialog, a menu, or the graph's context menu) by pressing Escape; otherwise it offers Back to the
-  lesson's `requestAbort`, the same function as Escape, so a pending question, an active problem, or
-  a running turn opens its confirmation; otherwise Back goes back in history or leaves the app.
+  a dialog, a menu, or the graph's context menu) by pressing Escape; otherwise, when a question or
+  practice dock card is visibly open, it folds the dock into its bottom bar so the learner can read
+  the lesson; otherwise it offers Back to the lesson's `requestAbort`, so a folded (or unrevealed)
+  question, a folded problem, or a running turn opens its confirmation; otherwise Back goes back in
+  history or leaves the app.
 - **Phone Settings:** a section list; a section opens full screen and the back button returns to
   the list. Models edits the server's slots, Accounts is read-only, File access is hidden, and
   Connection (server address, device name, Disconnect) replaces Sync. Disconnect waits at most 5 s
