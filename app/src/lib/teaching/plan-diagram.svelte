@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { on } from 'svelte/events';
-	import { Expand, Maximize, Minus, Plus } from '@lucide/svelte';
+	import { Expand } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
+	import { PanZoom } from '#lib/components/pan-zoom.svelte.js';
+	import ZoomControls from '#lib/components/zoom-controls.svelte';
 	import PlanDiagram from './plan-diagram.svelte';
 	import type { NodeStatus, Plan } from './plan.js';
 	import {
@@ -38,80 +39,23 @@
 	const pad = $derived(statuses ? GLOW_REACH : GRAPH_PAD);
 	const width = $derived(layout.w + 2 * pad);
 	const height = $derived(layout.h + 2 * pad);
-	let viewport = $state<HTMLDivElement>();
-	let viewportWidth = $state(0);
-	let viewportHeight = $state(0);
-	let adjusted = $state<{ x: number; y: number; zoom: number }>();
-	let drag = $state<{
-		pointerId: number;
-		px: number;
-		py: number;
-		x: number;
-		y: number;
-		link: Element | null;
-		moved: boolean;
-	}>();
+	const panZoom = new PanZoom(() => ({ width, height }));
+	let dragLink: Element | null = null;
 	let draggedLink: Element | null = null;
 	let zoom = $state<ZoomDialog>();
 	const titles = $derived(new Map(plan.nodes.map((node) => [node.id, node.title])));
 	const links = $derived(onfollow ? linked : undefined);
-	const floor = $derived(
-		Math.max(0.02, Math.min(1.5, (viewportWidth - 16) / width, (viewportHeight - 16) / height))
-	);
-	const fitted = $derived({
-		x: (viewportWidth - width * floor) / 2,
-		y: (viewportHeight - height * floor) / 2,
-		zoom: floor
-	});
-	const view = $derived(adjusted && adjusted.zoom > floor ? adjusted : fitted);
-
-	function zoomBy(factor: number, x = viewportWidth / 2, y = viewportHeight / 2) {
-		const zoom = Math.min(4, view.zoom * factor);
-		if (zoom <= floor) {
-			adjusted = undefined;
-			return;
-		}
-		const scale = zoom / view.zoom;
-		adjusted = { zoom, x: x - (x - view.x) * scale, y: y - (y - view.y) * scale };
-	}
-
-	$effect(() => {
-		const element = viewport;
-		if (!element) return;
-		return on(
-			element,
-			'wheel',
-			(event) => {
-				event.preventDefault();
-				const rect = element.getBoundingClientRect();
-				const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
-				zoomBy(Math.exp(-delta * 0.0015), event.clientX - rect.left, event.clientY - rect.top);
-			},
-			{ passive: false }
-		);
-	});
 
 	function startDrag(event: PointerEvent & { currentTarget: HTMLDivElement }) {
 		if (event.button !== 0) return;
 		draggedLink = null;
-		const link = (event.target as Element).closest('[data-plan-link]');
-		if (view.zoom <= floor && !link) return;
-		(link ?? event.currentTarget).setPointerCapture(event.pointerId);
-		const { pointerId, clientX: px, clientY: py } = event;
-		drag = { pointerId, px, py, x: view.x, y: view.y, link, moved: false };
-	}
-
-	function moveDrag(event: PointerEvent) {
-		if (!drag || drag.pointerId !== event.pointerId) return;
-		const dx = event.clientX - drag.px;
-		const dy = event.clientY - drag.py;
-		if (drag.link && !drag.moved && dx === 0 && dy === 0) return;
-		drag.moved = true;
-		if (view.zoom > floor) adjusted = { zoom: view.zoom, x: drag.x + dx, y: drag.y + dy };
+		dragLink = (event.target as Element).closest('[data-plan-link]');
+		if (!panZoom.zoomed && !dragLink) return;
+		panZoom.startPan(event, dragLink ?? event.currentTarget);
 	}
 
 	function endDrag(event: PointerEvent) {
-		if (drag?.pointerId === event.pointerId && drag.moved) draggedLink = drag.link;
+		if (panZoom.endPan(event)) draggedLink = dragLink;
 	}
 
 	/** A click that ends a drag from a node pans; keyboard activation has no click count. */
@@ -249,55 +193,34 @@
 		<div
 			role="region"
 			aria-label="Plan viewport. Drag to pan, scroll to zoom."
-			bind:this={viewport}
-			bind:clientWidth={viewportWidth}
-			bind:clientHeight={viewportHeight}
+			data-testid="plan-viewport"
+			{@attach panZoom.wheel}
+			bind:clientWidth={panZoom.viewportWidth}
+			bind:clientHeight={panZoom.viewportHeight}
 			class="relative min-h-0 flex-1 touch-none overflow-hidden select-none"
-			class:cursor-grab={view.zoom > floor && !drag}
-			class:cursor-grabbing={!!drag && view.zoom > floor}
+			class:cursor-grab={panZoom.zoomed && !panZoom.pan}
+			class:cursor-grabbing={!!panZoom.pan && panZoom.zoomed}
 			onpointerdown={startDrag}
-			onpointermove={moveDrag}
+			onpointermove={(event) => panZoom.movePan(event)}
 			onpointerup={endDrag}
-			onlostpointercapture={() => (drag = undefined)}
+			onlostpointercapture={() => (panZoom.pan = undefined)}
 		>
 			<div
 				data-testid="plan-view"
-				data-zoom={view.zoom}
+				data-zoom={panZoom.view.zoom}
 				class="absolute top-0 left-0 origin-top-left motion-safe:transition-transform motion-safe:duration-150"
-				class:transition-none={!!drag || !adjusted}
-				style:transform={`translate(${view.x}px, ${view.y}px) scale(${view.zoom})`}
+				class:transition-none={!!panZoom.pan || !panZoom.adjusted}
+				style:transform={panZoom.transform}
 			>
 				{@render diagram(true)}
 			</div>
 		</div>
-		<div class="flex justify-end gap-1 border-t p-2">
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Zoom out"
-				title="Zoom out"
-				onclick={() => zoomBy(1 / 1.25)}
-			>
-				<Minus />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Fit plan to screen"
-				title="Fit plan to screen"
-				onclick={() => (adjusted = undefined)}
-			>
-				<Maximize />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Zoom in"
-				title="Zoom in"
-				onclick={() => zoomBy(1.25)}
-			>
-				<Plus />
-			</Button>
+		<div
+			class={expanded
+				? 'absolute right-3 bottom-3 flex gap-1 rounded-lg border bg-background/90 p-1 shadow-sm'
+				: 'flex justify-end gap-1 border-t p-2'}
+		>
+			<ZoomControls {panZoom} label="plan" />
 			{#if !expanded}
 				<Button
 					variant="ghost"

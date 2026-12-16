@@ -5,6 +5,8 @@
 	import CopyButton from './copy-button.svelte';
 	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
 	import { fencedMarkdown } from './block-text';
+	import { PanZoom } from '#lib/components/pan-zoom.svelte.js';
+	import ZoomControls from '#lib/components/zoom-controls.svelte';
 	const STREAMING_RENDER_INTERVAL_MS = 250;
 	let { source, meta = '' }: { source: string; meta?: string } = $props();
 	const isStreaming = getContext<(() => boolean) | undefined>(streamingContextKey);
@@ -14,6 +16,9 @@
 	let svg = $state<string | null>(null);
 	let failure = $state<{ source: string; message: string } | null>(null);
 	let lastRenderAt = 0;
+	let diagramWidth = $state(0);
+	let diagramHeight = $state(0);
+	const panZoom = new PanZoom(() => ({ width: diagramWidth, height: diagramHeight }));
 	const failed = $derived(failure?.source === source && !isStreaming?.());
 	$effect(() => {
 		void attempt;
@@ -77,14 +82,48 @@
 				type="button"
 				class="text-xs text-muted-foreground"
 				aria-label="Expand diagram"
-				onclick={() => zoom?.show()}
+				onclick={() => {
+					panZoom.fit();
+					zoom?.show();
+				}}
 			>
 				Expand
 			</button>
 		</div>
 		<ZoomDialog bind:this={zoom} label="Diagram, enlarged">
-			<div class="diagram zoomed size-full bg-background p-0" data-testid="md-mermaid-zoomed">
-				{@html svg}
+			<div class="relative size-full bg-background text-foreground" data-testid="md-mermaid-zoomed">
+				<div
+					role="region"
+					aria-label="Diagram viewport. Drag to pan, scroll to zoom."
+					{@attach panZoom.wheel}
+					bind:clientWidth={panZoom.viewportWidth}
+					bind:clientHeight={panZoom.viewportHeight}
+					class="relative size-full touch-none overflow-hidden select-none"
+					class:cursor-grab={panZoom.zoomed && !panZoom.pan}
+					class:cursor-grabbing={panZoom.zoomed && !!panZoom.pan}
+					onpointerdown={(event) => {
+						if (event.button === 0 && panZoom.zoomed) panZoom.startPan(event, event.currentTarget);
+					}}
+					onpointermove={(event) => panZoom.movePan(event)}
+					onlostpointercapture={() => (panZoom.pan = undefined)}
+				>
+					<div
+						data-testid="md-mermaid-view"
+						data-zoom={panZoom.view.zoom}
+						bind:clientWidth={diagramWidth}
+						bind:clientHeight={diagramHeight}
+						class="diagram zoomed absolute top-0 left-0 origin-top-left motion-safe:transition-transform motion-safe:duration-150"
+						class:transition-none={!!panZoom.pan || !panZoom.adjusted}
+						style:transform={panZoom.transform}
+					>
+						{@html svg}
+					</div>
+				</div>
+				<div
+					class="absolute right-3 bottom-3 flex gap-1 rounded-lg border bg-background/90 p-1 shadow-sm"
+				>
+					<ZoomControls {panZoom} label="diagram" />
+				</div>
 			</div>
 		</ZoomDialog>
 	{:else}
@@ -115,8 +154,6 @@
 		margin: auto;
 	}
 	.zoomed :global(svg) {
-		width: 100%;
 		max-width: none;
-		height: 100%;
 	}
 </style>

@@ -303,6 +303,41 @@ test('mermaid_expand_opens_the_diagram_full_window', async () => {
 	await expect.element(zoomed).not.toBeInTheDocument();
 });
 
+test('expanded_mermaid_zooms_pans_and_fits_back', async () => {
+	await render(Assistant, { content: '```mermaid\ngraph LR\n  A --> B\n```' });
+	await page.getByRole('button', { name: 'Expand diagram' }).click();
+	const view = page.getByTestId('md-mermaid-view').element() as HTMLElement;
+	const zoomOf = () => Number(view.dataset.zoom);
+	await expect.poll(zoomOf).toBeGreaterThan(0.02);
+	const fitted = zoomOf();
+	await page.getByRole('button', { name: 'Zoom in' }).click();
+	await expect.poll(zoomOf).toBeCloseTo(Math.min(4, fitted * 1.25));
+	const region = page.getByRole('region', { name: /Diagram viewport/ }).element() as HTMLElement;
+	Object.assign(region, { setPointerCapture() {} });
+	const zoomed = view.style.transform;
+	const fire = (type: string, x: number) =>
+		region.dispatchEvent(
+			new PointerEvent(type, { bubbles: true, button: 0, pointerId: 3, clientX: x, clientY: 50 })
+		);
+	fire('pointerdown', 50);
+	fire('pointermove', 90);
+	await expect.poll(() => view.style.transform).not.toBe(zoomed);
+	region.dispatchEvent(
+		new WheelEvent('wheel', {
+			bubbles: true,
+			cancelable: true,
+			deltaY: -200,
+			clientX: 10,
+			clientY: 10
+		})
+	);
+	await expect.poll(zoomOf).toBeGreaterThan(fitted * 1.25);
+	await page.getByRole('button', { name: 'Fit diagram to screen' }).click();
+	await expect.poll(zoomOf).toBe(fitted);
+	await page.getByRole('button', { name: 'Zoom out' }).click();
+	expect(zoomOf()).toBe(fitted);
+});
+
 test('mermaid_streaming_updates_render_latest_source_and_recover_after_error', async () => {
 	const screen = await render(Assistant, {
 		content: '```mermaid\ngraph LR\n A --> B',

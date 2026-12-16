@@ -89,11 +89,9 @@ test('teach-predict-check', async ({ page }, testInfo) => {
 	await panel.getByRole('button', { name: 'Expand plan' }).click();
 	const expanded = page.getByTestId('plan-expanded');
 	await expect(expanded.getByTestId('plan-node-secant')).toBeVisible();
-	expect(await expanded.boundingBox()).toEqual({
-		x: 0,
-		y: 0,
-		...page.viewportSize()
-	});
+	const fullWindow = { x: 0, y: 0, ...page.viewportSize() };
+	expect(await expanded.boundingBox()).toEqual(fullWindow);
+	expect(await expanded.getByTestId('plan-viewport').boundingBox()).toEqual(fullWindow);
 	await page.screenshot({
 		path: testInfo.outputPath('plan-expanded.png'),
 		animations: 'disabled'
