@@ -123,3 +123,12 @@ test('response_prose_text_items_start_at_their_first_text_part', () => {
 		{ kind: 'text', text: 'After the tool.', part: 3 }
 	]);
 });
+
+test('a_role_less_question_still_pending_without_prose_has_no_link', () => {
+	const pending = quiz(undefined);
+	const asked = teacher('old', [pending]);
+	expect(firstTeachingStepByNode([asked]).has('orbit')).toBe(false);
+	expect(firstTeachingStepByNode([asked, answer(pending)]).get('orbit')).toEqual({
+		entryId: 'old'
+	});
+});

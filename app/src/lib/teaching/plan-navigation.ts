@@ -29,8 +29,9 @@ function questionRole(value: unknown) {
 	if (role === 'predict' || role === 'check') return role;
 }
 
-/** A prediction introduces a passage; a check follows one. Stop at a new
- * exchange or assessment rather than borrowing unrelated tutor prose. */
+/** A prediction introduces a passage; a check follows one. Stop at a new exchange or
+ * assessment rather than borrowing unrelated tutor prose. A role-less question links to
+ * its own reply once that shows in the transcript: answered, or with prose. */
 export function firstTeachingStepByNode(entries: Entry[]): Map<string, TeachingStep> {
 	const { results } = responseResults(entries);
 	const steps = new Map<string, TeachingStep>();
@@ -70,7 +71,8 @@ export function firstTeachingStepByNode(entries: Entry[]): Map<string, TeachingS
 				if (role === 'predict') predicting = nodeId;
 				else if (role === 'check') {
 					if (preceding) record(nodeId, preceding);
-				} else if (!legacy.has(nodeId)) legacy.set(nodeId, { entryId });
+				} else if (!legacy.has(nodeId) && (result || entry.parts.some((p) => isProse(entry, p))))
+					legacy.set(nodeId, { entryId });
 			}
 			preceding = undefined;
 		}
@@ -91,7 +93,15 @@ export function teachingStepElement(root: ParentNode, step: TeachingStep): HTMLE
 			: rows.filter(
 					(row) => row.dataset.prosePart !== undefined && Number(row.dataset.prosePart) <= part
 				);
-	return prose.at(-1) ?? rows[0];
+	return withBox(prose.at(-1) ?? rows[0]);
+}
+
+/** The element itself, or its nearest ancestor that has a box to scroll to and highlight. */
+function withBox(element: HTMLElement | undefined) {
+	let boxed = element;
+	while (boxed && getComputedStyle(boxed).display === 'contents')
+		boxed = boxed.parentElement ?? undefined;
+	return boxed;
 }
 
 export function flashJumpTarget(target: HTMLElement) {
