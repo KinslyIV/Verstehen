@@ -16,7 +16,7 @@ function classList(node: Element): string[] {
 export function inlineCode(text: string): string {
 	const runs = text.match(/`+/g) ?? [];
 	const fence = '`'.repeat(Math.max(0, ...runs.map((r) => r.length)) + 1);
-	const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
+	const pad = /^`|`$|^ .*[^ ].* $/s.test(text) ? ' ' : '';
 	return `${fence}${pad}${text}${pad}${fence}`;
 }
 
@@ -57,8 +57,9 @@ function escapeMarkdownText(value: string): string {
 	return escapeEntityText(escaped).replace(/\]/g, '&#93;');
 }
 
-function markdownDestination(url: string): string {
-	const bare = /^[^\s()<>\\]*$/.test(url);
+/** A link destination that reads back intact: in angle brackets unless it is a bare URL. */
+export function markdownDestination(url: string): string {
+	const bare = /^[^\s()<>\\\p{Cc}]*$/u.test(url);
 	return escapeEntityText(
 		(bare ? url : `<${url.replace(/[\\<>]/g, '\\$&')}>`).replace(/\|/g, '\\|')
 	);

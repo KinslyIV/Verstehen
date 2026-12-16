@@ -1,4 +1,4 @@
-import { inlineCode } from '#lib/markdown/block-text.js';
+import { inlineCode, markdownDestination } from '#lib/markdown/block-text.js';
 
 const SKIPPED =
 	'button, input:not([type=checkbox]), textarea, select, dialog, script, style, template, svg, .select-none, [data-selection-skip], [aria-hidden=true]';
@@ -145,10 +145,18 @@ function children(element: Element, range: Range): string {
 	);
 }
 
+/** Brackets as entities, since `\[` and `\]` read as display-math delimiters. */
+function linkLabelText(text: string): string {
+	return text.replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
+}
+
 function markdown(node: Node, range: Range): string {
 	if (!range.intersectsNode(node)) return '';
-	if (node instanceof Text)
-		return node.parentElement?.closest(SKIPPED) ? '' : selectedSlice(node, range);
+	if (node instanceof Text) {
+		if (node.parentElement?.closest(SKIPPED)) return '';
+		const text = selectedSlice(node, range);
+		return node.parentElement?.closest('a') ? linkLabelText(text) : text;
+	}
 	if (!(node instanceof Element)) return '';
 	const source = node.getAttribute('data-selection-markdown');
 	if (source !== null) return touches(node, range) ? `\n\n${source}\n\n` : '';
@@ -178,7 +186,7 @@ function markdown(node: Node, range: Range): string {
 	if (tag === 'DEL' || tag === 'S') return wrap(content, '~~');
 	if (tag === 'A') {
 		const href = node.getAttribute('href');
-		return href && content.trim() ? `[${content}](${href})` : content;
+		return href && content.trim() ? `[${content}](${markdownDestination(href)})` : content;
 	}
 	if (tag === 'P' || tag === 'DIV' || tag === 'TR' || tag === 'TABLE') return block(content);
 	if (tag === 'TD' || tag === 'TH') return `${content} `;
