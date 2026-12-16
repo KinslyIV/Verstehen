@@ -2,7 +2,15 @@
 	import { X } from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
 
-	let { label, children }: { label: string; children: Snippet } = $props();
+	let {
+		label,
+		wheel,
+		children
+	}: {
+		label: string;
+		wheel?: (element: HTMLElement) => (() => void) | void;
+		children: Snippet;
+	} = $props();
 	let dialog = $state<HTMLDialogElement>();
 	let open = $state(false);
 
@@ -19,6 +27,7 @@
 
 <dialog
 	bind:this={dialog}
+	{@attach (element) => wheel?.(element)}
 	aria-label={label}
 	onclose={() => (open = false)}
 	onclick={(event) => event.target === dialog && dialog?.close()}

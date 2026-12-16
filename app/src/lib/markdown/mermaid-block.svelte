@@ -14,6 +14,7 @@
 	let attempt = $state(0);
 	let zoom = $state<ZoomDialog>();
 	let svg = $state<string | null>(null);
+	const zoomedSvg = $derived(svg ? (renderMermaidNow(source) ?? svg) : null);
 	let failure = $state<{ source: string; message: string } | null>(null);
 	let lastRenderAt = 0;
 	let diagramWidth = $state(0);
@@ -90,12 +91,11 @@
 				Expand
 			</button>
 		</div>
-		<ZoomDialog bind:this={zoom} label="Diagram, enlarged">
+		<ZoomDialog bind:this={zoom} label="Diagram, enlarged" wheel={panZoom.wheel}>
 			<div class="relative size-full bg-background text-foreground" data-testid="md-mermaid-zoomed">
 				<div
 					role="region"
 					aria-label="Diagram viewport. Drag to pan, scroll to zoom."
-					{@attach panZoom.wheel}
 					bind:clientWidth={panZoom.viewportWidth}
 					bind:clientHeight={panZoom.viewportHeight}
 					class="relative size-full touch-none overflow-hidden select-none"
@@ -116,7 +116,7 @@
 						class:transition-none={!!panZoom.pan || !panZoom.adjusted}
 						style:transform={panZoom.transform}
 					>
-						{@html svg}
+						{@html zoomedSvg}
 					</div>
 				</div>
 				<div

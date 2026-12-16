@@ -145,9 +145,9 @@ function children(element: Element, range: Range): string {
 	);
 }
 
-/** Brackets as entities, since `\[` and `\]` read as display-math delimiters. */
+/** Backslashes and brackets as entities, so `C:\` can't escape `]` and `\[`/`\]` stay out of math. */
 function linkLabelText(text: string): string {
-	return text.replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
+	return text.replace(/\\/g, '&#92;').replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
 }
 
 function markdown(node: Node, range: Range): string {

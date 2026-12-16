@@ -322,7 +322,8 @@ test('expanded_mermaid_zooms_pans_and_fits_back', async () => {
 	fire('pointerdown', 50);
 	fire('pointermove', 90);
 	await expect.poll(() => view.style.transform).not.toBe(zoomed);
-	region.dispatchEvent(
+	const zoomInButton = page.getByRole('button', { name: 'Zoom in' }).element() as HTMLElement;
+	zoomInButton.dispatchEvent(
 		new WheelEvent('wheel', {
 			bubbles: true,
 			cancelable: true,
@@ -332,10 +333,37 @@ test('expanded_mermaid_zooms_pans_and_fits_back', async () => {
 		})
 	);
 	await expect.poll(zoomOf).toBeGreaterThan(fitted * 1.25);
+	const afterControlsWheel = zoomOf();
+	const closeButton = page
+		.getByRole('button', { name: 'Close zoomed view' })
+		.element() as HTMLElement;
+	closeButton.dispatchEvent(
+		new WheelEvent('wheel', {
+			bubbles: true,
+			cancelable: true,
+			deltaY: -200,
+			clientX: 10,
+			clientY: 10
+		})
+	);
+	await expect.poll(zoomOf).toBeGreaterThan(afterControlsWheel);
 	await page.getByRole('button', { name: 'Fit diagram to screen' }).click();
 	await expect.poll(zoomOf).toBe(fitted);
 	await page.getByRole('button', { name: 'Zoom out' }).click();
 	expect(zoomOf()).toBe(fitted);
+});
+
+test('expanded_mermaid_uses_distinct_svg_ids_from_inline_diagram', async () => {
+	await render(Assistant, { content: '```mermaid\nsankey-beta\nA,B,10\nB,C,5\n```' });
+	await page.getByRole('button', { name: 'Expand diagram' }).click();
+	const view = page.getByTestId('md-mermaid-view').element() as HTMLElement;
+	const inlineIds = [
+		...document.querySelectorAll('[data-testid="md-mermaid"] > .diagram [id]')
+	].map((el) => el.id);
+	const zoomedIds = [...view.querySelectorAll('[id]')].map((el) => el.id);
+	expect(inlineIds.length).toBeGreaterThan(0);
+	expect(zoomedIds.length).toBe(inlineIds.length);
+	for (const id of zoomedIds) expect(inlineIds).not.toContain(id);
 });
 
 test('mermaid_streaming_updates_render_latest_source_and_recover_after_error', async () => {

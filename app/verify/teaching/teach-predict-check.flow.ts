@@ -102,4 +102,16 @@ test('teach-predict-check', async ({ page }, testInfo) => {
 		.press('Enter');
 	await expect(expanded).toBeHidden();
 	await expect(passage).toBeInViewport();
+
+	const mermaid = page.getByTestId('md-mermaid');
+	await mermaid.getByRole('button', { name: 'Expand diagram' }).click();
+	const zoomedMermaid = page.getByTestId('md-mermaid-zoomed');
+	await expect(zoomedMermaid).toBeVisible();
+	expect(await zoomedMermaid.boundingBox()).toEqual(fullWindow);
+	await page.screenshot({
+		path: testInfo.outputPath('mermaid-expanded.png'),
+		animations: 'disabled'
+	});
+	await page.getByRole('button', { name: 'Close zoomed view' }).click();
+	await expect(zoomedMermaid).toBeHidden();
 });

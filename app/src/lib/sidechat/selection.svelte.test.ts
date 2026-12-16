@@ -91,16 +91,17 @@ test('touching_a_mermaid_diagram_quotes_its_fenced_source', async () => {
 
 test('reconstructed_links_and_inline_code_read_back_intact', async () => {
 	const source =
-		'See [i\\]](https://example.com/a) and [paren](<https://example.com/f(x)>) and `  x  ` end.';
+		'See [i\\]](https://example.com/a) and [C:\\\\](https://example.com/win) and [paren](<https://example.com/f(x)>) and `  x  ` end.';
 	const container = await rendered(source);
 	const markdown = selectedText(select(container, 'See', 'end'));
 	expect(markdown).toBe(
-		'See [i&#93;](https://example.com/a) and [paren](<https://example.com/f(x)>) and `  x  ` end'
+		'See [i&#93;](https://example.com/a) and [C:&#92;](https://example.com/win) and [paren](<https://example.com/f(x)>) and `  x  ` end'
 	);
 	const copy = await rendered(markdown);
 	const links = [...copy.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')]);
 	expect(links).toEqual([
 		['i]', 'https://example.com/a'],
+		['C:\\', 'https://example.com/win'],
 		['paren', 'https://example.com/f(x)']
 	]);
 	expect(copy.querySelector('code')?.textContent).toBe(' x ');
