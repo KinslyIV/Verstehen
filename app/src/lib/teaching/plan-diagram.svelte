@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { on } from 'svelte/events';
-	import { Maximize, Minus, Plus } from '@lucide/svelte';
+	import { Expand, Maximize, Minus, Plus } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
+	import PlanDiagram from './plan-diagram.svelte';
 	import type { NodeStatus, Plan } from './plan.js';
 	import {
 		ARROW_HEAD,
@@ -17,7 +19,20 @@
 		layoutPlan
 	} from './plan-layout.js';
 
-	let { plan, statuses }: { plan: Plan; statuses?: Map<string, NodeStatus> } = $props();
+	let {
+		plan,
+		statuses,
+		linked,
+		onfollow,
+		expanded = false
+	}: {
+		plan: Plan;
+		statuses?: Map<string, NodeStatus>;
+		/** Live Plan only: nodes that link to the teaching they came from. */
+		linked?: ReadonlySet<string>;
+		onfollow?: (nodeId: string) => void;
+		expanded?: boolean;
+	} = $props();
 	const markerId = $props.id();
 	const layout = $derived(layoutPlan(plan));
 	const pad = $derived(statuses ? GLOW_REACH : GRAPH_PAD);
@@ -27,7 +42,19 @@
 	let viewportWidth = $state(0);
 	let viewportHeight = $state(0);
 	let adjusted = $state<{ x: number; y: number; zoom: number }>();
-	let drag = $state<{ px: number; py: number; x: number; y: number }>();
+	let drag = $state<{
+		pointerId: number;
+		px: number;
+		py: number;
+		x: number;
+		y: number;
+		link: Element | null;
+		moved: boolean;
+	}>();
+	let draggedLink: Element | null = null;
+	let zoom = $state<ZoomDialog>();
+	const titles = $derived(new Map(plan.nodes.map((node) => [node.id, node.title])));
+	const links = $derived(onfollow ? linked : undefined);
 	const floor = $derived(
 		Math.max(0.02, Math.min(1.5, (viewportWidth - 16) / width, (viewportHeight - 16) / height))
 	);
@@ -65,24 +92,52 @@
 	});
 
 	function startDrag(event: PointerEvent & { currentTarget: HTMLDivElement }) {
-		if (event.button !== 0 || view.zoom <= floor) return;
-		event.currentTarget.setPointerCapture(event.pointerId);
-		drag = { px: event.clientX, py: event.clientY, x: view.x, y: view.y };
+		if (event.button !== 0) return;
+		draggedLink = null;
+		const link = (event.target as Element).closest('[data-plan-link]');
+		if (view.zoom <= floor && !link) return;
+		(link ?? event.currentTarget).setPointerCapture(event.pointerId);
+		const { pointerId, clientX: px, clientY: py } = event;
+		drag = { pointerId, px, py, x: view.x, y: view.y, link, moved: false };
 	}
 
 	function moveDrag(event: PointerEvent) {
-		if (!drag) return;
-		adjusted = {
-			zoom: view.zoom,
-			x: drag.x + event.clientX - drag.px,
-			y: drag.y + event.clientY - drag.py
-		};
+		if (!drag || drag.pointerId !== event.pointerId) return;
+		const dx = event.clientX - drag.px;
+		const dy = event.clientY - drag.py;
+		if (drag.link && !drag.moved && dx === 0 && dy === 0) return;
+		drag.moved = true;
+		if (view.zoom > floor) adjusted = { zoom: view.zoom, x: drag.x + dx, y: drag.y + dy };
+	}
+
+	function endDrag(event: PointerEvent) {
+		if (drag?.pointerId === event.pointerId && drag.moved) draggedLink = drag.link;
+	}
+
+	/** A click that ends a drag from a node pans; keyboard activation has no click count. */
+	function clickNode(event: MouseEvent & { currentTarget: Element }, id: string) {
+		if (event.detail !== 0 && draggedLink === event.currentTarget) {
+			draggedLink = null;
+			return;
+		}
+		follow(id);
+	}
+
+	function keyNode(event: KeyboardEvent, id: string) {
+		if (event.key !== 'Enter' && event.key !== ' ') return;
+		event.preventDefault();
+		follow(id);
+	}
+
+	function follow(id: string) {
+		zoom?.close();
+		onfollow?.(id);
 	}
 </script>
 
 {#snippet diagram(interactive: boolean)}
 	<svg
-		role="img"
+		role={links ? 'group' : 'img'}
 		aria-label="Plan diagram"
 		viewBox={`${layout.x - pad} ${layout.y - pad} ${width} ${height}`}
 		class="mx-auto block h-auto"
@@ -118,17 +173,29 @@
 				marker-end={`url(#${markerId}${dim ? '-dim' : ''})`}
 			/>
 		{/each}
-		{#each layout.nodes as { id, x, y, w, h, lines, status: snapshotStatus } (id)}
-			{@const status = statuses?.get(id) ?? snapshotStatus}
+		{#snippet node(
+			id: string,
+			x: number,
+			y: number,
+			w: number,
+			h: number,
+			lines: string[],
+			status: NodeStatus | undefined,
+			link: boolean
+		)}
 			<g transform={`translate(${x}, ${y})`} data-testid={`plan-node-${id}`} data-status={status}>
 				<rect
 					width={w}
 					height={h}
-					class={!statuses
-						? 'fill-card stroke-foreground'
-						: status === 'upcoming'
-							? 'fill-card stroke-muted-foreground/45'
-							: 'fill-background/50 stroke-foreground'}
+					class={[
+						!statuses
+							? 'fill-card stroke-foreground'
+							: status === 'upcoming'
+								? 'fill-card stroke-muted-foreground/45'
+								: 'fill-background/50 stroke-foreground',
+						link &&
+							'transition-colors group-hover/plan-node:fill-accent group-focus-visible/plan-node:stroke-ring group-focus-visible/plan-node:stroke-2'
+					]}
 					stroke-width={STROKE_W}
 				/>
 				{#if statuses && status === 'current'}
@@ -155,6 +222,24 @@
 					</text>
 				{/each}
 			</g>
+		{/snippet}
+		{#each layout.nodes as { id, x, y, w, h, lines, status: snapshotStatus } (id)}
+			{@const status = statuses?.get(id) ?? snapshotStatus}
+			{#if links?.has(id)}
+				<g
+					role="button"
+					tabindex="0"
+					aria-label={`${titles.get(id)}: Go to teaching step`}
+					data-plan-link={id}
+					class="group/plan-node cursor-pointer outline-none"
+					onclick={(event) => clickNode(event, id)}
+					onkeydown={(event) => keyNode(event, id)}
+				>
+					{@render node(id, x, y, w, h, lines, status, true)}
+				</g>
+			{:else}
+				{@render node(id, x, y, w, h, lines, status, false)}
+			{/if}
 		{/each}
 	</svg>
 {/snippet}
@@ -169,9 +254,10 @@
 			bind:clientHeight={viewportHeight}
 			class="relative min-h-0 flex-1 touch-none overflow-hidden select-none"
 			class:cursor-grab={view.zoom > floor && !drag}
-			class:cursor-grabbing={!!drag}
+			class:cursor-grabbing={!!drag && view.zoom > floor}
 			onpointerdown={startDrag}
 			onpointermove={moveDrag}
+			onpointerup={endDrag}
 			onlostpointercapture={() => (drag = undefined)}
 		>
 			<div
@@ -212,8 +298,29 @@
 			>
 				<Plus />
 			</Button>
+			{#if !expanded}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Expand plan"
+					title="Expand plan"
+					onclick={() => zoom?.show()}
+				>
+					<Expand />
+				</Button>
+			{/if}
 		</div>
 	</div>
+	{#if !expanded}
+		<ZoomDialog bind:this={zoom} label="Plan, enlarged">
+			<div
+				class="flex size-full flex-col bg-background text-foreground"
+				data-testid="plan-expanded"
+			>
+				<PlanDiagram {plan} {statuses} {linked} onfollow={onfollow && follow} expanded />
+			</div>
+		</ZoomDialog>
+	{/if}
 {:else}
 	{@render diagram(false)}
 {/if}

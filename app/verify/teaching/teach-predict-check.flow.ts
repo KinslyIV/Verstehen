@@ -4,7 +4,7 @@ import { planPanel, sendLessonMessage, waitForPlan } from '../teaching';
 
 test.use({ script: 'verify/scripts/teach-predict-check.json' });
 
-test('teach-predict-check', async ({ page }) => {
+test('teach-predict-check', async ({ page }, testInfo) => {
 	await startLesson(page);
 	await waitForPlan(page);
 	const panel = planPanel(page);
@@ -70,4 +70,38 @@ test('teach-predict-check', async ({ page }) => {
 	await expect(page.getByText('Exactly. That average rate is the secant slope.')).toBeVisible();
 	await page.getByTestId('plan-block').click();
 	await expect(panel.getByTestId('plan-node-secant')).toHaveAttribute('data-status', 'current');
+
+	const passage = page
+		.locator('[data-prose-part]')
+		.filter({ hasText: 'A secant joins two points.' });
+	const scrollTranscriptToTop = () =>
+		passage.evaluate((element) => {
+			for (let node = element.parentElement; node; node = node.parentElement)
+				if (node.scrollHeight > node.clientHeight) node.scrollTop = 0;
+		});
+	await expect(panel.getByRole('button', { name: /Name the derivative/ })).toHaveCount(0);
+	await scrollTranscriptToTop();
+	await panel.getByRole('button', { name: 'Read a secant: Go to teaching step' }).click();
+	await expect(passage).toBeInViewport();
+	await expect(passage).toHaveAttribute('data-jump-highlight', '');
+	await page.screenshot({ path: testInfo.outputPath('plan-jump.png') });
+
+	await panel.getByRole('button', { name: 'Expand plan' }).click();
+	const expanded = page.getByTestId('plan-expanded');
+	await expect(expanded.getByTestId('plan-node-secant')).toBeVisible();
+	expect(await expanded.boundingBox()).toEqual({
+		x: 0,
+		y: 0,
+		...page.viewportSize()
+	});
+	await page.screenshot({
+		path: testInfo.outputPath('plan-expanded.png'),
+		animations: 'disabled'
+	});
+	await scrollTranscriptToTop();
+	await expanded
+		.getByRole('button', { name: 'Compare slopes: Go to teaching step' })
+		.press('Enter');
+	await expect(expanded).toBeHidden();
+	await expect(passage).toBeInViewport();
 });

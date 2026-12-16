@@ -8,7 +8,7 @@ import { sendToUserText } from './delivery.js';
 
 type Assistant = Extract<Entry, { kind: 'assistant' }>;
 export type ResponseItem =
-	| { kind: 'text'; text: string }
+	| { kind: 'text'; text: string; part: number }
 	| { kind: 'probe'; args: unknown; result?: ToolResult }
 	| { kind: 'problem'; statement: string }
 	| { kind: 'conclude'; args: unknown; toolCallId: string }
@@ -27,12 +27,16 @@ export function responseProse(
 ) {
 	const items: ResponseItem[] = [];
 	let text = '';
+	let start = 0;
 	function flushText() {
-		if (text) items.push({ kind: 'text', text });
+		if (text) items.push({ kind: 'text', text, part: start });
 		text = '';
 	}
-	for (const part of entry.parts) {
-		if (part.type === 'text') text += part.text;
+	for (const [index, part] of entry.parts.entries()) {
+		if (part.type === 'text') {
+			if (!text) start = index;
+			text += part.text;
+		}
 		if (part.type !== 'tool_call') continue;
 		const result = results?.get(part.tool_call_id);
 		if (!isBuiltInTool(part.tool_name)) {
@@ -76,7 +80,7 @@ export function responseProse(
 		) {
 			flushText();
 			const delivered = sendToUserText(part.arguments, streaming);
-			if (delivered) items.push({ kind: 'text', text: delivered });
+			if (delivered) items.push({ kind: 'text', text: delivered, part: index });
 		}
 	}
 	flushText();
