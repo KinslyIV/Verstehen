@@ -47,6 +47,29 @@ alternative, and the consequence, until the user reviews them at the end of the 
   link on Codex. Consequence: convenient link to the underlying ChatGPT plan without adding
   plan-limits UI.
 
+**Inline Notes AI ([plan](plans/notes-ai-edit.md)):**
+
+- **Add finished note edits to the session totals explicitly.** The totals only count roles listed
+  as turns, so `noteEdit` needed its own step to be counted. Alternative: leave it out of the totals.
+  Consequence: the popover's run counts include note edits that its Turns list does not show;
+  stopped edits are left out, like stopped turns.
+- **Grow a selection that crosses blocks to whole blocks**, or to the whole table when it crosses
+  cells. Alternative: replace exactly the selected characters. Consequence: Accept can rewrite
+  slightly more than was highlighted, but never leaves broken lists or tables.
+- **Fit the reply to where it lands:** list items join a list of the same type, and a reply inside a
+  table cell becomes one line. Alternative: insert the Markdown as it is. Consequence: a multi-block
+  reply loses its line breaks inside a cell.
+- **Refuse Accept when the note changed after the edit was opened.** Alternative: map the range
+  through the changes. Consequence: the learner asks again, and typed text is never overwritten.
+- **A stopped reply can be accepted; a failed or length-cut one restores the previous result.**
+  Alternative: treat all three alike. Consequence: only a deliberate stop leaves partial text to use.
+- **One AI popover at a time, at the bottom of the panel.** Opening AI again replaces it, and opening
+  Symbol closes it. Alternative: anchor it beside the selection. Consequence: it fits narrow panels,
+  but an unaccepted result is lost.
+- **Limits:** 4,000 characters of instruction, 50,000 selected, 12,000 of context on each side, and
+  20 refinements. Alternative: only the model's context limit. Consequence: in a long note the model
+  does not see distant sections.
+
 **Desktop Notes ([plan](plans/markdown-notes.md))**
 
 - Remember up to 12 tabs per session, matching Files. Use local SQLite so they survive a
@@ -349,6 +372,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Desktop Markdown notes.** LH has no note editor. A session's Notes tab edits local Markdown
   files with Milkdown Crepe; a note grants no tutor access and is never an attachment, and only
   **Extract** sends its saved text to LH's notes import (`importNotes`).
+- **Inline Notes AI.** LH has nothing like it. A one-shot, tool-less model call rewrites or inserts
+  note text after the learner accepts a preview. It is not part of the lesson, Side Chat or the
+  graph, and is saved only as `noteEdit` usage.
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
 - **Mid-session file attachment changes are append-only:** attached folders and files present at

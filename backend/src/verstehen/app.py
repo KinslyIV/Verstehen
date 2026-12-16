@@ -90,6 +90,7 @@ from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
 from verstehen.session.graph_proposals import GraphProposalService
 from verstehen.session.jobs import JobService
+from verstehen.session.note_edit import NoteEditService
 from verstehen.session.notes import SessionNotesService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
@@ -318,7 +319,7 @@ def create_app(
 
             state.images_lock = images_lock = job_runner.images_lock
 
-            async def before_side_ask(session_id: str) -> None:
+            async def wait_for_compaction(session_id: str) -> None:
                 if task := runtimes.get(session_id).compaction:
                     await asyncio.shield(task)
 
@@ -330,7 +331,7 @@ def create_app(
                 resolver_service,
                 provider_policy,
                 settings.data_dir,
-                before_side_ask,
+                wait_for_compaction,
                 lambda session_id: notifications.publish(
                     Notification(type="side-chats-changed", session_id=session_id)
                 ),
@@ -338,6 +339,16 @@ def create_app(
                 settings.provider_events,
                 prompt_edit_lock,
                 images_lock,
+            )
+
+            state.note_edit_service = note_edit_service = NoteEditService(
+                sessions_store,
+                entries_store,
+                resolver_service,
+                provider_policy,
+                usage_store,
+                wait_for_compaction,
+                settings.provider_events,
             )
 
             graph_store = GraphStore(
@@ -599,6 +610,7 @@ def create_app(
                 shutdown.push_async_callback(browser_download_service.close)
             shutdown.push_async_callback(job_runner.close)
             shutdown.push_async_callback(side_chat_service.close)
+            shutdown.push_async_callback(note_edit_service.close)
             shutdown.push_async_callback(extraction_service.close)
             shutdown.push_async_callback(delivery_service.close)
             shutdown.push_async_callback(sync_service.close)

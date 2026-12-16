@@ -13,6 +13,12 @@
 	import { Crepe } from '@milkdown/crepe';
 	import { untrack } from 'svelte';
 	import { noteImageUrl, saveNoteImage } from '#lib/api/client.js';
+	import {
+		applyNoteEdit,
+		captureNoteSelection,
+		isRemoteSrc,
+		type NoteSelection
+	} from './note-edits.js';
 	import { renderMermaid, renderMermaidNow } from '#lib/markdown/mermaid-render.js';
 
 	let {
@@ -20,7 +26,9 @@
 		text,
 		onchange,
 		onerror,
-		onmathpicker
+		onmathpicker,
+		onai,
+		onteardown
 	}: {
 		path: string;
 		/** The text the editor starts from; later edits flow out through `onchange` only. */
@@ -28,6 +36,9 @@
 		onchange: (markdown: string) => void;
 		onerror: (message: string) => void;
 		onmathpicker: () => void;
+		onai: () => void;
+		/** This editor is going away, so selections captured from it can no longer be edited. */
+		onteardown?: () => void;
 	} = $props();
 
 	let crepe: Crepe | undefined;
@@ -55,23 +66,35 @@
 		});
 	}
 
+	/** The selection an AI edit works on, or undefined while the editor is still loading. */
+	export function captureSelection(): NoteSelection | undefined {
+		return crepe?.editor.action(captureNoteSelection);
+	}
+
+	/** Puts an AI edit into the note in one undo step; false when the note has changed since. */
+	export function applyEdit(target: NoteSelection, text: string): boolean {
+		return crepe?.editor.action((ctx) => applyNoteEdit(ctx, target, text)) ?? false;
+	}
+
 	export function focus() {
 		crepe?.editor.action((ctx) => ctx.get(editorViewCtx).focus());
 	}
 
-	/** Runs before CodeMirror, whose own Ctrl+Shift+M opens its lint panel in code blocks. */
+	/** Runs before CodeMirror, which has its own Ctrl+Shift+M and Ctrl+Shift+K in code blocks. */
 	function onkeydowncapture(event: KeyboardEvent) {
-		if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'm') {
-			event.preventDefault();
-			event.stopPropagation();
-			onmathpicker();
-		}
+		if (!event.ctrlKey || !event.shiftKey) return;
+		const action = { m: onmathpicker, k: onai }[event.key.toLowerCase()];
+		if (!action) return;
+		event.preventDefault();
+		event.stopPropagation();
+		action();
 	}
-
-	const isRemote = (src: string) => /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//');
 
 	const mermaidIcon =
 		'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="5" rx="1"/><rect x="15" y="3" width="6" height="5" rx="1"/><rect x="9" y="16" width="6" height="5" rx="1"/><path d="M6 8v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8M12 13v3"/></svg>';
+
+	const sparklesIcon =
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6a2.4 2.4 0 0 0 1.5 1.5L21 12l-5.6 1.9a2.4 2.4 0 0 0-1.5 1.5L12 21l-1.9-5.6a2.4 2.4 0 0 0-1.5-1.5L3 12l5.6-1.9a2.4 2.4 0 0 0 1.5-1.5z"/></svg>';
 
 	/** Minimal entry for Crepe's code-block language picker (no CodeMirror grammar). */
 	const mermaidLanguage = {
@@ -153,6 +176,18 @@
 						return undefined;
 					}
 				},
+				[Crepe.Feature.Toolbar]: {
+					buildToolbar: (builder) => {
+						builder.addGroup('ai', 'AI').addItem('ai', {
+							label: 'Edit with AI',
+							icon: sparklesIcon,
+							shortcut: 'Ctrl+Shift+K',
+							ariaKeyshortcuts: 'Control+Shift+K',
+							active: () => false,
+							onRun: () => onai()
+						});
+					}
+				},
 				[Crepe.Feature.BlockEdit]: {
 					buildMenu: (builder) => {
 						builder.getGroup('advanced').addItem('mermaid', {
@@ -173,7 +208,7 @@
 				[Crepe.Feature.ImageBlock]: {
 					onUpload: upload,
 					proxyDomURL: (src: string) =>
-						!src || isRemote(src)
+						!src || isRemoteSrc(src)
 							? src
 							: noteImageUrl(
 									untrack(() => path),
@@ -202,6 +237,7 @@
 			disposed = true;
 			observer.disconnect();
 			crepe = undefined;
+			onteardown?.();
 			void created.then(() => instance.destroy());
 		};
 	}
@@ -241,6 +277,9 @@
 		--crepe-shadow-1: 0 1px 3px rgb(0 0 0 / 0.16), 0 0 0 1px var(--border);
 		--crepe-shadow-2: 0 4px 12px rgb(0 0 0 / 0.2), 0 0 0 1px var(--border);
 		background: transparent;
+	}
+	.note-editor:not(:focus-within) :global(.milkdown-toolbar) {
+		display: none;
 	}
 	.note-editor :global(.milkdown .milkdown-table-block th),
 	.note-editor :global(.milkdown .milkdown-table-block td) {

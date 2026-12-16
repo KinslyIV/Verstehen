@@ -291,9 +291,10 @@ export async function saveSessionViewerState(
 ): Promise<SessionFilesState> {
 	return requestJson(`${filesPath(id)}/state`, { method: 'PUT', json: state });
 }
+export const sessionFileContentPrefix = (id: string) => `${filesPath(id)}/content?path=`;
 /** The same-origin URL the viewer's `<img>` loads an attached file from. */
 export const sessionFileContentUrl = (id: string, path: string, reloadToken = 0) =>
-	`${filesPath(id)}/content?path=${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
+	`${sessionFileContentPrefix(id)}${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
 export async function readSessionFileText(
 	id: string,
 	path: string,
@@ -356,12 +357,24 @@ export async function saveNoteImage(note: string, file: File): Promise<string> {
 	});
 	return saved.src;
 }
+export const NOTE_IMAGE_PREFIX = `${notesPath}/image?note=`;
 /** The same-origin URL the editor's `<img>` loads a note's relative image link from. */
 export const noteImageUrl = (note: string, src: string) =>
-	`${notesPath}/image?note=${encodeURIComponent(note)}&src=${encodeURIComponent(src)}`;
+	`${NOTE_IMAGE_PREFIX}${encodeURIComponent(note)}&src=${encodeURIComponent(src)}`;
 /** Extracts the note as saved on disk into the knowledge graph. */
 export async function extractNote(path: string): Promise<ImportResult> {
 	return requestJson(`${notesPath}/extract`, { method: 'POST', json: { path } });
+}
+export type NoteEditInput = components['schemas']['NoteEditInput'];
+export type NoteEditEvent = components['schemas']['NoteEditEvent'];
+/** Streams an AI edit of unsaved note text; aborting `signal` stops the model. */
+export async function streamNoteEdit(
+	input: NoteEditInput,
+	receive: (event: NoteEditEvent) => void,
+	signal: AbortSignal
+): Promise<boolean> {
+	const response = await request(`${notesPath}/edit`, { method: 'POST', json: input, signal });
+	return readEvents(response, (_, data) => receive(JSON.parse(data)));
 }
 export async function getSession(id: string, signal?: AbortSignal): Promise<SessionDetail> {
 	return requestJson(sessionPath(id), { signal });

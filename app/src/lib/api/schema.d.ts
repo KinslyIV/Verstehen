@@ -1239,6 +1239,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/files/notes/edit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Edit Note
+		 * @description Stream an AI edit of unsaved note text; closing the connection stops the model.
+		 */
+		post: operations['edit_note_api_files_notes_edit_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/code/sessions': {
 		parameters: {
 			query?: never;
@@ -3081,6 +3101,71 @@ export interface components {
 			text: string;
 			/** Version */
 			version: string;
+		};
+		/**
+		 * NoteEditEvent
+		 * @description `text` carries the whole result so far and replaces the previous one.
+		 */
+		NoteEditEvent: {
+			/**
+			 * Type
+			 * @enum {string}
+			 */
+			type: 'text' | 'done' | 'error';
+			/** Text */
+			text?: string | null;
+			/** Error */
+			error?: string | null;
+		};
+		/**
+		 * NoteEditInput
+		 * @description One edit of unsaved note text; `turns` are the earlier refinements of the same edit.
+		 */
+		NoteEditInput: {
+			/** Session Id */
+			session_id: string;
+			/** Instruction */
+			instruction: string;
+			/**
+			 * Before
+			 * @default
+			 */
+			before: string;
+			/**
+			 * Selection
+			 * @default
+			 */
+			selection: string;
+			/**
+			 * After
+			 * @default
+			 */
+			after: string;
+			/**
+			 * In Code
+			 * @default false
+			 */
+			in_code: boolean;
+			/** Turns */
+			turns?: components['schemas']['NoteEditTurn'][];
+			/**
+			 * Slot
+			 * @default cheap
+			 * @enum {string}
+			 */
+			slot: 'cheap' | 'main';
+			/**
+			 * Include Lesson
+			 * @default false
+			 */
+			include_lesson: boolean;
+		};
+		/** NoteEditTurn */
+		NoteEditTurn: {
+			/** Instruction */
+			instruction: string;
+			/** Result */
+			result: string;
 		};
 		/** NoteImage */
 		NoteImage: {
@@ -9966,6 +10051,104 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	edit_note_api_files_notes_edit_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NoteEditInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/event-stream': components['schemas']['NoteEditEvent'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json':
+						| components['schemas']['ModelsNotConfigured']
+						| components['schemas']['ModelUnavailable'];
 				};
 			};
 		};

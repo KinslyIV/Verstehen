@@ -102,6 +102,7 @@ def session_stats(
     records: list[UsageRecord],
     claude_code_limits: dict[str, int],
 ) -> SessionStats:
+    """Lesson turns with their totals; AI note edits add to the totals but are not turns."""
     turns = turns_of(records)
     totals = CostTotals()
     for calls in turns:
@@ -109,6 +110,9 @@ def session_stats(
         for call in calls[1:]:
             for key in TOKEN_FIELDS:
                 totals.tokens[key] += getattr(call, key)
+    for record in records:
+        if record.role == "noteEdit" and not is_aborted_call(record.request_id):
+            add_usage(totals, record)
     session_hit = cache_hit_rate([call for calls in turns for call in calls])
     return SessionStats(
         context_tokens=measured_context_tokens(entries),
