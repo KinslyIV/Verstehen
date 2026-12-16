@@ -138,11 +138,7 @@
 			alt="Enlarged figure"
 			draggable={false}
 			style:filter={shownInverted ? 'invert(1) hue-rotate(180deg)' : undefined}
-			class={[
-				'block h-auto max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] rounded-lg object-contain',
-				'w-[min(calc(100vw-2rem),96rem)]',
-				!photo && 'bg-white'
-			]}
+			class={['block h-auto max-h-dvh w-screen max-w-none object-contain', !photo && 'bg-white']}
 		/>
 	</ZoomDialog>
 {/if}
