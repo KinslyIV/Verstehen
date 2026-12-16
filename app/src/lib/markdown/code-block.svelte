@@ -40,8 +40,12 @@
 <div
 	class="code-block my-4 overflow-hidden rounded-lg border border-border bg-muted/30"
 	data-testid="md-code"
+	data-language={language}
 >
-	<div class="flex items-center justify-between border-b border-border px-3 py-1">
+	<div
+		class="flex items-center justify-between border-b border-border px-3 py-1"
+		data-selection-skip
+	>
 		<span class="text-xs text-muted-foreground">{language || 'text'}</span><CopyButton
 			text={source}
 			label="Copy code"
