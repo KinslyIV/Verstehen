@@ -296,7 +296,31 @@ class FakeAccountAdapter:
                 ) -> AsyncIterator[str]:
                     yield await title_text()
 
-                self.models_by_id[pick.model] = FunctionModel(
+                class TitleModel(FunctionModel):
+                    """Scripted workers stream their own replies; titles stream the title."""
+
+                    @asynccontextmanager
+                    async def request_stream(
+                        self,
+                        messages: list[ModelMessage],
+                        model_settings: ModelSettings | None,
+                        model_request_parameters: ModelRequestParameters,
+                        run_context: RunContext[Any] | None = None,
+                    ) -> AsyncIterator[StreamedResponse]:
+                        request = (
+                            super().request_stream
+                            if script_role.get() == "teacher"
+                            else workers.request_stream
+                        )
+                        async with request(
+                            messages,
+                            model_settings,
+                            model_request_parameters,
+                            run_context,
+                        ) as response:
+                            yield response
+
+                self.models_by_id[pick.model] = TitleModel(
                     title, stream_function=title_stream
                 )
             else:

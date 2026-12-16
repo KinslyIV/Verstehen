@@ -74,7 +74,9 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   even when a later batch fails or is cancelled.
 - **Pipeline.** For each batch: the extractor proposes propositions and chains; the auditor reviews
   them against BM25 candidates; the merge applies the verdicts deterministically and commits with
-  the coverage or checkpoint. Audit and merge are serialized app-wide (FIFO). Neither agent has a
+  the coverage or checkpoint. Each stage enters `async with model:` around `run_submit_agent` so
+  stateful providers (`CodexModel`) close their run threads before the audit lock is awaited. Audit
+  and merge are serialized app-wide (FIFO). Neither agent has a
   turn cap (LH `c7dd027b`); `run_submit_agent` loops until a submission is accepted (a rejected one goes back to the model
   as a tool error) and fails if the model stops without one.
 - **Stored as ledgers, merged on read.** A node's first row is its identity; later assertions are

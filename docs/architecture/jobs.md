@@ -55,6 +55,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   Deleting a session removes its unreferenced images under the same lock, after any publish commits.
 - **Workers are background requests.** Each run asks `ProviderPolicy.admit("background")`; a refusal
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
+  `JobRunner.work` enters `async with model:` around dispatch so stateful providers (`CodexModel`)
+  cleanly interrupt and unsubscribe worker threads on finish or cancellation. Native web search is
+  available for `NATIVE_SEARCH_KINDS` (`chatgpt` and `codex`).
 - **No turn cap**, as in LH: workers run with `UsageLimits(request_limit=None)` (Pydantic AI would
   otherwise stop at 50 requests); `max_steps` / `max_iterations` remain as an optional cap for tests.
 - **Jobs tab.** Running session jobs come first with elapsed time and End. Finished, failed

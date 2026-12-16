@@ -87,11 +87,13 @@ def format_extraction_error(error: object) -> str:
     ):
         return "Extraction failed due to a network or provider timeout. Try again."
     if re.search(
-        r"context.?length|maximum context|too many tokens|prompt is too long",
+        r"context.?length|context.?window|maximum context|too many tokens|prompt is too long",
         raw,
         re.I,
     ):
         return "Extraction exceeded the model's context limit. Try lowering the extraction chunk size."
+    if re.search(r"Codex (?:keeps )?stopp(?:ed|ing)", raw):
+        return "Codex stopped during extraction. Try running extraction again."
     if re.search(r"model.*not found|unknown model|catalog|unavailable", raw, re.I):
         return (
             "The selected extraction model is unavailable. Check your model settings."
@@ -742,17 +744,18 @@ class ExtractionService:
             usage.steps.append(step)
             self.changed()
 
-        return await run_submit_agent(
-            resolved,
-            model,
-            self.admission,
-            role,
-            instructions,
-            prompt,
-            submit,
-            tools,
-            on_usage=on_usage,
-        )
+        async with model:
+            return await run_submit_agent(
+                resolved,
+                model,
+                self.admission,
+                role,
+                instructions,
+                prompt,
+                submit,
+                tools,
+                on_usage=on_usage,
+            )
 
     def abort(self, source: str) -> bool:
         task = self.tasks.get(source)

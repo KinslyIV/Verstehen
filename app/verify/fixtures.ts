@@ -2,7 +2,7 @@ import { test as base, expect } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -15,6 +15,40 @@ const runFile = promisify(execFile);
 const appDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fakeAgentsDirectory = resolve(appDirectory, '../backend/tests/fixtures/fake_code_agents');
 const fakeAgy = resolve(appDirectory, '../backend/tests/fixtures/fake_agy/fake_agy.py');
+const fakeCodexProgram = resolve(
+	appDirectory,
+	'../backend/tests/fixtures/fake_codex/fake_codex.py'
+);
+
+/** Creating this file in the data directory completes the fake Codex's pending sign-in. */
+export const codexLoginFile = 'codex-login-approved';
+
+/** Writes a `codex` command that runs the fake with its own copy of the reply script. */
+async function writeFakeCodex(script: string, dataDirectory: string): Promise<string> {
+	const replies = resolve(dataDirectory, 'codex-replies.json');
+	const wrapper = resolve(dataDirectory, 'fake-codex');
+	await copyFile(resolve(appDirectory, script), replies);
+	await writeFile(
+		wrapper,
+		`#!/bin/sh\nexec python3 '${fakeCodexProgram}' --fake-script '${replies}' --fake-login ok --fake-login-file '${resolve(dataDirectory, codexLoginFile)}' "$@"\n`,
+		{ mode: 0o700 }
+	);
+	return wrapper;
+}
+
+/** Puts version-only `claude` and `codex` programs first on PATH so Settings never runs the host's. */
+async function writeOfflineCli(dataDirectory: string): Promise<string> {
+	const folder = resolve(dataDirectory, 'offline-cli');
+	await mkdir(folder, { recursive: true });
+	for (const [name, version] of [
+		['claude', '2.1.327 (Claude Code)'],
+		['codex', 'codex-cli 0.177.3']
+	])
+		await writeFile(resolve(folder, name), `#!/bin/sh\nprintf '%s\\n' '${version}'\n`, {
+			mode: 0o700
+		});
+	return folder;
+}
 
 async function start(
 	command: string,
@@ -199,6 +233,9 @@ async def main():
 asyncio.run(main())
 `;
 
+/** POSTs the app itself aborts: a superseded model refresh and a stopped note edit. */
+const abortablePosts = ['/api/models/refresh', '/api/files/notes/edit'];
+
 const pluginFixtures = resolve(appDirectory, '../backend/tests/fixtures/plugins');
 
 export const learnHarnessFixture = resolve(
@@ -314,6 +351,8 @@ export const test = base.extend<
 		fakeAgents: boolean;
 		/** Offers the scripted stand-in for `agy` (fake_agy) as the Antigravity account. */
 		fakeAntigravity: boolean;
+		/** Offers the scripted stand-in for `codex` (fake_codex) with this reply script, or no fake. */
+		fakeCodex: string;
 		/** Adds the repo's small ligature test font to the fonts the backend lists and serves. */
 		ligatureTestFont: boolean;
 		/** A real folder inside the data directory for Code sessions. */
@@ -371,6 +410,7 @@ export const test = base.extend<
 	fakeNotePicker: ['none', { option: true }],
 	fakeAgents: [false, { option: true }],
 	fakeAntigravity: [false, { option: true }],
+	fakeCodex: ['', { option: true }],
 	ligatureTestFont: [false, { option: true }],
 	goesOffline: [false, { option: true }],
 	client: ['sidecar', { option: true }],
@@ -482,6 +522,7 @@ export const test = base.extend<
 			pickedNote,
 			fakeAgents,
 			fakeAntigravity,
+			fakeCodex,
 			ligatureTestFont,
 			projectFolder,
 			verifyToken,
@@ -509,18 +550,13 @@ export const test = base.extend<
 				? {}
 				: { VERSTEHEN_FAKE_NOTE_PICKER: fakeNotePicker === 'temp' ? pickedNote : '' }),
 			...(script === 'none' ? {} : { VERSTEHEN_FAKE_MODEL_SCRIPT: resolve(appDirectory, script) }),
-			...(fakeAntigravity ? { VERSTEHEN_AGY_COMMAND: fakeAgy } : {})
+			...(fakeAntigravity ? { VERSTEHEN_AGY_COMMAND: fakeAgy } : {}),
+			...(fakeCodex
+				? { VERSTEHEN_CODEX_COMMAND: await writeFakeCodex(fakeCodex, dataDirectory) }
+				: {})
 		});
-		if (fakeAntigravity) {
-			const offlineCli = resolve(dataDirectory, 'offline-cli');
-			await mkdir(offlineCli, { recursive: true });
-			await writeFile(
-				resolve(offlineCli, 'claude'),
-				"#!/bin/sh\nprintf '%s\\n' '2.1.327 (Claude Code)'\n",
-				{ mode: 0o700 }
-			);
-			env.PATH = `${offlineCli}:${env.PATH ?? ''}`;
-		}
+		if (fakeAntigravity || fakeCodex)
+			env.PATH = `${await writeOfflineCli(dataDirectory)}:${env.PATH ?? ''}`;
 		if (fakeAgents) {
 			env.PATH = `${fakeAgentsDirectory}:${env.PATH ?? ''}`;
 			env.CODEX_HOME = resolve(dataDirectory, 'codex-home');
@@ -629,7 +665,7 @@ export const test = base.extend<
 						request.failure()?.errorText.includes('ERR_ABORTED') &&
 						(request.method() === 'GET' ||
 							(request.method() === 'POST' &&
-								new URL(request.url()).pathname === '/api/models/refresh'))
+								abortablePosts.includes(new URL(request.url()).pathname)))
 					) &&
 					errors.push(
 						`Failed request: ${request.method()} ${request.url()}: ${request.failure()?.errorText}`

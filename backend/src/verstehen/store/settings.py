@@ -52,6 +52,7 @@ class BackgroundSettings(BaseModel):
     chatgpt: bool = True
     claude_code: bool = True
     antigravity: bool = True
+    codex: bool = True
 
 
 FILE_ACCESS_UNREADABLE = (

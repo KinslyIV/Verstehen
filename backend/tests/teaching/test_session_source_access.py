@@ -74,6 +74,25 @@ def test_extra_folder_never_overrides_sensitive_home_paths(tmp_path: Path, home:
         access.resolve(str(ssh / "id"))
 
 
+@pytest.mark.parametrize("limited", [True, False])
+def test_the_private_codex_home_is_never_readable(
+    tmp_path: Path, home: Path, limited: bool
+):
+    data = tmp_path / "data"
+    codex = data / "codex"
+    codex.mkdir(parents=True)
+    for name in ("auth.json", "verstehen-models.json", "history.jsonl"):
+        (codex / name).write_text("CODEX-SECRET")
+    (home / "alias").symlink_to(codex)
+    settings = FileAccessSettings(restricted=limited, folders=[str(data), str(home)])
+    access = SourceAccess(settings, data, home)
+    for path in (codex, *codex.iterdir(), home / "alias/verstehen-models.json"):
+        with pytest.raises(ValueError, match="is a protected location"):
+            access.resolve(str(path))
+    found = grep_sources(access, str(data), "CODEX-SECRET", None, False, False, 0, 10)
+    assert found == "No matches found"
+
+
 def test_protected_paths_ignore_case_and_unicode_normalization(
     tmp_path: Path, home: Path
 ):

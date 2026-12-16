@@ -9,7 +9,11 @@ from verstehen.store.entries import (
     ToolCallPart,
     format_user_entry_text,
 )
-from verstehen.store.model_identity import CHATGPT_PROVIDER, ModelIdentity
+from verstehen.store.model_identity import (
+    CHATGPT_PROVIDER,
+    CODEX_PROVIDER,
+    ModelIdentity,
+)
 from verstehen.teaching.plan.history import current_plan
 from verstehen.teaching.plan.tree import derive_plan_statuses
 
@@ -35,10 +39,10 @@ def argument_text(part: ToolCallPart) -> str:
 
 
 def has_output_floor(entry: AssistantEntry, model: ModelIdentity | None) -> bool:
-    """Whether reported output tokens bound the estimate: same-model ChatGPT replies with signed thinking."""
+    """Whether reported output tokens bound the estimate: same-model ChatGPT or Codex replies with signed thinking."""
     return (
         model is not None
-        and entry.provider == CHATGPT_PROVIDER
+        and entry.provider in (CHATGPT_PROVIDER, CODEX_PROVIDER)
         and (entry.provider, entry.model) == (model.provider, model.model)
         and entry.stop_reason not in ("aborted", "error")
         and entry.usage is not None

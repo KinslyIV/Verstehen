@@ -102,17 +102,19 @@ export function parseMarkdown(
 	return tree;
 }
 
-/** Parses an attached Markdown file; `resolveImage` maps an image `src` to this session's file URL or null. */
+/** Parses a Markdown file; `resolveImage` maps an image `src` to a URL under `imagePrefix` or null. */
 export function parseDocumentMarkdown(
 	source: string,
-	sessionId: string,
-	resolveImage: (src: string) => string | null
+	imagePrefix: string,
+	resolveImage: (src: string) => string | null,
+	{ streaming = false }: { streaming?: boolean } = {}
 ): Root {
 	const documentProcessor = createProcessor({
-		allowedImagePrefixes: [`/api/files/sessions/${encodeURIComponent(sessionId)}/content?path=`],
+		allowedImagePrefixes: [imagePrefix],
 		allowDataImages: false,
 		rewriteImages: resolveImage
 	});
-	const content = transformMathDelimiters(source);
+	const transformed = transformMathDelimiters(source);
+	const content = streaming ? remend(transformed, { htmlTags: false }) : transformed;
 	return documentProcessor.runSync(documentProcessor.parse(content)) as Root;
 }

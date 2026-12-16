@@ -33,6 +33,10 @@
 	const limit = $derived(stats ? contextLimit(catalog, effective, stats) : null);
 	const context = $derived(stats ? contextLabel(stats.context_tokens, limit) : '');
 	const cost = $derived(stats ? costLabel(stats.totals) : '');
+	/** Codex signs in with a ChatGPT account, so both use the same plan. */
+	const usesChatGPTPlan = $derived(
+		stats?.totals.subscription_providers?.some((name) => name === 'ChatGPT' || name === 'Codex')
+	);
 	const usesPlan = $derived((stats?.totals.subscription_runs ?? 0) > 0);
 
 	$effect(() => {
@@ -44,15 +48,17 @@
 			const detail = (event as CustomEvent<string>).detail;
 			if (!busy && (detail === sessionId || detail === '')) void reader.refresh();
 		};
-		const sideChanged = (event: Event) => {
+		const usageAdded = (event: Event) => {
 			const detail = (event as CustomEvent<string>).detail;
 			if (detail === sessionId || detail === '') void reader.refresh();
 		};
 		window.addEventListener('verstehen:sessions-changed', changed);
-		window.addEventListener('verstehen:side-chats-changed', sideChanged);
+		window.addEventListener('verstehen:side-chats-changed', usageAdded);
+		window.addEventListener('verstehen:note-edit-finished', usageAdded);
 		return () => {
 			window.removeEventListener('verstehen:sessions-changed', changed);
-			window.removeEventListener('verstehen:side-chats-changed', sideChanged);
+			window.removeEventListener('verstehen:side-chats-changed', usageAdded);
+			window.removeEventListener('verstehen:note-edit-finished', usageAdded);
 			reader.dispose();
 		};
 	});
@@ -112,7 +118,7 @@
 								</span>
 							</div>
 						{/if}
-						{#if stats.totals.subscription_providers?.includes('ChatGPT')}
+						{#if usesChatGPTPlan}
 							<a
 								href="https://chatgpt.com/settings/usage"
 								target="_blank"

@@ -6,6 +6,7 @@
 		LoaderCircle,
 		NotebookPen,
 		Sigma,
+		Sparkles,
 		TriangleAlert,
 		Waypoints,
 		X
@@ -13,10 +14,19 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
 	import MathPicker from './math-picker.svelte';
+	import NoteAiPopover from './note-ai-popover.svelte';
+	import type { NoteSelection } from './note-edits.js';
 	import NoteEditor from './note-editor.svelte';
 	import type { SessionNotesController } from './notes.svelte.js';
 
-	let { notes }: { notes: SessionNotesController } = $props();
+	let {
+		notes,
+		canIncludeLesson
+	}: {
+		notes: SessionNotesController;
+		/** Whether AI edits may read the lesson; Code sessions have none. */
+		canIncludeLesson: boolean;
+	} = $props();
 	const draft = $derived(notes.loaded ? notes.active : undefined);
 	const activeNote = $derived(notes.notes.find((note) => note.path === notes.activePath));
 	const saveLabel = $derived(
@@ -34,6 +44,31 @@
 	const editorKey = $derived(draft ? `${draft.path}\0${draft.revision}` : undefined);
 	let mathPickerKey = $state<string>();
 	const mathPickerOpen = $derived(!!editorKey && mathPickerKey === editorKey);
+	let aiTarget = $state.raw<NoteSelection>();
+
+	function openMathPicker() {
+		aiTarget = undefined;
+		mathPickerKey = editorKey;
+	}
+
+	/** Starts an edit of the current selection, replacing any edit that is still open. */
+	function openAi() {
+		const target = editor?.captureSelection();
+		if (!target) return;
+		mathPickerKey = undefined;
+		aiTarget = target;
+	}
+
+	function closeAi() {
+		aiTarget = undefined;
+		editor?.focus();
+	}
+
+	function acceptAi(text: string): boolean {
+		const applied = !!aiTarget && !!editor?.applyEdit(aiTarget, text);
+		if (applied) aiTarget = undefined;
+		return applied;
+	}
 
 	$effect(() => {
 		void notes.load();
@@ -50,7 +85,7 @@
 {/snippet}
 
 <div class="flex h-full min-h-0 flex-col" data-testid="notes-panel">
-	<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1">
+	<div class="@container flex shrink-0 items-center gap-1 border-b px-2 py-1">
 		{@render pickButtons('ghost', 'xs')}
 		<span
 			class="ml-auto truncate px-1 text-xs text-muted-foreground"
@@ -64,9 +99,18 @@
 				size="xs"
 				title="Insert a math symbol (Ctrl+Shift+M)"
 				aria-keyshortcuts="Control+Shift+M"
-				onclick={() => (mathPickerKey = editorKey)}
+				onclick={openMathPicker}
 			>
-				<Sigma aria-hidden="true" />Symbol
+				<Sigma aria-hidden="true" /><span class="@max-sm:sr-only">Symbol</span>
+			</Button>
+			<Button
+				variant="ghost"
+				size="xs"
+				title="Write or edit with AI (Ctrl+Shift+K)"
+				aria-keyshortcuts="Control+Shift+K"
+				onclick={openAi}
+			>
+				<Sparkles aria-hidden="true" /><span class="@max-sm:sr-only">AI</span>
 			</Button>
 			<Button
 				variant="ghost"
@@ -78,7 +122,7 @@
 				{#if notes.extract?.status === 'running'}<LoaderCircle
 						class="animate-spin"
 						aria-hidden="true"
-					/>{:else}<Waypoints aria-hidden="true" />{/if}Extract
+					/>{:else}<Waypoints aria-hidden="true" />{/if}<span class="@max-sm:sr-only">Extract</span>
 			</Button>
 		{/if}
 	</div>
@@ -203,7 +247,9 @@
 						text={draft.text}
 						onchange={(markdown) => draft.edit(markdown)}
 						onerror={(message) => (draft.error = message)}
-						onmathpicker={() => (mathPickerKey = editorKey)}
+						onmathpicker={openMathPicker}
+						onai={openAi}
+						onteardown={() => (aiTarget = undefined)}
 					/>
 				{/key}
 				{#if mathPickerOpen}
@@ -218,6 +264,18 @@
 						}}
 						onleave={() => (mathPickerKey = undefined)}
 					/>
+				{/if}
+				{#if aiTarget}
+					{#key aiTarget}
+						<NoteAiPopover
+							sessionId={notes.sessionId}
+							path={draft.path}
+							source={aiTarget}
+							{canIncludeLesson}
+							onaccept={acceptAi}
+							onclose={closeAi}
+						/>
+					{/key}
 				{/if}
 			{/if}
 		</section>

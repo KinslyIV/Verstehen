@@ -14,6 +14,62 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Codex app-server ([plan](plans/codex-app-server.md)):**
+
+- **Include tool-result text in thread-matching fingerprints** alongside call ID and binary
+  success/non-success. Alternative: compare call ID and success only. Consequence: when a turn
+  continues past a posed question (`"question posed"` later replayed as `"interrupted"`), Codex
+  reseeds instead of reusing stale context; ordinary turns still reuse their thread.
+- **Delete the old `trim_chatgpt_images_to_budget` aliases in `chatgpt/client.py`** and import the
+  shared 30 MiB trimmer directly from `providers/images.py`. Alternative: keep compatibility
+  aliases. Consequence: one shared pattern everywhere (`AGENTS.md`).
+- **Accept one leftover idle ephemeral thread if Stop lands mid-`thread/start`.** Alternative:
+  track and asynchronously reap late `thread/start` responses. Consequence: simpler cancel path; the
+  ephemeral thread holds negligible memory and exits when the Codex process stops.
+- **Detect signed-in state by checking `<data dir>/codex/auth.json` existence** (never reading it)
+  and launch Codex with `cli_auth_credentials_store="file"`. Alternative: start `codex app-server`
+  and call `account/read` on discovery. Consequence: Codex never spawns for a signed-out user; a
+  server-revoked login surfaces on the failed turn rather than automatically flipping the account to
+  `needs_sign_in` until sign-out or re-sign-in.
+- **Before the first model listing, a signed-in Codex account shows `untested` with no warning**,
+  then `ready`; a newer-than-tested binary stays `untested` with its warning. Alternative: probe
+  `codex` at startup. Consequence: matches Antigravity and keeps app startup fast.
+- **Sign-out deletes `<data dir>/codex/auth.json` even if `codex` cannot run or refuses logout.**
+  Alternative: fail sign-out when `account/logout` errors. Consequence: a broken CLI never traps a
+  saved login in Verstehen.
+- **Pending device-code sign-ins bind to the Codex process that started them and expire after 15
+  minutes.** Alternative: restart sign-in silently on process exit. Consequence: a crash fails the
+  pending sign-in with "Start again" instead of stranding a stale code.
+- **A Codex version change always retires the running process for new work** (letting active threads
+  drain). Alternative: restart only if the model list changed. Consequence: upgrades take effect
+  cleanly even when the model names match.
+- **Stats bar shows the "Manage ChatGPT usage" link for Codex sessions too.** Alternative: omit the
+  link on Codex. Consequence: convenient link to the underlying ChatGPT plan without adding
+  plan-limits UI.
+
+**Inline Notes AI ([plan](plans/notes-ai-edit.md)):**
+
+- **Add finished note edits to the session totals explicitly.** The totals only count roles listed
+  as turns, so `noteEdit` needed its own step to be counted. Alternative: leave it out of the totals.
+  Consequence: the popover's run counts include note edits that its Turns list does not show;
+  stopped edits are left out, like stopped turns.
+- **Grow a selection that crosses blocks to whole blocks**, or to the whole table when it crosses
+  cells. Alternative: replace exactly the selected characters. Consequence: Accept can rewrite
+  slightly more than was highlighted, but never leaves broken lists or tables.
+- **Fit the reply to where it lands:** list items join a list of the same type, and a reply inside a
+  table cell becomes one line. Alternative: insert the Markdown as it is. Consequence: a multi-block
+  reply loses its line breaks inside a cell.
+- **Refuse Accept when the note changed after the edit was opened.** Alternative: map the range
+  through the changes. Consequence: the learner asks again, and typed text is never overwritten.
+- **A stopped reply can be accepted; a failed or length-cut one restores the previous result.**
+  Alternative: treat all three alike. Consequence: only a deliberate stop leaves partial text to use.
+- **One AI popover at a time, at the bottom of the panel.** Opening AI again replaces it, and opening
+  Symbol closes it. Alternative: anchor it beside the selection. Consequence: it fits narrow panels,
+  but an unaccepted result is lost.
+- **Limits:** 4,000 characters of instruction, 50,000 selected, 12,000 of context on each side, and
+  20 refinements. Alternative: only the model's context limit. Consequence: in a long note the model
+  does not see distant sections.
+
 **Desktop Notes ([plan](plans/markdown-notes.md))**
 
 - Remember up to 12 tabs per session, matching Files. Use local SQLite so they survive a
@@ -316,6 +372,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Desktop Markdown notes.** LH has no note editor. A session's Notes tab edits local Markdown
   files with Milkdown Crepe; a note grants no tutor access and is never an attachment, and only
   **Extract** sends its saved text to LH's notes import (`importNotes`).
+- **Inline Notes AI.** LH has nothing like it. A one-shot, tool-less model call rewrites or inserts
+  note text after the learner accepts a preview. It is not part of the lesson, Side Chat or the
+  graph, and is saved only as `noteEdit` usage.
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
 - **Mid-session file attachment changes are append-only:** attached folders and files present at
@@ -535,6 +594,16 @@ alternative, and the consequence, until the user reviews them at the end of the 
   LH has no Antigravity account. `agy` runs its own loop and calls our tools over MCP. Main can
   default to it; Cheap and Vision require another account. A private hook stops at questions and
   problems; answers continue the same process, and the teacher handoff restarts with history.
+- **Codex (`codex app-server`)** runs alongside ChatGPT across Main, Cheap, and Vision
+  (`session_kinds = None`) on one shared multiplexed `codex app-server` process with a private
+  `<data dir>/codex/` (`CODEX_HOME`, protected from learner file tools) and `chatgptDeviceCode`
+  sign-in on desktop and `--server`; LH has no Codex app-server provider. `CodexModel` runs inside
+  Pydantic AI's normal loop by holding `item/tool/call` open, using `experimentalApi`,
+  `experimentalRawEvents`, and a patched `model_catalog_json` (`tool_mode="direct"`,
+  `use_responses_lite=false`, `872_000` window to prevent Codex auto-compaction while preserving
+  unpatched limits for Verstehen). Native web search works for Research jobs; streamed lesson drops
+  after partial text fail with Retry (like Claude Code) while background roles retry invisibly.
+  Plan-limits UI and fast `priority` tier are excluded from v1.
 
 ### Plugins
 

@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import type { ModelCatalog } from '#lib/api/client.js';
-import { testCatalog } from '#lib/models/test-fixtures.js';
+import { testCatalog, testCodexAccount } from '#lib/models/test-fixtures.js';
 import ModelMenu from './model-menu.svelte';
 
 const catalog: ModelCatalog = {
@@ -96,4 +96,21 @@ test('antigravity_main_selection_can_be_saved_as_default', async () => {
 	await page.getByRole('button', { name: 'Set as default' }).click();
 	expect(ondefault).toHaveBeenCalledOnce();
 	await expect.element(page.getByRole('status')).toHaveTextContent('');
+});
+
+test('codex_is_listed_in_every_slot_and_vision_hides_its_text_models', async () => {
+	const withCodex: ModelCatalog = { ...catalog, accounts: [...catalog.accounts, testCodexAccount] };
+	for (const tab of ['strong', 'cheap', 'vision'] as const) {
+		const onpick = vi.fn();
+		const screen = await render(ModelMenu, { catalog: withCodex, tab, ontab: vi.fn(), onpick });
+		await accountButton('Codex').click();
+		expect(accountButton('GPT Fake Text').all()).toHaveLength(tab === 'vision' ? 0 : 1);
+		await accountButton('GPT Fake').click();
+		expect(onpick).toHaveBeenCalledWith({
+			account: 'codex',
+			model: 'gpt-fake',
+			thinking_level: 'medium'
+		});
+		screen.unmount();
+	}
 });
