@@ -98,8 +98,7 @@ const OVERLAYS = [
 	'[data-slot="dialog-content"]:not([data-state="closed"])',
 	'dialog:modal',
 	'[data-popover-content][data-state="open"]',
-	'[data-context-menu-content][data-state="open"]',
-	'[data-mermaid-focus]'
+	'[data-context-menu-content][data-state="open"]'
 ];
 const DRAWER = '[data-slot="sidebar"][data-mobile="true"]:not([data-state="closed"])';
 

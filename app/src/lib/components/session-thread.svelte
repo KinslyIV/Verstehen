@@ -62,6 +62,11 @@
 	import PlanDiagram from '#lib/teaching/plan-diagram.svelte';
 	import { planSnapshot } from '#lib/teaching/plan.js';
 	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
+	import {
+		flashJumpTarget,
+		teachingStepElement,
+		type TeachingStep
+	} from '#lib/teaching/plan-navigation.js';
 	import { responseResults } from '#lib/teaching/delivery.js';
 	import { responseProse, type ResponseItem } from '#lib/teaching/response-prose.js';
 	import { questionNeedsReveal } from '#lib/questions/question-input.js';
@@ -278,8 +283,18 @@
 		focusedProblem = problem;
 	});
 
+	/** Renders every row, then scrolls a teaching step into view and flashes it. */
+	async function jumpToStep(step: TeachingStep) {
+		revealed = Infinity;
+		await tick();
+		const target = viewport && teachingStepElement(viewport, step);
+		if (!target) return;
+		target.scrollIntoView({ block: 'start' });
+		flashJumpTarget(target);
+	}
+
 	onMount(() => {
-		const unwatchPlan = panel?.watch(controller);
+		const unwatchPlan = panel?.watch(controller, jumpToStep);
 		void (async () => {
 			await controller.load();
 			if (controller.isCode) return;
@@ -625,7 +640,7 @@
 		)}
 			{#each items.slice(from, to) as item, i (from + i)}
 				{#if item.kind === 'text'}
-					<div data-source-entry-id={entryId}>
+					<div data-source-entry-id={entryId} data-prose-part={item.part}>
 						<AssistantMessage
 							content={item.text}
 							streaming={streaming && from + i === items.length - 1}

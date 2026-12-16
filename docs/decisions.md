@@ -14,6 +14,16 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**LearnHarness v0.9.0 polish ([plan](plans/lh-090-polish.md)):**
+
+- **Ask and Side chat quote the selection as Markdown** (headings, emphasis, lists, quotes, links,
+  formulas, code fences, and whole tables and diagrams). LH quotes plain projected text there, with
+  formulas, tables and diagrams as source, and gives rebuilt Markdown only to plugin selection
+  actions. Consequence: quotes keep their structure; Markdown file previews quote the same way.
+- **Selection Markdown keeps link destinations and leaves literal prose unescaped.** Alternative:
+  LH's label-only links and escaped prose (`a\*b`). Consequence: the tutor sees where a link
+  pointed, and plain prose quotes read exactly as before.
+
 **Codex app-server ([plan](plans/codex-app-server.md)):**
 
 - **Include tool-result text in thread-matching fingerprints** alongside call ID and binary

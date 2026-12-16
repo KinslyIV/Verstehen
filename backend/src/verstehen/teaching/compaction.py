@@ -119,6 +119,11 @@ def has_model_content(entry: Entry) -> bool:
     )
 
 
+def is_failed_assistant(entry: Entry) -> bool:
+    """Failed or aborted replies never become a cut point nor fill the kept tail."""
+    return entry.kind == "assistant" and entry.stop_reason in ("error", "aborted")
+
+
 def active_compaction(entries: Sequence[Entry]) -> MarkerEntry | None:
     for entry in reversed(entries):
         if (
@@ -182,12 +187,18 @@ def compaction_cut_index(
         if has_model_content(entry)
         and (entry.kind != "marker" or entry.marker_type != "compaction")
     ]
-    points = [index for index, entry in visible if entry.kind != "tool_result"]
+    points = [
+        index
+        for index, entry in visible
+        if entry.kind != "tool_result" and not is_failed_assistant(entry)
+    ]
     if not points:
         return start
     cut = points[0]
     accumulated = 0
     for index, entry in reversed(visible):
+        if is_failed_assistant(entry):
+            continue
         tokens = estimate_entry_tokens(entry, model)
         if not tokens:
             continue

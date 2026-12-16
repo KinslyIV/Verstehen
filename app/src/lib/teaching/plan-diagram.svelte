@@ -1,7 +1,10 @@
 <script lang="ts">
-	import { on } from 'svelte/events';
-	import { Maximize, Minus, Plus } from '@lucide/svelte';
+	import { Expand } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
+	import { PanZoom } from '#lib/components/pan-zoom.svelte.js';
+	import ZoomControls from '#lib/components/zoom-controls.svelte';
+	import PlanDiagram from './plan-diagram.svelte';
 	import type { NodeStatus, Plan } from './plan.js';
 	import {
 		ARROW_HEAD,
@@ -17,72 +20,68 @@
 		layoutPlan
 	} from './plan-layout.js';
 
-	let { plan, statuses }: { plan: Plan; statuses?: Map<string, NodeStatus> } = $props();
+	let {
+		plan,
+		statuses,
+		linked,
+		onfollow,
+		expanded = false
+	}: {
+		plan: Plan;
+		statuses?: Map<string, NodeStatus>;
+		/** Live Plan only: nodes that link to the teaching they came from. */
+		linked?: ReadonlySet<string>;
+		onfollow?: (nodeId: string) => void;
+		expanded?: boolean;
+	} = $props();
 	const markerId = $props.id();
 	const layout = $derived(layoutPlan(plan));
 	const pad = $derived(statuses ? GLOW_REACH : GRAPH_PAD);
 	const width = $derived(layout.w + 2 * pad);
 	const height = $derived(layout.h + 2 * pad);
-	let viewport = $state<HTMLDivElement>();
-	let viewportWidth = $state(0);
-	let viewportHeight = $state(0);
-	let adjusted = $state<{ x: number; y: number; zoom: number }>();
-	let drag = $state<{ px: number; py: number; x: number; y: number }>();
-	const floor = $derived(
-		Math.max(0.02, Math.min(1.5, (viewportWidth - 16) / width, (viewportHeight - 16) / height))
-	);
-	const fitted = $derived({
-		x: (viewportWidth - width * floor) / 2,
-		y: (viewportHeight - height * floor) / 2,
-		zoom: floor
-	});
-	const view = $derived(adjusted && adjusted.zoom > floor ? adjusted : fitted);
-
-	function zoomBy(factor: number, x = viewportWidth / 2, y = viewportHeight / 2) {
-		const zoom = Math.min(4, view.zoom * factor);
-		if (zoom <= floor) {
-			adjusted = undefined;
-			return;
-		}
-		const scale = zoom / view.zoom;
-		adjusted = { zoom, x: x - (x - view.x) * scale, y: y - (y - view.y) * scale };
-	}
-
-	$effect(() => {
-		const element = viewport;
-		if (!element) return;
-		return on(
-			element,
-			'wheel',
-			(event) => {
-				event.preventDefault();
-				const rect = element.getBoundingClientRect();
-				const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
-				zoomBy(Math.exp(-delta * 0.0015), event.clientX - rect.left, event.clientY - rect.top);
-			},
-			{ passive: false }
-		);
-	});
+	const panZoom = new PanZoom(() => ({ width, height }));
+	let dragLink: Element | null = null;
+	let draggedLink: Element | null = null;
+	let zoom = $state<ZoomDialog>();
+	const titles = $derived(new Map(plan.nodes.map((node) => [node.id, node.title])));
+	const links = $derived(onfollow ? linked : undefined);
 
 	function startDrag(event: PointerEvent & { currentTarget: HTMLDivElement }) {
-		if (event.button !== 0 || view.zoom <= floor) return;
-		event.currentTarget.setPointerCapture(event.pointerId);
-		drag = { px: event.clientX, py: event.clientY, x: view.x, y: view.y };
+		if (event.button !== 0) return;
+		draggedLink = null;
+		dragLink = (event.target as Element).closest('[data-plan-link]');
+		if (!panZoom.zoomed && !dragLink) return;
+		panZoom.startPan(event, dragLink ?? event.currentTarget);
 	}
 
-	function moveDrag(event: PointerEvent) {
-		if (!drag) return;
-		adjusted = {
-			zoom: view.zoom,
-			x: drag.x + event.clientX - drag.px,
-			y: drag.y + event.clientY - drag.py
-		};
+	function endDrag(event: PointerEvent) {
+		if (panZoom.endPan(event)) draggedLink = dragLink;
+	}
+
+	/** A click that ends a drag from a node pans; keyboard activation has no click count. */
+	function clickNode(event: MouseEvent & { currentTarget: Element }, id: string) {
+		if (event.detail !== 0 && draggedLink === event.currentTarget) {
+			draggedLink = null;
+			return;
+		}
+		follow(id);
+	}
+
+	function keyNode(event: KeyboardEvent, id: string) {
+		if (event.key !== 'Enter' && event.key !== ' ') return;
+		event.preventDefault();
+		follow(id);
+	}
+
+	function follow(id: string) {
+		zoom?.close();
+		onfollow?.(id);
 	}
 </script>
 
 {#snippet diagram(interactive: boolean)}
 	<svg
-		role="img"
+		role={links ? 'group' : 'img'}
 		aria-label="Plan diagram"
 		viewBox={`${layout.x - pad} ${layout.y - pad} ${width} ${height}`}
 		class="mx-auto block h-auto"
@@ -118,17 +117,29 @@
 				marker-end={`url(#${markerId}${dim ? '-dim' : ''})`}
 			/>
 		{/each}
-		{#each layout.nodes as { id, x, y, w, h, lines, status: snapshotStatus } (id)}
-			{@const status = statuses?.get(id) ?? snapshotStatus}
+		{#snippet node(
+			id: string,
+			x: number,
+			y: number,
+			w: number,
+			h: number,
+			lines: string[],
+			status: NodeStatus | undefined,
+			link: boolean
+		)}
 			<g transform={`translate(${x}, ${y})`} data-testid={`plan-node-${id}`} data-status={status}>
 				<rect
 					width={w}
 					height={h}
-					class={!statuses
-						? 'fill-card stroke-foreground'
-						: status === 'upcoming'
-							? 'fill-card stroke-muted-foreground/45'
-							: 'fill-background/50 stroke-foreground'}
+					class={[
+						!statuses
+							? 'fill-card stroke-foreground'
+							: status === 'upcoming'
+								? 'fill-card stroke-muted-foreground/45'
+								: 'fill-background/50 stroke-foreground',
+						link &&
+							'transition-colors group-hover/plan-node:fill-accent group-focus-visible/plan-node:stroke-ring group-focus-visible/plan-node:stroke-2'
+					]}
 					stroke-width={STROKE_W}
 				/>
 				{#if statuses && status === 'current'}
@@ -155,6 +166,24 @@
 					</text>
 				{/each}
 			</g>
+		{/snippet}
+		{#each layout.nodes as { id, x, y, w, h, lines, status: snapshotStatus } (id)}
+			{@const status = statuses?.get(id) ?? snapshotStatus}
+			{#if links?.has(id)}
+				<g
+					role="button"
+					tabindex="0"
+					aria-label={`${titles.get(id)}: Go to teaching step`}
+					data-plan-link={id}
+					class="group/plan-node cursor-pointer outline-none"
+					onclick={(event) => clickNode(event, id)}
+					onkeydown={(event) => keyNode(event, id)}
+				>
+					{@render node(id, x, y, w, h, lines, status, true)}
+				</g>
+			{:else}
+				{@render node(id, x, y, w, h, lines, status, false)}
+			{/if}
 		{/each}
 	</svg>
 {/snippet}
@@ -164,56 +193,57 @@
 		<div
 			role="region"
 			aria-label="Plan viewport. Drag to pan, scroll to zoom."
-			bind:this={viewport}
-			bind:clientWidth={viewportWidth}
-			bind:clientHeight={viewportHeight}
+			data-testid="plan-viewport"
+			{@attach panZoom.wheel}
+			bind:clientWidth={panZoom.viewportWidth}
+			bind:clientHeight={panZoom.viewportHeight}
 			class="relative min-h-0 flex-1 touch-none overflow-hidden select-none"
-			class:cursor-grab={view.zoom > floor && !drag}
-			class:cursor-grabbing={!!drag}
+			class:cursor-grab={panZoom.zoomed && !panZoom.pan}
+			class:cursor-grabbing={!!panZoom.pan && panZoom.zoomed}
 			onpointerdown={startDrag}
-			onpointermove={moveDrag}
-			onlostpointercapture={() => (drag = undefined)}
+			onpointermove={(event) => panZoom.movePan(event)}
+			onpointerup={endDrag}
+			onlostpointercapture={() => (panZoom.pan = undefined)}
 		>
 			<div
 				data-testid="plan-view"
-				data-zoom={view.zoom}
+				data-zoom={panZoom.view.zoom}
 				class="absolute top-0 left-0 origin-top-left motion-safe:transition-transform motion-safe:duration-150"
-				class:transition-none={!!drag || !adjusted}
-				style:transform={`translate(${view.x}px, ${view.y}px) scale(${view.zoom})`}
+				class:transition-none={!!panZoom.pan || !panZoom.adjusted}
+				style:transform={panZoom.transform}
 			>
 				{@render diagram(true)}
 			</div>
 		</div>
-		<div class="flex justify-end gap-1 border-t p-2">
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Zoom out"
-				title="Zoom out"
-				onclick={() => zoomBy(1 / 1.25)}
-			>
-				<Minus />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Fit plan to screen"
-				title="Fit plan to screen"
-				onclick={() => (adjusted = undefined)}
-			>
-				<Maximize />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Zoom in"
-				title="Zoom in"
-				onclick={() => zoomBy(1.25)}
-			>
-				<Plus />
-			</Button>
+		<div
+			class={expanded
+				? 'absolute right-3 bottom-3 flex gap-1 rounded-lg border bg-background/90 p-1 shadow-sm'
+				: 'flex justify-end gap-1 border-t p-2'}
+		>
+			<ZoomControls {panZoom} label="plan" />
+			{#if !expanded}
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Expand plan"
+					title="Expand plan"
+					onclick={() => zoom?.show()}
+				>
+					<Expand />
+				</Button>
+			{/if}
 		</div>
 	</div>
+	{#if !expanded}
+		<ZoomDialog bind:this={zoom} label="Plan, enlarged">
+			<div
+				class="flex size-full flex-col bg-background text-foreground"
+				data-testid="plan-expanded"
+			>
+				<PlanDiagram {plan} {statuses} {linked} onfollow={onfollow && follow} expanded />
+			</div>
+		</ZoomDialog>
+	{/if}
 {:else}
 	{@render diagram(false)}
 {/if}

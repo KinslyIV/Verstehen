@@ -608,6 +608,11 @@ def test_missing_result_usage_does_not_use_partial_counts(tmp_path: Path, monkey
     asyncio.run(run())
 
 
+def test_lockdown_starts_claude_code_in_default_permission_mode(tmp_path: Path):
+    options = lockdown_options(tmp_path / "claude", str(tmp_path), "low")
+    assert options.permission_mode == "default"
+
+
 def test_unset_sdk_effort_matches_catalog_default(tmp_path: Path):
     assert lockdown_options(tmp_path / "claude", str(tmp_path), None).effort == "medium"
 
