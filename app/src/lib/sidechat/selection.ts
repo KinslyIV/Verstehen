@@ -145,9 +145,10 @@ function children(element: Element, range: Range): string {
 	);
 }
 
-/** Escape label text so `C:\`, brackets, and literal Markdown punctuation survive round-tripping. */
+/** Escape label text so entities, `C:\`, brackets, and Markdown punctuation survive round-tripping. */
 function linkLabelText(text: string): string {
 	return text
+		.replace(/&/g, '&amp;')
 		.replace(/\\/g, '&#92;')
 		.replace(/\[/g, '&#91;')
 		.replace(/\]/g, '&#93;')
