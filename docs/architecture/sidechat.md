@@ -21,7 +21,7 @@ Backend, `backend/src/verstehen/sidechat/`:
 
 Frontend, `app/src/lib/sidechat/`: `feed.svelte.ts` (threads, drafts, streams), `side-chat-panel.svelte`
 (the right panel's Side chat tab), `side-entry-button.svelte` (under each segment's last teacher
-message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection toolbar: **Side chat**, with a quote, or **Ask**, which quotes it into your message; see [session](session.md)).
+message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection toolbar: **Side chat**, with a Markdown-reconstructed quote, or **Ask**, which quotes it as Markdown into your message; see [session](session.md)).
 
 ## How it works
 

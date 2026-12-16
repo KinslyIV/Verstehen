@@ -1,9 +1,17 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-15 (Inline Notes AI).
+> PRs. Last update: 2026-12-16 (LearnHarness v0.9.0 polish).
 
 ## Where we are
+
+- **[LearnHarness v0.9.0 / v0.9.1 polish (PR 1 of 3)](plans/lh-090-polish.md):** Claude Code
+  lessons pin `--permission-mode default`; compaction cuts skip failed and aborted assistant
+  replies; block copy buttons copy ready-to-paste Markdown (`$$…$$` display math, fenced Mermaid,
+  inline-formatted GFM tables); **Ask** and **Side chat** selections reconstruct Markdown; live
+  Plan nodes link to their teaching passages with scroll and highlight; and expanded Plan,
+  Mermaid (with pan/zoom), images, and figures fill the window edge-to-edge. Its decisions wait
+  in [decisions](decisions.md#waiting-for-your-review).
 
 - **[Inline Notes AI](plans/notes-ai-edit.md):** the Notes tab can rewrite selected text or write
   at the cursor (selection toolbar, **AI** button, Ctrl+Shift+K). The reply streams into a preview
