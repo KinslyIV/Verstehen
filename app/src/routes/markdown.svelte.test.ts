@@ -366,6 +366,23 @@ test('expanded_mermaid_uses_distinct_svg_ids_from_inline_diagram', async () => {
 	for (const id of zoomedIds) expect(inlineIds).not.toContain(id);
 });
 
+test('expanded_mermaid_keeps_last_valid_svg_during_malformed_streaming_update', async () => {
+	const screen = await render(Assistant, {
+		content: '```mermaid\ngraph LR\n  A --> B',
+		streaming: true
+	});
+	await expect.poll(() => document.querySelector('[data-testid="md-mermaid"] svg')).toBeTruthy();
+	await page.getByRole('button', { name: 'Expand diagram' }).click();
+	const view = page.getByTestId('md-mermaid-view');
+	await expect.element(view).toBeVisible();
+	await screen.rerender({
+		content: '```mermaid\ngraph LR\n  A --> B["',
+		streaming: true
+	});
+	await expect.element(view).toBeVisible();
+	expect(view.element().querySelector('svg')).toBeTruthy();
+});
+
 test('mermaid_streaming_updates_render_latest_source_and_recover_after_error', async () => {
 	const screen = await render(Assistant, {
 		content: '```mermaid\ngraph LR\n A --> B',

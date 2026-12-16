@@ -14,7 +14,15 @@
 	let attempt = $state(0);
 	let zoom = $state<ZoomDialog>();
 	let svg = $state<string | null>(null);
-	const zoomedSvg = $derived(svg ? (renderMermaidNow(source) ?? svg) : null);
+	let renderedSource = $state<string | null>(null);
+	const zoomedSvg = $derived.by(() => {
+		if (!svg || renderedSource === null) return svg;
+		try {
+			return renderMermaidNow(renderedSource) ?? svg;
+		} catch {
+			return svg;
+		}
+	});
 	let failure = $state<{ source: string; message: string } | null>(null);
 	let lastRenderAt = 0;
 	let diagramWidth = $state(0);
@@ -36,6 +44,7 @@
 				const now = renderMermaidNow(code);
 				if (now !== null) {
 					svg = now;
+					renderedSource = code;
 					failure = null;
 					return;
 				}
@@ -51,6 +60,7 @@
 				.then((result) => {
 					if (controller.signal.aborted) return;
 					svg = result;
+					renderedSource = code;
 					failure = null;
 				})
 				.catch((reason) => {

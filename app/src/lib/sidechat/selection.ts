@@ -145,9 +145,13 @@ function children(element: Element, range: Range): string {
 	);
 }
 
-/** Backslashes and brackets as entities, so `C:\` can't escape `]` and `\[`/`\]` stay out of math. */
+/** Escape label text so `C:\`, brackets, and literal Markdown punctuation survive round-tripping. */
 function linkLabelText(text: string): string {
-	return text.replace(/\\/g, '&#92;').replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
+	return text
+		.replace(/\\/g, '&#92;')
+		.replace(/\[/g, '&#91;')
+		.replace(/\]/g, '&#93;')
+		.replace(/([*_~`<$])/g, '\\$1');
 }
 
 function markdown(node: Node, range: Range): string {
