@@ -482,6 +482,22 @@ def test_codex_acting_beyond_our_tools_or_failing_ends_the_request(
     run(fake_codex, scenario)
 
 
+def test_configuration_update_raw_item_is_ignored_without_blocking_retry(fake_codex):
+    fake_codex.script(
+        {
+            "raw_items": [
+                {"type": "configuration_update", "reasoning": {"effort": "high"}}
+            ],
+            "retry": True,
+            "text": "Updated.",
+        }
+    )
+
+    reply = run(fake_codex, lambda model: ask(model, [opening()]))
+
+    assert reply.text == "Updated."
+
+
 def test_a_call_without_its_raw_event_fails_within_seconds(fake_codex, monkeypatch):
     monkeypatch.setattr(codex_model, "UNMATCHED_CALL_SECONDS", 0.05)
     fake_codex.script({"calls": [CALL], "omit_raw": True})
