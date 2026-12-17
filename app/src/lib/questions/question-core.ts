@@ -71,6 +71,17 @@ export function emptyDraft(): QuestionDraft {
 	};
 }
 
+/** Whether the learner chose or typed anything in this draft. */
+export function hasDraftWork({ selection, confidenceIndex, ...texts }: QuestionDraft): boolean {
+	return (
+		selection.selected.size > 0 ||
+		selection.otherSelected ||
+		selection.dontKnow ||
+		confidenceIndex !== DEFAULT_CONFIDENCE_INDEX ||
+		Object.values(texts).some((text) => text.trim())
+	);
+}
+
 export function toggleOption(
 	mode: SelectMode,
 	selection: DockSelection,

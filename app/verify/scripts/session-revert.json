@@ -55,7 +55,7 @@
 	{
 		"role": "teacher",
 		"text": "This long reply is never finished because the learner reverts it.",
-		"delay_ms": 4000
+		"delay_ms": 12000
 	},
 	{
 		"role": "teacher",

@@ -1373,7 +1373,13 @@ test('images_for_side_chat_join_the_open_thread_and_are_refused_without_one', as
 	});
 });
 
-const learner = (id: string, text: string): api.Entry => ({ kind: 'user', entry_id: id, text });
+const image: api.UserImage = { sha256: 'a'.repeat(64), extension: 'png', width: 1, height: 1 };
+const reply = { ...questionBatch(), parts: [{ type: 'text' as const, text: 'Partial' }] };
+const learner = (id: string, text: string): Extract<api.Entry, { kind: 'user' }> => ({
+	kind: 'user',
+	entry_id: id,
+	text
+});
 const answerOf = (id: string, details: Partial<api.QuestionAnswer> = {}) =>
 	questionResult(id, {
 		kind: 'quiz',
@@ -1400,15 +1406,18 @@ async function loadThenRewind(before: api.Entry[], after: api.Entry[]) {
 	});
 }
 
-test('a_reverted_message_returns_to_the_composer_before_what_was_typed_since', async () => {
-	const image: api.UserImage = { sha256: 'a'.repeat(64), extension: 'png', width: 1, height: 1 };
+test('a_reverted_message_replaces_the_unsent_message_it_warned_about', async () => {
 	const quote = { entry_id: 'u1', text: 'quoted' } as unknown as api.Reference;
 	const sent = { ...learner('u2', 'Second'), images: [image], references: [quote] } as api.Entry;
 	await loadThenRewind([learner('u1', 'First'), sent], [learner('u1', 'First')]);
 	controller.draft = 'Typed';
+	controller.addReference({ entry_id: 'u1', text: 'unsent quote' } as unknown as api.Reference);
+	controller.images.addUploaded([{ ...image, sha256: 'b'.repeat(64) }, image]);
+	expect(controller.unsentLosses('u2')).toEqual(['Your unsent message (text, 1 quote, 2 images)']);
+	expect(controller.draft).toBe('Typed');
 	expect(await controller.revert('u2', 'v', 'r')).toBeNull();
 	expect(controller.entries.map((entry) => entry.entry_id)).toEqual(['u1']);
-	expect(controller.draft).toBe('Second\n\nTyped');
+	expect(controller.draft).toBe('Second');
 	expect(controller.images.uploaded).toEqual([image]);
 	expect(controller.pendingReferences).toEqual([quote]);
 	expect(api.postInput).not.toHaveBeenCalled();
@@ -1470,11 +1479,18 @@ test('a_session_waiting_after_a_rewind_does_not_continue_by_itself', async () =>
 });
 test('reverting_a_queued_message_returns_it_and_leaves_the_reply_running', async () => {
 	vi.mocked(api.getSession).mockResolvedValue(record([learner('u1', 'First')], true));
-	vi.mocked(api.streamTurn).mockImplementation(() => new Promise(() => {}));
+	let receive!: (event: api.TurnEvent) => void;
+	vi.mocked(api.streamTurn).mockImplementation((_id, listen) => {
+		receive = listen;
+		return new Promise(() => {});
+	});
 	await controller.load();
 	controller.draft = 'And this';
 	await controller.send();
 	const [steer] = controller.queuedSteers;
+	receive({ type: 'message_update', message: { ...reply, entry_id: 'live' } });
+	controller.draft = 'Typed since';
+	expect(controller.unsentLosses(steer!.id)).toEqual(['Your unsent message (text)']);
 	vi.mocked(api.rewindSession).mockImplementation(async () => {
 		vi.mocked(api.getSession).mockResolvedValue({
 			...record([learner('u1', 'First')], true),
@@ -1486,8 +1502,81 @@ test('reverting_a_queued_message_returns_it_and_leaves_the_reply_running', async
 	expect(controller.queuedSteers).toEqual([]);
 	expect(controller.draft).toBe('And this');
 	expect(controller.busy).toBe(true);
+	expect(controller.entries.map((entry) => entry.entry_id)).toEqual(['u1', 'live']);
+	expect(vi.mocked(api.streamTurn).mock.calls.map(([, , signal]) => signal.aborted)).toEqual([
+		false
+	]);
 });
-test('reverted_practice_work_returns_to_its_problem', async () => {
+test('reverting_a_landed_steer_drops_the_live_reply_and_its_stream', async () => {
+	const saved = [learner('u1', 'First')];
+	vi.mocked(api.getSession).mockResolvedValue(record(saved, true));
+	let receive!: (event: api.TurnEvent) => void;
+	vi.mocked(api.streamTurn).mockImplementationOnce((_id, listen, signal) => {
+		receive = listen;
+		return new Promise((_, reject) =>
+			signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))
+		);
+	});
+	await controller.load();
+	const steer = learner('steer_1', 'And this');
+	receive({ type: 'context_update', entries: [steer] });
+	receive({ type: 'message_update', message: { ...reply, entry_id: 'live' } });
+	expect(controller.entries).toHaveLength(3);
+	vi.mocked(api.rewindSession).mockImplementation(async () => {
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record(saved),
+			rewinds: 1,
+			awaiting_learner: true
+		});
+		return null;
+	});
+	await controller.revert('steer_1', 'v', 'r');
+	receive({ type: 'message_end', message: { ...reply, entry_id: 'live' } });
+	expect(controller.entries).toEqual(saved);
+	expect(controller.queuedSteers).toEqual([]);
+	expect(controller.draft).toBe('And this');
+	await expect.poll(() => controller.busy).toBe(false);
+	expect(controller.entries).toEqual(saved);
+	expect(api.postInput).not.toHaveBeenCalled();
+});
+test('an_open_question_is_warned_about_only_when_the_revert_deletes_it', async () => {
+	const before = [learner('u1', 'First'), questionBatch('q1', 'q2'), answerOf('q1')];
+	await loadThenRewind(before, before.slice(0, 2));
+	const second = controller.pendingQuestion!;
+	expect(controller.unsentLosses('u1')).toEqual([]);
+	controller.openDraft = { ...emptyDraft(), thinking: 'Half an idea' };
+	controller.dockImagesFor(second.key).addUploaded([image]);
+	controller.addReference({ entry_id: 'a', text: 'quoted' } as unknown as api.Reference);
+	controller.draft = 'Composer text';
+	expect(controller.unsentLosses('u1')).toEqual([
+		'Your unsent message (text)',
+		'Your unsent answer to the open question (answer, 1 quote, 1 image)'
+	]);
+	expect(controller.unsentLosses('result-q1')).toEqual([]);
+	await controller.revert('result-q1', 'v', 'r');
+	expect(controller.pendingQuestion?.toolCallId).toBe('q1');
+	expect(controller.getQuestionDraft(second.key)?.thinking).toBe('Half an idea');
+	expect(controller.dockImagesFor(second.key).uploaded).toEqual([image]);
+	expect(controller.draft).toBe('Composer text');
+});
+test('unsent_side_questions_are_warned_about_when_their_segment_goes', async () => {
+	const tutor = { ...questionBatch(), entry_id: 'segment' };
+	const kept = [learner('u0', 'Zero'), { ...tutor, entry_id: 'kept' }];
+	await loadThenRewind([...kept, learner('u1', 'First'), tutor], kept);
+	controller.side.open('kept');
+	controller.side.setDraft('Stays');
+	controller.side.open('segment', 'A passage');
+	controller.side.setDraft('Goes');
+	expect(controller.unsentLosses('u1')).toEqual([
+		'Unsent side questions in deleted side threads (text, 1 quote)'
+	]);
+	await controller.revert('u1', 'v', 'r');
+	expect(controller.side.openSegment).toBeUndefined();
+	expect(controller.side.pendingQuote).toBeUndefined();
+	controller.side.open('kept');
+	expect(controller.side.draft).toBe('Stays');
+});
+test('reverted_practice_work_replaces_the_work_typed_since_on_its_problem', async () => {
 	const thinking: api.Entry = {
 		kind: 'marker',
 		entry_id: 't1',
@@ -1506,8 +1595,16 @@ test('reverted_practice_work_returns_to_its_problem', async () => {
 		});
 		return null;
 	});
+	controller.thinkingDraft = 'Typed since';
+	controller.dockImagesFor('p1').addUploaded([image]);
+	controller.draft = 'Composer text';
+	expect(controller.unsentLosses('t1')).toEqual([
+		'Your unsent work on the problem (text, 1 image)'
+	]);
 	await controller.revert('t1', 'v', 'r');
 	expect(controller.thinkingDraft).toBe('My work');
+	expect(controller.dockImagesFor('p1').uploaded).toEqual([]);
+	expect(controller.draft).toBe('Composer text');
 });
 test('reverting_a_plan_revision_shows_the_earlier_plan_without_opening_the_panel', async () => {
 	const planResult = (id: string, title: string): api.Entry => ({

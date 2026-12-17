@@ -18,6 +18,16 @@ test('practice-revert', async ({ page }, testInfo) => {
 	await expect(next).toBeVisible();
 	await expect(dock).toContainText('5');
 
+	// Reverting Next would delete the work typed on the new problem; Cancel keeps it.
+	await field.fill('Multiply by four.');
+	const losing = await openRevert(page, revertible(next));
+	await expect(losing.getByTestId('revert-losses')).toContainText(
+		'Your unsent work on the problem (text)'
+	);
+	await page.screenshot({ path: testInfo.outputPath('confirm-next.png'), animations: 'disabled' });
+	await losing.getByRole('button', { name: 'Cancel' }).click();
+	await expect(field).toHaveValue('Multiply by four.');
+
 	// A discarded problem reopens.
 	await page.keyboard.press('Escape');
 	await page

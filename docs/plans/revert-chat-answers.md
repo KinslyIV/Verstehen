@@ -11,11 +11,15 @@ There is no recovery history, Undo, branching or independent AI regeneration.
   Add no keyboard shortcut. Always confirm, even for the latest answer. Describe what
   will be lost, including affected messages, questions, side threads, jobs and unsent
   drafts. Explain that this is permanent and graph knowledge and external effects stay.
-  Cancel leaves everything intact. If the affected history changes, refresh the preview
-  and require a new confirmation before deleting more.
+  Cancel leaves everything intact. The restored input replaces an unsent draft in its field;
+  the two are never joined. The confirmation names each draft that is replaced or deleted,
+  with its text, quotes and images. Drafts in other fields stay. If the affected history
+  changes, refresh the preview and require a new confirmation before deleting more.
 - Support main and side messages, submitted answers, question and practice dismissals,
-  practice work, Continue, Next and messages sent during generation. Applied and dismissed
+  practice work, Next and messages sent during generation. Applied and dismissed
   proposal actions cannot themselves be reopened. Removing their cards leaves effects intact.
+  Continue is only an automatic continuation, not a learner action: revert the action that
+  started it, and no stale continuation is sent afterwards.
 - Restore the input as an ordinary draft, including text, option order and selections,
   confidence, reasoning, code, images, drawings, quotes and references. Hide subsequent
   grading and feedback. Keep previous sibling answers submitted. Reopen the selected
@@ -52,8 +56,9 @@ There is no recovery history, Undo, branching or independent AI regeneration.
    Remove unprocessed queued messages without stopping unrelated generation. Test races
    with running, stopped and failed replies, job delivery and partially committed extraction.
 4. **UI.** Update `app/src/lib/{session,components,questions,sidechat,teaching}/` and API
-   types. Replace stale transcript and stream state after a rewind. Test draft restoration,
-   confirmation, cancellation, focus, touch, reload and transitions between pending cards.
+   types. Replace stale transcript and stream state after a rewind, including a live reply
+   that no saved entry shows yet. Test draft restoration, confirmation, cancellation,
+   focus, touch, reload and transitions between pending cards.
 5. **Evidence.** Add offline tests under the corresponding backend and frontend areas and
    fake-model flows under `app/verify/`. Map main messages, sibling answers, practice,
    side chat, confirmation and streaming to flows in `docs/feature-map.md`. Inspect

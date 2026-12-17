@@ -336,7 +336,7 @@ test('overlapping_toggle_failures_roll_back_to_the_last_confirmed_state', async 
 	expect(api.setSideChatShare).toHaveBeenCalledTimes(1);
 });
 
-test('a_reverted_side_question_returns_to_its_thread_draft_with_quote_and_images', async () => {
+test('a_reverted_side_question_replaces_its_threads_unsent_draft_after_a_warning', async () => {
 	const question = { ...user('Why?'), quotes: ['The passage'], images: [sent] };
 	const feed = feedFor([thread('b', [user('Earlier'), question, helper('Because')])]);
 	vi.mocked(api.previewRewind).mockResolvedValue(rewindPreview({ side_messages: 2 }));
@@ -345,11 +345,23 @@ test('a_reverted_side_question_returns_to_its_thread_draft_with_quote_and_images
 		threads: [thread('b', [user('Earlier')])],
 		answering: {}
 	});
+	feed.pendingQuote = 'Unsent passage';
+	feed.setDraft('Unsent text');
+	feed.images.addUploaded([{ ...sent, sha256: 'f'.repeat(64) }]);
 	const screen = await render(SideChatPanel, { feed });
 	const revert = screen.getByRole('button', { name: 'Revert this side question' }).last();
 	(revert.element() as HTMLElement).focus();
 	await revert.click();
-	await expect.element(screen.getByTestId('revert-losses')).toHaveTextContent('2 side messages');
+	const losses = screen.getByTestId('revert-losses');
+	await expect.element(losses).toMatchTextContent(/2 side messages/);
+	await expect
+		.element(losses)
+		.toMatchTextContent(/Your unsent side question \(text, 1 quote, 1 image\)/);
+	await screen.getByRole('button', { name: 'Cancel' }).click();
+	expect([feed.draft, feed.pendingQuote]).toEqual(['Unsent text', 'Unsent passage']);
+	expect(feed.images.uploaded).toHaveLength(1);
+	await revert.click();
+	await expect.element(losses).toBeVisible();
 	await screen.getByRole('button', { name: 'Revert', exact: true }).click();
 	await expect.element(screen.getByText('Because')).not.toBeInTheDocument();
 	const field = screen.getByRole('textbox', { name: 'Side question' });

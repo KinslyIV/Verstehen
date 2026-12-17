@@ -233,6 +233,7 @@
 {#if reverting}
 	{@const { threadId, exchangeId } = reverting}
 	<RevertDialog
+		unsent={feed.unsentLosses(threadId)}
 		preview={() => feed.previewRevert(threadId, exchangeId)}
 		revert={(version, requestId) => feed.revert(threadId, exchangeId, version, requestId)}
 		onclose={async (reverted) => {

@@ -91,7 +91,8 @@ table cell).
   known.
 
 - **Rewind.** Reverting a side question deletes it and what follows in that thread only, and discards
-  a running answer. Exchanges the tutor already received stay in its history without a correction;
+  a running answer. The question replaces the thread's unsent draft, which the confirmation names.
+  Exchanges the tutor already received stay in its history without a correction;
   undelivered ones are never sent. A main rewind deletes the threads anchored to deleted segments and
   keeps the others whole ([session](session.md#rewind)).
 

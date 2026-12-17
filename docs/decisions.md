@@ -30,9 +30,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
   once. Consequence: the rewind costs no model call, and a job result may arrive one turn later.
 - **`continue` has no Revert of its own.** It is sent automatically and saves nothing, so reverting
   the answer before it covers it.
-- **Text typed since is kept**: the reverted input goes in front of an unsent composer, side or
-  practice draft. Alternative: replace the draft. An open question's unsent answer is lost, and
-  the confirmation says so.
 - **A discarded practice problem now leaves a "Problem discarded" line**, the place its Revert
   lives. LH shows nothing there.
 
@@ -387,7 +384,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 ### Session and turns
 
 - **Permanent learner rewind.** The learner can revert a message, answer, dismissal, practice work,
-  Next or side question after a confirmation ([session](architecture/session.md#rewind)). Committed
+  Next or side question after a confirmation ([session](architecture/session.md#rewind)). The
+  reverted input replaces an unsent draft in its field, after the confirmation names it. Committed
   graph knowledge, external effects and actual usage stay. LearnHarness has no general learner
   rewind.
 - **Event-driven delivery.** No polling (`waitForIdle`, `POLL_MS`, `GRACE_MS`) and no TTL guards.

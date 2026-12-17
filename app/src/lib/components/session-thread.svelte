@@ -797,6 +797,7 @@
 							}}
 							onstop={() => void controller.stop()}
 							onworking={(text) => (controller.working = text)}
+							ondraft={(draft) => (controller.openDraft = draft)}
 							references={controller.activeReferences}
 							onremovereference={(index) => controller.removeReference(index)}
 							focusToken={controller.dockFocusToken}
@@ -874,7 +875,7 @@
 		{#if revertId}
 			{@const target = revertId}
 			<RevertDialog
-				openWork={controller.losesOpenWork(target)}
+				unsent={controller.unsentLosses(target)}
 				preview={() => controller.previewRevert(target)}
 				revert={(version, requestId) => controller.revert(target, version, requestId)}
 				onclose={async (reverted) => {

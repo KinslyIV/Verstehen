@@ -15,6 +15,7 @@ import {
 } from '#lib/api/client.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { ComposerImages } from '#lib/session/composer-images.svelte.js';
+import { unsentLoss, type Unsent } from '#lib/session/revert-losses.js';
 import { canRetry, hasHistory } from './thread.js';
 
 interface Connection {
@@ -200,7 +201,21 @@ export class SideChatFeed {
 		return previewRewind(this.sessionId, { entry_id: exchangeId, thread_id: threadId });
 	}
 
-	/** Reverts a confirmed side question into its thread's draft. Returns a new preview if it changed. */
+	/** What this thread's composer holds unsent; a waiting quote belongs to the viewed thread. */
+	unsentIn(threadId: string): Unsent {
+		return {
+			written: !!this.drafts[threadId]?.trim(),
+			quotes: this.threadId === threadId && this.pendingQuote ? 1 : 0,
+			images: this.imageDrafts[threadId]?.items.length ?? 0
+		};
+	}
+
+	/** The unsent side question that reverting one in this thread replaces. */
+	unsentLosses(threadId: string): string[] {
+		return unsentLoss('Your unsent side question', [this.unsentIn(threadId)]);
+	}
+
+	/** Reverts a confirmed side question, replacing its thread's draft. Returns a new preview if it changed. */
 	async revert(
 		threadId: string,
 		exchangeId: string,
@@ -223,19 +238,18 @@ export class SideChatFeed {
 		this.revision++;
 		if (this.reverted) {
 			const { text, images, quotes } = this.reverted;
-			const draft = [text, this.drafts[threadId]].filter(Boolean).join('\n\n');
-			this.drafts = { ...this.drafts, [threadId]: draft };
-			this.imagesFor(threadId).addUploaded(images ?? []);
-			if (this.threadId === threadId) this.pendingQuote ??= quotes?.[0];
+			this.drafts = { ...this.drafts, [threadId]: text };
+			this.imagesFor(threadId).replaceWith(images ?? []);
+			if (this.threadId === threadId) this.pendingQuote = quotes?.[0];
 			this.reverted = undefined;
 		}
 		await this.refresh();
 		return null;
 	}
 
-	/** After a revert, stop viewing a segment whose tutor message is gone. */
-	leaveDeleted(entryIds: ReadonlySet<string | undefined>): void {
-		if (this.openSegment && !entryIds.has(this.openSegment)) this.close();
+	/** After a revert, stop viewing the `viewed` segment, and drop its quote, if its message is gone. */
+	leaveDeleted(entryIds: ReadonlySet<string | undefined>, viewed: string | undefined): void {
+		if (viewed && !entryIds.has(viewed)) this.close();
 	}
 
 	async stop(): Promise<void> {

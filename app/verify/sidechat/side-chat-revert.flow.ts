@@ -18,8 +18,12 @@ test('side-chat-revert', async ({ page, request }, testInfo) => {
 	await expect(answers).toHaveCount(2);
 
 	// Reverting the second question keeps the first and the lesson.
+	await input.fill('An unsent side question');
 	const dialog = await openRevert(page, questions.nth(1));
-	await expect(dialog.getByTestId('revert-losses')).toHaveText('2 side messages');
+	await expect(dialog.getByTestId('revert-losses').getByRole('listitem')).toHaveText([
+		'2 side messages',
+		'Your unsent side question (text)'
+	]);
 	await page.screenshot({ path: testInfo.outputPath('confirm.png'), animations: 'disabled' });
 	await confirmRevert(dialog);
 	await expect(questions).toHaveCount(1);
@@ -50,9 +54,14 @@ test('side-chat-revert', async ({ page, request }, testInfo) => {
 	expect(told).not.toMatch(/secant|chord/);
 
 	// Reverting the opening message removes the side thread anchored to the deleted reply.
+	await page.getByTestId('side-conversation-button').first().click();
+	await input.fill('An unsent side question');
 	const opening = page.locator('[data-slot="message"]', { hasText: 'Derivatives' });
 	const all = await openRevert(page, opening);
 	await expect(all.getByTestId('revert-losses')).toContainText('1 side thread');
+	await expect(all.getByTestId('revert-losses')).toContainText(
+		'Unsent side questions in deleted side threads (text)'
+	);
 	await page.screenshot({ path: testInfo.outputPath('confirm-all.png'), animations: 'disabled' });
 	await confirmRevert(all);
 	await expect(questions).toHaveCount(0);

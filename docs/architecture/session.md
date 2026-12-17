@@ -317,8 +317,14 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
 - **Stays:** session id, title, model, folder, attachments, usage, files, notes, settings and
   committed graph changes. Extraction coverage is by content fingerprint, so it needs no change.
 - **The page** replaces its transcript when the record's `rewinds` count grows and ignores a record
-  with a lower one. It restores the input from the entries it held before the rewind; later siblings
-  of a reverted answer come back as drafts too, without their grading.
+  with a lower one. If entries went or no turn runs any more, it also drops the live entries and the
+  turn's stream; a withdrawn queued message leaves both. It restores the input from the entries it
+  held before the rewind; later siblings of a reverted answer come back as drafts too, without their
+  grading.
+- **Unsent drafts.** The restored input replaces its field's whole draft (text, quotes, images), never
+  joins it. `unsentLosses` names for the confirmation each non-empty draft that is replaced or whose
+  question, problem or side segment is deleted. Other fields keep theirs, including an open sibling
+  question's answer.
 
 ## Projection details
 

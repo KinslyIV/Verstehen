@@ -8,7 +8,12 @@ const first = rewindPreview({ version: 'v1', messages: 2, side_threads: 1, stops
 
 async function open(revert = vi.fn<(v: string, id: string) => Promise<RewindPreview | null>>()) {
 	const onclose = vi.fn();
-	const props = { preview: async () => first, revert, onclose, openWork: true };
+	const props = {
+		preview: async () => first,
+		revert,
+		onclose,
+		unsent: ['Your unsent message (text, 2 images)']
+	};
 	return { screen: await render(RevertDialog, props), revert, onclose };
 }
 
@@ -18,7 +23,8 @@ test('the_confirmation_lists_what_is_lost_and_what_stays', async () => {
 	await expect.element(losses).toMatchTextContent(/2 messages/);
 	await expect.element(losses).toMatchTextContent(/1 side thread/);
 	await expect.element(losses).toMatchTextContent(/The reply being written/);
-	await expect.element(losses).toMatchTextContent(/Unsent work in the open question/);
+	await expect.element(losses).toMatchTextContent(/Your unsent message \(text, 2 images\)/);
+	await expect.element(screen.getByText(/replacing anything unsent there/)).toBeVisible();
 	await expect.element(screen.getByText(/deleted permanently/)).toBeVisible();
 	await expect.element(screen.getByText(/in your graph stays/)).toBeVisible();
 });

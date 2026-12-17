@@ -8,12 +8,13 @@
 
 	/** Confirms one permanent revert. If the history changed meanwhile, it shows the new losses and asks again. */
 	let {
-		openWork = false,
+		unsent = [],
 		preview: load,
 		revert,
 		onclose
 	}: {
-		openWork?: boolean;
+		/** The unsent drafts this revert deletes or replaces, one line each. */
+		unsent?: string[];
 		preview: () => Promise<RewindPreview>;
 		revert: (version: string, requestId: string) => Promise<RewindPreview | null>;
 		/** `reverted` is false when the learner cancelled. */
@@ -73,14 +74,15 @@
 		<Dialog.Header>
 			<Dialog.Title>Revert to before this?</Dialog.Title>
 			<Dialog.Description>
-				Your input returns to the editor as a draft. Everything after it is deleted permanently.
+				Your input returns to the editor as a draft, replacing anything unsent there. Everything
+				after it is deleted permanently.
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if changed}<p role="alert" class="text-sm text-destructive">
 				The session changed, so nothing was deleted. Check the list again.
 			</p>{/if}
 		{#if preview}
-			{@const losses = lossesOf(preview, openWork)}
+			{@const losses = [...lossesOf(preview), ...unsent]}
 			<div class="text-sm">
 				<p class="font-medium">This deletes:</p>
 				<ul data-testid="revert-losses" class="mt-1 list-disc pl-5 text-muted-foreground">

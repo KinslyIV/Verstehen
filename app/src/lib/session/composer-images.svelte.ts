@@ -149,6 +149,14 @@ export class ComposerImages {
 		);
 	}
 
+	/** Drops what is attached and holds only these images, which the server already stores. */
+	replaceWith(images: UserImage[]): void {
+		for (const item of this.items) this.discard(item);
+		this.items = [];
+		this.notice = null;
+		this.addUploaded(images);
+	}
+
 	remove(id: string): void {
 		const item = this.items.find((candidate) => candidate.id === id);
 		if (item) this.discard(item);

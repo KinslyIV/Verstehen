@@ -54,6 +54,18 @@ test('session-revert', async ({ page, request }) => {
 	await expect(dock.getByTestId('confidence-value')).toHaveText('70%');
 	await expect(dock.getByTestId('composer-image')).toHaveCount(1);
 	await shot('answer-restored');
+
+	// Reverting the opening message would delete this unsent answer; Cancel keeps all of it.
+	const opening = page.locator('[data-slot="message"]', { hasText: 'Teach me slopes' });
+	dialog = await openRevert(page, opening);
+	await expect(dialog.getByTestId('revert-losses')).toContainText(
+		'Your unsent answer to the open question (answer, 1 image)'
+	);
+	await shot('confirm-open-question');
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(thinking).toHaveValue('It is one line.');
+	await expect(dock.getByTestId('confidence-value')).toHaveText('70%');
+	await expect(dock.getByTestId('composer-image')).toHaveCount(1);
 	await selectOption(page, 'Zero');
 	await dock.getByRole('button', { name: 'Submit answer' }).click();
 	await expect(dock).toContainText('y = x');
@@ -68,22 +80,34 @@ test('session-revert', async ({ page, request }) => {
 	await sendLessonMessage(page, 'And quickly');
 	const queued = page.getByTestId('queued-steers').getByText('And quickly');
 	await expect(queued).toBeVisible();
+	await composer.fill('Typed after queueing');
 	dialog = await openRevert(page, revertible(queued));
 	await expect(dialog.getByTestId('revert-losses')).toContainText('1 queued message');
+	await expect(dialog.getByTestId('revert-losses')).toContainText('Your unsent message (text)');
 	await shot('confirm-queued');
 	await confirmRevert(dialog);
 	await expect(page.getByTestId('queued-steers')).toHaveCount(0);
 	await expect(composer).toHaveValue('And quickly');
 	expect((await session()).turn_in_flight).toBe(true);
-	await composer.fill('');
 
-	// Reverting the message stops its reply and puts the text back.
+	// Reverting the message stops its reply and replaces the unsent message; Cancel keeps it.
+	await composer.fill('A half-typed thought');
+	await pasteImage(composer);
+	const attached = page.getByTestId('composer-image');
+	await expect(attached).toHaveAttribute('data-status', 'ready');
 	const message = page.locator('[data-slot="message"]', { hasText: 'Tell me more' });
 	dialog = await openRevert(page, message);
 	await expect(dialog.getByTestId('revert-losses')).toContainText('The reply being written');
+	await expect(dialog.getByTestId('revert-losses')).toContainText(
+		'Your unsent message (text, 1 image)'
+	);
 	await shot('confirm-streaming');
-	await confirmRevert(dialog);
+	await dialog.getByRole('button', { name: 'Cancel' }).click();
+	await expect(composer).toHaveValue('A half-typed thought');
+	await expect(attached).toHaveCount(1);
+	await confirmRevert(await openRevert(page, message));
 	await expect(composer).toHaveValue('Tell me more');
+	await expect(attached).toHaveCount(0);
 	await expect(composer).toBeFocused();
 	await expect(message).toHaveCount(0);
 	await expect(page.getByTestId('working-indicator')).toHaveCount(0);
@@ -98,7 +122,6 @@ test('session-revert', async ({ page, request }) => {
 
 	// Reverting the first message leaves the same session, empty.
 	const url = page.url();
-	const opening = page.locator('[data-slot="message"]', { hasText: 'Teach me slopes' });
 	await confirmRevert(await openRevert(page, opening));
 	await expect(composer).toHaveValue('Teach me slopes');
 	expect(page.url()).toBe(url);
