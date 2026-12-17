@@ -8,6 +8,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	saveSessionNotes: vi.fn(),
 	readNote: vi.fn(),
 	writeNote: vi.fn(),
+	saveNoteImage: vi.fn(),
 	extractNote: vi.fn(),
 	pickNote: vi.fn()
 }));
@@ -193,4 +194,24 @@ test('typing_while_a_note_refreshes_keeps_the_new_edits', async () => {
 	expect(draft.dirty).toBe(true);
 	await draft.save();
 	expect(disk.get('/n/a.md')).toBe('Typed while loading');
+});
+
+test('an_image_joins_the_active_note_even_before_the_notes_tab_was_opened', async () => {
+	const image = new File(['png'], 'drawing.png', { type: 'image/png' });
+	vi.mocked(api.saveNoteImage).mockResolvedValue('a.assets/drawing.png');
+	vi.mocked(api.getSessionNotes).mockResolvedValue({
+		notes: [note('/n/a.md')],
+		active_path: '/n/a.md'
+	});
+	const notes = new SessionNotesController('s1');
+	expect(await notes.insertImages([image])).toBe(true);
+	expect(api.saveNoteImage).toHaveBeenCalledWith('/n/a.md', image);
+	await vi.advanceTimersByTimeAsync(800);
+	expect(disk.get('/n/a.md')).toBe('A\n\n![](a.assets/drawing.png)\n');
+});
+
+test('an_image_is_refused_without_an_open_note', async () => {
+	const notes = new SessionNotesController('s1');
+	expect(await notes.insertImages([new File(['png'], 'drawing.png')])).toBe(false);
+	expect(api.saveNoteImage).not.toHaveBeenCalled();
 });

@@ -11,6 +11,7 @@
 		svgSize,
 		type VisualResult
 	} from './jobs.js';
+	import SendToPadButton from '#lib/plugins/send-to-pad-button.svelte';
 	import ImagePlaceholder from '#lib/components/image-placeholder.svelte';
 
 	let {
@@ -118,6 +119,16 @@
 						checked={inverted}
 						label="Invert figure brightness"
 						onchange={oninvert}
+					/>{/if}
+				{#if !waiting}<SendToPadButton
+						item={() => ({
+							kind: 'image',
+							mimeType: 'image/svg+xml',
+							dataUrl: svgDataUri(svg),
+							width: box?.width,
+							height: box?.height,
+							label: 'Figure'
+						})}
 					/>{/if}
 				<button
 					type="button"

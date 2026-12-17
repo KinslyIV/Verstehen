@@ -2,10 +2,14 @@ import asyncio
 import base64
 import json
 import socket
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import httpx2 as httpx
+import pytest
+from pydantic import JsonValue
 
 from verstehen.plugins.core import CORE_PLUGINS
 from verstehen.plugins.service import PluginService
@@ -29,6 +33,28 @@ def _service(tmp_path: Path, events: list[tuple[str, str, Any]]) -> PluginServic
         lambda plugin_id, topic, data: events.append((plugin_id, topic, data)),
         core_plugins=CORE_PLUGINS,
     )
+
+
+@asynccontextmanager
+async def _running_pad(
+    tmp_path: Path, events: list[tuple[str, str, Any]]
+) -> AsyncIterator[tuple[PluginService, httpx.AsyncClient, str]]:
+    """The enabled plugin, a client for its LAN server, and the pad's token."""
+    service = _service(tmp_path, events)
+    await service.discover()
+    await service.set_enabled(PLUGIN_ID, True)
+    await service.settled()
+    try:
+        status = await service.call(PLUGIN_ID, "status", None)
+        assert isinstance(status, dict)
+        token = str(status["url"]).split("token=", 1)[1]
+        base_url = f"http://127.0.0.1:{status['port']}"
+        async with httpx.AsyncClient(base_url=base_url) as client:
+            yield service, client, token
+    finally:
+        await service.set_enabled(PLUGIN_ID, False)
+        await service.settled()
+        await service.close()
 
 
 def test_drawing_pad_discovers_as_disabled_core_plugin(tmp_path: Path):
@@ -214,3 +240,127 @@ def test_drawing_pad_falls_back_when_configured_port_is_in_use(tmp_path: Path):
             blocker.close()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("header", "target"),
+    [
+        (None, "lesson"),
+        ("lesson", "lesson"),
+        ("side-chat", "side-chat"),
+        ("notes", "notes"),
+        ("elsewhere", "lesson"),
+    ],
+)
+def test_drawing_pad_forwards_the_chosen_target(
+    tmp_path: Path, header: str | None, target: str
+):
+    async def scenario():
+        events: list[tuple[str, str, Any]] = []
+        async with _running_pad(tmp_path, events) as (service, client, token):
+            headers = {"X-Drawing-Pad-Token": token}
+            if header:
+                headers["X-Drawing-Pad-Target"] = header
+            send = asyncio.create_task(
+                client.post("/api/send", headers=headers, content=TINY_PNG)
+            )
+            while not events:
+                await asyncio.sleep(0.01)
+            payload = events[0][2]
+            assert payload["target"] == target
+            drawing = await service.call(PLUGIN_ID, "get_drawing", payload["id"])
+            assert isinstance(drawing, dict) and drawing["target"] == target
+            await service.call(
+                PLUGIN_ID,
+                "ack_drawing",
+                {"id": payload["id"], "ok": True, "target": target},
+            )
+            assert (await send).json() == {"ok": True, "target": target}
+
+    asyncio.run(asyncio.wait_for(scenario(), 20))
+
+
+IMAGE_ITEM: dict[str, JsonValue] = {
+    "kind": "image",
+    "mimeType": "image/png",
+    "dataUrl": "data:image/png;base64,AA==",
+    "width": 40,
+    "height": 20,
+    "label": "Figure",
+}
+MERMAID_ITEM: dict[str, JsonValue] = {
+    "kind": "mermaid",
+    "source": "graph LR\n A --> B",
+    "svgDataUrl": "data:image/svg+xml,%3Csvg%2F%3E",
+}
+
+
+async def _next_item(lines: AsyncIterator[str]) -> dict[str, Any]:
+    async for line in lines:
+        if line.startswith("data: "):
+            return json.loads(line.removeprefix("data: "))
+    raise AssertionError("The event stream ended without an item.")
+
+
+def test_pushed_figures_reach_every_open_pad_until_the_link_is_rotated(tmp_path: Path):
+    async def scenario():
+        async with _running_pad(tmp_path, []) as (service, client, token):
+            assert (await client.get("/api/events")).status_code == 403
+            assert (
+                await client.get("/api/events", params={"token": "wrong"})
+            ).status_code == 403
+            assert await service.call(PLUGIN_ID, "push_to_pad", IMAGE_ITEM) == {
+                "ok": True,
+                "clients": 0,
+            }
+            query = client.stream("GET", "/api/events", params={"token": token})
+            header = client.stream(
+                "GET", "/api/events", headers={"X-Drawing-Pad-Token": token}
+            )
+            async with query as first, header as second:
+                assert first.headers["content-type"].startswith("text/event-stream")
+                pads = [first.aiter_lines(), second.aiter_lines()]
+                for pad in pads:
+                    assert await anext(pad) == ": connected"
+                pushed = await service.call(PLUGIN_ID, "push_to_pad", IMAGE_ITEM)
+                assert pushed == {"ok": True, "clients": 2}
+                await service.call(PLUGIN_ID, "push_to_pad", MERMAID_ITEM)
+                for pad in pads:
+                    assert await _next_item(pad) == {**IMAGE_ITEM, "id": 2}
+                    assert await _next_item(pad) == {**MERMAID_ITEM, "id": 3}
+                await service.call(PLUGIN_ID, "rotate_token", None)
+                for pad in pads:
+                    assert [line async for line in pad if line] == []
+            after = await service.call(PLUGIN_ID, "push_to_pad", IMAGE_ITEM)
+            assert after == {"ok": True, "clients": 0}
+
+    asyncio.run(asyncio.wait_for(scenario(), 20))
+
+
+def test_a_pad_that_disconnects_is_no_longer_counted(tmp_path: Path):
+    async def scenario():
+        async with _running_pad(tmp_path, []) as (service, client, token):
+            params = {"token": token}
+            async with client.stream("GET", "/api/events", params=params) as pad:
+                assert await anext(pad.aiter_lines()) == ": connected"
+            while True:
+                result = await service.call(PLUGIN_ID, "push_to_pad", IMAGE_ITEM)
+                if result == {"ok": True, "clients": 0}:
+                    break
+                await asyncio.sleep(0.01)
+
+    asyncio.run(asyncio.wait_for(scenario(), 20))
+
+
+def test_a_figure_that_is_not_an_image_is_refused(tmp_path: Path):
+    async def scenario():
+        async with _running_pad(tmp_path, []) as (service, _client, _token):
+            refused: list[dict[str, JsonValue]] = [
+                {**IMAGE_ITEM, "dataUrl": "https://example.com/a.png"},
+                {"kind": "video"},
+            ]
+            for item in refused:
+                result = await service.call(PLUGIN_ID, "push_to_pad", item)
+                assert isinstance(result, dict) and "error" in result
+
+    asyncio.run(asyncio.wait_for(scenario(), 20))

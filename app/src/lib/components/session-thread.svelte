@@ -79,7 +79,6 @@
 	import Reasoning from './reasoning.svelte';
 	import RenameSession from './rename-session.svelte';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
-	import { plugins } from '#lib/plugins/plugins.svelte.js';
 	/** `problem` is the id of a teacher message that posed a problem: the thread opens scrolled to it. */
 	let { id, problem }: { id: string; problem?: string } = $props();
 	const savedReferences = (details: unknown) =>
@@ -297,9 +296,6 @@
 
 	onMount(() => {
 		const unwatchPlan = panel?.watch(controller, jumpToStep);
-		const unregisterImages = plugins.registerSessionImageAttacher((files) =>
-			controller.attachToActiveInput(files)
-		);
 		void (async () => {
 			await controller.load();
 			if (controller.isCode) return;
@@ -358,7 +354,6 @@
 			window.removeEventListener('verstehen:extractions-changed', syncExtractions);
 			window.removeEventListener('verstehen:graph-changed', syncCoverage);
 			unwatchPlan?.();
-			unregisterImages();
 			controller.dispose();
 		};
 	});

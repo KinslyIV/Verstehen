@@ -1,24 +1,39 @@
 import asyncio
 import base64
 import hmac
+import json
 import mimetypes
 import secrets
 import socket
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, get_args
 
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from starlette.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from starlette.routing import Route
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
 ACK_TIMEOUT_SECONDS = 15.0
+KEEPALIVE_SECONDS = 15.0
+
+DrawingTarget = Literal["lesson", "side-chat", "notes"]
+
+
+def _drawing_target(request: Request) -> DrawingTarget:
+    supplied = request.headers.get("x-drawing-pad-target")
+    return next((name for name in get_args(DrawingTarget) if name == supplied), "lesson")
 
 
 @dataclass
@@ -26,11 +41,14 @@ class PendingDrawing:
     id: str
     filename: str
     data: bytes
+    target: DrawingTarget
     future: asyncio.Future[dict[str, Any]]
 
 
 class DrawingPadServer:
-    """In-process LAN HTTP server serving the Excalidraw pad and receiving PNG uploads."""
+    """In-process LAN HTTP server for the Excalidraw pad.
+    It receives the pad's PNG uploads and streams desktop figures to every open pad.
+    """
 
     def __init__(
         self,
@@ -49,9 +67,12 @@ class DrawingPadServer:
         self._uvicorn: uvicorn.Server | None = None
         self._task: asyncio.Task[None] | None = None
         self._pending: dict[str, PendingDrawing] = {}
+        self._subscribers: set[asyncio.Queue[str | None]] = set()
+        self._last_item_id = 0
 
     def rotate_token(self) -> str:
         self.token = secrets.token_urlsafe(24)
+        self._close_subscribers()
         return self.token
 
     def _valid_token(self, request: Request) -> bool:
@@ -65,6 +86,7 @@ class DrawingPadServer:
             routes=[
                 Route("/", self._serve_index, methods=["GET"]),
                 Route("/api/health", self._health, methods=["GET"]),
+                Route("/api/events", self._stream_items, methods=["GET"]),
                 Route("/api/send", self._receive_drawing, methods=["POST"]),
                 Route("/{path:path}", self._serve_asset, methods=["GET"]),
             ]
@@ -99,6 +121,43 @@ class DrawingPadServer:
             return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
         return JSONResponse({"ok": True})
 
+    async def _stream_items(self, request: Request) -> Response:
+        if not self._valid_token(request):
+            return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        return StreamingResponse(
+            self._item_frames(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def _item_frames(self) -> AsyncIterator[str]:
+        queue: asyncio.Queue[str | None] = asyncio.Queue()
+        self._subscribers.add(queue)
+        try:
+            yield ": connected\n\n"
+            while True:
+                try:
+                    frame = await asyncio.wait_for(queue.get(), KEEPALIVE_SECONDS)
+                except TimeoutError:
+                    frame = ": keepalive\n\n"
+                if frame is None:
+                    return
+                yield frame
+        finally:
+            self._subscribers.discard(queue)
+
+    def _close_subscribers(self) -> None:
+        for queue in self._subscribers:
+            queue.put_nowait(None)
+
+    def push_item(self, item: dict[str, Any]) -> int:
+        """Send an item to every open pad and return how many there are."""
+        self._last_item_id += 1
+        frame = f"data: {json.dumps({**item, 'id': self._last_item_id})}\n\n"
+        for queue in self._subscribers:
+            queue.put_nowait(frame)
+        return len(self._subscribers)
+
     async def _receive_drawing(self, request: Request) -> Response:
         if not self._valid_token(request):
             return JSONResponse(
@@ -124,9 +183,13 @@ class DrawingPadServer:
         filename = f"drawing-{stamp}.png"
         loop = asyncio.get_running_loop()
         future: asyncio.Future[dict[str, Any]] = loop.create_future()
-        self._pending[drawing_id] = PendingDrawing(drawing_id, filename, data, future)
+        target = _drawing_target(request)
+        self._pending[drawing_id] = PendingDrawing(drawing_id, filename, data, target, future)
         try:
-            self.emit("drawing-received", {"id": drawing_id, "filename": filename})
+            self.emit(
+                "drawing-received",
+                {"id": drawing_id, "filename": filename, "target": target},
+            )
             result = await asyncio.wait_for(future, timeout=ACK_TIMEOUT_SECONDS)
         except TimeoutError:
             return JSONResponse(
@@ -159,6 +222,7 @@ class DrawingPadServer:
         return {
             "id": item.id,
             "filename": item.filename,
+            "target": item.target,
             "base64": base64.b64encode(item.data).decode("ascii"),
         }
 
@@ -213,6 +277,7 @@ class DrawingPadServer:
             if not item.future.done():
                 item.future.cancel()
         self._pending.clear()
+        self._close_subscribers()
         if self._uvicorn is not None:
             self._uvicorn.should_exit = True
         if self._task is not None:

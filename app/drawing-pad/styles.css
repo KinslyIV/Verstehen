@@ -79,6 +79,10 @@ body,
 	cursor: default;
 }
 
+.pad-target {
+	padding: 0 0.5rem;
+}
+
 .pad-btn-primary {
 	color: #09090b;
 	background: #fafafa;
@@ -89,4 +93,10 @@ body,
 	flex: 1;
 	min-height: 0;
 	position: relative;
+}
+
+@media (max-width: 480px) {
+	.pad-brand {
+		display: none;
+	}
 }

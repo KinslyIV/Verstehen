@@ -34,6 +34,7 @@ import { acceptsImages } from '#lib/models/picks.js';
 import { ComposerImages, TEXT_ONLY_NOTICE, type ReadyImage } from './composer-images.svelte.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { SessionNotesController } from '#lib/files/notes.svelte.js';
+import type { AttachImagesResult } from '#lib/plugins/types.js';
 import { MAX_REFERENCES, sameReference } from '#lib/references/reference.js';
 import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
@@ -553,9 +554,7 @@ export class SessionController {
 	}
 
 	/** Attaches images to the open question/practice dock if one is active, else the composer. */
-	attachToActiveInput(
-		files: File[]
-	): { ok: true; target: 'composer' | 'question' | 'practice' } | { ok: false; reason: string } {
+	attachToActiveInput(files: File[]): AttachImagesResult {
 		if (!files.length) return { ok: false, reason: 'No images to attach.' };
 		if (this.isCode) return { ok: false, reason: 'Code sessions do not accept image attachments.' };
 		if (this.pendingQuestion) {
@@ -576,6 +575,17 @@ export class SessionController {
 		return this.images.notice
 			? { ok: false, reason: this.images.notice }
 			: { ok: true, target: 'composer' };
+	}
+
+	/** Attaches images to the side conversation the learner has open, else the current step's. */
+	attachToSideChat(files: File[]): AttachImagesResult {
+		if (this.isCode) return { ok: false, reason: 'Code sessions do not have Side Chat.' };
+		if (!this.side.openSegment) this.side.openCurrent();
+		if (!this.side.segmentId)
+			return { ok: false, reason: 'Side chat opens once the lesson has started.' };
+		const { images } = this.side;
+		images.add(files, this.acceptsImages);
+		return images.notice ? { ok: false, reason: images.notice } : { ok: true, target: 'side-chat' };
 	}
 
 	/** Whether a dock's images may be sent now: all uploaded, and a model that reads them. */
