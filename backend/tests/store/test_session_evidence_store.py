@@ -44,8 +44,14 @@ def test_saved_evidence_reads_teaching_and_practice_sessions_with_side_threads(
             store = SessionEvidenceStore(database)
             records = await store.read()
             expected = sorted([teach.id, created["practice"].id])
-            assert [record.session.id for record in records] == expected
-            by_id = {record.session.id: record for record in records}
+            assert [
+                record.session.id for record in records if record.session is not None
+            ] == expected
+            by_id = {
+                record.session.id: record
+                for record in records
+                if record.session is not None
+            }
             assert [
                 UserEntry.model_validate_json(payload).text
                 for payload in by_id[teach.id].payloads
@@ -57,7 +63,33 @@ def test_saved_evidence_reads_teaching_and_practice_sessions_with_side_threads(
             assert by_id[teach.id].side_threads[1].messages == []
 
             (only,) = await store.read(created["practice"].id)
+            assert only.session is not None
             assert only.session.kind == "practice"
             assert await store.read(created["chat"].id) == []
+
+    asyncio.run(run())
+
+
+def test_corrupt_side_thread_marks_only_its_session_corrupt(tmp_path: Path):
+    async def run() -> None:
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            sessions = SessionsStore(database)
+            good = await sessions.create("Good", kind="teach")
+            bad = await sessions.create("Bad", kind="teach")
+            async with database.transaction() as connection:
+                await connection.execute(
+                    "INSERT INTO side_threads (id, session_id, anchor, created_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    ("bad-thread", bad.id, "{}", "2026-12-17T00:00:00Z"),
+                )
+            records = await SessionEvidenceStore(database).read()
+            by_id = {
+                record.session.id: record
+                for record in records
+                if record.session is not None
+            }
+            assert by_id[good.id].corrupt is False
+            assert by_id[bad.id].corrupt is True
 
     asyncio.run(run())

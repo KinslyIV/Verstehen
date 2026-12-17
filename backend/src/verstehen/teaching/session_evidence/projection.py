@@ -470,12 +470,14 @@ def project_entries(entries: Sequence[Entry]) -> list[EvidenceEvent]:
 
 
 def project_session(record: SavedSessionRecord) -> SavedEvidence | None:
-    """The session's evidence from every saved entry, compacted or not; None when an entry is unreadable."""
+    """The session's evidence from every saved entry, compacted or not; None when unreadable."""
+    session = record.session
+    if record.corrupt or session is None:
+        return None
     try:
         entries = [ENTRY.validate_json(payload) for payload in record.payloads]
     except ValidationError:
         return None
-    session = record.session
     if session.kind not in ("teach", "practice"):
         return None
     return SavedEvidence(

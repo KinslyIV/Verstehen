@@ -789,7 +789,11 @@ class TurnService:
     async def turn_instructions(self, session_id: str, role: TurnRole) -> str:
         """The role's prompt, then the session's attached files and its folders' instructions."""
         instructions = await compose_instructions(
-            self.settings_store, self.data_dir, role, self.prompt_edit_lock
+            self.settings_store,
+            self.data_dir,
+            role,
+            self.prompt_edit_lock,
+            has_session_tools=self.session_evidence_service is not None,
         )
         pinned = self.runtimes.get(session_id).attached_files
         roots = (

@@ -417,8 +417,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **`grep_sessions` patterns use Python `regex` syntax**, not JavaScript's; the pattern field's
   description says so. Each search has the 5-second deadline as its regex timeout.
 - **Queries and searches run in a worker thread**, stopped by a progress handler at the 5-second
-  deadline or when the turn is cancelled. LH runs them in a child process it kills. Without LH's
-  `hard_heap_limit` (process-wide in Python), one value is capped at 32 MiB.
+  deadline or when the turn is cancelled. LH runs them in a child process with a 128 MiB SQLite
+  heap limit and kills it at the deadline. Python exposes no per-connection heap limit, so Verstehen
+  spills temporary sort storage to disk (`PRAGMA temp_store = FILE`), caps page cache to 16 MiB, and
+  caps each individual value at 32 MiB (`SQLITE_LIMIT_LENGTH`).
 - **Side messages have no part anchor:** `anchor_part_id` and `anchor_block_index` are always
   NULL. Side threads anchor only to an entry (`anchor_message_id`).
 

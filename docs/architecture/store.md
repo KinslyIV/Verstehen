@@ -147,9 +147,9 @@ The unchanged path returns the same list without fetching or decoding the entrie
   lock through pragma changes and rollback, then propagates any cancellation. The rebuild
   recreates the `delete_session_usage` trigger.
 - **Sync requires matching schema versions.** After updating a paired laptop to a new schema (now
-  `0026`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
+  `0027`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
   it marks the `settings-proposal-outcome` marker type, which older peers can't read. `0013` widens
-  `sessions.kind` for laptop-only Code sessions. `0026` changes no tables: synced agent settings
+  `sessions.kind` for laptop-only Code sessions. `0027` changes no tables: synced agent settings
   gain `session_tools`.
 - **Applied migrations never change.** Add a new numbered file and run `make lock-migrations`.
 - **A setting is never stored as `null`;** a missing setting reads as its typed default.

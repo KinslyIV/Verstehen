@@ -1,6 +1,8 @@
 import json
 from dataclasses import dataclass, field
 
+from pydantic import ValidationError
+
 from verstehen.store.database import Database
 from verstehen.store.sessions import Session
 from verstehen.store.side_chats import SideAnchor, SideExchange, SideThread
@@ -10,11 +12,12 @@ EVIDENCE_KINDS = ("teach", "practice")
 
 @dataclass
 class SavedSessionRecord:
-    """One saved session as stored: entry payloads stay unparsed, so one bad entry skips only its session."""
+    """One saved session as stored: unreadable rows mark it corrupt so one bad session skips only itself."""
 
-    session: Session
+    session: Session | None
     payloads: list[str] = field(default_factory=list)
     side_threads: list[SideThread] = field(default_factory=list)
+    corrupt: bool = False
 
 
 class SessionEvidenceStore:
@@ -46,27 +49,36 @@ class SessionEvidenceStore:
                 "ORDER BY t.session_id, t.created_at, t.rowid, x.seq",
                 params,
             )
-        records = {
-            row[0]: SavedSessionRecord(
-                Session.model_validate(dict(zip(Session.model_fields, row)))
-            )
-            for row in sessions
-        }
+        records: dict[str, SavedSessionRecord] = {}
+        for row in sessions:
+            try:
+                parsed = Session.model_validate(dict(zip(Session.model_fields, row)))
+            except ValidationError:
+                records[str(row[0])] = SavedSessionRecord(None, corrupt=True)
+            else:
+                records[row[0]] = SavedSessionRecord(parsed)
         for owner, payload in entries:
-            records[owner].payloads.append(payload)
+            if owner in records and not records[owner].corrupt:
+                records[owner].payloads.append(payload)
         threads: dict[str, SideThread] = {}
         for owner, thread_id, anchor, created, *exchange in exchanges:
-            thread = threads.get(thread_id)
-            if thread is None:
-                thread = threads[thread_id] = SideThread(
-                    id=thread_id,
-                    anchor=SideAnchor.model_validate_json(anchor),
-                    created_at=created,
-                )
-                records[owner].side_threads.append(thread)
-            if exchange[0] is not None:
-                message_id, role, text, at = exchange
-                thread.messages.append(
-                    SideExchange(id=message_id, role=role, text=text, created_at=at)
-                )
+            record = records.get(owner)
+            if record is None or record.corrupt:
+                continue
+            try:
+                thread = threads.get(thread_id)
+                if thread is None:
+                    thread = threads[thread_id] = SideThread(
+                        id=thread_id,
+                        anchor=SideAnchor.model_validate_json(anchor),
+                        created_at=created,
+                    )
+                    record.side_threads.append(thread)
+                if exchange[0] is not None:
+                    message_id, role, text, at = exchange
+                    thread.messages.append(
+                        SideExchange(id=message_id, role=role, text=text, created_at=at)
+                    )
+            except ValidationError, ValueError:
+                record.corrupt = True
         return list(records.values())

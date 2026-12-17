@@ -101,13 +101,17 @@ async def compose_instructions(
     data_dir: Path,
     kind: PromptKind,
     edit_lock: asyncio.Lock,
+    *,
+    has_session_tools: bool = True,
 ) -> str:
     """Compose the agent’s source fragments with enabled, readable overrides.
     It waits for `edit_lock` (held by prompt edits and sync applies), so only committed prompts are read.
     """
     async with edit_lock:
         switches = await settings_store.get("agent.prompts")
-        session_tools = (await settings_store.read_agent()).session_tools
+        session_tools = (
+            has_session_tools and (await settings_store.read_agent()).session_tools
+        )
         if not isinstance(switches, dict) or not any(
             enabled is True for enabled in switches.values()
         ):
