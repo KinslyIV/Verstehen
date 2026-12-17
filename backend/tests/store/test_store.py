@@ -10,7 +10,7 @@ from pydantic import JsonValue, ValidationError
 from verstehen.store.database import Database, open_database
 from verstehen.store.entries import AssistantEntry, EntriesStore, EntryUsage, TextPart
 from verstehen.store.migrate import MIGRATIONS, migrate
-from verstehen.store.settings import ModelPick, ModelSlots, SettingsStore
+from verstehen.store.settings import AgentSettings, ModelPick, ModelSlots, SettingsStore
 
 
 def test_narrow_settings_reads_use_fresh_typed_values(tmp_path: Path):
@@ -20,6 +20,11 @@ def test_narrow_settings_reads_use_fresh_typed_values(tmp_path: Path):
             store = SettingsStore(database)
             assert await store.read_models() == ModelSlots()
             assert await store.read_compaction_limit() is None
+            assert await store.read_agent() == AgentSettings()
+            await store.set("agent", {"graph_tools": False, "session_tools": "off"})
+            assert await store.read_agent() == AgentSettings(graph_tools=False)
+            await store.set("agent", {"session_tools": False})
+            assert (await store.read_agent()).session_tools is False
 
             pick = ModelPick(account="test", model="selected")
             await store.set_model_slot("strong", pick)

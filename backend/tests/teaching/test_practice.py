@@ -176,7 +176,7 @@ def test_practice_agent_toolset_and_instructions(tmp_path: Path):
                 "list_propositions",
             }
             assert "running practice sessions" in instructions
-            assert "`show_image` (for allowed local images)" in instructions
+            assert "Use `show_image` for allowed local images." in instructions
             assert "learner-files" not in instructions.lower()
 
     asyncio.run(scenario())

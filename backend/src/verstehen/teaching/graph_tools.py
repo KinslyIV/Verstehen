@@ -4,9 +4,9 @@ from typing import Annotated
 from pydantic import Field
 from pydantic_ai import Tool
 
-PROBER_SESSIONS_DESCRIPTION = "List the sessions of the learner's persistent knowledge graph — every chat or imported-notes file that ever contributed a proposition, most recent first. The map is organized into birth-session clusters (propositions grouped by the session they were first learned in), and session names are those clusters' labels. Each line: the session's name, kind (chat/file), how many propositions were born in it, its dates, and its id — use that id with list_propositions. Reading this first shows what he has already covered and when, before you probe anything."
+PROBER_SESSIONS_DESCRIPTION = "List the sessions of the learner's persistent knowledge graph — every chat or imported-notes file that ever contributed a proposition, most recent first. Birth-session clusters group propositions by where each first entered the graph, and session names are those clusters' labels. Each line: the session's name, kind (chat/file), how many propositions were born in it, its dates, and its id — use that id with list_propositions. This index gives a compact overview of coverage, not learner understanding."
 
-PROBER_PROPOSITIONS_DESCRIPTION = "List the propositions BORN in one knowledge-graph session — what was covered there. Names only — no statement text, no session contents (owner ruling 2026-09-23: the map's ORGANIZATION is your business, its prose is not)."
+PROBER_PROPOSITIONS_DESCRIPTION = "List the propositions first recorded in the knowledge graph from that source. Names only — no statement text, full transcript or record of learner mastery."
 
 FIND_DESCRIPTION = "Find existing proposition candidates for a batch of proposed ids, using their full text and optional hints. Ranks word overlap across names, statements and aliases, not exact phrases or glob patterns. The first page is already in your input. A new search returns five ranked candidates; nextCursor continues that exact query. Each candidate's full statement and relevant matched aliases appear once in candidates; matches lists its ids per finding. An unmatched finding can remain new; a continuation is an option, not a requirement to keep searching. There is no cross-call suppression: repeating a request returns its full page again."
 

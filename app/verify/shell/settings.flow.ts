@@ -127,6 +127,16 @@ test('settings', async ({ page, request }) => {
 	await expect.poll(async () => (await saved()).graph?.enabled).toBe(false);
 
 	await page.getByRole('button', { name: 'Tools', exact: true }).click();
+	const sessionTools = page.getByRole('switch', { name: 'Session tools' });
+	await expect(sessionTools).toBeChecked();
+	await sessionTools.click();
+	await expect(sessionTools).not.toBeChecked();
+	await expect.poll(async () => (await saved()).agent?.session_tools).toBe(false);
+	await expect.poll(async () => (await saved()).agent?.graph_tools).toBe(false);
+	await page.screenshot({
+		path: test.info().outputPath('settings-session-tools.png'),
+		animations: 'disabled'
+	});
 	const concurrency = page.getByRole('spinbutton', { name: 'Concurrent worker requests' });
 	await concurrency.fill('4');
 	await concurrency.press('Enter');

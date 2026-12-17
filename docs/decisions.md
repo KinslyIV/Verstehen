@@ -410,6 +410,20 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Quiz confidence starts at 90%** (the fifth of LH's stops 0, 30, 50, 70, 90, 100); LH starts
   at 50% (`DEFAULT_CONFIDENCE_INDEX = 2`).
 
+### Saved session evidence
+
+- **`query_sessions` and `grep_sessions` read only Teaching and Practice sessions.** Chat and Code
+  sessions are left out without counting as skipped. LH has no other session kinds.
+- **`grep_sessions` patterns use Python `regex` syntax**, not JavaScript's; the pattern field's
+  description says so. Each search has the 5-second deadline as its regex timeout.
+- **Queries and searches run in a worker thread**, stopped by a progress handler at the 5-second
+  deadline or when the turn is cancelled. LH runs them in a child process with a 128 MiB SQLite
+  heap limit and kills it at the deadline. Python exposes no per-connection heap limit, so Verstehen
+  spills temporary sort storage to disk (`PRAGMA temp_store = FILE`), caps the sort/cache budget to
+  16 MiB, and caps each individual value at 32 MiB (`SQLITE_LIMIT_LENGTH`).
+- **Side messages have no part anchor:** `anchor_part_id` and `anchor_block_index` are always
+  NULL. Side threads anchor only to an entry (`anchor_message_id`).
+
 ### Background jobs
 
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable

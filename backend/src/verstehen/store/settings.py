@@ -148,10 +148,11 @@ class GraphSettings(BaseModel):
 
 class AgentSettings(BaseModel):
     graph_tools: bool = True
+    session_tools: bool = True
 
-    @field_validator("graph_tools", mode="before")
+    @field_validator("graph_tools", "session_tools", mode="before")
     @classmethod
-    def sanitize_graph_tools(cls, value: object) -> bool:
+    def sanitize_tool_switch(cls, value: object) -> bool:
         return value if isinstance(value, bool) else True
 
 
@@ -332,6 +333,14 @@ class SettingsStore:
         encoded = await self._get_encoded("models")
         return (
             ModelSlots() if encoded is None else ModelSlots.model_validate_json(encoded)
+        )
+
+    async def read_agent(self) -> AgentSettings:
+        encoded = await self._get_encoded("agent")
+        return (
+            AgentSettings()
+            if encoded is None
+            else AgentSettings.model_validate_json(encoded)
         )
 
     async def read_compaction_limit(self) -> int | None:

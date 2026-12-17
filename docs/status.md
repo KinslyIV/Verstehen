@@ -1,9 +1,16 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-17 (Images in question answers & practice).
+> PRs. Last update: 2026-12-17 (Saved session evidence tools).
 
 ## Where we are
+
+- **[Saved session evidence tools (PR 3 of 3)](plans/session-evidence-tools.md):** Prober,
+  Teacher, and Practitioner get read-only `query_sessions` (single SQLite `SELECT`/`WITH` over
+  projected `sessions`, `events`, and `side_messages` for Teaching and Practice sessions) and
+  `grep_sessions` (regex/literal search with snippets and exact coordinates), toggleable via
+  **Settings → Tools → Session tools** (synced, on by default; empty sync-guard migration
+  `0027_session_tools.sql`). Its decisions wait in [decisions](decisions.md#saved-session-evidence).
 
 - **[Images in question answers & practice (PR 2 of 3)](plans/dock-clipboard-images.md):**
   the Question Dock (free-text answers and choice-question thinking) and Practice Dock (**Your

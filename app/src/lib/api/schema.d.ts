@@ -2051,6 +2051,11 @@ export interface components {
 			 * @default true
 			 */
 			graph_tools: boolean;
+			/**
+			 * Session Tools
+			 * @default true
+			 */
+			session_tools: boolean;
 		};
 		/** ApiError */
 		ApiError: {

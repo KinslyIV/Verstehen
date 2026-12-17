@@ -49,7 +49,7 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                 "rendering": True,
                 "extraction_chunk_tokens": 4096,
             },
-            "agent": {"graph_tools": True},
+            "agent": {"graph_tools": True, "session_tools": True},
             "terminal": {
                 "font_family": None,
                 "font_size": 13,
@@ -192,7 +192,7 @@ def test_settings_writes_validate_catalog_vision_and_whole_fields(tmp_path: Path
                 "rendering": True,
                 "extraction_chunk_tokens": 4096,
             },
-            "agent": {"graph_tools": True},
+            "agent": {"graph_tools": True, "session_tools": True},
             "terminal": {
                 "font_family": None,
                 "font_size": 13,
