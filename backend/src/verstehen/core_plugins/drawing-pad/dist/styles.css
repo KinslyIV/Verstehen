@@ -1,7 +1,7 @@
 .dp-dialog {
 	display: flex;
 	flex-direction: column;
-	gap: 0.9rem;
+	gap: 0.7rem;
 	max-width: 24rem;
 }
 
@@ -22,16 +22,16 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	padding: 0.75rem;
+	padding: 0.5rem;
 	background: #ffffff;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
-	min-height: 12rem;
+	min-height: 11rem;
 }
 
 .dp-qr-wrap svg {
-	width: 12rem;
-	height: 12rem;
+	width: 11rem;
+	height: 11rem;
 	display: block;
 }
 
@@ -120,6 +120,12 @@
 .dp-status {
 	margin: 0;
 	font-size: 0.8125rem;
+	color: var(--muted-foreground);
+}
+
+.dp-hint {
+	margin: -0.45rem 0 0;
+	font-size: 0.75rem;
 	color: var(--muted-foreground);
 }
 
