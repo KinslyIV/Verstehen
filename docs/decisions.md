@@ -419,8 +419,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Queries and searches run in a worker thread**, stopped by a progress handler at the 5-second
   deadline or when the turn is cancelled. LH runs them in a child process with a 128 MiB SQLite
   heap limit and kills it at the deadline. Python exposes no per-connection heap limit, so Verstehen
-  spills temporary sort storage to disk (`PRAGMA temp_store = FILE`), caps page cache to 16 MiB, and
-  caps each individual value at 32 MiB (`SQLITE_LIMIT_LENGTH`).
+  spills temporary sort storage to disk (`PRAGMA temp_store = FILE`), caps the sort/cache budget to
+  16 MiB, and caps each individual value at 32 MiB (`SQLITE_LIMIT_LENGTH`).
 - **Side messages have no part anchor:** `anchor_part_id` and `anchor_block_index` are always
   NULL. Side threads anchor only to an entry (`anchor_message_id`).
 
