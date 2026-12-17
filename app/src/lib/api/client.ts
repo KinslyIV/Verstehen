@@ -744,6 +744,16 @@ export async function streamSideChat(
 	});
 	return readEvents(response, (_, data) => receive(JSON.parse(data)));
 }
+export async function setSideChatShare(
+	id: string,
+	threadId: string,
+	shareWithTutor: boolean
+): Promise<SideThread> {
+	return requestJson(`${sidePath(id)}/${encodeURIComponent(threadId)}`, {
+		method: 'PATCH',
+		json: { share_with_tutor: shareWithTutor }
+	});
+}
 export async function stopSideChat(id: string, threadId: string): Promise<void> {
 	await requestSettled(`${sidePath(id)}/${encodeURIComponent(threadId)}/stop`, { method: 'POST' });
 }

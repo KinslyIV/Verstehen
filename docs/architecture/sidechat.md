@@ -21,7 +21,12 @@ Backend, `backend/src/verstehen/sidechat/`:
 
 Frontend, `app/src/lib/sidechat/`: `feed.svelte.ts` (threads, drafts, streams), `side-chat-panel.svelte`
 (the right panel's Side chat tab), `side-entry-button.svelte` (under each segment's last teacher
-message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection toolbar: **Side chat**, with a Markdown-reconstructed quote, or **Ask**, which quotes it as Markdown into your message; see [session](session.md)).
+message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection
+toolbar: **Side chat**, with a Markdown-reconstructed quote, or **Ask**, which quotes it as Markdown
+into your message; see [session](session.md); `selection.ts` also exports `copyMarkdownSelection`,
+mounted on `document` in `app/src/routes/+layout.svelte`, so `Ctrl+C` on any rendered `.markdown`
+surface copies reconstructed Markdown — plain code inside one `<pre>`, cell Markdown inside one
+table cell).
 
 ## How it works
 
@@ -70,6 +75,12 @@ message), `lesson-selection.svelte` and `selection.ts` (select teacher text → 
   (`exchange_<thread>_update_<n>`) are saved with the input; mid-run markers arrive before later
   model requests. Delivery is withheld while a question is pending and never wakes the teacher by
   itself.
+- **Send to main** (`side_threads.share_with_tutor`, on by default) is a switch in the panel header.
+  `side_conversation_entries` skips a thread that is off, so its ledger stays behind and turning it
+  on delivers the rest with the next request. The choice for a thread that is not saved yet lives in
+  the feed (`pendingShare`) and goes with the first ask; later changes use
+  `PATCH …/side-chats/{thread}`, and follow-up asks never change it. The saved-evidence tools also
+  leave out threads that are off.
 - **Budget for delivery** (the context limit minus the 16,384-token reserve, or the compaction
   limit when the limit is unknown). Three outcomes: at turn start, ordinary input proceeds without
   the markers; a wake is refused with 400; during a model-request hook the running turn fails with
@@ -81,7 +92,7 @@ message), `lesson-selection.svelte` and `selection.ts` (select teacher text → 
 
 ## Data and events
 
-- Tables: `side_threads`, `side_exchanges` (primary key `(thread_id, id)`).
+- Tables: `side_threads` (with `share_with_tutor`), `side_exchanges` (primary key `(thread_id, id)`).
 - Session detail: `side_segments` (`by_entry`, `entry_points`, `current`).
 - Markers: `side-question` (hidden in the thread).
 - Notifications: `side-chats-changed`.

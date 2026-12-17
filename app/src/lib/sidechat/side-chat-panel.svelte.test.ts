@@ -10,6 +10,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	askSideChat: vi.fn(),
 	streamSideChat: vi.fn(),
 	stopSideChat: vi.fn(),
+	setSideChatShare: vi.fn(),
 	uploadImage: vi.fn(),
 	getImage: vi.fn()
 }));
@@ -41,7 +42,8 @@ const helper = (text: string, extra = {}) => ({
 const thread = (segment: string, messages: api.SideExchange[] = []): api.SideThread => ({
 	id: `side_${segment}`,
 	anchor: { entry_id: segment, block_text: '' },
-	messages
+	messages,
+	share_with_tutor: true
 });
 
 let current = 'b';
@@ -59,6 +61,7 @@ beforeEach(() => {
 	current = 'b';
 	vi.mocked(api.askSideChat).mockReset();
 	vi.mocked(api.streamSideChat).mockReset().mockResolvedValue(true);
+	vi.mocked(api.setSideChatShare).mockReset().mockResolvedValue(thread('b'));
 	vi.mocked(api.stopSideChat).mockReset().mockResolvedValue();
 	vi.mocked(api.uploadImage).mockReset().mockResolvedValue(sent);
 	vi.mocked(api.getImage)
@@ -255,4 +258,77 @@ test('attached_images_survive_remounting_the_panel_and_clear_when_the_feed_is_di
 	await expect.element(second.getByTestId('composer-image')).toBeVisible();
 	feed.dispose();
 	await expect.element(second.getByTestId('composer-image')).not.toBeInTheDocument();
+});
+
+test('send_to_main_is_on_by_default_and_turned_off_before_asking_creates_a_private_thread', async () => {
+	vi.mocked(api.askSideChat).mockResolvedValue({
+		...thread('b', [user('Why?')]),
+		share_with_tutor: false
+	});
+	const feed = feedFor();
+	const screen = await render(SideChatPanel, { feed });
+	const toggle = screen.getByRole('switch', { name: 'Send to main' });
+	await expect.element(toggle).toBeChecked();
+	await toggle.click();
+	await expect.element(toggle).not.toBeChecked();
+	expect(api.setSideChatShare).not.toHaveBeenCalled();
+	await screen.getByRole('textbox', { name: 'Side question' }).fill('Why?');
+	await screen.getByRole('button', { name: 'Send side question' }).click();
+	expect(api.askSideChat).toHaveBeenCalledWith(
+		'one',
+		expect.objectContaining({ anchor: { entry_id: 'b' }, share_with_tutor: false }),
+		expect.anything()
+	);
+	await expect.poll(() => feed.pendingShare).toEqual({});
+	await expect.element(toggle).not.toBeChecked();
+	expect(api.setSideChatShare).not.toHaveBeenCalled();
+});
+
+test('a_toggle_while_the_first_question_is_being_saved_is_kept', async () => {
+	let save: (saved: api.SideThread) => void = () => {};
+	vi.mocked(api.askSideChat).mockReturnValue(new Promise((resolve) => (save = resolve)));
+	const feed = feedFor();
+	const screen = await render(SideChatPanel, { feed });
+	await screen.getByRole('textbox', { name: 'Side question' }).fill('Why?');
+	await screen.getByRole('button', { name: 'Send side question' }).click();
+	const toggle = screen.getByRole('switch', { name: 'Send to main' });
+	await toggle.click();
+	save(thread('b', [user('Why?')]));
+	await expect
+		.poll(() => vi.mocked(api.setSideChatShare).mock.calls)
+		.toEqual([['one', 'side_b', false]]);
+	await expect.element(toggle).not.toBeChecked();
+});
+
+test('a_saved_thread_toggles_at_once_and_reverts_with_the_error_when_saving_fails', async () => {
+	const feed = feedFor([thread('b', [user('Why?')])]);
+	const screen = await render(SideChatPanel, { feed });
+	const toggle = screen.getByRole('switch', { name: 'Send to main' });
+	await toggle.click();
+	expect(api.setSideChatShare).toHaveBeenCalledWith('one', 'side_b', false);
+	await expect.element(toggle).not.toBeChecked();
+	vi.mocked(api.setSideChatShare).mockRejectedValue(new Error('offline'));
+	await toggle.click();
+	await expect.element(screen.getByText('offline')).toBeVisible();
+	await expect.element(toggle).not.toBeChecked();
+});
+
+test('overlapping_toggle_failures_roll_back_to_the_last_confirmed_state', async () => {
+	let failFirst: (error: Error) => void = () => {};
+	vi.mocked(api.setSideChatShare).mockReturnValueOnce(
+		new Promise((_resolve, reject) => (failFirst = reject))
+	);
+	const feed = feedFor([thread('b', [user('Why?')])]);
+	const screen = await render(SideChatPanel, { feed });
+	const toggle = screen.getByRole('switch', { name: 'Send to main' });
+	await expect.element(toggle).toBeChecked();
+
+	await toggle.click();
+	await expect.element(toggle).not.toBeChecked();
+	await toggle.click();
+	await expect.element(toggle).toBeChecked();
+
+	failFirst(new Error('offline'));
+	await expect.element(toggle).toBeChecked();
+	expect(api.setSideChatShare).toHaveBeenCalledTimes(1);
 });

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from verstehen.sidechat.delivery import side_conversation_entries
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.database import Database, open_database
 from verstehen.store.entries import EntriesStore, MarkerEntry, UserEntry
@@ -174,6 +175,154 @@ def test_concurrent_edits_fork_the_laptop_timeline_with_its_data_and_converge(
 
             await sync_cycle(laptop, server)
             assert await view(laptop) == await view(server) == converged
+
+    asyncio.run(run())
+
+
+async def shared(peer: Peer, session_id: str) -> dict[str, tuple[bool, list[str]]]:
+    threads = await SideChatsStore(peer.database).list(session_id)
+    return {t.id: (t.share_with_tutor, [m.text for m in t.messages]) for t in threads}
+
+
+async def add_side_thread(peer: Peer, session_id: str, id: str, share: bool) -> None:
+    thread = SideThread(id=id, anchor=SideAnchor(entry_id="e"), share_with_tutor=share)
+    question = SideExchange(role="user", text="Why?")
+    await SideChatsStore(peer.database).append(session_id, thread, question)
+
+
+def test_send_to_main_syncs_with_the_thread_and_the_last_toggle_wins(tmp_path: Path):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid = (await laptop.sessions.create("Side")).id
+            await add_side_thread(laptop, sid, "off", False)
+            await add_side_thread(laptop, sid, "on", True)
+            await sync_cycle(laptop, server)
+            assert await shared(server, sid) == {
+                "off": (False, ["Why?"]),
+                "on": (True, ["Why?"]),
+            }
+            on_laptop = SideChatsStore(laptop.database)
+            on_server = SideChatsStore(server.database)
+            await on_laptop.set_share_with_tutor(sid, "off", True)
+            await sync_cycle(laptop, server)
+            assert (await shared(server, sid))["off"][0] is True
+
+            await on_laptop.set_share_with_tutor(sid, "on", False)
+            await on_server.set_share_with_tutor(sid, "on", False)
+            await on_server.set_share_with_tutor(sid, "on", True)
+            await sync_cycle(laptop, server)
+            assert await shared(laptop, sid) == await shared(server, sid)
+            assert (await shared(laptop, sid))["on"][0] is False
+
+    asyncio.run(run())
+
+
+def test_a_toggle_made_while_the_thread_is_being_pushed_is_not_undone(tmp_path: Path):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid = (await laptop.sessions.create("Side")).id
+            await add_side_thread(laptop, sid, "t", True)
+            pending = await laptop.sync.list_pending_push()
+            *_, summary = await server.sync.apply_server_push(
+                pending, origin_device_id=await laptop.sync.device_id()
+            )
+            await SideChatsStore(laptop.database).set_share_with_tutor(sid, "t", False)
+            await laptop.sync.mark_pushed_and_reconcile(
+                pending, summary.accepted_changes
+            )
+            assert (await shared(laptop, sid))["t"][0] is False
+            await sync_cycle(laptop, server)
+            assert (await shared(server, sid))["t"][0] is False
+
+    asyncio.run(run())
+
+
+def test_a_fork_keeps_synced_side_threads_whose_send_to_main_changed_offline(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid = (await laptop.sessions.create("Side")).id
+            await add_side_thread(laptop, sid, "synced", True)
+            await sync_cycle(laptop, server)
+            await SideChatsStore(laptop.database).set_share_with_tutor(
+                sid, "synced", False
+            )
+            await add_side_thread(laptop, sid, "offline", False)
+            await laptop.entries.append(sid, [UserEntry(text="Laptop")])
+            await server.entries.append(sid, [UserEntry(text="Server")])
+            await sync_cycle(laptop, server)
+            await sync_cycle(laptop, server)
+
+            (fork_id,) = {s.id for s in await laptop.sessions.list()} - {sid}
+            for peer in (laptop, server):
+                assert await shared(peer, sid) == {"synced": (False, ["Why?"])}
+                copies = (await shared(peer, fork_id)).values()
+                assert list(copies) == [(False, ["Why?"])] * 2
+            assert await laptop.sync.count_pending_push() == 0
+
+    asyncio.run(run())
+
+
+def test_a_pull_does_not_overwrite_an_unpushed_side_thread_toggle(tmp_path: Path):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid = (await laptop.sessions.create("Side")).id
+            await add_side_thread(laptop, sid, "t", True)
+            await sync_cycle(laptop, server)
+
+            await SideChatsStore(laptop.database).set_share_with_tutor(sid, "t", False)
+            await SideChatsStore(server.database).set_share_with_tutor(sid, "t", False)
+            await SideChatsStore(server.database).set_share_with_tutor(sid, "t", True)
+
+            state = await laptop.sync.read_state()
+            pulled, cursor, _ = await server.sync.list_changes_since(
+                state.last_pulled_seq, exclude_device_id=state.device_id
+            )
+            await laptop.sync.apply_pulled_changes(pulled, advance_pulled_seq=cursor)
+            assert (await shared(laptop, sid))["t"][0] is False
+
+    asyncio.run(run())
+
+
+def test_a_forked_side_thread_does_not_redeliver_previously_delivered_exchanges(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid = (await laptop.sessions.create("Side")).id
+            await add_side_thread(laptop, sid, "t", True)
+            threads = await SideChatsStore(laptop.database).list(sid)
+            markers = side_conversation_entries([], threads)
+            assert len(markers) == 1
+            await laptop.entries.append(sid, [*markers])
+            await sync_cycle(laptop, server)
+
+            await laptop.entries.append(sid, [UserEntry(text="Laptop")])
+            await server.entries.append(sid, [UserEntry(text="Server")])
+            await sync_cycle(laptop, server)
+
+            (fork_id,) = {s.id for s in await laptop.sessions.list()} - {sid}
+            fork_entries = await laptop.entries.list(fork_id)
+            fork_threads = await SideChatsStore(laptop.database).list(fork_id)
+            assert len(fork_threads) == 1
+            assert side_conversation_entries(fork_entries, fork_threads) == []
+
+    asyncio.run(run())
+
+
+def test_a_side_thread_from_before_the_toggle_is_sent_to_main(tmp_path: Path):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid = (await laptop.sessions.create("Side")).id
+            await add_side_thread(laptop, sid, "t", False)
+            pending = await laptop.sync.list_pending_push()
+            for change in pending:
+                change.payload.pop("share_with_tutor", None)
+            await server.sync.apply_server_push(
+                pending, origin_device_id=await laptop.sync.device_id()
+            )
+            assert (await shared(server, sid))["t"][0] is True
 
     asyncio.run(run())
 

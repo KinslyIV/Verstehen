@@ -37,6 +37,7 @@ from verstehen.store.side_chats import (
     SideThread,
     insert_side_exchange,
     insert_side_thread,
+    update_side_thread_share,
 )
 from verstehen.store.sync_log import (
     ACTIVE_SYNC_LOG_PREDICATE,
@@ -246,8 +247,10 @@ _CONTENT = {
         "side_threads",
         "id",
         _ThreadRow,
-        query="SELECT id, session_id, anchor, created_at FROM side_threads WHERE {scope} ORDER BY created_at, rowid",
+        lww=True,
+        query="SELECT id, session_id, anchor, created_at, share_with_tutor FROM side_threads WHERE {scope} ORDER BY created_at, rowid",
         json_columns=("anchor",),
+        bool_columns=("share_with_tutor",),
     ),
     "side_exchange": _TableSpec(
         "side_exchanges",
@@ -611,8 +614,11 @@ async def _write_content(
                 )
             return inserted
         case "side_thread":
+            thread = _ThreadRow.model_validate(payload)
             return await insert_side_thread(
-                connection, session_id, _ThreadRow.model_validate(payload)
+                connection, session_id, thread
+            ) or await update_side_thread_share(
+                connection, session_id, thread.id, thread.share_with_tutor
             )
         case "side_exchange":
             return await insert_side_exchange(
@@ -624,6 +630,18 @@ async def _write_content(
             return await _upsert_row(connection, entity, payload)
         case _:
             raise ValueError(f"Unknown session content: {entity}")
+
+
+async def _has_unpushed(connection: Connection, change: SyncChange) -> bool:
+    """Whether this device changed the same row again and has not pushed that yet."""
+    return bool(
+        await _scalar(
+            connection,
+            "SELECT 1 FROM sync_log WHERE entity = ? AND entity_id = ? "
+            "AND origin_device_id = ? AND pushed = 0 LIMIT 1",
+            (change.entity, _entity_key(change), await local_device_id(connection)),
+        )
+    )
 
 
 def _updated_at(change: SyncChange) -> str:
@@ -648,6 +666,7 @@ async def _apply_content(
     server_seq: int,
     summary: ApplySummary,
     strict_ownership: bool,
+    protect_local: bool,
 ) -> bool:
     entity, payload = change.entity, change.payload
     session_id = payload.get("session_id") or change.session_id
@@ -670,12 +689,15 @@ async def _apply_content(
         payload = {**payload, "session_id": owner}
     elif entity == "job" and payload.get("status") not in ("done", "error"):
         return False
-    elif entity == "artifact_view":
+    elif entity in ("artifact_view", "side_thread"):
         if not await _should_apply_lww(
             connection, entity, _entity_key(change), server_seq
         ):
             return False
-        payload = {**payload, "updated_at": _updated_at(change)}
+        if entity == "artifact_view":
+            payload = {**payload, "updated_at": _updated_at(change)}
+        elif not strict_ownership and await _has_unpushed(connection, change):
+            return False
     assert session_id is not None
     if not await _write_content(connection, entity, payload):
         return False
@@ -734,7 +756,7 @@ async def _apply_one(
     summary: ApplySummary,
     *,
     strict_ownership: bool = False,
-    protect_local_prompt: bool = False,
+    protect_local: bool = False,
 ) -> bool:
     entity, payload = change.entity, change.payload
     spec = _TABLES.get(entity)
@@ -743,7 +765,7 @@ async def _apply_one(
     if entity in _CONTENT:
         try:
             return await _apply_content(
-                connection, change, server_seq, summary, strict_ownership
+                connection, change, server_seq, summary, strict_ownership, protect_local
             )
         except ValidationError as error:
             raise _invalid(entity, error) from error
@@ -783,12 +805,7 @@ async def _apply_one(
                     {**payload, "key": key, "updated_at": _updated_at(change)},
                 )
         case "prompt_override":
-            if protect_local_prompt and await _scalar(
-                connection,
-                "SELECT 1 FROM sync_log WHERE entity = 'prompt_override' "
-                "AND entity_id = ? AND origin_device_id = ? AND pushed = 0 LIMIT 1",
-                (key, await local_device_id(connection)),
-            ):
+            if protect_local and await _has_unpushed(connection, change):
                 return False
             summary.prompt_changes.append(change)
         case "graph_position" | "graph_source_placement":
@@ -947,7 +964,7 @@ def _copy_for_fork(
             anchor=_relinked(payload["anchor"], ("entry_id",), new_ids),
         )
     elif entity == "side_exchange":
-        copied.update(id=uuid4().hex, thread_id=new_ids[payload["thread_id"]])
+        copied["thread_id"] = new_ids[payload["thread_id"]]
     elif entity == "job":
         copied["id"] = new_ids[payload["id"]]
     elif entity == "artifact_view":
@@ -955,6 +972,19 @@ def _copy_for_fork(
             return None
         copied["entry_id"] = new_ids[payload["entry_id"]]
     return copied
+
+
+async def _strip_unpushed_side_threads(
+    connection: Connection, unpushed_scope: str, scope_params: tuple[str, str]
+) -> None:
+    """Drop threads left without exchanges. A thread that keeps some was pushed before,
+    so only its Send to main choice is unpushed; it stays, like a title edit."""
+    await connection.execute(
+        "DELETE FROM side_threads WHERE id IN (SELECT entity_id FROM sync_log "
+        f"WHERE entity = 'side_thread' AND {unpushed_scope}) "
+        "AND id NOT IN (SELECT thread_id FROM side_exchanges)",
+        scope_params,
+    )
 
 
 async def _fork_session_in_transaction(
@@ -1017,13 +1047,16 @@ async def _fork_session_in_transaction(
                 "DELETE FROM side_exchanges WHERE thread_id = ? AND id = ?",
                 (thread_id, exchange_id),
             )
-        elif spec := _CONTENT.get(entity):
+        elif entity != "side_thread" and (spec := _CONTENT.get(entity)):
             await connection.execute(
                 f"DELETE FROM {spec.table} WHERE session_id = ? AND {spec.key} = ?",
                 (session_id, entity_id),
             )
+    await _strip_unpushed_side_threads(connection, unpushed_scope, scope_params)
     await connection.execute(
-        f"DELETE FROM sync_log WHERE {unpushed_scope}", scope_params
+        f"DELETE FROM sync_log WHERE {unpushed_scope} AND NOT (entity = 'side_thread' "
+        "AND entity_id IN (SELECT id FROM side_threads))",
+        scope_params,
     )
     return fork_id
 
@@ -1223,7 +1256,7 @@ class SyncStore:
                         change,
                         server_seq,
                         summary,
-                        protect_local_prompt=True,
+                        protect_local=True,
                     )
             if summary.graph_revision is not None and (
                 await _reconcile_synced_organization(connection)

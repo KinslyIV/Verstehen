@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import Assistant from '#lib/markdown/assistant-message.svelte';
-import { selectedText } from './selection.js';
+import { copyMarkdownSelection, selectedText } from './selection.js';
 
 function textNode(container: Element, text: string): Text {
 	const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
@@ -107,4 +107,80 @@ test('reconstructed_links_and_inline_code_read_back_intact', async () => {
 	]);
 	expect(copy.querySelector('a em')).toBeNull();
 	expect(copy.querySelector('code')?.textContent).toBe(' x ');
+});
+
+function copyRange(range: Range, target: EventTarget = document.body, preventFirst = false) {
+	const selection = window.getSelection()!;
+	selection.removeAllRanges();
+	selection.addRange(range);
+	const clipboardData = new DataTransfer();
+	const event = new ClipboardEvent('copy', { clipboardData, cancelable: true, bubbles: true });
+	if (preventFirst) event.preventDefault();
+	const onCopy = (e: ClipboardEvent) => copyMarkdownSelection(e);
+	document.addEventListener('copy', onCopy);
+	try {
+		target.dispatchEvent(event);
+	} finally {
+		document.removeEventListener('copy', onCopy);
+		selection.removeAllRanges();
+	}
+	return { prevented: event.defaultPrevented, text: clipboardData.getData('text/plain') };
+}
+
+test('copying_rendered_markdown_writes_reconstructed_markdown_to_clipboard', async () => {
+	const container = await rendered('The **slope** of $x^2$ is *local*.');
+	const result = copyRange(select(container, 'The', 'local'));
+	expect(result).toEqual({ prevented: true, text: 'The **slope** of $x^2$ is *local*' });
+	expect(copyRange(select(container, 'The', 'local'), document.body, true)).toEqual({
+		prevented: true,
+		text: ''
+	});
+});
+
+test('copying_inside_one_code_block_writes_plain_code_without_fences_or_line_numbers', async () => {
+	const container = await rendered('Look:\n\n```js\nconst a = 1;\nconst b = 2;\n```\n\nAfter.');
+	await expect.poll(() => container.querySelectorAll('.code-line').length).toBe(2);
+	expect(copyRange(select(container, 'const a', 'b = 2'))).toEqual({
+		prevented: true,
+		text: 'const a = 1;\nconst b = 2'
+	});
+	const spill = document.createRange();
+	const start = textNode(container, 'const b');
+	const after = textNode(container, 'After');
+	spill.setStart(start, 0);
+	spill.setEnd(after, 0);
+	expect(copyRange(spill)).toEqual({ prevented: true, text: 'const b = 2;' });
+	expect(copyRange(select(container, 'Look', 'b = 2'))).toEqual({
+		prevented: true,
+		text: 'Look:\n\n```js\nconst a = 1;\nconst b = 2\n```'
+	});
+});
+
+test('copying_one_table_cell_writes_cell_markdown_while_crossing_cells_writes_the_gfm_table', async () => {
+	const container = await rendered('| Idea | Example |\n| :--- | --- |\n| **Rate** | $2x$ |');
+	expect(copyRange(select(container, 'Rat', 'Rat'))).toEqual({
+		prevented: true,
+		text: '**Rat**'
+	});
+	expect(copyRange(select(container, 'Rate', '2x'))).toEqual({
+		prevented: true,
+		text: '| Idea | Example |\n| :--- | --- |\n| **Rate** | $2x$ |'
+	});
+});
+
+test('copying_outside_markdown_or_in_editable_elements_uses_browser_default', () => {
+	const plain = document.createElement('p');
+	plain.textContent = 'Ordinary UI text';
+	const editable = document.createElement('div');
+	editable.contentEditable = 'true';
+	editable.innerHTML = '<div class="markdown"><p><strong>Edited</strong></p></div>';
+	document.body.append(plain, editable);
+	try {
+		expect(copyRange(select(plain, 'Ordinary', 'text'), plain).prevented).toBe(false);
+		expect(copyRange(select(editable, 'Edited', 'Edited'), editable).prevented).toBe(false);
+		expect(copyRange(select(editable, 'Edited', 'Edited'), document.body).prevented).toBe(false);
+	} finally {
+		plain.remove();
+		editable.remove();
+	}
 });

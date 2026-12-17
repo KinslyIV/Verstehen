@@ -5,6 +5,17 @@
 
 ## Where we are
 
+- **Side chat Send to main:** each side thread has a **Send to main** switch, on by default as in
+  LearnHarness. Off keeps the thread from the tutor; turning it on later delivers what is missing
+  with the next message. Migration `0028_side_thread_share.sql` means a paired server must be
+  updated before sync resumes. See [sidechat](architecture/sidechat.md).
+
+- **Markdown `Ctrl+C` copy:** selecting rendered Markdown across the side chat, main transcript,
+  Markdown file previews, question/practice cards, plugin Markdown, and Notes AI preview and
+  pressing `Ctrl+C` copies reconstructed Markdown (`text/plain`), with plain code inside one code
+  block and cell Markdown inside one table cell. See [sidechat](architecture/sidechat.md) and
+  [decisions](decisions.md#waiting-for-your-review).
+
 - **[Drawing Pad core plugin](plans/drawing-pad-plugin.md):** a built-in desktop core plugin
   (`drawing-pad`, starting disabled in **Settings → Plugins**) that runs a token-protected LAN
   server hosting an offline Excalidraw canvas. Clicking **Drawing pad** in any Teaching, Practice,
