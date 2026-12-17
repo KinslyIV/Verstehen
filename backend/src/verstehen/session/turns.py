@@ -177,6 +177,11 @@ class TurnInput(BaseModel):
     content_index: int | None = None
     problem_call_id: str | None = None
 
+    @property
+    def attached_images(self) -> list[UserImage]:
+        """Images on the input itself, or inside the answer it carries."""
+        return self.images or (self.answer.images if self.answer else [])
+
 
 @dataclass
 class ReplyProgress:
@@ -293,8 +298,8 @@ class TurnService:
         input = state.input
         if input.references and input.type not in ("text", "thinking"):
             raise ValueError("references are only accepted on text and thinking input")
-        if input.images and input.type != "text":
-            raise ValueError("images are only accepted on text input")
+        if input.images and input.type not in ("text", "thinking"):
+            raise ValueError("images are only accepted on text and thinking input")
         if input.type == "text" and not (
             (input.text and input.text.strip()) or input.images
         ):
@@ -302,8 +307,8 @@ class TurnService:
         if input.type == "thinking":
             if not input.problem_call_id or not input.problem_call_id.strip():
                 raise ValueError("thinking input requires problemCallId")
-            if not input.text or not input.text.strip():
-                raise ValueError("thinking input requires non-empty text")
+            if not (input.text and input.text.strip()) and not input.images:
+                raise ValueError("thinking input requires non-empty text or images")
         return TurnService.history_appends(state)
 
     @staticmethod
@@ -328,14 +333,17 @@ class TurnService:
             case "continue":
                 return dismissal
             case "thinking":
-                assert input.problem_call_id is not None and input.text is not None
+                assert input.problem_call_id is not None
                 active = active_problem_of(state.entries)
                 if active is None or active.tool_call_id != input.problem_call_id:
                     raise ValueError("thinking input targets no active problem")
                 return [
                     *dismissal,
                     new_thinking_message(
-                        input.problem_call_id, input.text, input.references
+                        input.problem_call_id,
+                        input.text or "",
+                        input.references,
+                        input.images,
                     ),
                 ]
             case "next":
@@ -425,7 +433,8 @@ class TurnService:
         self, state: TurnState, *, for_handoff: bool
     ) -> Refused | list[Entry] | None:
         """Return the input appends for preparation, or None when handled without a turn."""
-        async with state.runtime.lock, self.images_guard(state.input.images):
+        save_later = False
+        async with state.runtime.lock, self.images_guard(state.input.attached_images):
             session = await self.sessions_store.get(state.session_id)
             if session is None:
                 return Refused(404, {"error": "Unknown session"})
@@ -461,11 +470,37 @@ class TurnService:
             if self.should_save_without_turn(state, appends):
                 if state.runtime.compaction is not None:
                     return turn_busy()
-                await self.save_without_turn(state, appends)
-                return None
+                if not state.input.attached_images:
+                    await self.save_without_turn(state, appends)
+                    return None
+                save_later = True
+        if save_later:
+            if refused := await self.resolve_model(state):
+                return refused
+            async with (
+                state.runtime.lock,
+                self.images_guard(state.input.attached_images),
+            ):
+                if (
+                    state.runtime.run is not None
+                    or state.runtime.applying_proposal
+                    or state.runtime.compaction is not None
+                ):
+                    return turn_busy()
+                await self.entries_store.list(state.session_id, reuse=state.transcript)
+                try:
+                    appends = self.input_appends(state)
+                except ValueError as error:
+                    return Refused(400, {"error": str(error)})
+                if missing := self.missing_images(state):
+                    return missing
+                if self.should_save_without_turn(state, appends):
+                    await self.save_without_turn(state, appends)
+                    return None
         return appends
 
-    async def model_gate(self, state: TurnState) -> Refused | None:
+    async def resolve_model(self, state: TurnState) -> Refused | None:
+        """Resolve the role's model, refusing attached images it cannot read."""
         assert state.session is not None
         try:
             state.resolved = await self.resolver_service.resolve(
@@ -473,8 +508,14 @@ class TurnService:
             )
         except ResolutionError as error:
             return Refused(503, error.envelope())
-        if state.input.images and not state.resolved.accepts_images:
+        if state.input.attached_images and not state.resolved.accepts_images:
             return Refused(400, {"error": NO_IMAGES_ERROR})
+        return None
+
+    async def model_gate(self, state: TurnState) -> Refused | None:
+        if refused := await self.resolve_model(state):
+            return refused
+        assert state.resolved is not None
         purpose = (
             "background"
             if state.input.type in ("steers", "handoff")
@@ -511,7 +552,11 @@ class TurnService:
             if not appends:
                 return []
         updates = await self.side_updates([*state.entries, *appends], state)
-        if not updates and state.input.type != "steers" and not state.input.images:
+        if (
+            not updates
+            and state.input.type != "steers"
+            and not state.input.attached_images
+        ):
             return []
         return with_updates(state.input, appends, updates)
 
@@ -557,7 +602,7 @@ class TurnService:
         self, state: TurnState, appends: list[Entry], *, for_handoff: bool
     ) -> Refused | None:
         """Take `images_lock` last so the blob check and write are atomic with image cleanup."""
-        async with self.images_guard(state.input.images):
+        async with self.images_guard(state.input.attached_images):
             if missing := self.missing_images(state):
                 return missing
             assert state.resolved is not None
@@ -584,9 +629,8 @@ class TurnService:
         return None
 
     def missing_images(self, state: TurnState) -> Refused | None:
-        if state.input.images and not image_blobs_exist(
-            state.input.images, self.data_dir
-        ):
+        images = state.input.attached_images
+        if images and not image_blobs_exist(images, self.data_dir):
             return Refused(400, {"error": "An attached image was not found"})
         return None
 

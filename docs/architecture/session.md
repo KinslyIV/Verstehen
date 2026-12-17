@@ -300,9 +300,13 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   replays only its text confirmation.
 - A learner's `UserEntry.images` are sent as `BinaryContent` after the text; for a text-only model
   they become the note `[Attached image omitted: current model does not support images.]`. Text-only
-  models refuse new images on `/input`, `/steer`, and `/side-chats` (400). Summaries, the lesson
-  document, and the minimap show `[Attached image]` or `[N attached images]`. Storage and lifecycle:
-  [store](store.md#learner-message-images).
+  models refuse new images on `/input`, `/steer`, and `/side-chats` (400). Question answers
+  (`QuestionAnswer.images`) and practice thinking (`details.images` on the `practice-thinking`
+  marker) carry images too: answers replay them in the tool return after an `Answer images:` or
+  `Question thinking images:` label, thinking after its text; `learner_images` reads all three,
+  and a sibling answer saved without a turn is refused on a text-only model too. Summaries, the
+  lesson document, and the minimap show `[Attached image]` or `[N attached images]`. Storage and
+  lifecycle: [store](store.md#learner-message-images).
 
 ## Data and events
 

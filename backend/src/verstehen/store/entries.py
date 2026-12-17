@@ -12,6 +12,7 @@ from pydantic import (
     Field,
     JsonValue,
     TypeAdapter,
+    ValidationError,
     field_validator,
 )
 
@@ -249,6 +250,23 @@ Entry = Annotated[
 ]
 ENTRY = TypeAdapter(Entry)
 JOB_MARKER_TYPES = ("subagent-steer", "subagent-abort")
+USER_IMAGES = TypeAdapter(list[UserImage])
+
+
+def learner_images(entry: Entry) -> list[UserImage]:
+    """Images the learner attached to a message, a question answer, or practice thinking."""
+    if isinstance(entry, UserEntry):
+        return entry.images
+    if isinstance(entry, ToolResultEntry) or (
+        isinstance(entry, MarkerEntry) and entry.marker_type == "practice-thinking"
+    ):
+        details = entry.details
+        if isinstance(details, dict) and details.get("images"):
+            try:
+                return USER_IMAGES.validate_python(details["images"])
+            except ValidationError:
+                return []
+    return []
 
 
 def delivered_job_id(entry: Entry) -> str | None:

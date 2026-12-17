@@ -1,0 +1,1 @@
+-- Question answers and practice thinking carry learner images; older peers must fail the schema handshake.

@@ -668,6 +668,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Pasted image paths attach on the laptop:** a paste of only image paths (plain, quoted, or
   `file://`, one per line) attaches those files instead of inserting the text, in the composer
   and the side chat. LH, a web page, cannot read laptop paths and inserts the text.
+- **The question and practice docks have an Attach image button:** besides paste (LH `39c16180`
+  is paste-only there), a paperclip in each dock footer opens the image picker; with a text-only
+  model it shows *Current model does not accept images*, as in the composer. No dock drag-and-drop.
 - **Animated PNG attachments are stored as a still image** (the first frame); LH keeps the
   animation.
 - **Session stats from before the stats change count each model call as one turn**, and the

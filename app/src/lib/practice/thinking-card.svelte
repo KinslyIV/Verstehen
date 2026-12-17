@@ -1,8 +1,13 @@
 <script lang="ts">
-	import type { Reference } from '#lib/api/client.js';
+	import type { Reference, UserImage } from '#lib/api/client.js';
 	import ReferenceCard from '#lib/references/reference-card.svelte';
+	import MessageImages from '#lib/session/message-images.svelte';
 
-	let { text, references = [] }: { text: string; references?: Reference[] } = $props();
+	let {
+		text,
+		references = [],
+		images = []
+	}: { text: string; references?: Reference[]; images?: UserImage[] } = $props();
 </script>
 
 <div
@@ -13,5 +18,6 @@
 	{#if references.length}<div class="mt-1 flex flex-col items-start gap-1">
 			{#each references as reference, index (index)}<ReferenceCard {reference} />{/each}
 		</div>{/if}
-	<p class="mt-1 whitespace-pre-wrap text-foreground/80">{text}</p>
+	{#if images.length}<div class="mt-1"><MessageImages {images} align="start" /></div>{/if}
+	{#if text}<p class="mt-1 whitespace-pre-wrap text-foreground/80">{text}</p>{/if}
 </div>
