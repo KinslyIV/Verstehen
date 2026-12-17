@@ -179,8 +179,10 @@ test('focus_before_the_editor_is_ready_still_lands', async () => {
 
 test('image_paste_and_file_drop_bubble_to_the_parent', async () => {
 	const pastes = vi.fn((event: ClipboardEvent) => event.preventDefault());
+	const drops = vi.fn((event: DragEvent) => event.preventDefault());
 	const { box, last } = await setup();
 	box.element().parentElement!.addEventListener('paste', pastes);
+	box.element().parentElement!.addEventListener('drop', drops);
 	await userEvent.keyboard('x');
 	const transfer = new DataTransfer();
 	transfer.items.add(new File([new Uint8Array(4)], 'a.png', { type: 'image/png' }));
@@ -191,6 +193,13 @@ test('image_paste_and_file_drop_bubble_to_the_parent', async () => {
 		);
 	expect(pastes).toHaveBeenCalledOnce();
 	expect(last()).toBe('x');
+	box
+		.element()
+		.dispatchEvent(
+			new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true })
+		);
+	expect(drops).toHaveBeenCalledOnce();
+	expect(last()).toBe('x');
 	const text = new DataTransfer();
 	text.setData('text/plain', '**pasted**');
 	box
@@ -199,4 +208,43 @@ test('image_paste_and_file_drop_bubble_to_the_parent', async () => {
 			new ClipboardEvent('paste', { clipboardData: text, bubbles: true, cancelable: true })
 		);
 	await expect.element(box.getByText('pasted')).toHaveProperty('tagName', 'STRONG');
+});
+
+test('restoring_a_math_draft_preserves_delimiters_without_emitting_oninput', async () => {
+	const oninput = vi.fn();
+	const screen = await render(MarkdownInput, { value: '', oninput });
+	const box = screen.getByRole('textbox');
+	await expect.element(box).toBeVisible();
+	await screen.rerender({ value: 'Solve \\(x^2\\) and \\[a+b\\]', oninput });
+	await expect.element(box).toHaveTextContent('Solve \\(x^2\\) and \\[a+b\\]');
+	expect(oninput).not.toHaveBeenCalled();
+	await box.click();
+	await userEvent.keyboard(' now');
+	expect(oninput).toHaveBeenLastCalledWith('Solve \\(x^2\\) and \\[a+b\\] now');
+});
+
+test('shift_enter_inside_a_code_block_inserts_a_newline', async () => {
+	const { last } = await setup();
+	await userEvent.keyboard('```js{Enter}a{Shift>}{Enter}{/Shift}b');
+	expect(last()).toBe('```js\na\nb\n```');
+});
+
+test('shift_enter_in_an_empty_editor_keeps_the_draft_empty', async () => {
+	const { last } = await setup();
+	await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+	expect(last()).toBeUndefined();
+});
+
+test('pasting_markdown_with_a_remote_image_never_creates_an_img_element', async () => {
+	const { box, last } = await setup();
+	const transfer = new DataTransfer();
+	transfer.setData('text/plain', 'See ![diagram](https://example.com/pixel.png)');
+	box
+		.element()
+		.dispatchEvent(
+			new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })
+		);
+	await expect.element(box).toHaveTextContent('See ![diagram](https://example.com/pixel.png)');
+	expect(box.element().querySelector('img')).toBeNull();
+	expect(last()).toBe('See ![diagram](https://example.com/pixel.png)');
 });

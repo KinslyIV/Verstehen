@@ -1,5 +1,6 @@
-import { linkSchema } from '@milkdown/kit/preset/commonmark';
+import { imageSchema, linkSchema } from '@milkdown/kit/preset/commonmark';
 import { InputRule } from '@milkdown/kit/prose/inputrules';
+import type { Node } from '@milkdown/kit/prose/model';
 import { TextSelection, type EditorState } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { $inputRule } from '@milkdown/kit/utils';
@@ -45,3 +46,35 @@ export const linkInputRule = $inputRule(
 			return state.tr.replaceWith(start, end, state.schema.text(text, [link]));
 		})
 );
+
+/** Keeps pasted Markdown images as text so the composer never fetches remote image URLs. */
+export const inertImageSchema = imageSchema.extendSchema((prev) => (ctx) => ({
+	...prev(ctx),
+	toDOM: (node) => [
+		'span',
+		{ class: 'markdown-input-image' },
+		`![${String(node.attrs.alt ?? '')}](${String(node.attrs.src ?? '')})`
+	]
+}));
+
+/** True when the document has only blank paragraphs/breaks (avoids serializing `<br />`). */
+export function isBlankDoc(doc: Node): boolean {
+	let blank = true;
+	doc.descendants((node) => {
+		if (!blank) return false;
+		if (node.isText) {
+			if (node.text?.trim()) blank = false;
+		} else if (node.type.name !== 'paragraph' && node.type.name !== 'hardbreak') {
+			blank = false;
+		}
+	});
+	return blank;
+}
+
+/** Doubles single backslashes before `()[]` outside code so Remark keeps LaTeX delimiters. */
+export function preserveMathDelimiters(markdown: string): string {
+	return markdown.replace(
+		/(^|\n)([ \t]{0,3}(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?\n[ \t]{0,3}(?:`{3,}|~{3,})[ \t]*(?=\n|$))|(`+)([\s\S]*?)\3|(?<!\\)\\([()[\]])/g,
+		(match, _nl, fence, ticks, _code, delim) => (fence || ticks ? match : `\\\\${delim}`)
+	);
+}

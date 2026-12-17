@@ -15,12 +15,20 @@
 	import { indent } from '@milkdown/kit/plugin/indent';
 	import { commonmark } from '@milkdown/kit/preset/commonmark';
 	import { gfm } from '@milkdown/kit/preset/gfm';
-	import { baseKeymap } from '@milkdown/kit/prose/commands';
+	import { baseKeymap, newlineInCode } from '@milkdown/kit/prose/commands';
 	import type { Node } from '@milkdown/kit/prose/model';
 	import { Plugin, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
 	import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 	import { $prose as prosePlugin } from '@milkdown/kit/utils';
-	import { blockAt, closeFence, linkInputRule, openFence } from './markdown-input.js';
+	import {
+		blockAt,
+		closeFence,
+		inertImageSchema,
+		isBlankDoc,
+		linkInputRule,
+		openFence,
+		preserveMathDelimiters
+	} from './markdown-input.js';
 	import { untrack } from 'svelte';
 	import { pasteIsImages } from '#lib/session/composer-images.svelte.js';
 	import { cn } from '#lib/utils.js';
@@ -55,6 +63,7 @@
 	let parse: ((markdown: string) => Node) | undefined;
 	/** The Markdown the document holds now, so an outside `value` change can be told apart. */
 	let current = untrack(() => value);
+	let syncing = false;
 
 	let pendingFocus: FocusOptions | undefined;
 
@@ -69,7 +78,7 @@
 		view?.dom.blur();
 	}
 
-	const markdownOf = (doc: Node) => serialize!(doc).replace(/\n+$/, '');
+	const markdownOf = (doc: Node) => (isBlankDoc(doc) ? '' : serialize!(doc).replace(/\n+$/, ''));
 
 	function keydown(view: EditorView, event: KeyboardEvent): boolean {
 		if (event.isComposing) return false;
@@ -84,8 +93,9 @@
 		}
 		onkeydown?.(event);
 		if (event.defaultPrevented) return true;
-		if (enter && event.shiftKey && block !== 'code') {
-			baseKeymap.Enter(view.state, view.dispatch, view);
+		if (enter && event.shiftKey) {
+			if (block === 'code') newlineInCode(view.state, view.dispatch);
+			else baseKeymap.Enter(view.state, view.dispatch, view);
 			event.preventDefault();
 			return true;
 		}
@@ -114,7 +124,7 @@
 				},
 				view: () => ({
 					update: (view, previous) => {
-						if (view.state.doc.eq(previous.doc)) return;
+						if (syncing || view.state.doc.eq(previous.doc)) return;
 						current = markdownOf(view.state.doc);
 						if (current === value) return;
 						value = current;
@@ -126,16 +136,21 @@
 
 	function setMarkdown(markdown: string) {
 		if (!view || !parse) return;
-		const doc = parse(markdown);
+		const doc = parse(preserveMathDelimiters(markdown));
 		const { state } = view;
 		const tr = state.tr.replaceWith(0, state.doc.content.size, doc.content);
 		current = markdown;
-		view.dispatch(
-			tr
-				.setSelection(TextSelection.atEnd(tr.doc))
-				.setMeta(external, true)
-				.setMeta('addToHistory', false)
-		);
+		syncing = true;
+		try {
+			view.dispatch(
+				tr
+					.setSelection(TextSelection.atEnd(tr.doc))
+					.setMeta(external, true)
+					.setMeta('addToHistory', false)
+			);
+		} finally {
+			syncing = false;
+		}
 	}
 
 	$effect(() => {
@@ -157,7 +172,7 @@
 					...options,
 					handlers: { ...options.handlers, text: (node) => (node as { value: string }).value }
 				}));
-				ctx.set(defaultValueCtx, current);
+				ctx.set(defaultValueCtx, preserveMathDelimiters(current));
 				ctx.update(editorViewOptionsCtx, (options) => ({
 					...options,
 					editable: () => !disabled,
@@ -183,6 +198,7 @@
 				}));
 			})
 			.use(commonmark)
+			.use(inertImageSchema)
 			.use(gfm)
 			.use(history)
 			.use(clipboard)
