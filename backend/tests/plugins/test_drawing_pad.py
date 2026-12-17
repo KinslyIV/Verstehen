@@ -56,7 +56,10 @@ def test_drawing_pad_serves_token_protected_pad_and_delivers_png(tmp_path: Path)
             assert isinstance(status, dict)
             port = status["port"]
             assert isinstance(port, int) and port > 0
-            assert "<svg" in str(status["qrSvg"])
+            qr_svg = str(status["qrSvg"])
+            assert (
+                "<svg" in qr_svg and 'viewBox="' in qr_svg and 'width="' not in qr_svg
+            )
             token = str(status["url"]).split("token=", 1)[1]
 
             async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:

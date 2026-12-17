@@ -7,6 +7,8 @@ import subprocess
 import segno
 
 IPV4_PATTERN = re.compile(r"\binet\s+(\d+\.\d+\.\d+\.\d+)(?:/\d+)?")
+IP_ADDR_LINE = re.compile(r"^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)(?:/\d+)?")
+IGNORED_IFACE_PREFIXES = ("docker", "br-", "veth", "virbr", "podman", "cni", "flannel")
 
 
 def _is_usable_lan_ip(value: str) -> bool:
@@ -34,18 +36,38 @@ def _primary_lan_ip() -> str | None:
 
 def _interface_ips() -> list[str]:
     found: list[str] = []
-    for command in (["ip", "-4", "-o", "addr", "show", "scope", "global"], ["ifconfig"]):
-        try:
-            output = subprocess.run(
-                command, capture_output=True, text=True, timeout=2, check=False
-            ).stdout
-        except (OSError, subprocess.SubprocessError):
-            continue
+    try:
+        output = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show", "scope", "global"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        ).stdout
+        for line in output.splitlines():
+            match = IP_ADDR_LINE.match(line.strip())
+            if not match:
+                continue
+            iface, addr = match.groups()
+            if iface.startswith(IGNORED_IFACE_PREFIXES):
+                continue
+            if _is_usable_lan_ip(addr) and addr not in found:
+                found.append(addr)
+        if found:
+            return found
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        output = subprocess.run(
+            ["ifconfig"], capture_output=True, text=True, timeout=2, check=False
+        ).stdout
         for match in IPV4_PATTERN.findall(output):
             if _is_usable_lan_ip(match) and match not in found:
                 found.append(match)
         if found:
             return found
+    except (OSError, subprocess.SubprocessError):
+        pass
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             candidate = str(info[4][0])
@@ -74,9 +96,15 @@ def pad_url(host: str, port: int, token: str) -> str:
 
 
 def render_qr_svg(url: str) -> str:
-    """Render a crisp inline SVG QR code for the tablet URL."""
+    """Render a scalable inline SVG QR code with a standard quiet zone."""
     buffer = io.BytesIO()
     segno.make(url, error="m").save(
-        buffer, kind="svg", xmldecl=False, border=2, scale=6, dark="#000000", light="#ffffff"
+        buffer,
+        kind="svg",
+        xmldecl=False,
+        omitsize=True,
+        border=4,
+        dark="#000000",
+        light="#ffffff",
     )
     return buffer.getvalue().decode("utf-8")

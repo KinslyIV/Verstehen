@@ -81,6 +81,7 @@ export function activate(ctx) {
 				</div>
 			</div>
 			<p class="dp-status" data-status role="status">Starting server…</p>
+			<p class="dp-hint" data-hint hidden></p>
 		`;
 
 		const qrWrap = container.querySelector('[data-qr]');
@@ -91,6 +92,7 @@ export function activate(ctx) {
 		const rotateBtn = container.querySelector('[data-rotate]');
 		const settingsBtn = container.querySelector('[data-settings]');
 		const statusEl = container.querySelector('[data-status]');
+		const hintEl = container.querySelector('[data-hint]');
 
 		let currentHost = '';
 		let currentUrl = '';
@@ -123,6 +125,10 @@ export function activate(ctx) {
 			} else {
 				setStatus(`Listening on port ${state.port} · Waiting for a drawing…`);
 			}
+			hintEl.hidden = !state.port;
+			hintEl.textContent = state.port
+				? `Unreachable from phone? Allow TCP port ${state.port} in your firewall.`
+				: '';
 		}
 
 		async function load(host = undefined, overrideMessage = null) {
@@ -216,8 +222,8 @@ export function activate(ctx) {
 			container.innerHTML = `
 				<form class="dp-settings-form">
 					<label class="dp-field">
-						<span>Fixed port <em>(0 = automatic)</em></span>
-						<input type="number" name="port" min="0" max="65535" step="1" value="0" />
+						<span>Port <em>(default 8766; 0 = automatic)</em></span>
+						<input type="number" name="port" min="0" max="65535" step="1" value="8766" />
 					</label>
 					<label class="dp-field">
 						<span>Advertised host or IP <em>(optional, e.g. Tailscale IP)</em></span>

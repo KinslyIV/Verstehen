@@ -6,10 +6,13 @@ from tempfile import NamedTemporaryFile
 from pydantic import BaseModel, Field, field_validator
 
 
+DEFAULT_PORT = 8766
+
+
 class PadSettings(BaseModel):
     """Saved network overrides for the drawing-pad LAN server."""
 
-    port: int = Field(default=0, ge=0, le=65535)
+    port: int = Field(default=DEFAULT_PORT, ge=0, le=65535)
     host: str = ""
 
     @field_validator("host")
