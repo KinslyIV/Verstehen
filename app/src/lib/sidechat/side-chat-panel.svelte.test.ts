@@ -70,7 +70,7 @@ test('an_empty_thread_asks_for_a_first_side_question', async () => {
 	const screen = await render(SideChatPanel, { feed: feedFor() });
 	await expect
 		.element(screen.getByRole('textbox', { name: 'Side question' }))
-		.toHaveAttribute('placeholder', 'Ask a side question…');
+		.toHaveAttribute('aria-placeholder', 'Ask a side question…');
 	await expect.element(screen.getByRole('button', { name: 'Send side question' })).toBeDisabled();
 	await expect
 		.element(screen.getByRole('button', { name: 'Retry answer' }))
@@ -124,7 +124,7 @@ test('a_failed_ask_keeps_the_question_in_the_draft', async () => {
 	await input.fill('What is slope?');
 	await screen.getByRole('button', { name: 'Send side question' }).click();
 	await expect.element(screen.getByText('Still answering')).toBeVisible();
-	await expect.element(input).toHaveValue('What is slope?');
+	await expect.element(input).toHaveTextContent('What is slope?');
 });
 
 test('drafts_are_kept_per_thread', async () => {
@@ -133,12 +133,12 @@ test('drafts_are_kept_per_thread', async () => {
 	const input = screen.getByRole('textbox', { name: 'Side question' });
 	await input.fill('Draft for b');
 	feed.open('a');
-	await expect.element(input).toHaveValue('');
+	await expect.element(input).toHaveTextContent('');
 	await input.fill('Draft for a');
 	feed.goToCurrentStep();
-	await expect.element(input).toHaveValue('Draft for b');
+	await expect.element(input).toHaveTextContent('Draft for b');
 	feed.open('a');
-	await expect.element(input).toHaveValue('Draft for a');
+	await expect.element(input).toHaveTextContent('Draft for a');
 });
 
 test('go_to_current_step_appears_only_off_the_current_segment', async () => {
@@ -201,7 +201,9 @@ test('a_pasted_image_attaches_to_the_side_question', async () => {
 		bubbles: true,
 		cancelable: true
 	});
-	screen.getByRole('textbox', { name: 'Side question' }).element().dispatchEvent(paste);
+	const input = screen.getByRole('textbox', { name: 'Side question' });
+	await expect.element(input).toBeInTheDocument();
+	input.element().dispatchEvent(paste);
 	expect(paste.defaultPrevented).toBe(true);
 	await expect.element(screen.getByTestId('composer-image')).toBeVisible();
 });

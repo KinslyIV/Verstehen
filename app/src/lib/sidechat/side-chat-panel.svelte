@@ -11,6 +11,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
+	import LearnerMarkdown from '#lib/markdown/learner-markdown.svelte';
+	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import { dragOverFiles, dropFiles, pasteImages } from '#lib/session/composer-images.svelte.js';
 	import MessageImages from '#lib/session/message-images.svelte';
 	import PendingImages from '#lib/session/pending-images.svelte';
@@ -19,7 +21,7 @@
 
 	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
 	const images = $derived(feed.images);
-	let input = $state<HTMLTextAreaElement | null>(null);
+	let input = $state<MarkdownInput | null>(null);
 	let imageInput = $state<HTMLInputElement | null>(null);
 	const canSend = $derived(
 		(feed.draft.trim() !== '' || images.items.length > 0) &&
@@ -97,7 +99,7 @@
 										{quote}
 									</blockquote>{/each}
 								{#if message.text.trim() || !message.images?.length}
-									<p class="font-medium whitespace-pre-wrap">{message.text}</p>
+									<LearnerMarkdown content={message.text} class="font-medium" />
 								{/if}
 							</div>
 						{/if}
@@ -159,17 +161,16 @@
 				ondrop={(event) => dropFiles(event, attach)}
 			>
 				<PendingImages {images} {acceptsImages} />
-				<InputGroup.Textarea
-					bind:ref={input}
+				<MarkdownInput
+					bind:this={input}
 					value={feed.draft}
-					oninput={(event) => feed.setDraft(event.currentTarget.value)}
+					oninput={(text) => feed.setDraft(text)}
 					onkeydown={keydown}
 					aria-label="Side question"
 					data-testid="side-thread-input"
-					rows={1}
 					maxlength={SIDE_QUESTION_MAX_CHARS}
 					placeholder={placeholder(feed.pendingQuote !== undefined, feed.messages.length)}
-					class="min-h-10"
+					class="max-h-60 min-h-10"
 				/>
 				<InputGroup.Addon align="block-end" class="justify-end">
 					<input

@@ -76,13 +76,13 @@ test('practice-session', async ({ page, request }) => {
 	await expect(dock).toBeHidden();
 	await page.screenshot({ path: test.info().outputPath('collapsed.png'), animations: 'disabled' });
 	await bar.click();
-	await expect(field).toHaveValue('Bring down the exponent');
+	await expect(field).toHaveText('Bring down the exponent');
 
 	const desktop = page.viewportSize()!;
 	await page.setViewportSize({ width: 360, height: 780 });
 	await expect(page.getByTestId('phone-heading')).toBeVisible();
 	await expect(field).toBeInViewport({ ratio: 1 });
-	await expect(field).toHaveValue('Bring down the exponent');
+	await expect(field).toHaveText('Bring down the exponent');
 	await expect(dock.getByText(/Differentiate/)).toBeInViewport();
 	await expectSubmitInsideDock(dock);
 	await page.screenshot({
@@ -91,7 +91,7 @@ test('practice-session', async ({ page, request }) => {
 	});
 	await page.setViewportSize(desktop);
 	await expect(page.getByTestId('phone-heading')).toBeHidden();
-	await expect(field).toHaveValue('Bring down the exponent');
+	await expect(field).toHaveText('Bring down the exponent');
 
 	// Esc opens the discard confirmation; Cancel keeps the problem.
 	await page.keyboard.press('Escape');

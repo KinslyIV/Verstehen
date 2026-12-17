@@ -4,6 +4,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import Nodes from '#lib/markdown/nodes.svelte';
 	import {
 		clearDockHeight,
@@ -68,7 +69,7 @@
 		images?: ComposerImages;
 		acceptsImages?: boolean;
 	} = $props();
-	let field = $state<HTMLTextAreaElement | null>(null);
+	let field = $state<MarkdownInput | null>(null);
 	let root = $state<HTMLDivElement | null>(null);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let body = $state<HTMLDivElement | null>(null);
@@ -236,8 +237,8 @@
 							onremove={(index) => onremovereference?.(index)}
 						/>
 						{#if images}<PendingImages {images} {acceptsImages} />{/if}
-						<InputGroup.Textarea
-							bind:ref={field}
+						<MarkdownInput
+							bind:this={field}
 							bind:value={thinking}
 							aria-label="Your thinking"
 							placeholder="Work here, think out loud."

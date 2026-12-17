@@ -2,6 +2,7 @@
 	import type { Reference, UserImage } from '#lib/api/client.js';
 	import ReferenceCard from '#lib/references/reference-card.svelte';
 	import MessageImages from '#lib/session/message-images.svelte';
+	import LearnerMarkdown from '#lib/markdown/learner-markdown.svelte';
 
 	let {
 		text,
@@ -19,5 +20,5 @@
 			{#each references as reference, index (index)}<ReferenceCard {reference} />{/each}
 		</div>{/if}
 	{#if images.length}<div class="mt-1"><MessageImages {images} align="start" /></div>{/if}
-	{#if text}<p class="mt-1 whitespace-pre-wrap text-foreground/80">{text}</p>{/if}
+	{#if text}<LearnerMarkdown content={text} class="mt-1 text-foreground/80" />{/if}
 </div>
