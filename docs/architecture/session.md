@@ -19,6 +19,7 @@ Backend, `backend/src/verstehen/session/`:
 | `antigravity_turn.py` | `AgyTurn`: one session turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
 | `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our session and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
 | `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, ~100 ms coalescing), `RuntimeRegistry` |
+| `rewind.py` | `RewindService`: what reverting a learner action deletes, and the confirmed, permanent rewind ([below](#rewind)) |
 | `projection.py` | `to_llm_messages`: the one place deciding what the model sees; `retry_drops` and `side_budget_retry_drops` |
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
 | `delivery.py` | `DeliveryService`: restores saved deliveries and starts wake turns for idle sessions |
@@ -48,6 +49,7 @@ Frontend, `app/src/`:
 | `lib/session/session-rows.svelte.ts` | `SessionRows`: the sidebar's rows; one full read to start or recover, then one row read per changed session, one round at a time |
 | `lib/files/note-edits.ts`, `note-ai-popover.svelte` | Inline Notes AI: capturing the selection as Markdown and applying a reply in one transaction; the prompt, preview and refine popover |
 | `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`copy-path-button.svelte`), tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); quote chips and cards live in `lib/references/` (`reference-chips.svelte` in the composer and both docks; `reference-card.svelte` in learner messages, answered cards and thinking cards; read-only everywhere, they do not open the file), and `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` use them |
+| `lib/session/revertible.svelte`, `revert-button.svelte`, `revert-dialog.svelte`, `revert-losses.ts`, `restored-input.ts` | Revert on a learner action, its confirmation, and reading the reverted input back as a draft |
 | `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
 
 ## How it works
@@ -285,6 +287,38 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   kept tail starts and `details.last_summarized_entry_id` where the UI draws "Context compacted".
 - **The projection** sends the summary first, then entries from the kept entry on, skipping every
   compaction marker. A missing kept entry replays the full history.
+
+## Rewind
+
+Reverting a learner action returns the session to just before it, for good. Targets are learner
+messages, submitted or dismissed questions, `practice-thinking`, `practice-next`,
+`problem-dismissed`, a queued steer, and a side question (`thread_id` set).
+
+1. **Preview.** `POST …/rewind/preview` returns the counts shown in the confirmation and a
+   `version`: a hash of exactly what would go (entries, side threads, jobs, steers, the running turn).
+2. **Confirm.** `POST …/rewind` takes a `request_id`, the target and that version. A known
+   `request_id` succeeds without deleting more; a different version returns 409 `rewind_stale` with
+   the new preview and deletes nothing. A running compaction or starting handoff is waited for.
+3. **Stop dependent work.** `SessionRuntime.rewinding` blocks turns, steers and dismissals. The
+   extraction, the running turn and affected side answers are stopped and awaited, so whatever they
+   save is deleted too. Reverting a steer the turn has not taken yet only withdraws that steer.
+4. **Delete** in one transaction (`store/rewinds.py`): the target and everything after it, side
+   threads anchored there, and jobs dispatched there. A checkpoint survives when its
+   `last_summarized_entry_id` does. Tombstones stop late writes; a surviving job whose delivered
+   result was deleted becomes deliverable again.
+
+- **State follows the history.** Phase, plan, assessment and the active problem are derived from the
+  surviving entries. Codex threads and side-lesson snapshots check their own prefix; the Antigravity
+  conversation is closed.
+- **No model call.** `awaiting_learner` (no entry since the newest lesson rewind) holds wakes,
+  handoff recovery and `continue` until the learner acts.
+- **Derived marker ids are never reused.** A deleted `steer_…` or `exchange_…` id gets a suffix
+  (`unused_id`), since its tombstone would refuse it.
+- **Stays:** session id, title, model, folder, attachments, usage, files, notes, settings and
+  committed graph changes. Extraction coverage is by content fingerprint, so it needs no change.
+- **The page** replaces its transcript when the record's `rewinds` count grows and ignores a record
+  with a lower one. It restores the input from the entries it held before the rewind; later siblings
+  of a reverted answer come back as drafts too, without their grading.
 
 ## Projection details
 

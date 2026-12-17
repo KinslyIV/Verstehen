@@ -1,0 +1,64 @@
+[
+	{
+		"role": "teacher",
+		"title": "Slopes",
+		"text": "Two quick questions.",
+		"tool_calls": [
+			{
+				"name": "probe",
+				"id": "q1",
+				"arguments": {
+					"question": "What is the slope of a flat line?",
+					"options": [
+						{
+							"label": "Zero",
+							"value": "r"
+						},
+						{
+							"label": "One",
+							"value": "w"
+						}
+					],
+					"correctAnswer": "r",
+					"explanation": "Because it is."
+				}
+			},
+			{
+				"name": "probe",
+				"id": "q2",
+				"arguments": {
+					"question": "What is the slope of y = x?",
+					"options": [
+						{
+							"label": "One",
+							"value": "r"
+						},
+						{
+							"label": "Two",
+							"value": "w"
+						}
+					],
+					"correctAnswer": "r",
+					"explanation": "Because it is."
+				}
+			}
+		]
+	},
+	{
+		"role": "teacher",
+		"text": "The first one needs another look."
+	},
+	{
+		"role": "teacher",
+		"text": "Both are right now."
+	},
+	{
+		"role": "teacher",
+		"text": "This long reply is never finished because the learner reverts it.",
+		"delay_ms": 4000
+	},
+	{
+		"role": "teacher",
+		"text": "A fresh reply to the edited message."
+	}
+]

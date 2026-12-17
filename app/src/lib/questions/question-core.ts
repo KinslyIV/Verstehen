@@ -242,6 +242,25 @@ export function buildAnswer(question: Question, request: AnswerRequest): Questio
 	return answer;
 }
 
+/** A submitted answer as the draft it came from, without its grading. */
+export function draftOfAnswer(question: Question, answer: QuestionAnswer): QuestionDraft {
+	const values = question.options.map(({ value }) => value);
+	const picked = answer.answers.map(({ value }) => values.indexOf(value)).filter((i) => i >= 0);
+	const confidence = CONFIDENCE_STOPS.findIndex((stop) => stop === answer.confidence);
+	return {
+		selection: {
+			selected: new Set(picked),
+			otherSelected: !!answer.other,
+			dontKnow: answer.dont_know
+		},
+		thinking: answer.thinking ?? answer.note ?? '',
+		readingThinking: answer.reading_thinking ?? '',
+		other: answer.other ?? '',
+		text: answer.text ?? '',
+		confidenceIndex: confidence < 0 ? DEFAULT_CONFIDENCE_INDEX : confidence
+	};
+}
+
 export function dismissedAnswer(kind: QuestionKind, questionText: string): QuestionAnswer {
 	return {
 		kind,

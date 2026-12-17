@@ -21,18 +21,33 @@ SYNCED_SETTINGS_KEYS = frozenset(
 )
 
 SESSION_OWNED_ENTITIES = frozenset(
-    {"session", "entry", "side_thread", "side_exchange", "job", "artifact_view"}
+    {
+        "session",
+        "entry",
+        "side_thread",
+        "side_exchange",
+        "job",
+        "artifact_view",
+        "rewind",
+    }
 )
 
 ACTIVE_SYNC_LOG_PREDICATE = (
     "NOT (sync_log.entity IN "
-    "('session', 'entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
+    "('session', 'entry', 'side_thread', 'side_exchange', 'job', 'artifact_view', 'rewind') "
     "AND NOT (sync_log.entity = 'session' AND sync_log.op = 'delete') "
     "AND sync_log.session_id IS NOT NULL "
     "AND EXISTS (SELECT 1 FROM sync_tombstones t "
-    "WHERE t.entity = 'session' AND t.entity_id = sync_log.session_id))"
+    "WHERE t.entity = 'session' AND t.entity_id = sync_log.session_id)) "
+    "AND NOT (sync_log.entity IN "
+    "('entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
+    "AND EXISTS (SELECT 1 FROM sync_tombstones t WHERE "
+    "(t.entity = CASE sync_log.entity WHEN 'artifact_view' THEN 'entry' ELSE sync_log.entity END "
+    "AND t.entity_id = sync_log.entity_id) "
+    "OR (sync_log.entity = 'side_exchange' AND t.entity = 'side_thread' "
+    "AND t.entity_id = substr(sync_log.entity_id, 1, instr(sync_log.entity_id, ':') - 1))))"
 )
-"""SQL that hides a tombstoned session's rows; they stay stored so origin sequences never repeat."""
+"""SQL that hides rows of a deleted session or rewound content; they stay stored so origin sequences never repeat."""
 
 GRAPH_LEDGER_TABLES = (
     "graph_nodes",

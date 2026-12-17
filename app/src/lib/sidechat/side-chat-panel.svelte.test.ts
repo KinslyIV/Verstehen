@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
+import { rewindPreview } from '#lib/session/revert-fixtures.js';
 import { SideChatFeed } from './feed.svelte.js';
 import SideChatPanel from './side-chat-panel.svelte';
 
@@ -12,7 +13,9 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	stopSideChat: vi.fn(),
 	setSideChatShare: vi.fn(),
 	uploadImage: vi.fn(),
-	getImage: vi.fn()
+	getImage: vi.fn(),
+	previewRewind: vi.fn(),
+	rewindSession: vi.fn()
 }));
 const sent: api.UserImage = { sha256: 'e'.repeat(64), extension: 'png', width: 20, height: 10 };
 const png = () => new File([new Uint8Array(4)], 'a.png', { type: 'image/png' });
@@ -331,4 +334,29 @@ test('overlapping_toggle_failures_roll_back_to_the_last_confirmed_state', async 
 	failFirst(new Error('offline'));
 	await expect.element(toggle).toBeChecked();
 	expect(api.setSideChatShare).toHaveBeenCalledTimes(1);
+});
+
+test('a_reverted_side_question_returns_to_its_thread_draft_with_quote_and_images', async () => {
+	const question = { ...user('Why?'), quotes: ['The passage'], images: [sent] };
+	const feed = feedFor([thread('b', [user('Earlier'), question, helper('Because')])]);
+	vi.mocked(api.previewRewind).mockResolvedValue(rewindPreview({ side_messages: 2 }));
+	vi.mocked(api.rewindSession).mockResolvedValue(null);
+	vi.mocked(api.getSideChats).mockResolvedValue({
+		threads: [thread('b', [user('Earlier')])],
+		answering: {}
+	});
+	const screen = await render(SideChatPanel, { feed });
+	const revert = screen.getByRole('button', { name: 'Revert this side question' }).last();
+	(revert.element() as HTMLElement).focus();
+	await revert.click();
+	await expect.element(screen.getByTestId('revert-losses')).toHaveTextContent('2 side messages');
+	await screen.getByRole('button', { name: 'Revert', exact: true }).click();
+	await expect.element(screen.getByText('Because')).not.toBeInTheDocument();
+	const field = screen.getByRole('textbox', { name: 'Side question' });
+	await expect.element(field).toHaveValue('Why?');
+	await expect.element(field).toHaveFocus();
+	await expect.element(screen.getByTestId('side-pending-quote')).toHaveTextContent('The passage');
+	expect(feed.images.uploaded).toEqual([sent]);
+	const target = { entry_id: 'Why?', thread_id: 'side_b' };
+	expect(api.rewindSession).toHaveBeenCalledWith('one', expect.any(String), target, 'v');
 });

@@ -13,6 +13,7 @@
 	import type { Reference } from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { MAX_REFERENCES } from '#lib/references/reference.js';
+	import RevertButton from '#lib/session/revert-button.svelte';
 	import ReferenceChips from '#lib/references/reference-chips.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { isPlainEnterOutsideFields } from '#lib/questions/keyboard.js';
@@ -30,6 +31,7 @@
 		disabled = false,
 		placeholder = 'What do you want to learn?',
 		queuedSteers = [],
+		onrevertsteer,
 		nextReady = false,
 		references = [],
 		onremovereference,
@@ -49,6 +51,7 @@
 		disabled?: boolean;
 		placeholder?: string;
 		queuedSteers?: { id: string; text: string }[];
+		onrevertsteer?: (id: string) => void;
 		nextReady?: boolean;
 		references?: Reference[];
 		onremovereference?: (index: number) => void;
@@ -127,12 +130,18 @@
 			data-testid="queued-steers"
 			class="flex flex-col items-end gap-0.5 pr-4 pb-1"
 		>
-			{#each queuedSteers as steer (steer.id)}<span
-					title={steer.text}
-					class="block max-w-60 truncate text-xs text-muted-foreground/70"
+			{#each queuedSteers as steer (steer.id)}<div
+					class="group/revert flex items-center gap-1 outline-none"
+					tabindex="-1"
 				>
-					{steer.text}
-				</span>{/each}
+					{#if onrevertsteer}<RevertButton
+							action="this queued message"
+							onrevert={() => onrevertsteer(steer.id)}
+						/>{/if}
+					<span title={steer.text} class="block max-w-60 truncate text-xs text-muted-foreground/70">
+						{steer.text}
+					</span>
+				</div>{/each}
 		</div>{/if}
 	<InputGroup.Root
 		class="rounded-xl border-border bg-card p-2 shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0"

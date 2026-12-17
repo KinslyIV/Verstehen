@@ -72,6 +72,8 @@
 	import { questionNeedsReveal } from '#lib/questions/question-input.js';
 	import type { PendingQuestion } from '#lib/questions/pending.js';
 	import type { Reference, UserImage } from '#lib/api/client.js';
+	import Revertible from '#lib/session/revertible.svelte';
+	import RevertDialog from '#lib/session/revert-dialog.svelte';
 	import Composer from './composer.svelte';
 	import StatsBar from './stats-bar.svelte';
 	import ModelControls from './model-controls.svelte';
@@ -148,6 +150,8 @@
 	let lesson = $state<HTMLElement | null>(null);
 	let expanded = $state(true);
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
+	/** The learner action waiting for its revert confirmation. */
+	let revertId = $state<string>();
 	let previousHeight = 0;
 	let previousContentHeight = 0;
 	let dockHeight = $state(0);
@@ -259,7 +263,11 @@
 	function requestAbort(): boolean {
 		const target = escAbortTarget({
 			overlay:
-				!!abortTarget || controller.setupOpen || controller.modelMenuOpen || hasOpenOverlay(),
+				!!abortTarget ||
+				!!revertId ||
+				controller.setupOpen ||
+				controller.modelMenuOpen ||
+				hasOpenOverlay(),
 			pending: !!pending,
 			problem: !!controller.activeProblem,
 			busy: controller.busy
@@ -443,6 +451,7 @@
 											createdAt={entry.created_at}
 											references={entry.references}
 											images={entry.images}
+											onrevert={() => (revertId = entry.entry_id)}
 										/>
 									</Scroller.Item>
 								{:else if entry.kind === 'assistant'}
@@ -541,20 +550,38 @@
 								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-thinking' && entry.display}
 									{@const text = asObject(entry.details)?.text}
 									<Scroller.Item>
-										<ThinkingCard
-											text={typeof text === 'string' ? text : entry.content}
-											references={savedReferences(entry.details)}
-											images={savedImages(entry.details)}
-										/>
+										<Revertible action="this work" onrevert={() => (revertId = entry.entry_id)}>
+											<ThinkingCard
+												text={typeof text === 'string' ? text : entry.content}
+												references={savedReferences(entry.details)}
+												images={savedImages(entry.details)}
+											/>
+										</Revertible>
 									</Scroller.Item>
 								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-next' && entry.display}
 									<Scroller.Item>
-										<p
-											data-testid="practice-next-line"
-											class="flex items-center justify-center gap-1.5 py-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+										<Revertible action="Next problem" onrevert={() => (revertId = entry.entry_id)}>
+											<p
+												data-testid="practice-next-line"
+												class="flex items-center justify-center gap-1.5 py-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+											>
+												<ArrowRight class="size-3" aria-hidden="true" /> Next problem
+											</p>
+										</Revertible>
+									</Scroller.Item>
+								{:else if entry.kind === 'marker' && entry.marker_type === 'problem-dismissed' && entry.display}
+									<Scroller.Item>
+										<Revertible
+											action="discarding this problem"
+											onrevert={() => (revertId = entry.entry_id)}
 										>
-											<ArrowRight class="size-3" aria-hidden="true" /> Next problem
-										</p>
+											<p
+												data-testid="problem-dismissed-line"
+												class="py-1 text-center text-xs font-medium tracking-wide text-muted-foreground uppercase"
+											>
+												Problem discarded
+											</p>
+										</Revertible>
 									</Scroller.Item>
 								{:else if entry.kind === 'marker' && entry.marker_type === 'probe-handoff' && entry.display && !controller.isPractice && !controller.isChat}
 									<Scroller.Item><PhaseDivider phase="plan" /></Scroller.Item>
@@ -586,7 +613,9 @@
 									<Scroller.Item
 										messageId={tickIds.has(entry.entry_id!) ? entry.entry_id : undefined}
 									>
-										<AnsweredCard {...card} cacheId={entry.entry_id} />
+										<Revertible action="this answer" onrevert={() => (revertId = entry.entry_id)}>
+											<AnsweredCard {...card} cacheId={entry.entry_id} />
+										</Revertible>
 									</Scroller.Item>
 								{/if}
 								{#each Array(dividers.momentsAfter.get(entry.entry_id!) ?? 0).keys() as moment (moment)}
@@ -814,6 +843,7 @@
 							? 'Ask anything, or press Enter for the next one.'
 							: 'Ask, answer, or steer the lesson…'}
 						queuedSteers={controller.queuedSteers}
+						onrevertsteer={(id) => (revertId = id)}
 						references={controller.pendingReferences}
 						onremovereference={(index) => controller.removeReference(index)}
 						images={controller.images}
@@ -839,6 +869,20 @@
 				busy={controller.busy}
 				onclose={() => (abortTarget = undefined)}
 				onconfirm={confirmAbort}
+			/>
+		{/if}
+		{#if revertId}
+			{@const target = revertId}
+			<RevertDialog
+				openWork={controller.losesOpenWork(target)}
+				preview={() => controller.previewRevert(target)}
+				revert={(version, requestId) => controller.revert(target, version, requestId)}
+				onclose={async (reverted) => {
+					revertId = undefined;
+					if (!reverted) return;
+					await expand();
+					controller.focusInput();
+				}}
 			/>
 		{/if}
 		<LessonSelection

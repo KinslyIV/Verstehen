@@ -90,6 +90,11 @@ table cell).
 - **The helper's own size check** is separate and runs only when the model's context limit is
   known.
 
+- **Rewind.** Reverting a side question deletes it and what follows in that thread only, and discards
+  a running answer. Exchanges the tutor already received stay in its history without a correction;
+  undelivered ones are never sent. A main rewind deletes the threads anchored to deleted segments and
+  keeps the others whole ([session](session.md#rewind)).
+
 ## Data and events
 
 - Tables: `side_threads` (with `share_with_tutor`), `side_exchanges` (primary key `(thread_id, id)`).

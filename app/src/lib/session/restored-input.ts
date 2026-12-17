@@ -1,0 +1,64 @@
+import type { Entry, QuestionAnswer, Reference, UserImage } from '#lib/api/client.js';
+import { questionCallsOf } from '#lib/questions/pending.js';
+import { draftOfAnswer, type QuestionDraft } from '#lib/questions/question-core.js';
+import { asObject } from '#lib/questions/question-input.js';
+
+/** One submitted input, as it goes back into its field. */
+export interface SentInput {
+	text: string;
+	references: Reference[];
+	images: UserImage[];
+}
+
+/** What a revert puts back: a message, a problem's work, or each reopened question's answer by key. */
+export interface RestoredInput {
+	message?: SentInput;
+	thinking?: SentInput & { problemCallId: string };
+	answers: { key: string; draft: QuestionDraft; references: Reference[]; images: UserImage[] }[];
+}
+
+/** Read the reverted action's input, and its later siblings' answers, from the history before the revert. */
+export function restoredInput(entries: Entry[], entryId: string): RestoredInput {
+	const at = entries.findIndex((entry) => entry.entry_id === entryId);
+	const target = entries[at];
+	if (target?.kind === 'user')
+		return {
+			message: {
+				text: target.text,
+				references: target.references ?? [],
+				images: target.images ?? []
+			},
+			answers: []
+		};
+	if (target?.kind === 'marker' && target.marker_type === 'practice-thinking') {
+		const details = asObject(target.details) as
+			(Partial<SentInput> & { problem_call_id?: string }) | undefined;
+		if (!details?.problem_call_id) return { answers: [] };
+		return {
+			thinking: {
+				problemCallId: details.problem_call_id,
+				text: details.text ?? '',
+				references: details.references ?? [],
+				images: details.images ?? []
+			},
+			answers: []
+		};
+	}
+	if (target?.kind !== 'tool_result') return { answers: [] };
+	const reopened = questionCallsOf(entries.slice(0, at));
+	const answers: RestoredInput['answers'] = [];
+	for (const entry of entries.slice(at)) {
+		if (entry.kind === 'assistant') break;
+		if (entry.kind !== 'tool_result' || entry.is_error) continue;
+		const call = reopened.find(({ toolCallId }) => toolCallId === entry.tool_call_id);
+		const answer = asObject(entry.details) as unknown as QuestionAnswer | undefined;
+		if (!call?.question || !answer?.kind || answer.dismissed) continue;
+		answers.push({
+			key: call.key,
+			draft: draftOfAnswer(call.question, answer),
+			references: answer.references ?? [],
+			images: answer.images ?? []
+		});
+	}
+	return { answers };
+}

@@ -6,6 +6,8 @@ import {
 	getSession,
 	getSessionCoverage,
 	postInput,
+	previewRewind,
+	rewindSession,
 	setArtifactView,
 	steerSession,
 	streamTurn,
@@ -14,9 +16,11 @@ import {
 	type DismissInput,
 	type ModelPick,
 	type QuestionAnswer,
+	type RewindPreview,
 	type SessionDetail,
 	type TurnEvent,
-	type TurnInput
+	type TurnInput,
+	type UserImage
 } from '#lib/api/client.js';
 
 import {
@@ -40,6 +44,7 @@ import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
+import { restoredInput, type RestoredInput, type SentInput } from './restored-input.js';
 import { phaseTimeline } from '#lib/teaching/phases.js';
 import { planFromResult, type Plan } from '#lib/teaching/plan.js';
 import { dismissedAnswer, type QuestionDraft } from '#lib/questions/question-core.js';
@@ -151,7 +156,7 @@ export class SessionController {
 	notes = $state.raw<SessionNotesController | null>(null);
 	/** The open question's unsubmitted text, mirrored by the dock for side asks. */
 	working = '';
-	private steers = $state<{ id: string; text: string }[]>([]);
+	private steers = $state<(SentInput & { id: string })[]>([]);
 	/** Steers sent mid-turn that have not yet landed in the thread. */
 	queuedSteers = $derived(
 		this.steers.filter((steer) => !this.entries.some((entry) => entry.entry_id === steer.id))
@@ -161,6 +166,9 @@ export class SessionController {
 	private lifetime = new AbortController();
 	private coverageTimer: ReturnType<typeof setTimeout> | undefined;
 	private consuming = false;
+	private reverting = false;
+	/** The input a revert puts back once the shortened history arrives; kept if its reply was lost. */
+	private restoring?: { entryId: string; input: RestoredInput };
 	constructor(
 		readonly id: string,
 		private pollMs = 500,
@@ -176,8 +184,10 @@ export class SessionController {
 
 	adoptRecord(record: SessionDetail): void {
 		const ids = new SvelteSet(record.entries.map((entry) => entry.entry_id));
-		if (this.saved.some((entry) => !ids.has(entry.entry_id))) return;
-		const watched = this.record !== undefined;
+		const rewinds = (record.rewinds ?? 0) - (this.record?.rewinds ?? 0);
+		const shortened = this.saved.some((entry) => !ids.has(entry.entry_id));
+		if (rewinds < 0 || (shortened && rewinds === 0)) return;
+		const watched = this.record !== undefined && !shortened;
 		this.record =
 			record.kind === 'code' && this.record
 				? { ...record, coverage: this.record.coverage }
@@ -188,6 +198,12 @@ export class SessionController {
 		if (!this.files && clientMode() !== 'remote') this.files = new SessionFilesController(this.id);
 		if (!this.notes && clientMode() !== 'remote') this.notes = new SessionNotesController(this.id);
 		this.saved = record.entries;
+		if (shortened) {
+			this.live = [];
+			this.steers = [];
+			this.streamingEntryId = undefined;
+			this.side.leaveDeleted(ids);
+		}
 		this.live = this.live.filter(
 			(entry) => !ids.has(entry.entry_id) && (record.turn_in_flight || entry.kind !== 'tool_result')
 		);
@@ -224,6 +240,83 @@ export class SessionController {
 				delete this.dockImages[key];
 			}
 		}
+		if (this.restoring && !ids.has(this.restoring.entryId) && rewinds > 0) {
+			this.restore(this.restoring.input);
+			this.restoring = undefined;
+		}
+	}
+
+	/** What reverting this action would delete; nothing changes yet. */
+	previewRevert(entryId: string): Promise<RewindPreview> {
+		return previewRewind(this.id, { entry_id: entryId });
+	}
+
+	/** Whether reverting this action loses what is typed in the open question's or problem's field. */
+	losesOpenWork(entryId: string): boolean {
+		if (this.pendingQuestion) return true;
+		if (!this.activeProblem || !this.thinkingDraft.trim()) return false;
+		const ids = this.entries.map((entry) => entry.entry_id);
+		return ids.indexOf(entryId) < ids.indexOf(this.activeProblem.entryId);
+	}
+
+	/** Reverts a confirmed action and puts its input back. Returns a new preview if the history changed. */
+	async revert(entryId: string, version: string, requestId: string): Promise<RewindPreview | null> {
+		if (this.restoring?.entryId !== entryId) {
+			const steer = this.queuedSteers.find(({ id }) => id === entryId);
+			const input = steer ? { message: steer, answers: [] } : restoredInput(this.entries, entryId);
+			this.restoring = { entryId, input };
+		}
+		this.reverting = true;
+		try {
+			const stale = await rewindSession(this.id, requestId, { entry_id: entryId }, version);
+			if (stale) {
+				this.restoring = undefined;
+				return stale;
+			}
+			this.steers = this.steers.filter(({ id }) => id !== entryId);
+			this.automaticContinuationBlocked = false;
+			const record = await this.refresh();
+			if (!record.turn_in_flight) this.error = record.turn_error ?? this.savedFailure(record);
+			return null;
+		} catch (error) {
+			if (error instanceof ApiError) this.restoring = undefined;
+			throw error;
+		} finally {
+			this.reverting = false;
+		}
+	}
+
+	/** Puts reverted input back in its field, before anything typed there since. */
+	private restore({ message, thinking, answers }: RestoredInput): void {
+		if (message) {
+			this.restoreSubmission(message.text, message.references);
+			this.images.addUploaded(message.images);
+		}
+		if (thinking) {
+			const owner = thinking.problemCallId;
+			const typed = this.thinkingDrafts.get(owner);
+			this.thinkingDrafts.set(owner, [thinking.text, typed].filter(Boolean).join('\n\n'));
+			this.restoreToDock(owner, thinking.references, thinking.images);
+		}
+		for (const { key, draft, references, images } of answers) {
+			this.questionDrafts.set(key, draft);
+			this.restoreToDock(key, references, images);
+		}
+	}
+
+	/** Moves focus to the field that now takes input. */
+	focusInput(): void {
+		if (this.dockOwner) this.dockFocusToken++;
+		else this.composerFocusToken++;
+	}
+
+	private restoreToDock(owner: string, references: Reference[], images: UserImage[]): void {
+		if (references.length) {
+			const waiting = this.dockQuotes.get(owner) ?? [];
+			const restored = references.filter((r) => !waiting.some((known) => sameReference(known, r)));
+			this.dockQuotes.set(owner, [...restored, ...waiting]);
+		}
+		if (images.length) this.dockImagesFor(owner).addUploaded(images);
 	}
 
 	private updatePlan(watched: boolean): void {
@@ -294,6 +387,8 @@ export class SessionController {
 			this.setupOpen ||
 			this.notice ||
 			this.lifetime.signal.aborted ||
+			this.reverting ||
+			this.record?.awaiting_learner ||
 			questionCallsOf(this.saved).length > 0
 		)
 			return;
@@ -446,7 +541,7 @@ export class SessionController {
 		const references = [...this.pendingReferences];
 		const sent = this.images.take();
 		const images = sent.map((item) => item.image);
-		const steer = { id: `steer_${crypto.randomUUID()}`, text };
+		const steer = { id: `steer_${crypto.randomUUID()}`, text, references, images };
 		this.draft = '';
 		this.pendingReferences = [];
 		this.steers.push(steer);

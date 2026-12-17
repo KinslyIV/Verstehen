@@ -3,6 +3,7 @@ import { SessionController } from './controller.svelte';
 import * as api from '#lib/api/client.js';
 import { live } from '#lib/api/live.svelte.js';
 import { models } from '#lib/models/catalog.svelte.js';
+import { rewindPreview } from './revert-fixtures.js';
 import { emptyDraft } from '#lib/questions/question-core.js';
 import { questionBatch, questionResult } from '#lib/questions/question-fixtures.js';
 import {
@@ -26,7 +27,9 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	getSession: vi.fn(),
 	postInput: vi.fn(),
 	streamTurn: vi.fn(),
-	uploadImage: vi.fn()
+	uploadImage: vi.fn(),
+	previewRewind: vi.fn(),
+	rewindSession: vi.fn()
 }));
 const record = (
 	entries: api.Entry[] = [],
@@ -50,6 +53,7 @@ beforeEach(() => {
 	vi.mocked(api.dismissQuestion).mockReset().mockResolvedValue(false);
 	vi.mocked(api.postInput).mockReset().mockResolvedValue();
 	vi.mocked(api.streamTurn).mockReset().mockResolvedValue(true);
+	vi.mocked(api.rewindSession).mockReset().mockResolvedValue(null);
 	controller = new SessionController('one', 1, 20);
 });
 afterEach(() => controller.dispose());
@@ -1367,4 +1371,160 @@ test('images_for_side_chat_join_the_open_thread_and_are_refused_without_one', as
 		ok: false,
 		reason: 'Code sessions do not have Side Chat.'
 	});
+});
+
+const learner = (id: string, text: string): api.Entry => ({ kind: 'user', entry_id: id, text });
+const answerOf = (id: string, details: Partial<api.QuestionAnswer> = {}) =>
+	questionResult(id, {
+		kind: 'quiz',
+		question_text: 'Which number is even?',
+		dont_know: false,
+		answers: [{ index: 1, label: 'Two', value: 'two' }],
+		confidence: 50,
+		thinking: 'It halves',
+		correct: true,
+		answered_at: '2026-12-17T00:00:00Z',
+		...details
+	} as never);
+/** Load `before`, then serve `after` as the history one rewind later. */
+async function loadThenRewind(before: api.Entry[], after: api.Entry[]) {
+	vi.mocked(api.getSession).mockResolvedValue(record(before));
+	await controller.load();
+	vi.mocked(api.rewindSession).mockImplementation(async () => {
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record(after),
+			rewinds: 1,
+			awaiting_learner: true
+		});
+		return null;
+	});
+}
+
+test('a_reverted_message_returns_to_the_composer_before_what_was_typed_since', async () => {
+	const image: api.UserImage = { sha256: 'a'.repeat(64), extension: 'png', width: 1, height: 1 };
+	const quote = { entry_id: 'u1', text: 'quoted' } as unknown as api.Reference;
+	const sent = { ...learner('u2', 'Second'), images: [image], references: [quote] } as api.Entry;
+	await loadThenRewind([learner('u1', 'First'), sent], [learner('u1', 'First')]);
+	controller.draft = 'Typed';
+	expect(await controller.revert('u2', 'v', 'r')).toBeNull();
+	expect(controller.entries.map((entry) => entry.entry_id)).toEqual(['u1']);
+	expect(controller.draft).toBe('Second\n\nTyped');
+	expect(controller.images.uploaded).toEqual([image]);
+	expect(controller.pendingReferences).toEqual([quote]);
+	expect(api.postInput).not.toHaveBeenCalled();
+});
+test('a_reverted_answer_and_its_later_siblings_reopen_as_ungraded_drafts', async () => {
+	const batch = questionBatch('q1', 'q2', 'q3');
+	const first = answerOf('q1');
+	const before = [batch, first, answerOf('q2'), answerOf('q3', { thinking: 'Third' })];
+	await loadThenRewind(before, [batch, first]);
+	await controller.revert('result-q2', 'v', 'r');
+	const [second, third] = controller.questionCalls;
+	expect([second!.toolCallId, third!.toolCallId]).toEqual(['q2', 'q3']);
+	const draft = controller.getQuestionDraft(second!.key)!;
+	const picked = [...draft.selection.selected].map((i) => second!.question!.options[i]!.value);
+	expect(picked).toEqual(['two']);
+	expect(draft).toMatchObject({ thinking: 'It halves', confidenceIndex: 2 });
+	expect(controller.getQuestionDraft(third!.key)?.thinking).toBe('Third');
+});
+test('a_dismissed_question_reopens_empty', async () => {
+	const batch = questionBatch('q1');
+	await loadThenRewind([batch, answerOf('q1', { dismissed: true, answers: [] })], [batch]);
+	await controller.revert('result-q1', 'v', 'r');
+	expect(controller.pendingQuestion?.toolCallId).toBe('q1');
+	expect(controller.getQuestionDraft(controller.pendingQuestion!.key)).toBeUndefined();
+});
+test('a_record_from_before_the_rewind_cannot_bring_the_history_back', async () => {
+	const before = [learner('u1', 'First'), learner('u2', 'Second')];
+	await loadThenRewind(before, [learner('u1', 'First')]);
+	await controller.revert('u2', 'v', 'r');
+	controller.adoptRecord(record(before));
+	expect(controller.entries).toHaveLength(1);
+});
+test('a_changed_history_returns_the_new_preview_and_restores_nothing', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	const preview = rewindPreview({ version: 'v2', messages: 3 });
+	vi.mocked(api.rewindSession).mockResolvedValue(preview);
+	expect(await controller.revert('u1', 'v', 'r')).toEqual(preview);
+	expect(controller.entries).toHaveLength(1);
+	expect(controller.draft).toBe('');
+});
+test('a_revert_whose_reply_was_lost_still_restores_the_input', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+	await expect(controller.revert('u1', 'v', 'r')).rejects.toThrow('Failed to fetch');
+	controller.adoptRecord({ ...record([]), rewinds: 1, awaiting_learner: true });
+	expect(controller.draft).toBe('First');
+	await controller.revert('u1', 'v', 'r');
+	expect(controller.draft).toBe('First');
+});
+test('a_session_waiting_after_a_rewind_does_not_continue_by_itself', async () => {
+	const answered = [questionBatch('q1'), answerOf('q1')];
+	vi.mocked(api.getSession).mockResolvedValue({
+		...record(answered),
+		rewinds: 1,
+		awaiting_learner: true
+	});
+	await controller.load();
+	expect(api.postInput).not.toHaveBeenCalled();
+});
+test('reverting_a_queued_message_returns_it_and_leaves_the_reply_running', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([learner('u1', 'First')], true));
+	vi.mocked(api.streamTurn).mockImplementation(() => new Promise(() => {}));
+	await controller.load();
+	controller.draft = 'And this';
+	await controller.send();
+	const [steer] = controller.queuedSteers;
+	vi.mocked(api.rewindSession).mockImplementation(async () => {
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record([learner('u1', 'First')], true),
+			rewinds: 1
+		});
+		return null;
+	});
+	await controller.revert(steer!.id, 'v', 'r');
+	expect(controller.queuedSteers).toEqual([]);
+	expect(controller.draft).toBe('And this');
+	expect(controller.busy).toBe(true);
+});
+test('reverted_practice_work_returns_to_its_problem', async () => {
+	const thinking: api.Entry = {
+		kind: 'marker',
+		entry_id: 't1',
+		marker_type: 'practice-thinking',
+		content: 'My work',
+		display: true,
+		details: { problem_call_id: 'p1', text: 'My work' }
+	};
+	const open = pose('p1');
+	vi.mocked(api.getSession).mockResolvedValue(record([...open, thinking], false, 'practice'));
+	await controller.load();
+	vi.mocked(api.rewindSession).mockImplementation(async () => {
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record(open, false, 'practice'),
+			rewinds: 1
+		});
+		return null;
+	});
+	await controller.revert('t1', 'v', 'r');
+	expect(controller.thinkingDraft).toBe('My work');
+});
+test('reverting_a_plan_revision_shows_the_earlier_plan_without_opening_the_panel', async () => {
+	const planResult = (id: string, title: string): api.Entry => ({
+		kind: 'tool_result',
+		entry_id: id,
+		tool_call_id: id,
+		tool_name: 'plan_init',
+		is_error: false,
+		text: 'Plan',
+		details: { ok: true, tree: { nodes: [{ id: 'slope', title }], edges: [], version: 1 } }
+	});
+	const kept = [planResult('first', 'First'), learner('u1', 'Change it')];
+	await loadThenRewind([...kept, planResult('second', 'Revised')], [kept[0]!]);
+	expect(controller.plan?.nodes[0]?.title).toBe('Revised');
+	const onPlan = vi.fn();
+	controller.onNewPlan = onPlan;
+	await controller.revert('u1', 'v', 'r');
+	expect(controller.plan?.nodes[0]?.title).toBe('First');
+	expect(onPlan).not.toHaveBeenCalled();
 });

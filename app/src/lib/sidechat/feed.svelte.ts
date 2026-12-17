@@ -2,9 +2,13 @@ import {
 	ApiError,
 	askSideChat,
 	getSideChats,
+	previewRewind,
+	rewindSession,
 	setSideChatShare,
 	stopSideChat,
 	streamSideChat,
+	type RewindPreview,
+	type SideExchange,
 	type SideStreamEvent,
 	type SideThread,
 	type UserImage
@@ -55,6 +59,8 @@ export class SideChatFeed {
 	private lifetime = new AbortController();
 	private revision = 0;
 	private refreshNumber = 0;
+	/** The question a revert is putting back; kept if the server's reply was lost. */
+	private reverted?: SideExchange;
 	private uncertain?: {
 		segment: string;
 		text: string;
@@ -187,6 +193,49 @@ export class SideChatFeed {
 			}
 			return false;
 		}
+	}
+
+	/** What reverting this side question would delete; nothing changes yet. */
+	previewRevert(threadId: string, exchangeId: string): Promise<RewindPreview> {
+		return previewRewind(this.sessionId, { entry_id: exchangeId, thread_id: threadId });
+	}
+
+	/** Reverts a confirmed side question into its thread's draft. Returns a new preview if it changed. */
+	async revert(
+		threadId: string,
+		exchangeId: string,
+		version: string,
+		requestId: string
+	): Promise<RewindPreview | null> {
+		const thread = this.threads.find((known) => known.id === threadId);
+		const sent = thread?.messages?.find((message) => message.id === exchangeId);
+		if (sent || this.reverted?.id !== exchangeId) this.reverted = sent;
+		const target = { entry_id: exchangeId, thread_id: threadId };
+		const stale = await rewindSession(this.sessionId, requestId, target, version);
+		if (stale) return stale;
+		if (this.connection?.threadId === threadId) {
+			this.connection.controller.abort();
+			this.connection = undefined;
+		}
+		this.uncertain = undefined;
+		this.live = withoutKey(this.live, threadId);
+		this.errors = withoutKey(this.errors, threadId);
+		this.revision++;
+		if (this.reverted) {
+			const { text, images, quotes } = this.reverted;
+			const draft = [text, this.drafts[threadId]].filter(Boolean).join('\n\n');
+			this.drafts = { ...this.drafts, [threadId]: draft };
+			this.imagesFor(threadId).addUploaded(images ?? []);
+			if (this.threadId === threadId) this.pendingQuote ??= quotes?.[0];
+			this.reverted = undefined;
+		}
+		await this.refresh();
+		return null;
+	}
+
+	/** After a revert, stop viewing a segment whose tutor message is gone. */
+	leaveDeleted(entryIds: ReadonlySet<string | undefined>): void {
+		if (this.openSegment && !entryIds.has(this.openSegment)) this.close();
 	}
 
 	async stop(): Promise<void> {

@@ -45,7 +45,7 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
 
 - **Sessions and their content:** sessions, entries, side threads and exchanges, artifact views
   (figure invert switches), usage, and **finished** jobs (`done` or `error`; a running job stays with
-  the device running it).
+  the device running it), and **rewinds** (the ids each one deleted).
 - **The knowledge graph:** every ledger table, node positions, and sidebar folder placements.
   A folder's instructions travel in its `graph_source_folders` payload (left out when absent);
   migration 0024 is empty and makes peers without them refuse the handshake.
@@ -106,6 +106,11 @@ content queries. Entries, side chats and usage use their existing store writers.
   using normal last-writer rules, rather than restoring an earlier title from a separate snapshot.
   So does a pending **Send to main** change on a side thread that was already synced.
   The conversations have distinct IDs even if their titles are similar.
+- **A rewind is one change listing the ids it deletes**, so it is never half applied. Each device
+  deletes them, records tombstones, and hides their stored `sync_log` rows. Work the rewinding device
+  had not seen is kept: the server, or the laptop for its unpushed entries, first copies the session
+  to `<Title> (Conflict copy)`, then rewinds the original. A laptop with an unpushed rewind skips
+  remote entries that continue the deleted history, since the server will set them aside.
 - **Deletes win and stay deleted.** A session delete leaves a tombstone, so late rows for it are
   ignored on every device; its stored `sync_log` rows are hidden on read, not deleted, so origin
   sequence numbers never repeat. A folder deleted on one device while another moved something into

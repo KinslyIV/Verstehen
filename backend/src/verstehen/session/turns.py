@@ -73,6 +73,7 @@ from verstehen.store.entries import (
 )
 from verstehen.store.graph import GraphStore
 from verstehen.store.model_identity import ModelIdentity
+from verstehen.store.rewinds import RemovedContent, RewindsStore, unused_id
 from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.sessions import Session, SessionKind, SessionsStore
 from verstehen.store.settings import Settings, SettingsStore, ToolSettings
@@ -208,6 +209,7 @@ class TurnState:
     agy: AgyTurn | None = None
     response: AssistantEntry | None = None
     saved: list[Entry] = field(default_factory=list)
+    removed: RemovedContent = field(default_factory=RemovedContent)
     dropped: set[str] = field(default_factory=set)
     first_appended_id: str | None = None
     role: TurnRole = "prober"
@@ -270,6 +272,7 @@ class TurnService:
 
     def __post_init__(self) -> None:
         self.jobs_store = self.job_runner.jobs_store
+        self.rewinds_store = RewindsStore(self.entries_store.database)
         self.delivery_service = DeliveryService(
             self.sessions_store,
             self.entries_store,
@@ -359,7 +362,9 @@ class TurnService:
                     raise ValueError("A question is still pending")
                 return [
                     MarkerEntry(
-                        entry_id=f"steer_probe_{state.session_id}",
+                        entry_id=unused_id(
+                            f"steer_probe_{state.session_id}", state.removed
+                        ),
                         marker_type="probe-handoff",
                         content=HANDOFF_TEXT,
                         details={"chatId": state.session_id},
@@ -444,7 +449,12 @@ class TurnService:
                 return turn_busy()
             state.session = session
             await self.entries_store.list(state.session_id, reuse=state.transcript)
+            state.removed = await self.rewinds_store.removed(state.session_id)
             state.update_role()
+            if state.input.type == "continue" and (
+                (await self.rewinds_store.state(state.session_id)).awaiting_learner
+            ):
+                return None
             if (
                 state.input.type == "retry"
                 and state.runtime.failure
@@ -460,7 +470,7 @@ class TurnService:
                 return missing
             if (
                 state.runtime.run is not None
-                or state.runtime.applying_proposal
+                or state.runtime.reserved
                 or (
                     state.input.type == "steers"
                     and state.runtime.compaction is not None
@@ -483,7 +493,7 @@ class TurnService:
             ):
                 if (
                     state.runtime.run is not None
-                    or state.runtime.applying_proposal
+                    or state.runtime.reserved
                     or state.runtime.compaction is not None
                 ):
                     return turn_busy()
@@ -570,7 +580,8 @@ class TurnService:
             return []
         if threads is None:
             threads = await self.side_threads(state.session_id)
-        return side_conversation_entries(entries, threads)
+        removed = await self.rewinds_store.removed(state.session_id)
+        return side_conversation_entries(entries, threads, removed)
 
     async def fits_side_context(self, state: TurnState, entries: list[Entry]) -> bool:
         assert state.resolved is not None
@@ -657,6 +668,7 @@ class TurnService:
                 changed = entries is not prepared_entries
                 if changed:
                     prepared_entries = entries
+                    state.removed = await self.rewinds_store.removed(state.session_id)
                     state.update_role()
                 if changed or state.input.type == "steers":
                     try:
@@ -1171,6 +1183,8 @@ class TurnService:
                 return Refused(404, {"error": "Unknown session"})
             try:
                 validate_dismissal(input)
+                if runtime.rewinding:
+                    return turn_busy()
                 if runtime.run is not None:
                     runtime.run.parked_dismissal = input
                     return True
@@ -1205,6 +1219,7 @@ class TurnService:
         history = [*state.entries, *entries]
         reserve_handoff = (
             not self.runtimes.closing
+            and not state.runtime.rewinding
             and state.session_kind == "teach"
             and handoff_owed(history)
             and not has_unresolved_question(history)
@@ -1282,7 +1297,11 @@ class TurnService:
     ) -> None:
         assert state.run is not None
         async with state.runtime.lock:
-            if apply_dismissal and state.run.parked_dismissal is not None:
+            if (
+                apply_dismissal
+                and state.run.parked_dismissal is not None
+                and not state.runtime.rewinding
+            ):
                 await self.save_dismissal(state.session_id, state.run.parked_dismissal)
             state.runtime.delivery.release(state.run)
             state.runtime.release_turn(state.run)

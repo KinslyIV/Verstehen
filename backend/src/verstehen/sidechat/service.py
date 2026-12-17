@@ -1,7 +1,7 @@
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import nullcontext
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,6 +86,7 @@ class SideRun:
         self.started = False
         self.finishing = False
         self.aborted = False
+        self.discarded = False
         self.subscribers: set[asyncio.Queue[SideStreamEvent]] = set()
 
     def abort(self) -> None:
@@ -159,6 +160,7 @@ class SideChatService:
         self.prompt_edit_lock = prompt_edit_lock or asyncio.Lock()
         self.runs: dict[tuple[str, str], SideRun] = {}
         self.snapshots: dict[tuple[str, str], SideLessonSnapshot] = {}
+        self.rewinding: set[tuple[str, str]] = set()
         self.closing = False
 
     def prepare_snapshot(
@@ -313,6 +315,10 @@ class SideChatService:
                     400, {"error": "A teaching segment or threadId is required"}
                 )
             key = (session_id, target.id)
+            if key in self.rewinding:
+                return SideChatRefused(
+                    409, {"error": "This side conversation is being reverted"}
+                )
             active = self.runs.get(key)
             if input.request_id and (
                 (active and active.request_id == input.request_id)
@@ -439,7 +445,9 @@ class SideChatService:
                         SideStreamEvent(type="error", error="The session is gone.")
                     )
                     return
-                await self.side_chats_store.append(session_id, thread, answer, usage)
+                await self.side_chats_store.append(
+                    session_id, thread, None if run.discarded else answer, usage
+                )
                 latest = await self.side_chats_store.get(session_id, thread.id)
                 run.publish(SideStreamEvent(type="done", thread=latest))
         except Exception:
@@ -487,7 +495,11 @@ class SideChatService:
 
     async def snapshot(self, session_id: str) -> List[SideThread]:
         async with self.session_lock(session_id):
-            threads = await self.side_chats_store.list(session_id)
+            threads = [
+                thread
+                for thread in await self.side_chats_store.list(session_id)
+                if (session_id, thread.id) not in self.rewinding
+            ]
             for thread in threads:
                 if run := self.runs.get((session_id, thread.id)):
                     thread.messages.append(
@@ -508,6 +520,26 @@ class SideChatService:
             return False
         run.abort()
         return True
+
+    def discard(self, session_id: str, thread_ids: Iterable[str]) -> None:
+        """Stop these threads' answers without saving them, and forget their lesson snapshots."""
+        for thread_id in thread_ids:
+            if run := self.runs.get((session_id, thread_id)):
+                run.discarded = not run.finishing
+                run.abort()
+            self.snapshots.pop((session_id, thread_id), None)
+
+    @asynccontextmanager
+    async def reverting(
+        self, session_id: str, thread_ids: Iterable[str]
+    ) -> AsyncGenerator[None]:
+        """Keep questions out of these threads, and the threads out of tutor updates, meanwhile."""
+        keys = {(session_id, thread_id) for thread_id in thread_ids}
+        self.rewinding |= keys
+        try:
+            yield
+        finally:
+            self.rewinding -= keys
 
     def stop_all(self, session_id: str) -> None:
         for (owner, _), run in self.runs.items():

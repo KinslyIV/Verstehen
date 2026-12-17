@@ -1,9 +1,16 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-17 (Drawing Pad targets and figures).
+> PRs. Last update: 2026-12-17 (permanent rewind).
 
 ## Where we are
+
+- **[Revert a learner action](plans/revert-chat-answers.md):** hovering, focusing or tapping a
+  message, answer, dismissal, practice work, Next, queued message or side question shows **Revert**.
+  After a confirmation that lists the losses, the session returns to just before it, permanently, and
+  the input comes back as a draft. Migration `0029_session_rewinds.sql` means a paired server must be
+  updated before sync resumes. See [session](architecture/session.md#rewind); its choices wait in
+  [decisions](decisions.md#waiting-for-your-review).
 
 - **Side chat Send to main:** each side thread has a **Send to main** switch, on by default as in
   LearnHarness. Off keeps the thread from the tutor; turning it on later delivers what is missing

@@ -29,6 +29,16 @@ from verstehen.store.entries import (
 )
 from verstehen.store.graph import SourcePlacement
 from verstehen.store.jobs import JobKind, JobUsage, mark_delivered
+from verstehen.store.rewinds import (
+    RemovedContent,
+    Rewind,
+    delete_content,
+    discarded_tail,
+    insert_rewind,
+    read_entries,
+    removal_of,
+    rewind_content,
+)
 from verstehen.store.settings import Settings as AppSettings
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import (
@@ -105,6 +115,7 @@ class ApplySummary(BaseModel):
     forked_sessions: list[str] = Field(default_factory=list)
     deferred_session_ids: list[str] = Field(default_factory=list)
     deleted_code_sessions: set[str] = Field(default_factory=set)
+    rewound: dict[str, RemovedContent] = Field(default_factory=dict)
     accepted_changes: list[AcceptedChange] = Field(default_factory=list)
     prompt_changes: list[SyncChange] = Field(default_factory=list)
 
@@ -191,6 +202,10 @@ class _ArtifactViewRow(BaseModel):
     session_id: NonEmpty
     inverted: bool
     updated_at: str | None = None
+
+
+class _RewindRow(Rewind):
+    removed: Annotated[RemovedContent, BeforeValidator(_decoded)]
 
 
 class _UsageRow(UsageRecord):
@@ -287,6 +302,13 @@ _CONTENT = {
         lww=True,
         query="SELECT entry_id, session_id, inverted, updated_at FROM artifact_views WHERE {scope}",
         bool_columns=("inverted",),
+    ),
+    "rewind": _TableSpec(
+        "session_rewinds",
+        "id",
+        _RewindRow,
+        query=f"SELECT {', '.join(_RewindRow.model_fields)} FROM session_rewinds WHERE {{scope}} ORDER BY rowid",
+        json_columns=("removed",),
     ),
     "usage": _TableSpec(
         "usage",
@@ -660,6 +682,168 @@ async def _tombstone(
     )
 
 
+async def _is_rewound(connection: Connection, change: SyncChange) -> bool:
+    """Whether a rewind deleted this row, or the entry or side thread it belongs to."""
+    match change.entity:
+        case "artifact_view":
+            return await is_tombstoned(connection, "entry", change.payload["entry_id"])
+        case "side_exchange" if await is_tombstoned(
+            connection, "side_thread", change.payload["thread_id"]
+        ):
+            return True
+        case "entry" | "side_thread" | "side_exchange" | "job":
+            return await is_tombstoned(connection, change.entity, change.entity_id)
+        case _:
+            return False
+
+
+async def _unpushed_content(
+    connection: Connection, session_id: str, device_id: str
+) -> RemovedContent:
+    """The session's own entries, threads, and exchanges the server has never seen."""
+    rows = await connection.execute_fetchall(
+        "SELECT entity, entity_id FROM sync_log WHERE session_id = ? AND pushed = 0 "
+        "AND origin_device_id = ? AND op = 'upsert'",
+        (session_id, device_id),
+    )
+    ids: dict[str, list[str]] = {"entry": [], "side_thread": [], "side_exchange": []}
+    for entity, entity_id in rows:
+        if entity in ids:
+            ids[entity].append(entity_id)
+    return RemovedContent(
+        entries=ids["entry"],
+        side_threads=ids["side_thread"],
+        side_exchanges=ids["side_exchange"],
+    )
+
+
+async def _pending_rewind(
+    connection: Connection, session_id: str, device_id: str
+) -> RemovedContent:
+    """What unpushed local rewinds will still delete on the server.
+    Remote content that follows it belongs to the timeline the server sets aside."""
+    pending, others = RemovedContent(), RemovedContent()
+    for removed, unpushed in await connection.execute_fetchall(
+        "SELECT r.removed, EXISTS (SELECT 1 FROM sync_log l WHERE l.entity = 'rewind' "
+        "AND l.entity_id = r.id AND l.pushed = 0 AND l.origin_device_id = ?) "
+        "FROM session_rewinds r WHERE r.session_id = ?",
+        (device_id, session_id),
+    ):
+        content = RemovedContent.model_validate_json(removed)
+        if unpushed:
+            pending = pending.merged(content)
+        else:
+            others = others.merged(content)
+    if not pending.entries and not pending.side_exchanges:
+        return RemovedContent()
+    unseen = await _unpushed_content(connection, session_id, device_id)
+    return pending.without(others).without(unseen)
+
+
+async def _set_aside(
+    connection: Connection, change: SyncChange, device_id: str
+) -> bool:
+    """Whether a pulled row continues history an unpushed local rewind deleted."""
+    if change.op != "upsert" or change.entity not in ("entry", "side_exchange"):
+        return False
+    session_id = change.payload.get("session_id") or change.session_id
+    if session_id is None:
+        return False
+    pending = await _pending_rewind(connection, session_id, device_id)
+    if change.entity == "entry":
+        return bool(pending.entries)
+    prefix = f"{change.payload['thread_id']}:"
+    return any(item.startswith(prefix) for item in pending.side_exchanges)
+
+
+async def _content_after(
+    connection: Connection, session_id: str, removed: RemovedContent
+) -> RemovedContent:
+    """Everything this device holds from the rewound point on, including what the rewind never saw."""
+    entries = await read_entries(connection, session_id)
+    gone = set(removed.entries)
+    first = next((e.entry_id for e in entries if e.entry_id in gone), None)
+    content = await removal_of(
+        connection,
+        session_id,
+        entries,
+        discarded_tail(entries, first) if first is not None else [],
+    )
+    for thread_id, exchange_id in await connection.execute_fetchall(
+        "SELECT e.thread_id, e.id FROM side_exchanges e "
+        "JOIN side_threads t ON t.id = e.thread_id WHERE t.session_id = ? "
+        "AND e.seq >= (SELECT MIN(f.seq) FROM side_exchanges f WHERE f.thread_id = e.thread_id "
+        "AND f.thread_id || ':' || f.id IN (SELECT value FROM json_each(?))) "
+        "ORDER BY e.thread_id, e.seq",
+        (session_id, json.dumps(removed.side_exchanges)),
+    ):
+        content = content.merged(
+            RemovedContent(side_exchanges=[f"{thread_id}:{exchange_id}"])
+        )
+    return content
+
+
+async def _apply_rewind(
+    connection: Connection,
+    payload: dict[str, Any],
+    change: SyncChange,
+    summary: ApplySummary,
+    *,
+    on_server: bool,
+) -> bool:
+    """Delete what another device rewound. Work it never saw is copied to its own session first."""
+    rewind = _RewindRow.model_validate(payload)
+    session_id, device_id = rewind.session_id, await local_device_id(connection)
+    if not await _scalar(
+        connection, "SELECT 1 FROM sessions WHERE id = ?", (session_id,)
+    ) or await _scalar(
+        connection, "SELECT 1 FROM session_rewinds WHERE id = ?", (rewind.id,)
+    ):
+        return False
+    unseen = (await _content_after(connection, session_id, rewind.removed)).without(
+        rewind.removed
+    )
+    if not on_server:
+        local = await _unpushed_content(connection, session_id, device_id)
+        unseen = RemovedContent(
+            entries=[i for i in unseen.entries if i in local.entries],
+            side_threads=[i for i in unseen.side_threads if i in local.side_threads],
+            side_exchanges=[
+                i for i in unseen.side_exchanges if i in local.side_exchanges
+            ],
+            jobs=unseen.jobs,
+        )
+    if unseen.entries or unseen.side_exchanges:
+        fork_id = await _copy_session(
+            connection, session_id, device_id, "Conflict copy"
+        )
+        assert fork_id is not None
+        summary.forked_sessions.append(fork_id)
+        summary.chats_changed.add(fork_id)
+    await delete_content(
+        connection,
+        session_id,
+        rewind.removed,
+        origin_device_id=change.origin_device_id,
+    )
+    await insert_rewind(connection, rewind)
+    if unseen != RemovedContent():
+        if on_server:
+            await rewind_content(connection, uuid4().hex, session_id, unseen)
+        else:
+            await delete_content(connection, session_id, unseen)
+    await _touch_session(connection, session_id, rewind.created_at.isoformat())
+    summary.rewound[session_id] = (
+        summary.rewound.get(session_id, RemovedContent())
+        .merged(rewind.removed)
+        .merged(unseen)
+    )
+    summary.chats_changed.add(session_id)
+    summary.side_chats_changed.add(session_id)
+    summary.jobs_changed.add(session_id)
+    return True
+
+
 async def _apply_content(
     connection: Connection,
     change: SyncChange,
@@ -673,6 +857,12 @@ async def _apply_content(
     if change.op != "upsert" or (
         session_id and await is_tombstoned(connection, "session", session_id)
     ):
+        return False
+    if entity == "rewind":
+        return await _apply_rewind(
+            connection, payload, change, summary, on_server=strict_ownership
+        )
+    if await _is_rewound(connection, change):
         return False
     if entity == "side_exchange":
         thread_id = payload["thread_id"]
@@ -892,7 +1082,9 @@ async def _snapshot_rows(
         else f"session_id {NOT_A_CODE_SESSION}"
     )
     for entity, spec in tables.items():
-        if not spec.query or (fork_session is not None and entity == "usage"):
+        if not spec.query or (
+            fork_session is not None and entity in ("usage", "rewind")
+        ):
             continue
         rows = await _fetch_dicts(
             connection,
@@ -987,13 +1179,10 @@ async def _strip_unpushed_side_threads(
     )
 
 
-async def _fork_session_in_transaction(
-    connection: Connection,
-    session_id: str,
-    device_id: str,
+async def _copy_session(
+    connection: Connection, session_id: str, device_id: str, label: str
 ) -> str | None:
-    """Clone a session's local timeline as '<Title> (Laptop copy)' and strip its unpushed rows.
-    The original keeps its unpushed title and model edits, so every device converges on them."""
+    """Clone this device's timeline as '<Title> (<label>)', logged for every other device."""
     sessions = await _fetch_dicts(
         connection,
         f"SELECT {_SESSION_COLUMNS} FROM sessions WHERE id = ?",
@@ -1005,7 +1194,7 @@ async def _fork_session_in_transaction(
     fork = {
         **sessions[0],
         "id": fork_id,
-        "title": f"{sessions[0]['title']} (Laptop copy)",
+        "title": f"{sessions[0]['title']} ({label})",
         "updated_at": utc_now(),
     }
     content = [row async for row in _snapshot_rows(connection, session_id)]
@@ -1022,9 +1211,22 @@ async def _fork_session_in_transaction(
         if copied is not None:
             await _write_content(connection, entity, copied, fork=True)
             await _log_upsert(connection, entity, copied, device_id)
+    return fork_id
 
+
+async def _fork_session_in_transaction(
+    connection: Connection,
+    session_id: str,
+    device_id: str,
+) -> str | None:
+    """Copy a session's local timeline to '<Title> (Laptop copy)' and strip its unpushed rows.
+    The original keeps its unpushed title, model, and rewinds, so every device converges on them."""
+    fork_id = await _copy_session(connection, session_id, device_id, "Laptop copy")
+    if fork_id is None:
+        return None
     unpushed_scope = (
-        "pushed = 0 AND session_id = ? AND origin_device_id = ? AND entity != 'session'"
+        "pushed = 0 AND session_id = ? AND origin_device_id = ? "
+        "AND entity NOT IN ('session', 'rewind')"
     )
     scope_params = (session_id, device_id)
     for row in await _fetch_dicts(
@@ -1467,6 +1669,13 @@ class SyncStore:
                     (device_id, json.dumps(sorted(candidates))),
                 )
                 for (session_id,) in conflicts:
+                    if (
+                        session_id not in deleted_sessions
+                        and (
+                            await _pending_rewind(connection, session_id, device_id)
+                        ).entries
+                    ):
+                        continue
                     fork_id = await _fork_session_in_transaction(
                         connection, session_id, device_id
                     )
@@ -1482,7 +1691,9 @@ class SyncStore:
                 )
 
             for change in remote:
-                if await _apply_one(connection, change, change.change_seq, summary):
+                if not await _set_aside(
+                    connection, change, device_id
+                ) and await _apply_one(connection, change, change.change_seq, summary):
                     summary.applied += 1
                 else:
                     summary.skipped += 1

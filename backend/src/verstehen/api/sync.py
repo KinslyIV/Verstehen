@@ -185,6 +185,8 @@ async def sync_push(
             status_code=400,
         )
 
+    for session_id, removed in summary.rewound.items():
+        request.app.state.rewind_service.forget(session_id, removed)
     emit_sync_notifications(request.app.state.notifications, summary)
 
     return PushResponse(

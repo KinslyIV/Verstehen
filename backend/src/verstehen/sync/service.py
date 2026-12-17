@@ -13,6 +13,7 @@ from verstehen.providers.credentials import CredentialsStore
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.runtime import RuntimeRegistry, SessionRuntime
 from verstehen.store.database import wait_for_completion
+from verstehen.store.rewinds import RemovedContent
 from verstehen.store.sync import (
     AcceptedChange,
     ApplySummary,
@@ -73,7 +74,9 @@ def emit_sync_notifications(
 
 
 def _is_busy(runtime: SessionRuntime) -> bool:
-    return runtime.run is not None or runtime.compaction is not None
+    return (
+        runtime.run is not None or runtime.compaction is not None or runtime.rewinding
+    )
 
 
 @asynccontextmanager
@@ -134,6 +137,7 @@ class SyncService:
         fallback_seconds: float = DEFAULT_FALLBACK_SECONDS,
         backoff_schedule: tuple[float, ...] = DEFAULT_BACKOFF_SCHEDULE,
         release_code_sessions: Callable[[set[str]], Awaitable[None]] | None = None,
+        forget_rewound: Callable[[str, RemovedContent], None] | None = None,
     ):
         self.sync_store = sync_store
         self.credentials_store = credentials_store
@@ -148,6 +152,7 @@ class SyncService:
         self._fallback_seconds = fallback_seconds
         self._backoff_schedule = backoff_schedule
         self._release_code_sessions = release_code_sessions
+        self._forget_rewound = forget_rewound
         self._releases: set[asyncio.Task[None]] = set()
 
         self.lifecycle_lock = asyncio.Lock()
@@ -415,6 +420,9 @@ class SyncService:
                     )
                     self._releases.add(release)
                     release.add_done_callback(self._releases.discard)
+                if self._forget_rewound is not None:
+                    for session_id, removed in summary.rewound.items():
+                        self._forget_rewound(session_id, removed)
                 emit_sync_notifications(self.notifications, summary)
             if cancelled:
                 raise asyncio.CancelledError

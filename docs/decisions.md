@@ -14,6 +14,28 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Permanent rewind ([plan](plans/revert-chat-answers.md)):**
+
+- **A rewind syncs as one change that lists the deleted ids** (entity `rewind`, table
+  `session_rewinds`). Alternative: one delete per entry, side thread and job. Those could be split
+  over two pages or batches and leave a half-deleted lesson on the other device. Consequence:
+  migration 0029, so a paired server must be updated before sync resumes; the row is also the
+  receipt that makes a repeated confirmation safe. It keeps ids only, never the deleted content.
+- **Offline work that a rewind would delete on the other device moves to
+  `<Title> (Conflict copy)`**, with the history as it was there; the original is rewound.
+  Alternative: the newer entries win and cancel the rewind. Consequence: nothing unseen is lost,
+  but the copy holds the reverted text again and must be deleted by hand.
+- **After a lesson rewind the session waits for the learner**: finished jobs, an owed handoff and
+  automatic `continue` start no turn until the learner sends something. Alternative: resume at
+  once. Consequence: the rewind costs no model call, and a job result may arrive one turn later.
+- **`continue` has no Revert of its own.** It is sent automatically and saves nothing, so reverting
+  the answer before it covers it.
+- **Text typed since is kept**: the reverted input goes in front of an unsent composer, side or
+  practice draft. Alternative: replace the draft. An open question's unsent answer is lost, and
+  the confirmation says so.
+- **A discarded practice problem now leaves a "Problem discarded" line**, the place its Revert
+  lives. LH shows nothing there.
+
 **LearnHarness v0.9.0 polish ([plan](plans/lh-090-polish.md)):**
 
 - **Ask and Side chat quote the selection as Markdown** (headings, emphasis, lists, quotes, links,
@@ -364,6 +386,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Session and turns
 
+- **Permanent learner rewind.** The learner can revert a message, answer, dismissal, practice work,
+  Next or side question after a confirmation ([session](architecture/session.md#rewind)). Committed
+  graph knowledge, external effects and actual usage stay. LearnHarness has no general learner
+  rewind.
 - **Event-driven delivery.** No polling (`waitForIdle`, `POLL_MS`, `GRACE_MS`) and no TTL guards.
   LH's answer race is closed by design: a wake fires only from an idle runtime with no pending
   question, an answer is saved and claimed in one step, and if a wake and an answer collide the

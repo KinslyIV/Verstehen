@@ -849,6 +849,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/sessions/{session_id}/rewind/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Preview Rewind */
+		post: operations['preview_rewind_api_sessions__session_id__rewind_preview_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/sessions/{session_id}/rewind': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Rewind Session */
+		post: operations['rewind_session_api_sessions__session_id__rewind_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/sessions/{session_id}/stream': {
 		parameters: {
 			query?: never;
@@ -3742,6 +3776,82 @@ export interface components {
 			 */
 			rows: number;
 		};
+		/** RewindInput */
+		RewindInput: {
+			/** Request Id */
+			request_id: string;
+			target: components['schemas']['RewindTarget'];
+			/** Version */
+			version: string;
+		};
+		/**
+		 * RewindPreview
+		 * @description What reverting deletes; `version` names exactly that, so a changed history needs a new look.
+		 */
+		RewindPreview: {
+			/** Version */
+			version: string;
+			/**
+			 * Messages
+			 * @default 0
+			 */
+			messages: number;
+			/**
+			 * Questions
+			 * @default 0
+			 */
+			questions: number;
+			/**
+			 * Side Threads
+			 * @default 0
+			 */
+			side_threads: number;
+			/**
+			 * Side Messages
+			 * @default 0
+			 */
+			side_messages: number;
+			/**
+			 * Jobs
+			 * @default 0
+			 */
+			jobs: number;
+			/**
+			 * Queued
+			 * @default 0
+			 */
+			queued: number;
+			/**
+			 * Stops Reply
+			 * @default false
+			 */
+			stops_reply: boolean;
+		};
+		/**
+		 * RewindStale
+		 * @description The history changed since the preview: nothing was deleted, and this is what would be now.
+		 */
+		RewindStale: {
+			/** Error */
+			error: string;
+			/**
+			 * Code
+			 * @default rewind_stale
+			 * @constant
+			 */
+			code: 'rewind_stale';
+			preview: components['schemas']['RewindPreview'];
+		};
+		/**
+		 * RewindTarget
+		 * @description The learner action to undo: a lesson entry (or queued steer), or a side question.
+		 */
+		RewindTarget: {
+			/** Entry Id */
+			entry_id: string;
+			/** Thread Id */
+			thread_id?: string | null;
+		};
 		/** RunningExtraction */
 		RunningExtraction: {
 			/** Id */
@@ -4022,6 +4132,10 @@ export interface components {
 			};
 			/** Running Accepts Images */
 			running_accepts_images?: boolean | null;
+			/** Rewinds */
+			rewinds?: number;
+			/** Awaiting Learner */
+			awaiting_learner?: boolean;
 		};
 		/** SessionFilesState */
 		SessionFilesState: {
@@ -8208,6 +8322,131 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	preview_rewind_api_sessions__session_id__rewind_preview_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RewindTarget'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RewindPreview'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	rewind_session_api_sessions__session_id__rewind_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RewindInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json':
+						components['schemas']['RewindStale'] | components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
 				};
 			};
 		};
