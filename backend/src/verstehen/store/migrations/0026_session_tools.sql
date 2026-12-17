@@ -1,0 +1,1 @@
+-- Synced agent settings gain session_tools; older peers must fail the schema handshake.

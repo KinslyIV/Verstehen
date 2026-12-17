@@ -114,6 +114,7 @@ from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
 from verstehen.store.plugins import PluginsStore
+from verstehen.store.session_evidence import SessionEvidenceStore
 from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.session_notes import SessionNotesStore
 from verstehen.store.sessions import SessionsStore
@@ -138,6 +139,7 @@ from verstehen.teaching.chat import (
 )
 from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
 from verstehen.teaching.prompts import compose_instructions
+from verstehen.teaching.session_evidence.tools import SessionEvidenceService
 from verstehen.terminal.code_agent import CODE_MCP_PATH, CodeAgentLauncher
 from verstehen.terminal.folder_picker import (
     FilePicker,
@@ -539,6 +541,9 @@ def create_app(
                     terminal_available=code_available,
                 ),
                 session_files_store=session_files_store,
+                session_evidence_service=SessionEvidenceService(
+                    SessionEvidenceStore(database)
+                ),
                 images_lock=images_lock,
                 antigravity_service=antigravity_service,
             )

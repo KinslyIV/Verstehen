@@ -44,6 +44,10 @@ from verstehen.teaching.plan.tool import plan_tool
 from verstehen.teaching.practice.tools import build_practitioner
 from verstehen.teaching.prober import build_prober
 from verstehen.teaching.questions.tools import ConversationAgentConfig
+from verstehen.teaching.session_evidence.tools import (
+    SessionEvidenceService,
+    session_evidence_tools,
+)
 from verstehen.teaching.teacher import build_teacher
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "plugins"
@@ -298,6 +302,7 @@ def test_every_built_in_tool_name_is_reserved():
         *files,
         *graph,
         *jobs,
+        *session_evidence_tools(SessionEvidenceService(Mock())),
         plan_tool(lambda tree: None),
         show_image_tool(settings, Path(".")),
         graph_proposal_tool(Mock(), "s1"),

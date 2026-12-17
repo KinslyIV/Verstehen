@@ -13,9 +13,12 @@ PRACTICE_SHARED_FRAGMENTS = (
     "10-voice.md",
     "15-accuracy.md",
     "16-mental-model.md",
+    "17-learning-evidence.md",
+    "18-saved-session-evidence.md",
     "35-side-conversations.md",
     "40-formatting.md",
 )
+SAVED_SESSION_EVIDENCE_SEGMENT = "shared/18-saved-session-evidence.md"
 CHAT_SHARED_FRAGMENTS = (
     "10-voice.md",
     "15-accuracy.md",
@@ -104,13 +107,22 @@ async def compose_instructions(
     """
     async with edit_lock:
         switches = await settings_store.get("agent.prompts")
+        session_tools = (await settings_store.read_agent()).session_tools
         if not isinstance(switches, dict) or not any(
             enabled is True for enabled in switches.values()
         ):
-            return _bundled_instructions(PROMPTS_DIR, kind)
+            return _bundled_instructions(PROMPTS_DIR, kind, session_tools)
         return join_fragments(
-            fragment_text(key, switches, data_dir) for key in segment_keys(kind)
+            fragment_text(key, switches, data_dir)
+            for key in composed_keys(segment_keys(kind), session_tools)
         )
+
+
+def composed_keys(keys: list[str], session_tools: bool) -> list[str]:
+    """The saved-session evidence doctrine composes only while its tools are registered."""
+    return [
+        key for key in keys if session_tools or key != SAVED_SESSION_EVIDENCE_SEGMENT
+    ]
 
 
 def folder_instructions_block(texts: list[str]) -> str:
@@ -142,9 +154,10 @@ def folder_instructions_block(texts: list[str]) -> str:
 
 
 @lru_cache(maxsize=32)
-def _bundled_instructions(root: Path, kind: PromptKind) -> str:
+def _bundled_instructions(root: Path, kind: PromptKind, session_tools: bool) -> str:
     return join_fragments(
-        (root / key).read_text(encoding="utf-8") for key in _segment_keys(root, kind)
+        (root / key).read_text(encoding="utf-8")
+        for key in composed_keys(_segment_keys(root, kind), session_tools)
     )
 
 

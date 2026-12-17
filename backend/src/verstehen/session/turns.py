@@ -126,6 +126,10 @@ from verstehen.teaching.questions.pending import (
     needs_continuation,
 )
 from verstehen.teaching.questions.tools import ConversationAgentConfig, QuestionAgent
+from verstehen.teaching.session_evidence.tools import (
+    SessionEvidenceService,
+    session_evidence_tools,
+)
 from verstehen.teaching.teacher import build_teacher
 
 EMPTY_LENGTH_ERROR = (
@@ -253,6 +257,7 @@ class TurnService:
     plugin_service: PluginService | None = None
     build_chat_tools: Callable[[], Awaitable[tuple[Tool[None], ...]]] | None = None
     session_files_store: SessionFilesStore | None = None
+    session_evidence_service: SessionEvidenceService | None = None
     images_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     antigravity_service: AntigravityService | None = None
     delivery_service: DeliveryService = field(init=False)
@@ -827,6 +832,11 @@ class TurnService:
             and settings.agent.graph_tools
             else ()
         )
+        session_tools = (
+            session_evidence_tools(self.session_evidence_service)
+            if self.session_evidence_service and settings.agent.session_tools
+            else ()
+        )
         resolved = state.resolved
         if role == "prober":
 
@@ -844,7 +854,7 @@ class TurnService:
                 config,
                 quizzing=settings.quizzing,
                 question_pending=question_pending,
-                extra_tools=(*files, *graph_tools, *jobs),
+                extra_tools=(*files, *graph_tools, *session_tools, *jobs),
                 deliver_prose=needs_send_to_user(resolved.kind, resolved.pick.model),
             )
 
@@ -864,7 +874,7 @@ class TurnService:
                 config,
                 gate=create_practice_gate(state.entries),
                 graph_nodes=graph_nodes,
-                extra_tools=(*files, show_image, *graph_tools, *jobs),
+                extra_tools=(*files, show_image, *graph_tools, *session_tools, *jobs),
             )
 
         tree = current_plan(state.entries)
@@ -880,7 +890,13 @@ class TurnService:
             config,
             quizzing=settings.quizzing,
             plan_nodes=node_ids,
-            extra_tools=(*files, plan_tool(remember_plan), show_image, *jobs),
+            extra_tools=(
+                *files,
+                plan_tool(remember_plan),
+                show_image,
+                *session_tools,
+                *jobs,
+            ),
             deliver_prose=needs_send_to_user(resolved.kind, resolved.pick.model),
         )
 

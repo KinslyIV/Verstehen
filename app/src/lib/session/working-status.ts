@@ -12,6 +12,8 @@ const TOOL_LABELS: Record<string, string> = {
 	list_graph_nodes: 'Reading knowledge graph…',
 	read_graph_node: 'Reading knowledge graph…',
 	list_propositions: 'Reading knowledge graph…',
+	query_sessions: 'Reading sessions…',
+	grep_sessions: 'Reading sessions…',
 	read_app_guide: 'Checking guide…',
 	prepare_session: 'Preparing session…',
 	read_mcp_servers: 'Checking settings…',

@@ -30,6 +30,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `images.py`, `image_dimensions.py` | `show_image` and learner-image loading and normalization |
 | `job_tools.py` | the `research`, `pdf`, `visual`, `demo` tools; they call an injected `start_job` |
 | `graph_tools.py` | the prober's `list_sessions` and `list_propositions` |
+| `session_evidence/` | the saved session evidence tools: `projection.py` (entries and side threads into LH's `sessions`, `events` and `side_messages` rows), `query.py` (`query_sessions`: events as table rows for `store/evidence_query.py`), `grep.py` (`grep_sessions`: regex or literal search with exact coordinates), `tools.py` (`SessionEvidenceService`: one query at a time in a worker thread, 5-second deadline, cancel; `session_evidence_tools`) |
 | `compaction.py` | pure compaction: token estimates, the cut (skipping failed/aborted assistant replies), the summary prompt, `compacted_history` |
 | `pdf_lock.py` | `PDF_LOCK`, shared by PDF workers and notes imports |
 | `tool_schema.py` | the model-facing tool input shapes |
@@ -83,7 +84,14 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
 - **Prompts** are composed fresh each turn: `system-prompt.md`, then the role's folder, then
   `shared/`. An override in `<data dir>/prompts/<segment>.md` applies only while its switch
   `agent.prompts[<segment>]` is on and the file is readable. The only deliberate prompt change
-  from LH is the 5–15 node plan size in `teacher/10-planning.md`.
+  from LH is the 5–15 node plan size in `teacher/10-planning.md`. `shared/18-saved-session-evidence.md`
+  composes only while `agent.session_tools` is on.
+- **Saved session evidence.** While `agent.session_tools` is on (default), the prober, teacher,
+  and practitioner get `query_sessions` (one read-only SQL `SELECT` over LH's `sessions`, `events`
+  and `side_messages` tables) and `grep_sessions` (regex or literal search over the same rows).
+  Each call reads every saved Teaching and Practice session fresh, including history before a
+  compaction, and skips a session whose entries don't validate (counted in `coverage.skipped`).
+  Chat has neither. One call runs at a time, in a worker thread, within 5 seconds.
 - **Settings → Prompts** edits those overrides, as LH's per-segment editor does. `PromptOverridesService`
   (`sync/prompt_overrides.py`, in `sync/` because it reuses sync's safe write and delete of override
   files and its prompt lock) lists each agent's fragments (`GET /api/prompts`: shipped text, saved
@@ -242,7 +250,7 @@ no such page; it follows the community plugin of the same name (behavior reimple
 - Entries: question calls in `assistant` entries, answers in `tool_result.details`, markers
   `probe-handoff`, `plan-block`, `graph-context`, and for practice `practice-thinking`,
   `practice-next`, `problem-dismissed`, and for chat `settings-proposal-outcome`.
-- Settings: `quizzing`, `file_access`, `compaction_limit`, `agent.prompts` (switches, written only by `PromptOverridesService` and sync), `agent.graph_tools`.
+- Settings: `quizzing`, `file_access`, `compaction_limit`, `agent.prompts` (switches, written only by `PromptOverridesService` and sync), `agent.graph_tools`, `agent.session_tools`.
 
 ## Collaborators
 
