@@ -321,12 +321,18 @@ export class SessionController {
 	}
 
 	/** Reverts a confirmed action and puts its input back. Returns a new preview if the history changed. */
-	async revert(entryId: string, version: string, requestId: string): Promise<RewindPreview | null> {
+	async revert(
+		entryId: string,
+		version: string,
+		requestId: string,
+		extract = false
+	): Promise<RewindPreview | null> {
 		if (this.restoring?.entryId !== entryId)
 			this.restoring = { entryId, input: this.inputOf(entryId) };
 		this.reverting = true;
 		try {
-			const stale = await rewindSession(this.id, requestId, { entry_id: entryId }, version);
+			const target = { entry_id: entryId };
+			const stale = await rewindSession(this.id, requestId, target, version, extract);
 			if (stale) {
 				this.restoring = undefined;
 				return stale;

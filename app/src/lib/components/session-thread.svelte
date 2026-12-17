@@ -877,7 +877,8 @@
 			<RevertDialog
 				unsent={controller.unsentLosses(target)}
 				preview={() => controller.previewRevert(target)}
-				revert={(version, requestId) => controller.revert(target, version, requestId)}
+				revert={(version, requestId, extract) =>
+					controller.revert(target, version, requestId, extract)}
 				onclose={async (reverted) => {
 					revertId = undefined;
 					if (!reverted) return;

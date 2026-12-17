@@ -28,6 +28,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **After a lesson rewind the session waits for the learner**: finished jobs, an owed handoff and
   automatic `continue` start no turn until the learner sends something. Alternative: resume at
   once. Consequence: the rewind costs no model call, and a job result may arrive one turn later.
+- **A running reply ends before the chosen extraction**, so its text is extracted too. Consequence:
+  if the extraction then fails, nothing is deleted, but that reply stays stopped and the new list
+  must be confirmed. The dialog cannot be cancelled while it extracts.
 - **`continue` has no Revert of its own.** It is sent automatically and saves nothing, so reverting
   the answer before it covers it.
 - **A discarded practice problem now leaves a "Problem discarded" line**, the place its Revert
@@ -385,7 +388,8 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Permanent learner rewind.** The learner can revert a message, answer, dismissal, practice work,
   Next or side question after a confirmation ([session](architecture/session.md#rewind)). The
-  reverted input replaces an unsent draft in its field, after the confirmation names it. Committed
+  reverted input replaces an unsent draft in its field, after the confirmation names it. Extracting
+  the deleted teaching first is opt-in. Committed
   graph knowledge, external effects and actual usage stay. LearnHarness has no general learner
   rewind.
 - **Event-driven delivery.** No polling (`waitForIdle`, `POLL_MS`, `GRACE_MS`) and no TTL guards.

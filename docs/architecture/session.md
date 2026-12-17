@@ -310,7 +310,11 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
 - **State follows the history.** Phase, plan, assessment and the active problem are derived from the
   surviving entries. Codex threads and side-lesson snapshots check their own prefix; the Antigravity
   conversation is closed.
-- **No model call.** `awaiting_learner` (no entry since the newest lesson rewind) holds wakes,
+- **Extract first (opt-in).** `unextracted_count` in the preview is the number of tutor replies about
+  to go that no extraction covered. Only then the dialog offers the extraction, unchecked, and sends
+  `extract_before_revert`. A failure returns 409 `extraction_failed`, deletes nothing, and keeps the
+  dialog open with a fresh count; a preview with another `version` unchecks it.
+- **No other model call.** `awaiting_learner` (no entry since the newest lesson rewind) holds wakes,
   handoff recovery and `continue` until the learner acts.
 - **Derived marker ids are never reused.** A deleted `steer_…` or `exchange_…` id gets a suffix
   (`unused_id`), since its tombstone would refuse it.

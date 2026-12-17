@@ -15,6 +15,11 @@ There is no recovery history, Undo, branching or independent AI regeneration.
   the two are never joined. The confirmation names each draft that is replaced or deleted,
   with its text, quotes and images. Drafts in other fields stay. If the affected history
   changes, refresh the preview and require a new confirmation before deleting more.
+- When tutor replies about to be deleted are not in the knowledge graph yet, the
+  confirmation says how many and offers **Extract remaining knowledge before reverting**,
+  off by default, with a note that it calls models. If any extraction fails, nothing is
+  deleted: the error shows and the learner retries or unchecks it. A changed preview
+  unchecks it. Without it, reverting makes no model call.
 - Support main and side messages, submitted answers, question and practice dismissals,
   practice work, Next and messages sent during generation. Applied and dismissed
   proposal actions cannot themselves be reopened. Removing their cards leaves effects intact.
@@ -43,7 +48,7 @@ There is no recovery history, Undo, branching or independent AI regeneration.
    Derive assessment, phase, plan and progress from surviving history. Wait for compaction.
    Reuse the newest checkpoint whose entire input snapshot survives, including plan state.
    Fall back to an earlier checkpoint or original entries. Preserve unchanged prompt prefixes
-   and invalidate incompatible live conversations. Rewind itself makes no model calls.
+   and invalidate incompatible live conversations. Only the chosen extraction calls a model.
    Test multiple checkpoints, a handoff, revised plans, sibling ordering and practice.
 3. **Side chat and work in flight.** In `sidechat/{service,delivery}.py`, `session/`,
    `jobs/` and `graph/extraction_service.py`, rewind only the selected side thread.

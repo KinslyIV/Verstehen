@@ -9,5 +9,6 @@ export const rewindPreview = (changes: Partial<RewindPreview> = {}): RewindPrevi
 	jobs: 0,
 	queued: 0,
 	stops_reply: false,
+	unextracted_count: 0,
 	...changes
 });

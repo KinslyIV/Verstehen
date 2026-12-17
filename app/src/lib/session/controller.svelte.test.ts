@@ -1467,6 +1467,19 @@ test('a_revert_whose_reply_was_lost_still_restores_the_input', async () => {
 	await controller.revert('u1', 'v', 'r');
 	expect(controller.draft).toBe('First');
 });
+test('extracting_first_is_sent_only_when_the_learner_asked', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(
+		new api.ApiError(409, 'extraction_failed', 'Nothing was deleted.')
+	);
+	controller.draft = 'Typed';
+	await expect(controller.revert('u1', 'v', 'r', true)).rejects.toThrow('Nothing was deleted.');
+	expect(controller.draft).toBe('Typed');
+	expect(controller.entries).toHaveLength(1);
+	await controller.revert('u1', 'v', 'r');
+	expect(vi.mocked(api.rewindSession).mock.calls.map((call) => call[4])).toEqual([true, false]);
+	expect(controller.draft).toBe('First');
+});
 test('a_session_waiting_after_a_rewind_does_not_continue_by_itself', async () => {
 	const answered = [questionBatch('q1'), answerOf('q1')];
 	vi.mocked(api.getSession).mockResolvedValue({

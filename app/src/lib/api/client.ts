@@ -426,17 +426,19 @@ export async function dismissQuestion(
 export async function previewRewind(id: string, target: RewindTarget): Promise<RewindPreview> {
 	return requestJson(`${sessionPath(id)}/rewind/preview`, { method: 'POST', json: target });
 }
-/** Deletes what `version` named. Returns a new preview, deleting nothing, if that changed since. */
+/** Deletes what `version` named, first extracting its teaching into the graph if `extract` is set.
+ * Returns a new preview, deleting nothing, if the history changed since. */
 export async function rewindSession(
 	id: string,
 	requestId: string,
 	target: RewindTarget,
-	version: string
+	version: string,
+	extract = false
 ): Promise<RewindPreview | null> {
 	try {
 		await requestSettled(`${sessionPath(id)}/rewind`, {
 			method: 'POST',
-			json: { request_id: requestId, target, version }
+			json: { request_id: requestId, target, version, extract_before_revert: extract }
 		});
 		return null;
 	} catch (error) {

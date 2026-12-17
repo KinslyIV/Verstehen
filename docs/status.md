@@ -8,7 +8,8 @@
 - **[Revert a learner action](plans/revert-chat-answers.md):** hovering, focusing or tapping a
   message, answer, dismissal, practice work, Next, queued message or side question shows **Revert**.
   After a confirmation that lists the losses, the session returns to just before it, permanently, and
-  the input comes back as a draft, replacing an unsent one the confirmation named. Migration
+  the input comes back as a draft, replacing an unsent one the confirmation named. It can
+  extract the teaching about to be deleted into the graph first (off by default). Migration
   `0029_session_rewinds.sql` means a paired server must be updated before sync resumes. See [session](architecture/session.md#rewind); its choices wait in
   [decisions](decisions.md#waiting-for-your-review).
 
