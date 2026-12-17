@@ -230,9 +230,19 @@ export class SessionNotesController {
 	async insertImages(files: File[]): Promise<boolean> {
 		await this.load();
 		const draft = this.active;
-		if (draft?.status === 'loading') await draft.load();
-		if (draft?.status !== 'ready') return false;
-		for (const file of files) draft.insertImage(await saveNoteImage(draft.path, file));
+		if (!draft) return false;
+		if (draft.status === 'loading') await draft.load();
+		const stillOpen = () =>
+			!this.lifetime.signal.aborted &&
+			this.drafts.get(draft.path) === draft &&
+			draft.status === 'ready';
+		if (!stillOpen()) return false;
+		const sources: string[] = [];
+		for (const file of files) {
+			sources.push(await saveNoteImage(draft.path, file));
+			if (!stillOpen()) return false;
+		}
+		for (const src of sources) draft.insertImage(src);
 		return true;
 	}
 

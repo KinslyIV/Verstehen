@@ -33,15 +33,19 @@ function decodeSvgText(dataUrl) {
 	return new TextDecoder().decode(bytes);
 }
 
-/** Excalidraw's normalizeSVG falls back to 50x50 when root width/height are missing. */
+const EXPLICIT_LENGTH = /^\s*\d+(?:\.\d+)?(?:px)?\s*$/i;
+
+/** Excalidraw's normalizeSVG falls back to 50x50 when root width/height are missing or relative. */
 function withSvgDimensions(svgText, size) {
-	return svgText.replace(/<svg\b([^>]*)>/i, (tag, attrs) => {
-		const hasWidth = /\bwidth\s*=/i.test(attrs);
-		const hasHeight = /\bheight\s*=/i.test(attrs);
-		if (hasWidth && hasHeight) return tag;
-		const add = `${hasWidth ? '' : ` width="${size.width}"`}${hasHeight ? '' : ` height="${size.height}"`}`;
-		return `<svg${attrs}${add}>`;
-	});
+	const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+	const root = doc.documentElement;
+	if (!root || root.nodeName.toLowerCase() !== 'svg') return svgText;
+	const width = root.getAttribute('width') ?? '';
+	const height = root.getAttribute('height') ?? '';
+	if (EXPLICIT_LENGTH.test(width) && EXPLICIT_LENGTH.test(height)) return svgText;
+	if (!EXPLICIT_LENGTH.test(width)) root.setAttribute('width', String(size.width));
+	if (!EXPLICIT_LENGTH.test(height)) root.setAttribute('height', String(size.height));
+	return new XMLSerializer().serializeToString(root);
 }
 
 async function imageSize(item, dataUrl) {

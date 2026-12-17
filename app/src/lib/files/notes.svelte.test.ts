@@ -215,3 +215,22 @@ test('an_image_is_refused_without_an_open_note', async () => {
 	expect(await notes.insertImages([new File(['png'], 'drawing.png')])).toBe(false);
 	expect(api.saveNoteImage).not.toHaveBeenCalled();
 });
+
+test('closing_a_note_while_saving_an_image_skips_insertion_and_reports_false', async () => {
+	let finishUpload!: (src: string) => void;
+	vi.mocked(api.saveNoteImage).mockImplementation(
+		() => new Promise<string>((resolve) => (finishUpload = resolve))
+	);
+	vi.mocked(api.getSessionNotes).mockResolvedValue({
+		notes: [note('/n/a.md')],
+		active_path: '/n/a.md'
+	});
+	const notes = new SessionNotesController('s1');
+	const inserting = notes.insertImages([new File(['png'], 'drawing.png', { type: 'image/png' })]);
+	await vi.waitFor(() => expect(finishUpload).toBeDefined());
+	await notes.close('/n/a.md');
+	finishUpload('a.assets/drawing.png');
+	expect(await inserting).toBe(false);
+	await vi.advanceTimersByTimeAsync(800);
+	expect(disk.get('/n/a.md')).toBe('A');
+});
