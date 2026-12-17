@@ -4,6 +4,8 @@
 	import { streamingContextKey } from './streaming-context';
 	import CopyButton from './copy-button.svelte';
 	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
+	import { svgDataUri } from '#lib/jobs/jobs.js';
+	import SendToPadButton from '#lib/plugins/send-to-pad-button.svelte';
 	import { fencedMarkdown } from './block-text';
 	import { PanZoom } from '#lib/components/pan-zoom.svelte.js';
 	import ZoomControls from '#lib/components/zoom-controls.svelte';
@@ -89,7 +91,14 @@
 	{:else if svg !== null && !failed}
 		<div class="diagram overflow-auto">{@html svg}</div>
 		<div class="flex justify-end gap-2">
-			<CopyButton text={fence} label="Copy diagram source" /><button
+			<SendToPadButton
+				item={() => ({
+					kind: 'mermaid',
+					source,
+					svgDataUrl: svgDataUri(svg!),
+					label: 'Diagram'
+				})}
+			/><CopyButton text={fence} label="Copy diagram source" /><button
 				type="button"
 				class="text-xs text-muted-foreground"
 				aria-label="Expand diagram"

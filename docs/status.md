@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-17 (Side chat Send to main).
+> PRs. Last update: 2026-12-17 (Drawing Pad targets and figures).
 
 ## Where we are
 
@@ -21,7 +21,9 @@
   server hosting an offline Excalidraw canvas. Clicking **Drawing pad** in any Teaching, Practice,
   or Chat session top bar shows a QR code for your tablet/phone; tapping **Send** on the tablet
   attaches the exported PNG to the active Question Dock, Practice Dock, or composer via
-  `ctx.app.attachSessionImages`. See [plugins](architecture/plugins.md).
+  `ctx.app.attachSessionImages`. The pad can also send to **Side chat** or the open **Note**, and
+  **Send to Drawing Pad** on figures, Mermaid diagrams, and zoomed message images puts them on the
+  pad's canvas. See [plugins](architecture/plugins.md).
 
 - **[Saved session evidence tools (PR 3 of 3)](plans/session-evidence-tools.md):** Prober,
   Teacher, and Practitioner get read-only `query_sessions` (single SQLite `SELECT`/`WITH` over

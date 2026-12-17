@@ -73,6 +73,13 @@
 	$effect(() => {
 		void notes.load();
 	});
+
+	$effect(() => {
+		const [note, mounted] = [draft, editor];
+		if (!note || !mounted) return;
+		note.insertInEditor = (src) => mounted.insertImage(src);
+		return () => (note.insertInEditor = undefined);
+	});
 </script>
 
 {#snippet pickButtons(variant: 'ghost' | 'outline', size: 'xs' | 'sm')}

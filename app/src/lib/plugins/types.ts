@@ -180,10 +180,28 @@ export interface PluginUi {
 	openMenu(anchor: HTMLElement, props: MenuProps, options: WidgetOptions): WidgetHandle<MenuProps>;
 }
 
-export type AttachImagesTarget = 'composer' | 'question' | 'practice';
+/** Where a plugin asks for images to go; `lesson` picks the open dock or the composer. */
+export type AttachDestination = 'lesson' | 'side-chat' | 'notes';
+
+/** Where the images went. */
+export type AttachImagesTarget = 'composer' | 'question' | 'practice' | 'side-chat' | 'notes';
 
 export type AttachImagesResult =
 	{ ok: true; target: AttachImagesTarget } | { ok: false; reason: string };
+
+interface DrawingPadFigure {
+	width?: number;
+	height?: number;
+	label?: string;
+}
+
+/** A figure for the tablet's canvas; a Mermaid diagram becomes editable shapes when it can. */
+export type DrawingPadItem =
+	| (DrawingPadFigure & { kind: 'image'; mimeType: string; dataUrl: string })
+	| (DrawingPadFigure & { kind: 'mermaid'; source: string; svgDataUrl: string });
+
+/** Sends a figure to every open pad and reports how many there are. */
+export type DrawingPadSender = (item: DrawingPadItem) => Promise<{ clients: number }>;
 
 export interface PluginAppControls {
 	pathname(): string;
@@ -191,7 +209,12 @@ export interface PluginAppControls {
 	openHome(): void;
 	openView(id: string): void;
 	openSettings(): void;
-	attachSessionImages(files: File[]): AttachImagesResult;
+	attachSessionImages(
+		files: File[],
+		options?: { target?: AttachDestination }
+	): Promise<AttachImagesResult>;
+	/** Shows **Send to Drawing Pad** on figures until the plugin stops or the callback is called. */
+	registerDrawingPadSender(sender: DrawingPadSender): () => void;
 }
 
 export type AppEventName = 'turn-settled';

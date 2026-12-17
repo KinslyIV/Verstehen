@@ -74,6 +74,7 @@ test('invalid_mermaid_syntax_shows_an_inline_preview_error_and_keeps_source_visi
 interface EditorHandle {
 	captureSelection(): NoteSelection | undefined;
 	applyEdit(target: NoteSelection, text: string): boolean;
+	insertImage(src: string): boolean;
 }
 
 /** Renders a note and waits until its editor can capture a selection. */
@@ -353,3 +354,51 @@ test.each([
 		await expect.poll(markdown).toBe(expected);
 	}
 );
+
+test('an_image_goes_to_the_end_until_the_learner_places_the_cursor', async () => {
+	const { editor, markdown } = await openNote('# Title\n\nFirst.\n\nLast.\n');
+	expect(editor.insertImage('n.assets/one.png')).toBe(true);
+	await expect.poll(markdown).toBe('# Title\n\nFirst.\n\nLast.\n\n![1.00](n.assets/one.png)\n');
+	await placeCursor(editor, 'First.');
+	editor.insertImage('n.assets/two.png');
+	editor.insertImage('n.assets/three.png');
+	await expect
+		.poll(markdown)
+		.toBe(
+			'# Title\n\nFirst.\n\n![1.00](n.assets/two.png)\n\n![1.00](n.assets/three.png)\n\nLast.\n\n![1.00](n.assets/one.png)\n'
+		);
+});
+
+test('images_sent_one_after_another_at_the_end_of_the_note_keep_their_order', async () => {
+	const { editor, markdown } = await openNote('Only.\n');
+	await placeCursor(editor, 'Only.');
+	editor.insertImage('a.png');
+	editor.insertImage('b.png');
+	await expect.poll(markdown).toBe('Only.\n\n![1.00](a.png)\n\n![1.00](b.png)\n');
+});
+
+test('an_image_goes_below_the_table_the_cursor_is_in', async () => {
+	const { editor, markdown } = await openNote('| A | B |\n| - | - |\n| one | two |\n\nEnd.\n');
+	await placeCursor(editor, 'one');
+	editor.insertImage('a.png');
+	await expect.poll(markdown).toMatch(/\| one \| two \|\n\n!\[1\.00\]\(a\.png\)\n\nEnd\.\n$/);
+});
+
+test('images_sent_without_placing_the_cursor_leave_no_blank_line_breaks', async () => {
+	const empty = await openNote('');
+	empty.editor.insertImage('first.png');
+	await expect.poll(empty.markdown).toBe('![1.00](first.png)\n');
+
+	const note = await openNote('Only.\n');
+	note.editor.insertImage('a.png');
+	note.editor.insertImage('b.png');
+	await expect.poll(note.markdown).toBe('Only.\n\n![1.00](a.png)\n\n![1.00](b.png)\n');
+});
+
+test('an_image_inserted_in_the_last_list_item_leaves_no_stray_line_break', async () => {
+	const { editor, markdown } = await openNote('- one\n- two\n');
+	await placeCursor(editor, 'two');
+	editor.insertImage('a.png');
+	await expect.poll(markdown).not.toContain('<br');
+	await expect.poll(markdown).toContain('![1.00](a.png)');
+});

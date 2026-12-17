@@ -1336,3 +1336,35 @@ test('attach_to_active_input_routes_to_composer_question_and_practice_and_enforc
 		noVision.dispose();
 	}
 });
+
+test('images_for_side_chat_join_the_open_thread_and_are_refused_without_one', async () => {
+	vi.mocked(api.uploadImage).mockResolvedValue({
+		sha256: 'd'.repeat(64),
+		extension: 'png',
+		width: 10,
+		height: 10
+	});
+	const drawing = new File([new Uint8Array([1])], 'd.png', { type: 'image/png' });
+	vi.mocked(api.getSession).mockResolvedValue(record([], false, 'teach'));
+	await controller.load();
+	expect(controller.attachToSideChat([drawing])).toEqual({
+		ok: false,
+		reason: 'Side chat opens once the lesson has started.'
+	});
+
+	controller.side.open('a-1');
+	expect(controller.attachToSideChat([drawing])).toEqual({ ok: true, target: 'side-chat' });
+	expect(controller.side.segmentId).toBe('a-1');
+	expect(controller.side.images.items).toHaveLength(1);
+	expect(controller.attachToSideChat(Array(5).fill(drawing))).toEqual({
+		ok: false,
+		reason: 'At most 5 images per message.'
+	});
+
+	vi.mocked(api.getSession).mockResolvedValue(record([], false, 'code'));
+	await controller.load();
+	expect(controller.attachToSideChat([drawing])).toEqual({
+		ok: false,
+		reason: 'Code sessions do not have Side Chat.'
+	});
+});

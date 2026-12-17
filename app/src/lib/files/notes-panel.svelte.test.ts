@@ -9,7 +9,9 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
 	getSessionNotes: vi.fn(),
 	saveSessionNotes: vi.fn(),
-	readNote: vi.fn()
+	readNote: vi.fn(),
+	writeNote: vi.fn(),
+	saveNoteImage: vi.fn()
 }));
 
 const note = (path: string) => ({ path, name: path.split('/').at(-1)!, exists: true });
@@ -47,5 +49,20 @@ test('switching_note_tabs_closes_the_ai_popover_for_good', async () => {
 
 	await page.getByRole('button', { name: 'AI', exact: true }).click();
 	await expect.element(popover).toBeVisible();
+	notes.dispose();
+});
+
+test('a_sent_drawing_shows_in_the_open_editor', async () => {
+	vi.mocked(api.saveNoteImage).mockResolvedValue('a.assets/drawing.png');
+	const notes = new SessionNotesController('s1');
+	await render(NotesPanel, { notes, canIncludeLesson: true });
+	await expect.element(page.getByTestId('note-editor')).toHaveTextContent('Text of /n/a.md');
+	expect(await notes.insertImages([new File(['png'], 'drawing.png')])).toBe(true);
+	await expect
+		.poll(() => document.querySelector('[data-testid="note-editor"] img')?.getAttribute('src'))
+		.toContain('drawing.png');
+	expect(notes.active?.text).toMatch(
+		/^Text of \/n\/a\.md\n\n!\[[^\]]*\]\(a\.assets\/drawing\.png\)\n$/
+	);
 	notes.dispose();
 });

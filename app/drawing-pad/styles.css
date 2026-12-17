@@ -79,6 +79,10 @@ body,
 	cursor: default;
 }
 
+.pad-target {
+	padding: 0 0.5rem;
+}
+
 .pad-btn-primary {
 	color: #09090b;
 	background: #fafafa;
@@ -89,4 +93,35 @@ body,
 	flex: 1;
 	min-height: 0;
 	position: relative;
+}
+
+@media (max-width: 640px) {
+	.pad-bar {
+		flex-wrap: wrap;
+		height: auto;
+		min-height: 2.75rem;
+		padding: 0.375rem 0.75rem;
+		padding-top: calc(0.375rem + env(safe-area-inset-top, 0px));
+		row-gap: 0.25rem;
+	}
+
+	.pad-actions {
+		margin-left: auto;
+	}
+
+	.pad-status {
+		order: 3;
+		flex: 1 0 100%;
+		white-space: normal;
+	}
+
+	.pad-status:empty {
+		display: none;
+	}
+}
+
+@media (max-width: 480px) {
+	.pad-brand {
+		display: none;
+	}
 }

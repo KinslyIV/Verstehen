@@ -235,12 +235,29 @@ host does not snapshot it into memory).
 A top-bar action on Teaching, Practice, and Chat sessions opens a QR dialog with a per-run secret
 token (rotatable via **New link**) and LAN IP selector. When the tablet POSTs an exported PNG to
 `/api/send`, the backend emits `drawing-received`, the desktop frontend fetches the PNG and calls
-`ctx.app.attachSessionImages` (attaching to the open Question Dock or Practice Dock if active, else
-the composer), and acknowledges the result back to the waiting tablet request.
+`ctx.app.attachSessionImages`, and acknowledges the result back to the waiting tablet request.
+
+The pad's **Send to** menu travels as `X-Drawing-Pad-Target`. The lesson layout registers the one
+image attacher and routes by target: `lesson` goes to the open Question Dock or Practice Dock, else
+the composer; `side-chat` opens the Side chat tab and attaches there
+(`SessionController.attachToSideChat`); `notes` saves the PNG beside the active note and inserts it
+(`SessionNotesController.insertImages`) at the editor's cursor, or at the note's end when the cursor
+was never placed or no editor is mounted.
+
+Figures also go the other way. The plugin registers a sender (`ctx.app.registerDrawingPadSender`)
+with `drawingPad` (`lib/plugins/drawing-pad-link.svelte.ts`), and while one is registered, figures,
+Mermaid diagrams, and zoomed message images show `send-to-pad-button.svelte`. `push_to_pad` sends the
+item to every pad connected to the token-protected SSE stream `GET /api/events` and returns how many
+there are; nothing is queued, so with no pad open the button says to open one. Rotating the link ends
+the open streams. `app/drawing-pad/figures.js` places the item beside existing elements: images
+locked, Mermaid as editable shapes, or as a locked picture for math or types Excalidraw cannot convert.
+
+`drawingPad` is separate from `PluginHost` because the host's Markdown widget renders Mermaid blocks;
+importing the host from a block would be a cycle.
 
 ## Tests
 
 `backend/tests/plugins/` (`test_discovery.py`, `test_lifecycle.py`, `test_bridge.py`,
 `test_agent_hooks.py`, `test_mcp_servers.py`, `test_drawing_pad.py`) with fixture plugins in
 `backend/tests/fixtures/plugins/`; `app/src/lib/plugins/**/*.test.ts`; flows in `app/verify/plugins/`
-(`plugins-tool`, `drawing-pad`).
+(`plugins-tool`, `drawing-pad`, `drawing-pad-targets`).

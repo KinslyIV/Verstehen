@@ -1,34 +1,62 @@
 import '@excalidraw/excalidraw/index.css';
 import './styles.css';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Excalidraw, exportToBlob } from '@excalidraw/excalidraw';
+import { addFigure } from './figures.js';
 
 const h = React.createElement;
+
+const TARGETS = [
+	{ value: 'lesson', label: 'Lesson' },
+	{ value: 'side-chat', label: 'Side chat' },
+	{ value: 'notes', label: 'Notes' }
+];
 
 function targetLabel(target) {
 	if (target === 'question') return 'question answer';
 	if (target === 'practice') return 'practice thinking';
+	if (target === 'side-chat') return 'side chat';
+	if (target === 'notes') return 'notes';
 	return 'composer';
 }
 
 function DrawingPad() {
-	const apiRef = useRef(null);
+	const [api, setApi] = useState(null);
+	const [target, setTarget] = useState('lesson');
 	const [sending, setSending] = useState(false);
 	const [status, setStatus] = useState({ text: '', error: false });
 	const token = new URLSearchParams(window.location.search).get('token') ?? '';
 
 	const handleClear = useCallback(() => {
-		const api = apiRef.current;
 		if (!api) return;
 		api.updateScene({ elements: [] });
 		api.setActiveTool({ type: 'freedraw', locked: true });
 		setStatus({ text: 'Canvas cleared.', error: false });
-	}, []);
+	}, [api]);
+
+	useEffect(() => {
+		if (!api) return;
+		const events = new EventSource(`/api/events?token=${encodeURIComponent(token)}`);
+		events.onmessage = async (event) => {
+			const item = JSON.parse(event.data);
+			const label = (item.label ?? 'figure').toLowerCase();
+			try {
+				await addFigure(api, item);
+				setStatus({ text: `Added ${label} to canvas.`, error: false });
+			} catch {
+				setStatus({ text: `Could not add ${label}.`, error: true });
+			}
+		};
+		events.onerror = () => {
+			if (events.readyState === EventSource.CLOSED)
+				setStatus({ text: 'Link expired. Scan the QR code in Verstehen again.', error: true });
+		};
+		return () => events.close();
+	}, [api, token]);
 
 	const handleSend = useCallback(async () => {
-		const api = apiRef.current;
 		if (!api || sending) return;
 		const elements = api.getSceneElements().filter((element) => !element.isDeleted);
 		if (!elements.length) {
@@ -54,7 +82,8 @@ function DrawingPad() {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'image/png',
-					'X-Drawing-Pad-Token': token
+					'X-Drawing-Pad-Token': token,
+					'X-Drawing-Pad-Target': target
 				},
 				body: blob
 			});
@@ -78,7 +107,7 @@ function DrawingPad() {
 		} finally {
 			setSending(false);
 		}
-	}, [sending, token]);
+	}, [api, sending, target, token]);
 
 	return h(
 		'div',
@@ -109,6 +138,17 @@ function DrawingPad() {
 					'Clear'
 				),
 				h(
+					'select',
+					{
+						className: 'pad-btn pad-target',
+						'aria-label': 'Send to',
+						value: target,
+						onChange: (event) => setTarget(event.target.value),
+						disabled: sending
+					},
+					TARGETS.map(({ value, label }) => h('option', { key: value, value }, label))
+				),
+				h(
 					'button',
 					{
 						type: 'button',
@@ -124,9 +164,7 @@ function DrawingPad() {
 			'main',
 			{ className: 'pad-canvas' },
 			h(Excalidraw, {
-				excalidrawAPI: (api) => {
-					apiRef.current = api;
-				},
+				excalidrawAPI: setApi,
 				initialData: {
 					appState: {
 						activeTool: {

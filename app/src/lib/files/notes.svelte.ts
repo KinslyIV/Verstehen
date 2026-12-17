@@ -6,6 +6,7 @@ import {
 	pickNewNote,
 	pickNote,
 	readNote,
+	saveNoteImage,
 	saveSessionNotes,
 	writeNote,
 	type NoteItem
@@ -27,6 +28,8 @@ export class NoteDraft {
 	conflict = $state(false);
 	error = $state<string | null>(null);
 	version: string | null = null;
+	/** Puts an image at the open editor's cursor; unset or false while no editor can take it. */
+	insertInEditor: ((src: string) => boolean) | undefined;
 	readonly dirty = $derived(this.status === 'ready' && this.text !== this.savedText);
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private chain: Promise<void> = Promise.resolve();
@@ -59,6 +62,14 @@ export class NoteDraft {
 		this.text = text;
 		clearTimeout(this.timer);
 		this.timer = setTimeout(() => void this.save(), AUTOSAVE_DELAY_MS);
+	}
+
+	/** Adds an image at the open editor's cursor, else as the note's last block. */
+	insertImage(src: string): void {
+		if (this.insertInEditor?.(src)) return;
+		const body = this.text.trimEnd();
+		this.edit(`${body ? `${body}\n\n` : ''}![](${src})\n`);
+		this.revision++;
 	}
 
 	/** Saves pending text now; saves never overlap and never overwrite an outside change. */
@@ -213,6 +224,26 @@ export class SessionNotesController {
 			this.activePath === path ? (remaining[index] ?? remaining.at(-1) ?? null) : this.activePath;
 		await this.saveState(remaining, active);
 		this.showActive();
+	}
+
+	/** Saves images beside the active note and adds them to it; false when no note is open. */
+	async insertImages(files: File[]): Promise<boolean> {
+		await this.load();
+		const draft = this.active;
+		if (!draft) return false;
+		if (draft.status === 'loading') await draft.load();
+		const stillOpen = () =>
+			!this.lifetime.signal.aborted &&
+			this.drafts.get(draft.path) === draft &&
+			draft.status === 'ready';
+		if (!stillOpen()) return false;
+		const sources: string[] = [];
+		for (const file of files) {
+			sources.push(await saveNoteImage(draft.path, file));
+			if (!stillOpen()) return false;
+		}
+		for (const src of sources) draft.insertImage(src);
+		return true;
 	}
 
 	/** Extracts the active note as saved on disk; never runs on its own. */
