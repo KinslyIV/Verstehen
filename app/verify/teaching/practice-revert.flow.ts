@@ -26,6 +26,10 @@ test('practice-revert', async ({ page }, testInfo) => {
 	);
 	await page.screenshot({ path: testInfo.outputPath('confirm-next.png'), animations: 'disabled' });
 	await losing.getByRole('button', { name: 'Cancel' }).click();
+	await expect(losing).toHaveCount(0);
+	const bar = page.getByTestId('practice-dock-bar');
+	await expect(field.or(bar)).toBeVisible();
+	if (await bar.isVisible()) await bar.click();
 	await expect(field).toHaveValue('Multiply by four.');
 
 	// A discarded problem reopens.

@@ -4,7 +4,7 @@ import * as api from '#lib/api/client.js';
 import { live } from '#lib/api/live.svelte.js';
 import { models } from '#lib/models/catalog.svelte.js';
 import { rewindPreview } from './revert-fixtures.js';
-import { emptyDraft } from '#lib/questions/question-core.js';
+import { emptyDraft, toggleDontKnow, toggleOption } from '#lib/questions/question-core.js';
 import { questionBatch, questionResult } from '#lib/questions/question-fixtures.js';
 import {
 	ack,
@@ -1750,4 +1750,117 @@ test('reverting_a_plan_revision_shows_the_earlier_plan_without_opening_the_panel
 	await controller.revert('u1', 'v', 'r');
 	expect(controller.plan?.nodes[0]?.title).toBe('First');
 	expect(onPlan).not.toHaveBeenCalled();
+});
+test('side_work_added_after_a_lost_main_revert_reply_moves_to_the_composer', async () => {
+	const keptSeg = { ...questionBatch(), entry_id: 'kept' };
+	const goneSeg = { ...questionBatch(), entry_id: 'gone' };
+	const kept = [learner('u0', 'Zero'), keptSeg];
+	await loadThenRewind([...kept, learner('u1', 'First'), goneSeg], kept);
+	controller.side.open('kept');
+	controller.side.setDraft('Unaffected');
+	controller.side.open('gone');
+	controller.side.setShareWithTutor(false);
+	controller.side.setDraft('Confirmed side');
+	const deliver = await loseTheReply('u1', kept);
+	controller.side.open('gone', 'Quoted from gone');
+	controller.side.setDraft('Edited after error');
+	let finish!: (stored: api.UserImage) => void;
+	vi.mocked(api.uploadImage).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+	controller.side.images.add([new File(['x'], 'side.png', { type: 'image/png' })]);
+	deliver();
+	expect(controller.draft).toBe('First\n\nEdited after error');
+	expect(controller.pendingReferences).toEqual([{ entry_id: 'gone', quote: 'Quoted from gone' }]);
+	expect(controller.images.uploading).toBe(true);
+	expect(api.postInput).not.toHaveBeenCalled();
+	finish(added);
+	await expect.poll(() => controller.images.uploaded).toEqual([added]);
+	controller.side.open('kept');
+	expect(controller.side.draft).toBe('Unaffected');
+});
+test('confirmed_side_work_left_alone_after_a_lost_main_revert_reply_is_not_moved', async () => {
+	const goneSeg = { ...questionBatch(), entry_id: 'gone' };
+	await loadThenRewind([learner('u1', 'First'), goneSeg], []);
+	controller.side.open('gone', 'Confirmed quote');
+	controller.side.setDraft('Confirmed side');
+	const deliver = await loseTheReply('u1', []);
+	deliver();
+	expect(controller.draft).toBe('First');
+	expect(controller.pendingReferences).toEqual([]);
+	expect(controller.images.uploaded).toEqual([]);
+});
+test('question_selection_dont_know_and_confidence_changes_after_a_lost_reply_move_to_the_composer', async () => {
+	const reset = () => {
+		controller.dispose();
+		controller = new SessionController('one', 1, 20);
+	};
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const optionLabel = controller.pendingQuestion!.question.options[0]!.label;
+	controller.openDraft = {
+		...emptyDraft(),
+		selection: toggleOption('single-select', emptyDraft().selection, 0)
+	};
+	const deliverSame = await loseTheReply('u1', []);
+	deliverSame();
+	expect(controller.draft).toBe('First');
+
+	reset();
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const deliverPick = await loseTheReply('u1', []);
+	controller.openDraft = {
+		...emptyDraft(),
+		selection: toggleOption('single-select', emptyDraft().selection, 0)
+	};
+	deliverPick();
+	expect(controller.draft).toBe(`First\n\nA. ${optionLabel}`);
+
+	reset();
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const deliverDontKnow = await loseTheReply('u1', []);
+	controller.openDraft = { ...emptyDraft(), selection: toggleDontKnow(emptyDraft().selection) };
+	deliverDontKnow();
+	expect(controller.draft).toBe("First\n\nI don't know");
+
+	reset();
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const deliverConfidence = await loseTheReply('u1', []);
+	controller.openDraft = { ...emptyDraft(), confidenceIndex: 2 };
+	deliverConfidence();
+	expect(controller.draft).toBe('First\n\nConfidence: 50%');
+});
+test('unsent_side_losses_resolve_uuid_threads_by_anchor_and_preserve_lost_reply_edits', async () => {
+	const entryUuid = '11111111-1111-4111-8111-111111111111';
+	const threadUuid = '22222222-2222-4222-8222-222222222222';
+	const unsavedEntry = '33333333-3333-4333-8333-333333333333';
+	const segSaved = { ...questionBatch(), entry_id: entryUuid };
+	const segUnsaved = { ...questionBatch(), entry_id: unsavedEntry };
+	await loadThenRewind([learner('u1', 'First'), segSaved, segUnsaved], []);
+	controller.side.threads = [
+		{
+			id: threadUuid,
+			anchor: { entry_id: entryUuid, block_text: '' },
+			messages: [],
+			share_with_tutor: false
+		}
+	];
+	controller.side.open(entryUuid, 'Saved quote');
+	controller.side.setDraft('Saved draft');
+	controller.side.images.addUploaded([image]);
+	expect(controller.side.threadId).toBe(threadUuid);
+	expect(controller.unsentLosses('u1')).toEqual([
+		'Unsent side questions in deleted side threads (text, 1 quote, 1 image)'
+	]);
+	controller.side.open(unsavedEntry);
+	controller.side.setDraft('Unsaved draft');
+	expect(controller.unsentLosses('u1')).toEqual([
+		'Unsent side questions in deleted side threads (text, 1 image)'
+	]);
+
+	const deliver = await loseTheReply('u1', []);
+	controller.side.open(entryUuid, 'New quote');
+	controller.side.setDraft('Edited uuid draft');
+	controller.side.threads = [];
+	deliver();
+	expect(controller.draft).toBe('First\n\nEdited uuid draft');
+	expect(controller.pendingReferences).toEqual([{ entry_id: entryUuid, quote: 'New quote' }]);
+	expect(controller.images.uploaded).toEqual([image]);
 });

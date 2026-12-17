@@ -159,12 +159,16 @@ Open problems found along the way. Each is fixed or decided before the milestone
 merges.
 
 - **Rewind verification on Pixal (2026-12-17).** Under concurrent load, `session-revert`
-  exhausted the 30-second test budget even with the earlier backend. `practice-revert` failed
-  twice in four runs after Cancel, before the next rewind request. The turn coalescing test
+  exhausted the 30-second test budget even with the earlier backend (resolved by splitting the
+  message and answer scenarios in `session-revert.flow.ts`). `practice-revert` failed twice in four
+  runs after Cancel because scrolling to Revert or focus restoration collapsed the practice dock
+  (resolved by expanding `practice-dock-bar` if collapsed before asserting the preserved draft).
+  The turn coalescing test
   `test_first_update_is_live_at_once_and_later_updates_coalesce_at_25_ms` also failed once
-  under load and passed five times in isolation. Two fake Codex turns (dismissing a question
-  and concluding a practice problem) hit the three-second test deadline during a concurrent
-  sync and session check. All nine tests in `test_codex_turns.py` passed in isolation.
+  under load and passed five times in isolation (resolved by using a deterministic timer check).
+  Two fake Codex turns (dismissing a question and concluding a practice problem) hit the
+  three-second test deadline during a concurrent sync and session check; all nine tests in
+  `test_codex_turns.py` passed in isolation.
 
 - **A Code session reopened in a narrower pane can cut its terminal prompt.** When the prompt
   is wider than the pane (for example with the Files panel open), the restored line ends early

@@ -82,9 +82,44 @@ export function hasDraftWork({ selection, confidenceIndex, ...texts }: QuestionD
 	);
 }
 
-/** Everything typed in this draft, as one text. */
-export const draftText = ({ readingThinking, text, other, thinking }: QuestionDraft): string =>
-	[readingThinking, text, other, thinking].filter((part) => part?.trim()).join('\n\n');
+/** Everything chosen or typed in this draft, as readable text. */
+export function draftText(
+	{ selection, confidenceIndex, readingThinking, text, other, thinking }: QuestionDraft,
+	question?: Question
+): string {
+	const chosen = selection.dontKnow
+		? ["I don't know"]
+		: [
+				...[...selection.selected]
+					.sort((a, b) => a - b)
+					.map((index) => {
+						const option = question?.options[index];
+						const letter = option && displayedOptionLetter(question?.optionOrder, index + 1);
+						return option
+							? letter
+								? `${letter}. ${option.label}`
+								: option.label
+							: `Option ${index + 1}`;
+					}),
+				...(selection.otherSelected ? [other.trim() ? `Other: ${other.trim()}` : 'Other'] : [])
+			];
+	const confidence =
+		confidenceIndex !== DEFAULT_CONFIDENCE_INDEX &&
+		(!question || question.kind === 'quiz') &&
+		CONFIDENCE_STOPS[confidenceIndex] !== undefined
+			? `Confidence: ${CONFIDENCE_STOPS[confidenceIndex]}%`
+			: undefined;
+	return [
+		chosen.length ? chosen.join(', ') : undefined,
+		confidence,
+		readingThinking,
+		text,
+		selection.otherSelected ? undefined : other,
+		thinking
+	]
+		.filter((part) => part?.trim())
+		.join('\n\n');
+}
 
 export function toggleOption(
 	mode: SelectMode,

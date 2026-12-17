@@ -333,13 +333,16 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   held before the rewind; later siblings of a reverted answer come back as drafts too, without their
   grading.
 - **Unsent drafts.** The restored input replaces the text, quotes and images the learner confirmed
-  losing. `unsentLosses` lists each affected draft. Other fields keep their contents, including an
+  losing. `unsentLosses` lists each affected draft, resolving side threads by anchor (covering
+  conflict-copy UUIDs as well as unsaved segments). Other fields keep their contents, including an
   open sibling question's answer.
 - **Lost response.** If the learner edits a draft after confirming and the shorter history arrives
   later, the composer keeps the changed draft after the restored input. The same applies to
-  practice work and a side question reverted in its own thread. Text, references and images added
-  to a question or problem that disappeared move to the main composer. If combining drafts exceeds
-  five images, the learner must remove the excess before sending.
+  practice work and a side question reverted in its own thread. Text, selections ("I don't know",
+  option labels, Other, confidence), references and images changed on a question, problem, or side
+  thread whose segment disappeared move to the main composer without sending anything automatically;
+  unaffected side threads stay intact. If combining drafts exceeds five images, the learner must
+  remove the excess before sending.
 
 ## Projection details
 

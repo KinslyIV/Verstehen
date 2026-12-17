@@ -94,9 +94,12 @@ table cell).
   a running answer. The question replaces the thread's unsent draft, which the confirmation names.
   Exchanges the tutor already received stay in its history without a correction;
   undelivered ones are never sent. A main rewind deletes the threads anchored to deleted segments and
-  keeps the others whole ([session](session.md#rewind)). While it stops dependent work, the
-  service reserves affected threads and anchors. Asking on a segment being removed returns 409
-  even if it had no thread when the learner confirmed. Other segments stay available.
+  keeps the others whole ([session](session.md#rewind)). `SideChatFeed.threadIdFor` resolves each
+  segment's accessible thread by anchor (falling back to `side_<segment>` when unsaved), so UUID
+  threads in conflict copies are included in loss warnings and lost-reply draft preservation. While
+  it stops dependent work, the service reserves affected threads and anchors. Asking on a segment
+  being removed returns 409 even if it had no thread when the learner confirmed. Other segments stay
+  available.
 
 ## Data and events
 

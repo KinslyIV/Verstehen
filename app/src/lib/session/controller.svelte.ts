@@ -46,11 +46,11 @@ import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
 import { unsentLoss, type Unsent } from './revert-losses.js';
 import {
+	changedSince,
 	hasWork,
 	joinQuotes,
 	joinTexts,
 	restoredInput,
-	sameWork,
 	type FieldWork,
 	type RestoredInput,
 	type SentInput
@@ -66,6 +66,9 @@ import {
 
 /** What each field holds unsent, by field. */
 type FieldWorks = Record<string, FieldWork | undefined>;
+
+/** What each side segment held unsent, with the thread id that held it. */
+type SideSnapshot = Record<string, { threadId: string; work: FieldWork }>;
 
 /** The composer's key among the fields; docks use their question key or problem call id. */
 const COMPOSER = 'composer';
@@ -204,6 +207,7 @@ export class SessionController {
 		entryId: string;
 		input: RestoredInput;
 		confirmed: FieldWorks;
+		confirmedSide: SideSnapshot;
 	};
 	constructor(
 		readonly id: string,
@@ -232,6 +236,7 @@ export class SessionController {
 				? this.restoring
 				: undefined;
 		const typedSince = restoring && this.workSince(restoring.confirmed);
+		const sideTypedSince = restoring && this.sideWorkSince(restoring.confirmedSide);
 		if (rewound && this.pendingQuestion && this.openDraft)
 			this.questionDrafts.set(this.pendingQuestion.key, this.openDraft);
 		this.record =
@@ -268,11 +273,12 @@ export class SessionController {
 					this.questionArrival.messageId === pending.messageId
 			};
 		}
-		if (restoring && typedSince) {
+		if (restoring && typedSince && sideTypedSince) {
 			this.restoring = undefined;
 			this.steers = this.steers.filter(({ id }) => id !== restoring.entryId);
 			this.restore(restoring.input, typedSince);
 			this.moveClosedWork(typedSince, dockOwnersOf(record.entries));
+			this.moveClosedSideWork(sideTypedSince, ids);
 		}
 		if (this.questionDrafts.size) {
 			const pendingKeys = questionCallsOf(record.entries).map(({ key }) => key);
@@ -323,7 +329,9 @@ export class SessionController {
 			),
 			...unsentLoss(
 				'Unsent side questions in deleted side threads',
-				deleted.map((id) => this.side.unsentIn(`side_${id}`))
+				deleted
+					.filter((id): id is string => id !== undefined)
+					.map((id) => this.side.unsentIn(this.side.threadIdFor(id)))
 			)
 		];
 	}
@@ -363,10 +371,13 @@ export class SessionController {
 				images: [...this.images.items]
 			}
 		};
+		const questions = Object.fromEntries(
+			questionCallsOf(this.entries).map(({ key, question }) => [key, question])
+		);
 		for (const owner of dockOwnersOf(this.entries)) {
 			const answer = this.unsentAnswer(owner);
 			work[owner] = {
-				text: answer ? draftText(answer) : (this.thinkingDrafts.get(owner) ?? ''),
+				text: answer ? draftText(answer, questions[owner]) : (this.thinkingDrafts.get(owner) ?? ''),
 				references: [...(this.dockQuotes.get(owner) ?? [])],
 				images: [...(this.dockImages[owner]?.items ?? [])]
 			};
@@ -377,10 +388,32 @@ export class SessionController {
 	/** The fields changed since the learner confirmed losing what they held. */
 	private workSince(confirmed: FieldWorks): FieldWorks {
 		return Object.fromEntries(
-			Object.entries(this.openWork()).filter(([owner, work]) => {
-				const before = confirmed[owner];
-				return work && hasWork(work) && !(before && sameWork(before, work));
-			})
+			Object.entries(this.openWork()).filter(
+				([owner, work]) => work && changedSince(work, confirmed[owner])
+			)
+		);
+	}
+
+	/** What each side segment holds unsent now, remembering saved thread ids across refreshes. */
+	private openSideWork(confirmed?: SideSnapshot): SideSnapshot {
+		const snapshot: SideSnapshot = {};
+		for (const entry of this.entries) {
+			const id = entry.entry_id;
+			if (!id) continue;
+			const current = this.side.workForSegment(id, confirmed?.[id]?.threadId);
+			if (hasWork(current.work) || current.threadId !== `side_${id}` || confirmed?.[id]) {
+				snapshot[id] = current;
+			}
+		}
+		return snapshot;
+	}
+
+	/** Side segments whose unsent work changed since confirmation. */
+	private sideWorkSince(confirmed: SideSnapshot): SideSnapshot {
+		return Object.fromEntries(
+			Object.entries(this.openSideWork(confirmed)).filter(([id, entry]) =>
+				changedSince(entry.work, confirmed[id]?.work)
+			)
 		);
 	}
 
@@ -399,7 +432,12 @@ export class SessionController {
 	): Promise<RewindPreview | null> {
 		const input =
 			this.restoring?.entryId === entryId ? this.restoring.input : this.inputOf(entryId);
-		this.restoring = { entryId, input, confirmed: this.openWork() };
+		this.restoring = {
+			entryId,
+			input,
+			confirmed: this.openWork(),
+			confirmedSide: this.openSideWork()
+		};
 		this.reverting = true;
 		try {
 			const target = { entry_id: entryId };
@@ -449,6 +487,20 @@ export class SessionController {
 			this.draft = joinTexts(this.draft, work.text);
 			this.pendingReferences = joinQuotes(this.pendingReferences, work.references);
 			this.images.takeOver(this.dockImagesFor(owner));
+		}
+	}
+
+	/** Keeps side work added since the confirmation when its segment is gone: the composer takes it. */
+	private moveClosedSideWork(
+		typedSince: SideSnapshot,
+		surviving: ReadonlySet<string | undefined>
+	): void {
+		for (const [segmentId, { threadId, work }] of Object.entries(typedSince)) {
+			if (surviving.has(segmentId)) continue;
+			this.draft = joinTexts(this.draft, work.text);
+			this.pendingReferences = joinQuotes(this.pendingReferences, work.references);
+			const images = this.side.takeSegmentDraft(threadId);
+			if (images) this.images.takeOver(images);
 		}
 	}
 

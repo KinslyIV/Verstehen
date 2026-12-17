@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import {
 	buildAnswer,
+	draftText,
 	emptyDraft,
 	seededRandom,
 	shuffleOptions,
@@ -257,4 +258,55 @@ test('check_answers_keep_reading_thinking_separate_from_answer_thinking', () => 
 		thinking: 'I chose the steeper one.'
 	});
 	expect(buildAnswer(question, { readingThinking: '  ' }).reading_thinking).toBeUndefined();
+});
+
+test('draft_text_includes_selections_dont_know_other_and_confidence_changes', () => {
+	const single = parseQuestionInput('probe', probeArguments, 'seed-a')!;
+	const multi = parseQuestionInput(
+		'probe',
+		{
+			...probeArguments,
+			options: [...probeArguments.options, { label: 'Four', value: 'four' }],
+			correctAnswer: ['two', 'four'],
+			multiSelect: true
+		},
+		'seed-b'
+	)!;
+	expect(draftText(emptyDraft(), single)).toBe('');
+	const picked = {
+		...emptyDraft(),
+		selection: toggleOption('single-select', emptyDraft().selection, 0)
+	};
+	expect(draftText(picked, single)).toBe(`A. ${single.options[0]!.label}`);
+	const multiPicked = {
+		...emptyDraft(),
+		selection: toggleOption(
+			'multi-select',
+			toggleOption('multi-select', emptyDraft().selection, 2),
+			0
+		)
+	};
+	expect(draftText(multiPicked, multi)).toBe(
+		`${multi.options[0]!.label}, ${multi.options[2]!.label}`
+	);
+	expect(
+		draftText({ ...emptyDraft(), selection: toggleDontKnow(emptyDraft().selection) }, single)
+	).toBe("I don't know");
+	expect(draftText({ ...emptyDraft(), confidenceIndex: 2 }, single)).toBe('Confidence: 50%');
+	expect(
+		draftText(
+			{
+				...emptyDraft(),
+				selection: toggleOther('single-select', emptyDraft().selection),
+				other: 'Ten'
+			},
+			single
+		)
+	).toBe('Other: Ten');
+	expect(
+		draftText({ ...emptyDraft(), selection: toggleOther('single-select', emptyDraft().selection) })
+	).toBe('Other');
+	expect(draftText({ ...picked, confidenceIndex: 1, thinking: 'Because' }, single)).toBe(
+		`A. ${single.options[0]!.label}\n\nConfidence: 30%\n\nBecause`
+	);
 });

@@ -16,7 +16,7 @@ import {
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 import { unsentLoss, type Unsent } from '#lib/session/revert-losses.js';
-import { hasWork, joinTexts, sameWork, type FieldWork } from '#lib/session/restored-input.js';
+import { changedSince, joinTexts, type FieldWork } from '#lib/session/restored-input.js';
 import { canRetry, hasHistory } from './thread.js';
 
 interface Connection {
@@ -202,6 +202,13 @@ export class SideChatFeed {
 		return previewRewind(this.sessionId, { entry_id: exchangeId, thread_id: threadId });
 	}
 
+	/** The thread id for a segment: its saved thread's id, else the unsaved key. */
+	threadIdFor(segmentId: string): string {
+		return (
+			this.threads.find((thread) => thread.anchor.entry_id === segmentId)?.id ?? `side_${segmentId}`
+		);
+	}
+
 	/** What this thread's composer holds unsent; a waiting quote belongs to the viewed thread. */
 	unsentIn(threadId: string): Unsent {
 		return {
@@ -209,6 +216,40 @@ export class SideChatFeed {
 			quotes: this.threadId === threadId && this.pendingQuote ? 1 : 0,
 			images: this.imageDrafts[threadId]?.items.length ?? 0
 		};
+	}
+
+	/** The unsent work for a segment's thread, keyed by the thread id that holds it. */
+	workForSegment(segmentId: string, knownThreadId?: string): { threadId: string; work: FieldWork } {
+		const threadId = this.draftKeyFor(segmentId, knownThreadId);
+		const quote = this.segmentId === segmentId ? this.pendingQuote?.trim() : undefined;
+		return {
+			threadId,
+			work: {
+				text: this.drafts[threadId] ?? '',
+				references: quote ? [{ entry_id: segmentId, quote }] : [],
+				images: [...(this.imageDrafts[threadId]?.items ?? [])]
+			}
+		};
+	}
+
+	/** Drops one thread's draft and returns its image holder so the composer can take over uploads. */
+	takeSegmentDraft(threadId: string): ComposerImages | undefined {
+		if (threadId in this.drafts) this.drafts = withoutKey(this.drafts, threadId);
+		const images = this.imageDrafts[threadId];
+		delete this.imageDrafts[threadId];
+		return images;
+	}
+
+	/** The active draft key for a segment, falling back to `knownThreadId` if its thread just vanished. */
+	private draftKeyFor(segmentId: string, knownThreadId?: string): string {
+		const saved = this.threads.find((thread) => thread.anchor.entry_id === segmentId)?.id;
+		if (saved) return saved;
+		const unsaved = `side_${segmentId}`;
+		const hasStored = (id: string) =>
+			!!this.drafts[id]?.trim() || (this.imageDrafts[id]?.items.length ?? 0) > 0;
+		if (hasStored(unsaved)) return unsaved;
+		if (knownThreadId && hasStored(knownThreadId)) return knownThreadId;
+		return knownThreadId ?? unsaved;
 	}
 
 	/** The unsent side question that reverting one in this thread replaces. */
@@ -271,7 +312,7 @@ export class SideChatFeed {
 		const work = this.workIn(threadId);
 		const images = this.imagesFor(threadId);
 		const quote = question.quotes?.[0];
-		if (!hasWork(work) || sameWork(work, confirmed)) {
+		if (!changedSince(work, confirmed)) {
 			this.drafts = { ...this.drafts, [threadId]: question.text };
 			images.replaceWith(question.images ?? []);
 			if (this.threadId === threadId) this.pendingQuote = quote;

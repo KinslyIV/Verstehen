@@ -35,6 +35,10 @@ export function sameWork(a: FieldWork, b: FieldWork): boolean {
 	return contents(a) === contents(b);
 }
 
+/** Whether `current` holds unsent work that differs from what the learner confirmed losing. */
+export const changedSince = (current: FieldWork, confirmed?: FieldWork): boolean =>
+	hasWork(current) && !(confirmed && sameWork(confirmed, current));
+
 /** Restored text, then what was typed since. */
 export const joinTexts = (restored: string, typed: string) =>
 	restored === typed ? typed : [restored, typed].filter(Boolean).join('\n\n');
