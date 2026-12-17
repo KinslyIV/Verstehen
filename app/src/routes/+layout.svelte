@@ -11,6 +11,7 @@
 	import NotificationBridge from '#lib/components/notification-bridge.svelte';
 	import SystemBars from '#lib/components/system-bars.svelte';
 	import { onAndroidBack } from '#lib/session/android-back.js';
+	import { copyMarkdownSelection } from '#lib/sidechat/selection.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -41,6 +42,8 @@
 		else void models.start();
 	});
 </script>
+
+<svelte:document oncopy={copyMarkdownSelection} />
 
 <ModeWatcher defaultMode="dark" />
 <SystemBars />

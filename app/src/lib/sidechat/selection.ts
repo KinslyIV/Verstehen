@@ -99,9 +99,9 @@ function formula(element: Element): string {
 	return tex.startsWith('$') || tex.endsWith('$') ? `$ ${tex} $` : `$${tex}$`;
 }
 
-function codeFence(pre: Element, range: Range): string {
+function codeText(pre: Element, range: Range): string {
 	const lines = [...pre.querySelectorAll('.code-line')];
-	const text = (
+	return (
 		lines.length
 			? lines
 					.filter((line) => range.intersectsNode(line))
@@ -109,6 +109,10 @@ function codeFence(pre: Element, range: Range): string {
 					.join('\n')
 			: plainText(pre, range)
 	).replace(/^\n+|\n+$/g, '');
+}
+
+function codeFence(pre: Element, range: Range): string {
+	const text = codeText(pre, range);
 	if (!text) return '';
 	const runs = [...text.matchAll(/^ {0,3}(`+)/gm)].map((match) => match[1].length);
 	const fence = '`'.repeat(Math.max(3, ...runs.map((length) => length + 1)));
@@ -222,4 +226,51 @@ export function selectionSource(
 	const clipped = range.cloneRange();
 	if (!end || end !== start) clipped.setEnd(start, start.childNodes.length);
 	return { entryId: start.dataset.sourceEntryId!, range: clipped };
+}
+
+const EDITABLE = 'input, textarea, [contenteditable]';
+const elementOf = (node: Node) => (node instanceof Element ? node : node.parentElement);
+
+function touchesMarkdown(range: Range): boolean {
+	if (elementOf(range.startContainer)?.closest('.markdown')) return true;
+	if (elementOf(range.endContainer)?.closest('.markdown')) return true;
+	const common = elementOf(range.commonAncestorContainer);
+	return Boolean(
+		common && [...common.querySelectorAll('.markdown')].some((el) => range.intersectsNode(el))
+	);
+}
+
+function onlyInside(range: Range, selector: string): Element | null {
+	const start = elementOf(range.startContainer)?.closest(selector);
+	if (!start) return null;
+	if (start.contains(range.endContainer)) return start;
+	const spill = range.cloneRange();
+	spill.setStartAfter(start);
+	return selectedText(spill) ? null : start;
+}
+
+/** Write reconstructed Markdown to the clipboard when copying rendered Markdown (plain code inside
+ * one `<pre>`, cell Markdown inside one table cell). */
+export function copyMarkdownSelection(event: ClipboardEvent): void {
+	if (event.defaultPrevented || !event.clipboardData) return;
+	if (event.target instanceof Element && event.target.closest(EDITABLE)) return;
+	const selection = window.getSelection();
+	if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+	const range = selection.getRangeAt(0);
+	if (
+		elementOf(range.startContainer)?.closest(EDITABLE) ||
+		elementOf(range.endContainer)?.closest(EDITABLE) ||
+		!touchesMarkdown(range)
+	)
+		return;
+	const pre = onlyInside(range, 'pre');
+	const cell = pre ? null : onlyInside(range, 'td, th');
+	const text = pre
+		? codeText(pre, range)
+		: cell
+			? children(cell, range).trim()
+			: selectedText(range);
+	if (!text) return;
+	event.clipboardData.setData('text/plain', text);
+	event.preventDefault();
 }
