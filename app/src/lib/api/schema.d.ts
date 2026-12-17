@@ -1596,6 +1596,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/sessions/{session_id}/side-chats/{thread_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/** Share Side Chat */
+		patch: operations['share_side_chat_api_sessions__session_id__side_chats__thread_id__patch'];
+		trace?: never;
+	};
 	'/api/sessions/{session_id}/side-chats/{thread_id}/stream': {
 		parameters: {
 			query?: never;
@@ -4227,6 +4244,11 @@ export interface components {
 			/** Current */
 			current: string | null;
 		};
+		/** SideShareInput */
+		SideShareInput: {
+			/** Share With Tutor */
+			share_with_tutor: boolean;
+		};
 		/** SideStreamEvent */
 		SideStreamEvent: {
 			/**
@@ -4252,6 +4274,11 @@ export interface components {
 			created_at?: string;
 			/** Messages */
 			messages?: components['schemas']['SideExchange'][];
+			/**
+			 * Share With Tutor
+			 * @default true
+			 */
+			share_with_tutor: boolean;
 		};
 		/** SignInStarted */
 		SignInStarted: {
@@ -11223,6 +11250,11 @@ export interface operations {
 					request_id?: string | null;
 					/** Working */
 					working?: string | null;
+					/**
+					 * Share With Tutor
+					 * @default true
+					 */
+					share_with_tutor?: boolean;
 				};
 			};
 		};
@@ -11281,6 +11313,60 @@ export interface operations {
 					'application/json':
 						| components['schemas']['ModelsNotConfigured']
 						| components['schemas']['ModelUnavailable'];
+				};
+			};
+		};
+	};
+	share_side_chat_api_sessions__session_id__side_chats__thread_id__patch: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				thread_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SideShareInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SideThread'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

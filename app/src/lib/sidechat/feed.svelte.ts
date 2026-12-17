@@ -2,6 +2,7 @@ import {
 	ApiError,
 	askSideChat,
 	getSideChats,
+	setSideChatShare,
 	stopSideChat,
 	streamSideChat,
 	type SideStreamEvent,
@@ -26,6 +27,8 @@ export class SideChatFeed {
 	live = $state.raw<Record<string, string>>({});
 	errors = $state.raw<Record<string, string>>({});
 	drafts = $state.raw<Record<string, string>>({});
+	/** Thread id → the Send to main choice for a thread that is not saved yet. */
+	pendingShare = $state.raw<Record<string, boolean>>({});
 	/** The segment the learner opened; with none, the view follows the current segment. */
 	openSegment = $state<string>();
 	pendingQuote = $state<string>();
@@ -38,12 +41,16 @@ export class SideChatFeed {
 	streamText = $derived(this.threadId ? (this.live[this.threadId] ?? '') : '');
 	error = $derived(this.threadId ? this.errors[this.threadId] : undefined);
 	draft = $derived(this.threadId ? (this.drafts[this.threadId] ?? '') : '');
+	shareWithTutor = $derived(
+		this.thread?.share_with_tutor ?? this.pendingShare[this.threadId ?? ''] ?? true
+	);
 	/** The viewed thread's attached images; each thread keeps its own until the feed is disposed. */
 	images = $derived(this.imagesFor(this.threadId ?? ''));
 	offCurrent = $derived.by(() => this.segmentId !== undefined && this.segmentId !== this.current());
 	canClose = $derived(this.openSegment !== undefined || this.pendingQuote !== undefined);
 	canRetryAnswer = $derived(!this.answering && canRetry(this.messages));
 	private imageDrafts: Record<string, ComposerImages> = {};
+	private shareSaves: Record<string, { confirmed: boolean; wanted: boolean }> = {};
 	private connection?: Connection;
 	private lifetime = new AbortController();
 	private revision = 0;
@@ -100,6 +107,11 @@ export class SideChatFeed {
 		if (this.threadId) this.drafts = { ...this.drafts, [this.threadId]: text };
 	}
 
+	setShareWithTutor(value: boolean): void {
+		if (this.thread) void this.saveShare(this.thread.id, value);
+		else if (this.threadId) this.pendingShare = { ...this.pendingShare, [this.threadId]: value };
+	}
+
 	/** Send the draft with the viewed thread's attached images (or `explicitImages`); the draft and
 	 * images are cleared only once the question is saved.
 	 */
@@ -148,7 +160,9 @@ export class SideChatFeed {
 			const thread = await askSideChat(
 				this.sessionId,
 				{
-					...(this.thread ? { thread_id: threadId } : { anchor: { entry_id: segment } }),
+					...(this.thread
+						? { thread_id: threadId }
+						: { anchor: { entry_id: segment }, share_with_tutor: this.shareWithTutor }),
 					text,
 					quotes: quote ? [quote] : [],
 					...(images.length > 0 && { images }),
@@ -159,6 +173,10 @@ export class SideChatFeed {
 				this.lifetime.signal
 			);
 			this.adopt(thread);
+			const share = this.pendingShare[threadId];
+			this.pendingShare = withoutKey(this.pendingShare, threadId);
+			if (share !== undefined && share !== thread.share_with_tutor)
+				void this.saveShare(thread.id, share);
 			if (this.pendingQuote === quote) this.pendingQuote = undefined;
 			this.attach(thread.id);
 			return true;
@@ -208,6 +226,47 @@ export class SideChatFeed {
 
 	private imagesFor(key: string): ComposerImages {
 		return (this.imageDrafts[key] ??= new ComposerImages());
+	}
+
+	private async saveShare(threadId: string, value: boolean): Promise<void> {
+		this.pendingShare = withoutKey(this.pendingShare, threadId);
+		this.errors = withoutKey(this.errors, threadId);
+		const existing = this.shareSaves[threadId];
+		if (existing) {
+			existing.wanted = value;
+			this.showShare(threadId, value);
+			return;
+		}
+		const confirmed = this.threads.find((known) => known.id === threadId)?.share_with_tutor ?? true;
+		const save = { confirmed, wanted: value };
+		this.shareSaves[threadId] = save;
+		this.showShare(threadId, value);
+		try {
+			while (save.wanted !== save.confirmed) {
+				const target = save.wanted;
+				try {
+					await setSideChatShare(this.sessionId, threadId, target);
+					if (this.lifetime.signal.aborted) return;
+					save.confirmed = target;
+				} catch (error) {
+					if (this.lifetime.signal.aborted) return;
+					if (save.wanted === target) {
+						this.showShare(threadId, save.confirmed);
+						this.fail(threadId, error);
+						return;
+					}
+				}
+			}
+		} finally {
+			delete this.shareSaves[threadId];
+		}
+	}
+
+	private showShare(threadId: string, value: boolean): void {
+		this.revision++;
+		this.threads = this.threads.map((known) =>
+			known.id === threadId ? { ...known, share_with_tutor: value } : known
+		);
 	}
 
 	private adopt(thread: SideThread): void {

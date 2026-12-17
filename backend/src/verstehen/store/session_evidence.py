@@ -46,6 +46,7 @@ class SessionEvidenceStore:
                 "SELECT t.session_id, t.id, t.anchor, t.created_at, x.id, x.role, x.text, "
                 "x.created_at FROM side_threads t JOIN sessions s ON s.id = t.session_id "
                 f"LEFT JOIN side_exchanges x ON x.thread_id = t.id WHERE {where} "
+                "AND t.share_with_tutor = 1 "
                 "ORDER BY t.session_id, t.created_at, t.rowid, x.seq",
                 params,
             )

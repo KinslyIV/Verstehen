@@ -1,9 +1,14 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-17 (Markdown `Ctrl+C` copy).
+> PRs. Last update: 2026-12-17 (Side chat Send to main).
 
 ## Where we are
+
+- **Side chat Send to main:** each side thread has a **Send to main** switch, on by default as in
+  LearnHarness. Off keeps the thread from the tutor; turning it on later delivers what is missing
+  with the next message. Migration `0028_side_thread_share.sql` means a paired server must be
+  updated before sync resumes. See [sidechat](architecture/sidechat.md).
 
 - **Markdown `Ctrl+C` copy:** selecting rendered Markdown across the side chat, main transcript,
   Markdown file previews, question/practice cards, plugin Markdown, and Notes AI preview and

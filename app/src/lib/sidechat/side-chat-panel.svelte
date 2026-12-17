@@ -1,15 +1,8 @@
 <script lang="ts">
-	import {
-		ArrowRight,
-		ArrowUp,
-		LoaderCircle,
-		MessageCircleQuestion,
-		Paperclip,
-		Square,
-		X
-	} from '@lucide/svelte';
+	import { ArrowRight, ArrowUp, LoaderCircle, Paperclip, Square, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
 	import { dragOverFiles, dropFiles, pasteImages } from '#lib/session/composer-images.svelte.js';
 	import MessageImages from '#lib/session/message-images.svelte';
@@ -65,8 +58,18 @@
 	class="flex h-full min-h-0 flex-col gap-3 p-4"
 >
 	<div class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-		<MessageCircleQuestion aria-hidden="true" class="size-3.5" />
-		<span class="flex-1">Side question</span>
+		<span class="min-w-0 flex-1 truncate">Side question</span>
+		{#if feed.segmentId}<label
+				class="flex cursor-pointer items-center gap-1.5"
+				title="On: the main tutor sees this side chat with its next request. Off: new side questions and answers stay here; anything already sent stays with the tutor."
+			>
+				Send to main
+				<Switch
+					size="sm"
+					data-testid="side-share-toggle"
+					bind:checked={() => feed.shareWithTutor, (value) => feed.setShareWithTutor(value)}
+				/>
+			</label>{/if}
 		{#if feed.canClose}<Button
 				type="button"
 				size="icon-xs"
