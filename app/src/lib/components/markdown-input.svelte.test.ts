@@ -238,13 +238,27 @@ test('shift_enter_in_an_empty_editor_keeps_the_draft_empty', async () => {
 test('pasting_markdown_with_a_remote_image_never_creates_an_img_element', async () => {
 	const { box, last } = await setup();
 	const transfer = new DataTransfer();
-	transfer.setData('text/plain', 'See ![diagram](https://example.com/pixel.png)');
+	transfer.setData('text/plain', 'See ![diagram](https://example.com/pixel.png "Figure 1")');
 	box
 		.element()
 		.dispatchEvent(
 			new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })
 		);
-	await expect.element(box).toHaveTextContent('See ![diagram](https://example.com/pixel.png)');
-	expect(box.element().querySelector('img')).toBeNull();
-	expect(last()).toBe('See ![diagram](https://example.com/pixel.png)');
+	await expect
+		.element(box)
+		.toHaveTextContent('See ![diagram](https://example.com/pixel.png "Figure 1")');
+	expect(box.element().querySelector('img[src]')).toBeNull();
+	expect(last()).toBe('See ![diagram](https://example.com/pixel.png "Figure 1")');
+});
+
+test('restoring_indented_code_and_unclosed_fences_keeps_backslashes_intact', async () => {
+	const oninput = vi.fn();
+	const screen = await render(MarkdownInput, { value: '', oninput });
+	const box = screen.getByRole('textbox');
+	await expect.element(box).toBeVisible();
+	await screen.rerender({ value: '    /\\[abc\\]/', oninput });
+	await expect.element(box).toHaveTextContent('/\\[abc\\]/');
+	await screen.rerender({ value: '~~~\n\\(x\\)', oninput });
+	await expect.element(box).toHaveTextContent('\\(x\\)');
+	expect(oninput).not.toHaveBeenCalled();
 });

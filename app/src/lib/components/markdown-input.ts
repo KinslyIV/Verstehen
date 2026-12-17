@@ -4,6 +4,7 @@ import type { Node } from '@milkdown/kit/prose/model';
 import { TextSelection, type EditorState } from '@milkdown/kit/prose/state';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { $inputRule } from '@milkdown/kit/utils';
+import { fromMarkdown } from 'mdast-util-from-markdown';
 
 export function blockAt(state: EditorState): 'code' | 'list' | 'text' {
 	const { $from } = state.selection;
@@ -48,14 +49,42 @@ export const linkInputRule = $inputRule(
 );
 
 /** Keeps pasted Markdown images as text so the composer never fetches remote image URLs. */
-export const inertImageSchema = imageSchema.extendSchema((prev) => (ctx) => ({
-	...prev(ctx),
-	toDOM: (node) => [
-		'span',
-		{ class: 'markdown-input-image' },
-		`![${String(node.attrs.alt ?? '')}](${String(node.attrs.src ?? '')})`
-	]
-}));
+export const inertImageSchema = imageSchema.extendSchema((prev) => (ctx) => {
+	const base = prev(ctx);
+	return {
+		...base,
+		parseDOM: [
+			{
+				tag: 'span.markdown-input-image[data-src]',
+				getAttrs: (dom) =>
+					dom instanceof HTMLElement
+						? {
+								src: dom.dataset.src ?? '',
+								alt: dom.dataset.alt ?? '',
+								title: dom.dataset.title ?? ''
+							}
+						: false
+			},
+			...(base.parseDOM ?? [])
+		],
+		toDOM: (node) => {
+			const src = String(node.attrs.src ?? '');
+			const alt = String(node.attrs.alt ?? '');
+			const title = String(node.attrs.title ?? '');
+			const label = title ? `![${alt}](${src} "${title}")` : `![${alt}](${src})`;
+			return [
+				'span',
+				{
+					class: 'markdown-input-image',
+					'data-src': src,
+					'data-alt': alt,
+					'data-title': title
+				},
+				label
+			];
+		}
+	};
+});
 
 /** True when the document has only blank paragraphs/breaks (avoids serializing `<br />`). */
 export function isBlankDoc(doc: Node): boolean {
@@ -71,10 +100,31 @@ export function isBlankDoc(doc: Node): boolean {
 	return blank;
 }
 
-/** Doubles single backslashes before `()[]` outside code so Remark keeps LaTeX delimiters. */
+/** Doubles single backslashes before `()[]` in prose text nodes so Remark keeps LaTeX delimiters. */
 export function preserveMathDelimiters(markdown: string): string {
-	return markdown.replace(
-		/(^|\n)([ \t]{0,3}(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?\n[ \t]{0,3}(?:`{3,}|~{3,})[ \t]*(?=\n|$))|(`+)([\s\S]*?)\3|(?<!\\)\\([()[\]])/g,
-		(match, _nl, fence, ticks, _code, delim) => (fence || ticks ? match : `\\\\${delim}`)
-	);
+	if (!/\\[()[\]]/.test(markdown)) return markdown;
+	const ranges: [number, number][] = [];
+	const walk = (node: {
+		type: string;
+		position?: { start: { offset?: number }; end: { offset?: number } };
+		children?: unknown[];
+	}) => {
+		if (node.type === 'text') {
+			const start = node.position?.start.offset;
+			const end = node.position?.end.offset;
+			if (start !== undefined && end !== undefined) ranges.push([start, end]);
+		} else if (Array.isArray(node.children)) {
+			for (const child of node.children) walk(child as typeof node);
+		}
+	};
+	walk(fromMarkdown(markdown));
+	let out = '';
+	let cursor = 0;
+	for (const [start, end] of ranges) {
+		if (start < cursor) continue;
+		out += markdown.slice(cursor, start);
+		out += markdown.slice(start, end).replace(/(?<!\\)\\([()[\]])/g, '\\\\$1');
+		cursor = end;
+	}
+	return out + markdown.slice(cursor);
 }
