@@ -428,6 +428,7 @@ class TurnService:
         self, state: TurnState, *, for_handoff: bool
     ) -> Refused | list[Entry] | None:
         """Return the input appends for preparation, or None when handled without a turn."""
+        save_later = False
         async with state.runtime.lock, self.images_guard(state.input.attached_images):
             session = await self.sessions_store.get(state.session_id)
             if session is None:
@@ -464,12 +465,33 @@ class TurnService:
             if self.should_save_without_turn(state, appends):
                 if state.runtime.compaction is not None:
                     return turn_busy()
-                if state.input.attached_images and (
-                    refused := await self.resolve_model(state)
+                if not state.input.attached_images:
+                    await self.save_without_turn(state, appends)
+                    return None
+                save_later = True
+        if save_later:
+            if refused := await self.resolve_model(state):
+                return refused
+            async with (
+                state.runtime.lock,
+                self.images_guard(state.input.attached_images),
+            ):
+                if (
+                    state.runtime.run is not None
+                    or state.runtime.applying_proposal
+                    or state.runtime.compaction is not None
                 ):
-                    return refused
-                await self.save_without_turn(state, appends)
-                return None
+                    return turn_busy()
+                await self.entries_store.list(state.session_id, reuse=state.transcript)
+                try:
+                    appends = self.input_appends(state)
+                except ValueError as error:
+                    return Refused(400, {"error": str(error)})
+                if missing := self.missing_images(state):
+                    return missing
+                if self.should_save_without_turn(state, appends):
+                    await self.save_without_turn(state, appends)
+                    return None
         return appends
 
     async def resolve_model(self, state: TurnState) -> Refused | None:

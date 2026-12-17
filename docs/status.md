@@ -1,9 +1,16 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-16 (LearnHarness v0.9.0 polish).
+> PRs. Last update: 2026-12-17 (Images in question answers & practice).
 
 ## Where we are
+
+- **[Images in question answers & practice (PR 2 of 3)](plans/dock-clipboard-images.md):**
+  the Question Dock (free-text answers and choice-question thinking) and Practice Dock (**Your
+  thinking**) accept pasted and attached images (with an Attach image button in the dock footer,
+  recorded in [decisions](decisions.md#frontend)), allow image-only free-text and practice
+  submissions, display submitted images on answered and thinking cards, replay them to vision
+  models, and transfer them over sync (empty sync-guard migration `0026_dock_images.sql`).
 
 - **[LearnHarness v0.9.0 / v0.9.1 polish (PR 1 of 3)](plans/lh-090-polish.md):** Claude Code
   lessons pin `--permission-mode default`; compaction cuts skip failed and aborted assistant

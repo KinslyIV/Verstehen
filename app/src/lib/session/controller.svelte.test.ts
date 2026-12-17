@@ -3,6 +3,7 @@ import { SessionController } from './controller.svelte';
 import * as api from '#lib/api/client.js';
 import { live } from '#lib/api/live.svelte.js';
 import { models } from '#lib/models/catalog.svelte.js';
+import { emptyDraft } from '#lib/questions/question-core.js';
 import { questionBatch, questionResult } from '#lib/questions/question-fixtures.js';
 import {
 	ack,
@@ -1211,4 +1212,61 @@ test('a_failed_completion_read_is_polled_every_two_seconds_until_the_ring_settle
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+test('refused_answer_restores_dock_images_for_retry_and_keeps_siblings_separate', async () => {
+	const photo = { sha256: 'a'.repeat(64), extension: 'png' as const, width: 10, height: 10 };
+	const otherPhoto = { sha256: 'b'.repeat(64), extension: 'png' as const, width: 10, height: 10 };
+	const askEntry: api.Entry = {
+		kind: 'assistant',
+		entry_id: 'a1',
+		stop_reason: 'stop',
+		parts: [
+			{
+				type: 'tool_call',
+				tool_call_id: 'q1',
+				tool_name: 'ask_user_question',
+				arguments: { question: 'Explain why', mode: 'text' }
+			},
+			{
+				type: 'tool_call',
+				tool_call_id: 'q2',
+				tool_name: 'ask_user_question',
+				arguments: { question: 'Second question', mode: 'text' }
+			}
+		]
+	};
+	const answer: api.QuestionAnswer = {
+		kind: 'ask',
+		tool: 'ask_user_question',
+		question_text: 'Explain why',
+		dont_know: false,
+		answers: [],
+		answered_at: '2026-12-17T00:00:00.000Z'
+	};
+	const draft = emptyDraft();
+	vi.mocked(api.getSession).mockResolvedValue(record([askEntry], false, 'teach'));
+	await controller.load();
+	const pending = controller.pendingQuestion!;
+	const first = controller.dockImagesFor(pending.key);
+	const sibling = controller.dockImagesFor(JSON.stringify(['a1', 1, 'q2']));
+	first.restore([{ id: 'i1', name: 'a.png', status: 'ready', image: photo }]);
+	sibling.restore([{ id: 'i2', name: 'b.png', status: 'ready', image: otherPhoto }]);
+	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
+	await controller.answerQuestion(pending, answer, draft);
+	expect(first.items.map((item) => item.image)).toEqual([photo]);
+	expect(sibling.items.map((item) => item.image)).toEqual([otherPhoto]);
+	vi.mocked(api.postInput).mockResolvedValueOnce(undefined);
+	await controller.answerQuestion(pending, answer, draft);
+	expect(api.postInput).toHaveBeenLastCalledWith(
+		'one',
+		expect.objectContaining({
+			type: 'answer',
+			tool_call_id: 'q1',
+			answer: expect.objectContaining({ images: [photo] })
+		}),
+		expect.anything()
+	);
+	expect(first.items).toEqual([]);
+	expect(sibling.items.map((item) => item.image)).toEqual([otherPhoto]);
 });

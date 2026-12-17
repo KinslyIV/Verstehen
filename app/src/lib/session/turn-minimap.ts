@@ -33,7 +33,8 @@ function answerText(answer: QuestionAnswer) {
 	const labels = (answer.options ?? [])
 		.filter(({ index }) => picked.has(index))
 		.map((o) => o.label);
-	return [...labels, answer.other, answer.text].filter(Boolean).join(', ');
+	const text = [...labels, answer.other, answer.text].filter(Boolean).join(', ');
+	return learnerText({ text, images: answer.images });
 }
 
 /** One tick per typed message, answered question, and practice problem, in transcript order. */

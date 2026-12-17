@@ -33,10 +33,15 @@ def add_text(blocks: list[Block], text: str) -> None:
 
 
 def add_content(blocks: list[Block], content: object) -> None:
-    for item in [content] if isinstance(content, str) else list(content):  # type: ignore[call-overload]
+    items = [content] if isinstance(content, str) else list(content)  # type: ignore[call-overload]
+    saw_text = False
+    for item in items:
         if isinstance(item, str):
-            add_text(blocks, item)
+            if item:
+                add_text(blocks, f"\n{item}" if saw_text else item)
+                saw_text = True
         elif isinstance(item, BinaryContent) and item.media_type.startswith("image/"):
+            saw_text = False
             blocks.append(
                 {
                     "type": "image",
