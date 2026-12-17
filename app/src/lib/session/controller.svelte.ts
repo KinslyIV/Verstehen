@@ -69,6 +69,8 @@ export class SessionController {
 	completedToolCallIds = $state<readonly string[]>([]);
 	private submittingQuestion = $state<string>();
 	private questionDrafts = new SvelteMap<string, QuestionDraft>();
+	/** Images attached in a question or problem dock, kept per question key or problem call id. */
+	private dockImages: Record<string, ComposerImages> = {};
 	/** Quotes for the open question or problem, kept per question key or problem call id. */
 	private dockQuotes = new SvelteMap<string, Reference[]>();
 	private automaticContinuationBlocked = false;
@@ -207,13 +209,18 @@ export class SessionController {
 				if (!pendingKeys.includes(key)) this.questionDrafts.delete(key);
 			}
 		}
-		if (this.dockQuotes.size) {
+		if (this.dockQuotes.size || Object.keys(this.dockImages).length) {
 			const open = [
 				...questionCallsOf(record.entries).map(({ key }) => key),
 				activeProblemOf(record.entries)?.toolCallId
 			];
 			for (const key of this.dockQuotes.keys()) {
 				if (!open.includes(key)) this.dockQuotes.delete(key);
+			}
+			for (const [key, images] of Object.entries(this.dockImages)) {
+				if (open.includes(key)) continue;
+				images.clear();
+				delete this.dockImages[key];
 			}
 		}
 	}
@@ -540,21 +547,47 @@ export class SessionController {
 		return this.questionDrafts.get(key);
 	}
 
+	/** The images attached in the dock of this question key or problem call id. */
+	dockImagesFor(owner: string): ComposerImages {
+		return (this.dockImages[owner] ??= new ComposerImages());
+	}
+
+	/** Whether a dock's images may be sent now: all uploaded, and a model that reads them. */
+	private dockImagesReady(images: ComposerImages): boolean {
+		return (
+			!images.uploading &&
+			!images.failed &&
+			(this.composerAcceptsImages || images.items.length === 0)
+		);
+	}
+
 	async answerQuestion(
 		pending: PendingQuestion,
 		answer: QuestionAnswer,
 		draft: QuestionDraft
 	): Promise<void> {
 		if (this.busy || this.compacting || pending.key !== this.pendingQuestion?.key) return;
+		const images = this.dockImagesFor(pending.key);
+		if (!this.dockImagesReady(images)) return;
 		this.questionDrafts.set(pending.key, draft);
 		this.submittingQuestion = pending.key;
 		const references = this.dockQuotes.get(pending.key) ?? [];
+		const sent = images.take();
 		try {
-			await this.submit({
-				type: 'answer',
-				tool_call_id: pending.toolCallId,
-				answer: references.length > 0 ? { ...answer, references: [...references] } : answer
-			});
+			await this.submit(
+				{
+					type: 'answer',
+					tool_call_id: pending.toolCallId,
+					answer: {
+						...answer,
+						...(references.length > 0 && { references: [...references] }),
+						...(sent.length > 0 && { images: sent.map((item) => item.image) })
+					}
+				},
+				true,
+				sent,
+				images
+			);
 		} finally {
 			this.submittingQuestion = undefined;
 		}
@@ -591,14 +624,23 @@ export class SessionController {
 	async sendThinking(): Promise<void> {
 		const problem = this.activeProblem;
 		const text = this.thinkingDraft.trim();
-		if (!problem || !text || this.loading || this.busy || this.compacting) return;
+		if (!problem || this.loading || this.busy || this.compacting) return;
+		const images = this.dockImagesFor(problem.toolCallId);
+		if ((!text && images.items.length === 0) || !this.dockImagesReady(images)) return;
 		const references = this.dockQuotes.get(problem.toolCallId) ?? [];
-		await this.submit({
-			type: 'thinking',
-			text,
-			problem_call_id: problem.toolCallId,
-			...(references.length > 0 && { references: [...references] })
-		});
+		const sent = images.take();
+		await this.submit(
+			{
+				type: 'thinking',
+				text,
+				problem_call_id: problem.toolCallId,
+				...(references.length > 0 && { references: [...references] }),
+				...(sent.length > 0 && { images: sent.map((item) => item.image) })
+			},
+			true,
+			sent,
+			images
+		);
 	}
 
 	async sendNext(): Promise<void> {
@@ -635,10 +677,12 @@ export class SessionController {
 		}
 	}
 
+	/** Posts one input; `sent` images return to `images` when it is refused. */
 	private async submit(
 		input: TurnInput,
 		clearDraft = true,
-		sent: ReadyImage[] = []
+		sent: ReadyImage[] = [],
+		images: ComposerImages = this.images
 	): Promise<void> {
 		if (input.type !== 'continue') this.automaticContinuationBlocked = false;
 		const text = input.type === 'text' ? (input.text ?? '') : '';
@@ -677,7 +721,7 @@ export class SessionController {
 			accepted = true;
 			if (input.type === 'answer' || input.type === 'thinking')
 				this.releaseQuotes(quotesOwner, quotesSent);
-			this.images.release(sent);
+			images.release(sent);
 			if (thinkingId && this.thinkingDrafts.get(thinkingId) === thinking)
 				this.thinkingDrafts.delete(thinkingId);
 			try {
@@ -694,6 +738,7 @@ export class SessionController {
 			}
 		} catch (error) {
 			if (!accepted && input.type === 'text') this.restoreSubmission(text, references, sent);
+			else if (!accepted) images.restore(sent);
 			this.automaticContinuationBlocked = true;
 			if (error instanceof ApiError && error.code === 'models_not_configured') {
 				this.setupOpen = true;
@@ -751,6 +796,7 @@ export class SessionController {
 		this.files?.dispose();
 		this.notes?.dispose();
 		this.images.clear();
+		for (const images of Object.values(this.dockImages)) images.clear();
 		this.lifetime.abort();
 	}
 }

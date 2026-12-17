@@ -10,6 +10,7 @@ from verstehen.store.entries import (
     ToolResultEntry,
     format_references,
     format_user_entry_text,
+    image_count_note,
 )
 from verstehen.teaching.compaction import active_compaction, kept_index
 from verstehen.teaching.practice.schemas import (
@@ -215,6 +216,8 @@ def answered_question_markdown(
         lines.append(f"*The learner's notes:* {thinking.strip()}")
     if answer.references:
         lines.append(format_references(answer.references))
+    if answer.images:
+        lines.append(image_count_note(len(answer.images)))
     if answer.explanation:
         lines.append(f"**Explanation shown to the learner:** {answer.explanation}")
     if answer.committed:

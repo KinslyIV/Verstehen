@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures';
-import { optionName, selectOption, startLesson } from '../questions';
+import { optionName, pasteImage, selectOption, startLesson } from '../questions';
 
 test.use({ script: 'verify/scripts/question-probe-answer.json' });
 
@@ -30,7 +30,15 @@ test('question-probe-answer', async ({ page, request }) => {
 	await expect(dock.getByTestId('confidence-value')).toHaveText('90%');
 	await page.keyboard.press('ArrowLeft');
 	await expect(dock.getByTestId('confidence-value')).toHaveText('70%');
-	await dock.getByRole('textbox', { name: 'Your thinking' }).fill('The height does not change.');
+	const thinking = dock.getByRole('textbox', { name: 'Your thinking' });
+	await thinking.fill('The height does not change.');
+	await pasteImage(thinking);
+	await expect(dock.getByTestId('composer-image')).toHaveAttribute('data-status', 'ready');
+	await expect(dock.getByRole('button', { name: 'Attach image' })).toBeVisible();
+	await page.screenshot({
+		path: test.info().outputPath('dock-image.png'),
+		animations: 'disabled'
+	});
 	await dock.getByRole('button', { name: 'Submit answer' }).click();
 	const card = page.getByTestId('answered-card');
 	await expect(card.getByText('correct', { exact: true })).toBeVisible();
@@ -56,6 +64,18 @@ test('question-probe-answer', async ({ page, request }) => {
 	expect(result.details.option_order).toEqual(compact.optionOrder);
 	await card.getByText('Your thinking').click();
 	await expect(card.getByText('The height does not change.')).toBeVisible();
+	const answerImage = card.getByTestId('message-image');
+	await expect(answerImage).toHaveCount(1);
+	await expect
+		.poll(() =>
+			answerImage.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)
+		)
+		.toBeGreaterThan(0);
+	expect(result.details.images).toHaveLength(1);
+	await page.screenshot({
+		path: test.info().outputPath('answered-image.png'),
+		animations: 'disabled'
+	});
 	await card.getByRole('button', { name: 'Why', exact: true }).click();
 	await expect(card.getByText('The height is constant, so the slope is zero.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();

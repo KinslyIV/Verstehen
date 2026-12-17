@@ -481,3 +481,24 @@ def test_a_settings_proposal_accepts_antigravity_only_for_main(
         else:
             with pytest.raises(ProposalRefused, match="Main slot only"):
                 check_model_slot(change, live)
+
+
+def test_antigravity_add_content_separates_adjacent_text_items():
+    from pydantic_ai.messages import BinaryContent
+
+    from verstehen.providers.antigravity.render import add_content
+
+    blocks: list[dict[str, object]] = []
+    add_content(
+        blocks,
+        [
+            '{"kind":"ask","text":"done"}',
+            "Answer images:",
+            BinaryContent(data=b"png", media_type="image/png"),
+        ],
+    )
+    assert blocks[0] == {
+        "type": "text",
+        "text": '{"kind":"ask","text":"done"}\nAnswer images:',
+    }
+    assert blocks[1]["type"] == "image"

@@ -102,8 +102,9 @@ browsers in `<data dir>/browsers/`.
 
 ## Learner message images
 
-A learner's image is a content-addressed file referenced by `UserImage` from `UserEntry.images` or a
-side-chat exchange's `images`.
+A learner's image is a content-addressed file referenced by `UserImage` from `UserEntry.images`, a
+question answer's `images`, practice thinking's `details.images`, or a side-chat exchange's
+`images`. Migration `0026_dock_images` is empty: it only makes older sync peers refuse the schema.
 
 - **Upload:** `POST /api/images` normalizes the bytes (`normalize_image`: PNG, JPEG, GIF, WebP, BMP,
   and animated PNG as a still, up to 25 MiB, shrunk to 1600 px and under 1 MiB as base64) and saves

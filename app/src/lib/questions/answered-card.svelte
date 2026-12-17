@@ -9,6 +9,7 @@
 	import { questionLabel, type Question } from './question-core.js';
 	import { QuestionColumns } from './question-layout.svelte.js';
 	import ReferenceCard from '#lib/references/reference-card.svelte';
+	import MessageImages from '#lib/session/message-images.svelte';
 	import ToolContent from './tool-content.svelte';
 
 	let {
@@ -187,6 +188,10 @@
 					</div>
 				{/if}
 				{#if answer.text}<div class="whitespace-pre-wrap">“{answer.text}”</div>{/if}
+				{#if !answer.options?.length && answer.images?.length}<MessageImages
+						images={answer.images}
+						align="start"
+					/>{/if}
 				{#if quiz && answer.confidence != null}
 					<div class="flex items-center gap-3" data-testid="answered-confidence">
 						<ConfidenceRail value={answer.confidence} class="min-w-0 flex-1" />
@@ -206,6 +211,10 @@
 				<p class="mt-2 whitespace-pre-wrap">{thinking}</p>
 			</details>
 		{/if}
+		{#if answer.options?.length && answer.images?.length}<MessageImages
+				images={answer.images}
+				align="start"
+			/>{/if}
 		{#if answer.references?.length}<div class="flex flex-col items-start gap-1">
 				{#each answer.references as reference, index (index)}<ReferenceCard {reference} />{/each}
 			</div>{/if}

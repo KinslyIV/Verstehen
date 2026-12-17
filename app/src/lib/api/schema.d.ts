@@ -3658,6 +3658,8 @@ export interface components {
 			references?: (
 				components['schemas']['FileReference'] | components['schemas']['LessonReference']
 			)[];
+			/** Images */
+			images?: components['schemas']['UserImage'][];
 			/** Answered At */
 			answered_at: string;
 		};
