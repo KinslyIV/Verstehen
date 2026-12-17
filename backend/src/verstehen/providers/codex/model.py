@@ -50,7 +50,13 @@ OWN_RUN = "run"
 UNSUPPORTED_VERSION = "This Codex version is not supported by Verstehen."
 ITEM_TYPES = frozenset({"userMessage", "agentMessage", "reasoning", "dynamicToolCall"})
 RAW_ITEM_TYPES = frozenset(
-    {"message", "reasoning", "function_call", "function_call_output"}
+    {
+        "message",
+        "reasoning",
+        "function_call",
+        "function_call_output",
+        "configuration_update",
+    }
 )
 COMPACTION_TYPES = frozenset({"contextCompaction", "compaction", "context_compaction"})
 
