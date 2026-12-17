@@ -336,7 +336,8 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   losing. `unsentLosses` lists each affected draft, resolving side threads by anchor (covering
   conflict-copy UUIDs as well as unsaved segments). Other fields keep their contents, including an
   open sibling question's answer.
-- **Lost response.** If the learner edits a draft after confirming and the shorter history arrives
+- **Lost response.** If the first read after a successful rewind fails, the controller keeps
+  the input until it receives the shorter history. If the learner edits a draft after confirming and the shorter history arrives
   later, the composer keeps the changed draft after the restored input. The same applies to
   practice work and a side question reverted in its own thread. Text, selections ("I don't know",
   option labels, Other, confidence), references and images changed on a question, problem, or side

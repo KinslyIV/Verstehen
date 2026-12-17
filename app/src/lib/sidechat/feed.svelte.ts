@@ -303,7 +303,7 @@ export class SideChatFeed {
 	}
 
 	/** Puts the reverted question back, replacing the confirmed draft but joining one changed since.
-	 * The composer holds one quote: a newer one stays, and the restored one goes into the text.
+	 * Inline the quote when its thread is offscreen or a newer quote occupies the composer.
 	 */
 	private restoreReverted(): void {
 		if (!this.restoring) return;
@@ -312,18 +312,14 @@ export class SideChatFeed {
 		const work = this.workIn(threadId);
 		const images = this.imagesFor(threadId);
 		const quote = question.quotes?.[0];
-		if (!changedSince(work, confirmed)) {
-			this.drafts = { ...this.drafts, [threadId]: question.text };
-			images.replaceWith(question.images ?? []);
-			if (this.threadId === threadId) this.pendingQuote = quote;
-			return;
-		}
-		const newer = work.references.length > 0;
-		const quoted = newer && quote ? `${quote.replace(/^/gm, '> ')}\n\n` : '';
-		const text = joinTexts(`${quoted}${question.text}`, work.text);
+		const changed = changedSince(work, confirmed);
+		const useQuoteSlot = this.threadId === threadId && !(changed && work.references.length);
+		const quoted = !useQuoteSlot && quote ? `${quote.replace(/^/gm, '> ')}\n\n` : '';
+		const text = joinTexts(`${quoted}${question.text}`, changed ? work.text : '');
 		this.drafts = { ...this.drafts, [threadId]: text };
-		images.putFirst(question.images ?? []);
-		if (!newer && this.threadId === threadId) this.pendingQuote = quote;
+		if (changed) images.putFirst(question.images ?? []);
+		else images.replaceWith(question.images ?? []);
+		if (useQuoteSlot) this.pendingQuote = quote;
 	}
 
 	/** After a revert, stop viewing the `viewed` segment, and drop its quote, if its message is gone. */

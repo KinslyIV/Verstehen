@@ -401,6 +401,17 @@ test('side_work_added_after_a_lost_revert_reply_joins_the_restored_question', as
 	expect(feed.draft).toBe('> The passage\n\nWhy?\n\nWritten since');
 });
 
+test.each(['', 'New text'])('an_offscreen_revert_keeps_its_quote_with_draft_%s', async (added) => {
+	const feed = await loseTheSideReply((feed) => feed.setDraft(''));
+	feed.setDraft(added);
+	feed.open('a', 'Another passage');
+	await feed.refresh();
+	expect(feed.pendingQuote).toBe('Another passage');
+	feed.open('b');
+	expect(feed.draft).toBe(added ? '> The passage\n\nWhy?\n\nNew text' : '> The passage\n\nWhy?');
+	expect(feed.images.uploaded).toEqual([sent]);
+});
+
 test('a_confirmed_side_draft_is_still_replaced_after_a_lost_revert_reply', async () => {
 	const feed = await loseTheSideReply((feed) => {
 		feed.setDraft('Confirmed');

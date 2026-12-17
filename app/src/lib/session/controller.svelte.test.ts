@@ -1458,6 +1458,15 @@ test('a_changed_history_returns_the_new_preview_and_restores_nothing', async () 
 	expect(controller.entries).toHaveLength(1);
 	expect(controller.draft).toBe('');
 });
+test('a_failed_refresh_after_a_committed_revert_keeps_the_input_for_the_next_read', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	vi.mocked(api.getSession).mockRejectedValueOnce(new api.ApiError(503, undefined, 'offline'));
+	await expect(controller.revert('u1', 'v', 'r')).rejects.toThrow('offline');
+	await controller.refresh();
+	expect(controller.draft).toBe('First');
+	expect(api.rewindSession).toHaveBeenCalledTimes(1);
+});
+
 test('a_revert_whose_reply_was_lost_still_restores_the_input', async () => {
 	await loadThenRewind([learner('u1', 'First')], []);
 	vi.mocked(api.rewindSession).mockRejectedValueOnce(new TypeError('Failed to fetch'));

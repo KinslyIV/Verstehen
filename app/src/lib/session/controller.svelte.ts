@@ -439,6 +439,7 @@ export class SessionController {
 			confirmedSide: this.openSideWork()
 		};
 		this.reverting = true;
+		let committed = false;
 		try {
 			const target = { entry_id: entryId };
 			const stale = await rewindSession(this.id, requestId, target, version, extract);
@@ -446,13 +447,14 @@ export class SessionController {
 				this.restoring = undefined;
 				return stale;
 			}
+			committed = true;
 			this.automaticContinuationBlocked = false;
 			const record = await this.refresh();
 			this.restoring = undefined;
 			if (!record.turn_in_flight) this.error = record.turn_error ?? this.savedFailure(record);
 			return null;
 		} catch (error) {
-			if (error instanceof ApiError) this.restoring = undefined;
+			if (!committed && error instanceof ApiError) this.restoring = undefined;
 			throw error;
 		} finally {
 			this.reverting = false;
