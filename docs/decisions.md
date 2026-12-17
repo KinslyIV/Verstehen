@@ -23,6 +23,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Selection Markdown keeps link destinations and leaves literal prose unescaped.** Alternative:
   LH's label-only links and escaped prose (`a\*b`). Consequence: the tutor sees where a link
   pointed, and plain prose quotes read exactly as before.
+- **`Ctrl+C` on rendered Markdown copies reconstructed Markdown** (`text/plain`: plain code without
+  fences when the selection stays inside one `<pre>`, cell Markdown inside one table cell, and full
+  reconstructed Markdown otherwise), across every `.markdown` surface (main transcript, side chat,
+  Markdown file previews, question/practice cards, plugin Markdown, and the Notes AI preview). LH
+  does not intercept browser `copy`. Consequence: copying prose, math, tables, or diagrams pastes
+  clean Markdown instead of rendered text or broken KaTeX HTML.
 
 **Codex app-server ([plan](plans/codex-app-server.md)):**
 

@@ -1,9 +1,15 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-17 (Drawing Pad core plugin).
+> PRs. Last update: 2026-12-17 (Markdown `Ctrl+C` copy).
 
 ## Where we are
+
+- **Markdown `Ctrl+C` copy:** selecting rendered Markdown across the side chat, main transcript,
+  Markdown file previews, question/practice cards, plugin Markdown, and Notes AI preview and
+  pressing `Ctrl+C` copies reconstructed Markdown (`text/plain`), with plain code inside one code
+  block and cell Markdown inside one table cell. See [sidechat](architecture/sidechat.md) and
+  [decisions](decisions.md#waiting-for-your-review).
 
 - **[Drawing Pad core plugin](plans/drawing-pad-plugin.md):** a built-in desktop core plugin
   (`drawing-pad`, starting disabled in **Settings → Plugins**) that runs a token-protected LAN
