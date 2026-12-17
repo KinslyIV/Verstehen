@@ -372,3 +372,48 @@ test('a_reverted_side_question_replaces_its_threads_unsent_draft_after_a_warning
 	const target = { entry_id: 'Why?', thread_id: 'side_b' };
 	expect(api.rewindSession).toHaveBeenCalledWith('one', expect.any(String), target, 'v');
 });
+
+/** A side question whose revert the server commits while its reply is lost. */
+async function loseTheSideReply(prepare: (feed: SideChatFeed) => void) {
+	const question = { ...user('Why?'), quotes: ['The passage'], images: [sent] };
+	const feed = feedFor([thread('b', [user('Earlier'), question, helper('Because')])]);
+	prepare(feed);
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+	await expect(feed.revert('side_b', 'Why?', 'v', 'r')).rejects.toThrow('Failed to fetch');
+	vi.mocked(api.getSideChats).mockResolvedValue({
+		threads: [thread('b', [user('Earlier')])],
+		answering: {}
+	});
+	return feed;
+}
+const other = { ...sent, sha256: 'f'.repeat(64) };
+
+test('side_work_added_after_a_lost_revert_reply_joins_the_restored_question', async () => {
+	const feed = await loseTheSideReply((feed) => feed.setDraft('Confirmed'));
+	feed.setDraft('Written since');
+	feed.pendingQuote = 'New passage';
+	feed.images.addUploaded([other]);
+	await feed.refresh();
+	expect(feed.draft).toBe('> The passage\n\nWhy?\n\nWritten since');
+	expect(feed.pendingQuote).toBe('New passage');
+	expect(feed.images.uploaded).toEqual([sent, other]);
+	await feed.refresh();
+	expect(feed.draft).toBe('> The passage\n\nWhy?\n\nWritten since');
+});
+
+test('a_confirmed_side_draft_is_still_replaced_after_a_lost_revert_reply', async () => {
+	const feed = await loseTheSideReply((feed) => {
+		feed.setDraft('Confirmed');
+		feed.pendingQuote = 'Confirmed passage';
+	});
+	await feed.refresh();
+	expect([feed.draft, feed.pendingQuote]).toEqual(['Why?', 'The passage']);
+	expect(feed.images.uploaded).toEqual([sent]);
+});
+
+test('a_side_revert_the_server_never_received_restores_nothing', async () => {
+	const feed = await loseTheSideReply((feed) => feed.setDraft('Mine'));
+	vi.mocked(api.getSideChats).mockResolvedValue({ threads: feed.threads, answering: {} });
+	await feed.refresh();
+	expect(feed.draft).toBe('Mine');
+});

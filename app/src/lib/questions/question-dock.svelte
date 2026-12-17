@@ -126,7 +126,7 @@
 	const rowCount = $derived(isText ? 0 : question.options.length + 1);
 	const preview = $derived(!expanded ? questionPreview(question.question) : []);
 	const imagesBlockSubmit = $derived(
-		!!images && (images.uploading || images.failed || (!acceptsImages && images.items.length > 0))
+		!!images && (images.blocked || (!acceptsImages && images.items.length > 0))
 	);
 	const canSubmit = $derived(
 		!imagesBlockSubmit &&

@@ -82,6 +82,10 @@ export function hasDraftWork({ selection, confidenceIndex, ...texts }: QuestionD
 	);
 }
 
+/** Everything typed in this draft, as one text. */
+export const draftText = ({ readingThinking, text, other, thinking }: QuestionDraft): string =>
+	[readingThinking, text, other, thinking].filter((part) => part?.trim()).join('\n\n');
+
 export function toggleOption(
 	mode: SelectMode,
 	selection: DockSelection,

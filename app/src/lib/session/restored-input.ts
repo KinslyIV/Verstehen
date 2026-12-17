@@ -2,6 +2,8 @@ import type { Entry, QuestionAnswer, Reference, UserImage } from '#lib/api/clien
 import { questionCallsOf } from '#lib/questions/pending.js';
 import { draftOfAnswer, type QuestionDraft } from '#lib/questions/question-core.js';
 import { asObject } from '#lib/questions/question-input.js';
+import { sameReference } from '#lib/references/reference.js';
+import type { PendingImage } from './composer-images.svelte.js';
 
 /** One submitted input, as it goes back into its field. */
 export interface SentInput {
@@ -16,6 +18,32 @@ export interface RestoredInput {
 	thinking?: SentInput & { problemCallId: string };
 	answers: { key: string; draft: QuestionDraft; references: Reference[]; images: UserImage[] }[];
 }
+
+/** What one field holds unsent; its images may still be uploading. */
+export interface FieldWork {
+	text: string;
+	references: Reference[];
+	images: PendingImage[];
+}
+
+export const hasWork = ({ text, references, images }: FieldWork) =>
+	!!text.trim() || references.length > 0 || images.length > 0;
+
+export function sameWork(a: FieldWork, b: FieldWork): boolean {
+	const contents = ({ text, references, images }: FieldWork) =>
+		JSON.stringify([text, references, images.map(({ id }) => id)]);
+	return contents(a) === contents(b);
+}
+
+/** Restored text, then what was typed since. */
+export const joinTexts = (restored: string, typed: string) =>
+	restored === typed ? typed : [restored, typed].filter(Boolean).join('\n\n');
+
+/** Restored quotes, then those added since, each once. */
+export const joinQuotes = (restored: Reference[], added: Reference[]) => [
+	...restored.filter((quote) => !added.some((known) => sameReference(known, quote))),
+	...added
+];
 
 /** Read the reverted action's input, and its later siblings' answers, from the history before the revert. */
 export function restoredInput(entries: Entry[], entryId: string): RestoredInput {

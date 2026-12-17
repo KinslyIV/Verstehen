@@ -16,6 +16,7 @@ import {
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 import { unsentLoss, type Unsent } from '#lib/session/revert-losses.js';
+import { hasWork, joinTexts, sameWork, type FieldWork } from '#lib/session/restored-input.js';
 import { canRetry, hasHistory } from './thread.js';
 
 interface Connection {
@@ -60,8 +61,8 @@ export class SideChatFeed {
 	private lifetime = new AbortController();
 	private revision = 0;
 	private refreshNumber = 0;
-	/** The question a revert is putting back; kept if the server's reply was lost. */
-	private reverted?: SideExchange;
+	/** The question a revert puts back, kept if the server's reply was lost, and the draft it may replace. */
+	private restoring?: { threadId: string; question: SideExchange; confirmed: FieldWork };
 	private uncertain?: {
 		segment: string;
 		text: string;
@@ -224,10 +225,20 @@ export class SideChatFeed {
 	): Promise<RewindPreview | null> {
 		const thread = this.threads.find((known) => known.id === threadId);
 		const sent = thread?.messages?.find((message) => message.id === exchangeId);
-		if (sent || this.reverted?.id !== exchangeId) this.reverted = sent;
+		const question =
+			sent ?? (this.restoring?.question.id === exchangeId ? this.restoring.question : undefined);
+		this.restoring = question && { threadId, question, confirmed: this.workIn(threadId) };
 		const target = { entry_id: exchangeId, thread_id: threadId };
-		const stale = await rewindSession(this.sessionId, requestId, target, version);
-		if (stale) return stale;
+		try {
+			const stale = await rewindSession(this.sessionId, requestId, target, version);
+			if (stale) {
+				this.restoring = undefined;
+				return stale;
+			}
+		} catch (error) {
+			if (error instanceof ApiError) this.restoring = undefined;
+			throw error;
+		}
 		if (this.connection?.threadId === threadId) {
 			this.connection.controller.abort();
 			this.connection = undefined;
@@ -236,15 +247,42 @@ export class SideChatFeed {
 		this.live = withoutKey(this.live, threadId);
 		this.errors = withoutKey(this.errors, threadId);
 		this.revision++;
-		if (this.reverted) {
-			const { text, images, quotes } = this.reverted;
-			this.drafts = { ...this.drafts, [threadId]: text };
-			this.imagesFor(threadId).replaceWith(images ?? []);
-			if (this.threadId === threadId) this.pendingQuote = quotes?.[0];
-			this.reverted = undefined;
-		}
+		this.restoreReverted();
 		await this.refresh();
 		return null;
+	}
+
+	private workIn(threadId: string): FieldWork {
+		const quote = this.threadId === threadId ? this.pendingQuote : undefined;
+		return {
+			text: this.drafts[threadId] ?? '',
+			references: quote ? [{ entry_id: threadId, quote }] : [],
+			images: [...(this.imageDrafts[threadId]?.items ?? [])]
+		};
+	}
+
+	/** Puts the reverted question back, replacing the confirmed draft but joining one changed since.
+	 * The composer holds one quote: a newer one stays, and the restored one goes into the text.
+	 */
+	private restoreReverted(): void {
+		if (!this.restoring) return;
+		const { threadId, question, confirmed } = this.restoring;
+		this.restoring = undefined;
+		const work = this.workIn(threadId);
+		const images = this.imagesFor(threadId);
+		const quote = question.quotes?.[0];
+		if (!hasWork(work) || sameWork(work, confirmed)) {
+			this.drafts = { ...this.drafts, [threadId]: question.text };
+			images.replaceWith(question.images ?? []);
+			if (this.threadId === threadId) this.pendingQuote = quote;
+			return;
+		}
+		const newer = work.references.length > 0;
+		const quoted = newer && quote ? `${quote.replace(/^/gm, '> ')}\n\n` : '';
+		const text = joinTexts(`${quoted}${question.text}`, work.text);
+		this.drafts = { ...this.drafts, [threadId]: text };
+		images.putFirst(question.images ?? []);
+		if (!newer && this.threadId === threadId) this.pendingQuote = quote;
 	}
 
 	/** After a revert, stop viewing the `viewed` segment, and drop its quote, if its message is gone. */
@@ -274,6 +312,7 @@ export class SideChatFeed {
 				return;
 			this.threads = threads;
 			this.live = answering;
+			if (this.restoring && !this.hasQuestion(this.restoring)) this.restoreReverted();
 			this.attachViewed();
 		} catch {
 			/* The next side-chats-changed announcement reads again. */
@@ -285,6 +324,17 @@ export class SideChatFeed {
 		this.connection?.controller.abort();
 		for (const draft of Object.values(this.imageDrafts)) draft.clear();
 		this.imageDrafts = {};
+	}
+
+	private hasQuestion({
+		threadId,
+		question
+	}: {
+		threadId: string;
+		question: SideExchange;
+	}): boolean {
+		const thread = this.threads.find((known) => known.id === threadId);
+		return !!thread?.messages?.some((message) => message.id === question.id);
 	}
 
 	private imagesFor(key: string): ComposerImages {

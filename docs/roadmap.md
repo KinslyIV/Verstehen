@@ -158,6 +158,14 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **Rewind verification on Pixal (2026-12-17).** Under concurrent load, `session-revert`
+  exhausted the 30-second test budget even with the earlier backend. `practice-revert` failed
+  twice in four runs after Cancel, before the next rewind request. The turn coalescing test
+  `test_first_update_is_live_at_once_and_later_updates_coalesce_at_25_ms` also failed once
+  under load and passed five times in isolation. Two fake Codex turns (dismissing a question
+  and concluding a practice problem) hit the three-second test deadline during a concurrent
+  sync and session check. All nine tests in `test_codex_turns.py` passed in isolation.
+
 - **A Code session reopened in a narrower pane can cut its terminal prompt.** When the prompt
   is wider than the pane (for example with the Files panel open), the restored line ends early
   until the next redraw. `code-session-files` checks the start of the prompt after its reload.
@@ -239,9 +247,7 @@ merges.
   `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
   probe now waits for the text each test expects, and the next full `make check` passed (1829).
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
-  fails on them: `backend/tests/teaching/test_chat.py::test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials`
-  (an `asyncio` `TimeoutError` once in a scoped backend run on the same branch, 2026-12-11; it
-  passed 3 of 3 alone and in the next full run, then timed out again in a later scoped run), the thinking auto-close timer,
+  fails on them: the thinking auto-close timer,
   `teaching-handoff`,
   `side-chat-reload`, `question-ask`, `job-research-live` (30 s timeout during concurrent
   backend checks on Pixal on 2026-12-12, passed separately), `job-demo` (its `scrollTo('end')` poll timed out at
@@ -287,8 +293,16 @@ merges.
   Vitest's browser mode fails to connect to Chromium. Both passed once the load dropped
   (2026-11-21). Playwright's sidecar handshake also missed its 15 s deadline when the M10 flows
   and `make check` ran together on Pixal (2026-11-22).
-- **Chat settings test timeout.** The offline settings test now isolates title generation so its
-  streaming-only model runs only the chat turn.
+- **Cold loads inside timed assertions (two fixed, 2026-12-17).** Both failed only under load and
+  were reproduced with the process pinned to busy CPUs; no timeout or assertion changed.
+  - `test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials` timed out because
+    its 3 s turn included the first import of the OpenAI SDK (529 modules, 0.7 to 1.1 s of CPU),
+    made by the first ChatGPT account read. It starts no provider process. The setup now reads the
+    accounts first: the turn took 0.5 s instead of 7.9 s under the same load.
+  - The first test in `pdf-viewer.svelte.test.ts` spent its 10 s canvas wait on Vite transforming
+    PDF.js's 1.3 MB worker for its first request (1.8 to 4 s measured). A `beforeAll` now
+    opens a PDF once: the test took 2.2 s under a load that failed it before. Only the dev server
+    does this; the built app serves the worker as a file.
 - **Long single paragraphs stream slowly.** One huge paragraph re-parses as one block, as in LH;
   smooth sustained streaming is not established.
 - **Account sign-in doesn't wake a session** waiting on background consent; the next event does.

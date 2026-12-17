@@ -68,7 +68,7 @@
 	const tooManyReferences = $derived(references.length > MAX_REFERENCES);
 	const empty = $derived(!draft.trim() && images.items.length === 0);
 	const imagesBlockSending = $derived(
-		images.uploading || images.failed || (!acceptsImages && images.items.length > 0)
+		images.blocked || (!acceptsImages && images.items.length > 0)
 	);
 	const canSend = $derived(
 		!disabled && !compacting && !tooManyReferences && !imagesBlockSending && !empty

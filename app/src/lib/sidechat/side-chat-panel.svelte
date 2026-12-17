@@ -20,8 +20,7 @@
 	let imageInput = $state<HTMLInputElement | null>(null);
 	const canSend = $derived(
 		(feed.draft.trim() !== '' || images.items.length > 0) &&
-			!images.uploading &&
-			!images.failed &&
+			!images.blocked &&
 			(acceptsImages || images.items.length === 0)
 	);
 	const attach = (files: File[]) => images.add(files, acceptsImages);

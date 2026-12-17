@@ -276,6 +276,8 @@ def test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials(
                     ),
                 )
             )
+            # The first ChatGPT account read imports the OpenAI SDK; keep it out of the timed turn.
+            await app.state.provider_service.accounts_service.list()
 
         client.portal.call(setup_data)
         ModelCatalogStore(tmp_path).write(

@@ -1467,6 +1467,95 @@ test('a_revert_whose_reply_was_lost_still_restores_the_input', async () => {
 	await controller.revert('u1', 'v', 'r');
 	expect(controller.draft).toBe('First');
 });
+/** Confirm a revert that the server commits but whose reply is lost; the returned call delivers the history. */
+async function loseTheReply(entryId: string, after: api.Entry[]) {
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+	await expect(controller.revert(entryId, 'v', 'r')).rejects.toThrow('Failed to fetch');
+	return () => controller.adoptRecord({ ...record(after), rewinds: 1, awaiting_learner: true });
+}
+const added: api.UserImage = { ...image, sha256: 'b'.repeat(64) };
+const quoteOf = (quote: string) => ({ entry_id: 'u1', quote }) as api.Reference;
+
+test('work_added_after_a_lost_revert_reply_joins_the_restored_message', async () => {
+	const sent = { ...learner('u2', 'Second'), images: [image], references: [quoteOf('old')] };
+	await loadThenRewind([learner('u1', 'First'), sent], [learner('u1', 'First')]);
+	controller.draft = 'Confirmed';
+	const deliver = await loseTheReply('u2', [learner('u1', 'First')]);
+	expect(controller.draft).toBe('Confirmed');
+	controller.draft = 'Written since';
+	controller.addReference(quoteOf('new'));
+	controller.images.addUploaded([added]);
+	deliver();
+	expect(controller.draft).toBe('Second\n\nWritten since');
+	expect(controller.pendingReferences).toEqual([quoteOf('old'), quoteOf('new')]);
+	expect(controller.images.uploaded).toEqual([image, added]);
+	deliver();
+	expect(controller.draft).toBe('Second\n\nWritten since');
+});
+test('a_quote_or_image_alone_added_after_a_lost_revert_reply_is_kept', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	controller.images.addUploaded([image]);
+	const deliver = await loseTheReply('u1', []);
+	controller.images.addUploaded([added]);
+	deliver();
+	expect(controller.draft).toBe('First');
+	expect(controller.images.uploaded).toEqual([image, added]);
+});
+test('a_confirmed_draft_left_alone_is_still_replaced_after_a_lost_revert_reply', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	controller.draft = 'Confirmed';
+	controller.images.addUploaded([image]);
+	const deliver = await loseTheReply('u1', []);
+	deliver();
+	expect(controller.draft).toBe('First');
+	expect(controller.images.uploaded).toEqual([]);
+});
+test('confirming_again_after_a_lost_reply_replaces_the_newly_listed_work', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	await loseTheReply('u1', []);
+	controller.draft = 'Written since';
+	expect(controller.unsentLosses('u1')).toEqual(['Your unsent message (text)']);
+	await controller.revert('u1', 'v', 'r2');
+	expect(controller.draft).toBe('First');
+});
+test('an_answer_continued_after_a_lost_revert_reply_moves_to_the_composer', async () => {
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const { key } = controller.pendingQuestion!;
+	controller.openDraft = { ...emptyDraft(), thinking: 'Half' };
+	const deliver = await loseTheReply('u1', []);
+	controller.openDraft = { ...emptyDraft(), thinking: 'Half an idea' };
+	controller.addReference(quoteOf('new'));
+	let finish!: (stored: api.UserImage) => void;
+	vi.mocked(api.uploadImage).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+	controller.dockImagesFor(key).add([new File(['x'], 'a.png', { type: 'image/png' })]);
+	deliver();
+	expect(controller.pendingQuestion).toBeUndefined();
+	expect(controller.draft).toBe('First\n\nHalf an idea');
+	expect(controller.pendingReferences).toEqual([quoteOf('new')]);
+	expect(controller.images.uploading).toBe(true);
+	finish(added);
+	await expect.poll(() => controller.images.uploaded).toEqual([added]);
+});
+test('an_answer_left_alone_after_a_lost_revert_reply_goes_with_its_question', async () => {
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	controller.openDraft = { ...emptyDraft(), thinking: 'Half' };
+	const deliver = await loseTheReply('u1', []);
+	deliver();
+	expect(controller.draft).toBe('First');
+});
+test('restored_images_past_the_limit_block_sending_until_removed', async () => {
+	const five = Array.from({ length: 5 }, (_, i) => ({ ...image, sha256: `${i}`.repeat(64) }));
+	await loadThenRewind([{ ...learner('u1', 'First'), images: five }], []);
+	const deliver = await loseTheReply('u1', []);
+	controller.images.addUploaded([added]);
+	deliver();
+	expect(controller.images.excess).toBe(1);
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	controller.images.remove(controller.images.items[0]!.id);
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledOnce();
+});
 test('extracting_first_is_sent_only_when_the_learner_asked', async () => {
 	await loadThenRewind([learner('u1', 'First')], []);
 	vi.mocked(api.rewindSession).mockRejectedValueOnce(
@@ -1618,6 +1707,30 @@ test('reverted_practice_work_replaces_the_work_typed_since_on_its_problem', asyn
 	expect(controller.thinkingDraft).toBe('My work');
 	expect(controller.dockImagesFor('p1').uploaded).toEqual([]);
 	expect(controller.draft).toBe('Composer text');
+});
+test('practice_work_added_after_a_lost_revert_reply_joins_the_restored_work', async () => {
+	const open = pose('p1');
+	const thinking: api.Entry = {
+		kind: 'marker',
+		entry_id: 't1',
+		marker_type: 'practice-thinking',
+		content: 'My work',
+		display: true,
+		details: { problem_call_id: 'p1', text: 'My work', images: [image] }
+	};
+	vi.mocked(api.getSession).mockResolvedValue(record([...open, thinking], false, 'practice'));
+	await controller.load();
+	controller.thinkingDraft = 'Confirmed';
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+	await expect(controller.revert('t1', 'v', 'r')).rejects.toThrow('Failed to fetch');
+	controller.thinkingDraft = 'Written since';
+	controller.addReference(quoteOf('new'));
+	controller.dockImagesFor('p1').addUploaded([added]);
+	controller.adoptRecord({ ...record(open, false, 'practice'), rewinds: 1 });
+	expect(controller.thinkingDraft).toBe('My work\n\nWritten since');
+	expect(controller.activeReferences).toEqual([quoteOf('new')]);
+	expect(controller.dockImagesFor('p1').uploaded).toEqual([image, added]);
+	expect(controller.draft).toBe('');
 });
 test('reverting_a_plan_revision_shows_the_earlier_plan_without_opening_the_panel', async () => {
 	const planResult = (id: string, title: string): api.Entry => ({
