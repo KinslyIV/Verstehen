@@ -78,8 +78,8 @@
 				src={url}
 				alt="Zoomed view"
 				draggable={false}
-				style:width={`min(calc(100vw - 2rem), calc((100dvh - 2rem) * ${image.width} / ${image.height}))`}
-				class="block h-auto rounded-lg"
+				style:width={`min(100vw, calc(100dvh * ${image.width} / ${image.height}))`}
+				class="block h-auto"
 			/>
 		</ZoomDialog>{/if}
 {/if}

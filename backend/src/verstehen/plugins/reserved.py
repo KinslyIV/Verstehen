@@ -21,6 +21,8 @@ RESERVED_TOOL_NAMES = frozenset(
         "grep",
         "list_sessions",
         "list_propositions",
+        "query_sessions",
+        "grep_sessions",
         "list_prompts",
         "read_prompt",
         "read_settings",

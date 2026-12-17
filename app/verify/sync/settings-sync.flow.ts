@@ -2,6 +2,8 @@ import { test, expect } from '../fixtures';
 import type {
 	Account,
 	BinaryStatus,
+	CodexSignIn,
+	CodexStatus,
 	Device,
 	ServerInstallStatus,
 	SyncStatusResponse
@@ -49,6 +51,20 @@ test('settings-sync', async ({ page, context }) => {
 		minimum_version: '2.1.259',
 		tested_version: '2.1.327',
 		reason: null
+	};
+	let codex: CodexStatus = {
+		state: 'tested',
+		version: '0.177.3',
+		minimum_version: '0.177.3',
+		tested_version: '0.177.3',
+		installed: true,
+		signed_in: false
+	};
+	const codexSignIn: CodexSignIn = {
+		sign_in_id: 'srv-codex',
+		verification_url: 'https://auth.openai.com/codex/device',
+		user_code: 'SRVR-12345',
+		status: 'pending'
 	};
 	let devices: Device[] = [
 		{
@@ -164,6 +180,21 @@ test('settings-sync', async ({ page, context }) => {
 		}
 		if (path === '/api/server/accounts/claude-code') {
 			return route.fulfill({ json: claude });
+		}
+		if (path === '/api/server/accounts/codex') {
+			if (method === 'DELETE') {
+				codex = { ...codex, signed_in: false };
+				return route.fulfill({ status: 204 });
+			}
+			return route.fulfill({ json: codex });
+		}
+		if (path === '/api/server/accounts/codex/sign-in') {
+			return route.fulfill({ json: codexSignIn });
+		}
+		if (path === '/api/server/accounts/codex/sign-in/srv-codex') {
+			return route.fulfill({
+				json: { ...codexSignIn, status: codex.signed_in ? 'completed' : 'pending' }
+			});
 		}
 		if (path === '/api/server/accounts/chatgpt' && method === 'GET') {
 			return route.fulfill({ json: accounts });
@@ -283,6 +314,19 @@ test('settings-sync', async ({ page, context }) => {
 	await addAccount.click();
 	await (await retryPopup).close();
 	await expect(accountsRegion.getByText('second-server@example.com')).toBeVisible();
+
+	// The server's Codex signs in with a device code, without an SSH tunnel.
+	await accountsRegion.getByRole('button', { name: 'Sign in', exact: true }).click();
+	const serverCode = accountsRegion.getByTestId('codex-user-code');
+	await expect(serverCode).toHaveText('SRVR-12345');
+	await serverCode.scrollIntoViewIfNeeded();
+	await page.screenshot({
+		path: test.info().outputPath('settings-sync-codex-code.png'),
+		animations: 'disabled'
+	});
+	codex = { ...codex, signed_in: true };
+	await accountsRegion.getByRole('button', { name: 'Sign out' }).click();
+	await expect(accountsRegion.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 
 	const devicesRegion = page.getByRole('region', { name: 'Paired devices' });
 	await expect(devicesRegion.getByTestId('this-laptop-badge')).toBeVisible();

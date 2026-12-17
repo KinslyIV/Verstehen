@@ -1,9 +1,47 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-14 (prompt caching optimizations and per-turn cache hit stats).
+> PRs. Last update: 2026-12-17 (Saved session evidence tools).
 
 ## Where we are
+
+- **[Saved session evidence tools (PR 3 of 3)](plans/session-evidence-tools.md):** Prober,
+  Teacher, and Practitioner get read-only `query_sessions` (single SQLite `SELECT`/`WITH` over
+  projected `sessions`, `events`, and `side_messages` for Teaching and Practice sessions) and
+  `grep_sessions` (regex/literal search with snippets and exact coordinates), toggleable via
+  **Settings → Tools → Session tools** (synced, on by default; empty sync-guard migration
+  `0027_session_tools.sql`). Its decisions wait in [decisions](decisions.md#saved-session-evidence).
+
+- **[Images in question answers & practice (PR 2 of 3)](plans/dock-clipboard-images.md):**
+  the Question Dock (free-text answers and choice-question thinking) and Practice Dock (**Your
+  thinking**) accept pasted and attached images (with an Attach image button in the dock footer,
+  recorded in [decisions](decisions.md#frontend)), allow image-only free-text and practice
+  submissions, display submitted images on answered and thinking cards, replay them to vision
+  models, and transfer them over sync (empty sync-guard migration `0026_dock_images.sql`).
+
+- **[LearnHarness v0.9.0 / v0.9.1 polish (PR 1 of 3)](plans/lh-090-polish.md):** Claude Code
+  lessons pin `--permission-mode default`; compaction cuts skip failed and aborted assistant
+  replies; block copy buttons copy ready-to-paste Markdown (`$$…$$` display math, fenced Mermaid,
+  inline-formatted GFM tables); **Ask** and **Side chat** selections reconstruct Markdown; live
+  Plan nodes link to their teaching passages with scroll and highlight; and expanded Plan,
+  Mermaid (with pan/zoom), images, and figures fill the window edge-to-edge. Its decisions wait
+  in [decisions](decisions.md#waiting-for-your-review).
+
+- **[Inline Notes AI](plans/notes-ai-edit.md):** the Notes tab can rewrite selected text or write
+  at the cursor (selection toolbar, **AI** button, Ctrl+Shift+K). The reply streams into a preview
+  with Stop, Refine, Raw, Discard and Accept; Accept is one undoable change. It uses Cheap by
+  default, Main on request, and the redacted lesson only with **Include lesson**. Checked with the
+  fake model only. Its decisions wait in [decisions](decisions.md#waiting-for-your-review).
+
+- **[Codex app-server provider](plans/codex-app-server.md):** Codex (`codex app-server`, min
+  `0.177.3`) is added alongside ChatGPT, Claude Code, and Antigravity and serves Main, Cheap, and
+  Vision (`session_kinds = None`) on one shared multiplexed process with a private
+  `<data dir>/codex/` (`CODEX_HOME`, protected from learner file tools), `chatgptDeviceCode`
+  sign-in on desktop and `--server`, and native web search for Research. An empty migration (0025)
+  guards the synced `background.codex` setting. Verified offline with fake Codex, an offline
+  contract test against real `codex-cli 0.177.3` + mock API, and Playwright flows; real device-code
+  sign-in and a >10-minute live held question remain laptop hand checks. Its orchestrator decisions
+  wait in [decisions](decisions.md#waiting-for-your-review).
 
 - **Prompt caching optimizations & per-turn cache hit stats:** ChatGPT session turns and Side Chat
   answers now send sticky `session_id` routing headers and `openai_prompt_cache_key`; Side Chat

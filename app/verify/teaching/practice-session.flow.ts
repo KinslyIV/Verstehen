@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { test, expect } from '../fixtures';
-import { expectSubmitInsideDock } from '../questions';
+import { expectSubmitInsideDock, pasteImage } from '../questions';
 
 test.use({
 	script: async ({ client }, use, info) => {
@@ -108,10 +108,18 @@ test('practice-session', async ({ page, request }) => {
 	await page.screenshot({ path: test.info().outputPath('problem-quote.png') });
 	await page.getByRole('button', { name: 'Remove reference Tutor quote' }).click();
 
-	// Submitting thinking concludes the problem and reveals the committed solution.
+	// Submitting thinking with a pasted image concludes the problem and reveals the solution.
 	await field.fill('Bring down the exponent: $3x^2$, the power rule.');
+	await pasteImage(field, '#16a34a');
+	await expect(dock.getByTestId('composer-image')).toHaveAttribute('data-status', 'ready');
+	await page.screenshot({
+		path: test.info().outputPath('thinking-image.png'),
+		animations: 'disabled'
+	});
 	await field.press('Enter');
-	await expect(page.getByTestId('thinking-card')).toContainText('the power rule');
+	const thinkingCard = page.getByTestId('thinking-card');
+	await expect(thinkingCard).toContainText('the power rule');
+	await expect(thinkingCard.getByTestId('message-image')).toHaveCount(1);
 	const conclusion = page.getByTestId('conclude-card');
 	await expect(conclusion).toContainText('You named the power rule');
 	await expect(page.getByTestId('conclude-outcome')).toHaveText('Solved');
@@ -145,5 +153,9 @@ test('practice-session', async ({ page, request }) => {
 	expect(saved.kind).toBe('practice');
 	expect(saved.coverage).toBeNull();
 	expect(saved.turn_in_flight).toBe(false);
+	const thinkingMarker = saved.entries.find(
+		(entry: { marker_type?: string }) => entry.marker_type === 'practice-thinking'
+	);
+	expect(thinkingMarker.details.images).toHaveLength(1);
 	await page.screenshot({ path: test.info().outputPath('dismissed.png'), animations: 'disabled' });
 });

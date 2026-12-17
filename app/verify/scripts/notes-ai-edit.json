@@ -1,0 +1,18 @@
+[
+	{
+		"role": "noteEdit",
+		"text": "The derivative $f'(x)$ is the **slope of the tangent line** at $x$:\n\n$$\nf'(x) = \\lim_{h \\to 0} \\frac{f(x + h) - f(x)}{h}\n$$\n\n- It is positive where $f$ rises.\n- It is zero at a flat point.\n",
+		"delay_ms": 700,
+		"usage": { "input_tokens": 420, "output_tokens": 80 }
+	},
+	{
+		"role": "noteEdit",
+		"text": "The derivative $f'(x)$ is the **slope of the tangent** at $x$.",
+		"delay_ms": 50
+	},
+	{
+		"role": "noteEdit",
+		"text": "This text is stopped before it is complete, so the learner sees only a part of it.",
+		"delay_ms": 4000
+	}
+]

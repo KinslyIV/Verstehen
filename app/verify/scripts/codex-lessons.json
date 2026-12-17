@@ -1,0 +1,57 @@
+[
+	{ "when": "Write a title for a learning session", "text": "Planets near the Sun" },
+	{ "when": "Write a title for a learning session", "text": "Secant slopes" },
+	{
+		"when": "# The probe",
+		"thinking": ["Find out what the learner already knows."],
+		"text": "Let's find your starting point.",
+		"calls": [
+			{
+				"id": "probe-1",
+				"name": "probe",
+				"args": {
+					"question": "Which planet is closest to the Sun?",
+					"options": [
+						{ "label": "Mercury", "value": "mercury" },
+						{ "label": "Venus", "value": "venus" }
+					],
+					"correctAnswer": "mercury",
+					"explanation": "Mercury has the smallest orbit."
+				}
+			}
+		]
+	},
+	{
+		"when": "# The probe",
+		"text": "Right. Mercury has the smallest orbit, so it also has the shortest year."
+	},
+	{
+		"when": "## Background research",
+		"text": "Let me check one thing first.",
+		"calls": [
+			{
+				"id": "research-1",
+				"name": "research",
+				"args": {
+					"question": "What is the slope of a secant line?",
+					"context": "Explaining average rate of change."
+				}
+			}
+		]
+	},
+	{
+		"when": "## Background research",
+		"text": "While that runs: a secant line joins two points on a curve."
+	},
+	{
+		"when": "## Background research",
+		"text": "The brief agrees: the secant slope is the average rate of change."
+	},
+	{
+		"when": "You are a research specialist",
+		"delay": 2.5,
+		"item": "webSearch",
+		"raw_items": [{ "type": "web_search_call" }],
+		"text": "## Summary\nA secant slope is the average rate of change between two points.\n\n## Findings\n1. **Definition** — the slope of the line through two points on a curve. [Khan Academy](https://www.khanacademy.org/math/ap-calculus-ab)"
+	}
+]

@@ -87,6 +87,6 @@
 		"text": "A secant joins two points. Its slope gives the average rate of change between them."
 	},
 	{
-		"text": "Exactly. That average rate is the secant slope."
+		"text": "Exactly. That average rate is the secant slope.\n\n```mermaid\ngraph LR\n  Secant --> Tangent\n```"
 	}
 ]

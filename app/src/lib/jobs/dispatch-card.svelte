@@ -1,15 +1,19 @@
 <script lang="ts">
 	import { Check, LoaderCircle, X } from '@lucide/svelte';
 	import type { JobRecord } from '#lib/api/client.js';
-	import { dispatchFailure, dispatchLabel, elapsedSeconds, type JobKind } from './jobs.js';
+	import {
+		dispatchFailure,
+		dispatchLabel,
+		elapsedSeconds,
+		providerLabel,
+		type JobKind
+	} from './jobs.js';
 
 	let { kind, job, now }: { kind: JobKind; job?: JobRecord; now: number } = $props();
 	const label = $derived(dispatchLabel[kind]);
 	const failure = $derived(dispatchFailure(job));
 	const account = $derived(job?.usage?.account_kind);
-	const provider = $derived(
-		account === 'claude_code' ? 'Claude Code' : account === 'chatgpt' ? 'ChatGPT' : account
-	);
+	const provider = $derived(account && (providerLabel[account] ?? account));
 </script>
 
 {#if !job || job.status === 'running'}

@@ -29,3 +29,21 @@ export async function selectOption(page: Page, label: string) {
 		'true'
 	);
 }
+
+/** Pastes a freshly drawn PNG into a dock field, as a clipboard screenshot arrives. */
+export async function pasteImage(field: Locator, color = '#2563eb') {
+	await field.evaluate(async (element, fill) => {
+		const canvas = document.createElement('canvas');
+		canvas.width = 160;
+		canvas.height = 100;
+		const context = canvas.getContext('2d')!;
+		context.fillStyle = fill;
+		context.fillRect(0, 0, 160, 100);
+		const blob = await new Promise<Blob>((done) => canvas.toBlob((made) => done(made!)));
+		const transfer = new DataTransfer();
+		transfer.items.add(new File([blob], 'screenshot.png', { type: 'image/png' }));
+		element.dispatchEvent(
+			new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true })
+		);
+	}, color);
+}

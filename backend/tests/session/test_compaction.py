@@ -1,6 +1,7 @@
 import asyncio
 from hashlib import sha256
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from pydantic_ai.messages import (
@@ -50,7 +51,11 @@ from verstehen.store.entries import (
 from verstehen.store.entries import (
     TextPart as SavedText,
 )
-from verstehen.store.model_identity import CHATGPT_PROVIDER, ModelIdentity
+from verstehen.store.model_identity import (
+    CHATGPT_PROVIDER,
+    CODEX_PROVIDER,
+    ModelIdentity,
+)
 from verstehen.teaching.compaction import (
     COMPACTED_HISTORY_HEADER,
     SUMMARIZER_SYSTEM_PROMPT,
@@ -172,6 +177,12 @@ def test_same_model_chatgpt_reply_with_signed_thinking_is_floored_at_output_toke
     assert projected_context_tokens(entries, "") == expected - 99
 
 
+def test_signed_codex_thinking_is_floored_at_output_tokens_too():
+    reply = chatgpt_reply(provider=CODEX_PROVIDER)
+    assert estimate_entry_tokens(reply, ModelIdentity(CODEX_PROVIDER, "gpt-5")) == 100
+    assert estimate_entry_tokens(reply, CURRENT) == 1
+
+
 def test_output_floor_applies_when_cutting_history():
     entries = [UserEntry(text="1234"), chatgpt_reply(), UserEntry(text="tail")]
     assert compaction_cut_index(entries, CURRENT, keep_recent_tokens=100) == 1
@@ -250,6 +261,72 @@ def test_cut_keeps_about_twenty_thousand_tokens_at_a_model_visible_boundary():
     later = UserEntry(text="Latest learner message")
     compacted = marker(later, later)
     assert compaction_cut_index([*entries, later, compacted]) == 4
+
+
+def failed(stop_reason: Literal["error", "aborted"], text: str = "") -> AssistantEntry:
+    return AssistantEntry(
+        parts=[SavedText(text=text)] if text else [], stop_reason=stop_reason
+    )
+
+
+def read_call(tool_call_id: str) -> AssistantEntry:
+    return AssistantEntry(
+        parts=[ToolCallPart(tool_call_id=tool_call_id, tool_name="read", arguments={})]
+    )
+
+
+def read_result(tool_call_id: str, text: str) -> ToolResultEntry:
+    return ToolResultEntry(tool_call_id=tool_call_id, tool_name="read", text=text)
+
+
+@pytest.mark.parametrize("trailing", [failed("error"), failed("aborted", "p" * 40_000)])
+def test_cut_does_not_land_on_a_trailing_failed_reply_after_a_large_tool_result(
+    trailing: AssistantEntry,
+):
+    entries = [
+        UserEntry(text="u" * 64_000),
+        read_call("big"),
+        read_result("big", "r" * 20_000),
+        trailing,
+    ]
+    assert compaction_cut_index(entries, keep_recent_tokens=4_000) == 1
+
+
+def test_aborted_partial_text_does_not_fill_the_kept_tail():
+    entries = [
+        UserEntry(text="u" * 64_000),
+        UserEntry(text="v" * 32_000),
+        read_call("small"),
+        read_result("small", "ok"),
+        failed("aborted", "p" * 40_000),
+    ]
+    assert compaction_cut_index(entries, keep_recent_tokens=2_000) == 1
+
+
+def test_cut_never_sweeps_onto_a_failed_reply_before_a_learner_turn():
+    later = UserEntry(text="w" * 64_000)
+    direct = [UserEntry(text="u" * 64_000), failed("error"), later]
+    assert compaction_cut_index(direct, keep_recent_tokens=2_000) == 2
+    plan_block = MarkerEntry(marker_type="plan-block", content="")
+    swept = [UserEntry(text="u" * 64_000), failed("error"), plan_block, later]
+    assert compaction_cut_index(swept, keep_recent_tokens=2_000) == 2
+    long_error = [
+        UserEntry(text="u" * 64_000),
+        UserEntry(text="v" * 64_000),
+        failed("error", "e" * 20_000),
+        UserEntry(text="short"),
+    ]
+    assert compaction_cut_index(long_error, keep_recent_tokens=2_000) == 1
+
+
+def test_cut_returns_the_start_when_only_failed_replies_remain():
+    assert compaction_cut_index([failed("error")], keep_recent_tokens=100) == 0
+    both = [failed("error"), failed("aborted", "partial")]
+    assert compaction_cut_index(both, keep_recent_tokens=100) == 0
+    kept = failed("error")
+    chained = [UserEntry(text="u" * 32_000), kept, marker(kept, kept)]
+    chained.append(failed("aborted", "partial"))
+    assert compaction_cut_index(chained, keep_recent_tokens=100) == 1
 
 
 def test_summary_prompts_match_learnharness_and_reproduce_the_current_plan():

@@ -62,11 +62,16 @@
 	import PlanDiagram from '#lib/teaching/plan-diagram.svelte';
 	import { planSnapshot } from '#lib/teaching/plan.js';
 	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
+	import {
+		flashJumpTarget,
+		teachingStepElement,
+		type TeachingStep
+	} from '#lib/teaching/plan-navigation.js';
 	import { responseResults } from '#lib/teaching/delivery.js';
 	import { responseProse, type ResponseItem } from '#lib/teaching/response-prose.js';
 	import { questionNeedsReveal } from '#lib/questions/question-input.js';
 	import type { PendingQuestion } from '#lib/questions/pending.js';
-	import type { Reference } from '#lib/api/client.js';
+	import type { Reference, UserImage } from '#lib/api/client.js';
 	import Composer from './composer.svelte';
 	import StatsBar from './stats-bar.svelte';
 	import ModelControls from './model-controls.svelte';
@@ -78,6 +83,7 @@
 	let { id, problem }: { id: string; problem?: string } = $props();
 	const savedReferences = (details: unknown) =>
 		asObject(details)?.references as Reference[] | undefined;
+	const savedImages = (details: unknown) => asObject(details)?.images as UserImage[] | undefined;
 	const controller = new SessionController(untrack(() => id));
 	const panel = getPlanPanel();
 	controller.onNewPlan = panel?.open;
@@ -278,8 +284,18 @@
 		focusedProblem = problem;
 	});
 
+	/** Renders every row, then scrolls a teaching step into view and flashes it. */
+	async function jumpToStep(step: TeachingStep) {
+		revealed = Infinity;
+		await tick();
+		const target = viewport && teachingStepElement(viewport, step);
+		if (!target) return;
+		target.scrollIntoView({ block: 'start' });
+		flashJumpTarget(target);
+	}
+
 	onMount(() => {
-		const unwatchPlan = panel?.watch(controller);
+		const unwatchPlan = panel?.watch(controller, jumpToStep);
 		void (async () => {
 			await controller.load();
 			if (controller.isCode) return;
@@ -528,6 +544,7 @@
 										<ThinkingCard
 											text={typeof text === 'string' ? text : entry.content}
 											references={savedReferences(entry.details)}
+											images={savedImages(entry.details)}
 										/>
 									</Scroller.Item>
 								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-next' && entry.display}
@@ -625,7 +642,7 @@
 		)}
 			{#each items.slice(from, to) as item, i (from + i)}
 				{#if item.kind === 'text'}
-					<div data-source-entry-id={entryId}>
+					<div data-source-entry-id={entryId} data-prose-part={item.part}>
 						<AssistantMessage
 							content={item.text}
 							streaming={streaming && from + i === items.length - 1}
@@ -759,6 +776,8 @@
 							adaptive={adaptiveDock}
 							onwiden={(wide) => (wideDock = wide)}
 							{columnHeight}
+							images={controller.dockImagesFor(pending.key)}
+							acceptsImages={controller.composerAcceptsImages}
 						/>
 					{/key}
 				{:else if controller.activeProblem}
@@ -779,6 +798,8 @@
 							focusToken={controller.dockFocusToken}
 							{models}
 							{columnHeight}
+							images={controller.dockImagesFor(controller.activeProblem.toolCallId)}
+							acceptsImages={controller.composerAcceptsImages}
 						/>
 					{/key}
 				{:else}

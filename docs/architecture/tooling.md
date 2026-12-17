@@ -46,8 +46,8 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
   through Playwright. An immediately resolved fetch mock could reject PDF.js's headers promise
   before the worker requested those headers, even when the viewer showed the correct message.
 - **The fake model.** `VERSTEHEN_FAKE_MODEL_SCRIPT` enables only the fake account: `fake` streams
-  scripted replies (text, thinking, tool calls, errors, delays, usage), `fake-title` serves titles
-  and role-tagged worker replies.
+  scripted replies (text, thinking, tool calls, errors, delays, usage), `fake-title` serves titles,
+  Cheap-slot note edits (streamed) and role-tagged worker replies.
 - **Heavy libraries load on first use, in every mode.** Each is imported inside the function
   that uses it. `test_startup_imports.py` checks server start and the real desktop window
   (offscreen) load none of the heavy libraries, and that one still loads on use and a

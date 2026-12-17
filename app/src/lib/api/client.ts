@@ -34,6 +34,8 @@ export type SettingsStatus = components['schemas']['SettingsStatus'];
 export type ModelSlots = components['schemas']['ModelSlots'];
 export type Account = components['schemas']['Account'];
 export type BinaryStatus = components['schemas']['BinaryStatus'];
+export type CodexStatus = components['schemas']['CodexStatus'];
+export type CodexSignIn = components['schemas']['CodexSignIn'];
 export type SignInStatus = components['schemas']['SignInStatus'];
 export type GraphSnapshot = components['schemas']['GraphSnapshot'];
 export type GraphTitles = components['schemas']['GraphTitles'];
@@ -289,9 +291,10 @@ export async function saveSessionViewerState(
 ): Promise<SessionFilesState> {
 	return requestJson(`${filesPath(id)}/state`, { method: 'PUT', json: state });
 }
+export const sessionFileContentPrefix = (id: string) => `${filesPath(id)}/content?path=`;
 /** The same-origin URL the viewer's `<img>` loads an attached file from. */
 export const sessionFileContentUrl = (id: string, path: string, reloadToken = 0) =>
-	`${filesPath(id)}/content?path=${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
+	`${sessionFileContentPrefix(id)}${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
 export async function readSessionFileText(
 	id: string,
 	path: string,
@@ -354,12 +357,24 @@ export async function saveNoteImage(note: string, file: File): Promise<string> {
 	});
 	return saved.src;
 }
+export const NOTE_IMAGE_PREFIX = `${notesPath}/image?note=`;
 /** The same-origin URL the editor's `<img>` loads a note's relative image link from. */
 export const noteImageUrl = (note: string, src: string) =>
-	`${notesPath}/image?note=${encodeURIComponent(note)}&src=${encodeURIComponent(src)}`;
+	`${NOTE_IMAGE_PREFIX}${encodeURIComponent(note)}&src=${encodeURIComponent(src)}`;
 /** Extracts the note as saved on disk into the knowledge graph. */
 export async function extractNote(path: string): Promise<ImportResult> {
 	return requestJson(`${notesPath}/extract`, { method: 'POST', json: { path } });
+}
+export type NoteEditInput = components['schemas']['NoteEditInput'];
+export type NoteEditEvent = components['schemas']['NoteEditEvent'];
+/** Streams an AI edit of unsaved note text; aborting `signal` stops the model. */
+export async function streamNoteEdit(
+	input: NoteEditInput,
+	receive: (event: NoteEditEvent) => void,
+	signal: AbortSignal
+): Promise<boolean> {
+	const response = await request(`${notesPath}/edit`, { method: 'POST', json: input, signal });
+	return readEvents(response, (_, data) => receive(JSON.parse(data)));
 }
 export async function getSession(id: string, signal?: AbortSignal): Promise<SessionDetail> {
 	return requestJson(sessionPath(id), { signal });
@@ -591,6 +606,24 @@ export async function getClaudeCode(): Promise<BinaryStatus> {
 	return requestJson('/api/accounts/claude-code');
 }
 export const CLAUDE_CODE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
+export async function getCodexStatus(): Promise<CodexStatus> {
+	return requestJson('/api/accounts/codex');
+}
+export async function startCodexSignIn(): Promise<CodexSignIn> {
+	return requestJson('/api/accounts/codex/sign-in', { method: 'POST' });
+}
+export async function getCodexSignInStatus(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/accounts/codex/sign-in/${encodeURIComponent(id)}`);
+}
+export async function cancelCodexSignIn(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/accounts/codex/sign-in/${encodeURIComponent(id)}`, {
+		method: 'DELETE'
+	});
+}
+export async function signOutCodex(): Promise<void> {
+	await requestSettled('/api/accounts/codex', { method: 'DELETE' });
+}
+export const CODEX_INSTALL_URL = 'https://developers.openai.com/codex/cli';
 export function openExternal(url: string): void {
 	window.open(url, '_blank', 'noopener,noreferrer');
 }
@@ -834,6 +867,23 @@ export async function disconnectServer(): Promise<SyncStatusResponse> {
 }
 export async function getServerClaudeCode(): Promise<BinaryStatus> {
 	return requestJson('/api/server/accounts/claude-code');
+}
+export async function getServerCodexStatus(): Promise<CodexStatus> {
+	return requestJson('/api/server/accounts/codex');
+}
+export async function startServerCodexSignIn(): Promise<CodexSignIn> {
+	return requestJson('/api/server/accounts/codex/sign-in', { method: 'POST' });
+}
+export async function getServerCodexSignInStatus(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/server/accounts/codex/sign-in/${encodeURIComponent(id)}`);
+}
+export async function cancelServerCodexSignIn(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/server/accounts/codex/sign-in/${encodeURIComponent(id)}`, {
+		method: 'DELETE'
+	});
+}
+export async function signOutServerCodex(): Promise<void> {
+	await requestSettled('/api/server/accounts/codex', { method: 'DELETE' });
 }
 export async function listServerChatGPTAccounts(): Promise<Account[]> {
 	return requestJson('/api/server/accounts/chatgpt');

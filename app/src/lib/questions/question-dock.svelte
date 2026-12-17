@@ -26,6 +26,8 @@
 	import type { QuestionAnswer, Reference } from '#lib/api/client.js';
 	import ReferenceChips from '#lib/references/reference-chips.svelte';
 	import { quoteCount } from '#lib/references/reference.js';
+	import { pasteImages, type ComposerImages } from '#lib/session/composer-images.svelte.js';
+	import PendingImages from '#lib/session/pending-images.svelte';
 	import ConfidenceSlider from './confidence-slider.svelte';
 	import { clearDockHeight, DOCK_HEIGHT_REGION, syncDockHeight } from './dock-height.js';
 	import {
@@ -62,7 +64,9 @@
 		layoutId,
 		adaptive = false,
 		onwiden,
-		columnHeight = 0
+		columnHeight = 0,
+		images,
+		acceptsImages = true
 	}: {
 		question: Question;
 		/** The tutor entry that asked the question, for quoting it. */
@@ -93,6 +97,9 @@
 		onwiden?: (wide: boolean) => void;
 		/** The transcript's height: the dock's whole height budget. 0 leaves the caps at their default. */
 		columnHeight?: number;
+		/** Images attached to the answer; a free-text answer may be images alone. */
+		images?: ComposerImages;
+		acceptsImages?: boolean;
 	} = $props();
 	let draft = $state(untrack(() => initialDraft ?? emptyDraft()));
 	let revealed = $state(untrack(() => revealArrival(wasQuestion).revealed));
@@ -115,12 +122,16 @@
 	const isText = $derived(question.mode === 'text');
 	const rowCount = $derived(isText ? 0 : question.options.length + 1);
 	const preview = $derived(!expanded ? questionPreview(question.question) : []);
+	const imagesBlockSubmit = $derived(
+		!!images && (images.uploading || images.failed || (!acceptsImages && images.items.length > 0))
+	);
 	const canSubmit = $derived(
-		isText
-			? !!draft.text.trim()
-			: draft.selection.dontKnow ||
+		!imagesBlockSubmit &&
+			(isText
+				? !!draft.text.trim() || !!images?.items.length
+				: draft.selection.dontKnow ||
 					draft.selection.selected.size > 0 ||
-					(draft.selection.otherSelected && !!draft.other.trim())
+					(draft.selection.otherSelected && !!draft.other.trim()))
 	);
 	$effect(() => {
 		onworking?.((isText ? draft.text : draft.thinking).trim());
@@ -684,7 +695,17 @@
 						submit();
 					}}
 				>
-					<InputGroup.Root class="bg-background/60">
+					<InputGroup.Root
+						class="bg-background/60"
+						onpaste={(event) => {
+							if (images)
+								pasteImages(
+									event,
+									(files) => images.add(files, acceptsImages),
+									(message) => (images.notice = message)
+								);
+						}}
+					>
 						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 							{isText ? 'Your answer' : 'Your thinking'}
 						</InputGroup.Addon>
@@ -693,6 +714,7 @@
 								testid="dock-references"
 								onremove={(index) => onremovereference?.(index)}
 							/>{/if}
+						{#if images}<PendingImages {images} {acceptsImages} />{/if}
 						{#if isText}
 							<InputGroup.Textarea
 								bind:ref={textInput}
@@ -719,6 +741,8 @@
 							{compacting}
 							{onstop}
 							{models}
+							{images}
+							{acceptsImages}
 						/>
 					</InputGroup.Root>
 				</form>

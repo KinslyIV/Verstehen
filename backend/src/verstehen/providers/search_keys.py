@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from verstehen.providers.accounts import AccountsService
+from verstehen.providers.accounts import NATIVE_SEARCH_KINDS, AccountsService
 from verstehen.providers.credentials import CredentialsStore, SearchKeyEngine
 from verstehen.store.settings import SettingsStore
 
@@ -41,7 +41,9 @@ class SearchKeysService:
         if settings.models.cheap is not None:
             found = await self.accounts_service.find(settings.models.cheap.account)
             native = (
-                found is not None and found[0].kind == "chatgpt" and found[0].usable
+                found is not None
+                and found[0].kind in NATIVE_SEARCH_KINDS
+                and found[0].usable
             )
         selected = settings.search_engine
         effective = None

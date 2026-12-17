@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import CodexAccount, { type CodexAccountApi } from '#lib/components/codex-account.svelte';
 	import SettingsSyncField from '#lib/components/settings-sync-field.svelte';
 	import {
 		stepStatusClasses,
@@ -12,11 +13,14 @@
 	import { live } from '#lib/api/live.svelte.js';
 	import {
 		ApiError,
+		cancelServerCodexSignIn,
 		connectServer,
 		createServerPairingCode,
 		disconnectServer,
 		getServerChatGPTSignIn,
 		getServerClaudeCode,
+		getServerCodexSignInStatus,
+		getServerCodexStatus,
 		getServerInstallStatus,
 		getSyncStatus,
 		listServerChatGPTAccounts,
@@ -24,7 +28,9 @@
 		openExternal,
 		removeServerChatGPTAccount,
 		revokeServerDevice,
+		signOutServerCodex,
 		startServerChatGPTSignIn,
+		startServerCodexSignIn,
 		startServerInstall,
 		streamNotifications,
 		syncNow,
@@ -49,6 +55,15 @@
 		tested: 'Tested'
 	};
 
+	const codexApi: CodexAccountApi = {
+		status: getServerCodexStatus,
+		startSignIn: startServerCodexSignIn,
+		signInStatus: getServerCodexSignInStatus,
+		cancelSignIn: cancelServerCodexSignIn,
+		signOut: signOutServerCodex
+	};
+
+	let codex = $state<ReturnType<typeof CodexAccount>>();
 	let status = $state<SyncStatusResponse | null>(null);
 	let installStatus = $state<ServerInstallStatus | null>(null);
 	let accounts = $state<Account[]>([]);
@@ -235,7 +250,7 @@
 	}
 
 	async function refreshConnectedDetails() {
-		await Promise.allSettled([loadAccounts(), loadClaude(), loadDevices()]);
+		await Promise.allSettled([loadAccounts(), loadClaude(), codex?.load(), loadDevices()]);
 	}
 
 	async function refreshStatus(loadDetails = false) {
@@ -1138,6 +1153,13 @@
 						</p>
 					</div>
 				{/if}
+			</div>
+
+			<div class="space-y-2 border-t pt-3">
+				<h4 class="text-sm font-medium">Codex</h4>
+				{#key status.server_url}
+					<CodexAccount bind:this={codex} account={codexApi} class="bg-background/50 p-3" />
+				{/key}
 			</div>
 
 			{#if signInFailure}

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { ModelCatalog, ModelPick } from '#lib/api/client.js';
-import { canBeDefault, pickServes, setupStage, tabAccounts } from './picks.js';
-import { testCatalog } from './test-fixtures.js';
+import { canBeDefault, modelTabs, pickServes, setupStage, tabAccounts } from './picks.js';
+import { testCatalog, testCodexAccount } from './test-fixtures.js';
 
 const antigravity = {
 	account: {
@@ -55,4 +55,14 @@ test('antigravity_alone_does_not_finish_model_setup', () => {
 	expect(
 		setupStage({ slots: {}, accounts: [{ ...antigravity, refresh_error: 'unreachable' }] })
 	).toBe('failed');
+});
+
+test('codex_serves_every_slot_and_session_kind_and_finishes_setup_alone', () => {
+	const alone: ModelCatalog = { slots: {}, accounts: [testCodexAccount] };
+	const pick: ModelPick = { account: 'codex', model: 'gpt-fake', thinking_level: 'medium' };
+	for (const { key } of modelTabs) expect(ids(tabAccounts(alone, key, 'teach'))).toEqual(['codex']);
+	for (const kind of ['teach', 'practice', 'chat'] as const)
+		expect(pickServes(alone, pick, kind)).toBe(true);
+	expect(canBeDefault(alone, pick)).toBe(true);
+	expect(setupStage(alone)).toBe('models');
 });

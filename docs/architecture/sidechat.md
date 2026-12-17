@@ -21,7 +21,7 @@ Backend, `backend/src/verstehen/sidechat/`:
 
 Frontend, `app/src/lib/sidechat/`: `feed.svelte.ts` (threads, drafts, streams), `side-chat-panel.svelte`
 (the right panel's Side chat tab), `side-entry-button.svelte` (under each segment's last teacher
-message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection toolbar: **Side chat**, with a quote, or **Ask**, which quotes it into your message; see [session](session.md)).
+message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection toolbar: **Side chat**, with a Markdown-reconstructed quote, or **Ask**, which quotes it as Markdown into your message; see [session](session.md)).
 
 ## How it works
 
@@ -54,7 +54,7 @@ message), `lesson-selection.svelte` and `selection.ts` (select teacher text → 
   `GET …/side-chats/{thread}/stream` replays and then streams live, and also reattaches after a
   reload. A repeated request id returns the existing thread (reattach); a second ask while one is
   being answered gets 409. Stop keeps the partial text.
-- **The ask waits for a running compaction** (injected `before_side_ask`), so the lesson document
+- **The ask waits for a running compaction** (injected `wait_for_compaction`), so the lesson document
   never reads a half-written cut.
 - **Side answers are foreground requests** on the session's model. An admitted answer that got a
   model response writes one `usage` row with role `sideQuestion`.

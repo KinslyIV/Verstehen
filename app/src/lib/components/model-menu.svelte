@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, Sparkles, Bot, Orbit } from '@lucide/svelte';
+	import { Check, Sparkles, Bot, Orbit, SquareTerminal } from '@lucide/svelte';
 	import type { ModelCatalog, ModelPick, SessionKind } from '#lib/api/client.js';
 	import {
 		modelTabs,
@@ -93,6 +93,8 @@
 					{#if item.account.kind === 'chatgpt'}<Sparkles
 							class="size-4 shrink-0"
 						/>{:else if item.account.kind === 'antigravity'}<Orbit
+							class="size-4 shrink-0"
+						/>{:else if item.account.kind === 'codex'}<SquareTerminal
 							class="size-4 shrink-0"
 						/>{:else}<Bot class="size-4 shrink-0" />{/if}
 					<span class="min-w-0 wrap-anywhere">

@@ -1,19 +1,33 @@
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from verstehen.api.deps import (
     get_extraction_service,
+    get_note_edit_service,
     get_note_picker,
     get_session_notes_service,
 )
 from verstehen.api.graph import ImportResult, import_notes_result
 from verstehen.api.session_files import CONTENT_HEADERS, PickedFolderPath
-from verstehen.api.sessions import ApiError, require_accepted
+from verstehen.api.sessions import (
+    HEADERS,
+    ApiError,
+    ModelsNotConfigured,
+    ModelUnavailable,
+    require_accepted,
+)
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.notes import NotesFile
+from verstehen.session.note_edit import (
+    NoteEditEvent,
+    NoteEditInput,
+    NoteEditService,
+)
 from verstehen.session.notes import (
     NoteContent,
     NoteImage,
@@ -29,6 +43,7 @@ SessionNotesServiceDependency = Annotated[
     SessionNotesService, Depends(get_session_notes_service)
 ]
 NotePickerDependency = Annotated[NotePicker | None, Depends(get_note_picker)]
+NoteEditServiceDependency = Annotated[NoteEditService, Depends(get_note_edit_service)]
 ExtractionServiceDependency = Annotated[
     ExtractionService, Depends(get_extraction_service)
 ]
@@ -179,4 +194,36 @@ async def extract_note(
     source = require_accepted(await notes_service.extraction_source(body.path))
     return await import_notes_result(
         extraction_service, 0, source.name, NotesFile(text=source.text)
+    )
+
+
+async def note_edit_frames(
+    events: AsyncGenerator[NoteEditEvent],
+) -> AsyncGenerator[str]:
+    async with aclosing(events):
+        async for event in events:
+            yield f"data: {event.model_dump_json(exclude_none=True)}\n\n"
+    yield "data: [DONE]\n\n"
+
+
+@router.post(
+    "/edit",
+    response_model=NoteEditEvent,
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {
+                "text/event-stream": {
+                    "schema": {"$ref": "#/components/schemas/NoteEditEvent"}
+                }
+            }
+        },
+        503: {"model": ModelsNotConfigured | ModelUnavailable},
+    },
+)
+async def edit_note(body: NoteEditInput, note_edit_service: NoteEditServiceDependency):
+    """Stream an AI edit of unsaved note text; closing the connection stops the model."""
+    result = require_accepted(await note_edit_service.edit(body))
+    return StreamingResponse(
+        note_edit_frames(result), media_type="text/event-stream", headers=HEADERS
     )

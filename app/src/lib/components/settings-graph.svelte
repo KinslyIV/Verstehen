@@ -139,7 +139,10 @@
 			</p>
 		</div>
 		{@render toggle('graph tools', graphTools, !extraction, (on) =>
-			save((settings) => ({ ...settings, agent: { ...settings.agent, graph_tools: on } }))
+			save((settings) => ({
+				...settings,
+				agent: { session_tools: settings.agent?.session_tools ?? true, graph_tools: on }
+			}))
 		)}
 	</div>
 	{#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}

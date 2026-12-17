@@ -49,7 +49,8 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
 - **The knowledge graph:** every ledger table, node positions, and sidebar folder placements.
   A folder's instructions travel in its `graph_source_folders` payload (left out when absent);
   migration 0024 is empty and makes peers without them refuse the handshake.
-- **Settings in `SYNCED_SETTINGS_KEYS`:** graph, agent (including the prompt switches), background,
+- **Settings in `SYNCED_SETTINGS_KEYS`:** graph, agent (including the prompt switches), background
+  (including `codex`; migration 0025 is empty so older peers refuse the handshake),
   tools, worker concurrency, search engine, quizzing, compaction limit.
 - **Prompt override files** under `<data dir>/prompts/` (regular `.md` files only; symlinks are
   skipped).
@@ -58,6 +59,7 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
   agent conversations, and transcripts stay on the laptop that made it. See
   [store](store.md).
 - **Never synced:** `credentials.json` (account tokens and the sync token), the Claude Code login,
+  `<data dir>/codex/` (the private Codex home and login),
   any setting not in the list above (file access, demo browser, terminal), the saved model catalog,
   plugins and their data, session files and viewer state, and per-browser UI state in
   `localStorage`.
@@ -155,7 +157,8 @@ time):
 - **An interrupted run leaves the lock and backups in place** on purpose, and later installs refuse
   until they are cleared over SSH, so the only good backup is never overwritten.
 - **Server ChatGPT sign-in** runs the ChatGPT login on the server through a temporary SSH tunnel of
-  port 1455, so the browser on the laptop completes it. Claude Code on the server is installed and
-  signed in by hand.
+  port 1455, so the browser on the laptop completes it. **Server Codex sign-in** proxies
+  `chatgptDeviceCode` (`/api/server/accounts/codex*`) directly over `ServerProxy` with no SSH
+  tunnel. Claude Code on the server is installed and signed in by hand.
 
 **Chat graph edits:** migration 0021 gates the new `graph-proposal-outcome` marker against older peers. Edited identities and rewritten merge rows use the existing fresh-sync-id plus tombstone replacement path; two-device tests check convergence and identity-before-links ordering. A late new link targeting a removed logical node can still recreate a half-node because the protocol tombstones sync ids only; this remains a documented limitation requiring a separate decision.
