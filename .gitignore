@@ -9,3 +9,4 @@ __pycache__/
 /dist/
 /backend/build/
 /backend/dist/
+/backend/src/verstehen/core_plugins/drawing-pad/dist/pad/

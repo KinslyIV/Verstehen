@@ -25,7 +25,8 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	abortSession: vi.fn(),
 	getSession: vi.fn(),
 	postInput: vi.fn(),
-	streamTurn: vi.fn()
+	streamTurn: vi.fn(),
+	uploadImage: vi.fn()
 }));
 const record = (
 	entries: api.Entry[] = [],
@@ -1269,4 +1270,69 @@ test('refused_answer_restores_dock_images_for_retry_and_keeps_siblings_separate'
 	);
 	expect(first.items).toEqual([]);
 	expect(sibling.items.map((item) => item.image)).toEqual([otherPhoto]);
+});
+
+test('attach_to_active_input_routes_to_composer_question_and_practice_and_enforces_limits', async () => {
+	const uploaded = { sha256: 'c'.repeat(64), extension: 'png' as const, width: 10, height: 10 };
+	vi.mocked(api.uploadImage).mockResolvedValue(uploaded);
+	const png = (name: string) => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+
+	vi.mocked(api.getSession).mockResolvedValue(record([], false, 'teach'));
+	await controller.load();
+	expect(controller.attachToActiveInput([png('one.png')])).toEqual({
+		ok: true,
+		target: 'composer'
+	});
+	expect(controller.images.items).toHaveLength(1);
+
+	for (let i = 0; i < 4; i++) {
+		expect(controller.attachToActiveInput([png(`extra-${i}.png`)])).toEqual({
+			ok: true,
+			target: 'composer'
+		});
+	}
+	expect(controller.attachToActiveInput([png('sixth.png')])).toEqual({
+		ok: false,
+		reason: 'At most 5 images per message.'
+	});
+
+	const askEntry: api.Entry = {
+		kind: 'assistant',
+		entry_id: 'a-q',
+		stop_reason: 'stop',
+		parts: [
+			{
+				type: 'tool_call',
+				tool_call_id: 'q-dock',
+				tool_name: 'ask_user_question',
+				arguments: { question: 'Show your steps', mode: 'text' }
+			}
+		]
+	};
+	vi.mocked(api.getSession).mockResolvedValue(record([askEntry], false, 'teach'));
+	await controller.load();
+	expect(controller.attachToActiveInput([png('q.png')])).toEqual({ ok: true, target: 'question' });
+	expect(controller.dockImagesFor(controller.pendingQuestion!.key).items).toHaveLength(1);
+
+	const practice = new SessionController('two', 1, 5_000);
+	const noVision = new SessionController('three', 1, 5_000);
+	try {
+		vi.mocked(api.getSession).mockResolvedValue(record(pose('p-dock'), false, 'practice'));
+		await practice.load();
+		expect(practice.attachToActiveInput([png('p.png')])).toEqual({ ok: true, target: 'practice' });
+		expect(practice.dockImagesFor('p-dock').items).toHaveLength(1);
+
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record([], true, 'teach'),
+			running_accepts_images: false
+		});
+		await noVision.load();
+		expect(noVision.attachToActiveInput([png('no-vision.png')])).toEqual({
+			ok: false,
+			reason: 'Current model does not accept images'
+		});
+	} finally {
+		practice.dispose();
+		noVision.dispose();
+	}
 });

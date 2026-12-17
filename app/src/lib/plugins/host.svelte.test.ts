@@ -586,3 +586,32 @@ test('reenable_waits_for_late_cleanup_registered_by_old_handler_during_module_lo
 	await host.settled();
 	expect(order).toEqual(['activate 1', 'late-cleanup-start', 'late-cleanup-end', 'activate 2']);
 });
+
+test('attach_session_images_routes_to_registered_session_and_rejects_without_one', async () => {
+	let pluginCtx: PluginFrontendContext | undefined;
+	modules.pad = {
+		activate(ctx) {
+			pluginCtx = ctx;
+		}
+	};
+	installed = [plugin('pad')];
+	const host = newHost();
+	await syncAndSettle(host);
+
+	const file = new File([new Uint8Array([1, 2, 3])], 'sketch.png', { type: 'image/png' });
+	expect(pluginCtx!.app.attachSessionImages([file])).toEqual({
+		ok: false,
+		reason: 'Open a session in Verstehen to attach a drawing.'
+	});
+
+	const seen: File[][] = [];
+	const unregister = host.registerSessionImageAttacher((files) => {
+		seen.push(files);
+		return { ok: true, target: 'question' };
+	});
+	expect(pluginCtx!.app.attachSessionImages([file])).toEqual({ ok: true, target: 'question' });
+	expect(seen).toEqual([[file]]);
+
+	unregister();
+	expect(pluginCtx!.app.attachSessionImages([file]).ok).toBe(false);
+});

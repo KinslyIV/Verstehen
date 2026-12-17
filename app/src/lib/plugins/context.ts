@@ -2,6 +2,7 @@ import { callPlugin } from '#lib/api/client.js';
 import type { PluginRuntime } from './runtime.svelte.js';
 import { createPluginUi } from './ui/widgets.svelte.js';
 import type {
+	AttachImagesResult,
 	Cleanup,
 	PluginAppControls,
 	PluginFrontendContext,
@@ -45,7 +46,11 @@ function backendProxy(runtime: PluginRuntime): PluginFrontendContext['backend'] 
 
 export function createContext(
 	runtime: PluginRuntime,
-	navigation: Navigation
+	navigation: Navigation,
+	attachSessionImages: (files: File[]) => AttachImagesResult = () => ({
+		ok: false,
+		reason: 'Open a session in Verstehen to attach a drawing.'
+	})
 ): PluginFrontendContext {
 	const id = runtime.info.id;
 	const app: PluginAppControls = {
@@ -65,6 +70,10 @@ export function createContext(
 		openSettings: () => {
 			runtime.requireLive();
 			navigation.openSettings(id);
+		},
+		attachSessionImages: (files) => {
+			runtime.requireLive();
+			return attachSessionImages(files);
 		}
 	};
 	return {

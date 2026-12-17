@@ -166,7 +166,10 @@ def test_core_plugin_uses_the_old_installation_data_and_ignores_its_code(
     with TestClient(app, base_url="http://localhost") as client:
         assert client.portal is not None
         client.portal.call(app.state.plugin_service.settled)
-        (plugin,) = client.get("/api/plugins").json()["plugins"]
+        plugins_by_id = {
+            item["id"]: item for item in client.get("/api/plugins").json()["plugins"]
+        }
+        plugin = plugins_by_id[PLUGIN_ID]
         assert plugin["core"] and plugin["enabled"] and plugin["status"] == "active"
         response = client.post("/api/plugins/mcp-servers/call/get_servers")
         assert response.json() == {"zotero": server}

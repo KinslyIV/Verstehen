@@ -639,6 +639,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **MCP Servers ships with the desktop app and starts disabled**, as LearnHarness core plugins do.
   It configures local stdio commands and explicit per-agent tool selections in Settings. The next
   turn reads saved changes. LearnHarness defines its per-agent plugin tools in code.
+- **Drawing Pad ships as a built-in desktop core plugin (Verstehen-only, starts disabled):** serves
+  an offline Excalidraw canvas on `0.0.0.0` behind a per-run rotatable token so a tablet/phone can
+  scan a QR code and attach PNG drawings to the open Question Dock, Practice Dock, or composer via
+  `ctx.app.attachSessionImages`. LearnHarness's `f2cb91b0` drawing pad is an in-app canvas, not a
+  companion LAN server or plugin.
 - **Core plugin data shares the existing per-ID data path.** LearnHarness has a separate core data
   directory. Verstehen loads code from the app bundle and reuses the current data path and enable
   choice so an earlier manual MCP Servers installation keeps its configuration.

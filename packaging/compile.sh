@@ -5,6 +5,7 @@ export npm_config_cache=/cache/npm UV_CACHE_DIR=/cache/uv
 uv sync --project backend --locked
 npm ci --prefix app
 npm run build --prefix app
+npm run build:drawing-pad --prefix app
 cd backend
 uv run pyinstaller --noconfirm packaging/verstehen.spec
 cd ..
