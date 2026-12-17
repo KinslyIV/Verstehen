@@ -11,6 +11,7 @@ from verstehen.store.entries import (
     UserEntry,
     format_references,
     format_user_entry_text,
+    image_count_note,
 )
 from verstehen.teaching.phases import probe_done_result_ids
 from verstehen.teaching.plan.history import result_tree
@@ -82,6 +83,8 @@ def _format_question_answer(result: ToolResultEntry) -> str | None:
         parts.append(f"Thinking: {thinking.strip()}")
     if answer.references:
         parts.append(f"Quotes: {format_references(answer.references)}")
+    if answer.images:
+        parts.append(image_count_note(len(answer.images)))
     body = " | ".join(parts) if parts else "(answered)"
     return f"{header}\n[ANSWER] {body}"
 

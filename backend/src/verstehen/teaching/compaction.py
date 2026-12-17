@@ -8,6 +8,8 @@ from verstehen.store.entries import (
     MarkerEntry,
     ToolCallPart,
     format_user_entry_text,
+    image_count_note,
+    learner_images,
 )
 from verstehen.store.model_identity import (
     CHATGPT_PROVIDER,
@@ -65,9 +67,7 @@ def estimate_entry_tokens(entry: Entry, model: ModelIdentity | None = None) -> i
         chars = text_chars(format_user_entry_text(entry))
     else:
         chars = text_chars(entry.content if entry.kind == "marker" else entry.text)
-    tokens = (chars + 3) // 4
-    if entry.kind == "user":
-        tokens += IMAGE_TOKEN_ESTIMATE * len(entry.images)
+    tokens = (chars + 3) // 4 + IMAGE_TOKEN_ESTIMATE * len(learner_images(entry))
     if isinstance(entry, AssistantEntry) and has_output_floor(entry, model):
         assert entry.usage is not None
         return max(tokens, entry.usage.output_tokens)
@@ -214,6 +214,11 @@ def compaction_cut_index(
     return cut
 
 
+def with_image_note(text: str, entry: Entry) -> str:
+    note = image_count_note(len(learner_images(entry)))
+    return f"{text}\n{note}" if note else text
+
+
 def serialize_for_summary(entries: Sequence[Entry]) -> str:
     lines: list[str] = []
     for entry in entries:
@@ -242,14 +247,16 @@ def serialize_for_summary(entries: Sequence[Entry]) -> str:
                     + "…[truncated]"
                 )
             error = " (error)" if entry.is_error else ""
-            lines.append(f"[RESULT for {entry.tool_name}{error}] {content}")
+            lines.append(
+                f"[RESULT for {entry.tool_name}{error}] {with_image_note(content, entry)}"
+            )
         elif has_model_content(entry):
             label = (
                 "LEARNER–HELPER CONVERSATION"
                 if entry.marker_type == "side-question"
                 else "SYSTEM NOTE"
             )
-            lines.append(f"[{label}] {entry.content}")
+            lines.append(f"[{label}] {with_image_note(entry.content, entry)}")
     return "\n\n".join(lines)
 
 

@@ -150,7 +150,9 @@ def test_text_input_needs_text_or_images_and_keeps_the_images(tmp_path: Path):
     assert isinstance(entry, UserEntry)
     assert (entry.text, entry.images) == ("", [image])
     other = TurnState("s", TurnInput(type="continue", images=[image]), NO_RUNTIME)
-    with pytest.raises(ValueError, match="images are only accepted on text input"):
+    with pytest.raises(
+        ValueError, match="images are only accepted on text and thinking input"
+    ):
         TurnService.input_appends(other)
 
 
