@@ -2,7 +2,7 @@
 	{
 		"role": "teacher",
 		"title": "Slopes",
-		"text": "Two quick questions.",
+		"text": "One quick question.",
 		"tool_calls": [
 			{
 				"name": "probe",
@@ -22,40 +22,17 @@
 					"correctAnswer": "r",
 					"explanation": "Because it is."
 				}
-			},
-			{
-				"name": "probe",
-				"id": "q2",
-				"arguments": {
-					"question": "What is the slope of y = x?",
-					"options": [
-						{
-							"label": "One",
-							"value": "r"
-						},
-						{
-							"label": "Two",
-							"value": "w"
-						}
-					],
-					"correctAnswer": "r",
-					"explanation": "Because it is."
-				}
 			}
 		]
 	},
 	{
 		"role": "teacher",
-		"text": "The first one needs another look."
-	},
-	{
-		"role": "teacher",
-		"text": "Both are right now."
+		"text": "That is right."
 	},
 	{
 		"role": "teacher",
 		"text": "This long reply is never finished because the learner reverts it.",
-		"delay_ms": 12000
+		"delay_ms": 60000
 	},
 	{
 		"role": "teacher",

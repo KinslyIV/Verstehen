@@ -299,13 +299,17 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
 2. **Confirm.** `POST …/rewind` takes a `request_id`, the target and that version. A known
    `request_id` succeeds without deleting more; a different version returns 409 `rewind_stale` with
    the new preview and deletes nothing. A running compaction or starting handoff is waited for.
-3. **Stop dependent work.** `SessionRuntime.rewinding` blocks turns, steers and dismissals. The
-   extraction, the running turn and affected side answers are stopped and awaited, so whatever they
-   save is deleted too. Reverting a steer the turn has not taken yet only withdraws that steer.
+3. **Stop dependent work.** `SessionRuntime.rewinding` blocks turns, steers and dismissals.
+   The service reserves affected side threads and anchors before it releases the lock. It stops
+   the running turn and affected side answers, and waits for extraction to stop unless the learner
+   requested extraction first. Reverting a steer the turn has not taken yet only withdraws that steer.
+   A final check for new learner work can return a fresh preview and require confirmation again.
 4. **Delete** in one transaction (`store/rewinds.py`): the target and everything after it, side
    threads anchored there, and jobs dispatched there. A checkpoint survives when its
    `last_summarized_entry_id` does. Tombstones stop late writes; a surviving job whose delivered
-   result was deleted becomes deliverable again.
+   result was deleted becomes deliverable again. Decisions attached to surviving proposal cards
+   remain settled even when made after the target action. A title request can only write while
+   its opening message still exists.
 
 - **State follows the history.** Phase, plan, assessment and the active problem are derived from the
   surviving entries. Codex threads and side-lesson snapshots check their own prefix; the Antigravity
@@ -314,6 +318,9 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   to go that no extraction covered. Only then the dialog offers the extraction, unchecked, and sends
   `extract_before_revert`. A failure returns 409 `extraction_failed`, deletes nothing, and keeps the
   dialog open with a fresh count; a preview with another `version` unchecks it.
+  The five-minute limit includes provider readiness, stopping the reply, waiting for a prior
+  extraction and extracting the selected entries. A timeout cancels only the extraction
+  started by this request. A reply already stopped stays stopped.
 - **No other model call.** `awaiting_learner` (no entry since the newest lesson rewind) holds wakes,
   handoff recovery and `continue` until the learner acts.
 - **Derived marker ids are never reused.** A deleted `steer_…` or `exchange_…` id gets a suffix
@@ -325,10 +332,14 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   turn's stream; a withdrawn queued message leaves both. It restores the input from the entries it
   held before the rewind; later siblings of a reverted answer come back as drafts too, without their
   grading.
-- **Unsent drafts.** The restored input replaces its field's whole draft (text, quotes, images), never
-  joins it. `unsentLosses` names for the confirmation each non-empty draft that is replaced or whose
-  question, problem or side segment is deleted. Other fields keep theirs, including an open sibling
-  question's answer.
+- **Unsent drafts.** The restored input replaces the text, quotes and images the learner confirmed
+  losing. `unsentLosses` lists each affected draft. Other fields keep their contents, including an
+  open sibling question's answer.
+- **Lost response.** If the learner edits a draft after confirming and the shorter history arrives
+  later, the composer keeps the changed draft after the restored input. The same applies to
+  practice work and a side question reverted in its own thread. Text, references and images added
+  to a question or problem that disappeared move to the main composer. If combining drafts exceeds
+  five images, the learner must remove the excess before sending.
 
 ## Projection details
 

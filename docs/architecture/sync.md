@@ -76,8 +76,12 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
   1. Retry any deferred sessions, and record prompt files changed on disk since the last scan.
   2. Pull pages from `GET /api/sync/pull?since=<cursor>` until `has_more` is false: download missing
      image blobs first, then apply the page in one transaction and advance the cursor.
-  3. Push unpushed rows in batches: upload referenced blobs first, then `POST /api/sync/push`. The
-     server answers with each change's `server_seq`, and the laptop marks those rows pushed.
+  3. Push unpushed rows in batches. Upload referenced blobs first, then send the laptop's
+     `pulled_seq` with each `POST /api/sync/push`. The server checks for unseen changes inside
+     the write transaction. If another device changed that session's history after the pull,
+     it defers that session for the next pull and accepts unrelated sessions. Each accepted
+     change gets a `server_seq`. Pulls also return `accepted_changes` so a lost push response
+     can be reconciled before the laptop checks for conflicts.
 - **Three triggers start a cycle:** a local write, a `sync-changed` event on the laptop's long-lived
   `GET /api/events` stream to the server (reconnecting after 5, 15, 30, then 60 s), and a fallback
   timer. One loop waits for local writes to settle for 0.3 s or for the 60 s deadline,
@@ -107,10 +111,18 @@ content queries. Entries, side chats and usage use their existing store writers.
   So does a pending **Send to main** change on a side thread that was already synced.
   The conversations have distinct IDs even if their titles are similar.
 - **A rewind is one change listing the ids it deletes**, so it is never half applied. Each device
-  deletes them, records tombstones, and hides their stored `sync_log` rows. Work the rewinding device
-  had not seen is kept: the server, or the laptop for its unpushed entries, first copies the session
-  to `<Title> (Conflict copy)`, then rewinds the original. A laptop with an unpushed rewind skips
-  remote entries that continue the deleted history, since the server will set them aside.
+  deletes them, records tombstones and clears their `sync_log` payloads to `{}`, including late
+  pushes. Sequence numbers remain stable. Outcomes of surviving proposals stay with their cards.
+  A laptop with an unpushed rewind skips remote entries that continue the deleted history when
+  the server will set them aside. Concurrent replacements of the same lesson message use the
+  ordinary Laptop copy. A conflict confined to a side thread preserves the alternative in a
+  Conflict copy and keeps unrelated threads intact. Usage stays with the original session.
+  A local decision for a surviving proposal follows the pulled entries and syncs without
+  forcing a copy. If both devices decided the same proposal, the original keeps the server
+  decision and a Laptop copy preserves the local one.
+- **Before applying a lesson rewind**, push and pull stop extraction for that session and block
+  new runs until the transaction finishes. If extraction is still stopping after ten seconds,
+  sync defers that session. Already committed graph batches stay in place.
 - **Deletes win and stay deleted.** A session delete leaves a tombstone, so late rows for it are
   ignored on every device; its stored `sync_log` rows are hidden on read, not deleted, so origin
   sequence numbers never repeat. A folder deleted on one device while another moved something into

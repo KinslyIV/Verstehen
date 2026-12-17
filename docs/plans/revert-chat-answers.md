@@ -11,10 +11,13 @@ There is no recovery history, Undo, branching or independent AI regeneration.
   Add no keyboard shortcut. Always confirm, even for the latest answer. Describe what
   will be lost, including affected messages, questions, side threads, jobs and unsent
   drafts. Explain that this is permanent and graph knowledge and external effects stay.
-  Cancel leaves everything intact. The restored input replaces an unsent draft in its field;
-  the two are never joined. The confirmation names each draft that is replaced or deleted,
-  with its text, quotes and images. Drafts in other fields stay. If the affected history
-  changes, refresh the preview and require a new confirmation before deleting more.
+  Cancel leaves everything intact. The restored input replaces the unsent draft named in
+  the confirmation, including text, quotes and images. Drafts in other fields stay.
+  If the affected history changes, refresh the preview and require confirmation again.
+- **Implementation decision for a lost response.** Edits made after confirmation fall
+  outside the agreed deletion. If the learner changed a draft before reconnecting, keep
+  the new work after the restored input so they can review both before sending. See the
+  [decision for review](../decisions.md#waiting-for-your-review).
 - When tutor replies about to be deleted are not in the knowledge graph yet, the
   confirmation says how many and offers **Extract remaining knowledge before reverting**,
   off by default, with a note that it calls models. If any extraction fails, nothing is

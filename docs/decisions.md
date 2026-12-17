@@ -24,13 +24,24 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Offline work that a rewind would delete on the other device moves to
   `<Title> (Conflict copy)`**, with the history as it was there; the original is rewound.
   Alternative: the newer entries win and cancel the rewind. Consequence: nothing unseen is lost,
-  but the copy holds the reverted text again and must be deleted by hand.
+  but the copy holds the reverted text again and must be deleted by hand. Concurrent replacements
+  of the same main message use the existing Laptop copy. Side replacements use a Conflict copy.
 - **After a lesson rewind the session waits for the learner**: finished jobs, an owed handoff and
   automatic `continue` start no turn until the learner sends something. Alternative: resume at
-  once. Consequence: the rewind costs no model call, and a job result may arrive one turn later.
+  once. A job result may arrive one turn later. Only explicitly requested extraction calls a model.
 - **A running reply ends before the chosen extraction**, so its text is extracted too. Consequence:
   if the extraction then fails, nothing is deleted, but that reply stays stopped and the new list
   must be confirmed. The dialog cannot be cancelled while it extracts.
+- **Allow five minutes for extraction during rewind.** Waiting indefinitely could leave the
+  confirmation dialog blocked. On timeout, keep the conversation and any completed batches,
+  cancel only the extraction launched by this request and offer another attempt.
+- **Push the laptop's last observed server sequence with each batch.** Accepting writes
+  against unseen changes could leave devices with different histories. Affected sessions
+  wait for another pull. Pull also acknowledges writes whose push response was lost.
+- **Keep work changed after confirmation.** A lost reply can let the learner edit a draft before
+  the rewind reaches the screen. Replacing it then would discard work the learner never agreed
+  to lose. In that case the restored input comes first and the changed draft follows. Sending
+  stays disabled if the combined draft exceeds the image limit.
 - **`continue` has no Revert of its own.** It is sent automatically and saves nothing, so reverting
   the answer before it covers it.
 - **A discarded practice problem now leaves a "Problem discarded" line**, the place its Revert
