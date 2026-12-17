@@ -552,6 +552,32 @@ export class SessionController {
 		return (this.dockImages[owner] ??= new ComposerImages());
 	}
 
+	/** Attaches images to the open question/practice dock if one is active, else the composer. */
+	attachToActiveInput(
+		files: File[]
+	): { ok: true; target: 'composer' | 'question' | 'practice' } | { ok: false; reason: string } {
+		if (!files.length) return { ok: false, reason: 'No images to attach.' };
+		if (this.isCode) return { ok: false, reason: 'Code sessions do not accept image attachments.' };
+		if (this.pendingQuestion) {
+			const bucket = this.dockImagesFor(this.pendingQuestion.key);
+			bucket.add(files, this.composerAcceptsImages);
+			return bucket.notice
+				? { ok: false, reason: bucket.notice }
+				: { ok: true, target: 'question' };
+		}
+		if (this.activeProblem) {
+			const bucket = this.dockImagesFor(this.activeProblem.toolCallId);
+			bucket.add(files, this.composerAcceptsImages);
+			return bucket.notice
+				? { ok: false, reason: bucket.notice }
+				: { ok: true, target: 'practice' };
+		}
+		this.images.add(files, this.composerAcceptsImages);
+		return this.images.notice
+			? { ok: false, reason: this.images.notice }
+			: { ok: true, target: 'composer' };
+	}
+
 	/** Whether a dock's images may be sent now: all uploaded, and a model that reads them. */
 	private dockImagesReady(images: ComposerImages): boolean {
 		return (

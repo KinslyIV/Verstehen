@@ -180,12 +180,18 @@ export interface PluginUi {
 	openMenu(anchor: HTMLElement, props: MenuProps, options: WidgetOptions): WidgetHandle<MenuProps>;
 }
 
+export type AttachImagesTarget = 'composer' | 'question' | 'practice';
+
+export type AttachImagesResult =
+	{ ok: true; target: AttachImagesTarget } | { ok: false; reason: string };
+
 export interface PluginAppControls {
 	pathname(): string;
 	openSession(id: string): void;
 	openHome(): void;
 	openView(id: string): void;
 	openSettings(): void;
+	attachSessionImages(files: File[]): AttachImagesResult;
 }
 
 export type AppEventName = 'turn-settled';

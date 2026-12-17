@@ -86,7 +86,7 @@ export function activate(ctx) {
 - `ctx.backend.<name>(input)`; `ctx.onNotification(topic, fn)` and `ctx.onResync(fn)` (delivered
   across the whole window, including `/settings`; `onResync` fires when the event stream
   reconnects); `ctx.onAppEvent('turn-settled', fn)`; `ctx.app` (`pathname`, `openSession`,
-  `openHome`, `openView`, `openSettings`); `ctx.cleanup(fn)`.
+  `openHome`, `openView`, `openSettings`, `attachSessionImages`); `ctx.cleanup(fn)`.
 - `ctx.ui` widgets match the app's look: `mountButton`, `mountBadge`, `mountMarkdown`,
   `mountSettingsRows`, `openDialog` (`content` may be an `HTMLElement` or a sync/async
   `(container, signal)` mount returning an optional sync/async cleanup), `openMenu` (each returns
