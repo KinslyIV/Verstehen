@@ -154,8 +154,12 @@ class SessionsStore:
                     for row in await cursor.fetchall()
                 ]
 
-    async def rename(self, session_id: str, title: str) -> bool:
-        return await self.update(session_id, title=title) is not None
+    async def rename(
+        self, session_id: str, title: str, *, while_entry: str | None = None
+    ) -> bool:
+        """Rename the session; with `while_entry`, only if it still holds that entry."""
+        renamed = await self.update(session_id, title=title, while_entry=while_entry)
+        return renamed is not None
 
     async def update(
         self,
@@ -163,6 +167,7 @@ class SessionsStore:
         *,
         title: str | None = None,
         pick: ModelPick | None = None,
+        while_entry: str | None = None,
     ) -> Session | None:
         fields: dict[str, str | None] = {}
         if title is not None:
@@ -182,8 +187,10 @@ class SessionsStore:
         columns = ", ".join(Session.model_fields)
         async with self.database.transaction() as connection:
             async with connection.execute(
-                f"UPDATE sessions SET {assignments} WHERE id = ? RETURNING {columns}",
-                (*fields.values(), session_id),
+                f"UPDATE sessions SET {assignments} WHERE id = ? AND (? IS NULL OR EXISTS "
+                "(SELECT 1 FROM entries WHERE session_id = sessions.id AND entry_id = ?)) "
+                f"RETURNING {columns}",
+                (*fields.values(), session_id, while_entry, while_entry),
             ) as cursor:
                 row = await cursor.fetchone()
             if row is None:

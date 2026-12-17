@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from verstehen.store.database import Database
 from verstehen.store.entries import MAX_USER_IMAGES, UserImage
-from verstehen.store.sync_log import append_sync_log
+from verstehen.store.sync_log import append_sync_log, is_tombstoned
 from verstehen.store.usage import UsageRecord, record_usage
 
 
@@ -36,19 +36,32 @@ class SideThread(BaseModel):
     anchor: SideAnchor
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     messages: list[SideExchange] = Field(default_factory=list)
+    share_with_tutor: bool = True
+
+
+def side_thread_payload(session_id: str, thread: SideThread) -> dict[str, object]:
+    return {
+        **thread.model_dump(mode="json", exclude={"messages", "created_at"}),
+        "session_id": session_id,
+        "created_at": thread.created_at.isoformat(),
+    }
 
 
 async def insert_side_thread(
     connection: Connection, session_id: str, thread: SideThread
 ) -> bool:
+    if await is_tombstoned(connection, "side_thread", thread.id):
+        return False
     cursor = await connection.execute(
-        "INSERT INTO side_threads (id, session_id, anchor, created_at) VALUES (?, ?, ?, ?) "
+        "INSERT INTO side_threads (id, session_id, anchor, created_at, share_with_tutor) "
+        "VALUES (?, ?, ?, ?, ?) "
         "ON CONFLICT(id) DO NOTHING",
         (
             thread.id,
             session_id,
             thread.anchor.model_dump_json(),
             thread.created_at.isoformat(),
+            thread.share_with_tutor,
         ),
     )
     inserted = cursor.rowcount > 0
@@ -56,9 +69,28 @@ async def insert_side_thread(
     return inserted
 
 
+async def update_side_thread_share(
+    connection: Connection, session_id: str, thread_id: str, share_with_tutor: bool
+) -> bool:
+    """Change the thread's Send to main choice; False when nothing changed."""
+    cursor = await connection.execute(
+        "UPDATE side_threads SET share_with_tutor = ? "
+        "WHERE id = ? AND session_id = ? AND share_with_tutor != ?",
+        (share_with_tutor, thread_id, session_id, share_with_tutor),
+    )
+    changed = cursor.rowcount > 0
+    await cursor.close()
+    return changed
+
+
 async def insert_side_exchange(
     connection: Connection, thread_id: str, exchange: SideExchange
 ) -> bool:
+    """Append the exchange; false when it exists, or it or its thread was rewound."""
+    if await is_tombstoned(connection, "side_thread", thread_id) or await is_tombstoned(
+        connection, "side_exchange", f"{thread_id}:{exchange.id}"
+    ):
+        return False
     cursor = await connection.execute(
         "INSERT INTO side_exchanges (id, thread_id, seq, role, text, quotes, images, model, request_id, stopped, error, created_at) "
         "SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ? "
@@ -111,7 +143,8 @@ class SideChatsStore:
         async with self.database.read() as connection:
             async with connection.execute(
                 "SELECT t.id, t.anchor, t.created_at, e.id, e.role, e.text, e.quotes, "
-                "e.model, e.request_id, e.stopped, e.error, e.created_at, e.images "
+                "e.model, e.request_id, e.stopped, e.error, e.created_at, e.images, "
+                "t.share_with_tutor "
                 "FROM side_threads t LEFT JOIN side_exchanges e ON e.thread_id = t.id "
                 f"WHERE {where} ORDER BY t.created_at, t.rowid, e.seq",
                 params,
@@ -125,6 +158,7 @@ class SideChatsStore:
                     id=row[0],
                     anchor=SideAnchor.model_validate_json(row[1]),
                     created_at=row[2],
+                    share_with_tutor=bool(row[13]),
                 )
             if row[3] is not None:
                 thread.messages.append(
@@ -143,6 +177,28 @@ class SideChatsStore:
                 )
         return list(threads.values())
 
+    async def set_share_with_tutor(
+        self, session_id: str, thread_id: str, share_with_tutor: bool
+    ) -> SideThread | None:
+        thread = await self.get(session_id, thread_id)
+        if thread is None:
+            return None
+        thread.share_with_tutor = share_with_tutor
+        async with self.database.transaction() as connection:
+            if await update_side_thread_share(
+                connection, session_id, thread_id, share_with_tutor
+            ):
+                await append_sync_log(
+                    connection,
+                    entity="side_thread",
+                    op="upsert",
+                    entity_id=thread_id,
+                    session_id=session_id,
+                    payload=side_thread_payload(session_id, thread),
+                )
+                self.database.mark_sync_dirty()
+        return thread
+
     async def append(
         self,
         session_id: str,
@@ -159,12 +215,7 @@ class SideChatsStore:
                     op="upsert",
                     entity_id=thread.id,
                     session_id=session_id,
-                    payload={
-                        "id": thread.id,
-                        "session_id": session_id,
-                        "anchor": thread.anchor.model_dump(mode="json"),
-                        "created_at": thread.created_at.isoformat(),
-                    },
+                    payload=side_thread_payload(session_id, thread),
                 )
                 dirty = True
             if exchange is not None and await insert_side_exchange(

@@ -79,7 +79,7 @@
 	const preview = $derived(questionPreview(statement));
 	const hasWork = $derived(!!thinking.trim() || !!images?.items.length);
 	const imagesBlockSubmit = $derived(
-		!!images && (images.uploading || images.failed || (!acceptsImages && images.items.length > 0))
+		!!images && (images.blocked || (!acceptsImages && images.items.length > 0))
 	);
 	const canSubmit = $derived(hasWork && !imagesBlockSubmit && !busy && !compacting);
 

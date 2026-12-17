@@ -47,6 +47,7 @@
 	import ReconnectingLine from '#lib/components/reconnecting-line.svelte';
 	import PluginActions, { type ActionSurface } from '#lib/plugins/plugin-actions.svelte';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
+	import type { AttachDestination, AttachImagesResult } from '#lib/plugins/types.js';
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import { cn } from '#lib/utils.js';
@@ -176,6 +177,25 @@
 		watched.side.open(segment, quote);
 		openTab('side-chat');
 	}
+
+	/** Puts a plugin's images where it asked, and shows the panel they went to. */
+	async function attachImages(
+		files: File[],
+		target: AttachDestination
+	): Promise<AttachImagesResult> {
+		if (!watched) return { ok: false, reason: 'Open a session in Verstehen to attach a drawing.' };
+		if (target === 'lesson') return watched.attachToActiveInput(files);
+		if (target === 'side-chat') {
+			if (!isCodeSession) openTab('side-chat');
+			return watched.attachToSideChat(files);
+		}
+		if (!(await sessionNotes?.insertImages(files)))
+			return { ok: false, reason: 'Open a note in Verstehen first.' };
+		openTab('notes');
+		return { ok: true, target: 'notes' };
+	}
+
+	onMount(() => plugins.registerSessionImageAttacher(attachImages));
 
 	setPlanPanel({
 		watch(controller, jump) {

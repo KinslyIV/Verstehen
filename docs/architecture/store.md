@@ -19,6 +19,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `model_identity.py` | `ModelIdentity`: provider and requested model id shared by projection and token estimates; no Pydantic AI dependency |
 | `sessions.py` | `Session` and `SessionsStore` (including image references for deletion) |
 | `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models`, `read_compaction_limit` and `read_agent` for individual typed values, `get` and `set` for prompt switches) |
+| `rewinds.py` | `RewindsStore`: deletes a rewind's entries, side content and jobs atomically, and keeps its receipt ([session](session.md#rewind)) |
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
 | `session_evidence.py` | `SessionEvidenceStore`: one read snapshot of every saved Teaching and Practice session (unparsed entry payloads and side threads), ordered by session id, for the saved session evidence tools ([teaching](teaching.md)) |
 | `evidence_query.py` | `query_rows` behind `query_sessions`: LH's three evidence tables in a fresh in-memory SQLite database, one `SELECT` allowed by an authorizer, row, cell and 32 KiB result caps, and a progress-handler stop ([teaching](teaching.md)) |
@@ -58,6 +59,7 @@ active sessions; it does not evict live application state.
 | `usage` | 0003, rebuilt in 0006 | per-call usage by request id, role, and source id; a trigger removes a deleted session's rows |
 | `jobs`, `artifact_views` | 0004 | kind, status, input, result, delivery state, usage; demo/figure inversion |
 | `side_threads`, `side_exchanges` | 0005 | side-chat threads per segment and their exchanges |
+| `session_rewinds` | 0029 | one row per rewind: the deleted ids (JSON, no content) and the last surviving entry; deleted with the session |
 | `schema_migrations` | created by the runner | applied migration numbers |
 | `graph_nodes`, `graph_node_links`, `graph_chains`, `graph_coverage`, `graph_checkpoints`, `graph_sources`, `graph_source_folders`, `graph_source_placements`, `graph_positions`, `graph_revision` | 0006 | the graph ledgers, organization, positions, and the monotonic revision |
 | `code_sessions` | 0013 (`sessions.kind` widened to `code`) | project `folder` and terminal `layout` JSON per Code session, deleted with the session; never synced |
@@ -147,10 +149,10 @@ The unchanged path returns the same list without fetching or decoding the entrie
   lock through pragma changes and rollback, then propagates any cancellation. The rebuild
   recreates the `delete_session_usage` trigger.
 - **Sync requires matching schema versions.** After updating a paired laptop to a new schema (now
-  `0027`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
+  `0028`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
   it marks the `settings-proposal-outcome` marker type, which older peers can't read. `0013` widens
   `sessions.kind` for laptop-only Code sessions. `0027` changes no tables: synced agent settings
-  gain `session_tools`.
+  gain `session_tools`. `0028` adds `side_threads.share_with_tutor` (Send to main).
 - **Applied migrations never change.** Add a new numbered file and run `make lock-migrations`.
 - **A setting is never stored as `null`;** a missing setting reads as its typed default.
 

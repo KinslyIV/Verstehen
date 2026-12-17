@@ -229,7 +229,11 @@ def test_the_title_starts_for_a_text_opening_but_not_an_image_only_one(
             session_id,
         ):
             started: list[str] = []
-            service.title_service.start = lambda _, text: started.append(text)  # type: ignore[method-assign]
+
+            def start(session_id: str, first_message: UserEntry) -> None:
+                started.append(first_message.text)
+
+            service.title_service.start = start  # type: ignore[method-assign]
             image = stored_image(tmp_path)
             first = await service.start(
                 session_id, TurnInput(type="text", images=[image])

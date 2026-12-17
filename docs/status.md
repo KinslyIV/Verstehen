@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-17 (Markdown learner inputs).
+> PRs. Last update: 2026-12-18 (Markdown learner inputs).
 
 ## Where we are
 
@@ -11,12 +11,33 @@
   differences from LearnHarness are in [decisions](decisions.md#frontend); verify flow
   `markdown-composer`.
 
+- **[Revert a learner action](plans/revert-chat-answers.md):** hovering, focusing or tapping a
+  message, answer, dismissal, practice work, Next, queued message or side question shows **Revert**.
+  After a confirmation that lists the losses, the session returns to just before it, permanently, and
+  the input comes back as a draft, replacing an unsent one the confirmation named. It can
+  extract the teaching about to be deleted into the graph first (off by default). Migration
+  `0029_session_rewinds.sql` means a paired server must be updated before sync resumes. See [session](architecture/session.md#rewind); its choices wait in
+  [decisions](decisions.md#waiting-for-your-review).
+
+- **Side chat Send to main:** each side thread has a **Send to main** switch, on by default as in
+  LearnHarness. Off keeps the thread from the tutor; turning it on later delivers what is missing
+  with the next message. Migration `0028_side_thread_share.sql` means a paired server must be
+  updated before sync resumes. See [sidechat](architecture/sidechat.md).
+
+- **Markdown `Ctrl+C` copy:** selecting rendered Markdown across the side chat, main transcript,
+  Markdown file previews, question/practice cards, plugin Markdown, and Notes AI preview and
+  pressing `Ctrl+C` copies reconstructed Markdown (`text/plain`), with plain code inside one code
+  block and cell Markdown inside one table cell. See [sidechat](architecture/sidechat.md) and
+  [decisions](decisions.md#waiting-for-your-review).
+
 - **[Drawing Pad core plugin](plans/drawing-pad-plugin.md):** a built-in desktop core plugin
   (`drawing-pad`, starting disabled in **Settings → Plugins**) that runs a token-protected LAN
   server hosting an offline Excalidraw canvas. Clicking **Drawing pad** in any Teaching, Practice,
   or Chat session top bar shows a QR code for your tablet/phone; tapping **Send** on the tablet
   attaches the exported PNG to the active Question Dock, Practice Dock, or composer via
-  `ctx.app.attachSessionImages`. See [plugins](architecture/plugins.md).
+  `ctx.app.attachSessionImages`. The pad can also send to **Side chat** or the open **Note**, and
+  **Send to Drawing Pad** on figures, Mermaid diagrams, and zoomed message images puts them on the
+  pad's canvas. See [plugins](architecture/plugins.md).
 
 - **[Saved session evidence tools (PR 3 of 3)](plans/session-evidence-tools.md):** Prober,
   Teacher, and Practitioner get read-only `query_sessions` (single SQLite `SELECT`/`WITH` over

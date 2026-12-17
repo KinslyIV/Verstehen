@@ -1,15 +1,9 @@
 <script lang="ts">
-	import {
-		ArrowRight,
-		ArrowUp,
-		LoaderCircle,
-		MessageCircleQuestion,
-		Paperclip,
-		Square,
-		X
-	} from '@lucide/svelte';
+	import { tick } from 'svelte';
+	import { ArrowRight, ArrowUp, LoaderCircle, Paperclip, Square, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import AssistantMessage from '#lib/markdown/assistant-message.svelte';
 	import LearnerMarkdown from '#lib/markdown/learner-markdown.svelte';
 	import MarkdownInput from '#lib/components/markdown-input.svelte';
@@ -17,16 +11,18 @@
 	import MessageImages from '#lib/session/message-images.svelte';
 	import PendingImages from '#lib/session/pending-images.svelte';
 	import type { SideChatFeed } from './feed.svelte.js';
+	import RevertButton from '#lib/session/revert-button.svelte';
+	import RevertDialog from '#lib/session/revert-dialog.svelte';
 	import { placeholder, SIDE_QUESTION_MAX_CHARS } from './thread.js';
 
 	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
 	const images = $derived(feed.images);
+	let reverting = $state<{ threadId: string; exchangeId: string }>();
 	let input = $state<MarkdownInput | null>(null);
 	let imageInput = $state<HTMLInputElement | null>(null);
 	const canSend = $derived(
 		(feed.draft.trim() !== '' || images.items.length > 0) &&
-			!images.uploading &&
-			!images.failed &&
+			!images.blocked &&
 			(acceptsImages || images.items.length === 0)
 	);
 	const attach = (files: File[]) => images.add(files, acceptsImages);
@@ -67,8 +63,18 @@
 	class="flex h-full min-h-0 flex-col gap-3 p-4"
 >
 	<div class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-		<MessageCircleQuestion aria-hidden="true" class="size-3.5" />
-		<span class="flex-1">Side question</span>
+		<span class="min-w-0 flex-1 truncate">Side question</span>
+		{#if feed.segmentId}<label
+				class="flex cursor-pointer items-center gap-1.5"
+				title="On: the main tutor sees this side chat with its next request. Off: new side questions and answers stay here; anything already sent stays with the tutor."
+			>
+				Send to main
+				<Switch
+					size="sm"
+					data-testid="side-share-toggle"
+					bind:checked={() => feed.shareWithTutor, (value) => feed.setShareWithTutor(value)}
+				/>
+			</label>{/if}
 		{#if feed.canClose}<Button
 				type="button"
 				size="icon-xs"
@@ -88,7 +94,8 @@
 				{#if message.role === 'user'}
 					<div
 						data-testid="side-learner-message"
-						class="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1.5"
+						class="group/revert ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1.5 outline-none"
+						tabindex="-1"
 					>
 						<MessageImages images={message.images ?? []} />
 						{#if (message.quotes?.length ?? 0) > 0 || message.text.trim() || !message.images?.length}
@@ -103,6 +110,13 @@
 								{/if}
 							</div>
 						{/if}
+						<RevertButton
+							action="this side question"
+							onrevert={() => {
+								if (feed.threadId && message.id)
+									reverting = { threadId: feed.threadId, exchangeId: message.id };
+							}}
+						/>
 					</div>
 				{:else}
 					<div data-testid="side-helper-message" class="flex flex-col gap-1.5">
@@ -215,3 +229,17 @@
 		</div>
 	{/if}
 </section>
+
+{#if reverting}
+	{@const { threadId, exchangeId } = reverting}
+	<RevertDialog
+		unsent={feed.unsentLosses(threadId)}
+		preview={() => feed.previewRevert(threadId, exchangeId)}
+		revert={(version, requestId) => feed.revert(threadId, exchangeId, version, requestId)}
+		onclose={async (reverted) => {
+			reverting = undefined;
+			await tick();
+			if (reverted) feed.requestFocus();
+		}}
+	/>
+{/if}

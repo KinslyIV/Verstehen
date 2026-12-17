@@ -10,12 +10,20 @@ function decodeBase64(value) {
 function targetLabel(target) {
 	if (target === 'question') return 'question answer';
 	if (target === 'practice') return 'practice thinking';
+	if (target === 'side-chat') return 'side chat';
+	if (target === 'notes') return 'notes';
 	return 'composer';
 }
 
 export function activate(ctx) {
 	let activeDialog = null;
 	let dialogRefresh = null;
+
+	ctx.app.registerDrawingPadSender(async (item) => {
+		const result = await ctx.backend.push_to_pad(item);
+		if (result.error) throw new Error(result.error);
+		return { clients: result.clients };
+	});
 
 	ctx.onNotification('drawing-received', async (payload) => {
 		const id = payload && typeof payload.id === 'string' ? payload.id : '';
@@ -33,7 +41,7 @@ export function activate(ctx) {
 			const file = new File([decodeBase64(drawing.base64)], drawing.filename || 'drawing.png', {
 				type: 'image/png'
 			});
-			const result = ctx.app.attachSessionImages([file]);
+			const result = await ctx.app.attachSessionImages([file], { target: drawing.target });
 			await ctx.backend.ack_drawing({
 				id,
 				ok: result.ok,
@@ -63,7 +71,7 @@ export function activate(ctx) {
 		container.innerHTML = `
 			<div class="dp-header">
 				<h3>Drawing Pad</h3>
-				<p class="dp-subtitle">Scan on your tablet or phone (same Wi-Fi or Tailscale). Drawings attach to your open question, practice problem, or composer.</p>
+				<p class="dp-subtitle">Scan on your tablet or phone (same Wi-Fi or Tailscale). Send drawings to your lesson, side chat, or open note, and send figures back to the pad.</p>
 			</div>
 			<div class="dp-qr-wrap" data-qr></div>
 			<div class="dp-controls">

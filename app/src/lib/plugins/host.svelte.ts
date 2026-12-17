@@ -11,6 +11,7 @@ import { PluginRuntime } from './runtime.svelte.js';
 import type {
 	ActionContext,
 	ActionRegistration,
+	AttachDestination,
 	AttachImagesResult,
 	PluginModule
 } from './types.js';
@@ -29,6 +30,11 @@ export interface ActionFailure {
 	message: string;
 }
 
+type SessionImageAttacher = (
+	files: File[],
+	target: AttachDestination
+) => AttachImagesResult | Promise<AttachImagesResult>;
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Loads each enabled plugin's frontend once per window and keeps what it registered. */
@@ -41,23 +47,23 @@ export class PluginHost {
 	private readonly queues = new SvelteMap<string, Promise<void>>();
 	private syncing: Promise<void> | undefined;
 	private resyncRequested = false;
-	private sessionImageAttacher: ((files: File[]) => AttachImagesResult) | null = null;
+	private sessionImageAttacher: SessionImageAttacher | null = null;
 
 	constructor(private options: PluginHostOptions) {}
 
 	/** Registers the currently mounted session's image attacher; returns an unregister callback. */
-	registerSessionImageAttacher(attacher: (files: File[]) => AttachImagesResult): () => void {
+	registerSessionImageAttacher(attacher: SessionImageAttacher): () => void {
 		this.sessionImageAttacher = attacher;
 		return () => {
 			if (this.sessionImageAttacher === attacher) this.sessionImageAttacher = null;
 		};
 	}
 
-	/** Routes plugin-supplied images to the open session's active dock or composer. */
-	attachSessionImages(files: File[]): AttachImagesResult {
+	/** Routes plugin-supplied images to the open session's lesson, side chat, or notes. */
+	async attachSessionImages(files: File[], target: AttachDestination): Promise<AttachImagesResult> {
 		if (!this.sessionImageAttacher)
 			return { ok: false, reason: 'Open a session in Verstehen to attach a drawing.' };
-		return this.sessionImageAttacher(files);
+		return this.sessionImageAttacher(files, target);
 	}
 
 	/** Rereads the plugin list and activates or disposes plugins to match; overlapping calls run one after another. */
@@ -165,7 +171,9 @@ export class PluginHost {
 			if (typeof module?.activate !== 'function')
 				throw new Error('The plugin module does not export an activate function');
 			const returned = await module.activate(
-				createContext(runtime, this.options.navigation, (files) => this.attachSessionImages(files))
+				createContext(runtime, this.options.navigation, (files, target) =>
+					this.attachSessionImages(files, target)
+				)
 			);
 			if (typeof returned === 'function') runtime.addCleanup(returned);
 		} catch (error) {

@@ -1,7 +1,8 @@
 import asyncio
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic.alias_generators import to_camel
 
 from .network import detect_lan_hosts, pad_url, render_qr_svg
 from .server import DrawingPadServer
@@ -13,6 +14,36 @@ class AckDrawing(BaseModel):
     ok: bool
     target: str | None = None
     reason: str | None = None
+
+
+DataUrl = Annotated[str, Field(pattern=r"^data:image/")]
+
+
+class PadFigure(BaseModel):
+    """What every figure pushed from the desktop to the pad may carry."""
+
+    model_config = ConfigDict(alias_generator=to_camel)
+
+    width: float | None = Field(default=None, gt=0)
+    height: float | None = Field(default=None, gt=0)
+    label: str | None = None
+
+
+class PadImage(PadFigure):
+    kind: Literal["image"]
+    mime_type: str = Field(pattern=r"^image/")
+    data_url: DataUrl
+
+
+class PadMermaid(PadFigure):
+    kind: Literal["mermaid"]
+    source: str
+    svg_data_url: DataUrl
+
+
+PAD_ITEM: TypeAdapter[PadImage | PadMermaid] = TypeAdapter(
+    Annotated[PadImage | PadMermaid, Field(discriminator="kind")]
+)
 
 
 def _error_message(error: ValueError) -> str:
@@ -106,5 +137,16 @@ async def activate(ctx: Any) -> Any:
         except ValidationError as error:
             return {"error": _error_message(error)}
         return {"acknowledged": server.ack_drawing(ack.id, ack.ok, ack.target, ack.reason)}
+
+    @ctx.expose
+    async def push_to_pad(data: Any) -> dict[str, Any]:
+        try:
+            item = PAD_ITEM.validate_python(data)
+        except ValidationError as error:
+            return {"error": _error_message(error)}
+        clients = server.push_item(
+            item.model_dump(mode="json", by_alias=True, exclude_none=True)
+        )
+        return {"ok": True, "clients": clients}
 
     return server.stop

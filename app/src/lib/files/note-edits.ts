@@ -210,3 +210,29 @@ export function applyNoteEdit(ctx: Ctx, target: NoteSelection, text: string): bo
 	view.focus();
 	return true;
 }
+
+/** Inserts an image block at the cursor, or at the note's end; never inside a table or code. */
+export function insertNoteImage(ctx: Ctx, src: string, atCursor: boolean): void {
+	const view = ctx.get(editorViewCtx);
+	const { tr, selection, schema } = view.state;
+	const { $to } = selection;
+	const table = tableDepth($to);
+	const image = schema.nodes['image-block'].create({ src });
+	let from = atCursor ? $to.pos : tr.doc.content.size;
+	let to = from;
+	if (!atCursor) {
+		const last = tr.doc.lastChild;
+		if (last?.type === schema.nodes.paragraph && last.content.size === 0)
+			from = tr.doc.content.size - last.nodeSize;
+	} else if (table > 0) {
+		from = to = $to.after(table);
+	} else if ($to.parent.type.spec.code) {
+		from = to = $to.after();
+	}
+	tr.replaceRangeWith(from, to, image);
+	let end = tr.mapping.map(to);
+	tr.mapping.maps.at(-1)!.forEach((_from, _to, _newFrom, newTo) => (end = newTo));
+	const $end = tr.doc.resolve(end);
+	if ($end.depth === 0 && !$end.nodeAfter) tr.insert(end, schema.nodes.paragraph.create());
+	view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(end))).scrollIntoView());
+}

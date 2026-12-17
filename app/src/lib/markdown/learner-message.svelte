@@ -5,6 +5,7 @@
 	import type { Reference, UserImage } from '#lib/api/client.js';
 	import ReferenceCard from '#lib/references/reference-card.svelte';
 	import { formatMessageTime } from '#lib/session/message-meta.js';
+	import RevertButton from '#lib/session/revert-button.svelte';
 	import MessageImages from '#lib/session/message-images.svelte';
 	import LearnerMarkdown from './learner-markdown.svelte';
 
@@ -12,18 +13,20 @@
 		content,
 		createdAt,
 		references = [],
-		images = []
+		images = [],
+		onrevert
 	}: {
 		content: string;
 		createdAt?: string;
 		references?: Reference[];
 		images?: UserImage[];
+		onrevert?: () => void;
 	} = $props();
 	const time = $derived(formatMessageTime(createdAt));
 	const imageOnly = $derived(!content.trim() && images.length > 0);
 </script>
 
-<Message.Root align="end">
+<Message.Root align="end" class="group/revert outline-none" tabindex={-1}>
 	<div class="flex w-full min-w-0 flex-col items-end gap-1">
 		<MessageImages {images} />
 		{#each references as reference, index (index)}
@@ -51,6 +54,7 @@
 				</time>
 			{/if}
 			{#if !imageOnly}<MessageCopyButton text={content} label="Copy your message" />{/if}
+			{#if onrevert}<RevertButton action="this message" {onrevert} />{/if}
 		</div>
 	</div>
 </Message.Root>

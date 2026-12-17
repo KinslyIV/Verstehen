@@ -92,6 +92,7 @@ from verstehen.session.graph_proposals import GraphProposalService
 from verstehen.session.jobs import JobService
 from verstehen.session.note_edit import NoteEditService
 from verstehen.session.notes import SessionNotesService
+from verstehen.session.rewind import RewindService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
 from verstehen.session.settings_proposals import SettingsProposalService
@@ -415,6 +416,19 @@ def create_app(
                 ),
             )
 
+            state.rewind_service = rewind_service = RewindService(
+                sessions_store,
+                entries_store,
+                runtimes,
+                notifications,
+                side_chat_service,
+                job_runner,
+                extraction_service,
+                settings.data_dir,
+                images_lock,
+                antigravity_service,
+            )
+
             state.station_service = StationService(
                 sessions_store, entries_store, graph_store
             )
@@ -598,6 +612,8 @@ def create_app(
                 prompt_edit_lock=prompt_edit_lock,
                 images_lock=images_lock,
                 release_code_sessions=session_service.release_deleted_code_sessions,
+                forget_rewound=rewind_service.forget,
+                receive_rewinds=rewind_service.receiving,
             )
             server_proxy = ServerProxy(sync_service)
             server_install_service = ServerInstallService(sync_store, sync_service)
