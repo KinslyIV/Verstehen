@@ -98,6 +98,8 @@ export type FileReference = components['schemas']['FileReference'];
 export type LessonReference = components['schemas']['LessonReference'];
 export type Reference = FileReference | LessonReference;
 export type UserImage = components['schemas']['UserImage'];
+export type RewindTarget = components['schemas']['RewindTarget'];
+export type RewindPreview = components['schemas']['RewindPreview'];
 export type PreviewKind = NonNullable<TreeEntry['preview']>;
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
@@ -106,7 +108,8 @@ export class ApiError extends Error {
 		public code: string | undefined,
 		message: string,
 		public reason?: string,
-		public missing?: string[]
+		public missing?: string[],
+		public preview?: RewindPreview
 	) {
 		super(message);
 	}
@@ -163,7 +166,8 @@ async function request(path: string, { json, ...init }: RequestOptions = {}): Pr
 			body.code,
 			body.error ?? `HTTP ${response.status}: ${response.statusText}`,
 			body.reason,
-			body.missing
+			body.missing,
+			body.preview
 		);
 	}
 	return response;
@@ -417,6 +421,31 @@ export async function dismissQuestion(
 		signal
 	});
 	return response.status === 202;
+}
+/** What reverting this learner action would delete now; nothing changes. */
+export async function previewRewind(id: string, target: RewindTarget): Promise<RewindPreview> {
+	return requestJson(`${sessionPath(id)}/rewind/preview`, { method: 'POST', json: target });
+}
+/** Deletes what `version` named, first extracting its teaching into the graph if `extract` is set.
+ * Returns a new preview, deleting nothing, if the history changed since. */
+export async function rewindSession(
+	id: string,
+	requestId: string,
+	target: RewindTarget,
+	version: string,
+	extract = false
+): Promise<RewindPreview | null> {
+	try {
+		await requestSettled(`${sessionPath(id)}/rewind`, {
+			method: 'POST',
+			json: { request_id: requestId, target, version, extract_before_revert: extract }
+		});
+		return null;
+	} catch (error) {
+		if (error instanceof ApiError && error.code === 'rewind_stale' && error.preview)
+			return error.preview;
+		throw error;
+	}
 }
 export async function abortSession(id: string): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/abort`, { method: 'POST' });

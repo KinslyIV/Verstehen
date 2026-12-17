@@ -1,0 +1,41 @@
+[
+	{
+		"role": "teacher",
+		"title": "Slopes",
+		"text": "One quick question.",
+		"tool_calls": [
+			{
+				"name": "probe",
+				"id": "q1",
+				"arguments": {
+					"question": "What is the slope of a flat line?",
+					"options": [
+						{
+							"label": "Zero",
+							"value": "r"
+						},
+						{
+							"label": "One",
+							"value": "w"
+						}
+					],
+					"correctAnswer": "r",
+					"explanation": "Because it is."
+				}
+			}
+		]
+	},
+	{
+		"role": "teacher",
+		"text": "That is right."
+	},
+	{
+		"role": "teacher",
+		"text": "This long reply is never finished because the learner reverts it.",
+		"delay_ms": 60000
+	},
+	{
+		"role": "teacher",
+		"text": "A fresh reply to the edited message."
+	}
+]

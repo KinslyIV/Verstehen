@@ -90,6 +90,19 @@ table cell).
 - **The helper's own size check** is separate and runs only when the model's context limit is
   known.
 
+- **Rewind.** Reverting a side question deletes it and what follows in that thread only, and discards
+  a running answer. The question replaces the thread's unsent draft, which the confirmation names.
+  If a delayed response arrives while another thread is open, the restored question keeps its
+  quote as Markdown in the draft. The visible thread keeps its own quote.
+  Exchanges the tutor already received stay in its history without a correction.
+  undelivered ones are never sent. A main rewind deletes the threads anchored to deleted segments and
+  keeps the others whole ([session](session.md#rewind)). `SideChatFeed.threadIdFor` resolves each
+  segment's accessible thread by anchor (falling back to `side_<segment>` when unsaved), so UUID
+  threads in conflict copies are included in loss warnings and lost-reply draft preservation. While
+  it stops dependent work, the service reserves affected threads and anchors. Asking on a segment
+  being removed returns 409 even if it had no thread when the learner confirmed. Other segments stay
+  available.
+
 ## Data and events
 
 - Tables: `side_threads` (with `share_with_tutor`), `side_exchanges` (primary key `(thread_id, id)`).

@@ -18,7 +18,7 @@ from pydantic import (
 
 from verstehen.store.database import Database
 from verstehen.store.jobs import mark_delivered
-from verstehen.store.sync_log import append_sync_log
+from verstehen.store.sync_log import append_sync_log, is_tombstoned
 from verstehen.store.usage import UsageRecord, record_usage
 
 
@@ -282,7 +282,9 @@ def delivered_job_id(entry: Entry) -> str | None:
 
 
 async def insert_entry(connection: Connection, session_id: str, entry: Entry) -> bool:
-    """Append the entry at the session's next sequence number; false when its id exists."""
+    """Append the entry at the session's next sequence number; false when its id exists or was rewound."""
+    if await is_tombstoned(connection, "entry", entry.entry_id):
+        return False
     cursor = await connection.execute(
         "INSERT INTO entries (session_id, seq, entry_id, kind, payload, created_at) "
         "SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ? "

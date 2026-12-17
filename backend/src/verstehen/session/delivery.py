@@ -11,6 +11,7 @@ from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, TurnRun
 from verstehen.store.entries import EntriesStore, Entry, Reference, UserEntry, UserImage
 from verstehen.store.jobs import JobsStore
+from verstehen.store.rewinds import RewindsStore, unused_id
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.sync import SyncStore
 from verstehen.teaching.files.read import image_blobs_exist
@@ -54,6 +55,7 @@ class DeliveryService:
         self.sessions_store = sessions_store
         self.entries_store = entries_store
         self.jobs_store = jobs_store
+        self.rewinds_store = RewindsStore(jobs_store.database)
         self.runtimes = runtimes
         self.notifications = notifications
         self.start_wake = start_wake
@@ -76,10 +78,15 @@ class DeliveryService:
         if runtime.deleted:
             return
         owner = await self._local_device_id()
-        for job in await self.jobs_store.pending_deliveries(
+        jobs = await self.jobs_store.pending_deliveries(
             session_id, owner_device_id=owner
-        ):
+        )
+        if not jobs:
+            return
+        removed = await self.rewinds_store.removed(session_id)
+        for job in jobs:
             if marker := delivery_marker(job):
+                marker.entry_id = unused_id(marker.entry_id, removed)
                 runtime.delivery.add("job_result", marker)
 
     async def pump(self, session_id: str) -> None:
@@ -101,6 +108,8 @@ class DeliveryService:
                 self.clear_held_handoff(session_id)
                 return
             if self.runtimes.closing or not runtime.can_claim_turn():
+                return
+            if (await self.rewinds_store.state(session_id)).awaiting_learner:
                 return
             entries = await self.entries_store.list(session_id)
             if not handoff_only and pending_problem_dismissal_of(entries) is not None:
@@ -154,7 +163,7 @@ class DeliveryService:
                 )
             async with self.images_lock if images else nullcontext():
                 run = runtime.run
-                if run is None or run.finishing:
+                if run is None or run.finishing or runtime.rewinding:
                     return Refused(409, {"error": "no live turn to steer"})
                 if images and not run.accepts_images:
                     return Refused(400, {"error": NO_IMAGES_ERROR})

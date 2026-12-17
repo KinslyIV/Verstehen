@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -86,6 +86,7 @@ class SideRun:
         self.started = False
         self.finishing = False
         self.aborted = False
+        self.discarded = False
         self.subscribers: set[asyncio.Queue[SideStreamEvent]] = set()
 
     def abort(self) -> None:
@@ -121,6 +122,19 @@ def request_tokens(instructions: str, turns: list[SideModelTurn]) -> int:
     chars = text_chars(instructions) + sum(text_chars(turn.text) for turn in turns)
     images = sum(len(turn.images) for turn in turns)
     return (chars + 3) // 4 + IMAGE_TOKEN_ESTIMATE * images
+
+
+@dataclass(frozen=True)
+class SideReservation:
+    """The side threads a running rewind owns: the named ones, or all not anchored to `kept` entries."""
+
+    threads: frozenset[str] = frozenset()
+    kept: frozenset[str] | None = None
+
+    def covers(self, thread: SideThread) -> bool:
+        return thread.id in self.threads or (
+            self.kept is not None and thread.anchor.entry_id not in self.kept
+        )
 
 
 class SideChatService:
@@ -159,6 +173,7 @@ class SideChatService:
         self.prompt_edit_lock = prompt_edit_lock or asyncio.Lock()
         self.runs: dict[tuple[str, str], SideRun] = {}
         self.snapshots: dict[tuple[str, str], SideLessonSnapshot] = {}
+        self.reservations: dict[str, SideReservation] = {}
         self.closing = False
 
     def prepare_snapshot(
@@ -313,6 +328,10 @@ class SideChatService:
                     400, {"error": "A teaching segment or threadId is required"}
                 )
             key = (session_id, target.id)
+            if self.reserved(session_id, target):
+                return SideChatRefused(
+                    409, {"error": "This side conversation is being reverted"}
+                )
             active = self.runs.get(key)
             if input.request_id and (
                 (active and active.request_id == input.request_id)
@@ -439,7 +458,9 @@ class SideChatService:
                         SideStreamEvent(type="error", error="The session is gone.")
                     )
                     return
-                await self.side_chats_store.append(session_id, thread, answer, usage)
+                await self.side_chats_store.append(
+                    session_id, thread, None if run.discarded else answer, usage
+                )
                 latest = await self.side_chats_store.get(session_id, thread.id)
                 run.publish(SideStreamEvent(type="done", thread=latest))
         except Exception:
@@ -487,7 +508,11 @@ class SideChatService:
 
     async def snapshot(self, session_id: str) -> List[SideThread]:
         async with self.session_lock(session_id):
-            threads = await self.side_chats_store.list(session_id)
+            threads = [
+                thread
+                for thread in await self.side_chats_store.list(session_id)
+                if not self.reserved(session_id, thread)
+            ]
             for thread in threads:
                 if run := self.runs.get((session_id, thread.id)):
                     thread.messages.append(
@@ -508,6 +533,26 @@ class SideChatService:
             return False
         run.abort()
         return True
+
+    def discard(self, session_id: str, thread_ids: Iterable[str]) -> None:
+        """Stop these threads' answers without saving them, and forget their lesson snapshots."""
+        for thread_id in thread_ids:
+            if run := self.runs.get((session_id, thread_id)):
+                run.discarded = not run.finishing
+                run.abort()
+            self.snapshots.pop((session_id, thread_id), None)
+
+    def reserve(self, session_id: str, reservation: SideReservation) -> None:
+        """Keep questions out of these threads, and the threads out of tutor updates, until released.
+        Hold the session lock."""
+        self.reservations[session_id] = reservation
+
+    def release(self, session_id: str) -> None:
+        self.reservations.pop(session_id, None)
+
+    def reserved(self, session_id: str, thread: SideThread) -> bool:
+        reservation = self.reservations.get(session_id)
+        return reservation is not None and reservation.covers(thread)
 
     def stop_all(self, session_id: str) -> None:
         for (owner, _), run in self.runs.items():

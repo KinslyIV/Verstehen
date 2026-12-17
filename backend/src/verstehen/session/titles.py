@@ -8,6 +8,7 @@ from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import ResolverService
 from verstehen.providers.usage import UsageModel
 from verstehen.session.events import Notification, Notifications
+from verstehen.store.entries import UserEntry
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.usage import UsageStore
 
@@ -35,7 +36,7 @@ def title_from_prompt(prompt: str) -> str:
 
 class TitleService:
     """Own one-shot title tasks started alongside the first accepted learner turn.
-    Successful titles overwrite the current name; failure leaves the current name untouched.
+    A title overwrites the current name only while its message is still in the session.
     """
 
     def __init__(
@@ -55,12 +56,12 @@ class TitleService:
         self.provider_events = provider_events
         self.tasks: set[asyncio.Task[None]] = set()
 
-    def start(self, session_id: str, first_message: str) -> None:
+    def start(self, session_id: str, first_message: UserEntry) -> None:
         task = asyncio.create_task(self.generate(session_id, first_message))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
 
-    async def generate(self, session_id: str, first_message: str) -> None:
+    async def generate(self, session_id: str, first_message: UserEntry) -> None:
         try:
             resolved = await self.resolver_service.resolve("title")
             if not await self.provider_policy.admit("foreground", resolved.account):
@@ -70,9 +71,11 @@ class TitleService:
             )
             result = await Agent(
                 model, retries=0, model_settings=resolved.settings
-            ).run(TITLE_PROMPT + first_message)
+            ).run(TITLE_PROMPT + first_message.text)
             title = clean_title(result.output)
-            if await self.sessions_store.rename(session_id, title):
+            if await self.sessions_store.rename(
+                session_id, title, while_entry=first_message.entry_id
+            ):
                 self.notifications.publish(
                     Notification(type="chats-changed", session_id=session_id)
                 )

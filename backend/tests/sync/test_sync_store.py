@@ -47,16 +47,41 @@ async def two_peers(tmp_path: Path):
 
 
 async def sync_cycle(laptop: Peer, server: Peer) -> None:
+    await pull(laptop, server)
+    await push(laptop, server)
+
+
+async def pull(laptop: Peer, server: Peer) -> None:
     state = await laptop.sync.read_state()
     changes, latest_seq, _ = await server.sync.list_changes_since(
         state.last_pulled_seq, exclude_device_id=state.device_id
     )
-    await laptop.sync.apply_pulled_changes(changes, advance_pulled_seq=latest_seq)
-    pending = await laptop.sync.list_pending_push()
-    *_, summary = await server.sync.apply_server_push(
-        pending, origin_device_id=state.device_id
+    accepted = await server.sync.list_accepted(
+        state.device_id, state.last_pulled_seq, latest_seq
     )
-    await laptop.sync.mark_pushed_and_reconcile(pending, summary.accepted_changes)
+    await laptop.sync.apply_pulled_changes(
+        changes, advance_pulled_seq=latest_seq, accepted=accepted
+    )
+
+
+async def push(
+    laptop: Peer, server: Peer, *, limit: int = 500, batches: int | None = None
+) -> None:
+    """The push half of a cycle, in batches like the app; a conflict waits for the next pull."""
+    deferred: set[str] = set()
+    state = await laptop.sync.read_state()
+    while pending := await laptop.sync.list_pending_push(
+        exclude_sessions=deferred, limit=limit
+    ):
+        *_, summary = await server.sync.apply_server_push(
+            pending,
+            origin_device_id=state.device_id,
+            pulled_seq=state.last_pulled_seq,
+        )
+        await laptop.sync.mark_pushed_and_reconcile(pending, summary.accepted_changes)
+        deferred |= set(summary.deferred_session_ids)
+        if batches is not None and (batches := batches - 1) == 0:
+            return
 
 
 async def view(peer: Peer) -> dict:

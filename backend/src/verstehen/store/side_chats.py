@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from verstehen.store.database import Database
 from verstehen.store.entries import MAX_USER_IMAGES, UserImage
-from verstehen.store.sync_log import append_sync_log
+from verstehen.store.sync_log import append_sync_log, is_tombstoned
 from verstehen.store.usage import UsageRecord, record_usage
 
 
@@ -50,6 +50,8 @@ def side_thread_payload(session_id: str, thread: SideThread) -> dict[str, object
 async def insert_side_thread(
     connection: Connection, session_id: str, thread: SideThread
 ) -> bool:
+    if await is_tombstoned(connection, "side_thread", thread.id):
+        return False
     cursor = await connection.execute(
         "INSERT INTO side_threads (id, session_id, anchor, created_at, share_with_tutor) "
         "VALUES (?, ?, ?, ?, ?) "
@@ -84,6 +86,11 @@ async def update_side_thread_share(
 async def insert_side_exchange(
     connection: Connection, thread_id: str, exchange: SideExchange
 ) -> bool:
+    """Append the exchange; false when it exists, or it or its thread was rewound."""
+    if await is_tombstoned(connection, "side_thread", thread_id) or await is_tombstoned(
+        connection, "side_exchange", f"{thread_id}:{exchange.id}"
+    ):
+        return False
     cursor = await connection.execute(
         "INSERT INTO side_exchanges (id, thread_id, seq, role, text, quotes, images, model, request_id, stopped, error, created_at) "
         "SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?, ?, ?, ?, ?, ? "

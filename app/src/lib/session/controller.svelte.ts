@@ -6,6 +6,8 @@ import {
 	getSession,
 	getSessionCoverage,
 	postInput,
+	previewRewind,
+	rewindSession,
 	setArtifactView,
 	steerSession,
 	streamTurn,
@@ -14,9 +16,11 @@ import {
 	type DismissInput,
 	type ModelPick,
 	type QuestionAnswer,
+	type RewindPreview,
 	type SessionDetail,
 	type TurnEvent,
-	type TurnInput
+	type TurnInput,
+	type UserImage
 } from '#lib/api/client.js';
 
 import {
@@ -40,9 +44,40 @@ import { runPolledRead } from '#lib/graph/serial-read.js';
 import { JobsFeed } from '#lib/jobs/feed.svelte.js';
 import { SideChatFeed } from '#lib/sidechat/feed.svelte.js';
 import { failedResponseAtEnd } from './compaction.js';
+import { unsentLoss, type Unsent } from './revert-losses.js';
+import {
+	changedSince,
+	hasWork,
+	joinQuotes,
+	joinTexts,
+	restoredInput,
+	type FieldWork,
+	type RestoredInput,
+	type SentInput
+} from './restored-input.js';
 import { phaseTimeline } from '#lib/teaching/phases.js';
 import { planFromResult, type Plan } from '#lib/teaching/plan.js';
-import { dismissedAnswer, type QuestionDraft } from '#lib/questions/question-core.js';
+import {
+	dismissedAnswer,
+	draftText,
+	hasDraftWork,
+	type QuestionDraft
+} from '#lib/questions/question-core.js';
+
+/** What each field holds unsent, by field. */
+type FieldWorks = Record<string, FieldWork | undefined>;
+
+/** What each side segment held unsent, with the thread id that held it. */
+type SideSnapshot = Record<string, { threadId: string; work: FieldWork }>;
+
+/** The composer's key among the fields; docks use their question key or problem call id. */
+const COMPOSER = 'composer';
+
+/** The open questions' keys and the active problem's call id. */
+const dockOwnersOf = (entries: Entry[]): string[] =>
+	[...questionCallsOf(entries).map(({ key }) => key), activeProblemOf(entries)?.toolCallId].filter(
+		(owner) => owner !== undefined
+	);
 
 /** Own one mounted session thread's reactive state, send/attach recovery, and saved/live entry merge.
  * Disposal cancels this controller's reads and streams; the backend owns the running turn.
@@ -151,7 +186,9 @@ export class SessionController {
 	notes = $state.raw<SessionNotesController | null>(null);
 	/** The open question's unsubmitted text, mirrored by the dock for side asks. */
 	working = '';
-	private steers = $state<{ id: string; text: string }[]>([]);
+	/** The open question's live draft, held by its dock; a revert that keeps the question saves it. */
+	openDraft = $state.raw<QuestionDraft>();
+	private steers = $state<(SentInput & { id: string })[]>([]);
 	/** Steers sent mid-turn that have not yet landed in the thread. */
 	queuedSteers = $derived(
 		this.steers.filter((steer) => !this.entries.some((entry) => entry.entry_id === steer.id))
@@ -161,6 +198,17 @@ export class SessionController {
 	private lifetime = new AbortController();
 	private coverageTimer: ReturnType<typeof setTimeout> | undefined;
 	private consuming = false;
+	private turnStream?: AbortController;
+	private reverting = false;
+	/** The input a revert puts back once the shortened history arrives; kept if its reply was lost.
+	 * `confirmed` is what each field held when the learner agreed to lose it.
+	 */
+	private restoring?: {
+		entryId: string;
+		input: RestoredInput;
+		confirmed: FieldWorks;
+		confirmedSide: SideSnapshot;
+	};
 	constructor(
 		readonly id: string,
 		private pollMs = 500,
@@ -176,8 +224,21 @@ export class SessionController {
 
 	adoptRecord(record: SessionDetail): void {
 		const ids = new SvelteSet(record.entries.map((entry) => entry.entry_id));
-		if (this.saved.some((entry) => !ids.has(entry.entry_id))) return;
-		const watched = this.record !== undefined;
+		const rewinds = (record.rewinds ?? 0) - (this.record?.rewinds ?? 0);
+		const shortened = this.saved.some((entry) => !ids.has(entry.entry_id));
+		if (rewinds < 0 || (shortened && rewinds === 0)) return;
+		/** A lesson rewind ends the turn; a withdrawn queued message leaves it running. */
+		const rewound = shortened || (rewinds > 0 && !record.turn_in_flight);
+		const watched = this.record !== undefined && !rewound;
+		const viewedSegment = this.side.segmentId;
+		const restoring =
+			rewinds > 0 && this.restoring && !ids.has(this.restoring.entryId)
+				? this.restoring
+				: undefined;
+		const typedSince = restoring && this.workSince(restoring.confirmed);
+		const sideTypedSince = restoring && this.sideWorkSince(restoring.confirmedSide);
+		if (rewound && this.pendingQuestion && this.openDraft)
+			this.questionDrafts.set(this.pendingQuestion.key, this.openDraft);
 		this.record =
 			record.kind === 'code' && this.record
 				? { ...record, coverage: this.record.coverage }
@@ -188,6 +249,14 @@ export class SessionController {
 		if (!this.files && clientMode() !== 'remote') this.files = new SessionFilesController(this.id);
 		if (!this.notes && clientMode() !== 'remote') this.notes = new SessionNotesController(this.id);
 		this.saved = record.entries;
+		if (rewound) {
+			this.turnStream?.abort();
+			this.live = [];
+			this.steers = [];
+			this.streamingEntryId = undefined;
+			this.completedToolCallIds = [];
+			this.side.leaveDeleted(ids, viewedSegment);
+		}
 		this.live = this.live.filter(
 			(entry) => !ids.has(entry.entry_id) && (record.turn_in_flight || entry.kind !== 'tool_result')
 		);
@@ -204,6 +273,13 @@ export class SessionController {
 					this.questionArrival.messageId === pending.messageId
 			};
 		}
+		if (restoring && typedSince && sideTypedSince) {
+			this.restoring = undefined;
+			this.steers = this.steers.filter(({ id }) => id !== restoring.entryId);
+			this.restore(restoring.input, typedSince);
+			this.moveClosedWork(typedSince, dockOwnersOf(record.entries));
+			this.moveClosedSideWork(sideTypedSince, ids);
+		}
 		if (this.questionDrafts.size) {
 			const pendingKeys = questionCallsOf(record.entries).map(({ key }) => key);
 			for (const key of this.questionDrafts.keys()) {
@@ -211,10 +287,7 @@ export class SessionController {
 			}
 		}
 		if (this.dockQuotes.size || Object.keys(this.dockImages).length) {
-			const open = [
-				...questionCallsOf(record.entries).map(({ key }) => key),
-				activeProblemOf(record.entries)?.toolCallId
-			];
+			const open = dockOwnersOf(record.entries);
 			for (const key of this.dockQuotes.keys()) {
 				if (!open.includes(key)) this.dockQuotes.delete(key);
 			}
@@ -224,6 +297,230 @@ export class SessionController {
 				delete this.dockImages[key];
 			}
 		}
+	}
+
+	/** What reverting this action would delete; nothing changes yet. */
+	previewRevert(entryId: string): Promise<RewindPreview> {
+		return previewRewind(this.id, { entry_id: entryId });
+	}
+
+	/** The unsent drafts that reverting this action deletes with their field, or replaces. */
+	unsentLosses(entryId: string): string[] {
+		const ids = this.entries.map((entry) => entry.entry_id);
+		const at = ids.indexOf(entryId);
+		const deleted = at < 0 ? [] : ids.slice(at);
+		const { message, thinking } = this.inputOf(entryId);
+		const questions = this.questionCalls.filter((call) => deleted.includes(call.messageId));
+		const problem = this.activeProblem;
+		const problems = [
+			thinking?.problemCallId,
+			problem && deleted.includes(problem.entryId) ? problem.toolCallId : undefined
+		].filter((id, index, all) => id !== undefined && all.indexOf(id) === index) as string[];
+		return [
+			...(message ? unsentLoss('Your unsent message', [this.unsentMessage()]) : []),
+			...unsentLoss(
+				'Your unsent answer to the open question',
+				questions.map(({ key }) => this.unsentInDock(key, this.hasUnsentAnswer(key))),
+				'answer'
+			),
+			...unsentLoss(
+				'Your unsent work on the problem',
+				problems.map((id) => this.unsentInDock(id, !!this.thinkingDrafts.get(id)?.trim()))
+			),
+			...unsentLoss(
+				'Unsent side questions in deleted side threads',
+				deleted
+					.filter((id): id is string => id !== undefined)
+					.map((id) => this.side.unsentIn(this.side.threadIdFor(id)))
+			)
+		];
+	}
+
+	private unsentMessage(): Unsent {
+		return {
+			written: !!this.draft.trim(),
+			quotes: this.pendingReferences.length,
+			images: this.images.items.length
+		};
+	}
+
+	private unsentInDock(owner: string, written: boolean): Unsent {
+		return {
+			written,
+			quotes: this.dockQuotes.get(owner)?.length ?? 0,
+			images: this.dockImages[owner]?.items.length ?? 0
+		};
+	}
+
+	private unsentAnswer(key: string): QuestionDraft | undefined {
+		const open = key === this.pendingQuestion?.key ? this.openDraft : undefined;
+		return open ?? this.questionDrafts.get(key);
+	}
+
+	private hasUnsentAnswer(key: string): boolean {
+		const draft = this.unsentAnswer(key);
+		return !!draft && hasDraftWork(draft);
+	}
+
+	/** What the composer and each open dock hold now. */
+	private openWork(): FieldWorks {
+		const work: FieldWorks = {
+			[COMPOSER]: {
+				text: this.draft,
+				references: [...this.pendingReferences],
+				images: [...this.images.items]
+			}
+		};
+		const questions = Object.fromEntries(
+			questionCallsOf(this.entries).map(({ key, question }) => [key, question])
+		);
+		for (const owner of dockOwnersOf(this.entries)) {
+			const answer = this.unsentAnswer(owner);
+			work[owner] = {
+				text: answer ? draftText(answer, questions[owner]) : (this.thinkingDrafts.get(owner) ?? ''),
+				references: [...(this.dockQuotes.get(owner) ?? [])],
+				images: [...(this.dockImages[owner]?.items ?? [])]
+			};
+		}
+		return work;
+	}
+
+	/** The fields changed since the learner confirmed losing what they held. */
+	private workSince(confirmed: FieldWorks): FieldWorks {
+		return Object.fromEntries(
+			Object.entries(this.openWork()).filter(
+				([owner, work]) => work && changedSince(work, confirmed[owner])
+			)
+		);
+	}
+
+	/** What each side segment holds unsent now, remembering saved thread ids across refreshes. */
+	private openSideWork(confirmed?: SideSnapshot): SideSnapshot {
+		const snapshot: SideSnapshot = {};
+		for (const entry of this.entries) {
+			const id = entry.entry_id;
+			if (!id) continue;
+			const current = this.side.workForSegment(id, confirmed?.[id]?.threadId);
+			if (hasWork(current.work) || current.threadId !== `side_${id}` || confirmed?.[id]) {
+				snapshot[id] = current;
+			}
+		}
+		return snapshot;
+	}
+
+	/** Side segments whose unsent work changed since confirmation. */
+	private sideWorkSince(confirmed: SideSnapshot): SideSnapshot {
+		return Object.fromEntries(
+			Object.entries(this.openSideWork(confirmed)).filter(([id, entry]) =>
+				changedSince(entry.work, confirmed[id]?.work)
+			)
+		);
+	}
+
+	/** The input that reverting this action puts back: a queued message's, or a saved one's. */
+	private inputOf(entryId: string): RestoredInput {
+		const steer = this.queuedSteers.find(({ id }) => id === entryId);
+		return steer ? { message: steer, answers: [] } : restoredInput(this.entries, entryId);
+	}
+
+	/** Reverts a confirmed action and puts its input back. Returns a new preview if the history changed. */
+	async revert(
+		entryId: string,
+		version: string,
+		requestId: string,
+		extract = false
+	): Promise<RewindPreview | null> {
+		const input =
+			this.restoring?.entryId === entryId ? this.restoring.input : this.inputOf(entryId);
+		this.restoring = {
+			entryId,
+			input,
+			confirmed: this.openWork(),
+			confirmedSide: this.openSideWork()
+		};
+		this.reverting = true;
+		let committed = false;
+		try {
+			const target = { entry_id: entryId };
+			const stale = await rewindSession(this.id, requestId, target, version, extract);
+			if (stale) {
+				this.restoring = undefined;
+				return stale;
+			}
+			committed = true;
+			this.automaticContinuationBlocked = false;
+			const record = await this.refresh();
+			this.restoring = undefined;
+			if (!record.turn_in_flight) this.error = record.turn_error ?? this.savedFailure(record);
+			return null;
+		} catch (error) {
+			if (!committed && error instanceof ApiError) this.restoring = undefined;
+			throw error;
+		} finally {
+			this.reverting = false;
+		}
+	}
+
+	/** Puts reverted input back, replacing the confirmed draft but joining anything typed since. */
+	private restore({ message, thinking, answers }: RestoredInput, typedSince: FieldWorks): void {
+		const typedIn = (owner: string) => typedSince[owner]?.text ?? '';
+		if (message) {
+			const added = typedSince[COMPOSER];
+			this.draft = joinTexts(message.text, typedIn(COMPOSER));
+			this.pendingReferences = joinQuotes(message.references, added?.references ?? []);
+			if (added) this.images.putFirst(message.images);
+			else this.images.replaceWith(message.images);
+		}
+		if (thinking) {
+			const owner = thinking.problemCallId;
+			this.thinkingDrafts.set(owner, joinTexts(thinking.text, typedIn(owner)));
+			this.restoreToDock(owner, thinking.references, thinking.images, typedSince[owner]);
+		}
+		for (const { key, draft, references, images } of answers) {
+			this.questionDrafts.set(key, draft);
+			this.restoreToDock(key, references, images);
+		}
+	}
+
+	/** Keeps work added since the confirmation when its question or problem is gone: the composer takes it. */
+	private moveClosedWork(typedSince: FieldWorks, open: string[]): void {
+		for (const [owner, work] of Object.entries(typedSince)) {
+			if (!work || owner === COMPOSER || open.includes(owner)) continue;
+			this.draft = joinTexts(this.draft, work.text);
+			this.pendingReferences = joinQuotes(this.pendingReferences, work.references);
+			this.images.takeOver(this.dockImagesFor(owner));
+		}
+	}
+
+	/** Keeps side work added since the confirmation when its segment is gone: the composer takes it. */
+	private moveClosedSideWork(
+		typedSince: SideSnapshot,
+		surviving: ReadonlySet<string | undefined>
+	): void {
+		for (const [segmentId, { threadId, work }] of Object.entries(typedSince)) {
+			if (surviving.has(segmentId)) continue;
+			this.draft = joinTexts(this.draft, work.text);
+			this.pendingReferences = joinQuotes(this.pendingReferences, work.references);
+			const images = this.side.takeSegmentDraft(threadId);
+			if (images) this.images.takeOver(images);
+		}
+	}
+
+	/** Moves focus to the field that now takes input. */
+	focusInput(): void {
+		if (this.dockOwner) this.dockFocusToken++;
+		else this.composerFocusToken++;
+	}
+
+	private restoreToDock(
+		owner: string,
+		references: Reference[],
+		images: UserImage[],
+		added?: FieldWork
+	): void {
+		this.dockQuotes.set(owner, joinQuotes(references, added?.references ?? []));
+		if (added) this.dockImagesFor(owner).putFirst(images);
+		else this.dockImagesFor(owner).replaceWith(images);
 	}
 
 	private updatePlan(watched: boolean): void {
@@ -294,6 +591,8 @@ export class SessionController {
 			this.setupOpen ||
 			this.notice ||
 			this.lifetime.signal.aborted ||
+			this.reverting ||
+			this.record?.awaiting_learner ||
 			questionCallsOf(this.saved).length > 0
 		)
 			return;
@@ -352,6 +651,7 @@ export class SessionController {
 				this.completedToolCallIds = [];
 				this.entries = [...this.saved];
 				const stream = new AbortController();
+				this.turnStream = stream;
 				const stopStream = () => stream.abort();
 				const stopOnResume = live.onResume(stopStream);
 				this.lifetime.signal.addEventListener('abort', stopStream);
@@ -359,7 +659,9 @@ export class SessionController {
 				try {
 					done = await streamTurn(
 						this.id,
-						(event) => this.apply(event),
+						(event) => {
+							if (!stream.signal.aborted) this.apply(event);
+						},
 						stream.signal,
 						() => live.markDown(this, false)
 					);
@@ -402,6 +704,7 @@ export class SessionController {
 			live.markDown(this, false);
 			this.streamingEntryId = undefined;
 			this.completedToolCallIds = [];
+			this.turnStream = undefined;
 			this.consuming = false;
 		}
 	}
@@ -416,7 +719,7 @@ export class SessionController {
 		if (type === 'text') {
 			if (!this.draft.trim() && this.images.items.length === 0) return;
 			if (this.pendingReferences.length > MAX_REFERENCES) return;
-			if (this.images.uploading || this.images.failed) return;
+			if (this.images.blocked) return;
 			if (!this.composerAcceptsImages && this.images.items.length > 0) return;
 		}
 		if (this.busy) {
@@ -446,7 +749,7 @@ export class SessionController {
 		const references = [...this.pendingReferences];
 		const sent = this.images.take();
 		const images = sent.map((item) => item.image);
-		const steer = { id: `steer_${crypto.randomUUID()}`, text };
+		const steer = { id: `steer_${crypto.randomUUID()}`, text, references, images };
 		this.draft = '';
 		this.pendingReferences = [];
 		this.steers.push(steer);
@@ -485,12 +788,8 @@ export class SessionController {
 	/** Puts a failed message back in the composer without discarding what was typed since. */
 	private restoreSubmission(text: string, references: Reference[], sent: ReadyImage[] = []): void {
 		this.images.restore(sent);
-		if (!this.draft) this.draft = text;
-		else if (this.draft !== text) this.draft = `${text}\n\n${this.draft}`;
-		const restored = references.filter(
-			(reference) => !this.pendingReferences.some((known) => sameReference(known, reference))
-		);
-		this.pendingReferences = [...restored, ...this.pendingReferences];
+		this.draft = joinTexts(text, this.draft);
+		this.pendingReferences = joinQuotes(references, this.pendingReferences);
 	}
 
 	/** Quotes into the open question's or problem's field, else into the composer. */
@@ -590,11 +889,7 @@ export class SessionController {
 
 	/** Whether a dock's images may be sent now: all uploaded, and a model that reads them. */
 	private dockImagesReady(images: ComposerImages): boolean {
-		return (
-			!images.uploading &&
-			!images.failed &&
-			(this.composerAcceptsImages || images.items.length === 0)
-		);
+		return !images.blocked && (this.composerAcceptsImages || images.items.length === 0);
 	}
 
 	async answerQuestion(

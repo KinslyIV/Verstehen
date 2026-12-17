@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
@@ -511,30 +512,40 @@ def update_event() -> TurnEvent:
     return TurnEvent(type="message_update", message=AssistantEntry(parts=[]))
 
 
-def test_first_update_is_live_at_once_and_later_updates_coalesce_at_25_ms():
+def test_first_update_is_live_at_once_and_later_updates_coalesce_at_25_ms(
+    monkeypatch: pytest.MonkeyPatch,
+):
     async def scenario():
+        timers: list[tuple[float, Callable[[], None]]] = []
+
+        def call_later(delay: float, callback: Callable[[], None]) -> Mock:
+            timers.append((delay, callback))
+            return Mock(spec=asyncio.TimerHandle)
+
+        monkeypatch.setattr(asyncio.get_running_loop(), "call_later", call_later)
         run = TurnRun()
         queue: asyncio.Queue[TurnEvent | None] = asyncio.Queue()
         run.subscribers.add(queue)
-        for _ in range(100):
-            run.publish(update_event())
+        updates = [update_event() for _ in range(100)]
+        for update in updates:
+            run.publish(update)
         assert len(run.log) == 1
-        assert queue.qsize() == 1
-        await asyncio.sleep(0.01)
-        assert queue.qsize() == 1
-        await asyncio.sleep(0.04)
-        assert queue.qsize() == 2
-        await asyncio.sleep(0.05)
-        assert queue.qsize() == 2
+        assert queue.qsize() == 1 and queue.get_nowait() is updates[0]
+        assert [delay for delay, _ in timers] == [0.025]
+        timers[0][1]()
+        assert queue.qsize() == 1 and queue.get_nowait() is updates[-1]
+        assert run.timer is None and len(timers) == 1
         run.publish(update_event())
-        assert queue.qsize() == 3
+        assert queue.qsize() == 1
+        assert [delay for delay, _ in timers] == [0.025, 0.025]
         trailing = update_event()
         run.publish(trailing)
+        assert queue.qsize() == 1
         end = TurnEvent(type="message_end", message=AssistantEntry(parts=[]))
         run.publish(end)
         run.close()
         assert run.log == [trailing, end]
-        assert [queue.get_nowait() for _ in range(6)][-3:] == [trailing, end, None]
+        assert [queue.get_nowait() for _ in range(4)][-3:] == [trailing, end, None]
 
     asyncio.run(scenario())
 

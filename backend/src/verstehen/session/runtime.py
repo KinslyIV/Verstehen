@@ -87,6 +87,11 @@ class TurnRun:
         for queue in self.subscribers:
             queue.put_nowait(None)
 
+    async def closed(self) -> None:
+        """Wait until the run has saved its reply and finished its follow-up."""
+        async for _ in self.subscribe():
+            pass
+
     async def subscribe(self) -> AsyncGenerator[TurnEvent]:
         queue: asyncio.Queue[TurnEvent | None] = asyncio.Queue()
         self.subscribers.add(queue)
@@ -114,7 +119,7 @@ class AttachedFilesState:
 
 
 class SessionRuntime:
-    """Hold one session's turn claim, compaction task, proposal apply, failure, and deletion state.
+    """Hold one session's turn claim, compaction task, proposal apply, rewind, failure, and deletion state.
     Callers hold the lock for claims, question writes, snapshots, and deletion.
     """
 
@@ -123,6 +128,7 @@ class SessionRuntime:
         self.run: TurnRun | None = None
         self.compaction: asyncio.Task[None] | None = None
         self.applying_proposal = False
+        self.rewinding = False
         self.failure: str | None = None
         self.deleted = False
         self.handoff_ready = asyncio.Event()
@@ -133,6 +139,11 @@ class SessionRuntime:
     @property
     def turn_in_flight(self) -> bool:
         return self.run is not None or self.handoff_starting
+
+    @property
+    def reserved(self) -> bool:
+        """Whether a proposal or a rewind owns the history, so no turn may start or write."""
+        return self.applying_proposal or self.rewinding
 
     @property
     def handoff_starting(self) -> bool:
@@ -148,7 +159,7 @@ class SessionRuntime:
         return (
             self.run is None
             and self.compaction is None
-            and not self.applying_proposal
+            and not self.reserved
             and not self.deleted
             and (for_handoff or not self.handoff_starting)
         )

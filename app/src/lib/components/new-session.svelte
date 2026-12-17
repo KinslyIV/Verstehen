@@ -160,7 +160,7 @@
 		const snapshotImages = [...images.uploaded];
 		const snapshotPaths = [...attachedPaths];
 		const hasMessage = text.trim() !== '' || images.items.length > 0;
-		if (kind === 'code' || !hasMessage || images.uploading || images.failed || busy) return;
+		if (kind === 'code' || !hasMessage || images.blocked || busy) return;
 		if (!acceptsImages && images.items.length > 0) return;
 		busy = true;
 		error = null;

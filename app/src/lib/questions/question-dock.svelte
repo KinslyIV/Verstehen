@@ -57,6 +57,7 @@
 		onsubmit,
 		onstop,
 		onworking,
+		ondraft,
 		references = [],
 		onremovereference,
 		focusToken = 0,
@@ -83,6 +84,8 @@
 		onsubmit: (answer: QuestionAnswer, draft: QuestionDraft) => void;
 		onstop: () => void;
 		onworking?: (text: string) => void;
+		/** Receives the live draft while the dock is mounted, then undefined. */
+		ondraft?: (draft: QuestionDraft | undefined) => void;
 		/** The passages quoted for this question; they are sent with its answer. */
 		references?: Reference[];
 		onremovereference?: (index: number) => void;
@@ -123,7 +126,7 @@
 	const rowCount = $derived(isText ? 0 : question.options.length + 1);
 	const preview = $derived(!expanded ? questionPreview(question.question) : []);
 	const imagesBlockSubmit = $derived(
-		!!images && (images.uploading || images.failed || (!acceptsImages && images.items.length > 0))
+		!!images && (images.blocked || (!acceptsImages && images.items.length > 0))
 	);
 	const canSubmit = $derived(
 		!imagesBlockSubmit &&
@@ -136,6 +139,10 @@
 	$effect(() => {
 		onworking?.((isText ? draft.text : draft.thinking).trim());
 		return () => onworking?.('');
+	});
+	$effect(() => {
+		ondraft?.(draft);
+		return () => ondraft?.(undefined);
 	});
 	const rowClass = cn(
 		'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm',

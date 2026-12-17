@@ -25,6 +25,7 @@ from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.entries import EntriesStore, Entry, MarkerEntry
 from verstehen.store.graph import GraphLedger, GraphStore, SourcePlacement
 from verstehen.store.jobs import JobsStore
+from verstehen.store.rewinds import RewindsStore
 from verstehen.store.session_files import (
     AttachedPath,
     SessionFilesStore,
@@ -62,6 +63,8 @@ class SessionSnapshot:
     side_segments: SideSegments
     coverage: SessionCoverage | None = None
     running_accepts_images: bool | None = None
+    rewinds: int = 0
+    awaiting_learner: bool = False
 
 
 class SessionService:
@@ -93,6 +96,7 @@ class SessionService:
         self.antigravity_service = antigravity_service
         self.sessions_store = sessions_store
         self.entries_store = entries_store
+        self.rewinds_store = RewindsStore(entries_store.database)
         self.runtimes = runtimes
         self.notifications = notifications
         self.resolver_service = resolver_service
@@ -255,6 +259,7 @@ class SessionService:
             if session is None:
                 return Refused(404, {"error": "Not found"})
             entries = await self.entries_store.list(session_id)
+            rewind = await self.rewinds_store.state(session_id)
             failed = (
                 failed_response_at_end(entries) if not runtime.turn_in_flight else None
             )
@@ -270,6 +275,8 @@ class SessionService:
                 if session.kind != "teach"
                 else await self.extraction_service.coverage(session_id, entries),
                 runtime.run.accepts_images if runtime.run is not None else None,
+                rewind.count,
+                rewind.awaiting_learner,
             )
 
     async def coverage(self, session_id: str) -> SessionCoverage | None | Refused:
@@ -350,7 +357,7 @@ class SessionService:
                         "code": "turn_in_flight",
                     },
                 )
-            if runtime.turn_in_flight:
+            if runtime.turn_in_flight or runtime.rewinding:
                 return Refused(
                     409,
                     {

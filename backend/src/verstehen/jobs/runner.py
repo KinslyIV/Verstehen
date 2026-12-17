@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -186,6 +186,16 @@ class JobRunner:
         self.notify_changed(job.session_id)
         await self.wake_session(job.session_id)
         return "aborted"
+
+    def discard(self, job_ids: Iterable[str]) -> None:
+        """Stop the workers of deleted jobs, with no result, notice, or wake."""
+        for job_id in job_ids:
+            task = self.live.get(job_id)
+            if task is None:
+                continue
+            self.aborted.add(job_id)
+            if not task.cancelling():
+                task.cancel()
 
     async def run(self, job_id: str) -> None:
         """Run the job to a stored result, or stop quietly when it was aborted."""

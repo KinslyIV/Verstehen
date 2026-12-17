@@ -109,6 +109,13 @@ export function dropFiles(event: DragEvent, attach: (files: File[]) => void): vo
 	attach([...event.dataTransfer.files]);
 }
 
+const storedImage = (image: UserImage): ReadyImage => ({
+	id: crypto.randomUUID(),
+	name: 'Attached image',
+	status: 'ready',
+	image
+});
+
 /** Images attached to the message being written: each uploads at once and can be removed. */
 export class ComposerImages {
 	items = $state<PendingImage[]>([]);
@@ -118,6 +125,9 @@ export class ComposerImages {
 	uploaded = $derived(this.items.flatMap((item) => (item.image ? [item.image] : [])));
 	uploading = $derived(this.items.some((item) => item.status === 'uploading'));
 	failed = $derived(this.items.some((item) => item.status === 'failed'));
+	/** How many images must go before sending; restored images can exceed the limit. */
+	excess = $derived(Math.max(0, this.items.length - MAX_USER_IMAGES));
+	blocked = $derived(this.uploading || this.failed || this.excess > 0);
 
 	/** Starts uploading the valid files; a refused file or a full message sets `notice`. */
 	add(files: File[], acceptsImages = true): void {
@@ -139,14 +149,26 @@ export class ComposerImages {
 
 	/** Adds images the server already stores, such as those of a stashed opening message. */
 	addUploaded(images: UserImage[]): void {
-		this.items.push(
-			...images.map((image) => ({
-				id: crypto.randomUUID(),
-				name: 'Attached image',
-				status: 'ready' as const,
-				image
-			}))
-		);
+		this.items.push(...images.map(storedImage));
+	}
+
+	/** Puts stored images before those attached since, even past the limit. */
+	putFirst(images: UserImage[]): void {
+		this.items = [...images.map(storedImage), ...this.items];
+	}
+
+	/** Moves another field's images here, even past the limit; their uploads keep running. */
+	takeOver(other: ComposerImages): void {
+		this.items.push(...other.items);
+		other.items = [];
+	}
+
+	/** Drops what is attached and holds only these images, which the server already stores. */
+	replaceWith(images: UserImage[]): void {
+		for (const item of this.items) this.discard(item);
+		this.items = [];
+		this.notice = null;
+		this.addUploaded(images);
 	}
 
 	remove(id: string): void {
@@ -188,17 +210,16 @@ export class ComposerImages {
 
 	private upload(file: File): void {
 		const controller = new AbortController();
-		const id = crypto.randomUUID();
 		this.items.push({
-			id,
+			id: crypto.randomUUID(),
 			name: file.name || 'Pasted image',
 			previewUrl: URL.createObjectURL(file),
 			status: 'uploading',
 			controller
 		});
+		const item = this.items.at(-1)!;
 		const settle = (change: Partial<PendingImage>) => {
-			const item = this.items.find((candidate) => candidate.id === id);
-			if (item && !controller.signal.aborted) Object.assign(item, change);
+			if (!controller.signal.aborted) Object.assign(item, change);
 		};
 		uploadImage(file, controller.signal).then(
 			(image) => settle({ status: 'ready', image }),
