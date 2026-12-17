@@ -95,12 +95,14 @@ def side_conversation_entries(
     entries: Sequence[Entry], threads: Sequence[SideThread]
 ) -> list[MarkerEntry]:
     """Make one marker per new side-chat text or status change since the last delivery.
-    `threads` carry the live answer text; the ledger lives in `entries`, so nothing else is stored.
+    `threads` carry the live answer text and Send to main choice; the ledger lives in `entries`.
     """
     delivered, revisions = side_delivery_ledger(entries)
     present = {entry.entry_id for entry in entries}
     changes: list[tuple[str, SideExchange, SideExchange | None]] = []
     for thread in threads:
+        if not thread.share_with_tutor:
+            continue
         previous = delivered.get(thread.id, {})
         current = {message.id for message in thread.messages}
         for message in thread.messages:

@@ -96,13 +96,15 @@ content queries. Entries, side chats and usage use their existing store writers.
 - **Append-only rows merge:** entries, side threads and exchanges, usage, and graph ledger rows are
   inserted if absent, so both devices' additions survive.
 - **Mutable rows take the latest the server received** (the session row, settings,
-  artifact views, graph positions, folder placements, prompt overrides). `sync_versions` remembers
+  artifact views, a side thread's **Send to main** choice, graph positions, folder placements,
+  prompt overrides). `sync_versions` remembers
   each row's last applied `server_seq`, and an older one is ignored.
 - **A session written on two devices while offline is forked, not merged.** When a pull brings new
   entries (or a delete) for a session that still has unpushed local entries, the laptop first copies
   its own timeline to a new session titled `<Title> (Laptop copy)`, then applies the remote changes
   to the original. The laptop's pending title and model changes still sync on the original ID
   using normal last-writer rules, rather than restoring an earlier title from a separate snapshot.
+  So does a pending **Send to main** change on a side thread that was already synced.
   The conversations have distinct IDs even if their titles are similar.
 - **Deletes win and stay deleted.** A session delete leaves a tombstone, so late rows for it are
   ignored on every device; its stored `sync_log` rows are hidden on read, not deleted, so origin

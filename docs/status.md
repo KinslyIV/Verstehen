@@ -1,9 +1,14 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-17 (Drawing Pad core plugin).
+> PRs. Last update: 2026-12-17 (Side chat Send to main).
 
 ## Where we are
+
+- **Side chat Send to main:** each side thread has a **Send to main** switch, on by default as in
+  LearnHarness. Off keeps the thread from the tutor; turning it on later delivers what is missing
+  with the next message. Migration `0028_side_thread_share.sql` means a paired server must be
+  updated before sync resumes. See [sidechat](architecture/sidechat.md).
 
 - **[Drawing Pad core plugin](plans/drawing-pad-plugin.md):** a built-in desktop core plugin
   (`drawing-pad`, starting disabled in **Settings → Plugins**) that runs a token-protected LAN

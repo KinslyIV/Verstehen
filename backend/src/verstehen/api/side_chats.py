@@ -3,7 +3,7 @@ from contextlib import aclosing
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 from starlette.responses import JSONResponse, StreamingResponse
 
 from verstehen.api.deps import get_side_chat_service
@@ -26,6 +26,10 @@ from verstehen.sidechat.service import (
     SideStreamEvent,
 )
 from verstehen.store.side_chats import SideThread
+
+
+class SideShareInput(BaseModel):
+    share_with_tutor: bool
 
 
 def inline_refs(node: JsonValue, definitions: dict[str, JsonValue]) -> JsonValue:
@@ -84,6 +88,20 @@ async def ask_side_chat(
     except SideChatInputError as error:
         return JSONResponse({"error": str(error)}, status_code=400)
     return require_accepted(await side_chat_service.ask(session_id, input))
+
+
+@router.patch("/{thread_id}", response_model=SideThread)
+async def share_side_chat(
+    session_id: str,
+    thread_id: str,
+    body: SideShareInput,
+    side_chat_service: SideChatServiceDependency,
+):
+    return require_accepted(
+        await side_chat_service.set_share_with_tutor(
+            session_id, thread_id, body.share_with_tutor
+        )
+    )
 
 
 async def side_frames(events: AsyncGenerator[SideStreamEvent]) -> AsyncGenerator[str]:

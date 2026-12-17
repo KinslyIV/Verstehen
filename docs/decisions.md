@@ -464,6 +464,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
   answer holds one list of quotes (at most 5), shown in the answer card, where LH attaches
   citations to the notes themselves. Quoting while a question or problem is open puts the quotes in
   that dock's field, as in LH.
+- **Send to main can be turned off per thread.** LH always delivers side exchanges to the tutor;
+  Verstehen does so by default. Off: nothing new from that thread is delivered, and
+  `query_sessions` and `grep_sessions` leave the thread out. Turned on later, the next main model
+  request carries everything not yet delivered, without waking an idle tutor. Already-delivered
+  exchanges stay in the transcript when it is turned off. The helper is not told, so toggling keeps
+  its prompt cache.
 - **Segments are computed on the server.**
 - **A wake whose side-chat updates don't fit is refused for every provider** (LH: subscriptions only).
 - **The size check reserves a fixed 16,384 tokens**; LH uses the smaller of that and the model's

@@ -40,6 +40,12 @@ def test_saved_evidence_reads_teaching_and_practice_sessions_with_side_threads(
             await SideChatsStore(database).append(
                 teach.id, SideThread(id="empty", anchor=SideAnchor(entry_id="e2")), None
             )
+            private = SideThread(
+                id="private", anchor=SideAnchor(entry_id="e2"), share_with_tutor=False
+            )
+            await SideChatsStore(database).append(
+                teach.id, private, SideExchange(role="user", text="just for me")
+            )
 
             store = SessionEvidenceStore(database)
             records = await store.read()

@@ -234,6 +234,20 @@ class SideChatService:
                 },
             )
 
+    async def set_share_with_tutor(
+        self, session_id: str, thread_id: str, share_with_tutor: bool
+    ) -> SideThread | SideChatRefused:
+        async with self.session_lock(session_id):
+            if await self.sessions_store.get(session_id) is None:
+                return SideChatRefused(404, {"error": "Unknown chat"})
+            thread = await self.side_chats_store.set_share_with_tutor(
+                session_id, thread_id, share_with_tutor
+            )
+            if thread is None:
+                return SideChatRefused(404, {"error": "Unknown side conversation"})
+            self.announce(session_id)
+            return thread
+
     async def ask(
         self, session_id: str, input: SideAskInput
     ) -> SideThread | SideChatRefused:
@@ -292,6 +306,7 @@ class SideChatService:
                             block_text=clip(prose, 4000, ellipsis=False)
                             or "This teaching segment and its associated question.",
                         ),
+                        share_with_tutor=input.share_with_tutor,
                     )
             if target is None:
                 return SideChatRefused(
