@@ -69,6 +69,7 @@ class InvalidSyncPayloadResponse(ApiError):
 class PushRequest(BaseModel):
     device_id: str = Field(min_length=1)
     schema_version: int
+    pulled_seq: int = Field(default=0, ge=0)
     changes: list[SyncChange]
 
 
@@ -83,6 +84,7 @@ class PushResponse(BaseModel):
 
 class PullResponse(BaseModel):
     changes: list[SyncChange]
+    accepted_changes: list[AcceptedChange]
     latest_seq: int
     schema_version: int
     has_more: bool
@@ -181,6 +183,7 @@ async def sync_push(
                 ) = await sync_store.apply_server_push(
                     push,
                     origin_device_id=origin_device_id,
+                    pulled_seq=body.pulled_seq,
                     busy_sessions=busy_sessions,
                     on_prompt_winners=write_winners,
                     on_prompt_rollback=rollback_winners,
@@ -234,6 +237,9 @@ async def sync_pull(
     )
     return PullResponse(
         changes=changes,
+        accepted_changes=await sync_store.list_accepted(
+            origin_device_id, since, latest_seq
+        ),
         latest_seq=latest_seq,
         schema_version=server_schema,
         has_more=has_more,

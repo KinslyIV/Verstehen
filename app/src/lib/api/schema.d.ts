@@ -3634,6 +3634,8 @@ export interface components {
 		PullResponse: {
 			/** Changes */
 			changes: components['schemas']['SyncChange'][];
+			/** Accepted Changes */
+			accepted_changes: components['schemas']['AcceptedChange'][];
 			/** Latest Seq */
 			latest_seq: number;
 			/** Schema Version */
@@ -3647,6 +3649,11 @@ export interface components {
 			device_id: string;
 			/** Schema Version */
 			schema_version: number;
+			/**
+			 * Pulled Seq
+			 * @default 0
+			 */
+			pulled_seq: number;
 			/** Changes */
 			changes: components['schemas']['SyncChange'][];
 		};

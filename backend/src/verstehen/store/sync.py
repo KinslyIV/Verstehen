@@ -32,6 +32,7 @@ from verstehen.store.jobs import JobKind, JobUsage, mark_delivered
 from verstehen.store.rewinds import (
     RemovedContent,
     Rewind,
+    decides_proposal,
     delete_content,
     discarded_tail,
     insert_rewind,
@@ -679,6 +680,61 @@ async def _has_unpushed(connection: Connection, change: SyncChange) -> bool:
     )
 
 
+async def _confirm_pushed(
+    connection: Connection,
+    changes: list[SyncChange],
+    accepted: list[AcceptedChange],
+    summary: ApplySummary,
+) -> None:
+    """Mark accepted changes pushed, settle their mutable rows in the server's order, and hold
+    the watermark before gaps. A row changed again since keeps its newer local value."""
+    server_seqs = {item.origin_seq: item.server_seq for item in accepted}
+    await connection.execute(
+        "UPDATE sync_log SET pushed = 1 WHERE origin_device_id = ? "
+        "AND origin_seq IN (SELECT value FROM json_each(?))",
+        (await local_device_id(connection), json.dumps(list(server_seqs))),
+    )
+    for change in changes:
+        server_seq = server_seqs.get(change.origin_seq)
+        if server_seq is None or not _TABLES[change.entity].lww:
+            continue
+        if await _has_unpushed(connection, change):
+            await _should_apply_lww(
+                connection, change.entity, _entity_key(change), server_seq
+            )
+        else:
+            await _apply_one(connection, change, server_seq, summary)
+    await connection.execute(
+        "UPDATE sync_state SET last_pushed_seq = COALESCE("
+        f"(SELECT MIN(change_seq) - 1 FROM sync_log WHERE pushed = 0 AND {ACTIVE_SYNC_LOG_PREDICATE}), "
+        "(SELECT MAX(change_seq) FROM sync_log WHERE pushed = 1), 0) WHERE id = 1"
+    )
+
+
+async def _unseen_conflicts(
+    connection: Connection,
+    changes: list[SyncChange],
+    origin_device_id: str,
+    pulled_seq: int,
+) -> set[str]:
+    """Sessions whose pushed history meets history the pushing device has not pulled yet.
+    Only that device can resolve it, so its next pull must come first."""
+    pushed = {
+        change.session_id
+        for change in changes
+        if change.entity in ("entry", "side_exchange", "rewind")
+    }
+    rows = await connection.execute_fetchall(
+        "SELECT DISTINCT session_id FROM sync_log WHERE change_seq > ? "
+        "AND origin_device_id != ? AND session_id IN (SELECT value FROM json_each(?)) "
+        "AND (entity IN ('entry', 'side_exchange', 'rewind') "
+        "OR (entity = 'session' AND op = 'delete')) "
+        f"AND {ACTIVE_SYNC_LOG_PREDICATE}",
+        (pulled_seq, origin_device_id, json.dumps(sorted(s for s in pushed if s))),
+    )
+    return {row[0] for row in rows}
+
+
 def _updated_at(change: SyncChange) -> str:
     return change.payload.get("updated_at") or change.created_at
 
@@ -802,6 +858,43 @@ async def _pulled_continuations(
             elif _touches_thread(own, thread_id):
                 found.threads.add((session_id, thread_id))
     return found
+
+
+async def _kept_decisions(
+    connection: Connection,
+    session_ids: set[str],
+    changes: list[SyncChange],
+    device_id: str,
+) -> list[str]:
+    """This device's unpushed decisions on proposals the server still has. They stay with their
+    cards and fork nothing, unless the server already has its own decision."""
+    gone = {i for rewind in incoming_rewinds(changes) for i in rewind.removed.entries}
+    pulled = {change.entity_id for change in changes if change.entity == "entry"}
+    kept: list[str] = []
+    for session_id in sorted(session_ids):
+        unpushed = set(
+            (await _unpushed_content(connection, session_id, device_id)).entries
+        )
+        if not unpushed:
+            continue
+        entries = await read_entries(connection, session_id)
+        synced = [e for e in entries if e.entry_id not in unpushed | gone]
+        kept += [
+            entry.entry_id
+            for entry in entries
+            if entry.entry_id in unpushed - pulled and decides_proposal(entry, synced)
+        ]
+    return kept
+
+
+async def _move_last(connection: Connection, entry_ids: list[str]) -> None:
+    """Put unpushed entries after the pulled ones, where the server will append them."""
+    for entry_id in entry_ids:
+        await connection.execute(
+            "UPDATE entries SET seq = (SELECT MAX(e.seq) + 1 FROM entries e "
+            "WHERE e.session_id = entries.session_id) WHERE entry_id = ?",
+            (entry_id,),
+        )
 
 
 async def _copy_diverged_threads(
@@ -932,7 +1025,6 @@ async def _apply_content(
     server_seq: int,
     summary: ApplySummary,
     strict_ownership: bool,
-    protect_local: bool,
 ) -> bool:
     entity, payload = change.entity, change.payload
     session_id = payload.get("session_id") or change.session_id
@@ -1030,7 +1122,6 @@ async def _apply_one(
     summary: ApplySummary,
     *,
     strict_ownership: bool = False,
-    protect_local: bool = False,
 ) -> bool:
     entity, payload = change.entity, change.payload
     spec = _TABLES.get(entity)
@@ -1039,7 +1130,7 @@ async def _apply_one(
     if entity in _CONTENT:
         try:
             return await _apply_content(
-                connection, change, server_seq, summary, strict_ownership, protect_local
+                connection, change, server_seq, summary, strict_ownership
             )
         except ValidationError as error:
             raise _invalid(entity, error) from error
@@ -1079,8 +1170,6 @@ async def _apply_one(
                     {**payload, "key": key, "updated_at": _updated_at(change)},
                 )
         case "prompt_override":
-            if protect_local and await _has_unpushed(connection, change):
-                return False
             summary.prompt_changes.append(change)
         case "graph_position" | "graph_source_placement":
             if change.op == "delete":
@@ -1251,7 +1340,7 @@ def _copy_for_fork(
 
 
 async def _strip_unpushed_side_threads(
-    connection: Connection, unpushed_scope: str, scope_params: tuple[str, str]
+    connection: Connection, unpushed_scope: str, scope_params: tuple[str, ...]
 ) -> None:
     """Drop threads left without exchanges. A thread that keeps some was pushed before,
     so only its Send to main choice is unpushed; it stays, like a title edit."""
@@ -1302,17 +1391,19 @@ async def _fork_session_in_transaction(
     connection: Connection,
     session_id: str,
     device_id: str,
+    kept_entries: list[str],
 ) -> str | None:
     """Copy a session's local timeline to '<Title> (Laptop copy)' and strip its unpushed rows.
-    The original keeps its unpushed title, model, and rewinds, so every device converges on them."""
+    The original keeps its unpushed title, model, rewinds, and `kept_entries`, so devices converge."""
     fork_id = await _copy_session(connection, session_id, device_id, "Laptop copy")
     if fork_id is None:
         return None
     unpushed_scope = (
         "pushed = 0 AND session_id = ? AND origin_device_id = ? "
-        "AND entity NOT IN ('session', 'rewind')"
+        "AND entity NOT IN ('session', 'rewind') "
+        "AND NOT (entity = 'entry' AND entity_id IN (SELECT value FROM json_each(?)))"
     )
-    scope_params = (session_id, device_id)
+    scope_params = (session_id, device_id, json.dumps(kept_entries))
     for row in await _fetch_dicts(
         connection,
         f"SELECT entity, entity_id FROM sync_log WHERE {unpushed_scope}",
@@ -1522,37 +1613,16 @@ class SyncStore:
         on_prompt_winners: PromptApplyHook | None = None,
         on_prompt_rollback: PromptRollbackHook | None = None,
     ) -> ApplySummary:
-        """Mark accepted changes pushed, reconcile LWW rows, and hold watermark before gaps."""
+        """Record the server's answer to a push."""
         summary = ApplySummary()
-        by_origin_seq = {item.origin_seq: item.server_seq for item in accepted}
         async with _apply_transaction(
             self.database, summary, on_prompt_winners, on_prompt_rollback
         ) as connection:
-            for change in pushed_changes:
-                server_seq = by_origin_seq.get(change.origin_seq)
-                if server_seq is None:
-                    continue
-                await connection.execute(
-                    "UPDATE sync_log SET pushed = 1 WHERE change_seq = ?",
-                    (change.change_seq,),
-                )
-                if _TABLES[change.entity].lww:
-                    await _apply_one(
-                        connection,
-                        change,
-                        server_seq,
-                        summary,
-                        protect_local=True,
-                    )
+            await _confirm_pushed(connection, pushed_changes, accepted, summary)
             if summary.graph_revision is not None and (
                 await _reconcile_synced_organization(connection)
             ):
                 summary.graph_revision = await _bump_graph_revision(connection)
-            await connection.execute(
-                "UPDATE sync_state SET last_pushed_seq = COALESCE("
-                f"(SELECT MIN(change_seq) - 1 FROM sync_log WHERE pushed = 0 AND {ACTIVE_SYNC_LOG_PREDICATE}), "
-                "(SELECT MAX(change_seq) FROM sync_log WHERE pushed = 1), 0) WHERE id = 1"
-            )
         return summary
 
     async def tombstoned_sessions(self, session_ids: Iterable[str]) -> set[str]:
@@ -1588,16 +1658,31 @@ class SyncStore:
         page_seq = changes[-1].change_seq if has_more else latest_seq
         return changes, page_seq, has_more
 
+    async def list_accepted(
+        self, device_id: str, since: int, until: int
+    ) -> list[AcceptedChange]:
+        """What this server accepted from the device, so a lost push response is made up for."""
+        async with self.database.read() as connection:
+            rows = await connection.execute_fetchall(
+                "SELECT origin_seq, change_seq FROM sync_log "
+                "WHERE origin_device_id = ? AND change_seq > ? AND change_seq <= ? "
+                "ORDER BY change_seq",
+                (device_id, since, until),
+            )
+        return [AcceptedChange(origin_seq=row[0], server_seq=row[1]) for row in rows]
+
     async def apply_server_push(
         self,
         changes: list[SyncChange] | InboundPush,
         *,
         origin_device_id: str,
+        pulled_seq: int = 0,
         busy_sessions: set[str] | None = None,
         on_prompt_winners: PromptApplyHook | None = None,
         on_prompt_rollback: PromptRollbackHook | None = None,
     ) -> tuple[int, int, int, ApplySummary]:
-        """Validate and apply pushed changes on the server idempotently."""
+        """Validate and apply pushed changes on the server idempotently.
+        Defers new changes of a session whose history moved on after the device's `pulled_seq`."""
         summary = ApplySummary()
         push = changes if isinstance(changes, InboundPush) else InboundPush(changes)
         busy = busy_sessions or set()
@@ -1606,6 +1691,9 @@ class SyncStore:
             async with _apply_transaction(
                 self.database, summary, on_prompt_winners, on_prompt_rollback
             ) as connection:
+                unseen = await _unseen_conflicts(
+                    connection, push.changes, origin_device_id, pulled_seq
+                )
                 for change in push.changes:
                     derived_sid = change.session_id
                     if derived_sid is not None and derived_sid in busy:
@@ -1616,6 +1704,9 @@ class SyncStore:
                         "SELECT change_seq FROM sync_log WHERE origin_device_id = ? AND origin_seq = ?",
                         (origin_device_id, change.origin_seq),
                     )
+                    if server_seq is None and derived_sid in unseen:
+                        deferred_seen.add(derived_sid)
+                        continue
                     applied = False
                     if server_seq is None:
                         change.origin_device_id = origin_device_id
@@ -1723,10 +1814,12 @@ class SyncStore:
         changes: list[SyncChange],
         *,
         advance_pulled_seq: int | None = None,
+        accepted: list[AcceptedChange] | None = None,
         on_prompt_winners: PromptApplyHook | None = None,
         on_prompt_rollback: PromptRollbackHook | None = None,
     ) -> ApplySummary:
-        """Apply remote changes on the laptop in one transaction with fork-on-conflict."""
+        """Apply remote changes on the laptop in one transaction with fork-on-conflict.
+        `accepted` confirms earlier pushes first, so synced work is never taken for a conflict."""
         summary = ApplySummary()
         async with _apply_transaction(
             self.database, summary, on_prompt_winners, on_prompt_rollback
@@ -1734,6 +1827,15 @@ class SyncStore:
             device_id = await local_device_id(connection)
             remote = [c for c in changes if c.origin_device_id != device_id]
             summary.skipped += len(changes) - len(remote)
+            if accepted:
+                unconfirmed = await _select_changes(
+                    connection,
+                    "pushed = 0 AND origin_device_id = ? "
+                    "AND origin_seq IN (SELECT value FROM json_each(?))",
+                    (device_id, json.dumps([item.origin_seq for item in accepted])),
+                    len(accepted),
+                )
+                await _confirm_pushed(connection, unconfirmed, accepted, summary)
 
             deleted_sessions = {
                 _entity_key(c)
@@ -1741,17 +1843,25 @@ class SyncStore:
                 if c.entity == "session" and c.op == "delete"
             }
             pulled = await _pulled_continuations(connection, remote, device_id)
+            decisions = await _kept_decisions(
+                connection, pulled.sessions - deleted_sessions, remote, device_id
+            )
             candidates = deleted_sessions | pulled.sessions
             if candidates:
                 conflicts = await connection.execute_fetchall(
                     "SELECT DISTINCT session_id FROM sync_log WHERE pushed = 0 AND entity = 'entry' "
                     "AND origin_device_id = ? AND session_id IN (SELECT value FROM json_each(?)) "
+                    "AND entity_id NOT IN (SELECT value FROM json_each(?)) "
                     f"AND {ACTIVE_SYNC_LOG_PREDICATE} ORDER BY session_id",
-                    (device_id, json.dumps(sorted(candidates))),
+                    (
+                        device_id,
+                        json.dumps(sorted(candidates)),
+                        json.dumps(decisions),
+                    ),
                 )
                 for (session_id,) in conflicts:
                     fork_id = await _fork_session_in_transaction(
-                        connection, session_id, device_id
+                        connection, session_id, device_id, decisions
                     )
                     if fork_id:
                         summary.forked_sessions.append(fork_id)
@@ -1772,6 +1882,7 @@ class SyncStore:
                     summary.applied += 1
                 else:
                     summary.skipped += 1
+            await _move_last(connection, decisions)
 
             await _reconcile_graph(connection, summary)
             if advance_pulled_seq is not None:

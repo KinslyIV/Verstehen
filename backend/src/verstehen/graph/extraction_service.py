@@ -445,14 +445,15 @@ class ExtractionService:
     async def extract_entries(
         self, session_id: str, entry_ids: Collection[str]
     ) -> None:
-        """Fold these lesson entries into the graph, after any run already in flight.
-        Raises GraphRefused unless all are covered at the end; batches that succeeded are kept."""
+        """Fold these lesson entries into the graph, after any run already in flight; never retries.
+        Raises GraphRefused unless all are covered at the end. Cancelling it stops only its own run."""
         while True:
-            while task := self.tasks.get(session_id):
-                await asyncio.wait([task])
+            failure = await self.settled(session_id)
             session = await self.sessions_store.get(session_id)
             if session is None or not await self.still_uncovered(session_id, entry_ids):
                 return
+            if failure is not None:
+                raise GraphRefused(failure, 409)
             await self.check_ready()
             if not self.running(session_id):
                 break
@@ -462,7 +463,10 @@ class ExtractionService:
         run = self.launch(
             session_id, lambda: self.run_session(session_id, "foreground", entry_ids)
         )
-        await asyncio.wait([run])
+        try:
+            await asyncio.wait([run])
+        finally:
+            run.cancel()
         if run.cancelled():
             raise GraphRefused("Extraction was stopped.", 409)
         if error := run.exception():
@@ -470,6 +474,15 @@ class ExtractionService:
         if await self.still_uncovered(session_id, entry_ids):
             reason = self.failure_reasons.get(session_id)
             raise GraphRefused(reason or format_extraction_error(None), 409)
+
+    async def settled(self, session_id: str) -> str | None:
+        """Wait for the run in flight, and return why its batches failed, if any did."""
+        failure = None
+        while task := self.tasks.get(session_id):
+            await asyncio.wait([task])
+            finished = not task.cancelled() and task.exception() is None
+            failure = self.failure_reasons.get(session_id) if finished else None
+        return failure
 
     async def check_ready(self) -> None:
         """Raise GraphRefused, with a message for the learner, when extraction cannot run now."""

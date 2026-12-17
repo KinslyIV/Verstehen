@@ -352,7 +352,9 @@ def test_a_server_session_deleted_with_an_image_pulls_cleanly_across_pages(
     asyncio.run(run())
 
 
-async def push_changes(app, token: str, changes: list[SyncChange], device_id: str):
+async def push_changes(
+    app, token: str, changes: list[SyncChange], device_id: str, pulled_seq: int = 0
+):
     schema = await app.state.sync_store.schema_version()
     async with httpx2.AsyncClient(
         transport=httpx2.ASGITransport(app=app),
@@ -364,6 +366,7 @@ async def push_changes(app, token: str, changes: list[SyncChange], device_id: st
             json={
                 "device_id": device_id,
                 "schema_version": schema,
+                "pulled_seq": pulled_seq,
                 "changes": [change.model_dump(mode="json") for change in changes],
             },
         )
@@ -381,7 +384,11 @@ def test_a_late_push_of_an_image_entry_for_a_deleted_session_is_ignored(
             entry = UserEntry(text="", images=[user_image(SHA)])
 
             pushed = await push_changes(
-                server_app, token, [entry_change(entry, session.id)], "offline-laptop"
+                server_app,
+                token,
+                [entry_change(entry, session.id)],
+                "offline-laptop",
+                pulled_seq=99,
             )
 
             assert pushed.status_code == 200

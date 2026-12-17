@@ -156,6 +156,7 @@ class RewindService:
     data_dir: Path
     images_lock: asyncio.Lock
     antigravity_service: AntigravityService | None = None
+    extraction_timeout: float = 300
     rewinds_store: RewindsStore = field(init=False)
     _locks: WeakValueDictionary[str, asyncio.Lock] = field(
         init=False, default_factory=WeakValueDictionary
@@ -234,22 +235,26 @@ class RewindService:
     async def extract(
         self, session_id: str, target: RewindTarget, affected: Affected
     ) -> Refused | None:
-        """Extract the teaching about to be deleted. A running reply ends first, so it is included."""
+        """Extract the teaching about to be deleted. A running reply ends first, so it is included.
+        `extraction_timeout` bounds all of it, with the wait for a run already in flight."""
         try:
-            if affected.unextracted:
-                await self.extraction_service.check_ready()
-            if affected.run is not None:
-                affected.run.abort()
-                await affected.run.closed()
-            async with self.runtimes.get(session_id).lock:
-                now = await self.affected(session_id, target)
-            await self.extraction_service.extract_entries(
-                session_id,
-                affected.unextracted
-                | (set() if isinstance(now, Refused) else now.unextracted),
-            )
+            async with asyncio.timeout(self.extraction_timeout):
+                if affected.unextracted:
+                    await self.extraction_service.check_ready()
+                if affected.run is not None:
+                    affected.run.abort()
+                    await affected.run.closed()
+                async with self.runtimes.get(session_id).lock:
+                    now = await self.affected(session_id, target)
+                await self.extraction_service.extract_entries(
+                    session_id,
+                    affected.unextracted
+                    | (set() if isinstance(now, Refused) else now.unextracted),
+                )
         except GraphRefused as error:
             return extraction_failed(str(error))
+        except TimeoutError:
+            return extraction_failed("Extraction took too long. Try again.")
         return None
 
     async def apply(

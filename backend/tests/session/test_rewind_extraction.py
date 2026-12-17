@@ -14,6 +14,7 @@ from backend.tests.graph.test_extraction import (
 )
 from backend.tests.session.test_rewind import Lesson, lesson, said, until
 from verstehen.graph.coverage import coverage_of
+from verstehen.graph.merge import EmissionStats
 from verstehen.providers.accounts import AccountUnavailable
 from verstehen.providers.fake import script_role
 from verstehen.session.results import Refused
@@ -267,3 +268,124 @@ def test_side_work_that_appears_during_extraction_needs_a_new_confirmation(
         assert response.json()["preview"]["side_messages"] == 1
         assert response.json()["preview"]["unextracted_count"] == 0
         assert it.texts == ["One", "Teaching"]
+
+
+@pytest.mark.parametrize("extract", [False, True])
+def test_stopping_a_reply_starts_no_automatic_extraction(tmp_path: Path, extract: bool):
+    reply = {"text": "Streaming words that take a while", "delay_ms": 150}
+    with extracting(tmp_path, reply) as (it, extractor):
+        extractor.configure(enabled=True, extraction_chunk_tokens=500)
+        it.seed(UserEntry(text="One"), said("Kept " + "x" * 4000))
+        it.send("Two")
+        message = it.entries[-1]["entry_id"]
+        until(lambda: it.preview(message)["unextracted_count"] == 1)
+        assert extractor.revert(message, extract=extract).status_code == 200
+        assert len(it.entries) == 2 and not extractor.asked("Kept")
+        assert extractor.asked("Streaming") == len(extractor.prompts) == int(extract)
+
+
+def test_a_failure_on_the_stopped_reply_is_reported_without_a_second_attempt(
+    tmp_path: Path,
+):
+    reply = {"text": "Streaming " + "words " * 40, "delay_ms": 20}
+    with extracting(tmp_path, reply) as (it, extractor):
+        extractor.configure(enabled=True, extraction_chunk_tokens=500)
+        it.seed(UserEntry(text="One"), said("Kept " + "x" * 4000))
+        it.send("Two")
+        message = it.entries[-1]["entry_id"]
+        until(lambda: it.preview(message)["unextracted_count"] == 1)
+        extractor.fail_on = "Streaming"
+        assert "rate-limited" in refused(extractor.revert(message))
+        assert len(extractor.prompts) == 1 and len(it.entries) == 4
+
+
+def in_flight_rewind(it: Lesson, extractor: Extractor, entry_id: str, finish: bool):
+    """Revert with extraction while a gated run is in flight, letting that run end if `finish`."""
+    version = it.preview(entry_id)["version"]
+
+    async def race() -> object:
+        extractor.gate = asyncio.Event()
+        assert await extractor.service.start(it.id) is not None
+        while not extractor.prompts:
+            await asyncio.sleep(0)
+        rewind = asyncio.create_task(
+            it.state.rewind_service.rewind(
+                it.id, "r1", RewindTarget(entry_id=entry_id), version, True
+            )
+        )
+        if finish:
+            await asyncio.sleep(0.05)
+            extractor.gate.set()
+        return await rewind
+
+    return it.call(race)
+
+
+def test_the_failure_of_a_run_in_flight_is_reported_instead_of_retried(tmp_path: Path):
+    with extracting(tmp_path) as (it, extractor):
+        first = UserEntry(text="One")
+        it.seed(first, said("Teaching"))
+        extractor.fail_on = "Teaching"
+        result = in_flight_rewind(it, extractor, first.entry_id, finish=True)
+        assert isinstance(result, Refused)
+        assert "rate-limited" in str(result.reason["error"])
+        assert len(extractor.prompts) == 1 and it.texts == ["One", "Teaching"]
+
+
+def test_a_run_in_flight_that_outlasts_the_limit_is_left_running(tmp_path: Path):
+    with extracting(tmp_path) as (it, extractor):
+        first = UserEntry(text="One")
+        it.seed(first, said("Teaching"))
+        it.state.rewind_service.extraction_timeout = 0.2
+        result = in_flight_rewind(it, extractor, first.entry_id, finish=False)
+        assert isinstance(result, Refused)
+        assert result.reason["code"] == "extraction_failed"
+        assert it.texts == ["One", "Teaching"] and it.detail["rewinds"] == 0
+        task = extractor.service.tasks[it.id]
+        assert not task.cancelling()
+
+        async def finish() -> None:
+            assert extractor.gate is not None
+            extractor.gate.set()
+            await asyncio.wait([task])
+
+        it.call(finish)
+        assert extractor.nodes == 1 and len(extractor.prompts) == 1
+
+
+@pytest.mark.parametrize("stubborn", [False, True])
+def test_extraction_that_never_ends_deletes_nothing_and_frees_the_session(
+    tmp_path: Path, stubborn: bool
+):
+    with extracting(tmp_path) as (it, extractor):
+        first = UserEntry(text="One")
+        it.seed(first, said("Teaching"))
+        it.state.rewind_service.extraction_timeout = 0.2
+        release, started = asyncio.Event(), asyncio.Event()
+
+        async def hang(*_: object) -> EmissionStats:
+            started.set()
+            while not release.is_set():
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    if not stubborn:
+                        raise
+            return EmissionStats()
+
+        extractor.service.run_session = hang
+        response = extractor.revert(first.entry_id)
+        assert "took too long" in refused(response)
+        assert started.is_set() and it.texts == ["One", "Teaching"]
+        assert not it.detail["turn_in_flight"]
+        assert extractor.service.running(it.id) == stubborn
+
+        async def finish() -> None:
+            release.set()
+            if task := extractor.service.tasks.get(it.id):
+                await asyncio.wait([task])
+
+        it.call(finish)
+        it.send("Two")
+        it.settle()
+        assert it.entries[2]["text"] == "Two"

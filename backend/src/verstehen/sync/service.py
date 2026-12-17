@@ -406,6 +406,7 @@ class SyncService:
         changes: list[SyncChange],
         deferred: dict[str, list[SyncChange]],
         seen_seq: int,
+        accepted: list[AcceptedChange] | None = None,
     ) -> ApplySummary:
         """Commit changes, then advance both pull cursors. A cancelled caller
         keeps its locks until the commit and its follow-up have settled.
@@ -417,6 +418,7 @@ class SyncService:
                 self.sync_store.apply_pulled_changes(
                     changes,
                     advance_pulled_seq=min(deferred_seqs, default=seen_seq + 1) - 1,
+                    accepted=accepted,
                     on_prompt_winners=write_winners,
                     on_prompt_rollback=rollback_winners,
                 )
@@ -567,6 +569,9 @@ class SyncService:
                     "update_required",
                 )
             changes = [SyncChange.model_validate(item) for item in data["changes"]]
+            accepted = [
+                AcceptedChange.model_validate(item) for item in data["accepted_changes"]
+            ]
             image_refs = extract_image_refs(changes)
             try:
                 async with self._images_lock:
@@ -593,7 +598,7 @@ class SyncService:
                             else:
                                 ready.append(change)
                         seen_seq = max(self._seen_seq, int(data["latest_seq"]))
-                        await self._apply_pulled(ready, deferred, seen_seq)
+                        await self._apply_pulled(ready, deferred, seen_seq, accepted)
             finally:
                 self._pinned_pull_hashes.clear()
             await self._wait_for_releases()
@@ -619,6 +624,7 @@ class SyncService:
                 json={
                     "device_id": device_id,
                     "schema_version": schema,
+                    "pulled_seq": self._seen_seq,
                     "changes": [c.model_dump(mode="json") for c in wire_batch],
                 },
             )

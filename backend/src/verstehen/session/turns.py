@@ -1229,7 +1229,7 @@ class TurnService:
             await self.start_reserved_handoff(state.session_id, state.run)
         await self.compaction_service.kick(state.session_id, state.role)
         await self.pump_deliveries(state.session_id)
-        if not self.runtimes.closing:
+        if not self.runtimes.closing and not state.runtime.rewinding:
             await self.extraction_service.trigger(state.session_id)
 
     async def start_reserved_handoff(

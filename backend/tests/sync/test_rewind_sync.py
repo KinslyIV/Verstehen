@@ -1,11 +1,20 @@
 import asyncio
 from functools import partial
 from pathlib import Path
+from typing import Literal
 
+import httpx2
 import pytest
 
 from backend.tests.sync.test_sync import two_backends
-from backend.tests.sync.test_sync_store import Peer, sync_cycle, texts, two_peers
+from backend.tests.sync.test_sync_store import (
+    Peer,
+    pull,
+    push,
+    sync_cycle,
+    texts,
+    two_peers,
+)
 from verstehen.graph.merge import EmissionStats
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.entries import (
@@ -314,7 +323,7 @@ def test_a_late_exchange_for_a_rewound_thread_is_skipped_not_refused(tmp_path: P
                 created_at=late.created_at.isoformat(),
             )
             _, skipped, *_ = await server.sync.apply_server_push(
-                [change], origin_device_id="other"
+                [change], origin_device_id="other", pulled_seq=99
             )
             assert skipped == 1
             assert await side.list(sid) == []
@@ -655,3 +664,234 @@ def test_a_synced_rewind_first_ends_the_extraction_of_the_deleted_history(
             assert not extraction.deleting
 
     asyncio.run(asyncio.wait_for(run(), 30))
+
+
+async def assert_converged(laptop: Peer, server: Peer) -> dict[str, list[str]]:
+    """Three cycles later both devices hold the same sessions, in the same order."""
+    for _ in range(3):
+        await sync_cycle(laptop, server)
+    assert await laptop.sync.count_pending_push() == 0
+    here, there = await timelines(laptop), await timelines(server)
+    assert here == there
+    for session in await laptop.sessions.list():
+        entries = await laptop.entries.list(session.id)
+        assert entries == await server.entries.list(session.id)
+        assert await side_texts(laptop, session.id) == await side_texts(
+            server, session.id
+        )
+    return here
+
+
+@pytest.mark.parametrize(
+    ("laptop_cut", "server_cut", "expected", "sent_before"),
+    [
+        (2, 1, {"": ["A", "S"], " (Laptop copy)": ["A", "B", "L"]}, 0),
+        (2, 1, {"": ["A", "S"], " (Laptop copy)": ["A", "B", "L"]}, 1),
+        (2, 2, {"": ["A", "B", "S"], " (Laptop copy)": ["A", "B", "L"]}, 0),
+        (None, 1, {"": ["A", "S"], " (Laptop copy)": ["A", "B", "C", "L"]}, 0),
+        (1, 2, {"": ["A", "L"], " (Conflict copy)": ["A", "B", "S"]}, 0),
+    ],
+)
+def test_a_server_rewind_the_laptop_has_not_pulled_holds_back_its_push(
+    tmp_path: Path,
+    laptop_cut: int | None,
+    server_cut: int,
+    expected: dict[str, list[str]],
+    sent_before: int,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, entries = await lesson(laptop, "A", "B", "C")
+            await sync_cycle(laptop, server)
+            if laptop_cut is not None:
+                await rewind(laptop, sid, entries[laptop_cut].entry_id, "r-laptop")
+            await add(laptop, sid, "L")
+            await pull(laptop, server)
+            if sent_before:
+                await push(laptop, server, limit=1, batches=sent_before)
+            await rewind(server, sid, entries[server_cut].entry_id, "r-server")
+            await add(server, sid, "S")
+            await push(laptop, server, limit=1)
+            assert (await timelines(server))["Lesson"][-1] == "S"
+            assert await laptop.sync.count_pending_push() > 0
+            titled = {f"Lesson{label}": words for label, words in expected.items()}
+            assert await assert_converged(laptop, server) == titled
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("laptop_rewinds", [False, True])
+@pytest.mark.parametrize("server_cut", [0, 1])
+def test_a_side_rewind_the_laptop_has_not_pulled_holds_back_its_push(
+    tmp_path: Path, laptop_rewinds: bool, server_cut: int
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, [first] = await lesson(laptop, "One")
+            thread = SideThread(id="a", anchor=SideAnchor(entry_id=first.entry_id))
+            asked = [SideExchange(role="user", text=t) for t in ("Q1", "Q2")]
+            here, there = (SideChatsStore(p.database) for p in (laptop, server))
+            for exchange in asked:
+                await here.append(sid, thread, exchange)
+            await sync_cycle(laptop, server)
+
+            def cut(start: int) -> RemovedContent:
+                return RemovedContent(
+                    side_exchanges=[f"a:{e.id}" for e in asked[start:]]
+                )
+
+            if laptop_rewinds:
+                await RewindsStore(laptop.database).apply("r-laptop", sid, cut(1))
+            await here.append(sid, thread, SideExchange(role="user", text="L"))
+            await pull(laptop, server)
+            await RewindsStore(server.database).apply("r-server", sid, cut(server_cut))
+            await there.append(sid, thread, SideExchange(role="user", text="S"))
+            await push(laptop, server)
+            await assert_converged(laptop, server)
+            by_title = {s.title: s.id for s in await laptop.sessions.list()}
+            assert set(by_title) == {"Lesson", "Lesson (Conflict copy)"}
+            kept = [e.text for e in asked]
+            assert await side_texts(laptop, sid) == [[*kept[:server_cut], "S"]]
+            copy = by_title["Lesson (Conflict copy)"]
+            own = kept[:1] if laptop_rewinds else kept
+            assert await side_texts(laptop, copy) == [[*own, "L"]]
+
+    asyncio.run(run())
+
+
+def test_a_held_back_session_does_not_hold_back_another(tmp_path: Path):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, [_, second] = await lesson(laptop, "One", "Two")
+            other = await laptop.sessions.create("Other")
+            await sync_cycle(laptop, server)
+            await add(laptop, sid, "Held")
+            await laptop.entries.append(other.id, [UserEntry(text="Sent")])
+            await pull(laptop, server)
+            await rewind(server, sid, second.entry_id, "r1")
+            await push(laptop, server)
+            assert await timelines(server) == {"Lesson": ["One"], "Other": ["Sent"]}
+            assert (await assert_converged(laptop, server))["Other"] == ["Sent"]
+
+    asyncio.run(run())
+
+
+def test_work_for_a_lesson_deleted_after_the_pull_is_kept_in_a_copy(tmp_path: Path):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, _ = await lesson(laptop, "One")
+            await sync_cycle(laptop, server)
+            await add(laptop, sid, "Offline")
+            await pull(laptop, server)
+            await server.sessions.delete(sid)
+            await push(laptop, server)
+            expected = {"Lesson (Laptop copy)": ["One", "Offline"]}
+            assert await assert_converged(laptop, server) == expected
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("lost", ["request", "response"])
+def test_the_app_converges_when_a_push_meets_a_rewind_or_loses_its_response(
+    tmp_path: Path, lost: str
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            service = laptop_app.state.sync_service
+            await service.configure("http://server.local", token)
+            laptop, server = (
+                Peer(laptop_app.state.database),
+                Peer(server_app.state.database),
+            )
+            sid, [_, second, third] = await lesson(laptop, "A", "B", "C")
+            await service.sync_now()
+            await rewind(laptop, sid, third.entry_id, "r-laptop")
+            await add(laptop, sid, "L")
+            app, armed = httpx2.ASGITransport(app=server_app), [True]
+
+            async def handle(request: httpx2.Request) -> httpx2.Response:
+                if request.url.path != "/api/sync/push" or not armed:
+                    return await app.handle_async_request(request)
+                armed.clear()
+                if lost == "response":
+                    await app.handle_async_request(request)
+                    await add(server, sid, "S")
+                    raise httpx2.ReadError("connection lost", request=request)
+                await rewind(server, sid, second.entry_id, "r-server")
+                await add(server, sid, "S")
+                return await app.handle_async_request(request)
+
+            service._client_factory = lambda: httpx2.AsyncClient(
+                transport=httpx2.MockTransport(handle), trust_env=False
+            )
+            first = await service.sync_now()
+            assert first.status == ("offline" if lost == "response" else "idle")
+            for _ in range(2):
+                await service.sync_now()
+            assert await service.sync_store.count_pending_push() == 0
+            expected = (
+                {"Lesson": ["A", "B", "L", "S"]}
+                if lost == "response"
+                else {"Lesson": ["A", "S"], "Lesson (Laptop copy)": ["A", "B", "L"]}
+            )
+            assert await timelines(laptop) == await timelines(server) == expected
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("pulled_first", [False, True])
+@pytest.mark.parametrize("more_work", [False, True])
+@pytest.mark.parametrize(
+    "marker", ["settings-proposal-outcome", "graph-proposal-outcome"]
+)
+def test_a_local_decision_stays_with_its_card_when_the_server_replaced_later_history(
+    tmp_path: Path,
+    pulled_first: bool,
+    more_work: bool,
+    marker: Literal["settings-proposal-outcome", "graph-proposal-outcome"],
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, _ = await lesson(laptop, "A")
+            card, second = proposal_result(), UserEntry(text="B")
+            await laptop.entries.append(sid, [card, second])
+            await sync_cycle(laptop, server)
+            outcome = decided()
+            outcome.marker_type = marker
+            await laptop.entries.append(sid, [outcome])
+            if more_work:
+                await add(laptop, sid, "L")
+            if pulled_first:
+                await pull(laptop, server)
+            await rewind(server, sid, second.entry_id, "r1")
+            [replacement] = await add(server, sid, "S")
+            if pulled_first:
+                await push(laptop, server)
+            copies = {"Lesson (Laptop copy)": ["A", "B", "L"]} if more_work else {}
+            timeline = await assert_converged(laptop, server)
+            assert timeline == {"Lesson": ["A", "S"], **copies}
+            ids = [entry.entry_id for entry in await server.entries.list(sid)]
+            assert ids[1:] == [card.entry_id, replacement.entry_id, outcome.entry_id]
+
+    asyncio.run(run())
+
+
+def test_the_server_decision_on_a_card_wins_over_an_unpushed_one(tmp_path: Path):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, _ = await lesson(laptop, "A")
+            await laptop.entries.append(sid, [proposal_result()])
+            await sync_cycle(laptop, server)
+            for peer, content in ((laptop, "dismissed"), (server, "applied")):
+                outcome = decided().model_copy(
+                    update={"entry_id": "outcome", "content": content}
+                )
+                await peer.entries.append(sid, [outcome])
+            assert set(await assert_converged(laptop, server)) == {
+                "Lesson",
+                "Lesson (Laptop copy)",
+            }
+            last = (await laptop.entries.list(sid))[-1]
+            assert isinstance(last, MarkerEntry) and last.content == "applied"
+
+    asyncio.run(run())

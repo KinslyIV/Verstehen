@@ -58,21 +58,33 @@ class Rewind(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+def decides_proposal(entry: Entry, kept: Sequence[Entry]) -> bool:
+    """Whether the entry is the learner's decision on a proposal that `kept` holds."""
+    if (
+        not isinstance(entry, MarkerEntry)
+        or entry.marker_type
+        not in ("settings-proposal-outcome", "graph-proposal-outcome")
+        or not isinstance(entry.details, dict)
+    ):
+        return False
+    call_id = entry.details.get("tool_call_id")
+    return any(
+        isinstance(other, ToolResultEntry) and other.tool_call_id == call_id
+        for other in kept
+    )
+
+
 def outlives_rewind(entry: Entry, kept: Sequence[Entry]) -> bool:
     """Whether a marker concerns only `kept` history: a checkpoint whose whole snapshot it holds,
     or the decision on a proposal it holds, which must not become open again."""
-    if not isinstance(entry, MarkerEntry) or not isinstance(entry.details, dict):
-        return False
-    if entry.marker_type == "compaction":
+    if (
+        isinstance(entry, MarkerEntry)
+        and entry.marker_type == "compaction"
+        and isinstance(entry.details, dict)
+    ):
         last = entry.details.get("last_summarized_entry_id")
         return any(other.entry_id == last for other in kept)
-    if entry.marker_type in ("settings-proposal-outcome", "graph-proposal-outcome"):
-        call_id = entry.details.get("tool_call_id")
-        return any(
-            isinstance(other, ToolResultEntry) and other.tool_call_id == call_id
-            for other in kept
-        )
-    return False
+    return decides_proposal(entry, kept)
 
 
 def discarded_tail(entries: Sequence[Entry], first_id: str) -> list[Entry]:
