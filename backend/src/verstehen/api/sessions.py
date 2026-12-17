@@ -85,6 +85,7 @@ class RewindInput(BaseModel):
     request_id: str = Field(min_length=1)
     target: RewindTarget
     version: str
+    extract_before_revert: bool = Field(default_factory=lambda: False)
 
 
 class RewindStale(ApiError):
@@ -92,6 +93,12 @@ class RewindStale(ApiError):
 
     code: Literal["rewind_stale"] = "rewind_stale"
     preview: RewindPreview
+
+
+class RewindExtractionFailed(ApiError):
+    """Extracting before the revert did not cover everything: nothing was deleted."""
+
+    code: Literal["extraction_failed"] = "extraction_failed"
 
 
 class NotRunning(BaseModel):
@@ -375,14 +382,21 @@ async def preview_rewind(
 @router.post(
     "/api/sessions/{session_id}/rewind",
     response_model=Ok,
-    responses={409: {"model": RewindStale | ApiError}, 503: {"model": ApiError}},
+    responses={
+        409: {"model": RewindStale | RewindExtractionFailed | ApiError},
+        503: {"model": ApiError},
+    },
 )
 async def rewind_session(
     session_id: str, body: RewindInput, rewind_service: RewindServiceDependency
 ):
     result = require_accepted(
         await rewind_service.rewind(
-            session_id, body.request_id, body.target, body.version
+            session_id,
+            body.request_id,
+            body.target,
+            body.version,
+            body.extract_before_revert,
         )
     )
     if isinstance(result, StaleRewind):

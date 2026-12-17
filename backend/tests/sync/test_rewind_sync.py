@@ -1,9 +1,12 @@
 import asyncio
+from functools import partial
 from pathlib import Path
 
 import pytest
 
+from backend.tests.sync.test_sync import two_backends
 from backend.tests.sync.test_sync_store import Peer, sync_cycle, texts, two_peers
+from verstehen.graph.merge import EmissionStats
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.entries import (
     AssistantEntry,
@@ -11,8 +14,10 @@ from verstehen.store.entries import (
     MarkerEntry,
     TextPart,
     ToolCallPart,
+    ToolResultEntry,
     UserEntry,
 )
+from verstehen.store.graph import GraphNode, GraphStore
 from verstehen.store.jobs import JobDelivery, JobPatch, JobsStore
 from verstehen.store.rewinds import RemovedContent, RewindsStore, discarded_tail
 from verstehen.store.side_chats import (
@@ -380,3 +385,273 @@ def test_a_checkpoint_outlives_a_rewind_only_when_its_whole_snapshot_does():
     entries: list[Entry] = [first, second, early, third, late]
     assert discarded_tail(entries, second.entry_id) == [second, third, late]
     assert discarded_tail(entries, third.entry_id) == [third]
+
+
+async def side_texts(peer: Peer, session_id: str) -> list[list[str]]:
+    threads = await SideChatsStore(peer.database).list(session_id)
+    return [[message.text for message in thread.messages] for thread in threads]
+
+
+def test_two_replacements_of_the_same_message_converge_with_one_in_a_copy(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, [_, second] = await lesson(laptop, "One", "Two")
+            await sync_cycle(laptop, server)
+            for peer, word in ((laptop, "Laptop"), (server, "Server")):
+                await rewind(peer, sid, second.entry_id, f"r-{word}")
+                await add(peer, sid, word)
+            for _ in range(3):
+                await sync_cycle(laptop, server)
+            expected = {
+                "Lesson": ["One", "Server"],
+                "Lesson (Laptop copy)": ["One", "Laptop"],
+            }
+            assert await timelines(laptop) == expected
+            assert await timelines(server) == expected
+            assert await laptop.entries.list(sid) == await server.entries.list(sid)
+
+    asyncio.run(run())
+
+
+def test_a_draft_rewound_before_the_replacements_does_not_hide_the_remote_one(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, _ = await lesson(laptop, "One")
+            await sync_cycle(laptop, server)
+            [draft] = await add(laptop, sid, "Never pushed")
+            await rewind(laptop, sid, draft.entry_id, "r1")
+            await add(laptop, sid, "Laptop")
+            await add(server, sid, "Server")
+            for _ in range(3):
+                await sync_cycle(laptop, server)
+            assert await timelines(laptop) == await timelines(server)
+            assert (await timelines(laptop))["Lesson"] == ["One", "Server"]
+
+    asyncio.run(run())
+
+
+def test_two_replacements_of_the_same_side_question_converge_with_one_in_a_copy(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, [first] = await lesson(laptop, "One")
+            anchor = SideAnchor(entry_id=first.entry_id)
+            thread, other = (SideThread(id=i, anchor=anchor) for i in ("a", "b"))
+            kept, question = (SideExchange(role="user", text=t) for t in ("Q1", "Q2"))
+            side = SideChatsStore(laptop.database)
+            for exchange in (kept, question):
+                await side.append(sid, thread, exchange)
+            await sync_cycle(laptop, server)
+            gone = RemovedContent(side_exchanges=[f"a:{question.id}"])
+            for peer, word in ((laptop, "Laptop"), (server, "Server")):
+                await RewindsStore(peer.database).apply(f"r-{word}", sid, gone)
+                await SideChatsStore(peer.database).append(
+                    sid, thread, SideExchange(role="user", text=word)
+                )
+            await side.append(sid, other, SideExchange(role="user", text="Unrelated"))
+            await add(laptop, sid, "Unrelated message")
+            for _ in range(3):
+                await sync_cycle(laptop, server)
+            for peer in (laptop, server):
+                by_title = {s.title: s.id for s in await peer.sessions.list()}
+                assert set(by_title) == {"Lesson", "Lesson (Conflict copy)"}
+                assert await side_texts(peer, sid) == [["Q1", "Server"], ["Unrelated"]]
+                copy = by_title["Lesson (Conflict copy)"]
+                assert await side_texts(peer, copy) == [["Q1", "Laptop"], ["Unrelated"]]
+                assert (await timelines(peer))["Lesson"] == ["One", "Unrelated message"]
+
+    asyncio.run(run())
+
+
+def proposal_result() -> ToolResultEntry:
+    return ToolResultEntry(
+        tool_call_id="p", tool_name="propose_settings_change", text="Shown"
+    )
+
+
+def decided(call_id: str = "p") -> MarkerEntry:
+    return MarkerEntry(
+        marker_type="settings-proposal-outcome",
+        content="applied",
+        details={"tool_call_id": call_id, "items": []},
+    )
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_a_remote_decision_on_a_surviving_proposal_reaches_the_rewinding_device(
+    tmp_path: Path, replaced: bool
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, _ = await lesson(laptop, "One")
+            proposal, second, outcome = (
+                proposal_result(),
+                UserEntry(text="Two"),
+                decided(),
+            )
+            await laptop.entries.append(sid, [proposal, second])
+            await sync_cycle(laptop, server)
+            await rewind(laptop, sid, second.entry_id, "r1")
+            if replaced:
+                await add(laptop, sid, "Better")
+            await server.entries.append(sid, [outcome])
+            for _ in range(3):
+                await sync_cycle(laptop, server)
+            entries = await laptop.entries.list(sid)
+            assert entries == await server.entries.list(sid)
+            assert [entry.entry_id for entry in entries][1:] == [
+                proposal.entry_id,
+                outcome.entry_id,
+            ]
+            copies = {"Lesson (Laptop copy)": ["One", "Better"]} if replaced else {}
+            assert await timelines(laptop) == {"Lesson": ["One"], **copies}
+            assert await timelines(server) == await timelines(laptop)
+
+    asyncio.run(run())
+
+
+async def stored_payloads(peer: Peer) -> str:
+    async with peer.database.read() as connection:
+        rows = await connection.execute_fetchall("SELECT payload FROM sync_log")
+    return "".join(row[0] for row in rows)
+
+
+def test_rewound_content_leaves_the_change_log_of_every_device(tmp_path: Path):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, [_, second] = await lesson(laptop, "Kept words", "Secret message")
+            thread = SideThread(
+                id="side_x",
+                anchor=SideAnchor(entry_id=second.entry_id, block_text="Secret anchor"),
+            )
+            await SideChatsStore(laptop.database).append(
+                sid, thread, SideExchange(role="user", text="Secret question")
+            )
+            unpushed = await laptop.sync.list_pending_push()
+            await sync_cycle(laptop, server)
+            before = [await stored_payloads(peer) for peer in (laptop, server)]
+            assert all("Secret" in payloads for payloads in before)
+
+            await rewind(laptop, sid, second.entry_id, "r1")
+            assert "Secret" not in await stored_payloads(laptop)
+            await sync_cycle(laptop, server)
+            device = await laptop.sync.device_id()
+            # A retried push keeps its first answer and stores nothing again.
+            *_, retried = await server.sync.apply_server_push(
+                unpushed, origin_device_id=device
+            )
+            assert len(retried.accepted_changes) == len(unpushed)
+            late = [
+                change.model_copy(update={"origin_seq": change.origin_seq + 500})
+                for change in unpushed
+            ]
+            await server.sync.apply_server_push(late, origin_device_id=device)
+            for peer in (laptop, server):
+                payloads = await stored_payloads(peer)
+                assert "Secret" not in payloads and "Kept words" in payloads
+
+            await add(laptop, sid, "After")
+            await sync_cycle(laptop, server)
+            assert await timelines(server) == {"Lesson": ["Kept words", "After"]}
+            changes, *_ = await server.sync.list_changes_since(0)
+            assert all(change.payload for change in changes)
+
+    asyncio.run(run())
+
+
+def test_a_conflict_copy_still_reaches_other_devices_after_the_log_is_emptied(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, [_, second] = await lesson(laptop, "One", "Two")
+            await sync_cycle(laptop, server)
+            await rewind(laptop, sid, second.entry_id, "r1")
+            [unseen] = await add(server, sid, "Three")
+            for _ in range(2):
+                await sync_cycle(laptop, server)
+            copied = (await timelines(laptop))["Lesson (Conflict copy)"]
+            assert copied == ["One", "Two", "Three"]
+            async with server.database.read() as connection:
+                rows = await connection.execute_fetchall(
+                    "SELECT payload FROM sync_log WHERE entity_id IN (?, ?)",
+                    (second.entry_id, unseen.entry_id),
+                )
+            assert [row[0] for row in rows] == ["{}", "{}"]
+
+    asyncio.run(run())
+
+
+def graph_node(node_id: str) -> GraphNode:
+    return GraphNode(
+        id=node_id, name=node_id, statement=node_id, created_at="2026-12-17T00:00:00Z"
+    )
+
+
+@pytest.mark.parametrize("receiver", ["laptop", "server"])
+@pytest.mark.parametrize("stubborn", [False, True])
+def test_a_synced_rewind_first_ends_the_extraction_of_the_deleted_history(
+    tmp_path: Path, receiver: str, stubborn: bool
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            sync_service = laptop_app.state.sync_service
+            await sync_service.configure("http://server.local", token)
+            laptop, server = (
+                Peer(laptop_app.state.database),
+                Peer(server_app.state.database),
+            )
+            sid, [_, second] = await lesson(laptop, "One", "Two")
+            await sync_service.sync_now()
+            here, there = (laptop, server) if receiver == "laptop" else (server, laptop)
+            state = (laptop_app if receiver == "laptop" else server_app).state
+            extraction, graph_store = (
+                state.extraction_service,
+                GraphStore(here.database),
+            )
+            first_saved, release = asyncio.Event(), asyncio.Event()
+            seen_at_merge: list[list[str]] = []
+
+            async def save(node_id: str) -> None:
+                async with graph_store.transaction() as ledger:
+                    ledger.nodes.append(graph_node(node_id))
+
+            async def batches() -> EmissionStats:
+                await save("n_first")
+                first_saved.set()
+                try:
+                    await release.wait()
+                except asyncio.CancelledError:
+                    if not stubborn:
+                        raise
+                    await release.wait()
+                await save("n_second")
+                seen_at_merge.append(texts(await here.entries.list(sid)))
+                return EmissionStats()
+
+            if stubborn:
+                extraction.deleting_source = partial(
+                    extraction.deleting_source, timeout=0.01
+                )
+            running = extraction.launch(sid, batches)
+            await first_saved.wait()
+            await rewind(there, sid, second.entry_id, "r1")
+            await sync_service.sync_now()
+            if stubborn:
+                assert texts(await here.entries.list(sid)) == ["One", "Two"]
+            release.set()
+            await asyncio.wait([running])
+            await sync_service.sync_now()
+
+            assert texts(await here.entries.list(sid)) == ["One"]
+            nodes = [node.id for node in (await graph_store.read()).nodes]
+            assert nodes == (["n_first", "n_second"] if stubborn else ["n_first"])
+            assert seen_at_merge == ([["One", "Two"]] if stubborn else [])
+            assert not extraction.deleting
+
+    asyncio.run(asyncio.wait_for(run(), 30))

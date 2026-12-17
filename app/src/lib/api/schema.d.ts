@@ -3776,6 +3776,20 @@ export interface components {
 			 */
 			rows: number;
 		};
+		/**
+		 * RewindExtractionFailed
+		 * @description Extracting before the revert did not cover everything: nothing was deleted.
+		 */
+		RewindExtractionFailed: {
+			/** Error */
+			error: string;
+			/**
+			 * Code
+			 * @default extraction_failed
+			 * @constant
+			 */
+			code: 'extraction_failed';
+		};
 		/** RewindInput */
 		RewindInput: {
 			/** Request Id */
@@ -3783,10 +3797,13 @@ export interface components {
 			target: components['schemas']['RewindTarget'];
 			/** Version */
 			version: string;
+			/** Extract Before Revert */
+			extract_before_revert?: boolean;
 		};
 		/**
 		 * RewindPreview
 		 * @description What reverting deletes; `version` names exactly that, so a changed history needs a new look.
+		 *     `unextracted_count` is outside it: extraction may lower the count without changing the history.
 		 */
 		RewindPreview: {
 			/** Version */
@@ -3826,6 +3843,11 @@ export interface components {
 			 * @default false
 			 */
 			stops_reply: boolean;
+			/**
+			 * Unextracted Count
+			 * @default 0
+			 */
+			unextracted_count: number;
 		};
 		/**
 		 * RewindStale
@@ -8428,7 +8450,9 @@ export interface operations {
 				};
 				content: {
 					'application/json':
-						components['schemas']['RewindStale'] | components['schemas']['ApiError'];
+						| components['schemas']['RewindStale']
+						| components['schemas']['RewindExtractionFailed']
+						| components['schemas']['ApiError'];
 				};
 			};
 			/** @description Validation Error */

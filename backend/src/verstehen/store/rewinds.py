@@ -12,10 +12,15 @@ from verstehen.store.entries import (
     Entry,
     MarkerEntry,
     ToolCallPart,
+    ToolResultEntry,
     delivered_job_id,
 )
 from verstehen.store.jobs import redeliver
-from verstehen.store.sync_log import append_sync_log, record_tombstone
+from verstehen.store.sync_log import (
+    append_sync_log,
+    record_tombstone,
+    redact_rewound,
+)
 
 
 class RemovedContent(BaseModel):
@@ -53,20 +58,28 @@ class Rewind(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
-def discarded_tail(entries: Sequence[Entry], first_id: str) -> list[Entry]:
-    """Everything from `first_id` on, except checkpoints whose whole snapshot survives."""
-    start = next(i for i, entry in enumerate(entries) if entry.entry_id == first_id)
-    kept = {entry.entry_id for entry in entries[:start]}
-    return [
-        entry
-        for entry in entries[start:]
-        if not (
-            isinstance(entry, MarkerEntry)
-            and entry.marker_type == "compaction"
-            and isinstance(entry.details, dict)
-            and entry.details.get("last_summarized_entry_id") in kept
+def outlives_rewind(entry: Entry, kept: Sequence[Entry]) -> bool:
+    """Whether a marker concerns only `kept` history: a checkpoint whose whole snapshot it holds,
+    or the decision on a proposal it holds, which must not become open again."""
+    if not isinstance(entry, MarkerEntry) or not isinstance(entry.details, dict):
+        return False
+    if entry.marker_type == "compaction":
+        last = entry.details.get("last_summarized_entry_id")
+        return any(other.entry_id == last for other in kept)
+    if entry.marker_type in ("settings-proposal-outcome", "graph-proposal-outcome"):
+        call_id = entry.details.get("tool_call_id")
+        return any(
+            isinstance(other, ToolResultEntry) and other.tool_call_id == call_id
+            for other in kept
         )
-    ]
+    return False
+
+
+def discarded_tail(entries: Sequence[Entry], first_id: str) -> list[Entry]:
+    """Everything from `first_id` on, except markers that concern only the history before it."""
+    start = next(i for i, entry in enumerate(entries) if entry.entry_id == first_id)
+    kept = entries[:start]
+    return [entry for entry in entries[start:] if not outlives_rewind(entry, kept)]
 
 
 def unused_id(entry_id: str, removed: RemovedContent) -> str:
@@ -178,6 +191,7 @@ async def delete_content(
                 entity_id=entity_id,
                 origin_device_id=origin_device_id,
             )
+    await redact_rewound(connection, session_id)
     for job_id in sorted(redelivered):
         await redeliver(connection, job_id, log_sync=log_sync)
 

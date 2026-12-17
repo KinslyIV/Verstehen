@@ -613,6 +613,7 @@ def create_app(
                 images_lock=images_lock,
                 release_code_sessions=session_service.release_deleted_code_sessions,
                 forget_rewound=rewind_service.forget,
+                receive_rewinds=rewind_service.receiving,
             )
             server_proxy = ServerProxy(sync_service)
             server_install_service = ServerInstallService(sync_store, sync_service)

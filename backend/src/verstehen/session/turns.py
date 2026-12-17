@@ -633,7 +633,7 @@ class TurnService:
                 and not any(isinstance(entry, UserEntry) for entry in state.entries)
                 and linked_station(state.entries) is None
             ):
-                self.title_service.start(state.session_id, opening.text)
+                self.title_service.start(state.session_id, opening)
             state.entries.extend(appends)
             state.runtime.delivery.discard(entry.entry_id for entry in appends)
             self.notify_changed(state.session_id)

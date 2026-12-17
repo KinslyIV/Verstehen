@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
 from verstehen.api.sessions import ApiError, Ok
+from verstehen.session.rewind import RewindService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.store.sync import (
     AcceptedChange,
@@ -147,6 +148,7 @@ async def sync_push(
     data_dir = request.app.state.data_dir
     runtimes: RuntimeRegistry = request.app.state.runtimes
     prompt_lock: asyncio.Lock = request.app.state.prompt_lock
+    rewind_service: RewindService = request.app.state.rewind_service
     origin_device_id = str(request.state.device_id)
     write_winners, rollback_winners = make_prompt_tx_hooks(data_dir)
 
@@ -155,8 +157,12 @@ async def sync_push(
         async with (
             prompt_lock,
             lock_sync_sessions(runtimes, push.session_ids) as busy_sessions,
+            rewind_service.receiving(
+                [c for c in push.changes if c.session_id not in busy_sessions]
+            ) as winding_down,
             request.app.state.prompt_edit_lock,
         ):
+            busy_sessions |= winding_down
             tombstoned = await sync_store.tombstoned_sessions(push.session_ids)
             applicable = _applicable_changes(push.changes, tombstoned, busy_sessions)
             image_refs = extract_image_refs(applicable, data_dir)
@@ -186,7 +192,7 @@ async def sync_push(
         )
 
     for session_id, removed in summary.rewound.items():
-        request.app.state.rewind_service.forget(session_id, removed)
+        rewind_service.forget(session_id, removed)
     emit_sync_notifications(request.app.state.notifications, summary)
 
     return PushResponse(

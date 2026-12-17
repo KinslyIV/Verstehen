@@ -3,17 +3,24 @@ import os
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import TextPart as ModelText
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from backend.tests.session.test_sessions_api import client_for
 from backend.tests.teaching.test_questions import ANSWER, PROBE
 from backend.tests.teaching.test_teaching_flow import ASSESSMENT, probe_assessment
 from verstehen.graph.merge import EmissionStats
 from verstehen.session.rewind import RewindTarget, StaleRewind
+from verstehen.sidechat.service import SideAskInput, SideChatRefused
 from verstehen.store.entries import (
     AssistantEntry,
     Entry,
@@ -679,3 +686,171 @@ def test_a_second_handoff_after_a_rewind_is_saved_under_a_fresh_id(tmp_path: Pat
         it.send("Teach again")
         until(lambda: "Second plan" in it.texts and not it.detail["turn_in_flight"])
         assert handoffs() == [f"steer_probe_{it.id}_2"]
+
+
+@pytest.mark.parametrize("kind", ["settings", "graph"])
+@pytest.mark.parametrize("decision", ["apply", "dismiss"])
+def test_a_proposal_decided_after_the_reverted_message_stays_decided(
+    tmp_path: Path, kind: str, decision: str
+):
+    with client_for(tmp_path) as client:
+        chat = client.post("/api/sessions", json={"kind": "chat"}).json()["id"]
+        it = Lesson(client, chat)
+        marker = f"{kind}-proposal-outcome"
+        proposal = ToolResultEntry(
+            tool_call_id="p",
+            tool_name="propose_graph_changes"
+            if kind == "graph"
+            else "propose_settings_change",
+            text="Shown",
+            details={"summary": "Change", "items": []},
+        )
+        later = UserEntry(text="Later")
+        outcome = MarkerEntry(
+            entry_id=f"{kind}_outcome_{chat}_p",
+            marker_type=f"{kind}-proposal-outcome",  # type: ignore[arg-type]
+            content=decision,
+            details={"tool_call_id": "p", "items": []},
+        )
+        it.seed(UserEntry(text="One"), proposal, later, said("B"), outcome)
+        assert it.revert(later.entry_id)["messages"] == 2
+        assert entry_ids(it)[1:] == ids([proposal, outcome])
+        assert it.entries[-1]["marker_type"] == marker and it.detail["awaiting_learner"]
+        url = f"{it.url}/{kind}-proposals/p/{decision}"
+        again = client.post(url, json={"item_ids": ["x"]})
+        assert again.status_code == 409 and "already" in again.json()["error"]
+        it.revert(it.entries[0]["entry_id"], request_id="all")
+        assert it.entries == []
+
+
+def ask_body(entry_id: str, request_id: str) -> SideAskInput:
+    anchor = {"entry_id": entry_id}
+    return SideAskInput.model_validate(
+        {"anchor": anchor, "text": "Why?", "request_id": request_id}
+    )
+
+
+def slow_extraction(it: Lesson) -> tuple[asyncio.Event, asyncio.Event]:
+    """Extraction that ends only once released, so a rewind stays in its wind-down."""
+    winding_down, release = asyncio.Event(), asyncio.Event()
+
+    async def extract() -> EmissionStats:
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            winding_down.set()
+            await release.wait()
+        return EmissionStats()
+
+    it.state.extraction_service.launch(it.id, extract)
+    return winding_down, release
+
+
+def test_no_side_question_joins_deleted_history_while_a_rewind_winds_down(
+    tmp_path: Path,
+):
+    answer = {"role": "sideQuestion", "text": "Because"}
+    with lesson(tmp_path, answer) as it:
+        kept, gone, second = said("A"), said("B"), UserEntry(text="Two")
+        it.seed(UserEntry(text="One"), kept, second, gone)
+        version = it.preview(second.entry_id)["version"]
+
+        async def race() -> list[object]:
+            winding_down, release = slow_extraction(it)
+            await asyncio.sleep(0)
+            rewinding = asyncio.create_task(
+                it.state.rewind_service.rewind(
+                    it.id, "r1", RewindTarget(entry_id=second.entry_id), version
+                )
+            )
+            await winding_down.wait()
+            service = it.state.side_chat_service
+            asked = [
+                await service.ask(it.id, ask_body(entry.entry_id, f"ask-{i}"))
+                for i, entry in enumerate((gone, kept))
+            ]
+            release.set()
+            assert await rewinding is None
+            await service.settled(it.id, f"side_{kept.entry_id}")
+            return asked
+
+        refused, accepted = it.call(race)
+        assert isinstance(refused, SideChatRefused) and refused.status == 409
+        assert isinstance(accepted, SideThread)
+        assert it.texts == ["One", "A"]
+        assert it.threads() == {f"side_{kept.entry_id}": ["Why?", "Because"]}
+        assert it.state.side_chat_service.reservations == {}
+
+
+@pytest.mark.parametrize("main", [True, False])
+def test_learner_work_that_arrives_during_the_wind_down_needs_a_new_confirmation(
+    tmp_path: Path, main: bool
+):
+    with lesson(tmp_path) as it:
+        message, reply = UserEntry(text="One"), said("A")
+        it.seed(message, reply)
+        question = SideExchange(role="user", text="Why?")
+        thread = it.side("side_a", reply.entry_id, question)
+        target = (message.entry_id, None) if main else (question.id, "side_a")
+        version = it.preview(*target)["version"]
+        service = it.state.rewind_service
+        stop = service.stop_side_answers
+
+        async def stop_while_work_arrives(session_id: str, threads: set[str]) -> None:
+            await stop(session_id, threads)
+            arrived = SideExchange(role="user", text="From the phone")
+            await it.side_store.append(session_id, thread, arrived)
+
+        service.stop_side_answers = stop_while_work_arrives
+        refused = it.confirm({"version": version}, *target)
+        assert refused.status_code == 409
+        assert refused.json()["code"] == "rewind_stale"
+        assert refused.json()["preview"]["side_messages"] == 2
+        assert it.texts == ["One", "A"]
+        assert it.threads() == {"side_a": ["Why?", "From the phone"]}
+
+        service.stop_side_answers = stop
+        assert it.confirm(refused.json()["preview"], *target).status_code == 200
+        assert it.threads() == ({} if main else {"side_a": []})
+
+
+def test_a_late_title_of_a_reverted_first_message_is_dropped(tmp_path: Path):
+    with lesson(tmp_path, {"text": "Hello"}, {"text": "Hello again"}) as it:
+        titles = it.state.turn_service.title_service
+        releases: dict[str, asyncio.Event] = {}
+        generate = titles.generate
+
+        async def held(session_id: str, first_message: UserEntry) -> None:
+            releases[first_message.text] = asyncio.Event()
+            await generate(session_id, first_message)
+
+        async def title(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            text = next(text for text in releases if text in str(messages))
+            await releases[text].wait()
+            return ModelResponse(parts=[ModelText(f"About {text}")])
+
+        async def finish(text: str) -> None:
+            releases[text].set()
+            while any(not task.done() for task in titles.tasks) and all(
+                event.is_set() for event in releases.values()
+            ):
+                await asyncio.sleep(0.01)
+
+        async def resolve(role: str) -> Any:
+            resolved = await resolver(role)
+            return replace(resolved, model=FunctionModel(title))
+
+        resolver = titles.resolver_service.resolve
+        titles.generate = held
+        titles.resolver_service = SimpleNamespace(resolve=resolve)
+        it.send("Geometry")
+        it.settle()
+        until(lambda: "Geometry" in releases)
+        it.revert(it.entries[0]["entry_id"])
+        it.send("Algebra")
+        it.settle()
+        until(lambda: "Algebra" in releases)
+        it.call(finish, "Algebra")
+        until(lambda: it.detail["title"] == "About Algebra")
+        it.call(finish, "Geometry")
+        assert it.detail["title"] == "About Algebra"

@@ -32,6 +32,17 @@ SESSION_OWNED_ENTITIES = frozenset(
     }
 )
 
+REWOUND_SYNC_LOG_PREDICATE = (
+    "(sync_log.entity IN "
+    "('entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
+    "AND EXISTS (SELECT 1 FROM sync_tombstones t WHERE "
+    "(t.entity = CASE sync_log.entity WHEN 'artifact_view' THEN 'entry' ELSE sync_log.entity END "
+    "AND t.entity_id = sync_log.entity_id) "
+    "OR (sync_log.entity = 'side_exchange' AND t.entity = 'side_thread' "
+    "AND t.entity_id = substr(sync_log.entity_id, 1, instr(sync_log.entity_id, ':') - 1))))"
+)
+"""SQL that matches the stored changes of content a rewind deleted."""
+
 ACTIVE_SYNC_LOG_PREDICATE = (
     "NOT (sync_log.entity IN "
     "('session', 'entry', 'side_thread', 'side_exchange', 'job', 'artifact_view', 'rewind') "
@@ -39,13 +50,7 @@ ACTIVE_SYNC_LOG_PREDICATE = (
     "AND sync_log.session_id IS NOT NULL "
     "AND EXISTS (SELECT 1 FROM sync_tombstones t "
     "WHERE t.entity = 'session' AND t.entity_id = sync_log.session_id)) "
-    "AND NOT (sync_log.entity IN "
-    "('entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
-    "AND EXISTS (SELECT 1 FROM sync_tombstones t WHERE "
-    "(t.entity = CASE sync_log.entity WHEN 'artifact_view' THEN 'entry' ELSE sync_log.entity END "
-    "AND t.entity_id = sync_log.entity_id) "
-    "OR (sync_log.entity = 'side_exchange' AND t.entity = 'side_thread' "
-    "AND t.entity_id = substr(sync_log.entity_id, 1, instr(sync_log.entity_id, ':') - 1))))"
+    f"AND NOT {REWOUND_SYNC_LOG_PREDICATE}"
 )
 """SQL that hides rows of a deleted session or rewound content; they stay stored so origin sequences never repeat."""
 
@@ -128,6 +133,15 @@ async def append_sync_log(
     await cursor.close()
     assert change_seq is not None
     return int(change_seq)
+
+
+async def redact_rewound(connection: Connection, session_id: str) -> None:
+    """Empty the stored payloads of rewound content. The rows stay, so sequences and retries still work."""
+    await connection.execute(
+        "UPDATE sync_log SET payload = '{}' WHERE session_id = ? AND payload != '{}' "
+        f"AND {REWOUND_SYNC_LOG_PREDICATE}",
+        (session_id,),
+    )
 
 
 async def is_code_session(connection: Connection, session_id: str) -> bool:

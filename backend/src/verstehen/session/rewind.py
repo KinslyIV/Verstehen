@@ -2,21 +2,22 @@ import asyncio
 import hashlib
 import json
 import os
-from collections.abc import Iterable, Sequence
-from contextlib import suppress
+from collections.abc import AsyncGenerator, Iterable, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from weakref import WeakValueDictionary
 
 from pydantic import BaseModel, Field
 
+from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.jobs.runner import JobRunner
 from verstehen.session.antigravity import AntigravityService
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, SessionRuntime, TurnRun
-from verstehen.sidechat.service import SideChatService
+from verstehen.sidechat.service import SideChatService, SideReservation
 from verstehen.store.entries import (
     AssistantEntry,
     EntriesStore,
@@ -28,7 +29,8 @@ from verstehen.store.entries import (
     learner_images,
 )
 from verstehen.store.rewinds import RemovedContent, RewindsStore, discarded_tail
-from verstehen.store.sessions import SessionsStore
+from verstehen.store.sessions import Session, SessionsStore
+from verstehen.store.sync import SyncChange, incoming_rewinds
 from verstehen.teaching.practice.state import pending_problem_dismissal_of
 from verstehen.teaching.questions.inputs import QUESTION_KINDS
 
@@ -43,7 +45,8 @@ class RewindTarget(BaseModel):
 
 
 class RewindPreview(BaseModel):
-    """What reverting deletes; `version` names exactly that, so a changed history needs a new look."""
+    """What reverting deletes; `version` names exactly that, so a changed history needs a new look.
+    `unextracted_count` is outside it: extraction may lower the count without changing the history."""
 
     version: str
     messages: int = 0
@@ -53,6 +56,7 @@ class RewindPreview(BaseModel):
     jobs: int = 0
     queued: int = 0
     stops_reply: bool = False
+    unextracted_count: int = 0
 
 
 @dataclass
@@ -62,9 +66,13 @@ class StaleRewind:
 
 @dataclass
 class Affected:
-    """One rewind's content, as the session stands now. `run` is the lesson turn it stops."""
+    """One rewind's content, as the session stands now. `run` is the lesson turn it stops,
+    `learner` the learner's own work in it, `unextracted` the teaching the graph lacks."""
 
     preview: RewindPreview
+    side: SideReservation = field(default_factory=SideReservation)
+    learner: set[str] = field(default_factory=set)
+    unextracted: set[str] = field(default_factory=set)
     removed: RemovedContent = field(default_factory=RemovedContent)
     images: list[UserImage] = field(default_factory=list)
     run: TurnRun | None = None
@@ -164,9 +172,15 @@ class RewindService:
             return affected if isinstance(affected, Refused) else affected.preview
 
     async def rewind(
-        self, session_id: str, request_id: str, target: RewindTarget, version: str
+        self,
+        session_id: str,
+        request_id: str,
+        target: RewindTarget,
+        version: str,
+        extract: bool = False,
     ) -> None | StaleRewind | Refused:
-        """Apply a confirmed rewind once; repeating its `request_id` succeeds without deleting more."""
+        """Apply a confirmed rewind once; repeating its `request_id` succeeds without deleting more.
+        With `extract`, the graph first learns the discarded teaching, or nothing is deleted."""
         runtime = self.runtimes.get(session_id)
         lock = self._locks.setdefault(session_id, asyncio.Lock())
         async with lock:
@@ -194,11 +208,20 @@ class RewindService:
                         await self.save(session_id, request_id, affected)
                         return None
                     runtime.rewinding = target.thread_id is None
+                    self.side_chat_service.reserve(session_id, affected.side)
                     break
             try:
-                result = await self.apply(session_id, request_id, target, affected)
+                refused = (
+                    await self.extract(session_id, target, affected)
+                    if extract and target.thread_id is None
+                    else None
+                )
+                result = refused or await self.apply(
+                    session_id, request_id, target, affected, extract
+                )
             finally:
                 runtime.rewinding = False
+                self.side_chat_service.release(session_id)
                 self.announce(session_id)
             return result
 
@@ -208,24 +231,47 @@ class RewindService:
             await asyncio.wait([runtime.compaction])
         await runtime.handoff_ready.wait()
 
+    async def extract(
+        self, session_id: str, target: RewindTarget, affected: Affected
+    ) -> Refused | None:
+        """Extract the teaching about to be deleted. A running reply ends first, so it is included."""
+        try:
+            if affected.unextracted:
+                await self.extraction_service.check_ready()
+            if affected.run is not None:
+                affected.run.abort()
+                await affected.run.closed()
+            async with self.runtimes.get(session_id).lock:
+                now = await self.affected(session_id, target)
+            await self.extraction_service.extract_entries(
+                session_id,
+                affected.unextracted
+                | (set() if isinstance(now, Refused) else now.unextracted),
+            )
+        except GraphRefused as error:
+            return extraction_failed(str(error))
+        return None
+
     async def apply(
-        self, session_id: str, request_id: str, target: RewindTarget, affected: Affected
-    ) -> None | Refused:
+        self,
+        session_id: str,
+        request_id: str,
+        target: RewindTarget,
+        affected: Affected,
+        extracted: bool,
+    ) -> None | StaleRewind | Refused:
         """Wind down what depends on the history, then delete it in one transaction."""
         runtime, threads = (
             self.runtimes.get(session_id),
             threads_of(affected.removed),
         )
         if target.thread_id is not None:
-            async with self.side_chat_service.reverting(session_id, threads):
-                await self.stop_side_answers(session_id, threads)
-                async with runtime.lock:
-                    await self.finish(session_id, request_id, target, affected)
-            return None
-        async with (
-            self.extraction_service.deleting_source(session_id) as wound_down,
-            self.side_chat_service.reverting(session_id, threads),
-        ):
+            await self.stop_side_answers(session_id, threads)
+            async with runtime.lock:
+                return await self.finish(
+                    session_id, request_id, target, affected, False
+                )
+        async with self.extraction_service.deleting_source(session_id) as wound_down:
             if not wound_down:
                 return Refused(
                     503,
@@ -238,10 +284,12 @@ class RewindService:
                 await affected.run.closed()
             await self.stop_side_answers(session_id, threads)
             async with runtime.lock:
-                await self.finish(session_id, request_id, target, affected)
-        if self.antigravity_service is not None:
+                result = await self.finish(
+                    session_id, request_id, target, affected, extracted
+                )
+        if result is None and self.antigravity_service is not None:
             await self.antigravity_service.close_session(session_id)
-        return None
+        return result
 
     async def stop_side_answers(self, session_id: str, threads: set[str]) -> None:
         self.side_chat_service.discard(session_id, threads)
@@ -249,14 +297,49 @@ class RewindService:
             await self.side_chat_service.settled(session_id, thread_id)
 
     async def finish(
-        self, session_id: str, request_id: str, target: RewindTarget, before: Affected
-    ) -> None:
-        """Delete the confirmed content with everything the stopped work saved while it ended."""
+        self,
+        session_id: str,
+        request_id: str,
+        target: RewindTarget,
+        before: Affected,
+        extracted: bool,
+    ) -> None | StaleRewind | Refused:
+        """Delete the confirmed content with everything the stopped work saved while it ended.
+        Learner work that arrived meanwhile, such as through sync, needs a new confirmation."""
         now = await self.affected(session_id, target)
-        if not isinstance(now, Refused):
+        if isinstance(now, Refused):
+            if target.thread_id is not None:
+                return now
+        elif now.learner - before.learner:
+            return StaleRewind(now.preview)
+        elif extracted and now.unextracted:
+            return extraction_failed("Some teaching is not in the graph. Try again.")
+        else:
             before.removed = before.removed.merged(now.removed)
         self.forget(session_id, before.removed)
         await self.save(session_id, request_id, before)
+        return None
+
+    @asynccontextmanager
+    async def receiving(
+        self, changes: Sequence[SyncChange]
+    ) -> AsyncGenerator[set[str]]:
+        """Stop extraction of the lessons that synced rewinds are about to shorten, and keep it out.
+        Yields the sessions whose extraction has not ended, so their changes must wait."""
+        session_ids = {
+            rewind.session_id
+            for rewind in incoming_rewinds(changes)
+            if rewind.removed.entries
+            and not await self.rewinds_store.applied(rewind.id, rewind.session_id)
+        }
+        waiting: set[str] = set()
+        async with AsyncExitStack() as stack:
+            for session_id in sorted(session_ids):
+                if not await stack.enter_async_context(
+                    self.extraction_service.deleting_source(session_id)
+                ):
+                    waiting.add(session_id)
+            yield waiting
 
     async def save(self, session_id: str, request_id: str, affected: Affected) -> None:
         async with self.images_lock:
@@ -289,7 +372,7 @@ class RewindService:
         if session is None or session.kind == "code":
             return Refused(404, {"error": "Not found"})
         found = await (
-            self.affected_lesson(session_id, target.entry_id)
+            self.affected_lesson(session, target.entry_id)
             if target.thread_id is None
             else self.affected_side(session_id, target.thread_id, target.entry_id)
         )
@@ -324,11 +407,16 @@ class RewindService:
                 side_messages=len(ids),
                 stops_reply=answer is not None,
             ),
-            RemovedContent(side_exchanges=[f"{thread_id}:{item}" for item in ids]),
-            messages[start].images,
+            SideReservation(threads=frozenset({thread_id})),
+            {message.id for message in messages[start:] if message.role == "user"},
+            removed=RemovedContent(
+                side_exchanges=[f"{thread_id}:{item}" for item in ids]
+            ),
+            images=messages[start].images,
         )
 
-    async def affected_lesson(self, session_id: str, entry_id: str) -> Affected | None:
+    async def affected_lesson(self, session: Session, entry_id: str) -> Affected | None:
+        session_id = session.id
         runtime = self.runtimes.get(session_id)
         steers = [
             update
@@ -352,6 +440,13 @@ class RewindService:
             return None
         tail = discarded_tail(entries, first)
         removed = await self.rewinds_store.removal_of(session_id, entries, tail)
+        threads = await self.side_chat_service.side_chats_store.list(session_id)
+        unextracted = (
+            await self.extraction_service.uncovered_entries(session_id, entries)
+            & set(removed.entries)
+            if session.kind == "teach"
+            else set[str]()
+        )
         answers = [
             answer.answer_id
             for thread_id in removed.side_threads
@@ -377,7 +472,23 @@ class RewindService:
                 jobs=len(removed.jobs),
                 queued=len([item for item in queued if item not in removed.entries]),
                 stops_reply=run is not None,
+                unextracted_count=len(unextracted),
             ),
+            SideReservation(
+                kept=frozenset(e.entry_id for e in entries) - set(removed.entries)
+            ),
+            {
+                *(entry.entry_id for entry in tail if is_learner_action(entry)),
+                *(update.entry.entry_id for update in steers),
+                *(
+                    f"{thread.id}:{message.id}"
+                    for thread in threads
+                    if thread.id in removed.side_threads
+                    for message in thread.messages
+                    if message.role == "user"
+                ),
+            },
+            unextracted,
             removed,
             [
                 image
@@ -387,6 +498,12 @@ class RewindService:
             ],
             run,
         )
+
+
+def extraction_failed(reason: str) -> Refused:
+    return Refused(
+        409, {"error": f"Nothing was deleted. {reason}", "code": "extraction_failed"}
+    )
 
 
 def is_message(entry: Entry) -> bool:

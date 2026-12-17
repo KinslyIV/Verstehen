@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Iterator
 from contextlib import (
     AbstractAsyncContextManager,
     asynccontextmanager,
@@ -254,6 +254,15 @@ class ExtractionService:
         total, messages = await self.entries_store.coverage_entries(session_id)
         return coverage_of(messages, coverage_rows, session_id), total
 
+    async def uncovered_entries(
+        self, session_id: str, entries: list[Entry]
+    ) -> set[str]:
+        """The entries whose teacher prose no extraction has folded into the graph."""
+        cov = coverage_of(
+            entries, await self.graph_store.read_coverage(session_id), session_id
+        )
+        return {cov.slots[i].message_id for i in cov.uncovered}
+
     async def code_session_coverage(
         self, session_id: str, coverage_rows: list[CoverageEntry]
     ) -> tuple[Coverage, int, list[str]]:
@@ -433,6 +442,48 @@ class ExtractionService:
                 if prep.done() and not prep.cancelled() and prep.exception():
                     self.recheck_deferred(session_id)
 
+    async def extract_entries(
+        self, session_id: str, entry_ids: Collection[str]
+    ) -> None:
+        """Fold these lesson entries into the graph, after any run already in flight.
+        Raises GraphRefused unless all are covered at the end; batches that succeeded are kept."""
+        while True:
+            while task := self.tasks.get(session_id):
+                await asyncio.wait([task])
+            session = await self.sessions_store.get(session_id)
+            if session is None or not await self.still_uncovered(session_id, entry_ids):
+                return
+            await self.check_ready()
+            if not self.running(session_id):
+                break
+        self.refuse_launch(session_id)
+        self.failure_reasons.pop(session_id, None)
+        self.track(session_id, session_id, "chat", session.title, "queued")
+        run = self.launch(
+            session_id, lambda: self.run_session(session_id, "foreground", entry_ids)
+        )
+        await asyncio.wait([run])
+        if run.cancelled():
+            raise GraphRefused("Extraction was stopped.", 409)
+        if error := run.exception():
+            raise GraphRefused(format_extraction_error(error), 409)
+        if await self.still_uncovered(session_id, entry_ids):
+            reason = self.failure_reasons.get(session_id)
+            raise GraphRefused(reason or format_extraction_error(None), 409)
+
+    async def check_ready(self) -> None:
+        """Raise GraphRefused, with a message for the learner, when extraction cannot run now."""
+        try:
+            await self.ready("foreground")
+        except Exception as error:
+            raise GraphRefused(format_extraction_error(error), 409) from error
+
+    async def still_uncovered(
+        self, session_id: str, entry_ids: Collection[str]
+    ) -> set[str]:
+        _, entries = await self.entries_store.coverage_entries(session_id)
+        return (await self.uncovered_entries(session_id, entries)) & set(entry_ids)
+
     def recheck_skipped(
         self, session_id: str, finished: asyncio.Task[EmissionStats]
     ) -> None:
@@ -491,8 +542,12 @@ class ExtractionService:
         self.changed()
 
     async def run_session(
-        self, session_id: str, purpose: RequestPurpose
+        self,
+        session_id: str,
+        purpose: RequestPurpose,
+        entry_ids: Collection[str] | None = None,
     ) -> EmissionStats:
+        """Extract the session's uncovered prose, or only that of `entry_ids`."""
         try:
             session = await self.sessions_store.get(session_id)
             if session is None:
@@ -512,7 +567,12 @@ class ExtractionService:
             else:
                 cov, _ = await self.lesson_coverage(session_id, coverage_rows)
             budget = (await self.settings_store.read()).graph.extraction_chunk_tokens
-            batches = batch_runs(cov.slots, cov.uncovered, budget)
+            uncovered = [
+                i
+                for i in cov.uncovered
+                if entry_ids is None or cov.slots[i].message_id in entry_ids
+            ]
+            batches = batch_runs(cov.slots, uncovered, budget)
 
             async def extract(
                 batch: list[CoverageSlot], part: ExtractionPart | None
