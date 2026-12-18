@@ -80,8 +80,9 @@ themes and update the feature map.
   views. Keep personal notes separate from session attachments.
 - Add a local **Settings → Notes** location with Open folder, Move existing notes and Use existing
   folder. Default to the notes subdirectory of the configured app data directory. Switching leaves
-  the previous collection intact. Moving includes images and nested directories and updates saved
-  note paths across sessions. Preserve unrelated paths. Protect unsaved edits and avoid overwrites.
+  the previous collection intact. Moving includes every file and subfolder. Show both paths and
+  warn about unrelated files, removal of the original folder and links that may break. Update
+  open note paths across sessions. Protect unsaved edits and avoid overwrites.
   Check destination safety and recover from failed moves before removing any originals.
 - Extend the desktop picker, session notes API, notes service and local store. Keep file operations
   within authorized directories and preserve protected paths. Test with temporary roots, including

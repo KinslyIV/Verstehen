@@ -1,12 +1,11 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-18 (Collapsible question/practice docks & Android Back fold-first).
+> PRs. Last update: 2026-12-18 (usability refresh).
 
 ## Where we are
 
-- **[Usability refresh](plans/usability-refresh.md)** is being implemented on
-  `t3/ui-ux-usability-refresh`. Done: the compact sidebar (split **New session**, multi-type
+- **[Usability refresh](plans/usability-refresh.md)** includes the compact sidebar (split **New session**, multi-type
   filter in search, one-line rows, subtle scrollbars), the searchable model menu grouped by
   account with immediate Settings saves, Notes preview blocks, a shared Notes/Files folder tree
   with inline **New note** and **New folder**, and the personal **My notes** folder with

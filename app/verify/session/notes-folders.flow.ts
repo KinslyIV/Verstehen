@@ -98,7 +98,10 @@ test('notes-folders', async ({ page, request, dataDirectory, projectFolder }, te
 	await page.goto('/settings?section=notes');
 	await expect(page.getByTestId('notes-folder-path')).toHaveText(`${collection} (default)`);
 	await page.getByRole('button', { name: 'Move existing notes' }).click();
-	await expect(page.getByTestId('notes-move-confirm')).toContainText(projectFolder);
+	const confirmation = page.getByTestId('notes-move-confirm');
+	await expect(confirmation).toContainText('including unrelated files');
+	await expect(confirmation).toContainText('The original folder will be removed');
+	await expect(confirmation.locator('dd')).toHaveText([collection, projectFolder]);
 	await page.screenshot({
 		path: testInfo.outputPath('settings-notes-move.png'),
 		animations: 'disabled'
@@ -111,6 +114,7 @@ test('notes-folders', async ({ page, request, dataDirectory, projectFolder }, te
 	expect(await readFile(resolve(projectFolder, 'algebra', 'rings', 'ideals.md'), 'utf8')).toContain(
 		'Ideals absorb multiplication'
 	);
+	expect(await readFile(resolve(projectFolder, 'scan.pdf'), 'utf8')).toBe('%PDF-1.4\n');
 	expect(await readdir(resolve(projectFolder, 'algebra', 'groups.assets'))).toEqual(['a.png']);
 	await expect.poll(() => readdir(dataDirectory)).not.toContain('notes');
 	await page.screenshot({

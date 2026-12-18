@@ -134,10 +134,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
   it, so nothing typed is lost; Ctrl+Z still undoes the insertion. In a code or math block it
   inserts the raw command, and its Ctrl+Shift+M replaces CodeMirror's lint panel shortcut there.
 - Keep the personal **My notes** folder at `<data dir>/notes` unless the learner picks another,
-  stored only on this computer (`notes_dir`, never synced). **Move existing notes** copies
-  through a staging folder and removes the originals only after open notes point at the copy;
-  **Use existing folder** moves nothing. Folders holding home or app data are refused, so a move
-  can never delete them. Personal notes grant the tutor and the file viewer nothing.
+  stored only on this computer (`notes_dir`, never synced). **Move existing notes** moves the entire
+  folder, including unrelated files, to preserve relative links. Confirmation shows both paths
+  and warns that the original folder will be removed and references to it may break. Open note
+  paths change before originals are removed. **Use existing folder** moves nothing. Folders
+  holding home or app data are refused. Personal notes grant no additional tutor or viewer access.
 
 **Frontend ([plan](plans/simplification.md#5-frontend))**
 

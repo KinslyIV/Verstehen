@@ -111,11 +111,16 @@
 				class="space-y-2 rounded-lg border bg-background p-3 text-sm"
 				data-testid="notes-move-confirm"
 			>
+				<p class="font-medium">Move all files and folders, including unrelated files?</p>
+				<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+					<dt class="text-muted-foreground">From</dt>
+					<dd class="font-mono wrap-anywhere">{collection.path}</dd>
+					<dt class="text-muted-foreground">To</dt>
+					<dd class="font-mono wrap-anywhere">{moveTarget}</dd>
+				</dl>
 				<p>
-					Move all files and folders, including unrelated files, from
-					<span class="font-mono text-xs wrap-anywhere">{collection.path}</span> to
-					<span class="font-mono text-xs wrap-anywhere">{moveTarget}</span>? Open notes follow the
-					move. The original folder will be removed.
+					The original folder will be removed. Open notes follow the move. Attachments and links to
+					the old location may stop working.
 				</p>
 				<div class="flex gap-2">
 					<Button size="sm" disabled={busy} onclick={confirmMove}>Move notes</Button>
