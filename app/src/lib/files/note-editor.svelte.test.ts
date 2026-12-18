@@ -79,10 +79,10 @@ test('editing_a_saved_preview_shows_source_and_folds_back_when_leaving_it', asyn
 	expect(onchange.mock.lastCall?.[0]).toContain('mc^2+1');
 });
 
-test('invalid_mermaid_syntax_shows_an_inline_preview_error_and_keeps_source_visible', async () => {
+test('invalid_mermaid_stays_editable_and_folds_after_correction', async () => {
 	render(NoteEditor, {
 		path: '/tmp/broken.md',
-		text: '```mermaid\nnot a valid diagram\n```\n',
+		text: '```mermaid\nnot a valid diagram\n```\n\nOutro\n',
 		onchange: vi.fn(),
 		onerror: vi.fn(),
 		onmathpicker: vi.fn(),
@@ -94,6 +94,13 @@ test('invalid_mermaid_syntax_shows_an_inline_preview_error_and_keeps_source_visi
 		.querySelector('[data-testid="note-mermaid-error"]')!
 		.closest<HTMLElement>('.milkdown-code-block')!;
 	expect(brokenBlock.querySelector('.codemirror-host')?.classList.contains('hidden')).toBe(false);
+	await userEvent.click(brokenBlock.querySelector<HTMLElement>('.cm-content')!);
+	await userEvent.keyboard('{Home}{Shift>}{End}{/Shift}graph LR; A-->B');
+	await expect.element(page.getByTestId('note-mermaid')).toBeVisible();
+	const host = brokenBlock.querySelector('.codemirror-host')!;
+	expect(host.classList.contains('hidden')).toBe(false);
+	await userEvent.click(page.getByText('Outro'));
+	await expect.poll(() => host.classList.contains('hidden')).toBe(true);
 });
 
 interface EditorHandle {

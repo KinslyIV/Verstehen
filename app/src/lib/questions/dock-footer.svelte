@@ -34,9 +34,10 @@
 </script>
 
 <InputGroup.Addon align="block-end" class="flex-wrap">
-	{#if compacting}
-		<span role="status" class="text-xs font-normal text-muted-foreground">compacting session…</span>
-	{:else}
+	<span role="status" class="text-xs font-normal text-muted-foreground" class:sr-only={!compacting}>
+		{compacting ? 'compacting session…' : ''}
+	</span>
+	{#if !compacting}
 		<span aria-hidden="true" class="text-xs font-normal text-muted-foreground coarse:hidden">
 			↵ submits · ⇧↵ newline
 		</span>

@@ -53,6 +53,7 @@
 
 	const chooseExisting = () =>
 		run(async () => {
+			moveTarget = null;
 			const path = await pickSessionFolder();
 			if (path)
 				adopt(await useNotesFolder(path), `Notes are now kept in ${path}.`, refreshNotesFolders);
@@ -103,7 +104,7 @@
 				<FolderInput aria-hidden="true" />Use existing folder
 			</Button>
 		</div>
-		{#if moveTarget}
+		{#if moveTarget && collection}
 			<div
 				role="alertdialog"
 				aria-label="Move notes"
@@ -111,8 +112,10 @@
 				data-testid="notes-move-confirm"
 			>
 				<p>
-					Move every note, image and folder to <span class="font-mono text-xs">{moveTarget}</span>?
-					Open notes follow them, and the old folder is removed once everything is copied.
+					Move all files and folders, including unrelated files, from
+					<span class="font-mono text-xs wrap-anywhere">{collection.path}</span> to
+					<span class="font-mono text-xs wrap-anywhere">{moveTarget}</span>? Open notes follow the
+					move. The original folder will be removed.
 				</p>
 				<div class="flex gap-2">
 					<Button size="sm" disabled={busy} onclick={confirmMove}>Move notes</Button>

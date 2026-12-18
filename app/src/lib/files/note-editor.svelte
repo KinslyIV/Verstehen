@@ -155,8 +155,6 @@
 	function editor(root: HTMLElement) {
 		let disposed = false;
 		const seen = new WeakSet<Element>();
-		/** Blocks that were valid previews when the note opened; they fold back after editing. */
-		const saved = new WeakSet<Element>();
 
 		/** Shows saved Mermaid and display-math blocks as their result; new blocks stay open. */
 		function collapseSavedPreviews() {
@@ -164,7 +162,6 @@
 				if (seen.has(block)) continue;
 				if (validPreview(block)) {
 					seen.add(block);
-					saved.add(block);
 					if (!block.contains(document.activeElement)) showPreviewOnly(block);
 				} else if (
 					block.contains(document.activeElement) ||
@@ -177,10 +174,10 @@
 			}
 		}
 
-		/** Folds a saved preview block when focus moves to another part of the note. */
+		/** Folds a valid preview block when focus moves to another part of the note. */
 		function foldOnLeave(event: FocusEvent) {
 			const block = (event.target as Element | null)?.closest?.('.milkdown-code-block');
-			if (!block || !saved.has(block)) return;
+			if (!block) return;
 			const next = event.relatedTarget;
 			const movedWithinNote = next instanceof Node && root.contains(next) && !block.contains(next);
 			if (movedWithinNote && validPreview(block)) showPreviewOnly(block);

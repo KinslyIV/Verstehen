@@ -25,8 +25,10 @@ vi.mock('#lib/files/notes.svelte.js', async (original) => ({
 	refreshNotesFolders: vi.fn()
 }));
 
-test('using_an_existing_folder_switches_without_moving_anything', async () => {
-	vi.mocked(api.pickSessionFolder).mockResolvedValue('/home/me/Notes');
+test('switching_folders_cancels_a_pending_move_and_preserves_open_drafts', async () => {
+	vi.mocked(api.pickSessionFolder)
+		.mockResolvedValueOnce('/home/me/Other')
+		.mockResolvedValueOnce('/home/me/Notes');
 	vi.mocked(api.useNotesFolder).mockResolvedValue({
 		path: '/home/me/Notes',
 		is_default: false,
@@ -36,7 +38,12 @@ test('using_an_existing_folder_switches_without_moving_anything', async () => {
 	await expect
 		.element(page.getByTestId('notes-folder-path'))
 		.toHaveTextContent('/data/notes (default)');
+	await page.getByRole('button', { name: 'Move existing notes' }).click();
+	const confirmation = page.getByTestId('notes-move-confirm');
+	await expect.element(confirmation.getByText('/data/notes', { exact: true })).toBeVisible();
+	await expect.element(confirmation.getByText('/home/me/Other', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Use existing folder' }).click();
+	await expect.element(confirmation).not.toBeInTheDocument();
 	await expect.element(page.getByTestId('notes-folder-path')).toHaveTextContent('/home/me/Notes');
 	expect(api.moveNotesFolder).not.toHaveBeenCalled();
 	expect(notes.settleOpenNotes).not.toHaveBeenCalled();
