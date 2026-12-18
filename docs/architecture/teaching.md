@@ -74,10 +74,11 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   width. The same controls stay mounted across a switch.
   `dock-switch.ts` tracks visible blocks and options so a resize can preserve the reading position
   without finding individual characters.
-- **Dock height.** `dock-height.ts` subtracts fixed controls from the available height for both
-  questions and practice. Both forms use `dock-footer.svelte` for the model picker, keyboard
-  hint and submit controls. When the remaining scroll area would show fewer than about three
-  lines, the whole card scrolls instead. The focused editor stays reachable.
+- **Dock height.** `dock-height.ts` subtracts fixed controls (the card's header with its
+  Collapse button and `dock-footer.svelte` with the model picker, keyboard hint and submit
+  controls) from the available height for both questions and practice. When the remaining scroll
+  area would show fewer than about three lines, the whole card scrolls instead. The focused editor
+  stays reachable.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.

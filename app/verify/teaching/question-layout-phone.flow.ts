@@ -19,6 +19,21 @@ test('question-layout-phone', async ({ page }) => {
 	await dock.getByRole('textbox', { name: 'Your thinking' }).fill(thinking);
 	await expectSubmitInsideDock(dock);
 	await page.screenshot({ path: test.info().outputPath('phone-dock.png'), animations: 'disabled' });
+	await dock.getByRole('button', { name: 'Collapse question' }).tap();
+	await expect(dock).toBeHidden();
+	const bar = page.getByTestId('question-dock-bar');
+	await expect(bar).toBeVisible();
+	await expect(
+		page.getByRole('region', { name: 'Conversation' }).getByText('Teach me about derivatives')
+	).toBeInViewport();
+	await page.screenshot({
+		path: test.info().outputPath('phone-collapsed.png'),
+		animations: 'disabled'
+	});
+	await bar.tap();
+	await expect(dock).toBeVisible();
+	await expect(option).toHaveAttribute('aria-checked', 'true');
+	await expect(dock.getByRole('textbox', { name: 'Your thinking' })).toHaveText(thinking);
 	await dock.getByRole('button', { name: 'Submit answer' }).tap();
 	const answered = page.getByTestId('answered-card');
 	await expect(answered).toHaveAttribute('data-question-layout', 'stacked');

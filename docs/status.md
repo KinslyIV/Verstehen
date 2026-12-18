@@ -1,9 +1,15 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-18 (Markdown learner inputs).
+> PRs. Last update: 2026-12-18 (Collapsible question/practice docks & Android Back fold-first).
 
 ## Where we are
+
+- **Collapsible question and practice docks:** expanded question and practice cards now have a
+  header **Collapse** button that folds them into their bottom bar while preserving selections and
+  drafts (staying folded across scrolling until reopened), and Android **Back** folds an open card
+  before offering Dismiss/Discard on a second press. See
+  [frontend shell](architecture/frontend-shell.md) and [decisions](decisions.md).
 
 - **Markdown learner inputs:** the composer, side chat, question dock, and practice dock format
   Markdown as you type (`components/markdown-input.svelte`, headless Milkdown), and sent learner

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
-	import { ArrowDown } from '@lucide/svelte';
+	import { ArrowDown, ChevronDown } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
@@ -36,6 +36,7 @@
 		compacting = false,
 		modelMenuOpen,
 		onexpand,
+		oncollapse,
 		onsubmit,
 		onstop,
 		references = [],
@@ -55,6 +56,7 @@
 		compacting?: boolean;
 		modelMenuOpen: boolean;
 		onexpand: () => void;
+		oncollapse?: () => void;
 		onsubmit: () => void;
 		onstop: () => void;
 		/** The passages quoted for this problem; they are sent with the next thinking. */
@@ -199,14 +201,32 @@
 				data-testid="practice-dock"
 				class="rounded-xl border bg-card shadow-sm"
 			>
+				<div class="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
+					<div
+						class="text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
+					>
+						Problem
+					</div>
+					{#if oncollapse}
+						<Button
+							type="button"
+							size="icon-sm"
+							variant="ghost"
+							class="-my-1.5 -mr-2 text-muted-foreground hover:text-foreground coarse:-my-1"
+							aria-label="Collapse problem"
+							title="Collapse problem"
+							data-testid="dock-collapse"
+							onclick={oncollapse}
+						>
+							<ChevronDown class="size-4" />
+						</Button>
+					{/if}
+				</div>
 				<div
 					data-dock-scroll-area=""
-					class="max-h-[var(--dock-max-h,42dvh)] space-y-1 overflow-y-auto overscroll-contain p-4"
+					class="max-h-[var(--dock-max-h,42dvh)] space-y-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
 				>
 					<div bind:this={statementPart}>
-						<div class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-							Problem
-						</div>
 						<div data-source-entry-id={entryId}><ToolContent content={statement} /></div>
 					</div>
 				</div>

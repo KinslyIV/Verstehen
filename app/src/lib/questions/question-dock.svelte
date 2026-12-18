@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import { ArrowDown, Check, Play } from '@lucide/svelte';
+	import { ArrowDown, Check, ChevronDown, Play } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -55,6 +55,7 @@
 		compacting = false,
 		modelMenuOpen,
 		onexpand,
+		oncollapse,
 		onsubmit,
 		onstop,
 		onworking,
@@ -82,6 +83,7 @@
 		compacting?: boolean;
 		modelMenuOpen: boolean;
 		onexpand: () => void;
+		oncollapse?: () => void;
 		onsubmit: (answer: QuestionAnswer, draft: QuestionDraft) => void;
 		onstop: () => void;
 		onworking?: (text: string) => void;
@@ -533,6 +535,7 @@
 			{:else if !expanded}
 				<Button
 					variant="outline"
+					data-testid="question-dock-bar"
 					class="w-full justify-start gap-3 rounded-xl bg-card"
 					onclick={openQuestion}
 				>
@@ -558,26 +561,42 @@
 				data-question-layout={arrangement}
 				class="relative rounded-xl border bg-card shadow-sm"
 			>
+				<div class="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
+					<div
+						class="text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
+					>
+						{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
+					</div>
+					{#if oncollapse}
+						<Button
+							type="button"
+							size="icon-sm"
+							variant="ghost"
+							class="-my-1.5 -mr-2 text-muted-foreground hover:text-foreground coarse:-my-1"
+							aria-label="Collapse question"
+							title="Collapse question"
+							data-testid="dock-collapse"
+							onclick={oncollapse}
+						>
+							<ChevronDown class="size-4" />
+						</Button>
+					{/if}
+				</div>
 				<div
 					data-dock-scroll-area={columns ? undefined : ''}
 					data-testid={columns ? 'question-columns' : undefined}
 					data-dock-height-region={columns ? '' : undefined}
 					class={columns
 						? 'grid grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]'
-						: 'max-h-[var(--dock-max-h,42dvh)] overflow-y-auto overscroll-contain px-4 pt-3'}
+						: 'max-h-[var(--dock-max-h,42dvh)] overflow-y-auto overscroll-contain px-4 pt-1'}
 				>
 					<div
 						data-dock-scroll-area={columns ? '' : undefined}
 						class={columns
-							? 'max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto overscroll-contain pt-3 pr-3 pb-2 pl-4'
+							? 'max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto overscroll-contain pt-1 pr-3 pb-2 pl-4'
 							: 'contents'}
 					>
 						<div bind:this={questionPart} data-question-part="" data-source-entry-id={entryId}>
-							<div
-								class="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
-							>
-								{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
-							</div>
 							<div class="mb-3 font-medium"><ToolContent content={question.question} /></div>
 							{#if question.details}<div class="mb-3 text-sm text-muted-foreground">
 									<ToolContent content={question.details} />
@@ -594,7 +613,7 @@
 							<div
 								data-dock-scroll-area={columns ? '' : undefined}
 								class={columns
-									? 'flex min-h-0 flex-col overflow-y-auto overscroll-contain pt-3 pr-4 pl-3'
+									? 'flex min-h-0 flex-col overflow-y-auto overscroll-contain pt-1 pr-4 pl-3'
 									: 'contents'}
 							>
 								<div bind:this={optionsPart} data-question-options="">
