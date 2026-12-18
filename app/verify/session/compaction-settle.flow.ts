@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures';
 import { createSession, filler, setCompactionLimit } from '../compaction';
 
-test.use({ script: 'verify/scripts/compaction-settle.json' });
+test.use({ script: 'verify/scripts/compaction-settle.json', hasTouch: true });
 
 test(`compaction-settle`, async ({ page, request, appendEntries }) => {
 	await setCompactionLimit(request, 32_000);
@@ -15,6 +15,9 @@ test(`compaction-settle`, async ({ page, request, appendEntries }) => {
 	await expect(page.getByTestId('question-dock')).toBeVisible();
 	await expect(page.getByTestId('compacting-indicator')).toBeVisible();
 	await expect(page.getByRole('link', { name: /Compacting context/ })).toBeVisible();
+	await expect(page.getByTestId('question-dock').getByRole('status')).toHaveText(
+		'compacting session…'
+	);
 	await expect(page.getByText('compacting session…')).toBeVisible();
 	await page.getByRole('radio', { name: /^(?:[A-Z]\. )?A bike/ }).click();
 	await expect(page.getByRole('button', { name: 'Submit answer' })).toBeDisabled();

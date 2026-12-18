@@ -177,7 +177,6 @@
 			}
 		}
 
-		/** Leaving a saved block folds it back to its result while it still renders. */
 		/** Folds a saved preview block when focus moves to another part of the note. */
 		function foldOnLeave(event: FocusEvent) {
 			const block = (event.target as Element | null)?.closest?.('.milkdown-code-block');

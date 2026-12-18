@@ -34,9 +34,13 @@
 </script>
 
 <InputGroup.Addon align="block-end" class="flex-wrap">
-	<span aria-hidden="true" class="text-xs font-normal text-muted-foreground coarse:hidden">
-		{compacting ? 'compacting session…' : '↵ submits · ⇧↵ newline'}
-	</span>
+	{#if compacting}
+		<span role="status" class="text-xs font-normal text-muted-foreground">compacting session…</span>
+	{:else}
+		<span aria-hidden="true" class="text-xs font-normal text-muted-foreground coarse:hidden">
+			↵ submits · ⇧↵ newline
+		</span>
+	{/if}
 	<div class="ml-auto flex max-w-full min-w-0 items-center gap-2">
 		{#if images}
 			<input
