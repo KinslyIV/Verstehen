@@ -11,24 +11,28 @@
 	import {
 		Activity,
 		ArrowLeft,
+		ChevronDown,
 		ClipboardCheck,
 		Cpu,
-		Dumbbell,
 		FolderOpen,
 		ListChecks,
 		MessageCircleQuestion,
-		MessageSquare,
 		NotebookPen,
 		PanelRight,
-		Plus,
 		Settings,
-		Terminal,
+		SquarePen,
 		Waypoints
 	} from '@lucide/svelte';
 	import { clientMode } from '#lib/api/connection.js';
 	import { isTerminalFocused } from '#lib/code/focus.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import {
+		creatableKinds,
+		newSessionQuery,
+		type NewSessionMode
+	} from '#lib/components/new-session-query.js';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
 	import { Tabs } from 'bits-ui';
 	import FilesPanel from '#lib/files/files-panel.svelte';
@@ -77,6 +81,24 @@
 	let codeFilesAvailable = $state(false);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
 	const onStations = $derived(page.route.id === '/(lesson)/stations');
+	const newSessionHref = (mode: NewSessionMode) =>
+		`${resolve('/(lesson)/session/new')}${newSessionQuery(mode)}`;
+	const libraryLinks = $derived([
+		{
+			href: resolve('/(lesson)/graph'),
+			label: 'Knowledge graph',
+			icon: Waypoints,
+			active: onGraph,
+			testid: 'sidebar-graph'
+		},
+		{
+			href: resolve('/(lesson)/stations'),
+			label: 'Station Practice',
+			icon: ClipboardCheck,
+			active: onStations,
+			testid: 'sidebar-stations'
+		}
+	]);
 	const onPluginView = $derived(page.route.id === '/(lesson)/plugin/[id]/[view]');
 	const onSession = $derived(page.route.id === '/(lesson)/session/[id]');
 	const inSession = $derived(onSession || (!onGraph && !onStations && !onPluginView && !!watched));
@@ -416,58 +438,59 @@
 <Sidebar.Provider bind:open={sidebarOpen} class="h-svh overflow-hidden">
 	<SidebarBehavior />
 	<Sidebar.Root collapsible="offcanvas">
-		<Sidebar.Header class="gap-5 p-4">
+		<Sidebar.Header class="gap-4 p-3 pt-4">
 			<span class="px-2 text-sm font-semibold tracking-tight">Verstehen</span>
-			<div class="grid grid-cols-2 gap-2">
-				<Button
-					href={resolve('/(lesson)/session/new')}
-					variant="outline"
-					class="justify-start gap-2"
-				>
-					<Plus class="size-4" /> Teaching
-				</Button>
-				<Button
-					href={`${resolve('/(lesson)/session/new')}?mode=practice`}
-					variant="outline"
-					class="justify-start gap-2"
-				>
-					<Dumbbell class="size-4" /> Practice
-				</Button>
+			<div class="flex" data-testid="sidebar-new-session">
 				<Button
 					href={`${resolve('/(lesson)/session/new')}?mode=chat`}
 					variant="outline"
-					class={cn('justify-start gap-2', !desktopClient && 'col-span-2')}
+					class="min-w-0 flex-1 justify-start gap-2 rounded-r-none"
 				>
-					<MessageSquare class="size-4" /> Chat
+					<SquarePen class="size-4" /> New session
 				</Button>
-				{#if desktopClient}
-					<Button
-						href={`${resolve('/(lesson)/session/new')}?mode=code`}
-						variant="outline"
-						class="justify-start gap-2"
-						data-testid="sidebar-new-code"
-					>
-						<Terminal class="size-4" /> Code
-					</Button>
-				{/if}
+				<DropdownMenu.Root>
+					<DropdownMenu.Trigger>
+						{#snippet child({ props })}<Button
+								{...props}
+								variant="outline"
+								size="icon"
+								aria-label="Choose session type"
+								class="-ml-px rounded-l-none"
+							>
+								<ChevronDown class="size-4" />
+							</Button>{/snippet}
+					</DropdownMenu.Trigger>
+					<DropdownMenu.Content align="end" class="min-w-44">
+						{#each creatableKinds(!desktopClient) as choice (choice.mode)}
+							<DropdownMenu.Item data-testid={`sidebar-new-${choice.mode}`}>
+								{#snippet child({ props })}
+									<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+									<a {...props} href={newSessionHref(choice.mode)}>
+										<choice.icon aria-hidden="true" class="size-4 text-muted-foreground" />
+										{choice.label}
+									</a>
+								{/snippet}
+							</DropdownMenu.Item>
+						{/each}
+					</DropdownMenu.Content>
+				</DropdownMenu.Root>
 			</div>
-			<Button
-				href={resolve('/(lesson)/graph')}
-				variant="ghost"
-				class="justify-start gap-2 text-muted-foreground"
-				aria-current={onGraph ? 'page' : undefined}
-			>
-				<Waypoints class="size-4" /> Knowledge graph
-			</Button>
-			<Button
-				href={resolve('/(lesson)/stations')}
-				variant="ghost"
-				class="justify-start gap-2 text-muted-foreground"
-				aria-current={onStations ? 'page' : undefined}
-				data-testid="sidebar-stations"
-			>
-				<ClipboardCheck class="size-4" /> Station Practice
-			</Button>
+			<nav aria-label="Library" class="flex flex-col gap-px">
+				{#each libraryLinks as item (item.testid)}
+					<a
+						href={item.href}
+						aria-current={item.active ? 'page' : undefined}
+						data-testid={item.testid}
+						class={cn(
+							'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11',
+							item.active && 'bg-sidebar-accent font-medium text-foreground'
+						)}
+					>
+						<item.icon class="size-4" />
+						{item.label}
+					</a>
+				{/each}
+			</nav>
 			<PluginActions surface={{ kind: 'sidebar' }} />
 		</Sidebar.Header>
 		<Sidebar.Content class="gap-1 p-3">

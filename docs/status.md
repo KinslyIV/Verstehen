@@ -5,6 +5,10 @@
 
 ## Where we are
 
+- **[Usability refresh](plans/usability-refresh.md)** is in planning. The revised draft includes
+  the visual choices for controls, questions and the dock alongside the sidebar, model picker,
+  Notes and Files.
+
 - **Collapsible question and practice docks:** expanded question and practice cards now have a
   header **Collapse** button that folds them into their bottom bar while preserving selections and
   drafts (staying folded across scrolling until reopened), and Android **Back** folds an open card

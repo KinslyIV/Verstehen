@@ -1,36 +1,27 @@
-import type { SessionItem } from '#lib/api/client.js';
+import type { SessionItem, SessionKind } from '#lib/api/client.js';
 import { clientMode } from '#lib/api/connection.js';
+import { creatableKinds } from '#lib/components/new-session-query.js';
 import { timeAgo } from './time-ago.js';
 
-export type KindFilter = 'teach' | 'practice' | 'chat' | 'code' | 'all';
-export const kindFilters: { value: KindFilter; label: string }[] = [
-	{ value: 'teach', label: 'Teaching' },
-	{ value: 'practice', label: 'Practice' },
-	{ value: 'chat', label: 'Chat' },
-	{ value: 'code', label: 'Code' },
-	{ value: 'all', label: 'All' }
-];
+/** The session kinds the list shows; empty shows every kind. */
+export type KindFilter = readonly SessionKind[];
 const storageKey = 'verstehen-session-kind-filter';
 
-export function availableKindFilters(
-	remote = clientMode() === 'remote'
-): { value: KindFilter; label: string }[] {
-	return remote ? kindFilters.filter((item) => item.value !== 'code') : kindFilters;
-}
-
+/** The saved filter; an older single kind or `all` reads as that one kind or none. */
 export function readKindFilter(remote = clientMode() === 'remote'): KindFilter {
 	try {
-		const stored = localStorage.getItem(storageKey);
-		const allowed = availableKindFilters(remote);
-		return allowed.some(({ value }) => value === stored) ? (stored as KindFilter) : 'all';
+		const stored = localStorage.getItem(storageKey) ?? '[]';
+		const parsed: unknown = stored.startsWith('[') ? JSON.parse(stored) : [stored];
+		const allowed = creatableKinds(remote).map((choice) => choice.mode);
+		return Array.isArray(parsed) ? allowed.filter((kind) => parsed.includes(kind)) : [];
 	} catch {
-		return 'all';
+		return [];
 	}
 }
 
 export function saveKindFilter(filter: KindFilter): void {
 	try {
-		localStorage.setItem(storageKey, filter);
+		localStorage.setItem(storageKey, JSON.stringify(filter));
 	} catch {
 		/* The filter still applies for this visit. */
 	}
@@ -40,7 +31,11 @@ export function saveKindFilter(filter: KindFilter): void {
 export const kindIncludes =
 	(filter: KindFilter, remote = clientMode() === 'remote') =>
 	(session: SessionItem) =>
-		(!remote || session.kind !== 'code') && (filter === 'all' || session.kind === filter);
+		(!remote || session.kind !== 'code') && (filter.length === 0 || filter.includes(session.kind));
+
+/** The filter after a session of `kind` was created: one that would hide it is cleared. */
+export const filterAfterCreating = (filter: KindFilter, kind: SessionKind): KindFilter =>
+	filter.length === 0 || filter.includes(kind) ? filter : [];
 
 const openFoldersKey = 'verstehen-sidebar-open-folders';
 
@@ -62,7 +57,7 @@ export function saveOpenFolders(ids: ReadonlySet<string>): void {
 	}
 }
 
-/** The row's second line: what the session waits on or is doing, else how long ago. */
+/** What the session waits on or is doing, else how long ago: the row's full status. */
 export function sessionMeta(session: SessionItem, now: Date): string {
 	const ago = timeAgo(session.updated_at, now);
 	if (session.compacting) return 'Compacting context';
@@ -97,4 +92,12 @@ export function unfoldSearchFold(folds: SearchFolds, query: string, id: string):
 export function walkIndex(current: number | null, direction: 1 | -1, count: number): number {
 	if (current === null || current >= count) return direction === 1 ? 0 : count - 1;
 	return (current + direction + count) % count;
+}
+
+/** The row's compact time: `5m`, `2h`, `3d`, or the date after a week. */
+export function shortTime(iso: string, now: Date): string {
+	const ago = timeAgo(iso, now);
+	if (ago === 'just now') return 'now';
+	if (ago.endsWith(' ago')) return ago.slice(0, -' ago'.length);
+	return new Date(iso).toLocaleDateString('en', { month: 'short', day: 'numeric' });
 }

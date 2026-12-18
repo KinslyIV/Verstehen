@@ -168,19 +168,22 @@ test('sidebar-folders', async ({ page, request }) => {
 	await page.getByRole('menuitem', { name: 'No folder' }).click();
 	await expect.poll(async () => (await organization()).placements[geometry]?.folder_id).toBeNull();
 
-	// New practice here opens the practice page for the folder.
+	// New session here › Practice opens the practice page for the folder.
 	await folderMenu('Inbox');
+	await page.getByRole('menuitem', { name: 'New session here' }).click();
+	await expect(page.getByTestId('folder-new-session-menu')).toBeVisible();
 	await page.screenshot({
 		path: test.info().outputPath('folder-menu.png'),
 		animations: 'disabled'
 	});
-	await page.getByRole('menuitem', { name: 'New practice here' }).click();
+	await page.getByRole('menuitem', { name: 'Practice', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/session/new\\?mode=practice&folder=${inboxId}$`));
 	await expect(page.getByTestId('kind-practice')).toHaveAttribute('aria-current', 'page');
 
 	// New teaching here creates the session inside the folder.
 	await folderMenu('Inbox');
-	await page.getByRole('menuitem', { name: 'New teaching here' }).click();
+	await page.getByRole('menuitem', { name: 'New session here' }).click();
+	await page.getByRole('menuitem', { name: 'Teaching', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/session/new\\?folder=${inboxId}$`));
 	await page.getByRole('textbox', { name: 'What do you want to learn?' }).fill('Fresh topic');
 	await page.getByRole('button', { name: 'Send', exact: true }).click();

@@ -34,6 +34,7 @@
 	import SetupDialog from './setup-dialog.svelte';
 	import { acceptsImages as modelAcceptsImages, pickServes } from '#lib/models/picks.js';
 	import { ComposerImages } from '#lib/session/composer-images.svelte.js';
+	import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
 	const toggleClass = (active: boolean) =>
 		cn(
 			'rounded-sm px-3',
@@ -122,6 +123,7 @@
 		error = null;
 		try {
 			const createdCode = await createCodeSession(folder, folderId);
+			sessionKindFilter.created('code');
 			await goto(resolve('/(lesson)/session/[id]', { id: createdCode.id }));
 		} catch (cause) {
 			if (cause instanceof ApiError && cause.status === 400 && folderId) {
@@ -186,6 +188,7 @@
 						snapshotPaths
 					))
 				};
+				sessionKindFilter.created(kind);
 			}
 			stashOpening(created.id, text, false, null, snapshotImages);
 			if (kind !== 'chat') picks.clear();

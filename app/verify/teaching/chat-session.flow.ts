@@ -25,15 +25,16 @@ test('chat-session', async ({ page, request, seedGraph }) => {
 	});
 	const folderId = (await folderRes.json()).created_folder_id;
 
-	// Start from /session/new, verify the Sidebar Chat button and folder "New chat here".
+	// Start from /session/new: New session opens Chat, and the folder's New session here › Chat.
 	await page.goto('/session/new');
-	await expect(page.getByRole('link', { name: 'Chat', exact: true }).first()).toHaveAttribute(
+	await expect(page.getByRole('link', { name: 'New session', exact: true })).toHaveAttribute(
 		'href',
 		'/session/new?mode=chat'
 	);
 
 	await page.getByRole('button', { name: 'Calculus', exact: true }).click({ button: 'right' });
-	await page.getByRole('menuitem', { name: 'New chat here' }).click();
+	await page.getByRole('menuitem', { name: 'New session here' }).click();
+	await page.getByRole('menuitem', { name: 'Chat', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/session/new\\?mode=chat&folder=${folderId}$`));
 	await expect(page.getByTestId('kind-chat')).toHaveAttribute('aria-current', 'page');
 	await expect(
@@ -92,11 +93,19 @@ test('chat-session', async ({ page, request, seedGraph }) => {
 	await page.getByTestId(`sidebar-folder-${folderId}`).click();
 	const chatRow = page.getByRole('link', { name: /Check my graph and prepare/ });
 	await expect(chatRow.getByLabel('Chat session')).toBeVisible();
+	await page.getByTestId('session-kind-filter').click();
 	await page.getByTestId('kind-filter-chat').click();
+	await page.getByTestId('kind-filter-practice').click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('kind-chip-chat')).toBeVisible();
+	await expect(page.getByTestId('kind-chip-practice')).toBeVisible();
 	await expect(chatRow).toBeVisible();
 	await expect(page.getByRole('link', { name: /Intro to Slope/ })).toHaveCount(0);
-	await page.getByTestId('kind-filter-all').click();
-	await expect(page.getByRole('link', { name: /Intro to Slope/ })).toBeVisible();
+	await page.getByTestId('kind-chip-practice').click();
+	await expect(page.getByTestId('kind-chip-practice')).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByTestId('kind-chip-chat')).toBeVisible();
+	await expect(page.getByRole('link', { name: /Intro to Slope/ })).toHaveCount(0);
 
 	await chatRow.click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'Delete' }).click();
@@ -123,7 +132,7 @@ test('chat-session', async ({ page, request, seedGraph }) => {
 	});
 
 	await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
-	const filterGroup = page.getByTestId('session-kind-filter');
+	const filterGroup = page.getByTestId('session-kind-chips');
 	await expect(filterGroup).toBeVisible();
 	await expect
 		.poll(async () => {
@@ -153,6 +162,9 @@ test('chat-session', async ({ page, request, seedGraph }) => {
 	await expect(card).toBeVisible();
 	await card.getByTestId('prepare-session-start').click();
 	await expect(page).toHaveURL(new RegExp(`/session/(?!new|${chatId})[^/]+$`));
+	// The Chat-only filter would hide the new Teaching session, so creating it clears the filter.
+	await expect(page.getByTestId('kind-chip-chat')).toHaveCount(0);
+	await expect(page.getByRole('link', { name: /Intro to Slope/ })).toHaveCount(1);
 
 	// The new Teaching session starts with the seeded Graph context and runs the Prober opening turn.
 	await expect(page.getByTestId('phase-chip')).toHaveAttribute('data-phase', 'probe');

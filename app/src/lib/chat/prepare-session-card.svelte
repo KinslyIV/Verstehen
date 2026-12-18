@@ -5,6 +5,7 @@
 	import { ApiError, createSession, type ToolResult } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SetupDialog from '#lib/components/setup-dialog.svelte';
+	import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
 	import { asObject } from '#lib/questions/question-input.js';
 	import {
 		launchFailure,
@@ -132,6 +133,7 @@
 			if (created?.callId !== callId) {
 				created = { callId, ...(await createWithFallback(requestIdsFor(callId))) };
 				folderNote = created.note;
+				sessionKindFilter.created(kind);
 			}
 			stashOpening(created.id, openingPrompt, false, created.note);
 			await goto(resolve('/(lesson)/session/[id]', { id: created.id }));

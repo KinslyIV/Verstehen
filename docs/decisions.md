@@ -389,6 +389,22 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
+**[Usability refresh](plans/usability-refresh.md)**
+
+- Use soft corners, compact labels and one prominent action. Cancel stays neutral. Stop,
+  Discard and Delete use red. Replace the dock fade with a fine divider and keep the model
+  visible on small screens. Use outlined answers, subtle grading colors, neutral confidence
+  and an inset explanation panel.
+
+- New session opens Chat from the split button. Folder menus use a session submenu. Compact
+  one-line rows, multi-select filters and subtle scrollbars give the list more room. Creating
+  a session outside the selected types clears the type filter.
+- Group searchable models by account. Keep three composer tabs. Settings saves Main immediately,
+  while changing the composer’s Main default remains explicit.
+- Notes opens valid blocks in preview, shares folder actions with Files and adds a personal
+  collection under the data directory. Moving the collection and switching to another folder
+  are separate local operations. Personal notes grant no additional tutor access.
+
 **Session files & document viewer, Step 2 (visual PDF snipping):**
 
 - **Deferred:** visual drag-box PDF region snipping remains deferred.

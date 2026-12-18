@@ -14,8 +14,9 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | Path | What it holds |
 |---|---|
 | `src/app.html`, `src/routes/+layout.svelte` | the page shell, theme, and initial saved model catalog. In remote mode the catalog starts after pairing and is reset on return to the pairing screen. |
-| `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (`+ Teaching`, `Practice`, `Chat`, and desktop-only `Code` buttons, the `Teaching | Practice | Chat | Code | All` filter (no Code on remote clients), session list, and optional live sync badge from `sync-badge.svelte`), top bar (`session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and local desktop Code sessions keep only the `Files` and `Notes` tabs in the right panel (no Plan, Jobs, Side chat, or Activity tabs; hidden on remote clients and `code_session_not_local` stubs); the resizable full-height right panel (up to 80% wide on desktop, 65% on tablet, with its tabs and panel toggle in the top bar) with Plan, Jobs, Activity (placeholder until M11), Side chat, and desktop Files and Notes, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
-| `src/lib/components/session-list.svelte`, `sidebar-folder-row.svelte`, `new-folder-row.svelte`, `lib/graph/source-directory.svelte.ts`, `source-drop.svelte.ts` | the sidebar folder tree: rows, folder menu, drag and drop, and the shared directory reader |
+| `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (the split **New session** control, whose main click opens the Chat form and whose arrow menu lists `sessionKindChoices` from `new-session-query.ts` (Code only on the desktop), the compact Knowledge graph and Station Practice rows, session list, and optional live sync badge from `sync-badge.svelte`), top bar (`session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and local desktop Code sessions keep only the `Files` and `Notes` tabs in the right panel (no Plan, Jobs, Side chat, or Activity tabs; hidden on remote clients and `code_session_not_local` stubs); the resizable full-height right panel (up to 80% wide on desktop, 65% on tablet, with its tabs and panel toggle in the top bar) with Plan, Jobs, Activity (placeholder until M11), Side chat, and desktop Files and Notes, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
+| `src/lib/components/session-list.svelte`, `sidebar-folder-row.svelte`, `new-folder-row.svelte`, `sidebar-guides.svelte`, `lib/graph/source-directory.svelte.ts`, `source-drop.svelte.ts` | the sidebar folder tree: one-line rows with nesting guides, the type filter inside Search, folder menu, drag and drop, and the shared directory reader |
+| `src/lib/session/session-list-model.ts`, `session-kind-filter.svelte.ts` | the list's pure rules (type filter, open folders, search folds, row time) and the shared type-filter state that a successful create clears |
 | `src/routes/(lesson)/+page.svelte`, `session/new/`, `session/[id]/`, `graph/`, `stations/` | the new-session screen (`/` and `/session/new`), a lesson (`?problem={entry id}` scrolls to that problem card and rings it), the knowledge graph, Station Practice ([teaching](teaching.md#station-practice)); the sidebar's **Station Practice** button sits under **Knowledge graph**, and like the graph the page has no right panel and its own heading |
 | `src/routes/settings/+page.svelte`, `lib/components/settings*.svelte`, `lib/layout/settings-overlay.svelte.ts`, `lib/layout/return-path.svelte.ts` | Settings on desktop/tablet and phone: `Settings` supports `mode="page"` (at `/settings`, section synced with `page.url` query parameters and Back using `returnPath.path` persisted in `sessionStorage`) and `mode="dialog"` (mounted in `SettingsDialog` via `settingsOverlay` with nested-overlay Escape/outside guards so active lesson/graph views and drafts stay mounted). Covers Appearance, Models, Accounts, Lesson, Prompts (owned by [teaching](teaching.md)), Graph, Tools, Plugins, and Sync on desktop/tablet or Connection in remote mode (`settings-sync.svelte` keeps one in-memory attempt through TOFU and SSH-password prompts, loads the three server cards independently, discards stale responses, and warns when the server cannot identify this laptop) |
 | `src/routes/pair/+page.svelte` | the pairing form (outside the lesson group): server address, code, device name |
@@ -50,7 +51,11 @@ note writes. On a conflict or save failure the app stays open and shows the affe
 - **New sessions:** `/session/new` is the teaching screen, `/session/new?mode=practice` the
   practice one, and `/session/new?mode=chat` the general chat one; the `Teach | Practice | Chat`
   toggle navigates between them without remounting, so the draft and picked nodes stay (`NodePicker`
-  hides in `chat` mode). The 4-way kind filter is remembered in `localStorage`.
+  hides in `chat` mode). The sidebar's type filter (`sessionKindFilter`) is a set of kinds saved in
+  `localStorage` as a JSON list (an older single kind or `all` still reads); empty shows every kind.
+  Every create path (`new-session.svelte`, the chat launch card, Station Practice) calls
+  `sessionKindFilter.created(kind)` after the server accepts the session, which clears a selection
+  that would hide it.
 - **Sidebar refresh:** session notifications update the list and its pending practice indicators.
   Sync-status notifications refresh the badge and Settings → Sync.
 - **Sidebar folders:** `session-list.svelte` draws `flattenSessionTree(buildSessionTree(...))`
@@ -61,15 +66,16 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   snapshot; a failed read keeps the last directory, and with none the list is flat and offers no
   folder controls. Folder rows (`sidebar-folder-row.svelte`) only open or close on click; the open
   set is saved in `localStorage` (`verstehen-sidebar-open-folders`). Right-click or long-press opens
-  Rename, New subfolder, **Files…** (hidden on remote clients: `folder-files-dialog.svelte` lists, attaches, and detaches the folder's roots, then fires `verstehen:folder-files-changed`), **Instructions…** (on every client: `folder-instructions-dialog.svelte` edits the folder's Markdown instructions, at most 10,000 characters, and saves them with `set-folder-instructions`; blank clears), New teaching here, New practice here, New chat here, and Delete, which is enabled only when `folderHoldsNoSources` and then
+  Rename, New subfolder, **Files…** (hidden on remote clients: `folder-files-dialog.svelte` lists, attaches, and detaches the folder's roots, then fires `verstehen:folder-files-changed`), **Instructions…** (on every client: `folder-instructions-dialog.svelte` edits the folder's Markdown instructions, at most 10,000 characters, and saves them with `set-folder-instructions`; blank clears), **New session here** (a submenu of the creatable kinds), and Delete, which is enabled only when `folderHoldsNoSources` and then
   sends `delete-folder-tree` for that folder; the server recomputes the subtree in its transaction
   and removes all of it or answers 409. Drag payload and drop
   rules are Chains' (`SourceDrop`, shared with the chains table); `layout.coarse` turns `draggable`
   off on touch-primary layouts and `SourceDragRow` cancels touch-origin drags on hybrid devices.
 - **Session menu and folder starts:** a session's context menu has **Move to folder** (a submenu of
   `folderChoices`: No folder, then the tree indented; the current parent is disabled), which sends
-  the same `move` operation as a drop, so touch can move sessions too. **New teaching here** and
-  **New practice here** open `/session/new?folder=<id>` (`newSessionQuery`); `new-session.svelte`
+  the same `move` operation as a drop, so touch can move sessions too. A row's **⋯** button (shown on
+  hover or keyboard focus, hidden on touch where long press opens the menu) opens the same context
+  menu under itself. **New session here** items open `/session/new?folder=<id>` (`newSessionQuery`); `new-session.svelte`
   sends it as `folder_id` on `POST /api/sessions` ([session](session.md#how-it-works)).
 - **Transcript width:** Settings → Appearance → **Transcript width** is a slider from 46 to 120 rem
   in 2 rem steps, with **Full** (no cap) as the default. `TranscriptWidth`
@@ -107,7 +113,7 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   load (`41k / 200k · CLI`, `? · —` before a completed reply, absent on `/` or `/session/new`):
   `—` for an unpriced model, never a dollar zero. Its popover is Session stats (see [session](session.md#session-stats)); outside
   press or Esc closes it. On touch the button is 44 px tall and the popover stays inside the screen.
-- **Sidebar search:** the field above the kind filter (also on the phone drawer) scores titles with
+- **Sidebar search:** the field holding the type filter (also on the phone drawer) scores titles with
   `fuzzyScore` through `buildSessionTree`: the kind filter narrows first, folders lead, each level
   ranks by score with activity breaking ties, and folders without matches hide. While a query is
   set every folder shows open; a folder closed then is remembered only for that exact query
