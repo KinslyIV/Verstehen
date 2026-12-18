@@ -34,9 +34,14 @@
 </script>
 
 <InputGroup.Addon align="block-end" class="flex-wrap">
-	<span aria-hidden="true" class="text-xs font-normal text-muted-foreground">
-		{compacting ? 'compacting session…' : '↵ submits · ⇧↵ newline'}
+	<span role="status" class="text-xs font-normal text-muted-foreground" class:sr-only={!compacting}>
+		{compacting ? 'compacting session…' : ''}
 	</span>
+	{#if !compacting}
+		<span aria-hidden="true" class="text-xs font-normal text-muted-foreground coarse:hidden">
+			↵ submits · ⇧↵ newline
+		</span>
+	{/if}
 	<div class="ml-auto flex max-w-full min-w-0 items-center gap-2">
 		{#if images}
 			<input
@@ -65,6 +70,7 @@
 				type="button"
 				size="icon-sm"
 				variant="ghost"
+				class="text-destructive hover:text-destructive"
 				aria-label="Stop"
 				onclick={onstop}
 			>

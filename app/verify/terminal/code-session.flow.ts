@@ -13,6 +13,7 @@ test('code-session', async ({ page, projectFolder }) => {
 			terminalSockets.push(socket.url());
 	});
 	await page.goto('/');
+	await page.getByRole('button', { name: 'Choose session type' }).click();
 	await page.getByTestId('sidebar-new-code').click();
 	await expect(page.getByTestId('recent-code-folders')).toBeVisible();
 	await page.getByTestId('choose-code-folder').click();
@@ -54,6 +55,7 @@ test('code-session', async ({ page, projectFolder }) => {
 	const sessionUrl = page.url();
 	const sessionPath = new URL(sessionUrl).pathname;
 	expect(terminalSockets).toHaveLength(1);
+	await page.getByRole('button', { name: 'Choose session type' }).click();
 	await page.getByTestId('sidebar-new-code').click();
 	await page.getByTestId('choose-code-folder').click();
 	await expect(page).not.toHaveURL(sessionUrl);

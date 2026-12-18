@@ -10,9 +10,8 @@ test('antigravity-lessons', async ({ page, request }) => {
 	await dialog.getByRole('button', { name: 'Models', exact: true }).click();
 	await dialog.getByRole('button', { name: 'Choose Main model' }).click();
 	const menu = page.getByLabel('Model menu');
-	await menu.getByRole('button', { name: 'Google Antigravity', exact: true }).click();
+	await menu.getByRole('searchbox', { name: 'Search models' }).fill('gemini');
 	await menu.getByRole('button', { name: 'Gemini 4 Neon', exact: true }).click();
-	await menu.getByRole('button', { name: 'Set as default' }).click();
 	await expect
 		.poll(async () => (await (await request.get('/api/settings')).json()).models.strong.account)
 		.toBe('antigravity');

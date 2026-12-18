@@ -42,7 +42,7 @@ test('question-probe-answer', async ({ page, request }) => {
 	await dock.getByRole('button', { name: 'Submit answer' }).click();
 	const card = page.getByTestId('answered-card');
 	await expect(card.getByText('correct', { exact: true })).toBeVisible();
-	await expect(card.getByTestId('answered-confidence')).toHaveText('70%');
+	await expect(card.getByTestId('answered-confidence')).toHaveText(/^Your confidence\s+70%$/);
 	await expect(card.locator('[data-option-letter]')).toHaveText(['A', 'B', 'C']);
 	await expect(
 		card
@@ -76,8 +76,14 @@ test('question-probe-answer', async ({ page, request }) => {
 		path: test.info().outputPath('answered-image.png'),
 		animations: 'disabled'
 	});
-	await card.getByRole('button', { name: 'Why', exact: true }).click();
+	await card.getByRole('button', { name: 'Explanation', exact: true }).click();
 	await expect(card.getByText('The height is constant, so the slope is zero.')).toBeVisible();
+	await page.evaluate(() => document.documentElement.classList.remove('dark'));
+	await card.screenshot({
+		path: test.info().outputPath('answered-light.png'),
+		animations: 'disabled'
+	});
+	await page.evaluate(() => document.documentElement.classList.add('dark'));
 	await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
 	await expect(page.getByText(/This is the derivative of a constant/)).toBeInViewport();
 	await expect(row).toContainText('just now');

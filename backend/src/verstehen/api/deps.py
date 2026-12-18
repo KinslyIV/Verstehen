@@ -7,6 +7,7 @@ from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
 from verstehen.session.note_edit import NoteEditService
 from verstehen.session.notes import SessionNotesService
+from verstehen.session.notes_collection import NotesCollection
 from verstehen.session.rewind import RewindService
 from verstehen.session.sessions import SessionService
 from verstehen.session.stations import StationService
@@ -48,6 +49,10 @@ def get_file_picker(request: HTTPConnection) -> FilePicker | None:
 
 def get_note_picker(request: HTTPConnection) -> NotePicker | None:
     return request.app.state.note_picker
+
+
+def get_notes_collection(request: Request) -> NotesCollection:
+    return request.app.state.notes_collection
 
 
 def get_session_notes_service(request: Request) -> SessionNotesService:

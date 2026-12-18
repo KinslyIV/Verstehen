@@ -181,7 +181,7 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 		.first()
 		.click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'New note here' }).click();
-	await expect(page.getByTestId('new-note-input')).toBeFocused();
+	await expect(page.getByTestId('new-entry-input')).toBeFocused();
 	await page.keyboard.type('quick-note');
 	await page.keyboard.press('Enter');
 	await expect(page.getByTestId('notes-panel')).toBeVisible();
@@ -216,6 +216,14 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	await page.screenshot({ path: testInfo.outputPath('notes-light.png'), animations: 'disabled' });
 	await page.evaluate(() => document.documentElement.classList.add('dark'));
 
+	const mathBlock = editor.locator('.milkdown-code-block', { hasText: 'f(x) = x +' });
+	await expect(mathBlock.locator('.codemirror-host')).toBeHidden();
+	await mathBlock.hover();
+	await page.screenshot({
+		path: testInfo.outputPath('notes-preview-block.png'),
+		animations: 'disabled'
+	});
+	await mathBlock.getByRole('button', { name: 'Edit' }).click();
 	await editor.locator('.cm-content', { hasText: 'f(x) = x +' }).click();
 	await page.keyboard.press('End');
 	await page.keyboard.type(' ');

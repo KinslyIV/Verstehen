@@ -15,9 +15,11 @@
 		modelFor,
 		modelLabel,
 		cycleLevel,
+		samePick,
 		type ModelTab
 	} from '#lib/models/picks.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { layout } from '#lib/layout/tiers.svelte.js';
 	import ModelMenu from './model-menu.svelte';
 	let {
 		pick,
@@ -31,7 +33,8 @@
 		shortcuts = true,
 		label,
 		onchanged,
-		tabs = true
+		tabs = true,
+		saveMain = false
 	}: {
 		pick?: ModelPick | null;
 		sessionId?: string;
@@ -45,13 +48,25 @@
 		label?: string;
 		onchanged?: () => void;
 		tabs?: boolean;
+		/** Settings: Main saves the default for new sessions at once instead of picking locally. */
+		saveMain?: boolean;
 	} = $props();
 	let catalog = $derived(models.catalog);
 	let tab = $state<ModelTab>('strong');
+	let content = $state<HTMLElement | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let main = $derived(pick ?? catalog?.slots.strong);
 	let selection = $derived(tab === 'strong' ? main : catalog?.slots[tab]);
+	let scope = $derived(
+		tab !== 'strong'
+			? 'Saved for every session'
+			: saveMain
+				? 'Saved for new sessions'
+				: sessionId
+					? 'This session only'
+					: 'This new session only'
+	);
 	async function opened(value: boolean) {
 		open = value;
 		if (value) {
@@ -66,7 +81,7 @@
 		busy = true;
 		error = null;
 		try {
-			if (target === 'strong') {
+			if (target === 'strong' && !saveMain) {
 				if (sessionId) await setSessionModel(sessionId, value);
 				onpick(value);
 			} else {
@@ -83,6 +98,7 @@
 	async function makeDefault() {
 		if (!main || busy) return;
 		busy = true;
+		error = null;
 		try {
 			await setDefaultModel(main);
 			await models.load();
@@ -122,7 +138,7 @@
 					aria-label={label ?? 'Choose model'}
 					variant="ghost"
 					size="sm"
-					class="max-w-full rounded-full text-xs text-muted-foreground"
+					class="max-w-full rounded-md text-xs text-muted-foreground"
 				>
 					<span class="truncate">
 						{modelLabel(catalog, initialTab === 'strong' ? main : catalog?.slots[initialTab])}
@@ -132,7 +148,13 @@
 		</Popover.Trigger>
 		<Popover.Portal>
 			<Popover.Content
-				onOpenAutoFocus={() => (tab = initialTab)}
+				bind:ref={content}
+				onOpenAutoFocus={(event) => {
+					tab = initialTab;
+					if (layout.coarse) return;
+					event.preventDefault();
+					content?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+				}}
 				side="top"
 				align="start"
 				sideOffset={12}
@@ -146,9 +168,11 @@
 						{kind}
 						ontab={(value) => (tab = value)}
 						onpick={(value) => void apply(value)}
-						ondefault={(tabs || tab === 'strong') && canBeDefault(catalog, main)
+						ondefault={!saveMain && tab === 'strong' && canBeDefault(catalog, main)
 							? () => void makeDefault()
 							: undefined}
+						{scope}
+						defaultSaved={samePick(main, catalog.slots.strong)}
 						{busy}
 						notice={notice ?? error ?? models.error}
 						showTabs={tabs}
@@ -157,4 +181,7 @@
 			</Popover.Content>
 		</Popover.Portal>
 	</Popover.Root>
+	{#if error && !open}<p role="alert" class="px-3 text-xs text-destructive">
+			Not saved: {error}
+		</p>{/if}
 </div>

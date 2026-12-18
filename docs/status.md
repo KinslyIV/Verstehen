@@ -1,9 +1,20 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-18 (Collapsible question/practice docks & Android Back fold-first).
+> PRs. Last update: 2026-12-18 (usability refresh).
 
 ## Where we are
+
+- **[Usability refresh](plans/usability-refresh.md)** includes the compact sidebar (split **New session**, multi-type
+  filter in search, one-line rows, subtle scrollbars), the searchable model menu grouped by
+  account with immediate Settings saves, Notes preview blocks, a shared Notes/Files folder tree
+  with inline **New note** and **New folder**, and the personal **My notes** folder with
+  **Settings → Notes** (Open, Move, Use existing), and the visual choices for controls,
+  questions and the dock (soft corners, labelled grading, neutral confidence, an
+  **Explanation** panel, a thin dock divider, red Stop). First-review fixes: **Use existing
+  folder** keeps open note tabs and drafts, inline **New note** / **New folder** are confined to
+  the session's folders and My notes, and the default notes folder is canonical. Next: review and
+  the pre-PR checks.
 
 - **Collapsible question and practice docks:** expanded question and practice cards now have a
   header **Collapse** button that folds them into their bottom bar while preserving selections and

@@ -10,7 +10,7 @@
 	<button
 		type="button"
 		data-testid="node-picker-chip"
-		class="flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors {count >
+		class="flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs transition-colors {count >
 		0
 			? 'bg-card text-foreground hover:bg-accent'
 			: 'border-dashed bg-transparent text-muted-foreground hover:bg-accent hover:text-foreground'}"
@@ -23,7 +23,7 @@
 		<button
 			type="button"
 			data-testid="node-picker-clear"
-			class="cursor-pointer rounded-full px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+			class="cursor-pointer rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 			onclick={onclear}
 		>
 			Clear

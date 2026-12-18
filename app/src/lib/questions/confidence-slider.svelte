@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CONFIDENCE_COLORS, CONFIDENCE_STOPS } from './question-core.js';
+	import { CONFIDENCE_STOPS } from './question-core.js';
 	import ConfidenceRail from './confidence-rail.svelte';
 	let {
 		index,
@@ -43,7 +43,6 @@
 			aria-valuetext={`${value} percent`}
 			data-testid="confidence-slider"
 			onchange={snap}
-			style:color={CONFIDENCE_COLORS[index]}
 			class="absolute inset-0 h-4 w-full cursor-pointer appearance-none bg-transparent text-foreground outline-none disabled:cursor-default"
 		/>
 	</div>

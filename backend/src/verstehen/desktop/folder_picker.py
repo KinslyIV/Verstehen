@@ -5,7 +5,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, Signal, Slot
+from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFileDialog, QWidget
 
 MARKDOWN_FILTER = "Markdown (*.md *.markdown)"
@@ -149,18 +150,39 @@ class DesktopFilePicker(DesktopDialogPicker[list[str]]):
         return await super().__call__() or []
 
 
+class FolderShower(QObject):
+    """Opens a folder in the system file manager from any thread."""
+
+    _requested = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._requested.connect(self._show, Qt.ConnectionType.QueuedConnection)
+
+    def __call__(self, path: str) -> None:
+        self._requested.emit(path)
+
+    @Slot(str)
+    def _show(self, path: str) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+
 class DesktopNotePicker:
     """The native open and new-note dialogs; each resolves to None on cancel."""
 
     def __init__(self, parent: QWidget | None = None, start_dir: str | None = None):
         self._open = DesktopDialogPicker[str](parent, choose_note, start_dir)
         self._create = DesktopDialogPicker[str](parent, choose_new_note, start_dir)
+        self._show_folder = FolderShower()
 
     async def open(self) -> str | None:
         return await self._open()
 
     async def create(self) -> str | None:
         return await self._create()
+
+    async def show_folder(self, path: str) -> None:
+        self._show_folder(path)
 
     def abort_all(self) -> None:
         self._open.abort_all()

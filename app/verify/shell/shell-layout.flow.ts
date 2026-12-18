@@ -1,8 +1,9 @@
 import { test, expect } from '../fixtures';
+import { createSession } from '../compaction';
 
 test.use({ script: 'verify/scripts/health.json' });
 
-test('shell-layout', async ({ page }) => {
+test('shell-layout', async ({ page, request }) => {
 	await page.goto('/');
 	const response = await page.request.get('/api/health');
 	expect(response.status()).toBe(200);
@@ -63,4 +64,59 @@ test('shell-layout', async ({ page }) => {
 	await panel.getByRole('tab', { name: 'Plan' }).click();
 	await expect(page.getByRole('heading', { name: 'New session' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+	// A long session list scrolls inside the sidebar with one compact line per session.
+	const longTitle = 'A very long session title about derivatives, limits, and the geometry';
+	for (let index = 0; index < 30; index++)
+		await createSession(
+			request,
+			index === 0 ? `${longTitle} of secant lines` : `Session ${index + 1}`
+		);
+	await page.reload();
+	const list = page.locator('[data-slot="sidebar-content"]');
+	const longRow = page.getByRole('link', { name: new RegExp(longTitle) });
+	await expect(longRow).toBeVisible();
+	await expect(longRow).toHaveAttribute('title', new RegExp(`^${longTitle}`));
+	const rowBox = (await longRow.boundingBox())!;
+	expect(rowBox.height).toBeLessThanOrEqual(36);
+	const sidebarBox = (await list.boundingBox())!;
+	expect(rowBox.x + rowBox.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width);
+	expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+	const scrollbarWidth = await page.evaluate(() => {
+		const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
+		const inner = rules.flatMap((rule) =>
+			rule instanceof CSSMediaRule ? [...rule.cssRules] : [rule]
+		);
+		const rule = inner.find(
+			(item) => item instanceof CSSStyleRule && item.selectorText === '::-webkit-scrollbar'
+		) as CSSStyleRule | undefined;
+		return rule?.style.width;
+	});
+	expect(scrollbarWidth).toBe('6px');
+	await page.getByTestId('session-search').focus();
+	await page.keyboard.press('Tab');
+	await expect(page.getByTestId('session-kind-filter')).toBeFocused();
+	await page.screenshot({
+		path: test.info().outputPath('session-list-long.png'),
+		animations: 'disabled'
+	});
+	await list.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+	await longRow.hover();
+	await page.screenshot({
+		path: test.info().outputPath('session-list-scrolled.png'),
+		animations: 'disabled'
+	});
+	await page.getByRole('button', { name: new RegExp(`More actions for ${longTitle}`) }).click();
+	await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('menuitem', { name: 'Rename' })).toHaveCount(0);
+	await page.goto('/settings');
+	await page.getByRole('button', { name: 'Light', exact: true }).click();
+	await page.goto('/');
+	await expect(page.locator('html')).not.toHaveClass(/dark/);
+	await page.getByRole('button', { name: 'Choose session type' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Code', exact: true })).toBeVisible();
+	await page.screenshot({
+		path: test.info().outputPath('session-list-light.png'),
+		animations: 'disabled'
+	});
 });

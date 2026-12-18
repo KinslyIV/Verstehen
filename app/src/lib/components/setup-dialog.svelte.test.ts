@@ -41,7 +41,7 @@ test('saving_setup_keeps_the_draft_unsent_and_requires_all_three_slots', async (
 		.not.toBeInTheDocument();
 	await page.getByRole('button', { name: 'Scripted teacher', exact: true }).click();
 	await page.getByRole('button', { name: 'Save models', exact: true }).click();
-	await expect.element(screen.getByRole('textbox')).toHaveValue('Keep this draft');
+	await expect.element(screen.getByRole('textbox')).toHaveTextContent('Keep this draft');
 	expect(api.createSession).not.toHaveBeenCalled();
 	expect(api.saveSettings).toHaveBeenCalledOnce();
 });

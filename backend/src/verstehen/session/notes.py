@@ -36,6 +36,7 @@ NOTE_IMAGE_SUFFIXES = {
 }
 NOT_A_NOTE = "Notes must be Markdown files (.md or .markdown)."
 NOTE_CHANGED = "This note changed on disk since it was opened."
+OUTSIDE_ROOTS = "Notes can only be created in this session's folders or My notes."
 
 
 class NoteItem(BaseModel):
@@ -65,6 +66,11 @@ class NoteImage(BaseModel):
 class NoteSource(BaseModel):
     name: str
     text: str
+
+
+def inside_roots(path: Path, roots: list[Path]) -> bool:
+    """Whether canonical `path` lies in a root that still resolves to itself, not a retargeted link."""
+    return any(path.is_relative_to(root) for root in roots if real_path(root) == root)
 
 
 def note_version(data: bytes) -> str:
@@ -168,11 +174,44 @@ class SessionNotesService:
             return Refused(403, {"error": "That note cannot be created there."})
         return str(real)
 
-    async def create_in_folder(self, directory: str, name: str) -> str | Refused:
-        """Create an empty Markdown note inside an existing folder without path traversal."""
+    async def create_in_folder(
+        self, directory: str, name: str, roots: list[Path]
+    ) -> str | Refused:
+        """Create an empty Markdown note inside an existing folder under one of `roots`."""
+        child = self._folder_child(directory, name, roots)
+        if isinstance(child, Refused):
+            return child
+        if child.suffix.lower() not in MARKDOWN_SUFFIXES:
+            child = child.with_name(f"{child.name}.md")
+        real = self.note_path(str(child))
+        if isinstance(real, Refused):
+            return real
+        if not inside_roots(real, roots):
+            return Refused(403, {"error": OUTSIDE_ROOTS})
+        return await self.create(str(real))
+
+    async def create_folder(
+        self, directory: str, name: str, roots: list[Path]
+    ) -> str | Refused:
+        """Create an empty folder inside an existing folder under one of `roots`."""
+        child = self._folder_child(directory, name, roots)
+        if isinstance(child, Refused):
+            return child
+        try:
+            await asyncio.to_thread(child.mkdir)
+        except FileExistsError:
+            return Refused(409, {"error": f"{child.name} already exists."})
+        except OSError:
+            return Refused(403, {"error": "That folder cannot be created there."})
+        return str(child)
+
+    def _folder_child(
+        self, directory: str, name: str, roots: list[Path]
+    ) -> Path | Refused:
+        """The path of a new entry named `name` directly inside `directory`, under `roots`."""
         cleaned = name.strip()
         if not cleaned:
-            return Refused(400, {"error": "Enter a file name."})
+            return Refused(400, {"error": "Enter a name."})
         if (
             "/" in cleaned
             or "\\" in cleaned
@@ -180,19 +219,20 @@ class SessionNotesService:
             or cleaned.strip(".") == ""
             or cleaned.lower() in MARKDOWN_SUFFIXES
         ):
-            return Refused(400, {"error": "Enter a valid file name without folders."})
+            return Refused(400, {"error": "Enter a valid name without folders."})
         folder = Path(directory)
         if not folder.is_absolute():
             return Refused(400, {"error": "The folder path must be absolute."})
         real_folder = real_path(folder)
+        child = real_folder / cleaned
         access = self._access()
-        if access.denied(folder) or access.denied(real_folder):
-            return Refused(403, {"error": "That note is in a protected location."})
+        if any(access.denied(path) for path in (folder, real_folder, child)):
+            return Refused(403, {"error": "That folder is in a protected location."})
+        if not inside_roots(real_folder, roots):
+            return Refused(403, {"error": OUTSIDE_ROOTS})
         if not real_folder.is_dir():
             return Refused(404, {"error": "That folder no longer exists."})
-        if Path(cleaned).suffix.lower() not in MARKDOWN_SUFFIXES:
-            cleaned = f"{cleaned}.md"
-        return await self.create(str(real_folder / cleaned))
+        return child
 
     async def read(self, path: str) -> NoteContent | Refused:
         real = self.note_path(path)

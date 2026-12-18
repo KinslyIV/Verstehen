@@ -3,11 +3,9 @@
 	import { RefreshCw } from '@lucide/svelte';
 	import { modelTabs } from '#lib/models/picks.js';
 	import { models } from '#lib/models/catalog.svelte.js';
-	import type { ModelPick } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ModelControls from './model-controls.svelte';
 	import { onReconnect } from './settings-reconnect.js';
-	let main = $state<ModelPick | null>(null);
 	let manual = $state<'idle' | 'refreshing' | 'done'>('idle');
 	let manualFailure = $state<string | null>(null);
 	let catalog = $derived(models.catalog);
@@ -54,7 +52,8 @@
 
 <div class="mt-6 space-y-2">
 	<p class="mb-5 text-sm text-muted-foreground">
-		Main is the default for new sessions. Choose a Main model, then Set as default to save it.
+		Choices save at once. Main is the default for new sessions; Cheap and Vision apply to every
+		session.
 	</p>
 	{#if !catalog}<p
 			class={models.error ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}
@@ -66,8 +65,9 @@
 		{#each modelTabs as item (item.key)}
 			<div class="flex items-center justify-between rounded-lg border p-4">
 				<span class="text-sm font-medium">{item.label}</span><ModelControls
-					pick={main}
-					onpick={(value) => (main = value)}
+					onpick={() => {}}
+					saveMain
+					kind={item.key === 'strong' ? 'teach' : undefined}
 					initialTab={item.key}
 					shortcuts={false}
 					tabs={false}

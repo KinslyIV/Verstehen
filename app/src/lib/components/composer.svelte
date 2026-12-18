@@ -241,7 +241,12 @@
 				</InputGroup.Button>
 			{/if}
 			{@render models?.()}
-			{#if busy && empty}<InputGroup.Button aria-label="Stop" size="icon-sm" onclick={onstop}>
+			{#if busy && empty}<InputGroup.Button
+					aria-label="Stop"
+					size="icon-sm"
+					class="text-destructive hover:text-destructive"
+					onclick={onstop}
+				>
 					<Square class="size-4" />
 				</InputGroup.Button>
 			{:else if offersNext}<InputGroup.Button

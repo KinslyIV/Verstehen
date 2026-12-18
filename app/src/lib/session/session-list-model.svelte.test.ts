@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest';
 import type { SessionItem } from '#lib/api/client.js';
 import {
+	filterAfterCreating,
 	isSearchFolded,
 	kindIncludes,
 	noSearchFolds,
@@ -9,9 +10,11 @@ import {
 	readOpenFolders,
 	saveOpenFolders,
 	sessionMeta,
+	shortTime,
 	toggleSearchFold,
 	unfoldSearchFold,
-	walkIndex
+	walkIndex,
+	type KindFilter
 } from './session-list-model.js';
 
 const now = new Date('2026-01-01T01:00:00Z');
@@ -26,33 +29,63 @@ const session = (patch: Partial<SessionItem> = {}): SessionItem => ({
 
 beforeEach(() => localStorage.clear());
 
-test('the_kind_filter_keeps_all_sessions_or_only_one_kind', () => {
+test('the_kind_filter_keeps_all_sessions_or_any_selected_kind', () => {
 	const sessions = [
 		session({ id: 'a' }),
 		session({ id: 'b', kind: 'practice' }),
 		session({ id: 'c', kind: 'chat' })
 	];
-	expect(sessions.filter(kindIncludes('all'))).toHaveLength(3);
-	expect(sessions.filter(kindIncludes('teach')).map(({ id }) => id)).toEqual(['a']);
-	expect(sessions.filter(kindIncludes('practice')).map(({ id }) => id)).toEqual(['b']);
-	expect(sessions.filter(kindIncludes('chat')).map(({ id }) => id)).toEqual(['c']);
+	expect(sessions.filter(kindIncludes([]))).toHaveLength(3);
+	expect(sessions.filter(kindIncludes(['teach'])).map(({ id }) => id)).toEqual(['a']);
+	expect(sessions.filter(kindIncludes(['practice', 'chat'])).map(({ id }) => id)).toEqual([
+		'b',
+		'c'
+	]);
 });
 
 test('a_remote_client_never_lists_code_sessions_but_the_laptop_does', () => {
 	const sessions = [session({ id: 'a' }), session({ id: 'k', kind: 'code' })];
-	expect(sessions.filter(kindIncludes('all', true)).map(({ id }) => id)).toEqual(['a']);
-	expect(sessions.filter(kindIncludes('all', false)).map(({ id }) => id)).toEqual(['a', 'k']);
-	expect(sessions.filter(kindIncludes('code', true))).toEqual([]);
+	expect(sessions.filter(kindIncludes([], true)).map(({ id }) => id)).toEqual(['a']);
+	expect(sessions.filter(kindIncludes([], false)).map(({ id }) => id)).toEqual(['a', 'k']);
+	expect(sessions.filter(kindIncludes(['code'], true))).toEqual([]);
 });
 
 test('the_kind_filter_defaults_to_all_and_survives_reloads', () => {
-	expect(readKindFilter()).toBe('all');
-	saveKindFilter('practice');
-	expect(readKindFilter()).toBe('practice');
-	saveKindFilter('chat');
-	expect(readKindFilter()).toBe('chat');
+	expect(readKindFilter(false)).toEqual([]);
+	saveKindFilter(['practice', 'chat']);
+	expect(readKindFilter(false)).toEqual(['practice', 'chat']);
 	localStorage.setItem('verstehen-session-kind-filter', 'nonsense');
-	expect(readKindFilter()).toBe('all');
+	expect(readKindFilter(false)).toEqual([]);
+	localStorage.setItem('verstehen-session-kind-filter', '{"broken"');
+	expect(readKindFilter(false)).toEqual([]);
+});
+
+test('a_saved_single_kind_filter_still_applies', () => {
+	localStorage.setItem('verstehen-session-kind-filter', 'chat');
+	expect(readKindFilter(false)).toEqual(['chat']);
+	localStorage.setItem('verstehen-session-kind-filter', 'all');
+	expect(readKindFilter(false)).toEqual([]);
+});
+
+test('a_remote_client_drops_a_saved_code_filter', () => {
+	saveKindFilter(['code', 'chat']);
+	expect(readKindFilter(true)).toEqual(['chat']);
+	expect(readKindFilter(false)).toEqual(['chat', 'code']);
+});
+
+test('creating_a_session_outside_the_selected_types_clears_the_filter', () => {
+	expect(filterAfterCreating(['practice', 'chat'], 'teach')).toEqual([]);
+	const kept: KindFilter = ['practice', 'chat'];
+	expect(filterAfterCreating(kept, 'chat')).toBe(kept);
+	expect(filterAfterCreating([], 'code')).toEqual([]);
+});
+
+test('the_row_time_is_compact', () => {
+	expect(shortTime('2026-01-01T00:59:40Z', now)).toBe('now');
+	expect(shortTime('2026-01-01T00:55:00Z', now)).toBe('5m');
+	expect(shortTime('2025-12-31T22:00:00Z', now)).toBe('3h');
+	expect(shortTime('2025-12-29T01:00:00Z', now)).toBe('3d');
+	expect(shortTime('2025-12-01T12:00:00Z', now)).toBe('Dec 1');
 });
 
 test('the_open_folders_are_remembered_and_a_corrupt_value_means_none', () => {

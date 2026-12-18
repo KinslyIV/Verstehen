@@ -1,16 +1,9 @@
 <script lang="ts">
 	import { cn } from '#lib/utils.js';
-	import {
-		CONFIDENCE_COLORS,
-		CONFIDENCE_STOPS,
-		DEFAULT_CONFIDENCE_INDEX
-	} from './question-core.js';
+	import { CONFIDENCE_STOPS } from './question-core.js';
 	let { value, class: className }: { value: number; class?: string } = $props();
 	const ticks = CONFIDENCE_STOPS.slice(1, -1);
-	const color = $derived(
-		CONFIDENCE_COLORS[CONFIDENCE_STOPS.findIndex((stop) => stop === value)] ??
-			CONFIDENCE_COLORS[DEFAULT_CONFIDENCE_INDEX]
-	);
+	const color = 'color-mix(in oklab, var(--foreground) 70%, transparent)';
 	const tick = 'color-mix(in oklab, var(--foreground) 35%, transparent)';
 	const layers = $derived(
 		[

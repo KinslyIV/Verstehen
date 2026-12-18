@@ -1,4 +1,4 @@
-import { SvelteMap } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
 	ApiError,
 	extractNote,
@@ -113,6 +113,28 @@ export class NoteDraft {
 	}
 }
 
+/** Every session's notes controller that is alive, so a collection move can settle and reload them. */
+const liveNotes = new SvelteSet<SessionNotesController>();
+
+/** Saves every open note in every session; false when one still has unsaved changes. */
+export async function settleOpenNotes(): Promise<boolean> {
+	await Promise.all([...liveNotes].map((notes) => notes.flush()));
+	return [...liveNotes].every((notes) => !notes.pendingDraft);
+}
+
+export const NOTES_COLLECTION_CHANGED = 'verstehen:notes-collection-changed';
+
+/** Re-reads every session's notes folders; open tabs and unsaved drafts stay as they are. */
+export function refreshNotesFolders(): void {
+	window.dispatchEvent(new Event(NOTES_COLLECTION_CHANGED));
+}
+
+/** Re-reads every session's open notes and folders after a move re-pointed the open notes. */
+export function reloadOpenNotes(): void {
+	for (const notes of liveNotes) void notes.reload();
+	refreshNotesFolders();
+}
+
 export type ExtractState =
 	| { status: 'running' }
 	| { status: 'done'; message: string }
@@ -128,6 +150,7 @@ export class SessionNotesController {
 	busy = $state(false);
 	error = $state<string | null>(null);
 	extract = $state<ExtractState | null>(null);
+	treeOpen = $state(true);
 	readonly drafts = new SvelteMap<string, NoteDraft>();
 	private loading: Promise<void> | undefined;
 	private stateChain: Promise<void> = Promise.resolve();
@@ -137,6 +160,7 @@ export class SessionNotesController {
 
 	constructor(readonly sessionId: string) {
 		window.addEventListener('pagehide', this.flushOnHide);
+		liveNotes.add(this);
 	}
 
 	get active(): NoteDraft | undefined {
@@ -292,7 +316,16 @@ export class SessionNotesController {
 		return Promise.all([...this.drafts.values()].map((draft) => draft.save())).then(() => {});
 	}
 
+	/** Reloads the open notes from the server; only called once every draft is saved. */
+	async reload(): Promise<void> {
+		for (const draft of this.drafts.values()) draft.dispose();
+		this.drafts.clear();
+		this.loading = undefined;
+		await this.load();
+	}
+
 	dispose(): void {
+		liveNotes.delete(this);
 		window.removeEventListener('pagehide', this.flushOnHide);
 		void this.flush().then(() => {
 			for (const draft of this.drafts.values()) draft.dispose();

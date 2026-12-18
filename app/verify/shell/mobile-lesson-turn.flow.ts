@@ -13,13 +13,16 @@ test('mobile-lesson-turn', async ({ page }) => {
 	await page.goto('/');
 	await expect(page.getByTestId('phone-heading')).toHaveText('New session');
 	expect(await overflow()).toBeLessThanOrEqual(0);
-	await expect(page.getByRole('link', { name: 'Teaching', exact: true })).toBeHidden();
+	const newSession = page.getByRole('link', { name: 'New session', exact: true });
+	await expect(newSession).toBeHidden();
 
 	await page.getByRole('button', { name: 'Toggle Sidebar' }).tap();
-	await expect(page.getByRole('link', { name: 'Teaching', exact: true })).toBeVisible();
+	await expect(newSession).toBeVisible();
 	await page.screenshot({ path: test.info().outputPath('drawer.png'), animations: 'disabled' });
-	await page.getByRole('link', { name: 'Teaching', exact: true }).tap();
-	await expect(page.getByRole('link', { name: 'Teaching', exact: true })).toBeHidden();
+	await page.getByRole('button', { name: 'Choose session type' }).tap();
+	await page.getByRole('menuitem', { name: 'Teaching', exact: true }).tap();
+	await expect(newSession).toBeHidden();
+	await expect(page.getByTestId('kind-teach')).toHaveAttribute('aria-current', 'page');
 
 	await page.getByRole('button', { name: 'Choose model', exact: true }).tap();
 	const menu = page.getByLabel('Model menu');

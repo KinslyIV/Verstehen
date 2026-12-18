@@ -122,7 +122,7 @@
 								{plugin.version}
 							</span>{/if}
 						<span
-							class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+							class="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground"
 							data-testid="plugin-status-{plugin.id}"
 						>
 							{statusLabel(plugin)}

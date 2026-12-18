@@ -18,7 +18,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `entries.py` | the entry models (`UserEntry` (with optional `references: list[Reference]`, a `FileReference` or `LessonReference`, omitted when empty), `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
 | `model_identity.py` | `ModelIdentity`: provider and requested model id shared by projection and token estimates; no Pydantic AI dependency |
 | `sessions.py` | `Session` and `SessionsStore` (including image references for deletion) |
-| `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models`, `read_compaction_limit` and `read_agent` for individual typed values, `get` and `set` for prompt switches) |
+| `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models`, `read_compaction_limit` and `read_agent` for individual typed values, `read_notes_dir` and `set_notes_dir` for the local, never-synced notes folder, `get` and `set` for prompt switches) |
 | `rewinds.py` | `RewindsStore`: deletes a rewind's entries, side content and jobs atomically, and keeps its receipt ([session](session.md#rewind)) |
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
 | `session_evidence.py` | `SessionEvidenceStore`: one read snapshot of every saved Teaching and Practice session (unparsed entry payloads and side threads), ordered by session id, for the saved session evidence tools ([teaching](teaching.md)) |
@@ -54,7 +54,7 @@ active sessions; it does not evict live application state.
 
 | Table | Migration | Holds |
 |---|---|---|
-| `settings` | 0001 | key → JSON value, one row per top-level settings field |
+| `settings` | 0001 | key → JSON value, one row per top-level settings field, plus local keys outside the `Settings` model such as `notes_dir` |
 | `sessions`, `entries`, `session_create_requests` | 0002 (model columns in 0003; `kind` widened to `practice` in 0010 and `chat` + `session_create_requests` in 0011) | sessions with their model pick; the entry log (sequence, entry id, kind, JSON payload), deleted with its session; atomic `client_request_id` receipts for idempotent session creation |
 | `usage` | 0003, rebuilt in 0006 | per-call usage by request id, role, and source id; a trigger removes a deleted session's rows |
 | `jobs`, `artifact_views` | 0004 | kind, status, input, result, delivery state, usage; demo/figure inversion |

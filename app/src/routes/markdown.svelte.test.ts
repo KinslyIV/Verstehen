@@ -55,11 +55,11 @@ test('hardening_removes_scripts_events_unsafe_links_and_all_images', async () =>
 	expect(document.body.textContent).not.toContain('alert(1)');
 });
 
-test('learner_text_keeps_whitespace_and_markdown_literal', async () => {
-	const content = '**literal**\n  <b>text</b> $a$';
-	await render(Learner, { content });
-	expect(document.querySelector('[data-slot="message-content"]')?.textContent).toBe(content);
-	expect(document.querySelectorAll('strong, b, .katex')).toHaveLength(0);
+test('learner_text_renders_markdown_through_the_sanitized_pipeline', async () => {
+	await render(Learner, { content: '**bold** $a$ <img src=x onerror="alert(1)">' });
+	await expect.poll(() => document.querySelector('strong')?.textContent).toBe('bold');
+	await expect.poll(() => document.querySelectorAll('.katex').length).toBeGreaterThan(0);
+	expect(document.querySelector('[onerror]')).toBeNull();
 });
 
 for (const theme of ['dark', 'light'] as const)

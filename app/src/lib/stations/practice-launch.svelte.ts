@@ -2,6 +2,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { createSession, type Station, type StationPlan } from '#lib/api/client.js';
 import { launchFailure, modelsReady, needsModelSetup, stashOpening } from '#lib/session/opening.js';
+import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
 import { practiceRequest } from './stations.js';
 
 /** Station ids are local to a plan, so everything here is keyed by both. */
@@ -48,6 +49,7 @@ export class PracticeLaunch {
 				folderId,
 				requestId
 			);
+			sessionKindFilter.created('practice');
 			stashOpening(created.id, opening);
 			delete this.requestIds[key];
 			if (isCurrent()) await goto(resolve('/(lesson)/session/[id]', { id: created.id }));

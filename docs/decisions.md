@@ -133,6 +133,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - The math symbol picker inserts after a selected text range or formula instead of replacing
   it, so nothing typed is lost; Ctrl+Z still undoes the insertion. In a code or math block it
   inserts the raw command, and its Ctrl+Shift+M replaces CodeMirror's lint panel shortcut there.
+- Keep the personal **My notes** folder at `<data dir>/notes` unless the learner picks another,
+  stored only on this computer (`notes_dir`, never synced). **Move existing notes** moves the entire
+  folder, including unrelated files, to preserve relative links. Confirmation shows both paths
+  and warns that the original folder will be removed and references to it may break. Open note
+  paths change before originals are removed. **Use existing folder** moves nothing. Folders
+  holding home or app data are refused. Personal notes grant no additional tutor or viewer access.
 
 **Frontend ([plan](plans/simplification.md#5-frontend))**
 
@@ -650,8 +656,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
   and a model. LH has one active ChatGPT account.
-- **One composer model menu** with Main, Cheap, and Vision; only **Set as default** writes the strong
-  slot. LH writes it when you pick on the new-session screen.
+- **One composer model menu** with Main, Cheap, and Vision, each labelled with its scope. In the
+  composer Main changes only the session or draft, and **Use for new sessions** writes the strong
+  slot; Settings → Models writes Main (and every thinking level) on pick. LH writes it when you pick
+  on the new-session screen.
 - **Background use is one switch per provider, Claude Code included.**
 - **The user never enters a model's context limit.**
 - **ChatGPT model lists are cached** per account for the process's lifetime; LH refreshes every turn.
@@ -728,6 +736,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Touch on `/graph`:** a tap opens the card, a press and hold the menu, any drag pans, and a pinch
   zooms; touch never drags a node. Mouse input is LH's.
 - **The look is new** (sleek, T3 Code style); behavior is LH's.
+- **Sidebar new sessions open Chat** ([usability refresh](plans/usability-refresh.md)): the main
+  **New session** click opens the Chat form and its arrow menu offers every kind; folder menus
+  use a **New session here** submenu. Creating a session outside the selected type filter
+  clears the filter, so the new session is never hidden.
 - **Pasted image paths attach on the laptop:** a paste of only image paths (plain, quoted, or
   `file://`, one per line) attaches those files instead of inserting the text, in the composer
   and the side chat. LH, a web page, cannot read laptop paths and inserts the text.
@@ -787,9 +799,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   `/chat/new`). Verstehen differs by keeping `/settings` as a working route for phones (`< 768 px`)
   and direct URLs, with its Back link returning to the last in-app non-Settings/non-Pair route
   remembered in `sessionStorage` (`returnPath`).
-- **Compact model menu and setup dialog:** `ModelMenu` uses a compact `28rem` width (`0.9fr`/`1.1fr`
-  columns) on desktop/tablet and `SetupDialog` uses `32rem` instead of wide `42rem`/`46rem`
-  containers.
+- **Compact model menu and setup dialog:** `ModelMenu` is one searchable `24rem` list grouped by
+  account, with thinking levels as buttons, and `SetupDialog` uses `32rem` instead of wide
+  `42rem`/`46rem` containers.
 - **Session title, phase badge, and coverage ring sit in the top bar:** desktop and tablet render
   `RenameSession`, `phase-chip`, and `CoverageRing` inside `(lesson)/+layout.svelte`
   (`session-header`); phone puts the single editable `RenameSession` inside `phone-heading` and a

@@ -8,7 +8,8 @@
 	import SourceDragRow from '#lib/graph/source-drag-row.svelte';
 	import type { DraggedEntry } from '#lib/graph/source-organization.js';
 	import { cn } from '#lib/utils.js';
-	import type { NewSessionMode } from './new-session-query.js';
+	import { creatableKinds, type NewSessionMode } from './new-session-query.js';
+	import SidebarGuides from './sidebar-guides.svelte';
 	import { sidebarIndent } from './sidebar-indent.js';
 
 	let {
@@ -64,9 +65,13 @@
 	class={cn('rounded-lg transition-colors', dropActive && 'bg-accent/50')}
 >
 	<ContextMenu.Root>
-		<ContextMenu.Trigger class="block rounded-lg hover:bg-sidebar-accent">
+		<ContextMenu.Trigger class="relative block rounded-md hover:bg-sidebar-accent">
+			<SidebarGuides {depth} />
 			{#if renaming}
-				<div class="flex items-center gap-1.5 py-2 pr-3" style:padding-left={sidebarIndent(depth)}>
+				<div
+					class="flex items-center gap-1.5 py-1.5 pr-2"
+					style:padding-left={sidebarIndent(depth)}
+				>
 					<ChevronRight
 						aria-hidden="true"
 						class={cn('size-3.5 shrink-0 text-muted-foreground/70', open && 'rotate-90')}
@@ -87,7 +92,7 @@
 					type="button"
 					data-testid="sidebar-folder-{folder.id}"
 					aria-expanded={open}
-					class="flex w-full items-center gap-1.5 py-2 pr-3 text-left text-sm coarse:min-h-11"
+					class="flex w-full items-center gap-1.5 py-1.5 pr-2 text-left text-sm coarse:min-h-11"
 					style:padding-left={sidebarIndent(depth)}
 					onclick={ontoggle}
 				>
@@ -111,16 +116,19 @@
 		</ContextMenu.Trigger>
 		<ContextMenu.Content data-testid="folder-context-menu">
 			<ContextMenu.Item onclick={onstartrename}>Rename</ContextMenu.Item>
-			<ContextMenu.Item onclick={() => onnewsession('teach')}>New teaching here</ContextMenu.Item>
-			<ContextMenu.Item onclick={() => onnewsession('practice')}>
-				New practice here
-			</ContextMenu.Item>
-			<ContextMenu.Item onclick={() => onnewsession('chat')}>New chat here</ContextMenu.Item>
-			{#if clientMode() !== 'remote'}
-				<ContextMenu.Item onclick={() => onnewsession('code')}>
-					New code session here
-				</ContextMenu.Item>
-			{/if}
+			<ContextMenu.Sub>
+				<ContextMenu.SubTrigger data-testid="folder-new-session">
+					New session here
+				</ContextMenu.SubTrigger>
+				<ContextMenu.SubContent data-testid="folder-new-session-menu">
+					{#each creatableKinds() as choice (choice.mode)}
+						<ContextMenu.Item onclick={() => onnewsession(choice.mode)}>
+							<choice.icon aria-hidden="true" class="size-3.5 text-muted-foreground" />
+							{choice.label}
+						</ContextMenu.Item>
+					{/each}
+				</ContextMenu.SubContent>
+			</ContextMenu.Sub>
 			<ContextMenu.Item onclick={onnewsubfolder}>New subfolder</ContextMenu.Item>
 			<ContextMenu.Item onclick={oninstructions}>Instructions…</ContextMenu.Item>
 			{#if clientMode() !== 'remote'}

@@ -12,10 +12,13 @@ test('antigravity-chat', async ({ page, request }) => {
 	const menuButton = page.getByRole('button', { name: 'Choose model', exact: true });
 	await menuButton.click();
 	const menu = page.getByLabel('Model menu');
-	await menu.getByRole('button', { name: 'Google Antigravity', exact: true }).click();
-	await menu.getByRole('button', { name: 'Gemini 4 Neon', exact: true }).click();
+	await menu
+		.getByRole('group', { name: 'Google Antigravity', exact: true })
+		.getByRole('button', { name: 'Gemini 4 Neon', exact: true })
+		.click();
 	await expect(menuButton).toHaveText(/Gemini 4 Neon/);
-	await expect(menu.getByRole('button', { name: 'Set as default' })).toBeVisible();
+	await expect(menu.getByTestId('model-scope')).toHaveText('This new session only');
+	await expect(menu.getByRole('button', { name: 'Use for new sessions' })).toBeVisible();
 	await expect(menu.getByRole('status')).toHaveText('');
 	await page.screenshot({ path: test.info().outputPath('chat-menu.png'), animations: 'disabled' });
 	await page.keyboard.press('Escape');
@@ -70,7 +73,12 @@ test('antigravity-chat', async ({ page, request }) => {
 	await page.goto(`/session/${teach.id}`);
 	await page.getByRole('button', { name: 'Choose model', exact: true }).click();
 	await expect(page.getByLabel('Model menu')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Google Antigravity', exact: true })).toBeVisible();
+	await expect(
+		page
+			.getByRole('group', { name: 'Google Antigravity', exact: true })
+			.getByRole('button', { name: 'Gemini 4 Neon', exact: true })
+	).toBeVisible();
+	await expect(page.getByTestId('model-scope')).toHaveText('This session only');
 	await page.screenshot({
 		path: test.info().outputPath('teach-menu.png'),
 		animations: 'disabled'

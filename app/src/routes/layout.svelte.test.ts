@@ -167,17 +167,22 @@ beforeEach(() => {
 	document.cookie = 'sidebar_state=; path=/; max-age=0';
 });
 
-test('sidebar_buttons_open_a_teaching_or_practice_session_screen', async () => {
+test('new_session_opens_chat_and_its_menu_offers_every_kind', async () => {
 	const screen = await render(Lesson);
 	await expect
-		.element(screen.getByRole('link', { name: 'Teaching', exact: true }))
-		.toHaveAttribute('href', '/session/new');
-	await expect
-		.element(screen.getByRole('link', { name: 'Practice', exact: true }).first())
-		.toHaveAttribute('href', '/session/new?mode=practice');
-	await expect
-		.element(screen.getByRole('link', { name: 'Chat', exact: true }).first())
+		.element(screen.getByRole('link', { name: 'New session', exact: true }))
 		.toHaveAttribute('href', '/session/new?mode=chat');
+	await screen.getByRole('button', { name: 'Choose session type' }).click();
+	const kinds = {
+		Teaching: '/session/new',
+		Practice: '/session/new?mode=practice',
+		Chat: '/session/new?mode=chat',
+		Code: '/session/new?mode=code'
+	};
+	for (const [name, href] of Object.entries(kinds))
+		await expect
+			.element(screen.getByRole('menuitem', { name, exact: true }))
+			.toHaveAttribute('href', href);
 	await expect.element(screen.getByRole('heading', { name: 'New session' })).toBeVisible();
 });
 

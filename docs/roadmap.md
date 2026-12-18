@@ -166,6 +166,11 @@ merges.
   The turn coalescing test
   `test_first_update_is_live_at_once_and_later_updates_coalesce_at_25_ms` also failed once
   under load and passed five times in isolation (resolved by using a deterministic timer check).
+  Under concurrent load a scripted reply also finished between rewind preview and confirmation
+  in `test_a_failure_on_the_stopped_reply_is_reported_without_a_second_attempt`. The two
+  stopped-reply tests now hold the stream open until the rewind cancels it. The in-flight
+  extraction tests wait until rewind joins the running extraction, since a fixed delay could
+  release the failed run too early and trigger a second request.
   Two fake Codex turns (dismissing a question and concluding a practice problem) hit the
   three-second test deadline during a concurrent sync and session check; all nine tests in
   `test_codex_turns.py` passed in isolation.

@@ -50,15 +50,12 @@ test('codex-lessons', async ({ page, request, dataDirectory, appendEntries }, te
 		['Vision', 'vision']
 	]) {
 		await page.getByRole('button', { name: `Choose ${slot} model` }).click();
-		await menu.getByRole('button', { name: 'Codex', exact: true }).click();
-		await expect(menu.getByRole('button', { name: 'GPT Fake Text', exact: true })).toHaveCount(
+		const codex = menu.getByRole('group', { name: 'Codex', exact: true });
+		await expect(codex.getByRole('button', { name: 'GPT Fake Text', exact: true })).toHaveCount(
 			slot === 'Vision' ? 0 : 1
 		);
-		await menu.getByRole('button', { name: 'GPT Fake', exact: true }).click();
-		if (slot === 'Main') {
-			await screenshot('model-menu');
-			await menu.getByRole('button', { name: 'Set as default' }).click();
-		}
+		await codex.getByRole('button', { name: 'GPT Fake', exact: true }).click();
+		if (slot === 'Main') await screenshot('model-menu');
 		await expect
 			.poll(async () => (await (await request.get('/api/settings')).json()).models[key].account)
 			.toBe('codex');

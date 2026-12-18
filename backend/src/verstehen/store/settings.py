@@ -294,6 +294,9 @@ def decode_file_access(encoded: str | None) -> FileAccessSettings:
     )
 
 
+NOTES_DIR_KEY = "notes_dir"
+
+
 class SettingsStore:
     """Persist whole top-level settings fields, with fresh typed reads and defaults.
     The key interface also retains prompt-override switches used by prompt composition.
@@ -406,6 +409,16 @@ class SettingsStore:
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
                 (models.model_dump_json(), utc_now()),
             )
+
+    async def read_notes_dir(self) -> str | None:
+        """The learner's chosen notes collection on this computer; never synced."""
+        value = await self.get(NOTES_DIR_KEY)
+        return value if isinstance(value, str) else None
+
+    async def set_notes_dir(
+        self, path: str, connection: Connection | None = None
+    ) -> None:
+        await self.set(NOTES_DIR_KEY, path, connection)
 
     async def get(self, key: str) -> JsonValue:
         encoded = await self._get_encoded(key)

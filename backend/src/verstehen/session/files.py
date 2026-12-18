@@ -8,6 +8,7 @@ from typing import BinaryIO, Literal
 
 from pydantic import BaseModel
 
+from verstehen.session.notes_collection import NotesCollection, real_path
 from verstehen.session.results import Refused
 from verstehen.store.code_sessions import CodeSessionsStore
 from verstehen.store.session_files import (
@@ -174,6 +175,7 @@ class SessionFilesState(BaseModel):
     attachments: list[AttachedItem]
     inherited: list[InheritedItem]
     viewer_state: SessionViewerState
+    notes_collection: str | None = None
 
 
 class TreeEntry(BaseModel):
@@ -210,10 +212,6 @@ def byte_range(value: str, size: int) -> tuple[int, int] | None:
     start = int(first)
     end = min(int(last), size - 1) if last else size - 1
     return (start, end) if start <= end else None
-
-
-def real_path(path: str | Path) -> Path:
-    return Path(os.path.realpath(path))
 
 
 def attachment_exists(attachment: AttachedPath) -> bool:
@@ -298,7 +296,9 @@ class SessionFilesService:
         data_dir: Path,
         home: Path | None = None,
         code_sessions_store: CodeSessionsStore | None = None,
+        notes_collection: NotesCollection | None = None,
     ):
+        self.notes_collection = notes_collection
         self.sessions_store = sessions_store
         self.session_files_store = session_files_store
         self.data_dir = data_dir
@@ -368,7 +368,24 @@ class SessionFilesService:
         if refused:
             return refused
         roots = await self.session_files_store.roots(session_id)
+        if self.notes_collection is not None:
+            collection = str(await self.notes_collection.root())
+            roots = [*roots, AttachedPath(path=collection, kind="folder")]
         return await asyncio.to_thread(self._list_tree, roots, root, rel)
+
+    async def note_folder_roots(self, session_id: str) -> list[Path] | Refused:
+        """Folders Notes may create entries in: the session's folder roots and the collection."""
+        refused = await self._check_session(session_id)
+        if refused:
+            return refused
+        roots = [
+            Path(root.path)
+            for root in await self.session_files_store.roots(session_id)
+            if root.kind == "folder"
+        ]
+        if self.notes_collection is not None:
+            roots.append(await self.notes_collection.root())
+        return roots
 
     async def read_content(
         self, session_id: str, path: str, range_header: str | None = None
@@ -622,6 +639,11 @@ class SessionFilesService:
             attachments=items,
             inherited=inherited_items,
             viewer_state=prune_viewer_state(viewer_state, roots),
+            notes_collection=(
+                str(await self.notes_collection.root())
+                if self.notes_collection
+                else None
+            ),
         )
 
 

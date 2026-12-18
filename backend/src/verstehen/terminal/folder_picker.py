@@ -34,11 +34,13 @@ class StaticFilePicker:
 
 
 class NotePicker(Protocol):
-    """Native dialogs for a Markdown note: choose an existing one or name a new one."""
+    """Native dialogs for notes: choose or name a note, or show the notes folder."""
 
     async def open(self) -> str | None: ...
 
     async def create(self) -> str | None: ...
+
+    async def show_folder(self, path: str) -> None: ...
 
 
 class StaticNotePicker:
@@ -46,9 +48,13 @@ class StaticNotePicker:
 
     def __init__(self, path: str | None) -> None:
         self._path = path or None
+        self.shown_folders: list[str] = []
 
     async def open(self) -> str | None:
         return self._path
 
     async def create(self) -> str | None:
         return self._path
+
+    async def show_folder(self, path: str) -> None:
+        self.shown_folders.append(path)
