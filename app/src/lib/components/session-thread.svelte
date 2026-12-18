@@ -330,8 +330,14 @@
 		const target = abortTarget;
 		abortTarget = undefined;
 		if (target === 'turn') void controller.stop();
-		else if (target && 'key' in target) void controller.dismissPending(target);
-		else if (target) void controller.dismissProblem(target);
+		else if (target && 'key' in target) {
+			collapsedFor = undefined;
+			revealedKey = undefined;
+			void controller.dismissPending(target);
+		} else if (target) {
+			collapsedFor = undefined;
+			void controller.dismissProblem(target);
+		}
 	}
 
 	$effect(() => {

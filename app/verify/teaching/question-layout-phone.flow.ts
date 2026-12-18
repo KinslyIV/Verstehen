@@ -33,7 +33,7 @@ test('question-layout-phone', async ({ page }) => {
 	await bar.tap();
 	await expect(dock).toBeVisible();
 	await expect(option).toHaveAttribute('aria-checked', 'true');
-	await expect(dock.getByRole('textbox', { name: 'Your thinking' })).toHaveValue(thinking);
+	await expect(dock.getByRole('textbox', { name: 'Your thinking' })).toHaveText(thinking);
 	await dock.getByRole('button', { name: 'Submit answer' }).tap();
 	const answered = page.getByTestId('answered-card');
 	await expect(answered).toHaveAttribute('data-question-layout', 'stacked');

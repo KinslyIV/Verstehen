@@ -446,7 +446,7 @@ test('collapsing_a_question_folds_it_with_draft_intact_and_reopens_from_the_bar'
 	await screen.getByTestId('question-dock-bar').click();
 	await expect.element(screen.getByTestId('question-dock')).toBeVisible();
 	await expect.element(option).toHaveAttribute('aria-checked', 'true');
-	await expect.element(thinking).toHaveValue('Keep this draft.');
+	await expect.element(thinking).toHaveTextContent('Keep this draft.');
 
 	await userEvent.keyboard('{Escape}');
 	await expect.element(screen.getByText('Dismiss this question?')).toBeVisible();
@@ -575,7 +575,7 @@ test('android_back_and_collapse_button_fold_a_practice_problem_before_discarding
 
 	await screen.getByTestId('practice-dock-bar').click();
 	await expect.element(dock).toBeVisible();
-	await expect.element(thinking).toHaveValue('Power rule gives 3x^2.');
+	await expect.element(thinking).toHaveTextContent('Power rule gives 3x^2.');
 
 	pressBack();
 	await expect.element(dock).not.toBeVisible();
