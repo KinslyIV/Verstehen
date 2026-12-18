@@ -9,6 +9,7 @@ fi
 uv sync --project backend --locked
 npm ci --prefix app
 npm run build --prefix app
+npm run build:drawing-pad --prefix app
 bash packaging/server-bundle.sh
 (
   cd backend

@@ -90,6 +90,7 @@ def lockdown_options(
         setting_sources=[],
         skills=[],
         strict_mcp_config=True,
+        permission_mode="default",
         extra_args={"no-session-persistence": None},
         cli_path=str(path),
         cwd=directory,

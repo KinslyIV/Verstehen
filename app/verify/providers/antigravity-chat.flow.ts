@@ -38,7 +38,7 @@ test('antigravity-chat', async ({ page, request }) => {
 	await expect(page).toHaveURL(/\/session\/(?!new)[^/]+$/);
 	await expect(page.getByText('Preparing a lesson.', { exact: true })).toBeVisible();
 	await expect(page.getByTestId('prepare-session-title')).toHaveText('Derivatives');
-	await expect(page.locator('p', { hasText: 'All done.' })).toBeVisible();
+	await expect(page.locator('p', { hasText: 'All done.', hasNotText: 'SAY' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Choose model', exact: true })).toHaveText(
 		/Gemini 4 Neon/
 	);
@@ -60,7 +60,7 @@ test('antigravity-chat', async ({ page, request }) => {
 	await page.getByRole('button', { name: 'Send', exact: true }).click();
 	expect((await steered).ok()).toBe(true);
 	await request.post('/api/plugins/antigravity-tools/call/release');
-	await expect(page.locator('p', { hasText: 'Steer received.' })).toBeVisible();
+	await expect(page.locator('p', { hasText: 'Steer received.', hasNotText: 'SAY' })).toBeVisible();
 	await page.screenshot({ path: test.info().outputPath('steer.png'), animations: 'disabled' });
 
 	// A Teaching session can pick the same account.

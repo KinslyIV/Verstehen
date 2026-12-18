@@ -641,6 +641,27 @@ def test_a_peer_before_the_codex_background_switch_is_refused_at_the_handshake(
     asyncio.run(run())
 
 
+def test_a_peer_before_the_session_tools_switch_is_refused_at_the_handshake(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server_app, laptop_app, token):
+            assert await server_app.state.sync_store.schema_version() >= 27
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=server_app),
+                base_url="http://127.0.0.1",
+                headers={"Authorization": f"Bearer {token}"},
+            ) as client:
+                pushed = await client.post(
+                    "/api/sync/push",
+                    json={"device_id": "old", "schema_version": 26, "changes": []},
+                )
+            assert pushed.status_code == 409
+            assert pushed.json()["code"] == "schema_mismatch"
+
+    asyncio.run(run())
+
+
 def test_references_sync_with_entries_and_session_files_stay_on_the_laptop(
     tmp_path: Path,
 ):

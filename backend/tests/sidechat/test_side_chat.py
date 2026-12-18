@@ -521,6 +521,10 @@ def test_model_turns_replay_stopped_failed_and_per_exchange_extras():
         ({"text": "hi", "quotes": ["q"] * 6}, "at most 5 quotes per question"),
         ({"text": "hi", "thread_id": "!"}, "threadId is invalid"),
         ({"text": "hi"}, "either threadId or anchor is required"),
+        (
+            {"text": "hi", "share_with_tutor": "no"},
+            "share_with_tutor must be a boolean",
+        ),
         ({"text": "hi", "anchor": False}, "anchor must be an object"),
         ({"text": "hi", "anchor": {}}, "anchor.messageId is invalid"),
     ],
@@ -683,6 +687,44 @@ def test_ask_creates_one_thread_per_segment_and_followup_joins_it(tmp_path: Path
                 thread.messages[3].id,
             ]
             assert len(notifications) == 4
+
+    asyncio.run(scenario())
+
+
+def test_send_to_main_is_set_by_the_first_ask_and_changed_only_by_the_toggle(
+    tmp_path: Path,
+):
+    async def scenario():
+        gate = asyncio.Event()
+
+        async def stream(messages, info):
+            yield "answer"
+            await gate.wait()
+
+        async with side_context(tmp_path, FunctionModel(stream_function=stream)) as (
+            service,
+            _,
+            session_id,
+            notifications,
+        ):
+            thread = await service.ask(session_id, ask_input(share_with_tutor=False))
+            assert isinstance(thread, SideThread) and not thread.share_with_tutor
+            notifications.clear()
+            updated = await service.set_share_with_tutor(session_id, thread.id, True)
+            assert isinstance(updated, SideThread) and updated.share_with_tutor
+            assert notifications == [session_id]
+            await service.set_share_with_tutor(session_id, thread.id, False)
+            gate.set()
+            thread = await finish(service, session_id, thread)
+            assert not thread.share_with_tutor and len(thread.messages) == 2
+            thread = await finish(
+                service, session_id, await service.ask(session_id, ask_input())
+            )
+            assert not thread.share_with_tutor and len(thread.messages) == 4
+            assert not (await service.snapshot(session_id))[0].share_with_tutor
+            for missing in (("missing", thread.id), (session_id, "missing")):
+                refused = await service.set_share_with_tutor(*missing, True)
+                assert isinstance(refused, SideChatRefused) and refused.status == 404
 
     asyncio.run(scenario())
 

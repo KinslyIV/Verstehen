@@ -14,6 +14,55 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Permanent rewind ([plan](plans/revert-chat-answers.md)):**
+
+- **A rewind syncs as one change that lists the deleted ids** (entity `rewind`, table
+  `session_rewinds`). Alternative: one delete per entry, side thread and job. Those could be split
+  over two pages or batches and leave a half-deleted lesson on the other device. Consequence:
+  migration 0029, so a paired server must be updated before sync resumes; the row is also the
+  receipt that makes a repeated confirmation safe. It keeps ids only, never the deleted content.
+- **Offline work that a rewind would delete on the other device moves to
+  `<Title> (Conflict copy)`**, with the history as it was there; the original is rewound.
+  Alternative: the newer entries win and cancel the rewind. Consequence: nothing unseen is lost,
+  but the copy holds the reverted text again and must be deleted by hand. Concurrent replacements
+  of the same main message use the existing Laptop copy. Side replacements use a Conflict copy.
+- **After a lesson rewind the session waits for the learner**: finished jobs, an owed handoff and
+  automatic `continue` start no turn until the learner sends something. Alternative: resume at
+  once. A job result may arrive one turn later. Only explicitly requested extraction calls a model.
+- **A running reply ends before the chosen extraction**, so its text is extracted too. Consequence:
+  if the extraction then fails, nothing is deleted, but that reply stays stopped and the new list
+  must be confirmed. The dialog cannot be cancelled while it extracts.
+- **Allow five minutes for extraction during rewind.** Waiting indefinitely could leave the
+  confirmation dialog blocked. On timeout, keep the conversation and any completed batches,
+  cancel only the extraction launched by this request and offer another attempt.
+- **Push the laptop's last observed server sequence with each batch.** Accepting writes
+  against unseen changes could leave devices with different histories. Affected sessions
+  wait for another pull. Pull also acknowledges writes whose push response was lost.
+- **Keep work changed after confirmation.** A lost reply can let the learner edit a draft before
+  the rewind reaches the screen. Replacing it then would discard work the learner never agreed
+  to lose. In that case the restored input comes first and the changed draft follows. Sending
+  stays disabled if the combined draft exceeds the image limit.
+- **`continue` has no Revert of its own.** It is sent automatically and saves nothing, so reverting
+  the answer before it covers it.
+- **A discarded practice problem now leaves a "Problem discarded" line**, the place its Revert
+  lives. LH shows nothing there.
+
+**LearnHarness v0.9.0 polish ([plan](plans/lh-090-polish.md)):**
+
+- **Ask and Side chat quote the selection as Markdown** (headings, emphasis, lists, quotes, links,
+  formulas, code fences, and whole tables and diagrams). LH quotes plain projected text there, with
+  formulas, tables and diagrams as source, and gives rebuilt Markdown only to plugin selection
+  actions. Consequence: quotes keep their structure; Markdown file previews quote the same way.
+- **Selection Markdown keeps link destinations and leaves literal prose unescaped.** Alternative:
+  LH's label-only links and escaped prose (`a\*b`). Consequence: the tutor sees where a link
+  pointed, and plain prose quotes read exactly as before.
+- **`Ctrl+C` on rendered Markdown copies reconstructed Markdown** (`text/plain`: plain code without
+  fences when the selection stays inside one `<pre>`, cell Markdown inside one table cell, and full
+  reconstructed Markdown otherwise), across every `.markdown` surface (main transcript, side chat,
+  Markdown file previews, question/practice cards, plugin Markdown, and the Notes AI preview). LH
+  does not intercept browser `copy`. Consequence: copying prose, math, tables, or diagrams pastes
+  clean Markdown instead of rendered text or broken KaTeX HTML.
+
 **Codex app-server ([plan](plans/codex-app-server.md)):**
 
 - **Include tool-result text in thread-matching fingerprints** alongside call ID and binary
@@ -348,6 +397,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Session and turns
 
+- **Permanent learner rewind.** The learner can revert a message, answer, dismissal, practice work,
+  Next or side question after a confirmation ([session](architecture/session.md#rewind)). The
+  reverted input replaces an unsent draft in its field, after the confirmation names it. Extracting
+  the deleted teaching first is opt-in. Committed
+  graph knowledge, external effects and actual usage stay. LearnHarness has no general learner
+  rewind.
 - **Event-driven delivery.** No polling (`waitForIdle`, `POLL_MS`, `GRACE_MS`) and no TTL guards.
   LH's answer race is closed by design: a wake fires only from an idle runtime with no pending
   question, an answer is saved and claimed in one step, and if a wake and an answer collide the
@@ -404,6 +459,20 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Quiz confidence starts at 90%** (the fifth of LH's stops 0, 30, 50, 70, 90, 100); LH starts
   at 50% (`DEFAULT_CONFIDENCE_INDEX = 2`).
 
+### Saved session evidence
+
+- **`query_sessions` and `grep_sessions` read only Teaching and Practice sessions.** Chat and Code
+  sessions are left out without counting as skipped. LH has no other session kinds.
+- **`grep_sessions` patterns use Python `regex` syntax**, not JavaScript's; the pattern field's
+  description says so. Each search has the 5-second deadline as its regex timeout.
+- **Queries and searches run in a worker thread**, stopped by a progress handler at the 5-second
+  deadline or when the turn is cancelled. LH runs them in a child process with a 128 MiB SQLite
+  heap limit and kills it at the deadline. Python exposes no per-connection heap limit, so Verstehen
+  spills temporary sort storage to disk (`PRAGMA temp_store = FILE`), caps the sort/cache budget to
+  16 MiB, and caps each individual value at 32 MiB (`SQLITE_LIMIT_LENGTH`).
+- **Side messages have no part anchor:** `anchor_part_id` and `anchor_block_index` are always
+  NULL. Side threads anchor only to an entry (`anchor_message_id`).
+
 ### Background jobs
 
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
@@ -444,6 +513,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
   answer holds one list of quotes (at most 5), shown in the answer card, where LH attaches
   citations to the notes themselves. Quoting while a question or problem is open puts the quotes in
   that dock's field, as in LH.
+- **Send to main can be turned off per thread.** LH always delivers side exchanges to the tutor;
+  Verstehen does so by default. Off: nothing new from that thread is delivered, and
+  `query_sessions` and `grep_sessions` leave the thread out. Turned on later, the next main model
+  request carries everything not yet delivered, without waking an idle tutor. Already-delivered
+  exchanges stay in the transcript when it is turned off. The helper is not told, so toggling keeps
+  its prompt cache.
 - **Segments are computed on the server.**
 - **A wake whose side-chat updates don't fit is refused for every provider** (LH: subscriptions only).
 - **The size check reserves a fixed 16,384 tokens**; LH uses the smaller of that and the model's
@@ -619,6 +694,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **MCP Servers ships with the desktop app and starts disabled**, as LearnHarness core plugins do.
   It configures local stdio commands and explicit per-agent tool selections in Settings. The next
   turn reads saved changes. LearnHarness defines its per-agent plugin tools in code.
+- **Drawing Pad ships as a built-in desktop core plugin (Verstehen-only, starts disabled):** serves
+  an offline Excalidraw canvas on `0.0.0.0` behind a per-run rotatable token so a tablet/phone can
+  scan a QR code and attach PNG drawings to the open Question Dock, Practice Dock, or composer, to
+  Side chat, or to the open note via `ctx.app.attachSessionImages`. Figures, Mermaid diagrams, and
+  message images can be sent back to the pad's canvas. LearnHarness's `f2cb91b0` drawing pad is an in-app canvas, not a
+  companion LAN server or plugin.
 - **Core plugin data shares the existing per-ID data path.** LearnHarness has a separate core data
   directory. Verstehen loads code from the app bundle and reuses the current data path and enable
   choice so an earlier manual MCP Servers installation keeps its configuration.
@@ -650,6 +731,21 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Pasted image paths attach on the laptop:** a paste of only image paths (plain, quoted, or
   `file://`, one per line) attaches those files instead of inserting the text, in the composer
   and the side chat. LH, a web page, cannot read laptop paths and inserts the text.
+- **The question and practice docks have an Attach image button:** besides paste (LH `39c16180`
+  is paste-only there), a paperclip in each dock footer opens the image picker; with a text-only
+  model it shows *Current model does not accept images*, as in the composer. No dock drag-and-drop.
+- **Learner inputs format Markdown as you type:** the composer, the side chat, the question dock
+  (thinking while reading, the free-text answer, choice thinking), and the practice dock's **Your
+  thinking** use a headless Milkdown editor (`markdown-input.svelte`) instead of LH's plain
+  textareas. Enter still sends or submits; Shift+Enter starts a new paragraph; Enter continues a
+  list or code block (an empty item ends the list); Ctrl/⌘+Enter always sends; ```` ``` ```` +
+  Enter opens a code block and ```` ``` ```` + Enter on its last line closes it; Tab moves focus
+  except in lists and code. What is sent is the Markdown source, with typed text kept as typed
+  (no escaping); a new line is a blank-line paragraph break, so a lone `\n` is never sent.
+- **Sent learner text renders as Markdown:** learner messages, side questions, free-text answers,
+  answer and reading thinking, and practice thinking use the shared sanitized pipeline
+  (`learner-markdown.svelte`); LH shows them as plain text. Copy still copies the raw Markdown,
+  and a free-text answer no longer sits inside “ ” quotes.
 - **Animated PNG attachments are stored as a still image** (the first frame); LH keeps the
   animation.
 - **Session stats from before the stats change count each model call as one turn**, and the

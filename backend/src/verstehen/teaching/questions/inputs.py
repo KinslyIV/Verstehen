@@ -6,10 +6,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from verstehen.store.entries import (
+    MAX_USER_IMAGES,
     MAX_USER_REFERENCES,
     Entry,
     Reference,
     ToolResultEntry,
+    UserImage,
     format_references,
 )
 from verstehen.teaching.practice.state import (
@@ -82,6 +84,9 @@ class QuestionAnswer(BaseModel):
     dismissed: bool | None = None
     references: list[Reference] = Field(
         default_factory=list, max_length=MAX_USER_REFERENCES, exclude_if=lambda v: not v
+    )
+    images: list[UserImage] = Field(
+        default_factory=list, max_length=MAX_USER_IMAGES, exclude_if=lambda v: not v
     )
     answered_at: str
 
@@ -189,6 +194,8 @@ def validate_dismissal(input: DismissInput) -> None:
         raise ValueError("dismiss input requires the dismissal answer object")
     if input.answer.dismissed is not True:
         raise ValueError("dismiss input's answer must be a dismissal (dismissed: true)")
+    if input.answer.images:
+        raise ValueError("dismiss input's answer carries no images")
 
 
 def dismiss_appends(entries: Sequence[Entry], input: DismissInput) -> list[Entry]:

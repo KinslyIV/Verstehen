@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { ImageIcon, LoaderCircle, X } from '@lucide/svelte';
-	import { TEXT_ONLY_NOTICE, type ComposerImages } from './composer-images.svelte.js';
+	import {
+		MAX_USER_IMAGES,
+		TEXT_ONLY_NOTICE,
+		type ComposerImages
+	} from './composer-images.svelte.js';
 
 	let {
 		images,
@@ -9,9 +13,11 @@
 	}: { images: ComposerImages; acceptsImages?: boolean; disabled?: boolean } = $props();
 	const notice = $derived(
 		acceptsImages
-			? images.notice === TEXT_ONLY_NOTICE
-				? null
-				: images.notice
+			? images.excess
+				? `At most ${MAX_USER_IMAGES} images per message — remove ${images.excess} to send.`
+				: images.notice === TEXT_ONLY_NOTICE
+					? null
+					: images.notice
 			: images.items.length
 				? `${TEXT_ONLY_NOTICE}. Remove the attached images to send.`
 				: images.notice

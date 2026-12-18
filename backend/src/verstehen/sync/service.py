@@ -1,7 +1,13 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from contextlib import (
+    AbstractAsyncContextManager,
+    AsyncExitStack,
+    asynccontextmanager,
+    nullcontext,
+    suppress,
+)
 from datetime import UTC, datetime
 from itertools import chain
 from pathlib import Path
@@ -13,6 +19,7 @@ from verstehen.providers.credentials import CredentialsStore
 from verstehen.session.events import Notification, Notifications
 from verstehen.session.runtime import RuntimeRegistry, SessionRuntime
 from verstehen.store.database import wait_for_completion
+from verstehen.store.rewinds import RemovedContent
 from verstehen.store.sync import (
     AcceptedChange,
     ApplySummary,
@@ -73,7 +80,9 @@ def emit_sync_notifications(
 
 
 def _is_busy(runtime: SessionRuntime) -> bool:
-    return runtime.run is not None or runtime.compaction is not None
+    return (
+        runtime.run is not None or runtime.compaction is not None or runtime.rewinding
+    )
 
 
 @asynccontextmanager
@@ -134,6 +143,11 @@ class SyncService:
         fallback_seconds: float = DEFAULT_FALLBACK_SECONDS,
         backoff_schedule: tuple[float, ...] = DEFAULT_BACKOFF_SCHEDULE,
         release_code_sessions: Callable[[set[str]], Awaitable[None]] | None = None,
+        forget_rewound: Callable[[str, RemovedContent], None] | None = None,
+        receive_rewinds: Callable[
+            [list[SyncChange]], AbstractAsyncContextManager[set[str]]
+        ]
+        | None = None,
     ):
         self.sync_store = sync_store
         self.credentials_store = credentials_store
@@ -148,6 +162,8 @@ class SyncService:
         self._fallback_seconds = fallback_seconds
         self._backoff_schedule = backoff_schedule
         self._release_code_sessions = release_code_sessions
+        self._forget_rewound = forget_rewound
+        self._receive_rewinds = receive_rewinds or (lambda _: nullcontext(set()))
         self._releases: set[asyncio.Task[None]] = set()
 
         self.lifecycle_lock = asyncio.Lock()
@@ -390,6 +406,7 @@ class SyncService:
         changes: list[SyncChange],
         deferred: dict[str, list[SyncChange]],
         seen_seq: int,
+        accepted: list[AcceptedChange] | None = None,
     ) -> ApplySummary:
         """Commit changes, then advance both pull cursors. A cancelled caller
         keeps its locks until the commit and its follow-up have settled.
@@ -401,6 +418,7 @@ class SyncService:
                 self.sync_store.apply_pulled_changes(
                     changes,
                     advance_pulled_seq=min(deferred_seqs, default=seen_seq + 1) - 1,
+                    accepted=accepted,
                     on_prompt_winners=write_winners,
                     on_prompt_rollback=rollback_winners,
                 )
@@ -415,6 +433,9 @@ class SyncService:
                     )
                     self._releases.add(release)
                     release.add_done_callback(self._releases.discard)
+                if self._forget_rewound is not None:
+                    for session_id, removed in summary.rewound.items():
+                        self._forget_rewound(session_id, removed)
                 emit_sync_notifications(self.notifications, summary)
             if cancelled:
                 raise asyncio.CancelledError
@@ -442,8 +463,11 @@ class SyncService:
         ):
             if busy:
                 return 0
-            remaining = {s: q for s, q in self._deferred.items() if s != session_id}
-            summary = await self._apply_pulled(queued, remaining, self._seen_seq)
+            async with self._receive_rewinds(queued) as winding_down:
+                if winding_down:
+                    return 0
+                remaining = {s: q for s, q in self._deferred.items() if s != session_id}
+                summary = await self._apply_pulled(queued, remaining, self._seen_seq)
         await self._wait_for_releases()
         return summary.applied
 
@@ -545,6 +569,9 @@ class SyncService:
                     "update_required",
                 )
             changes = [SyncChange.model_validate(item) for item in data["changes"]]
+            accepted = [
+                AcceptedChange.model_validate(item) for item in data["accepted_changes"]
+            ]
             image_refs = extract_image_refs(changes)
             try:
                 async with self._images_lock:
@@ -557,16 +584,21 @@ class SyncService:
                     self._prompt_lock,
                     lock_sync_sessions(self.runtimes, session_ids) as busy,
                 ):
-                    deferred = {s: q.copy() for s, q in self._deferred.items()}
-                    ready: list[SyncChange] = []
-                    for change in changes:
-                        sid = change.session_id
-                        if sid is not None and (sid in deferred or sid in busy):
-                            deferred.setdefault(sid, []).append(change)
-                        else:
-                            ready.append(change)
-                    seen_seq = max(self._seen_seq, int(data["latest_seq"]))
-                    await self._apply_pulled(ready, deferred, seen_seq)
+                    waiting = busy | set(self._deferred)
+                    async with self._receive_rewinds(
+                        [c for c in changes if c.session_id not in waiting]
+                    ) as winding_down:
+                        waiting |= winding_down
+                        deferred = {s: q.copy() for s, q in self._deferred.items()}
+                        ready: list[SyncChange] = []
+                        for change in changes:
+                            sid = change.session_id
+                            if sid is not None and sid in waiting:
+                                deferred.setdefault(sid, []).append(change)
+                            else:
+                                ready.append(change)
+                        seen_seq = max(self._seen_seq, int(data["latest_seq"]))
+                        await self._apply_pulled(ready, deferred, seen_seq, accepted)
             finally:
                 self._pinned_pull_hashes.clear()
             await self._wait_for_releases()
@@ -592,6 +624,7 @@ class SyncService:
                 json={
                     "device_id": device_id,
                     "schema_version": schema,
+                    "pulled_seq": self._seen_seq,
                     "changes": [c.model_dump(mode="json") for c in wire_batch],
                 },
             )

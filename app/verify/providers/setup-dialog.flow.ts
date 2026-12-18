@@ -79,7 +79,7 @@ test('setup-dialog', async ({ page }) => {
 	await page.getByRole('button', { name: 'Scripted teacher', exact: true }).click();
 	await page.getByRole('button', { name: 'Save models', exact: true }).click();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveValue(
+	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveText(
 		'Understanding derivatives'
 	);
 	expect((await (await page.request.get('/api/sessions')).json()).sessions).toHaveLength(0);
@@ -87,7 +87,7 @@ test('setup-dialog', async ({ page }) => {
 	await page.getByRole('button', { name: 'Send', exact: true }).click();
 	await expect(page.getByRole('dialog')).toBeVisible();
 	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveValue(
+	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveText(
 		'Understanding derivatives'
 	);
 	connected = false;

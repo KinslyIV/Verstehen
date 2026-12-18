@@ -5,6 +5,7 @@
 	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import Nodes from '#lib/markdown/nodes.svelte';
 	import { cn } from '#lib/utils.js';
 	import { hasOpenOverlay, isTypingSurface, questionShortcut } from './keyboard.js';
@@ -26,6 +27,8 @@
 	import type { QuestionAnswer, Reference } from '#lib/api/client.js';
 	import ReferenceChips from '#lib/references/reference-chips.svelte';
 	import { quoteCount } from '#lib/references/reference.js';
+	import { pasteImages, type ComposerImages } from '#lib/session/composer-images.svelte.js';
+	import PendingImages from '#lib/session/pending-images.svelte';
 	import ConfidenceSlider from './confidence-slider.svelte';
 	import { clearDockHeight, DOCK_HEIGHT_REGION, syncDockHeight } from './dock-height.js';
 	import {
@@ -56,6 +59,7 @@
 		onsubmit,
 		onstop,
 		onworking,
+		ondraft,
 		references = [],
 		onremovereference,
 		focusToken = 0,
@@ -63,7 +67,9 @@
 		layoutId,
 		adaptive = false,
 		onwiden,
-		columnHeight = 0
+		columnHeight = 0,
+		images,
+		acceptsImages = true
 	}: {
 		question: Question;
 		/** The tutor entry that asked the question, for quoting it. */
@@ -81,6 +87,8 @@
 		onsubmit: (answer: QuestionAnswer, draft: QuestionDraft) => void;
 		onstop: () => void;
 		onworking?: (text: string) => void;
+		/** Receives the live draft while the dock is mounted, then undefined. */
+		ondraft?: (draft: QuestionDraft | undefined) => void;
 		/** The passages quoted for this question; they are sent with its answer. */
 		references?: Reference[];
 		onremovereference?: (index: number) => void;
@@ -95,6 +103,9 @@
 		onwiden?: (wide: boolean) => void;
 		/** The transcript's height: the dock's whole height budget. 0 leaves the caps at their default. */
 		columnHeight?: number;
+		/** Images attached to the answer; a free-text answer may be images alone. */
+		images?: ComposerImages;
+		acceptsImages?: boolean;
 	} = $props();
 	let draft = $state(untrack(() => initialDraft ?? emptyDraft()));
 	let revealed = $state(untrack(() => revealArrival(wasQuestion).revealed));
@@ -103,9 +114,9 @@
 	let row = $state<number | null>(null);
 	let root = $state<HTMLDivElement | null>(null);
 	let otherInput = $state<HTMLInputElement | null>(null);
-	let thinkingInput = $state<HTMLTextAreaElement | null>(null);
-	let textInput = $state<HTMLTextAreaElement | null>(null);
-	let readingInput = $state<HTMLTextAreaElement | null>(null);
+	let thinkingInput = $state<MarkdownInput | null>(null);
+	let textInput = $state<MarkdownInput | null>(null);
+	let readingInput = $state<MarkdownInput | null>(null);
 	let card = $state<HTMLDivElement | null>(null);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let body = $state<HTMLDivElement | null>(null);
@@ -117,16 +128,24 @@
 	const isText = $derived(question.mode === 'text');
 	const rowCount = $derived(isText ? 0 : question.options.length + 1);
 	const preview = $derived(!expanded ? questionPreview(question.question) : []);
+	const imagesBlockSubmit = $derived(
+		!!images && (images.blocked || (!acceptsImages && images.items.length > 0))
+	);
 	const canSubmit = $derived(
-		isText
-			? !!draft.text.trim()
-			: draft.selection.dontKnow ||
+		!imagesBlockSubmit &&
+			(isText
+				? !!draft.text.trim() || !!images?.items.length
+				: draft.selection.dontKnow ||
 					draft.selection.selected.size > 0 ||
-					(draft.selection.otherSelected && !!draft.other.trim())
+					(draft.selection.otherSelected && !!draft.other.trim()))
 	);
 	$effect(() => {
 		onworking?.((isText ? draft.text : draft.thinking).trim());
 		return () => onworking?.('');
+	});
+	$effect(() => {
+		ondraft?.(draft);
+		return () => ondraft?.(undefined);
 	});
 	const rowClass = cn(
 		'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm',
@@ -300,7 +319,7 @@
 		onexpand();
 	}
 
-	function readingKey(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+	function readingKey(event: KeyboardEvent) {
 		if (event.isComposing || modelMenuOpen || hasOpenOverlay()) return;
 		if (event.key === 'Escape') {
 			event.preventDefault();
@@ -313,7 +332,7 @@
 			openQuestion();
 		} else if (event.ctrlKey || event.metaKey) {
 			event.preventDefault();
-			event.currentTarget.blur();
+			readingInput?.blur();
 		}
 	}
 
@@ -481,8 +500,8 @@
 							testid="dock-references"
 							onremove={(index) => onremovereference?.(index)}
 						/>{/if}
-					<InputGroup.Textarea
-						bind:ref={readingInput}
+					<MarkdownInput
+						bind:this={readingInput}
 						bind:value={draft.readingThinking}
 						aria-label="Thinking while reading"
 						placeholder="Whatever comes to mind as you read."
@@ -703,7 +722,17 @@
 						submit();
 					}}
 				>
-					<InputGroup.Root class="bg-background/60">
+					<InputGroup.Root
+						class="bg-background/60"
+						onpaste={(event) => {
+							if (images)
+								pasteImages(
+									event,
+									(files) => images.add(files, acceptsImages),
+									(message) => (images.notice = message)
+								);
+						}}
+					>
 						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 							{isText ? 'Your answer' : 'Your thinking'}
 						</InputGroup.Addon>
@@ -712,9 +741,10 @@
 								testid="dock-references"
 								onremove={(index) => onremovereference?.(index)}
 							/>{/if}
+						{#if images}<PendingImages {images} {acceptsImages} />{/if}
 						{#if isText}
-							<InputGroup.Textarea
-								bind:ref={textInput}
+							<MarkdownInput
+								bind:this={textInput}
 								bind:value={draft.text}
 								aria-label="Your answer"
 								placeholder="Type your answer…"
@@ -722,8 +752,8 @@
 								onkeydown={fieldKey}
 							/>
 						{:else}
-							<InputGroup.Textarea
-								bind:ref={thinkingInput}
+							<MarkdownInput
+								bind:this={thinkingInput}
 								bind:value={draft.thinking}
 								aria-label="Your thinking"
 								placeholder="Why this answer? Whatever comes to mind."
@@ -738,6 +768,8 @@
 							{compacting}
 							{onstop}
 							{models}
+							{images}
+							{acceptsImages}
 						/>
 					</InputGroup.Root>
 				</form>

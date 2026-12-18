@@ -8,11 +8,22 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse, StreamingResponse
 
-from verstehen.api.deps import get_session_service, get_stats_service, get_turn_service
+from verstehen.api.deps import (
+    get_rewind_service,
+    get_session_service,
+    get_stats_service,
+    get_turn_service,
+)
 from verstehen.graph.context import GraphContext
 from verstehen.graph.coverage import SessionCoverage
 from verstehen.session.events import Notification, TurnEvent
 from verstehen.session.results import Refused
+from verstehen.session.rewind import (
+    RewindPreview,
+    RewindService,
+    RewindTarget,
+    StaleRewind,
+)
 from verstehen.session.sessions import ListedSession, SessionService
 from verstehen.session.stats import SessionStats, StatsService
 from verstehen.session.turns import TurnInput, TurnService
@@ -31,6 +42,7 @@ from verstehen.teaching.questions.inputs import DismissInput
 
 SessionServiceDependency = Annotated[SessionService, Depends(get_session_service)]
 StatsServiceDependency = Annotated[StatsService, Depends(get_stats_service)]
+RewindServiceDependency = Annotated[RewindService, Depends(get_rewind_service)]
 TurnServiceDependency = Annotated[TurnService, Depends(get_turn_service)]
 HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
 
@@ -67,6 +79,26 @@ class TurnInFlight(ApiError):
 class JobsRunning(ApiError):
     code: Literal["jobs_running"] = "jobs_running"
     job_ids: list[str]
+
+
+class RewindInput(BaseModel):
+    request_id: str = Field(min_length=1)
+    target: RewindTarget
+    version: str
+    extract_before_revert: bool = Field(default_factory=lambda: False)
+
+
+class RewindStale(ApiError):
+    """The history changed since the preview: nothing was deleted, and this is what would be now."""
+
+    code: Literal["rewind_stale"] = "rewind_stale"
+    preview: RewindPreview
+
+
+class RewindExtractionFailed(ApiError):
+    """Extracting before the revert did not cover everything: nothing was deleted."""
+
+    code: Literal["extraction_failed"] = "extraction_failed"
 
 
 class NotRunning(BaseModel):
@@ -117,6 +149,8 @@ class SessionDetail(Session):
     compacting: bool = Field(default_factory=lambda: False)
     artifact_views: dict[str, bool] = Field(default_factory=dict)
     running_accepts_images: bool | None = None
+    rewinds: int = Field(default_factory=lambda: 0)
+    awaiting_learner: bool = Field(default_factory=lambda: False)
 
 
 class SteerInput(BaseModel):
@@ -225,6 +259,8 @@ async def get_session(session_id: str, session_service: SessionServiceDependency
         compacting=result.compacting,
         artifact_views=result.artifact_views,
         running_accepts_images=result.running_accepts_images,
+        rewinds=result.rewinds,
+        awaiting_learner=result.awaiting_learner,
     )
 
 
@@ -333,6 +369,42 @@ async def dismiss_question(
 )
 async def abort_session(session_id: str, session_service: SessionServiceDependency):
     require_accepted(await session_service.abort(session_id))
+    return Ok()
+
+
+@router.post("/api/sessions/{session_id}/rewind/preview", response_model=RewindPreview)
+async def preview_rewind(
+    session_id: str, body: RewindTarget, rewind_service: RewindServiceDependency
+):
+    return require_accepted(await rewind_service.preview(session_id, body))
+
+
+@router.post(
+    "/api/sessions/{session_id}/rewind",
+    response_model=Ok,
+    responses={
+        409: {"model": RewindStale | RewindExtractionFailed | ApiError},
+        503: {"model": ApiError},
+    },
+)
+async def rewind_session(
+    session_id: str, body: RewindInput, rewind_service: RewindServiceDependency
+):
+    result = require_accepted(
+        await rewind_service.rewind(
+            session_id,
+            body.request_id,
+            body.target,
+            body.version,
+            body.extract_before_revert,
+        )
+    )
+    if isinstance(result, StaleRewind):
+        stale = RewindStale(
+            error="The session changed. Check what will be deleted again.",
+            preview=result.preview,
+        )
+        return JSONResponse(stale.model_dump(), status_code=409)
     return Ok()
 
 

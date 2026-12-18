@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { callPlugin, listPlugins, type PluginInfo } from '#lib/api/client.js';
+import { drawingPad } from './drawing-pad-link.svelte.js';
 import { PluginHost } from './host.svelte.js';
 import type { PluginFrontendContext, PluginModule } from './types.js';
 
@@ -585,4 +586,57 @@ test('reenable_waits_for_late_cleanup_registered_by_old_handler_during_module_lo
 	releaseLateCleanup();
 	await host.settled();
 	expect(order).toEqual(['activate 1', 'late-cleanup-start', 'late-cleanup-end', 'activate 2']);
+});
+
+test('attach_session_images_routes_to_registered_session_and_rejects_without_one', async () => {
+	let pluginCtx: PluginFrontendContext | undefined;
+	modules.pad = {
+		activate(ctx) {
+			pluginCtx = ctx;
+		}
+	};
+	installed = [plugin('pad')];
+	const host = newHost();
+	await syncAndSettle(host);
+
+	const file = new File([new Uint8Array([1, 2, 3])], 'sketch.png', { type: 'image/png' });
+	expect(await pluginCtx!.app.attachSessionImages([file])).toEqual({
+		ok: false,
+		reason: 'Open a session in Verstehen to attach a drawing.'
+	});
+
+	const attacher = vi.fn(() => ({ ok: true, target: 'question' }) as const);
+	const unregister = host.registerSessionImageAttacher(attacher);
+	expect(await pluginCtx!.app.attachSessionImages([file])).toEqual({
+		ok: true,
+		target: 'question'
+	});
+	expect(attacher).toHaveBeenLastCalledWith([file], 'lesson');
+	await pluginCtx!.app.attachSessionImages([file], { target: 'notes' });
+	expect(attacher).toHaveBeenLastCalledWith([file], 'notes');
+
+	unregister();
+	expect((await pluginCtx!.app.attachSessionImages([file])).ok).toBe(false);
+});
+
+test('figures_can_go_to_the_drawing_pad_only_while_its_plugin_runs', async () => {
+	const sender = vi.fn(async () => ({ clients: 2 }));
+	modules.pad = { activate: (ctx) => void ctx.app.registerDrawingPadSender(sender) };
+	installed = [plugin('pad')];
+	const host = newHost();
+	expect(drawingPad.available).toBe(false);
+	await syncAndSettle(host);
+	expect(drawingPad.available).toBe(true);
+	const item = {
+		kind: 'image',
+		mimeType: 'image/png',
+		dataUrl: 'data:image/png;base64,AA=='
+	} as const;
+	expect(await drawingPad.send(item)).toBe(2);
+	expect(sender).toHaveBeenCalledWith(item);
+
+	installed = [];
+	await syncAndSettle(host);
+	expect(drawingPad.available).toBe(false);
+	await expect(drawingPad.send(item)).rejects.toThrow('Drawing Pad is turned off.');
 });

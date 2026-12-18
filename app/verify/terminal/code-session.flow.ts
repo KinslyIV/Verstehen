@@ -21,7 +21,7 @@ test('code-session', async ({ page, projectFolder }) => {
 	await expect(page.getByTestId('code-folder-badge')).toHaveAttribute('title', projectFolder);
 	await expect(page.getByTestId('code-pane-close')).toHaveCount(0);
 	await expect(page.getByTestId('code-tab').first()).toHaveText('Shell');
-	await expect(page.getByPlaceholder('What do you want to learn?')).toHaveCount(0);
+	await expect(page.locator('[aria-placeholder="What do you want to learn?"]')).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
 		'aria-expanded',
 		'false'

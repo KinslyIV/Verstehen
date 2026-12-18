@@ -1,0 +1,138 @@
+.dp-dialog {
+	display: flex;
+	flex-direction: column;
+	gap: 0.7rem;
+	max-width: 24rem;
+}
+
+.dp-header h3 {
+	margin: 0 0 0.25rem;
+	font-size: 1rem;
+	font-weight: 600;
+}
+
+.dp-subtitle {
+	margin: 0;
+	font-size: 0.8125rem;
+	line-height: 1.4;
+	color: var(--muted-foreground);
+}
+
+.dp-qr-wrap {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0.5rem;
+	background: #ffffff;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	min-height: 11rem;
+}
+
+.dp-qr-wrap svg {
+	width: 11rem;
+	height: 11rem;
+	display: block;
+}
+
+.dp-controls,
+.dp-settings-form {
+	display: flex;
+	flex-direction: column;
+	gap: 0.65rem;
+}
+
+.dp-field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	font-size: 0.8125rem;
+	font-weight: 500;
+}
+
+.dp-field em {
+	font-style: normal;
+	font-weight: 400;
+	color: var(--muted-foreground);
+}
+
+.dp-field input,
+.dp-field select,
+.dp-url-row input {
+	height: 2rem;
+	padding: 0 0.55rem;
+	font-size: 0.8125rem;
+	color: var(--foreground);
+	background: var(--background);
+	border: 1px solid var(--border);
+	border-radius: calc(var(--radius) - 2px);
+}
+
+.dp-url-row {
+	display: flex;
+	gap: 0.4rem;
+}
+
+.dp-url-row input {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--font-mono, monospace);
+	font-size: 0.75rem;
+}
+
+.dp-actions {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+}
+
+.dp-btn {
+	height: 2rem;
+	padding: 0 0.75rem;
+	font-size: 0.8125rem;
+	font-weight: 500;
+	color: var(--foreground);
+	background: var(--secondary);
+	border: 1px solid var(--border);
+	border-radius: calc(var(--radius) - 2px);
+	cursor: pointer;
+}
+
+.dp-btn:hover:not(:disabled) {
+	opacity: 0.9;
+}
+
+.dp-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.dp-btn-primary {
+	color: var(--primary-foreground);
+	background: var(--primary);
+	border-color: var(--primary);
+}
+
+.dp-btn-ghost {
+	background: transparent;
+}
+
+.dp-status {
+	margin: 0;
+	font-size: 0.8125rem;
+	color: var(--muted-foreground);
+}
+
+.dp-hint {
+	margin: -0.45rem 0 0;
+	font-size: 0.75rem;
+	color: var(--muted-foreground);
+}
+
+.dp-error {
+	color: var(--destructive);
+}
+
+.dp-settings {
+	max-width: 28rem;
+}

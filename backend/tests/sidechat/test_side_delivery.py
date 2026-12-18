@@ -265,6 +265,47 @@ def test_side_updates_ride_turn_start_before_the_new_message_once(tmp_path: Path
     asyncio.run(scenario())
 
 
+def test_a_thread_kept_from_the_tutor_is_skipped_and_caught_up_when_turned_on():
+    private = exchanges().model_copy(update={"share_with_tutor": False})
+    shared = thread(exchange("user", "Shared?", 3), id="side_b")
+    entries = delivered([], private, shared)
+    assert [m.entry_id for m in entries] == ["exchange_side_b_update_1"]
+    turned_on = private.model_copy(update={"share_with_tutor": True})
+    entries = delivered(entries, turned_on, shared)
+    assert [m.entry_id for m in entries[1:]] == [
+        "exchange_side_a_update_1",
+        "exchange_side_a_update_2",
+    ]
+    assert delivered(entries, turned_on, shared) == entries
+
+
+def test_turning_a_thread_off_keeps_delivered_markers_and_skips_later_exchanges(
+    tmp_path: Path,
+):
+    async def scenario():
+        threads = [exchanges()]
+        replies = [teacher(text="One."), teacher(text="Two."), teacher(text="Three.")]
+        async with stack(tmp_path, replies, threads=threads) as s:
+            await start_turn(s, "Go on")
+            await s.idle()
+            before = side_markers(await s.entries())
+            assert len(before) == 2
+            threads[0].messages.append(exchange("user", "Private?", 3))
+            threads[0].share_with_tutor = False
+            await start_turn(s, "More")
+            await s.idle()
+            assert side_markers(await s.entries()) == before
+            assert "Helper:\nBecause." in s.recorder.teacher_texts(1)
+            assert "Private?" not in s.recorder.teacher_texts(1)
+            threads[0].share_with_tutor = True
+            await start_turn(s, "And more")
+            await s.idle()
+            assert len(side_markers(await s.entries())) == 3
+            assert "Learner:\nPrivate?" in s.recorder.teacher_texts(2)
+
+    asyncio.run(scenario())
+
+
 def test_side_update_during_a_run_arrives_before_the_next_model_request(tmp_path: Path):
     async def scenario():
         threads: list[SideThread] = []

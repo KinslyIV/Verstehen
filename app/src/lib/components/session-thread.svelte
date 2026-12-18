@@ -62,11 +62,18 @@
 	import PlanDiagram from '#lib/teaching/plan-diagram.svelte';
 	import { planSnapshot } from '#lib/teaching/plan.js';
 	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
+	import {
+		flashJumpTarget,
+		teachingStepElement,
+		type TeachingStep
+	} from '#lib/teaching/plan-navigation.js';
 	import { responseResults } from '#lib/teaching/delivery.js';
 	import { responseProse, type ResponseItem } from '#lib/teaching/response-prose.js';
 	import { questionNeedsReveal, revealArrival } from '#lib/questions/question-input.js';
 	import type { PendingQuestion } from '#lib/questions/pending.js';
-	import type { Reference } from '#lib/api/client.js';
+	import type { Reference, UserImage } from '#lib/api/client.js';
+	import Revertible from '#lib/session/revertible.svelte';
+	import RevertDialog from '#lib/session/revert-dialog.svelte';
 	import Composer from './composer.svelte';
 	import StatsBar from './stats-bar.svelte';
 	import ModelControls from './model-controls.svelte';
@@ -78,6 +85,7 @@
 	let { id, problem }: { id: string; problem?: string } = $props();
 	const savedReferences = (details: unknown) =>
 		asObject(details)?.references as Reference[] | undefined;
+	const savedImages = (details: unknown) => asObject(details)?.images as UserImage[] | undefined;
 	const controller = new SessionController(untrack(() => id));
 	const panel = getPlanPanel();
 	controller.onNewPlan = panel?.open;
@@ -145,6 +153,8 @@
 	let collapsedFor = $state<string>();
 	let revealedKey = $state<string>();
 	let abortTarget = $state<'turn' | PendingQuestion | ActiveProblem>();
+	/** The learner action waiting for its revert confirmation. */
+	let revertId = $state<string>();
 	let previousHeight = 0;
 	let previousContentHeight = 0;
 	let dockHeight = $state(0);
@@ -285,7 +295,11 @@
 	function requestAbort(): boolean {
 		const target = escAbortTarget({
 			overlay:
-				!!abortTarget || controller.setupOpen || controller.modelMenuOpen || hasOpenOverlay(),
+				!!abortTarget ||
+				!!revertId ||
+				controller.setupOpen ||
+				controller.modelMenuOpen ||
+				hasOpenOverlay(),
 			pending: !!pending,
 			problem: !!controller.activeProblem,
 			busy: controller.busy
@@ -326,8 +340,18 @@
 		focusedProblem = problem;
 	});
 
+	/** Renders every row, then scrolls a teaching step into view and flashes it. */
+	async function jumpToStep(step: TeachingStep) {
+		revealed = Infinity;
+		await tick();
+		const target = viewport && teachingStepElement(viewport, step);
+		if (!target) return;
+		target.scrollIntoView({ block: 'start' });
+		flashJumpTarget(target);
+	}
+
 	onMount(() => {
-		const unwatchPlan = panel?.watch(controller);
+		const unwatchPlan = panel?.watch(controller, jumpToStep);
 		void (async () => {
 			await controller.load();
 			if (controller.isCode) return;
@@ -475,6 +499,7 @@
 											createdAt={entry.created_at}
 											references={entry.references}
 											images={entry.images}
+											onrevert={() => (revertId = entry.entry_id)}
 										/>
 									</Scroller.Item>
 								{:else if entry.kind === 'assistant'}
@@ -573,19 +598,38 @@
 								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-thinking' && entry.display}
 									{@const text = asObject(entry.details)?.text}
 									<Scroller.Item>
-										<ThinkingCard
-											text={typeof text === 'string' ? text : entry.content}
-											references={savedReferences(entry.details)}
-										/>
+										<Revertible action="this work" onrevert={() => (revertId = entry.entry_id)}>
+											<ThinkingCard
+												text={typeof text === 'string' ? text : entry.content}
+												references={savedReferences(entry.details)}
+												images={savedImages(entry.details)}
+											/>
+										</Revertible>
 									</Scroller.Item>
 								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-next' && entry.display}
 									<Scroller.Item>
-										<p
-											data-testid="practice-next-line"
-											class="flex items-center justify-center gap-1.5 py-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+										<Revertible action="Next problem" onrevert={() => (revertId = entry.entry_id)}>
+											<p
+												data-testid="practice-next-line"
+												class="flex items-center justify-center gap-1.5 py-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+											>
+												<ArrowRight class="size-3" aria-hidden="true" /> Next problem
+											</p>
+										</Revertible>
+									</Scroller.Item>
+								{:else if entry.kind === 'marker' && entry.marker_type === 'problem-dismissed' && entry.display}
+									<Scroller.Item>
+										<Revertible
+											action="discarding this problem"
+											onrevert={() => (revertId = entry.entry_id)}
 										>
-											<ArrowRight class="size-3" aria-hidden="true" /> Next problem
-										</p>
+											<p
+												data-testid="problem-dismissed-line"
+												class="py-1 text-center text-xs font-medium tracking-wide text-muted-foreground uppercase"
+											>
+												Problem discarded
+											</p>
+										</Revertible>
 									</Scroller.Item>
 								{:else if entry.kind === 'marker' && entry.marker_type === 'probe-handoff' && entry.display && !controller.isPractice && !controller.isChat}
 									<Scroller.Item><PhaseDivider phase="plan" /></Scroller.Item>
@@ -617,7 +661,9 @@
 									<Scroller.Item
 										messageId={tickIds.has(entry.entry_id!) ? entry.entry_id : undefined}
 									>
-										<AnsweredCard {...card} cacheId={entry.entry_id} />
+										<Revertible action="this answer" onrevert={() => (revertId = entry.entry_id)}>
+											<AnsweredCard {...card} cacheId={entry.entry_id} />
+										</Revertible>
 									</Scroller.Item>
 								{/if}
 								{#each Array(dividers.momentsAfter.get(entry.entry_id!) ?? 0).keys() as moment (moment)}
@@ -673,7 +719,7 @@
 		)}
 			{#each items.slice(from, to) as item, i (from + i)}
 				{#if item.kind === 'text'}
-					<div data-source-entry-id={entryId}>
+					<div data-source-entry-id={entryId} data-prose-part={item.part}>
 						<AssistantMessage
 							content={item.text}
 							streaming={streaming && from + i === items.length - 1}
@@ -798,6 +844,7 @@
 							}}
 							onstop={() => void controller.stop()}
 							onworking={(text) => (controller.working = text)}
+							ondraft={(draft) => (controller.openDraft = draft)}
 							references={controller.activeReferences}
 							onremovereference={(index) => controller.removeReference(index)}
 							focusToken={controller.dockFocusToken}
@@ -806,6 +853,8 @@
 							adaptive={adaptiveDock}
 							onwiden={(wide) => (wideDock = wide)}
 							{columnHeight}
+							images={controller.dockImagesFor(pending.key)}
+							acceptsImages={controller.composerAcceptsImages}
 						/>
 					{/key}
 				{:else if controller.activeProblem}
@@ -827,6 +876,8 @@
 							focusToken={controller.dockFocusToken}
 							{models}
 							{columnHeight}
+							images={controller.dockImagesFor(controller.activeProblem.toolCallId)}
+							acceptsImages={controller.composerAcceptsImages}
 						/>
 					{/key}
 				{:else}
@@ -841,6 +892,7 @@
 							? 'Ask anything, or press Enter for the next one.'
 							: 'Ask, answer, or steer the lesson…'}
 						queuedSteers={controller.queuedSteers}
+						onrevertsteer={(id) => (revertId = id)}
 						references={controller.pendingReferences}
 						onremovereference={(index) => controller.removeReference(index)}
 						images={controller.images}
@@ -866,6 +918,21 @@
 				busy={controller.busy}
 				onclose={() => (abortTarget = undefined)}
 				onconfirm={confirmAbort}
+			/>
+		{/if}
+		{#if revertId}
+			{@const target = revertId}
+			<RevertDialog
+				unsent={controller.unsentLosses(target)}
+				preview={() => controller.previewRevert(target)}
+				revert={(version, requestId, extract) =>
+					controller.revert(target, version, requestId, extract)}
+				onclose={async (reverted) => {
+					revertId = undefined;
+					if (!reverted) return;
+					await expand();
+					controller.focusInput();
+				}}
 			/>
 		{/if}
 		<LessonSelection

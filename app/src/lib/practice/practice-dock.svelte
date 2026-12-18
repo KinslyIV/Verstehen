@@ -4,6 +4,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import Nodes from '#lib/markdown/nodes.svelte';
 	import {
 		clearDockHeight,
@@ -23,6 +24,8 @@
 	import type { Reference } from '#lib/api/client.js';
 	import ReferenceChips from '#lib/references/reference-chips.svelte';
 	import { quoteCount } from '#lib/references/reference.js';
+	import { pasteImages, type ComposerImages } from '#lib/session/composer-images.svelte.js';
+	import PendingImages from '#lib/session/pending-images.svelte';
 
 	let {
 		statement,
@@ -40,7 +43,9 @@
 		onremovereference,
 		focusToken = 0,
 		models,
-		columnHeight = 0
+		columnHeight = 0,
+		images,
+		acceptsImages = true
 	}: {
 		statement: string;
 		/** The tutor entry that posed the problem, for quoting it. */
@@ -62,8 +67,11 @@
 		models?: Snippet;
 		/** The transcript's height: the dock's whole height budget. 0 leaves the caps at their default. */
 		columnHeight?: number;
+		/** Images attached to the next thinking; they may be sent without text. */
+		images?: ComposerImages;
+		acceptsImages?: boolean;
 	} = $props();
-	let field = $state<HTMLTextAreaElement | null>(null);
+	let field = $state<MarkdownInput | null>(null);
 	let root = $state<HTMLDivElement | null>(null);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let body = $state<HTMLDivElement | null>(null);
@@ -71,7 +79,11 @@
 	let statementPart = $state<HTMLDivElement | null>(null);
 	let stopHeightHold: (() => void) | null = null;
 	const preview = $derived(questionPreview(statement));
-	const canSubmit = $derived(!!thinking.trim() && !busy && !compacting);
+	const hasWork = $derived(!!thinking.trim() || !!images?.items.length);
+	const imagesBlockSubmit = $derived(
+		!!images && (images.blocked || (!acceptsImages && images.items.length > 0))
+	);
+	const canSubmit = $derived(hasWork && !imagesBlockSubmit && !busy && !compacting);
 
 	$effect(() => () => stopHeightHold?.());
 
@@ -147,7 +159,7 @@
 	function windowKey(event: KeyboardEvent) {
 		if (modelMenuOpen || !isPlainEnterOutsideFields(event)) return;
 		event.preventDefault();
-		if (thinking.trim()) submit();
+		if (hasWork) submit();
 		else if (expanded) field?.focus();
 	}
 
@@ -225,7 +237,17 @@
 						submit();
 					}}
 				>
-					<InputGroup.Root class="bg-background/60">
+					<InputGroup.Root
+						class="bg-background/60"
+						onpaste={(event) => {
+							if (images)
+								pasteImages(
+									event,
+									(files) => images.add(files, acceptsImages),
+									(message) => (images.notice = message)
+								);
+						}}
+					>
 						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 							Your thinking
 						</InputGroup.Addon>
@@ -234,8 +256,9 @@
 							testid="dock-references"
 							onremove={(index) => onremovereference?.(index)}
 						/>
-						<InputGroup.Textarea
-							bind:ref={field}
+						{#if images}<PendingImages {images} {acceptsImages} />{/if}
+						<MarkdownInput
+							bind:this={field}
 							bind:value={thinking}
 							aria-label="Your thinking"
 							placeholder="Work here, think out loud."
@@ -249,6 +272,8 @@
 							{compacting}
 							{onstop}
 							{models}
+							{images}
+							{acceptsImages}
 						/>
 					</InputGroup.Root>
 				</form>

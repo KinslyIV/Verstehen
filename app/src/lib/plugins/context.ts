@@ -1,7 +1,10 @@
 import { callPlugin } from '#lib/api/client.js';
+import { drawingPad } from './drawing-pad-link.svelte.js';
 import type { PluginRuntime } from './runtime.svelte.js';
 import { createPluginUi } from './ui/widgets.svelte.js';
 import type {
+	AttachDestination,
+	AttachImagesResult,
 	Cleanup,
 	PluginAppControls,
 	PluginFrontendContext,
@@ -45,7 +48,8 @@ function backendProxy(runtime: PluginRuntime): PluginFrontendContext['backend'] 
 
 export function createContext(
 	runtime: PluginRuntime,
-	navigation: Navigation
+	navigation: Navigation,
+	attachSessionImages: (files: File[], target: AttachDestination) => Promise<AttachImagesResult>
 ): PluginFrontendContext {
 	const id = runtime.info.id;
 	const app: PluginAppControls = {
@@ -65,6 +69,16 @@ export function createContext(
 		openSettings: () => {
 			runtime.requireLive();
 			navigation.openSettings(id);
+		},
+		attachSessionImages: async (files, { target = 'lesson' } = {}) => {
+			runtime.requireLive();
+			return attachSessionImages(files, target);
+		},
+		registerDrawingPadSender: (sender) => {
+			runtime.requireLive();
+			const unregister = drawingPad.register(sender);
+			runtime.addCleanup(unregister);
+			return unregister;
 		}
 	};
 	return {

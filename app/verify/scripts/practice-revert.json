@@ -1,0 +1,44 @@
+[
+	{
+		"title": "Power rule",
+		"tool_calls": [
+			{
+				"name": "problem",
+				"arguments": {
+					"statement": "Differentiate $x^3$.",
+					"mode": "recall",
+					"modelSolution": "By the power rule."
+				}
+			}
+		]
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "conclude",
+				"arguments": {
+					"outcome": "solved",
+					"verdict": "You named the power rule.",
+					"rung": null,
+					"missClass": null,
+					"retest": false
+				}
+			}
+		]
+	},
+	{
+		"text": "Nicely done."
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "problem",
+				"arguments": {
+					"statement": "Differentiate $5x^4$.",
+					"mode": "recall",
+					"modelSolution": "By the power rule."
+				}
+			}
+		]
+	}
+]

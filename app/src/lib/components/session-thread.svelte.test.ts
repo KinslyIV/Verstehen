@@ -54,7 +54,7 @@ beforeEach(() => {
 		.mockReset()
 		.mockResolvedValue(new Blob([new Uint8Array(4)], { type: 'image/png' }));
 });
-test('saved_thread_renders_plain_learner_text_markdown_and_collapsed_thinking', async () => {
+test('saved_thread_renders_learner_and_tutor_markdown_and_collapsed_thinking', async () => {
 	vi.mocked(api.getSession).mockResolvedValue({
 		side_segments: { by_entry: {}, entry_points: {}, current: null },
 		id: 'one',
@@ -76,7 +76,9 @@ test('saved_thread_renders_plain_learner_text_markdown_and_collapsed_thinking', 
 		]
 	});
 	const screen = await render(SessionThread, { id: 'one' });
-	await expect.element(screen.getByText('**plain**', { exact: true })).toBeVisible();
+	await expect
+		.element(screen.getByText('plain', { exact: true }))
+		.toHaveProperty('tagName', 'STRONG');
 	await expect.element(screen.getByText('Answer', { exact: true })).toBeVisible();
 	await expect
 		.element(screen.getByRole('button', { name: "AGENT'S THINKING" }))
@@ -189,7 +191,7 @@ test('the_question_draft_is_restored_after_a_failed_submit', async () => {
 	await expect.element(screen.getByText('Network unavailable')).toBeVisible();
 	await expect.element(two).toHaveAttribute('aria-checked', 'true');
 	await expect.element(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '70 percent');
-	await expect.element(thinking).toHaveValue('An even number is divisible by two.');
+	await expect.element(thinking).toHaveTextContent('An even number is divisible by two.');
 	expect(api.postInput).toHaveBeenCalledWith(
 		'one',
 		expect.objectContaining({

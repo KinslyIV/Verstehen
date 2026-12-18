@@ -1,0 +1,38 @@
+[
+	{
+		"role": "extractor",
+		"error": "The extraction model is out of quota.",
+		"delay_ms": 1500
+	},
+	{
+		"role": "extractor",
+		"tool_calls": [
+			{
+				"name": "submit_findings",
+				"arguments": {
+					"propositions": [
+						{
+							"id": "p1",
+							"name": "Average rate",
+							"statement": "The average rate of change is the change in output divided by the change in input.",
+							"messageId": "seed-teacher"
+						}
+					],
+					"chains": []
+				}
+			}
+		],
+		"delay_ms": 1500
+	},
+	{
+		"role": "auditor",
+		"tool_calls": [
+			{
+				"name": "submit_review",
+				"arguments": {
+					"links": []
+				}
+			}
+		]
+	}
+]

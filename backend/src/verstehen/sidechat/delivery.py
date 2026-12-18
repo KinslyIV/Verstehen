@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from verstehen.store.entries import Entry, MarkerEntry, image_count_note
 from verstehen.store.model_identity import ModelIdentity
+from verstehen.store.rewinds import RemovedContent, unused_id
 from verstehen.store.side_chats import SideExchange, SideThread
 from verstehen.teaching.compaction import (
     COMPACTION_RESERVE_TOKENS,
@@ -92,15 +93,20 @@ def update_kind(
 
 
 def side_conversation_entries(
-    entries: Sequence[Entry], threads: Sequence[SideThread]
+    entries: Sequence[Entry],
+    threads: Sequence[SideThread],
+    removed: RemovedContent | None = None,
 ) -> list[MarkerEntry]:
     """Make one marker per new side-chat text or status change since the last delivery.
-    `threads` carry the live answer text; the ledger lives in `entries`, so nothing else is stored.
-    """
+    `threads` carry the live answer text and Send to main choice; the ledger lives in `entries`.
+    What the learner rewound (`removed`) gets no correction."""
+    removed = removed or RemovedContent()
     delivered, revisions = side_delivery_ledger(entries)
     present = {entry.entry_id for entry in entries}
     changes: list[tuple[str, SideExchange, SideExchange | None]] = []
     for thread in threads:
+        if not thread.share_with_tutor:
+            continue
         previous = delivered.get(thread.id, {})
         current = {message.id for message in thread.messages}
         for message in thread.messages:
@@ -114,13 +120,17 @@ def side_conversation_entries(
         changes.extend(
             (thread.id, interrupted(old), old)
             for old in previous.values()
-            if old.pending and old.id not in current
+            if old.pending
+            and old.id not in current
+            and f"{thread.id}:{old.id}" not in removed.side_exchanges
         )
     changes.sort(key=lambda change: change[1].created_at)
     markers = []
     for thread_id, message, previous in changes:
         revision = revisions.get(thread_id, 0) + 1
-        while (entry_id := f"exchange_{thread_id}_update_{revision}") in present:
+        while (
+            entry_id := f"exchange_{thread_id}_update_{revision}"
+        ) in present or unused_id(entry_id, removed) != entry_id:
             revision += 1
         present.add(entry_id)
         revisions[thread_id] = revision

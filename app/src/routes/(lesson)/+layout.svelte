@@ -39,6 +39,7 @@
 	import PlanDiagram from '#lib/teaching/plan-diagram.svelte';
 	import { derivePlanStatuses } from '#lib/teaching/plan.js';
 	import { setPlanPanel } from '#lib/teaching/plan-panel.js';
+	import { firstTeachingStepByNode, type TeachingStep } from '#lib/teaching/plan-navigation.js';
 	import type { SessionController } from '#lib/session/controller.svelte.js';
 	import SessionPhaseMeta from '#lib/session/session-phase-meta.svelte';
 	import { SIDEBAR_COOKIE_NAME } from '#lib/components/ui/sidebar/constants.js';
@@ -46,6 +47,7 @@
 	import ReconnectingLine from '#lib/components/reconnecting-line.svelte';
 	import PluginActions, { type ActionSurface } from '#lib/plugins/plugin-actions.svelte';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
+	import type { AttachDestination, AttachImagesResult } from '#lib/plugins/types.js';
 	import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import { cn } from '#lib/utils.js';
@@ -144,6 +146,18 @@
 	const statuses = $derived(
 		plan && watched ? derivePlanStatuses(plan, watched.entries) : undefined
 	);
+	let jumpToStep = $state.raw<(step: TeachingStep) => void>();
+	const teachingSteps = $derived(
+		plan && watched ? firstTeachingStepByNode(watched.entries) : new Map<string, TeachingStep>()
+	);
+	const linkedNodes = $derived(new Set(teachingSteps.keys()));
+
+	function followPlanNode(nodeId: string) {
+		const step = teachingSteps.get(nodeId);
+		if (!step || !jumpToStep) return;
+		if (phone) showPhoneTab(null);
+		jumpToStep(step);
+	}
 
 	function openTab(tab = 'plan') {
 		activeTab = tab;
@@ -164,13 +178,34 @@
 		openTab('side-chat');
 	}
 
+	/** Puts a plugin's images where it asked, and shows the panel they went to. */
+	async function attachImages(
+		files: File[],
+		target: AttachDestination
+	): Promise<AttachImagesResult> {
+		if (!watched) return { ok: false, reason: 'Open a session in Verstehen to attach a drawing.' };
+		if (target === 'lesson') return watched.attachToActiveInput(files);
+		if (target === 'side-chat') {
+			if (!isCodeSession) openTab('side-chat');
+			return watched.attachToSideChat(files);
+		}
+		if (!(await sessionNotes?.insertImages(files)))
+			return { ok: false, reason: 'Open a note in Verstehen first.' };
+		openTab('notes');
+		return { ok: true, target: 'notes' };
+	}
+
+	onMount(() => plugins.registerSessionImageAttacher(attachImages));
+
 	setPlanPanel({
-		watch(controller) {
+		watch(controller, jump) {
 			watched = controller;
+			jumpToStep = jump;
 			codeFilesAvailable = false;
 			return () => {
 				if (watched === controller) {
 					watched = undefined;
+					jumpToStep = undefined;
 					codeFilesAvailable = false;
 				}
 			};
@@ -297,7 +332,12 @@
 	<div class={value === 'plan' ? 'flex min-h-0 flex-1 flex-col' : 'min-h-0 flex-1'}>
 		{#if value === 'plan'}
 			{#if plan}
-				{#key plan}<PlanDiagram {plan} {statuses} />{/key}
+				{#key plan}<PlanDiagram
+						{plan}
+						{statuses}
+						linked={linkedNodes}
+						onfollow={followPlanNode}
+					/>{/key}
 			{:else}
 				<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
 			{/if}

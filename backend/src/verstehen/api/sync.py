@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse
 
 from verstehen.api.sessions import ApiError, Ok
+from verstehen.session.rewind import RewindService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.store.sync import (
     AcceptedChange,
@@ -68,6 +69,7 @@ class InvalidSyncPayloadResponse(ApiError):
 class PushRequest(BaseModel):
     device_id: str = Field(min_length=1)
     schema_version: int
+    pulled_seq: int = Field(default=0, ge=0)
     changes: list[SyncChange]
 
 
@@ -82,6 +84,7 @@ class PushResponse(BaseModel):
 
 class PullResponse(BaseModel):
     changes: list[SyncChange]
+    accepted_changes: list[AcceptedChange]
     latest_seq: int
     schema_version: int
     has_more: bool
@@ -147,6 +150,7 @@ async def sync_push(
     data_dir = request.app.state.data_dir
     runtimes: RuntimeRegistry = request.app.state.runtimes
     prompt_lock: asyncio.Lock = request.app.state.prompt_lock
+    rewind_service: RewindService = request.app.state.rewind_service
     origin_device_id = str(request.state.device_id)
     write_winners, rollback_winners = make_prompt_tx_hooks(data_dir)
 
@@ -155,8 +159,12 @@ async def sync_push(
         async with (
             prompt_lock,
             lock_sync_sessions(runtimes, push.session_ids) as busy_sessions,
+            rewind_service.receiving(
+                [c for c in push.changes if c.session_id not in busy_sessions]
+            ) as winding_down,
             request.app.state.prompt_edit_lock,
         ):
+            busy_sessions |= winding_down
             tombstoned = await sync_store.tombstoned_sessions(push.session_ids)
             applicable = _applicable_changes(push.changes, tombstoned, busy_sessions)
             image_refs = extract_image_refs(applicable, data_dir)
@@ -175,6 +183,7 @@ async def sync_push(
                 ) = await sync_store.apply_server_push(
                     push,
                     origin_device_id=origin_device_id,
+                    pulled_seq=body.pulled_seq,
                     busy_sessions=busy_sessions,
                     on_prompt_winners=write_winners,
                     on_prompt_rollback=rollback_winners,
@@ -185,6 +194,8 @@ async def sync_push(
             status_code=400,
         )
 
+    for session_id, removed in summary.rewound.items():
+        rewind_service.forget(session_id, removed)
     emit_sync_notifications(request.app.state.notifications, summary)
 
     return PushResponse(
@@ -226,6 +237,9 @@ async def sync_pull(
     )
     return PullResponse(
         changes=changes,
+        accepted_changes=await sync_store.list_accepted(
+            origin_device_id, since, latest_seq
+        ),
         latest_seq=latest_seq,
         schema_version=server_schema,
         has_more=has_more,

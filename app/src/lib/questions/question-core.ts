@@ -71,6 +71,56 @@ export function emptyDraft(): QuestionDraft {
 	};
 }
 
+/** Whether the learner chose or typed anything in this draft. */
+export function hasDraftWork({ selection, confidenceIndex, ...texts }: QuestionDraft): boolean {
+	return (
+		selection.selected.size > 0 ||
+		selection.otherSelected ||
+		selection.dontKnow ||
+		confidenceIndex !== DEFAULT_CONFIDENCE_INDEX ||
+		Object.values(texts).some((text) => text.trim())
+	);
+}
+
+/** Everything chosen or typed in this draft, as readable text. */
+export function draftText(
+	{ selection, confidenceIndex, readingThinking, text, other, thinking }: QuestionDraft,
+	question?: Question
+): string {
+	const chosen = selection.dontKnow
+		? ["I don't know"]
+		: [
+				...[...selection.selected]
+					.sort((a, b) => a - b)
+					.map((index) => {
+						const option = question?.options[index];
+						const letter = option && displayedOptionLetter(question?.optionOrder, index + 1);
+						return option
+							? letter
+								? `${letter}. ${option.label}`
+								: option.label
+							: `Option ${index + 1}`;
+					}),
+				...(selection.otherSelected ? [other.trim() ? `Other: ${other.trim()}` : 'Other'] : [])
+			];
+	const confidence =
+		confidenceIndex !== DEFAULT_CONFIDENCE_INDEX &&
+		(!question || question.kind === 'quiz') &&
+		CONFIDENCE_STOPS[confidenceIndex] !== undefined
+			? `Confidence: ${CONFIDENCE_STOPS[confidenceIndex]}%`
+			: undefined;
+	return [
+		chosen.length ? chosen.join(', ') : undefined,
+		confidence,
+		readingThinking,
+		text,
+		selection.otherSelected ? undefined : other,
+		thinking
+	]
+		.filter((part) => part?.trim())
+		.join('\n\n');
+}
+
 export function toggleOption(
 	mode: SelectMode,
 	selection: DockSelection,
@@ -240,6 +290,25 @@ export function buildAnswer(question: Question, request: AnswerRequest): Questio
 	}
 	if (question.kind === 'explain') answer.committed = question.committed;
 	return answer;
+}
+
+/** A submitted answer as the draft it came from, without its grading. */
+export function draftOfAnswer(question: Question, answer: QuestionAnswer): QuestionDraft {
+	const values = question.options.map(({ value }) => value);
+	const picked = answer.answers.map(({ value }) => values.indexOf(value)).filter((i) => i >= 0);
+	const confidence = CONFIDENCE_STOPS.findIndex((stop) => stop === answer.confidence);
+	return {
+		selection: {
+			selected: new Set(picked),
+			otherSelected: !!answer.other,
+			dontKnow: answer.dont_know
+		},
+		thinking: answer.thinking ?? answer.note ?? '',
+		readingThinking: answer.reading_thinking ?? '',
+		other: answer.other ?? '',
+		text: answer.text ?? '',
+		confidenceIndex: confidence < 0 ? DEFAULT_CONFIDENCE_INDEX : confidence
+	};
 }
 
 export function dismissedAnswer(kind: QuestionKind, questionText: string): QuestionAnswer {

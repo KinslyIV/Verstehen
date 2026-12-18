@@ -16,7 +16,7 @@ test('side-chat-delivery', async ({ page, request }) => {
 	);
 	const input = sideThread(page).getByTestId('side-thread-input');
 	await expect(input).toBeFocused();
-	await expect(input).toHaveAttribute('placeholder', 'Ask a side question…');
+	await expect(input).toHaveAttribute('aria-placeholder', 'Ask a side question…');
 	await askSideQuestion(page, 'What does instantaneous mean?');
 	await expect(sideThread(page).getByTestId('side-learner-message')).toContainText(
 		'What does instantaneous mean?'
@@ -26,7 +26,7 @@ test('side-chat-delivery', async ({ page, request }) => {
 		'slope of the tangent line'
 	);
 	await expect(sideThread(page).getByTestId('side-streaming-answer')).toHaveCount(0);
-	await expect(input).toHaveAttribute('placeholder', 'Ask a follow-up…');
+	await expect(input).toHaveAttribute('aria-placeholder', 'Ask a follow-up…');
 	await expect(button).toHaveAttribute('data-has-history', 'true');
 	await expect(button).toHaveAccessibleName('Open side conversation');
 	await expect(page.getByTestId('side-current-step')).toHaveCount(0);
@@ -52,7 +52,7 @@ test('side-chat-delivery', async ({ page, request }) => {
 	await expect(toolbar).toHaveCount(0);
 	const quote = sideThread(page).getByTestId('side-pending-quote');
 	await expect(quote).toHaveText('derivative describes how quickly');
-	await expect(input).toHaveAttribute('placeholder', 'Ask about this passage…');
+	await expect(input).toHaveAttribute('aria-placeholder', 'Ask about this passage…');
 	await input.fill('Quickly relative to what?');
 	await input.press('Enter');
 	await expect(sideThread(page).getByTestId('side-pending-quote')).toHaveCount(0);

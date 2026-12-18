@@ -1,0 +1,24 @@
+[
+	{
+		"role": "teacher",
+		"title": "Derivatives",
+		"text": "A derivative describes how quickly a quantity changes."
+	},
+	{
+		"role": "sideQuestion",
+		"text": "A **tangent** touches the curve at one point."
+	},
+	{
+		"role": "sideQuestion",
+		"text": "A **secant** crosses the curve at two points."
+	},
+	{
+		"role": "sideQuestion",
+		"text": "This helper answer is never finished.",
+		"delay_ms": 4000
+	},
+	{
+		"role": "teacher",
+		"text": "Your tangent question fits right here."
+	}
+]

@@ -7,7 +7,7 @@
 	import { toHtml } from 'hast-util-to-html';
 	import CodeBlock from './code-block.svelte';
 	import MermaidBlock from './mermaid-block.svelte';
-	import { texSource, tableMarkdown, alertContent } from './block-text';
+	import { texSource, tableMarkdown, alertContent, displayMath } from './block-text';
 	import CopyButton from './copy-button.svelte';
 	let { nodes }: { nodes: RootContent[] } = $props();
 
@@ -36,23 +36,28 @@
 				.map((n) => (n.type === 'text' ? n.value : ''))
 				.join('')
 				.replace(/\n$/, '')}
-			{#if language === 'mermaid'}<MermaidBlock {source} />{:else}<CodeBlock
+			{@const meta = String(code.properties.metastring ?? '')}
+			{#if language === 'mermaid'}<MermaidBlock {source} {meta} />{:else}<CodeBlock
 					{source}
 					{language}
-					meta={String(code.properties.metastring ?? '')}
+					{meta}
 				/>{/if}
 		{:else if classes(node).includes('katex-display')}
 			<div class="relative my-4 overflow-x-auto rounded-lg p-2">
-				<CopyButton text={texSource(node)} label="Copy TeX" />{@html toHtml(node)}
+				<CopyButton text={displayMath(texSource(node))} label="Copy TeX" />{@html toHtml(node)}
 			</div>
 		{:else if classes(node).includes('katex')}
 			{@html toHtml(node)}
 		{:else if node.tagName === 'a'}
 			<SafeLink href={String(node.properties.href)}><Nodes nodes={node.children} /></SafeLink>
 		{:else if node.tagName === 'table'}
-			<div class="my-4 overflow-x-auto rounded-lg border border-border">
+			{@const markdown = tableMarkdown(node)}
+			<div
+				class="my-4 overflow-x-auto rounded-lg border border-border"
+				data-selection-markdown={markdown}
+			>
 				<div class="flex justify-end">
-					<CopyButton text={tableMarkdown(node)} label="Copy table" />
+					<CopyButton text={markdown} label="Copy table" />
 				</div>
 				<table><Nodes nodes={node.children} /></table>
 			</div>

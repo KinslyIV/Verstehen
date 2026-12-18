@@ -25,6 +25,7 @@ class SideAskInput(BaseModel):
     retry: bool = False
     request_id: str | None = None
     working: str | None = None
+    share_with_tutor: bool = True
 
 
 def valid_id(value: object) -> bool:
@@ -63,7 +64,13 @@ def parse_side_ask_input(raw: object) -> SideAskInput:
         or text_chars(raw["working"]) > SIDE_QUESTION_MAX_CHARS
     ):
         raise SideChatInputError("working is invalid or too long")
-    extra = {key: raw[key] for key in ("request_id", "working") if key in raw}
+    if not isinstance(raw.get("share_with_tutor", True), bool):
+        raise SideChatInputError("share_with_tutor must be a boolean")
+    extra = {
+        key: raw[key]
+        for key in ("request_id", "working", "share_with_tutor")
+        if key in raw
+    }
     if raw.get("retry") is True:
         if not valid_id(raw.get("thread_id")):
             raise SideChatInputError("retry needs a valid threadId")

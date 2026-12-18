@@ -1,5 +1,5 @@
 import '../../routes/layout.css';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { server, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
@@ -68,6 +68,12 @@ function pdfUrl(bytes: Uint8Array): string {
 	urls.push(url);
 	return url;
 }
+
+/** The first open makes Vite transform PDF.js's 1.3 MB worker, which takes seconds: no test waits on it. */
+beforeAll(async () => {
+	const warmed = await openPdfDocument(buildPdf());
+	await warmed.loadingTask.destroy();
+});
 
 afterEach(() => {
 	vi.restoreAllMocks();

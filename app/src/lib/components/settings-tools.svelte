@@ -157,6 +157,27 @@
 </script>
 
 <div class="mt-6 space-y-6">
+	<section
+		aria-label="Session tools"
+		class="flex items-center justify-between gap-4 rounded-xl border bg-card p-4"
+	>
+		<div>
+			<h3 class="text-sm font-medium">Session tools</h3>
+			<p class="mt-1 text-xs text-muted-foreground">
+				Lets the main session agent search and query saved learning sessions.
+			</p>
+		</div>
+		<SettingsSwitch
+			aria-label="Session tools"
+			checked={settings?.agent?.session_tools ?? true}
+			disabled={busy || !settings}
+			onCheckedChange={(on) =>
+				void save((current) => ({
+					...current,
+					agent: { graph_tools: current.agent?.graph_tools ?? true, session_tools: on }
+				}))}
+		/>
+	</section>
 	<section aria-label="Background tools" class="space-y-4 rounded-xl border bg-card p-4">
 		<h3 class="text-sm font-medium">Background tools</h3>
 		{#each tools as tool (tool)}

@@ -93,7 +93,7 @@ class CompactionService:
             self.runtimes.closing
             or runtime.deleted
             or runtime.run is not None
-            or runtime.applying_proposal
+            or runtime.reserved
         ):
             return None
         try:

@@ -91,7 +91,7 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   `not_installed`, `too_old` (below 2.1.259), `untested`, `tested` (2.1.327). Models `opus`,
   `sonnet`, `haiku`, `fable`, with versioned display names read from CLI init metadata (falling back
   to `Claude Opus` / `Claude Sonnet` / `Claude Haiku` / `Claude Fable`). The system prompt is only our instructions, and our code always passes the
-  full lockdown options. Context limits come only from the CLI's runtime report. Version
+  full lockdown options (including `permission_mode="default"` so a user's `defaultMode` cannot break sessions). Context limits come only from the CLI's runtime report. Version
   detection accepts four-part and `claude`-prefixed versions. A refusal ends the stream with its
   `stop_details` category and explanation, ahead of any later result or process error. The Claude
   Code login is personal use only; Verstehen is never distributed with it.

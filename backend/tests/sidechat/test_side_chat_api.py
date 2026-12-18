@@ -58,6 +58,7 @@ def test_side_chat_routes_return_threads_and_replay_sse_with_saved_session_segme
                 "anchor": {"entry_id": assistant.entry_id, "block_text": "spoofed"},
                 "text": "Why?",
                 "request_id": "ask",
+                "share_with_tutor": False,
             },
         )
         assert response.status_code == 200
@@ -65,6 +66,7 @@ def test_side_chat_routes_return_threads_and_replay_sse_with_saved_session_segme
         assert (
             len(thread["messages"]) == 1 and thread["anchor"]["block_text"] == "Lesson"
         )
+        assert thread["share_with_tutor"] is False
         stream = client.get(endpoint + f"/{thread['id']}/stream")
         assert stream.headers["content-type"].startswith(
             "text/event-stream"
@@ -94,6 +96,19 @@ def test_side_chat_routes_return_threads_and_replay_sse_with_saved_session_segme
             )
             == 2
         )
+        share = endpoint + f"/{thread['id']}"
+        for value in (True, False):
+            shared = client.patch(share, json={"share_with_tutor": value})
+            assert shared.status_code == 200
+            assert shared.json() == client.get(endpoint).json()["threads"][0]
+            assert shared.json()["share_with_tutor"] is value
+        assert client.patch(
+            endpoint + "/missing", json={"share_with_tutor": True}
+        ).json() == {"error": "Unknown side conversation"}
+        unknown = client.patch(
+            "/api/sessions/missing/side-chats/x", json={"share_with_tutor": True}
+        )
+        assert unknown.status_code == 404
         assert client.get(endpoint).json()["answering"] == {}
         assert client.post(endpoint + f"/{thread['id']}/stop").status_code == 409
         assert client.post(endpoint + f"/{thread['id']}/stop").json() == {

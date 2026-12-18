@@ -1,0 +1,18 @@
+[
+	{
+		"role": "teacher",
+		"text": "A derivative describes how quickly a quantity changes. What do you already know about slope?"
+	},
+	{
+		"role": "sideQuestion",
+		"text": "A **tangent** touches the curve at one point."
+	},
+	{
+		"role": "teacher",
+		"text": "Let us compute one slope together."
+	},
+	{
+		"role": "teacher",
+		"text": "Your tangent question fits right here."
+	}
+]

@@ -9,7 +9,9 @@
 	import { questionLabel, type Question } from './question-core.js';
 	import { QuestionColumns } from './question-layout.svelte.js';
 	import ReferenceCard from '#lib/references/reference-card.svelte';
+	import MessageImages from '#lib/session/message-images.svelte';
 	import ToolContent from './tool-content.svelte';
+	import LearnerMarkdown from '#lib/markdown/learner-markdown.svelte';
 
 	let {
 		answer: saved,
@@ -77,7 +79,7 @@
 		class="mb-3 border-l pl-3 text-sm text-muted-foreground"
 	>
 		<summary class="cursor-pointer text-xs font-medium">YOUR THINKING</summary>
-		<p class="mt-2 whitespace-pre-wrap">{answer.reading_thinking}</p>
+		<LearnerMarkdown content={answer.reading_thinking} class="mt-2" />
 	</details>
 {/if}
 
@@ -186,7 +188,11 @@
 							</div>{/if}
 					</div>
 				{/if}
-				{#if answer.text}<div class="whitespace-pre-wrap">“{answer.text}”</div>{/if}
+				{#if answer.text}<LearnerMarkdown content={answer.text} />{/if}
+				{#if !answer.options?.length && answer.images?.length}<MessageImages
+						images={answer.images}
+						align="start"
+					/>{/if}
 				{#if quiz && answer.confidence != null}
 					<div class="flex items-center gap-3" data-testid="answered-confidence">
 						<ConfidenceRail value={answer.confidence} class="min-w-0 flex-1" />
@@ -203,9 +209,13 @@
 		{#if thinking}
 			<details class="border-l pl-3 text-muted-foreground">
 				<summary class="cursor-pointer text-xs font-medium uppercase">Your thinking</summary>
-				<p class="mt-2 whitespace-pre-wrap">{thinking}</p>
+				<LearnerMarkdown content={thinking} class="mt-2" />
 			</details>
 		{/if}
+		{#if answer.options?.length && answer.images?.length}<MessageImages
+				images={answer.images}
+				align="start"
+			/>{/if}
 		{#if answer.references?.length}<div class="flex flex-col items-start gap-1">
 				{#each answer.references as reference, index (index)}<ReferenceCard {reference} />{/each}
 			</div>{/if}

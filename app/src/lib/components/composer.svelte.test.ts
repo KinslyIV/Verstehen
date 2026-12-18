@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { userEvent } from 'vitest/browser';
+import { userEvent, type Locator } from 'vitest/browser';
 import * as api from '#lib/api/client.js';
 import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 import Composer from './composer.svelte';
@@ -24,6 +24,10 @@ const transferOf = (...files: File[]) => {
 };
 const imageInput = () =>
 	document.querySelector<HTMLInputElement>('[data-testid="composer-image-input"]')!;
+async function editor(screen: { getByRole: (role: 'textbox') => Locator }) {
+	await expect.element(screen.getByRole('textbox')).toBeInTheDocument();
+	return screen.getByRole('textbox').element();
+}
 function pickFiles(...files: File[]) {
 	imageInput().files = transferOf(...files).files;
 	imageInput().dispatchEvent(new Event('change', { bubbles: true }));
@@ -40,6 +44,15 @@ test('enter_sends_but_shift_enter_keeps_a_newline', async () => {
 	await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
 	expect(send).not.toHaveBeenCalled();
 	await userEvent.keyboard('{Enter}');
+	expect(send).toHaveBeenCalledOnce();
+});
+test('enter_in_a_list_continues_it_and_ctrl_enter_sends', async () => {
+	const send = vi.fn();
+	const screen = await render(Composer, { onsend: send });
+	await screen.getByRole('textbox').click();
+	await userEvent.keyboard('- one{Enter}two');
+	expect(send).not.toHaveBeenCalled();
+	await userEvent.keyboard('{Control>}{Enter}{/Control}');
 	expect(send).toHaveBeenCalledOnce();
 });
 test('running_turn_exposes_stop_instead_of_send', async () => {
@@ -113,7 +126,7 @@ test('reference_chips_show_name_page_and_quote_and_can_be_removed', async () => 
 	expect(remove).toHaveBeenCalledWith(1);
 });
 
-test('a_new_focus_token_focuses_the_textarea', async () => {
+test('a_new_focus_token_focuses_the_input', async () => {
 	const screen = await render(Composer, { onsend: vi.fn(), focusToken: 0 });
 	await expect.element(screen.getByRole('textbox')).not.toHaveFocus();
 	await screen.rerender({ onsend: vi.fn(), focusToken: 1 });
@@ -138,9 +151,9 @@ test('more_than_five_quotes_show_a_limit_and_block_sending', async () => {
 	await expect.element(screen.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
 });
 
-test('the_textarea_is_one_line_shorter', async () => {
+test('the_input_is_one_line_shorter', async () => {
 	const screen = await render(Composer, { onsend: vi.fn() });
-	const className = screen.getByRole('textbox').element().className;
+	const className = (await editor(screen)).className;
 	expect(className).toContain('min-h-14');
 	expect(className).not.toContain('min-h-20');
 });
@@ -209,21 +222,21 @@ test('picked_pasted_and_dropped_images_upload_and_can_be_removed', async () => {
 		bubbles: true,
 		cancelable: true
 	});
-	screen.getByRole('textbox').element().dispatchEvent(pasted);
+	(await editor(screen)).dispatchEvent(pasted);
 	expect(pasted.defaultPrevented).toBe(true);
 	const dropped = new DragEvent('drop', {
 		dataTransfer: transferOf(png('dropped.png')),
 		bubbles: true,
 		cancelable: true
 	});
-	screen.getByRole('textbox').element().dispatchEvent(dropped);
+	(await editor(screen)).dispatchEvent(dropped);
 	await expect.poll(() => images.uploaded.length).toBe(3);
 	await expect.element(screen.getByTestId('composer-image').nth(2)).toBeVisible();
 	await screen.getByRole('button', { name: 'Remove image picked.png' }).click();
 	expect(images.items.map((item) => item.name)).toEqual(['pasted.png', 'dropped.png']);
 });
 
-test('a_text_paste_is_left_to_the_textarea', async () => {
+test('a_text_paste_is_inserted_as_markdown', async () => {
 	const images = new ComposerImages();
 	const screen = await render(Composer, { onsend: vi.fn(), images });
 	const transfer = new DataTransfer();
@@ -233,8 +246,8 @@ test('a_text_paste_is_left_to_the_textarea', async () => {
 		bubbles: true,
 		cancelable: true
 	});
-	screen.getByRole('textbox').element().dispatchEvent(paste);
-	expect(paste.defaultPrevented).toBe(false);
+	(await editor(screen)).dispatchEvent(paste);
+	await expect.element(screen.getByRole('textbox')).toHaveTextContent('hello');
 	expect(images.items).toEqual([]);
 });
 
@@ -348,13 +361,13 @@ test('a_disabled_composer_ignores_pasted_dropped_and_picked_images_and_keeps_its
 		bubbles: true,
 		cancelable: true
 	});
-	screen.getByRole('textbox').element().dispatchEvent(pasted);
+	(await editor(screen)).dispatchEvent(pasted);
 	const dropped = new DragEvent('drop', {
 		dataTransfer: transferOf(png('dropped.png')),
 		bubbles: true,
 		cancelable: true
 	});
-	screen.getByRole('textbox').element().dispatchEvent(dropped);
+	(await editor(screen)).dispatchEvent(dropped);
 	pickFiles(png('picked.png'));
 	expect(pasted.defaultPrevented).toBe(true);
 	expect(dropped.defaultPrevented).toBe(true);

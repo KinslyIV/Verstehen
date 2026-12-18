@@ -80,6 +80,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   save, and `GET /api/jobs`.
 - **Composer steers** (`POST /api/sessions/{id}/steer`) queue in memory and land in the running
   turn's next context update, as in LH. A restart drops them.
+- **Rewind.** Jobs dispatched in the deleted history are stopped and deleted with no notice
+  (`JobRunner.discard`). Others continue, and a result whose marker was deleted is delivered again
+  after the learner's next input ([session](session.md#rewind)).
 - **Once means once saved.** The deterministic id deduplicates saved markers; a request that fails
   at dispatch still leaves its marker saved, and a Retry delivers it once.
 - **Recovery.** Reading a session's jobs recovers any owed probe handoff. The job-list sweep runs

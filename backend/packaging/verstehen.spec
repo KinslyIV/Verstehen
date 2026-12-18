@@ -37,6 +37,7 @@ for package in (
     "mcp",
     "pymupdf",
     "resvg_py",
+    "segno",
     "websockets",
 ):
     data, binary, hidden = collect_all(

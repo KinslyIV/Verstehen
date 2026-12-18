@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-16 (Collapsible question/practice docks & Android Back fold-first).
+> PRs. Last update: 2026-12-18 (Collapsible question/practice docks & Android Back fold-first).
 
 ## Where we are
 
@@ -10,6 +10,62 @@
   drafts (staying folded across scrolling until reopened), and Android **Back** folds an open card
   before offering Dismiss/Discard on a second press. See
   [frontend shell](architecture/frontend-shell.md) and [decisions](decisions.md).
+
+- **Markdown learner inputs:** the composer, side chat, question dock, and practice dock format
+  Markdown as you type (`components/markdown-input.svelte`, headless Milkdown), and sent learner
+  messages, answers, and thinking render as Markdown (`markdown/learner-markdown.svelte`). Its
+  differences from LearnHarness are in [decisions](decisions.md#frontend); verify flow
+  `markdown-composer`.
+
+- **[Revert a learner action](plans/revert-chat-answers.md):** hovering, focusing or tapping a
+  message, answer, dismissal, practice work, Next, queued message or side question shows **Revert**.
+  After a confirmation that lists the losses, the session returns to just before it, permanently, and
+  the input comes back as a draft, replacing an unsent one the confirmation named. It can
+  extract the teaching about to be deleted into the graph first (off by default). Migration
+  `0029_session_rewinds.sql` means a paired server must be updated before sync resumes. See [session](architecture/session.md#rewind); its choices wait in
+  [decisions](decisions.md#waiting-for-your-review).
+
+- **Side chat Send to main:** each side thread has a **Send to main** switch, on by default as in
+  LearnHarness. Off keeps the thread from the tutor; turning it on later delivers what is missing
+  with the next message. Migration `0028_side_thread_share.sql` means a paired server must be
+  updated before sync resumes. See [sidechat](architecture/sidechat.md).
+
+- **Markdown `Ctrl+C` copy:** selecting rendered Markdown across the side chat, main transcript,
+  Markdown file previews, question/practice cards, plugin Markdown, and Notes AI preview and
+  pressing `Ctrl+C` copies reconstructed Markdown (`text/plain`), with plain code inside one code
+  block and cell Markdown inside one table cell. See [sidechat](architecture/sidechat.md) and
+  [decisions](decisions.md#waiting-for-your-review).
+
+- **[Drawing Pad core plugin](plans/drawing-pad-plugin.md):** a built-in desktop core plugin
+  (`drawing-pad`, starting disabled in **Settings → Plugins**) that runs a token-protected LAN
+  server hosting an offline Excalidraw canvas. Clicking **Drawing pad** in any Teaching, Practice,
+  or Chat session top bar shows a QR code for your tablet/phone; tapping **Send** on the tablet
+  attaches the exported PNG to the active Question Dock, Practice Dock, or composer via
+  `ctx.app.attachSessionImages`. The pad can also send to **Side chat** or the open **Note**, and
+  **Send to Drawing Pad** on figures, Mermaid diagrams, and zoomed message images puts them on the
+  pad's canvas. See [plugins](architecture/plugins.md).
+
+- **[Saved session evidence tools (PR 3 of 3)](plans/session-evidence-tools.md):** Prober,
+  Teacher, and Practitioner get read-only `query_sessions` (single SQLite `SELECT`/`WITH` over
+  projected `sessions`, `events`, and `side_messages` for Teaching and Practice sessions) and
+  `grep_sessions` (regex/literal search with snippets and exact coordinates), toggleable via
+  **Settings → Tools → Session tools** (synced, on by default; empty sync-guard migration
+  `0027_session_tools.sql`). Its decisions wait in [decisions](decisions.md#saved-session-evidence).
+
+- **[Images in question answers & practice (PR 2 of 3)](plans/dock-clipboard-images.md):**
+  the Question Dock (free-text answers and choice-question thinking) and Practice Dock (**Your
+  thinking**) accept pasted and attached images (with an Attach image button in the dock footer,
+  recorded in [decisions](decisions.md#frontend)), allow image-only free-text and practice
+  submissions, display submitted images on answered and thinking cards, replay them to vision
+  models, and transfer them over sync (empty sync-guard migration `0026_dock_images.sql`).
+
+- **[LearnHarness v0.9.0 / v0.9.1 polish (PR 1 of 3)](plans/lh-090-polish.md):** Claude Code
+  lessons pin `--permission-mode default`; compaction cuts skip failed and aborted assistant
+  replies; block copy buttons copy ready-to-paste Markdown (`$$…$$` display math, fenced Mermaid,
+  inline-formatted GFM tables); **Ask** and **Side chat** selections reconstruct Markdown; live
+  Plan nodes link to their teaching passages with scroll and highlight; and expanded Plan,
+  Mermaid (with pan/zoom), images, and figures fill the window edge-to-edge. Its decisions wait
+  in [decisions](decisions.md#waiting-for-your-review).
 
 - **[Inline Notes AI](plans/notes-ai-edit.md):** the Notes tab can rewrite selected text or write
   at the cursor (selection toolbar, **AI** button, Ctrl+Shift+K). The reply streams into a preview

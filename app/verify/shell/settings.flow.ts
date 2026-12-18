@@ -35,7 +35,7 @@ test('settings', async ({ page, request }) => {
 		);
 	const composerWidth = () =>
 		page
-			.getByPlaceholder('What do you want to learn?')
+			.locator('[aria-placeholder="What do you want to learn?"]')
 			.evaluate((element) => element.closest('form, div')?.getBoundingClientRect().width ?? 0);
 	expect(await transcriptMax()).toBe('48rem');
 	await page.goto('/');
@@ -127,6 +127,16 @@ test('settings', async ({ page, request }) => {
 	await expect.poll(async () => (await saved()).graph?.enabled).toBe(false);
 
 	await page.getByRole('button', { name: 'Tools', exact: true }).click();
+	const sessionTools = page.getByRole('switch', { name: 'Session tools' });
+	await expect(sessionTools).toBeChecked();
+	await sessionTools.click();
+	await expect(sessionTools).not.toBeChecked();
+	await expect.poll(async () => (await saved()).agent?.session_tools).toBe(false);
+	await expect.poll(async () => (await saved()).agent?.graph_tools).toBe(false);
+	await page.screenshot({
+		path: test.info().outputPath('settings-session-tools.png'),
+		animations: 'disabled'
+	});
 	const concurrency = page.getByRole('spinbutton', { name: 'Concurrent worker requests' });
 	await concurrency.fill('4');
 	await concurrency.press('Enter');
@@ -182,7 +192,7 @@ test('settings', async ({ page, request }) => {
 	await expect(dialog).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
-	await expect(draft).toHaveValue('Unsent draft question');
+	await expect(draft).toHaveText('Unsent draft question');
 
 	await page.goto('/settings');
 	const backLink = page.getByRole('link', { name: 'Back' });

@@ -145,7 +145,7 @@ test('a_triple_click_ending_at_the_start_of_the_next_message_quotes_the_first_me
 	});
 });
 
-test('quoted_code_keeps_its_lines_and_leaves_out_the_line_numbers', async () => {
+test('quoted_code_is_a_fence_that_keeps_its_lines_and_leaves_out_the_line_numbers', async () => {
 	viewport = document.createElement('div');
 	const line = (n: number, text: string) =>
 		`<span class="code-line"><span class="select-none">${n}</span><span>${text}</span></span>`;
@@ -156,5 +156,8 @@ test('quoted_code_keeps_its_lines_and_leaves_out_the_line_numbers', async () => 
 	const screen = await render(LessonSelection, handlers);
 	document.dispatchEvent(new Event('selectionchange'));
 	await screen.getByRole('button', { name: 'Ask', exact: true }).click();
-	expect(handlers.onask).toHaveBeenCalledWith({ entry_id: 'tutor-1', quote: 'a = 1\nb = 2' });
+	expect(handlers.onask).toHaveBeenCalledWith({
+		entry_id: 'tutor-1',
+		quote: '```\na = 1\nb = 2\n```'
+	});
 });

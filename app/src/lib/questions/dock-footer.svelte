@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Square } from '@lucide/svelte';
+	import { Paperclip, Square } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import type { ComposerImages } from '#lib/session/composer-images.svelte.js';
 
 	let {
 		submitLabel,
@@ -10,7 +11,9 @@
 		busy,
 		compacting,
 		onstop,
-		models
+		models,
+		images,
+		acceptsImages = true
 	}: {
 		submitLabel: string;
 		disabled: boolean;
@@ -18,7 +21,16 @@
 		compacting: boolean;
 		onstop: () => void;
 		models?: Snippet;
+		/** The dock's attached images; without them the footer offers no Attach image button. */
+		images?: ComposerImages;
+		acceptsImages?: boolean;
 	} = $props();
+	let imageInput = $state<HTMLInputElement | null>(null);
+
+	function pickImages() {
+		if (acceptsImages) imageInput?.click();
+		else images?.add([], false);
+	}
 </script>
 
 <InputGroup.Addon align="block-end" class="flex-wrap">
@@ -26,6 +38,28 @@
 		{compacting ? 'compacting session…' : '↵ submits · ⇧↵ newline'}
 	</span>
 	<div class="ml-auto flex max-w-full min-w-0 items-center gap-2">
+		{#if images}
+			<input
+				bind:this={imageInput}
+				type="file"
+				accept="image/*"
+				multiple
+				hidden
+				data-testid="dock-image-input"
+				onchange={(event) => {
+					images.add([...(event.currentTarget.files ?? [])], acceptsImages);
+					event.currentTarget.value = '';
+				}}
+			/>
+			<InputGroup.Button
+				data-testid="dock-attach"
+				aria-label="Attach image"
+				size="icon-sm"
+				onclick={pickImages}
+			>
+				<Paperclip class="size-4" />
+			</InputGroup.Button>
+		{/if}
 		{@render models?.()}
 		{#if busy}<Button
 				type="button"

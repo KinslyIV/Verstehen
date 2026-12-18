@@ -16,6 +16,7 @@
 	import {
 		applyNoteEdit,
 		captureNoteSelection,
+		insertNoteImage,
 		isRemoteSrc,
 		type NoteSelection
 	} from './note-edits.js';
@@ -42,6 +43,8 @@
 	} = $props();
 
 	let crepe: Crepe | undefined;
+	/** The learner has put the cursor somewhere; until then it only sits at the note's start. */
+	let cursorPlaced = false;
 
 	/** Inserts at the cursor kept while the picker had focus: raw in code, inline math in text. */
 	export function insertMath(latex: string) {
@@ -64,6 +67,13 @@
 			view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(after))).scrollIntoView());
 			view.focus();
 		});
+	}
+
+	/** Inserts an image block at the cursor, else at the note's end; false while still loading. */
+	export function insertImage(src: string): boolean {
+		if (!crepe) return false;
+		crepe.editor.action((ctx) => insertNoteImage(ctx, src, cursorPlaced));
+		return true;
 	}
 
 	/** The selection an AI edit works on, or undefined while the editor is still loading. */
@@ -248,6 +258,7 @@
 	data-testid="note-editor"
 	role="presentation"
 	{onkeydowncapture}
+	onfocusin={() => (cursorPlaced = true)}
 	{@attach editor}
 ></div>
 

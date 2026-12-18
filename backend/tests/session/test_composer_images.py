@@ -150,7 +150,9 @@ def test_text_input_needs_text_or_images_and_keeps_the_images(tmp_path: Path):
     assert isinstance(entry, UserEntry)
     assert (entry.text, entry.images) == ("", [image])
     other = TurnState("s", TurnInput(type="continue", images=[image]), NO_RUNTIME)
-    with pytest.raises(ValueError, match="images are only accepted on text input"):
+    with pytest.raises(
+        ValueError, match="images are only accepted on text and thinking input"
+    ):
         TurnService.input_appends(other)
 
 
@@ -227,7 +229,11 @@ def test_the_title_starts_for_a_text_opening_but_not_an_image_only_one(
             session_id,
         ):
             started: list[str] = []
-            service.title_service.start = lambda _, text: started.append(text)  # type: ignore[method-assign]
+
+            def start(session_id: str, first_message: UserEntry) -> None:
+                started.append(first_message.text)
+
+            service.title_service.start = start  # type: ignore[method-assign]
             image = stored_image(tmp_path)
             first = await service.start(
                 session_id, TurnInput(type="text", images=[image])
