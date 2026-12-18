@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic_ai.models.function import FunctionModel
 
 from backend.tests.graph.test_extraction import (
     function_model,
@@ -34,6 +35,17 @@ class Extractor:
         self.refusal: Exception | None = None
         self.gate: asyncio.Event | None = None
         self.service.resolver_service = SimpleNamespace(resolve=self.resolve)
+
+    def observe_wait_for_extraction(self) -> asyncio.Event:
+        waiting = asyncio.Event()
+        settled = self.service.settled
+
+        async def observed(session_id: str) -> str | None:
+            waiting.set()
+            return await settled(session_id)
+
+        self.service.settled = observed
+        return waiting
 
     async def resolve(self, role: str) -> Any:
         if self.refusal is not None:
@@ -221,12 +233,13 @@ def test_a_run_already_in_flight_is_awaited_instead_of_overlapped(
             assert await extractor.service.start(it.id) is not None
             while not extractor.prompts:
                 await asyncio.sleep(0)
+            waiting = extractor.observe_wait_for_extraction()
             rewind = asyncio.create_task(
                 it.state.rewind_service.rewind(
                     it.id, "r1", RewindTarget(entry_id=first.entry_id), version, True
                 )
             )
-            await asyncio.sleep(0.05)
+            await waiting.wait()
             running = len(extractor.prompts)
             if stopped:
                 extractor.service.abort(it.id)
@@ -270,33 +283,44 @@ def test_side_work_that_appears_during_extraction_needs_a_new_confirmation(
         assert it.texts == ["One", "Teaching"]
 
 
-@pytest.mark.parametrize("extract", [False, True])
-def test_stopping_a_reply_starts_no_automatic_extraction(tmp_path: Path, extract: bool):
-    reply = {"text": "Streaming words that take a while", "delay_ms": 150}
-    with extracting(tmp_path, reply) as (it, extractor):
+@pytest.fixture
+def streaming_reply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Hold the reply open until the rewind stops it, even on a busy test worker."""
+
+    async def stream(messages: Any, info: Any):
+        yield "Streaming words"
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(
+        "verstehen.providers.fake.fake_model",
+        lambda path: FunctionModel(stream_function=stream),
+    )
+    with extracting(tmp_path) as (it, extractor):
         extractor.configure(enabled=True, extraction_chunk_tokens=500)
         it.seed(UserEntry(text="One"), said("Kept " + "x" * 4000))
         it.send("Two")
         message = it.entries[-1]["entry_id"]
         until(lambda: it.preview(message)["unextracted_count"] == 1)
-        assert extractor.revert(message, extract=extract).status_code == 200
-        assert len(it.entries) == 2 and not extractor.asked("Kept")
-        assert extractor.asked("Streaming") == len(extractor.prompts) == int(extract)
+        yield it, extractor, message
+
+
+@pytest.mark.parametrize("extract", [False, True])
+def test_stopping_a_reply_starts_no_automatic_extraction(
+    streaming_reply: tuple[Lesson, Extractor, str], extract: bool
+):
+    it, extractor, message = streaming_reply
+    assert extractor.revert(message, extract=extract).status_code == 200
+    assert len(it.entries) == 2 and not extractor.asked("Kept")
+    assert extractor.asked("Streaming") == len(extractor.prompts) == int(extract)
 
 
 def test_a_failure_on_the_stopped_reply_is_reported_without_a_second_attempt(
-    tmp_path: Path,
+    streaming_reply: tuple[Lesson, Extractor, str],
 ):
-    reply = {"text": "Streaming " + "words " * 40, "delay_ms": 20}
-    with extracting(tmp_path, reply) as (it, extractor):
-        extractor.configure(enabled=True, extraction_chunk_tokens=500)
-        it.seed(UserEntry(text="One"), said("Kept " + "x" * 4000))
-        it.send("Two")
-        message = it.entries[-1]["entry_id"]
-        until(lambda: it.preview(message)["unextracted_count"] == 1)
-        extractor.fail_on = "Streaming"
-        assert "rate-limited" in refused(extractor.revert(message))
-        assert len(extractor.prompts) == 1 and len(it.entries) == 4
+    it, extractor, message = streaming_reply
+    extractor.fail_on = "Streaming"
+    assert "rate-limited" in refused(extractor.revert(message))
+    assert len(extractor.prompts) == 1 and len(it.entries) == 4
 
 
 def in_flight_rewind(it: Lesson, extractor: Extractor, entry_id: str, finish: bool):
@@ -308,13 +332,14 @@ def in_flight_rewind(it: Lesson, extractor: Extractor, entry_id: str, finish: bo
         assert await extractor.service.start(it.id) is not None
         while not extractor.prompts:
             await asyncio.sleep(0)
+        waiting = extractor.observe_wait_for_extraction()
         rewind = asyncio.create_task(
             it.state.rewind_service.rewind(
                 it.id, "r1", RewindTarget(entry_id=entry_id), version, True
             )
         )
         if finish:
-            await asyncio.sleep(0.05)
+            await waiting.wait()
             extractor.gate.set()
         return await rewind
 
