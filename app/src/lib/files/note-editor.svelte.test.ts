@@ -43,15 +43,40 @@ test('mermaid_code_blocks_render_svg_previews_alongside_latex_blocks', async () 
 	const latexBlock = document
 		.querySelector('[data-testid="note-editor"] .katex')!
 		.closest<HTMLElement>('.milkdown-code-block')!;
-	await expect
-		.poll(() => mermaidBlock.querySelector('.codemirror-host')?.classList.contains('hidden'))
-		.toBe(true);
-	expect(latexBlock.querySelector('.codemirror-host')?.classList.contains('hidden')).toBe(false);
+	const sourceHidden = (block: HTMLElement) =>
+		block.querySelector('.codemirror-host')?.classList.contains('hidden');
+	await expect.poll(() => sourceHidden(mermaidBlock)).toBe(true);
+	await expect.poll(() => sourceHidden(latexBlock)).toBe(true);
+});
 
-	mermaidBlock.querySelector<HTMLButtonElement>('.preview-toggle-button')!.click();
+test('editing_a_saved_preview_shows_source_and_folds_back_when_leaving_it', async () => {
+	const onchange = vi.fn();
+	render(NoteEditor, {
+		path: '/tmp/math.md',
+		text: 'Intro\n\n$$\nE = mc^2\n$$\n\nOutro\n',
+		onchange,
+		onerror: vi.fn(),
+		onmathpicker: vi.fn(),
+		onai: vi.fn()
+	});
 	await expect
-		.poll(() => mermaidBlock.querySelector('.codemirror-host')?.classList.contains('hidden'))
-		.toBe(false);
+		.poll(() => document.querySelector('[data-testid="note-editor"] .katex-display'))
+		.toBeTruthy();
+	const block = document
+		.querySelector('[data-testid="note-editor"] .katex-display')!
+		.closest<HTMLElement>('.milkdown-code-block')!;
+	const host = () => block.querySelector('.codemirror-host')!;
+	await expect.poll(() => host().classList.contains('hidden')).toBe(true);
+	const edit = block.querySelector<HTMLButtonElement>('.preview-toggle-button')!;
+	await userEvent.click(edit);
+	await expect.poll(() => host().classList.contains('hidden')).toBe(false);
+	await userEvent.click(block.querySelector<HTMLElement>('.cm-content')!);
+	await userEvent.keyboard('{End}+1');
+	await expect.poll(() => onchange.mock.lastCall?.[0]).toContain('mc^2+1');
+	await expect.poll(() => block.querySelector('.preview')?.textContent).toContain('+1');
+	await userEvent.click(page.getByText('Outro'));
+	await expect.poll(() => host().classList.contains('hidden')).toBe(true);
+	expect(onchange.mock.lastCall?.[0]).toContain('mc^2+1');
 });
 
 test('invalid_mermaid_syntax_shows_an_inline_preview_error_and_keeps_source_visible', async () => {

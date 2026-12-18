@@ -134,32 +134,62 @@
 		}
 	}
 
+	/** A Mermaid or display-math block whose preview rendered without an error. */
+	function validPreview(block: Element): boolean {
+		const preview = block.querySelector('.preview');
+		return (
+			!!preview?.querySelector('[data-testid="note-mermaid"], .katex-display') &&
+			!preview.querySelector('[data-testid="note-mermaid-error"], .katex-error')
+		);
+	}
+
+	function sourceShown(block: Element): boolean {
+		return !block.querySelector('.codemirror-host')?.classList.contains('hidden');
+	}
+
+	function showPreviewOnly(block: Element) {
+		if (sourceShown(block))
+			block.querySelector<HTMLButtonElement>('.preview-toggle-button')?.click();
+	}
+
 	function editor(root: HTMLElement) {
 		let disposed = false;
-		const seenMermaid = new WeakSet<Element>();
+		const seen = new WeakSet<Element>();
+		/** Blocks that were valid previews when the note opened; they fold back after editing. */
+		const saved = new WeakSet<Element>();
 
-		/** Hides existing Mermaid blocks' source once rendered; newly inserted blocks stay open. */
-		function collapseInitialMermaid() {
+		/** Shows saved Mermaid and display-math blocks as their result; new blocks stay open. */
+		function collapseSavedPreviews() {
 			for (const block of root.querySelectorAll<HTMLElement>('.milkdown-code-block')) {
-				if (seenMermaid.has(block)) continue;
-				if (block.querySelector('[data-testid="note-mermaid"]')) {
-					seenMermaid.add(block);
-					if (block.contains(document.activeElement)) continue;
-					const host = block.querySelector('.codemirror-host');
-					const toggle = block.querySelector<HTMLButtonElement>('.preview-toggle-button');
-					if (host && !host.classList.contains('hidden')) toggle?.click();
+				if (seen.has(block)) continue;
+				if (validPreview(block)) {
+					seen.add(block);
+					saved.add(block);
+					if (!block.contains(document.activeElement)) showPreviewOnly(block);
 				} else if (
 					block.contains(document.activeElement) ||
+					block.querySelector('[data-testid="note-mermaid-error"], .katex-error') ||
 					(block.querySelector('.cm-content') &&
 						!block.querySelector('.cm-content')?.textContent?.trim())
 				) {
-					seenMermaid.add(block);
+					seen.add(block);
 				}
 			}
 		}
 
-		const observer = new MutationObserver(collapseInitialMermaid);
+		/** Leaving a saved block folds it back to its result while it still renders. */
+		/** Folds a saved preview block when focus moves to another part of the note. */
+		function foldOnLeave(event: FocusEvent) {
+			const block = (event.target as Element | null)?.closest?.('.milkdown-code-block');
+			if (!block || !saved.has(block)) return;
+			const next = event.relatedTarget;
+			const movedWithinNote = next instanceof Node && root.contains(next) && !block.contains(next);
+			if (movedWithinNote && validPreview(block)) showPreviewOnly(block);
+		}
+
+		const observer = new MutationObserver(collapseSavedPreviews);
 		observer.observe(root, { childList: true, subtree: true });
+		root.addEventListener('focusout', foldOnLeave);
 		const instance = new Crepe({
 			root,
 			defaultValue: untrack(() => text),
@@ -246,6 +276,7 @@
 		return () => {
 			disposed = true;
 			observer.disconnect();
+			root.removeEventListener('focusout', foldOnLeave);
 			crepe = undefined;
 			onteardown?.();
 			void created.then(() => instance.destroy());
@@ -315,6 +346,29 @@
 		max-width: 100%;
 		height: auto;
 		margin: auto;
+	}
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden)) {
+		background: transparent;
+	}
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden) .tools) {
+		position: absolute;
+		top: 4px;
+		right: 4px;
+		z-index: 1;
+		opacity: 0;
+		transition: opacity 120ms;
+	}
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden) .language-picker) {
+		display: none;
+	}
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden):hover .tools),
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden):focus-within .tools) {
+		opacity: 1;
+	}
+	@media (pointer: coarse) {
+		.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden) .tools) {
+			opacity: 1;
+		}
 	}
 	.note-editor :global(.note-mermaid-error) {
 		margin: 0;
