@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -630,7 +631,7 @@ def test_moving_copies_everything_repoints_open_notes_and_removes_the_originals(
     ]
     reopened = client.get(f"/api/files/notes/sessions/{second}").json()
     assert reopened["active_path"] == str(target / "inbox.md")
-    assert not list(home.glob(".Notes.moving-*"))
+    assert not list(target.glob(".moving-*"))
 
 
 def test_moving_into_an_existing_empty_folder_works_but_never_overwrites(
@@ -648,9 +649,33 @@ def test_moving_into_an_existing_empty_folder_works_but_never_overwrites(
 
     empty = home / "empty"
     empty.mkdir()
+    chosen = empty.stat().st_ino
     moved = client.post("/api/files/notes/collection/move", json={"path": str(empty)})
     assert moved.status_code == 200
     assert (empty / "kept.md").read_text() == "kept\n"
+    assert empty.stat().st_ino == chosen
+    assert sorted(path.name for path in empty.iterdir()) == ["kept.md"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores folder permissions")
+def test_moving_into_an_empty_folder_needs_no_write_access_beside_it(
+    client: TestClient, home: Path
+):
+    source = collection(client)
+    (source / "kept.md").write_text("kept\n")
+    locked = home / "locked"
+    target = locked / "Notes"
+    target.mkdir(parents=True)
+    locked.chmod(0o555)
+    try:
+        moved = client.post(
+            "/api/files/notes/collection/move", json={"path": str(target)}
+        )
+    finally:
+        locked.chmod(0o755)
+    assert moved.status_code == 200
+    assert (target / "kept.md").read_text() == "kept\n"
+    assert sorted(path.name for path in locked.iterdir()) == ["Notes"]
 
 
 def test_moving_refuses_folders_inside_or_around_the_collection(
@@ -684,8 +709,55 @@ def test_a_failed_copy_moves_nothing(
     )
     assert refused.status_code == 403
     assert not (home / "Notes").exists()
-    assert not list(home.glob(".Notes.moving-*"))
     assert (source / "kept.md").read_text() == "kept\n"
+    assert collection(client) == source
+
+
+def test_a_failed_copy_keeps_the_chosen_folder_and_files_added_to_it_meanwhile(
+    client: TestClient, home: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = collection(client)
+    (source / "kept.md").write_text("kept\n")
+    chosen = home / "Notes"
+    chosen.mkdir()
+    copy = shutil.copytree
+
+    def copy_then_fail(*args: object, **kwargs: object) -> None:
+        copy(*args, **kwargs)  # type: ignore[arg-type]
+        (chosen / "synced.md").write_text("from another device\n")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shutil, "copytree", copy_then_fail)
+    refused = client.post(
+        "/api/files/notes/collection/move", json={"path": str(chosen)}
+    )
+    assert refused.status_code == 403
+    assert sorted(path.name for path in chosen.iterdir()) == ["synced.md"]
+    assert (source / "kept.md").read_text() == "kept\n"
+    assert collection(client) == source
+
+
+def test_a_name_that_appears_in_the_target_during_the_copy_is_never_overwritten(
+    client: TestClient, home: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = collection(client)
+    (source / "a.md").write_text("ours\n")
+    (source / "b.md").write_text("ours\n")
+    chosen = home / "Notes"
+    copy = shutil.copytree
+
+    def copy_then_collide(*args: object, **kwargs: object) -> None:
+        copy(*args, **kwargs)  # type: ignore[arg-type]
+        (chosen / "b.md").write_text("theirs\n")
+
+    monkeypatch.setattr(shutil, "copytree", copy_then_collide)
+    refused = client.post(
+        "/api/files/notes/collection/move", json={"path": str(chosen)}
+    )
+    assert refused.status_code == 409
+    assert sorted(path.name for path in chosen.iterdir()) == ["b.md"]
+    assert (chosen / "b.md").read_text() == "theirs\n"
+    assert (source / "a.md").read_text() == "ours\n"
     assert collection(client) == source
 
 
@@ -703,8 +775,34 @@ def test_a_failed_save_after_copying_keeps_the_originals_and_the_old_location(
         client.post(
             "/api/files/notes/collection/move", json={"path": str(home / "Notes")}
         )
-    assert list((home / "Notes").iterdir()) == []
+    assert not (home / "Notes").exists()
     assert (source / "kept.md").read_text() == "kept\n"
+    assert collection(client) == source
+
+
+def test_a_failed_save_removes_only_the_copies_and_keeps_the_chosen_folder(
+    client: TestClient, home: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = collection(client)
+    fill(source)
+    chosen = home / "Notes"
+    chosen.mkdir()
+
+    async def fail(*args: object) -> None:
+        (chosen / "synced.md").write_text("from another device\n")
+        (chosen / "algebra" / "mine.md").write_text("added meanwhile\n")
+        raise RuntimeError("database locked")
+
+    monkeypatch.setattr(SessionNotesStore, "move_root", fail)
+    with pytest.raises(RuntimeError):
+        client.post("/api/files/notes/collection/move", json={"path": str(chosen)})
+    assert sorted(path.relative_to(chosen) for path in chosen.rglob("*")) == [
+        Path("algebra"),
+        Path("algebra/mine.md"),
+        Path("synced.md"),
+    ]
+    assert (source / "algebra" / "groups.assets" / "a.png").read_bytes() == b"\x89PNG"
+    assert (home.parent / "data" / "outside" / "keep.md").read_text() == "outside\n"
     assert collection(client) == source
 
 

@@ -1,7 +1,9 @@
 import asyncio
+import contextlib
 import os
 import secrets
 import shutil
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -24,6 +26,8 @@ REDIRECTED = (
     "Your notes folder now leads somewhere else, so nothing was moved. "
     "Use existing folder to choose where your notes are."
 )
+NOT_EMPTY = "Choose an empty folder so nothing is overwritten."
+NOT_COPIED = "Your notes could not be copied there; nothing was moved."
 
 
 class NotesCollectionInfo(BaseModel):
@@ -94,9 +98,9 @@ class NotesCollection:
                 return Refused(
                     400, {"error": "Choose a folder that doesn't contain your notes."}
                 )
-            refused = await asyncio.to_thread(copy_collection, source, target)
-            if refused:
-                return refused
+            copied = await asyncio.to_thread(copy_collection, source, target)
+            if isinstance(copied, Refused):
+                return copied
             try:
                 async with (
                     self.session_notes_store.database.transaction() as connection
@@ -104,7 +108,7 @@ class NotesCollection:
                     await self.session_notes_store.move_root(source, target, connection)
                     await self.settings_store.set_notes_dir(str(target), connection)
             except BaseException:
-                await asyncio.to_thread(undo_copy, target)
+                await asyncio.to_thread(undo_copy, copied)
                 raise
             removed = await asyncio.to_thread(remove_originals, source)
         info = await self.info()
@@ -133,39 +137,78 @@ class NotesCollection:
         return target
 
 
-def copy_collection(source: Path, target: Path) -> Refused | None:
-    """Copy `source` into a new or empty `target` through a staging folder beside it."""
+@dataclass
+class CopiedCollection:
+    """What a move added to its target, so a failed save removes exactly that."""
+
+    target: Path
+    created_target: bool
+    added: list[Path] = field(default_factory=list)
+
+
+def copy_collection(source: Path, target: Path) -> CopiedCollection | Refused:
+    """Copy `source` into a new or empty `target` through a staging folder inside it."""
     if target.exists():
         if not target.is_dir():
             return Refused(400, {"error": "Choose a folder, not a file."})
         if any(target.iterdir()):
-            return Refused(
-                409, {"error": "Choose an empty folder so nothing is overwritten."}
-            )
+            return Refused(409, {"error": NOT_EMPTY})
+        copied = CopiedCollection(target, created_target=False)
     elif not target.parent.is_dir():
         return Refused(404, {"error": "That folder's parent does not exist."})
-    staging = target.parent / f".{target.name}.moving-{secrets.token_hex(4)}"
+    else:
+        try:
+            target.mkdir()
+        except OSError:
+            return Refused(403, {"error": NOT_COPIED})
+        copied = CopiedCollection(target, created_target=True)
+    staging = target / f".moving-{secrets.token_hex(4)}"
     try:
         if source.is_dir():
             shutil.copytree(source, staging, symlinks=True)
-        else:
-            staging.mkdir()
-        os.rename(staging, target)
-    except OSError:
+            place_copies(staging, copied)
+            staging.rmdir()
+    except OSError as error:
         shutil.rmtree(staging, ignore_errors=True)
-        return Refused(
-            403, {"error": "Your notes could not be copied there; nothing was moved."}
-        )
-    return None
+        undo_copy(copied)
+        if isinstance(error, FileExistsError):
+            return Refused(409, {"error": NOT_EMPTY})
+        return Refused(403, {"error": NOT_COPIED})
+    return copied
 
 
-def undo_copy(target: Path) -> None:
-    """Empty the copied folder again, leaving the folder the learner chose in place."""
-    for child in target.iterdir():
-        if child.is_dir() and not child.is_symlink():
-            shutil.rmtree(child, ignore_errors=True)
-        else:
-            child.unlink(missing_ok=True)
+def place_copies(staging: Path, copied: CopiedCollection) -> None:
+    """Move each staged entry into the target, refusing any name that appeared there meanwhile."""
+    for child in sorted(staging.iterdir()):
+        destination = copied.target / child.name
+        if os.path.lexists(destination):
+            raise FileExistsError(destination)
+        entries = [path.relative_to(staging) for path in tree(child)]
+        os.rename(child, destination)
+        copied.added.extend(entries)
+
+
+def tree(root: Path) -> list[Path]:
+    """`root` and everything under it, parents first; links are listed, never followed."""
+    paths = [root]
+    if root.is_dir() and not root.is_symlink():
+        for child in sorted(root.iterdir()):
+            paths.extend(tree(child))
+    return paths
+
+
+def undo_copy(copied: CopiedCollection) -> None:
+    """Remove only what the move added; folders that gained other files stay."""
+    for relative in reversed(copied.added):
+        path = copied.target / relative
+        with contextlib.suppress(OSError):
+            if path.is_dir() and not path.is_symlink():
+                path.rmdir()
+            else:
+                path.unlink()
+    if copied.created_target:
+        with contextlib.suppress(OSError):
+            copied.target.rmdir()
 
 
 def remove_originals(source: Path) -> bool:
