@@ -124,10 +124,15 @@ export async function settleOpenNotes(): Promise<boolean> {
 
 export const NOTES_COLLECTION_CHANGED = 'verstehen:notes-collection-changed';
 
-/** Re-reads every session's open notes and folders after the collection changed. */
+/** Re-reads every session's notes folders; open tabs and unsaved drafts stay as they are. */
+export function refreshNotesFolders(): void {
+	window.dispatchEvent(new Event(NOTES_COLLECTION_CHANGED));
+}
+
+/** Re-reads every session's open notes and folders after a move re-pointed the open notes. */
 export function reloadOpenNotes(): void {
 	for (const notes of liveNotes) void notes.reload();
-	window.dispatchEvent(new Event(NOTES_COLLECTION_CHANGED));
+	refreshNotesFolders();
 }
 
 export type ExtractState =

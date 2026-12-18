@@ -75,7 +75,7 @@ test('new_folder_and_new_note_are_created_inline_and_the_files_tree_shares_the_f
 	});
 	await page.getByRole('button', { name: 'New folder in algebra' }).click({ force: true });
 	await userEvent.keyboard('rings{Enter}');
-	expect(api.createNotesFolder).toHaveBeenCalledWith('/notes/algebra', 'rings');
+	expect(api.createNotesFolder).toHaveBeenCalledWith('s1', '/notes/algebra', 'rings');
 	await expect.element(page.getByRole('button', { name: 'rings', exact: true })).toBeVisible();
 
 	vi.mocked(api.createNoteInFolder).mockRejectedValueOnce(new Error('Enter a valid name.'));
@@ -88,6 +88,7 @@ test('new_folder_and_new_note_are_created_inline_and_the_files_tree_shares_the_f
 	await userEvent.fill(page.getByRole('textbox', { name: 'New note name' }), 'ideals');
 	await userEvent.keyboard('{Enter}');
 	await expect.poll(() => notes.activePath).toBe('/notes/algebra/rings/ideals.md');
+	expect(api.createNoteInFolder).toHaveBeenLastCalledWith('s1', '/notes/algebra/rings', 'ideals');
 
 	render(FileTree, { files, oneditnote: vi.fn() });
 	await expect

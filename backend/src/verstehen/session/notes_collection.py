@@ -20,6 +20,10 @@ DEFAULT_NOTES_FOLDER = "notes"
 NOT_REMOVED = (
     "Your notes were moved, but some originals could not be removed from {path}."
 )
+REDIRECTED = (
+    "Your notes folder now leads somewhere else, so nothing was moved. "
+    "Use existing folder to choose where your notes are."
+)
 
 
 class NotesCollectionInfo(BaseModel):
@@ -46,19 +50,23 @@ class NotesCollection:
 
     @property
     def default(self) -> Path:
-        return self.data_dir / DEFAULT_NOTES_FOLDER
+        """The `notes` folder in the app data, under the data folder's canonical path."""
+        return real_path(self.data_dir) / DEFAULT_NOTES_FOLDER
 
     async def root(self) -> Path:
         """The collection folder, created when it is the default and still missing."""
         chosen = await self.settings_store.read_notes_dir()
         if chosen is not None:
             return Path(chosen)
-        await asyncio.to_thread(self.default.mkdir, parents=True, exist_ok=True)
-        return self.default
+        default = self.default
+        await asyncio.to_thread(default.mkdir, parents=True, exist_ok=True)
+        return default
 
     async def info(self) -> NotesCollectionInfo:
         root = await self.root()
-        return NotesCollectionInfo(path=str(root), is_default=root == self.default)
+        return NotesCollectionInfo(
+            path=str(root), is_default=real_path(root) == real_path(self.default)
+        )
 
     async def use(self, path: str) -> NotesCollectionInfo | Refused:
         """Switch to an existing folder; the previous collection stays where it is."""
@@ -77,7 +85,9 @@ class NotesCollection:
         if isinstance(target, Refused):
             return target
         async with self._lock:
-            source = real_path(await self.root())
+            source = await self.root()
+            if real_path(source) != source:
+                return Refused(409, {"error": REDIRECTED})
             if target == source or target.is_relative_to(source):
                 return Refused(400, {"error": "Choose a folder outside your notes."})
             if source.is_relative_to(target):

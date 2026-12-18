@@ -387,30 +387,45 @@ def test_concurrent_saves_of_one_version_let_only_the_first_through(
     assert note.read_text() == "First\n"
 
 
+def attach(client: TestClient, session_id: str, *paths: Path) -> None:
+    client.post(
+        f"/api/files/sessions/{session_id}/attachments",
+        json={"paths": [str(path) for path in paths]},
+    )
+
+
+def create_note(client: TestClient, session_id: str, directory: Path, name: str):
+    return client.post(
+        "/api/files/notes/create",
+        json={"session_id": session_id, "directory": str(directory), "name": name},
+    )
+
+
+def create_folder(client: TestClient, session_id: str, directory: Path, name: str):
+    return client.post(
+        "/api/files/notes/folders",
+        json={"session_id": session_id, "directory": str(directory), "name": name},
+    )
+
+
 def test_create_note_in_folder_appends_md_and_preserves_existing_files(
     client: TestClient, home: Path
 ):
     folder = home / "notes"
-    created = client.post(
-        "/api/files/notes/create", json={"directory": str(folder), "name": "deduction"}
-    )
+    session_id = new_session(client)
+    attach(client, session_id, folder)
+    created = create_note(client, session_id, folder, "deduction")
     assert created.status_code == 200
     target = folder / "deduction.md"
     assert created.json()["path"] == str(target.resolve())
     assert target.read_text() == ""
 
     target.write_text("# Keep me\n")
-    reopened = client.post(
-        "/api/files/notes/create",
-        json={"directory": str(folder), "name": "deduction.md"},
-    )
+    reopened = create_note(client, session_id, folder, "deduction.md")
     assert reopened.status_code == 200
     assert target.read_text() == "# Keep me\n"
 
-    markdown = client.post(
-        "/api/files/notes/create",
-        json={"directory": str(folder), "name": "outline.markdown"},
-    )
+    markdown = create_note(client, session_id, folder, "outline.markdown")
     assert markdown.status_code == 200
     assert (folder / "outline.markdown").is_file()
 
@@ -419,25 +434,79 @@ def test_create_note_in_folder_refuses_bad_names_and_protected_or_missing_folder
     client: TestClient, home: Path
 ):
     folder = home / "notes"
+    session_id = new_session(client)
+    attach(client, session_id, folder)
     for bad in ("", "   ", "../escape", "sub/file", "a\\b", ".", "..", ".md"):
-        response = client.post(
-            "/api/files/notes/create", json={"directory": str(folder), "name": bad}
-        )
-        assert response.status_code == 400
+        assert create_note(client, session_id, folder, bad).status_code == 400
 
-    missing = client.post(
-        "/api/files/notes/create",
-        json={"directory": str(home / "no-such-folder"), "name": "note"},
-    )
+    missing = create_note(client, session_id, folder / "no-such-folder", "note")
     assert missing.status_code == 404
 
     protected = home / ".ssh"
     protected.mkdir()
-    denied = client.post(
-        "/api/files/notes/create",
-        json={"directory": str(protected), "name": "note"},
-    )
+    denied = create_note(client, session_id, protected, "note")
     assert denied.status_code == 403
+    assert "protected" in denied.json()["error"]
+    assert create_note(client, session_id, folder, ".env").status_code == 403
+    assert create_folder(client, session_id, folder, ".env").status_code == 403
+
+
+def test_creating_is_confined_to_the_sessions_folders_and_the_collection(
+    client: TestClient, home: Path, tmp_path: Path
+):
+    attached, elsewhere = home / "notes", home / "elsewhere"
+    elsewhere.mkdir()
+    session_id, other_id = new_session(client), new_session(client)
+    attach(client, session_id, attached)
+    (attached / "escape").symlink_to(elsewhere, target_is_directory=True)
+    for directory in (elsewhere, attached / "escape", home):
+        assert create_note(client, session_id, directory, "n").status_code == 403
+        assert create_folder(client, session_id, directory, "f").status_code == 403
+    assert create_note(client, other_id, attached, "n").status_code == 403
+    assert create_note(client, "missing", attached, "n").status_code == 404
+    (attached / "trap.md").symlink_to(elsewhere / "trap.md")
+    assert create_note(client, session_id, attached, "trap").status_code == 403
+    assert list(elsewhere.iterdir()) == []
+
+    assert create_note(client, other_id, collection(client), "mine").status_code == 200
+
+
+def test_creating_follows_folders_the_session_inherits(client: TestClient, home: Path):
+    library = home / "library"
+    library.mkdir()
+    folder_id = client.post(
+        "/api/graph/sources",
+        json={"action": "create-folder", "name": "Shelf", "parent_id": None},
+    ).json()["created_folder_id"]
+    client.post(
+        f"/api/files/folders/{folder_id}/attachments",
+        json={"paths": [str(library)]},
+    )
+    session_id = new_session(client)
+    assert create_folder(client, session_id, library, "rings").status_code == 403
+    client.post(
+        "/api/graph/sources",
+        json={
+            "action": "move",
+            "kind": "source",
+            "id": session_id,
+            "parent_id": folder_id,
+        },
+    )
+    assert create_folder(client, session_id, library, "rings").status_code == 200
+    assert (library / "rings").is_dir()
+
+
+def test_a_root_retargeted_to_a_link_grants_nothing(client: TestClient, home: Path):
+    library, elsewhere = home / "library", home / "elsewhere"
+    library.mkdir()
+    elsewhere.mkdir()
+    session_id = new_session(client)
+    attach(client, session_id, library)
+    library.rmdir()
+    library.symlink_to(elsewhere, target_is_directory=True)
+    assert create_note(client, session_id, library, "n").status_code == 403
+    assert list(elsewhere.iterdir()) == []
 
 
 def collection(client: TestClient) -> Path:
@@ -490,33 +559,21 @@ def test_new_folders_are_created_at_any_depth_without_replacing_anything(
     client: TestClient, home: Path
 ):
     root = collection(client)
-    created = client.post(
-        "/api/files/notes/folders", json={"directory": str(root), "name": "algebra"}
-    )
+    session_id = new_session(client)
+    created = create_folder(client, session_id, root, "algebra")
     assert created.json()["path"] == str(root / "algebra")
-    nested = client.post(
-        "/api/files/notes/folders",
-        json={"directory": str(root / "algebra"), "name": "groups"},
-    )
+    nested = create_folder(client, session_id, root / "algebra", "groups")
     assert Path(nested.json()["path"]).is_dir()
     (root / "algebra" / "groups" / "keep.md").write_text("kept\n")
-    again = client.post(
-        "/api/files/notes/folders",
-        json={"directory": str(root / "algebra"), "name": "groups"},
-    )
+    again = create_folder(client, session_id, root / "algebra", "groups")
     assert again.status_code == 409
     assert (root / "algebra" / "groups" / "keep.md").read_text() == "kept\n"
     for bad in ("", "a/b", "..", "."):
-        refused = client.post(
-            "/api/files/notes/folders", json={"directory": str(root), "name": bad}
-        )
-        assert refused.status_code == 400
+        assert create_folder(client, session_id, root, bad).status_code == 400
     (home / ".ssh").mkdir()
-    protected = client.post(
-        "/api/files/notes/folders",
-        json={"directory": str(home / ".ssh"), "name": "keys"},
-    )
+    protected = create_folder(client, session_id, home / ".ssh", "keys")
     assert protected.status_code == 403
+    assert "protected" in protected.json()["error"]
 
 
 def test_using_an_existing_folder_switches_and_leaves_the_previous_collection(
@@ -660,3 +717,43 @@ def test_show_folder_opens_the_collection_only_where_a_native_shell_exists(
         assert desktop.post("/api/files/notes/collection/show").status_code == 204
         picker = desktop.app.state.note_picker  # type: ignore[attr-defined]
         assert picker.shown_folders == [str(collection(desktop))]
+
+
+def test_a_data_folder_reached_through_a_link_gives_a_canonical_default(
+    tmp_path: Path, home: Path
+):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "data").symlink_to(tmp_path / "real", target_is_directory=True)
+    with notes_client(tmp_path) as client:
+        root = collection(client)
+        assert root == tmp_path / "real" / "notes"
+        (root / "first.md").write_text("# First\n")
+        session_id = new_session(client)
+        tree = client.get(
+            f"/api/files/sessions/{session_id}/tree", params={"root": str(root)}
+        )
+        assert [entry["name"] for entry in tree.json()] == ["first.md"]
+        assert create_note(client, session_id, root, "second").status_code == 200
+        used = client.post(
+            "/api/files/notes/collection/use",
+            json={"path": str(tmp_path / "data" / "notes")},
+        )
+        assert used.json()["is_default"] is True
+
+
+def test_moving_refuses_a_collection_that_now_leads_somewhere_else(
+    client: TestClient, home: Path, tmp_path: Path
+):
+    source = collection(client)
+    shutil.rmtree(source)
+    redirected = home / "Documents"
+    redirected.mkdir()
+    (redirected / "theirs.md").write_text("theirs\n")
+    source.symlink_to(redirected, target_is_directory=True)
+    refused = client.post(
+        "/api/files/notes/collection/move", json={"path": str(home / "Notes")}
+    )
+    assert refused.status_code == 409
+    assert (redirected / "theirs.md").read_text() == "theirs\n"
+    assert source.is_symlink()
+    assert not (home / "Notes").exists()

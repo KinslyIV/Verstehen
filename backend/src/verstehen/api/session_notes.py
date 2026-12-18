@@ -14,7 +14,11 @@ from verstehen.api.deps import (
     get_session_notes_service,
 )
 from verstehen.api.graph import ImportResult, import_notes_result
-from verstehen.api.session_files import CONTENT_HEADERS, PickedFolderPath
+from verstehen.api.session_files import (
+    CONTENT_HEADERS,
+    PickedFolderPath,
+    SessionFilesServiceDependency,
+)
 from verstehen.api.sessions import (
     HEADERS,
     ApiError,
@@ -76,30 +80,41 @@ class NotePath(BaseModel):
 
 
 class NewNoteInFolder(BaseModel):
+    session_id: str
     directory: str
     name: str
 
 
 @router.post("/create", response_model=NotePath)
 async def create_note_in_folder(
-    body: NewNoteInFolder, notes_service: SessionNotesServiceDependency
+    body: NewNoteInFolder,
+    notes_service: SessionNotesServiceDependency,
+    session_files_service: SessionFilesServiceDependency,
 ):
-    """Create an empty Markdown note inside `directory` unless it already exists."""
+    """Create an empty Markdown note in the session's folders or My notes unless it exists."""
+    roots = require_accepted(
+        await session_files_service.note_folder_roots(body.session_id)
+    )
     return NotePath(
         path=require_accepted(
-            await notes_service.create_in_folder(body.directory, body.name)
+            await notes_service.create_in_folder(body.directory, body.name, roots)
         )
     )
 
 
 @router.post("/folders", response_model=NotePath)
 async def create_notes_folder(
-    body: NewNoteInFolder, notes_service: SessionNotesServiceDependency
+    body: NewNoteInFolder,
+    notes_service: SessionNotesServiceDependency,
+    session_files_service: SessionFilesServiceDependency,
 ):
-    """Create an empty folder named `name` inside `directory`."""
+    """Create an empty folder named `name` in the session's folders or My notes."""
+    roots = require_accepted(
+        await session_files_service.note_folder_roots(body.session_id)
+    )
     return NotePath(
         path=require_accepted(
-            await notes_service.create_folder(body.directory, body.name)
+            await notes_service.create_folder(body.directory, body.name, roots)
         )
     )
 

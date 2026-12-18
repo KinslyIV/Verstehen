@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as api from '#lib/api/client.js';
-import { SessionNotesController } from './notes.svelte.js';
+import {
+	NOTES_COLLECTION_CHANGED,
+	SessionNotesController,
+	refreshNotesFolders
+} from './notes.svelte.js';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
@@ -233,4 +237,35 @@ test('closing_a_note_while_saving_an_image_skips_insertion_and_reports_false', a
 	expect(await inserting).toBe(false);
 	await vi.advanceTimersByTimeAsync(800);
 	expect(disk.get('/n/a.md')).toBe('A');
+});
+
+test('switching_the_notes_folder_keeps_open_tabs_and_unsaved_or_failed_drafts', async () => {
+	const notes = await opened('/n/a.md', '/n/b.md');
+	const failed = notes.drafts.get('/n/b.md')!;
+	const write = vi.mocked(api.writeNote).getMockImplementation()!;
+	vi.mocked(api.writeNote).mockImplementation(async (path, text, base) => {
+		if (path === '/n/b.md') throw new Error('Disk full.');
+		return write(path, text, base);
+	});
+	failed.edit('B unsaved');
+	await vi.advanceTimersByTimeAsync(800);
+	expect(failed.error).toBe('Disk full.');
+	await notes.activate('/n/a.md');
+	const pending = notes.active!;
+	pending.edit('A typing');
+	const folderRefresh = vi.fn();
+	window.addEventListener(NOTES_COLLECTION_CHANGED, folderRefresh);
+
+	refreshNotesFolders();
+
+	window.removeEventListener(NOTES_COLLECTION_CHANGED, folderRefresh);
+	expect(folderRefresh).toHaveBeenCalledOnce();
+	expect(notes.notes.map((item) => item.path)).toEqual(['/n/a.md', '/n/b.md']);
+	expect(notes.drafts.get('/n/b.md')).toBe(failed);
+	expect(failed.text).toBe('B unsaved');
+	expect(failed.dirty).toBe(true);
+	expect(notes.active).toBe(pending);
+	expect(api.getSessionNotes).toHaveBeenCalledOnce();
+	await vi.advanceTimersByTimeAsync(800);
+	expect(disk.get('/n/a.md')).toBe('A typing');
 });

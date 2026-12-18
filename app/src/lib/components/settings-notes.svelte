@@ -10,7 +10,11 @@
 		type NotesCollectionInfo
 	} from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { reloadOpenNotes, settleOpenNotes } from '#lib/files/notes.svelte.js';
+	import {
+		refreshNotesFolders,
+		reloadOpenNotes,
+		settleOpenNotes
+	} from '#lib/files/notes.svelte.js';
 
 	let collection = $state<NotesCollectionInfo>();
 	let moveTarget = $state<string | null>(null);
@@ -39,10 +43,10 @@
 		}
 	}
 
-	function adopt(info: NotesCollectionInfo, message: string) {
+	function adopt(info: NotesCollectionInfo, message: string, refresh: () => void) {
 		collection = info;
 		status = info.warning ?? message;
-		reloadOpenNotes();
+		refresh();
 	}
 
 	const openFolder = () => run(() => showNotesFolder());
@@ -50,7 +54,8 @@
 	const chooseExisting = () =>
 		run(async () => {
 			const path = await pickSessionFolder();
-			if (path) adopt(await useNotesFolder(path), `Notes are now kept in ${path}.`);
+			if (path)
+				adopt(await useNotesFolder(path), `Notes are now kept in ${path}.`, refreshNotesFolders);
 		});
 
 	const chooseMoveTarget = () =>
@@ -67,7 +72,7 @@
 				return;
 			}
 			moveTarget = null;
-			adopt(await moveNotesFolder(target), `Your notes were moved to ${target}.`);
+			adopt(await moveNotesFolder(target), `Your notes were moved to ${target}.`, reloadOpenNotes);
 		});
 </script>
 

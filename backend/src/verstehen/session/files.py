@@ -373,6 +373,20 @@ class SessionFilesService:
             roots = [*roots, AttachedPath(path=collection, kind="folder")]
         return await asyncio.to_thread(self._list_tree, roots, root, rel)
 
+    async def note_folder_roots(self, session_id: str) -> list[Path] | Refused:
+        """Folders Notes may create entries in: the session's folder roots and the collection."""
+        refused = await self._check_session(session_id)
+        if refused:
+            return refused
+        roots = [
+            Path(root.path)
+            for root in await self.session_files_store.roots(session_id)
+            if root.kind == "folder"
+        ]
+        if self.notes_collection is not None:
+            roots.append(await self.notes_collection.root())
+        return roots
+
     async def read_content(
         self, session_id: str, path: str, range_header: str | None = None
     ) -> FileContent | FileStream | Refused:

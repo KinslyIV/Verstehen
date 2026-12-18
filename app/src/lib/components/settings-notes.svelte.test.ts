@@ -21,7 +21,8 @@ vi.mock('#lib/api/client.js', async (original) => ({
 vi.mock('#lib/files/notes.svelte.js', async (original) => ({
 	...(await original<typeof notes>()),
 	settleOpenNotes: vi.fn(async () => true),
-	reloadOpenNotes: vi.fn()
+	reloadOpenNotes: vi.fn(),
+	refreshNotesFolders: vi.fn()
 }));
 
 test('using_an_existing_folder_switches_without_moving_anything', async () => {
@@ -38,7 +39,9 @@ test('using_an_existing_folder_switches_without_moving_anything', async () => {
 	await page.getByRole('button', { name: 'Use existing folder' }).click();
 	await expect.element(page.getByTestId('notes-folder-path')).toHaveTextContent('/home/me/Notes');
 	expect(api.moveNotesFolder).not.toHaveBeenCalled();
-	expect(notes.reloadOpenNotes).toHaveBeenCalled();
+	expect(notes.settleOpenNotes).not.toHaveBeenCalled();
+	expect(notes.refreshNotesFolders).toHaveBeenCalled();
+	expect(notes.reloadOpenNotes).not.toHaveBeenCalled();
 });
 
 test('moving_asks_first_and_never_moves_while_a_note_is_unsaved', async () => {
@@ -63,6 +66,7 @@ test('moving_asks_first_and_never_moves_while_a_note_is_unsaved', async () => {
 		.element(page.getByTestId('notes-folder-status'))
 		.toHaveTextContent('Your notes were moved to /home/me/Moved.');
 	expect(api.moveNotesFolder).toHaveBeenCalledWith('/home/me/Moved');
+	expect(notes.reloadOpenNotes).toHaveBeenCalled();
 });
 
 test('cancelling_the_folder_dialog_or_the_confirmation_changes_nothing', async () => {

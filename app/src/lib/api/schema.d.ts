@@ -1134,7 +1134,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Create Note In Folder
-		 * @description Create an empty Markdown note inside `directory` unless it already exists.
+		 * @description Create an empty Markdown note in the session's folders or My notes unless it exists.
 		 */
 		post: operations['create_note_in_folder_api_files_notes_create_post'];
 		delete?: never;
@@ -1154,7 +1154,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Create Notes Folder
-		 * @description Create an empty folder named `name` inside `directory`.
+		 * @description Create an empty folder named `name` in the session's folders or My notes.
 		 */
 		post: operations['create_notes_folder_api_files_notes_folders_post'];
 		delete?: never;
@@ -3195,6 +3195,8 @@ export interface components {
 		};
 		/** NewNoteInFolder */
 		NewNoteInFolder: {
+			/** Session Id */
+			session_id: string;
 			/** Directory */
 			directory: string;
 			/** Name */

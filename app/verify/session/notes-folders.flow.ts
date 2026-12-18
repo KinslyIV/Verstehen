@@ -64,6 +64,37 @@ test('notes-folders', async ({ page, request, dataDirectory, projectFolder }, te
 	});
 	await page.evaluate(() => document.documentElement.classList.add('dark'));
 
+	const editor = page.getByTestId('note-editor');
+	await editor.locator('.ProseMirror').click();
+	await page.keyboard.press('End');
+	await page.keyboard.type(' on both sides');
+	const dialog = page.getByTestId('settings-dialog');
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Notes', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Use existing folder' }).click();
+	await expect(dialog.getByTestId('notes-folder-status')).toHaveText(
+		`Notes are now kept in ${projectFolder}.`
+	);
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(page.getByRole('tab', { name: 'ideals.md', selected: true })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'groups.md' })).toBeVisible();
+	await expect(editor).toContainText('Ideals absorb multiplication on both sides');
+	await expect(treeRow(page, 'algebra')).toHaveCount(0);
+	await expect(treeRow(page, 'inbox.md')).toHaveCount(0);
+	await expect(page.getByTestId('note-save-status')).toHaveText('Saved');
+	expect(await readFile(resolve(collection, 'algebra', 'rings', 'ideals.md'), 'utf8')).toContain(
+		'on both sides'
+	);
+	await page.screenshot({
+		path: testInfo.outputPath('notes-tabs-after-switch.png'),
+		animations: 'disabled'
+	});
+	const restored = await page.request.post('/api/files/notes/collection/use', {
+		data: { path: collection }
+	});
+	expect(restored.ok()).toBe(true);
+
 	await page.goto('/settings?section=notes');
 	await expect(page.getByTestId('notes-folder-path')).toHaveText(`${collection} (default)`);
 	await page.getByRole('button', { name: 'Move existing notes' }).click();
