@@ -51,7 +51,7 @@ test('session-revert-extract', async ({ page, request, appendEntries }) => {
 	// The retry saves the claim to the graph, then reverts.
 	await confirm.click();
 	await expect(dialog).toHaveCount(0, { timeout: 20_000 });
-	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveValue(
+	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveText(
 		'Teach me about rates'
 	);
 	await expect(message).toHaveCount(0);

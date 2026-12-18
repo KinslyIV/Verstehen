@@ -7,6 +7,7 @@
 	import { formatMessageTime } from '#lib/session/message-meta.js';
 	import RevertButton from '#lib/session/revert-button.svelte';
 	import MessageImages from '#lib/session/message-images.svelte';
+	import LearnerMarkdown from './learner-markdown.svelte';
 
 	let {
 		content,
@@ -34,7 +35,7 @@
 		{#if !imageOnly}
 			<Message.Content>
 				<Bubble.Root variant="muted" align="end">
-					<Bubble.Content class="whitespace-pre-wrap">{content}</Bubble.Content>
+					<Bubble.Content><LearnerMarkdown {content} /></Bubble.Content>
 				</Bubble.Root>
 			</Message.Content>
 		{/if}

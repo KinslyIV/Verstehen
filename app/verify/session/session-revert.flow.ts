@@ -47,7 +47,7 @@ test('answers', async ({ page }) => {
 	await expect(cards).toHaveCount(0);
 	await expect(page.getByText('The first one needs another look.')).toHaveCount(0);
 	await expect(dock).toContainText('flat line');
-	await expect(thinking).toHaveValue('It is one line.');
+	await expect(thinking).toHaveText('It is one line.');
 	await expect(thinking).toBeFocused();
 	await expect(dock.getByRole('radio', { name: /One$/ })).toHaveAttribute('aria-checked', 'true');
 	await expect(dock.getByTestId('confidence-value')).toHaveText('70%');
@@ -62,7 +62,7 @@ test('answers', async ({ page }) => {
 	);
 	await shot(page, 'confirm-open-question');
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
-	await expect(thinking).toHaveValue('It is one line.');
+	await expect(thinking).toHaveText('It is one line.');
 	await expect(dock.getByTestId('confidence-value')).toHaveText('70%');
 	await expect(dock.getByTestId('composer-image')).toHaveCount(1);
 	await selectOption(page, 'Zero');
@@ -101,7 +101,7 @@ test.describe('messages', () => {
 		await shot(page, 'confirm-queued');
 		await confirmRevert(dialog);
 		await expect(page.getByTestId('queued-steers')).toHaveCount(0);
-		await expect(composer).toHaveValue('And quickly');
+		await expect(composer).toHaveText('And quickly');
 		expect((await session()).turn_in_flight).toBe(true);
 
 		// Reverting the message stops its reply and replaces the unsent message; Cancel keeps it.
@@ -117,10 +117,10 @@ test.describe('messages', () => {
 		);
 		await shot(page, 'confirm-streaming');
 		await dialog.getByRole('button', { name: 'Cancel' }).click();
-		await expect(composer).toHaveValue('A half-typed thought');
+		await expect(composer).toHaveText('A half-typed thought');
 		await expect(attached).toHaveCount(1);
 		await confirmRevert(await openRevert(page, message));
-		await expect(composer).toHaveValue('Tell me more');
+		await expect(composer).toHaveText('Tell me more');
 		await expect(attached).toHaveCount(0);
 		await expect(composer).toBeFocused();
 		await expect(message).toHaveCount(0);
@@ -137,7 +137,7 @@ test.describe('messages', () => {
 		// Reverting the first message leaves the same session, empty.
 		const url = page.url();
 		await confirmRevert(await openRevert(page, opening));
-		await expect(composer).toHaveValue('Teach me slopes');
+		await expect(composer).toHaveText('Teach me slopes');
 		expect(page.url()).toBe(url);
 		expect((await session()).entries).toEqual([]);
 		await page.reload();

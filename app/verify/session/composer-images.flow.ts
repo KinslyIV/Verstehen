@@ -202,7 +202,7 @@ test('composer-images', async ({ page }, testInfo) => {
 	const sidePasted = sideThread(page).getByTestId('composer-image');
 	await expect(sidePasted).toHaveAttribute('data-status', 'ready');
 	await expectLoadedThumbnail(sidePasted);
-	await expect(sideInput).toHaveValue('');
+	await expect(sideInput).toHaveText('');
 	await pasteText(sideInput, testInfo.outputPath('missing.png'));
 	await expect(sideThread(page).getByTestId('composer-images-notice')).toContainText(
 		'missing.png: That image does not exist.'
@@ -218,7 +218,7 @@ test('composer-images', async ({ page }, testInfo) => {
 		.getByTestId('composer-image');
 	await expect(mainPasted).toHaveAttribute('data-status', 'ready');
 	await expectLoadedThumbnail(mainPasted);
-	await expect(learnerInput).toHaveValue('');
+	await expect(learnerInput).toHaveText('');
 	await page.screenshot({
 		path: testInfo.outputPath('composer-pasted-path.png'),
 		animations: 'disabled'

@@ -35,7 +35,7 @@ test('settings', async ({ page, request }) => {
 		);
 	const composerWidth = () =>
 		page
-			.getByPlaceholder('What do you want to learn?')
+			.locator('[aria-placeholder="What do you want to learn?"]')
 			.evaluate((element) => element.closest('form, div')?.getBoundingClientRect().width ?? 0);
 	expect(await transcriptMax()).toBe('48rem');
 	await page.goto('/');
@@ -192,7 +192,7 @@ test('settings', async ({ page, request }) => {
 	await expect(dialog).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
-	await expect(draft).toHaveValue('Unsent draft question');
+	await expect(draft).toHaveText('Unsent draft question');
 
 	await page.goto('/settings');
 	const backLink = page.getByRole('link', { name: 'Back' });

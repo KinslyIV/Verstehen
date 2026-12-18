@@ -20,7 +20,8 @@ Backend, `backend/src/verstehen/sidechat/`:
 | `inputs.py`, `turns.py` | request validation and clipping (UTF-16 limits), helper model turns |
 
 Frontend, `app/src/lib/sidechat/`: `feed.svelte.ts` (threads, drafts, streams), `side-chat-panel.svelte`
-(the right panel's Side chat tab), `side-entry-button.svelte` (under each segment's last teacher
+(the right panel's Side chat tab; a live-Markdown `markdown-input.svelte` field, learner bubbles through
+`learner-markdown.svelte`), `side-entry-button.svelte` (under each segment's last teacher
 message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection
 toolbar: **Side chat**, with a Markdown-reconstructed quote, or **Ask**, which quotes it as Markdown
 into your message; see [session](session.md); `selection.ts` also exports `copyMarkdownSelection`,

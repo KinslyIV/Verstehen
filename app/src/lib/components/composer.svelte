@@ -24,6 +24,7 @@
 		pasteImages
 	} from '#lib/session/composer-images.svelte.js';
 	import PendingImages from '#lib/session/pending-images.svelte';
+	import MarkdownInput from './markdown-input.svelte';
 	let {
 		draft = $bindable(''),
 		busy = false,
@@ -76,7 +77,7 @@
 	const offersNext = $derived(nextReady && empty);
 	const attachMenu = $derived(clientMode() !== 'remote' && (!!onattachfile || !!onattachfolder));
 
-	let textarea = $state<HTMLTextAreaElement | null>(null);
+	let input = $state<MarkdownInput | null>(null);
 	let imageInput = $state<HTMLInputElement | null>(null);
 	let attachMenuOpen = $state(false);
 
@@ -93,7 +94,7 @@
 		if (disabled) attachMenuOpen = false;
 	});
 	$effect(() => {
-		if (focusToken > 0) textarea?.focus({ preventScroll: true });
+		if (focusToken > 0) input?.focus({ preventScroll: true });
 	});
 
 	function windowEnter(event: KeyboardEvent) {
@@ -163,12 +164,12 @@
 			</p>
 		{/if}
 		<PendingImages {images} {acceptsImages} {disabled} />
-		<InputGroup.Textarea
-			bind:ref={textarea}
+		<MarkdownInput
+			bind:this={input}
 			bind:value={draft}
 			aria-label="What do you want to learn?"
 			{placeholder}
-			class="min-h-14 resize-none"
+			class="max-h-60 min-h-14"
 			onkeydown={(event) => {
 				if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
 					event.preventDefault();

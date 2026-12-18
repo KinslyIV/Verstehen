@@ -79,6 +79,13 @@ async function attachPastedPaths(
 	if (refusals.length) refuse(refusals.join(' '));
 }
 
+/** True when a paste carries images or image paths, which the input group attaches instead. */
+export function pasteIsImages(transfer: DataTransfer | null): boolean {
+	if (imageFilesOf(transfer).length) return true;
+	if (clientMode() === 'remote') return false;
+	return pastedImagePaths(transfer?.getData('text/plain') ?? '').length > 0;
+}
+
 /** Attaches a paste's images, or on the laptop the files a paste of image paths names. */
 export function pasteImages(
 	event: ClipboardEvent,

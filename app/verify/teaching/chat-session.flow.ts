@@ -42,7 +42,7 @@ test('chat-session', async ({ page, request, seedGraph }) => {
 		)
 	).toBeVisible();
 	await expect(
-		page.getByPlaceholder('Ask about Verstehen, your notes, or anything else…')
+		page.locator('[aria-placeholder="Ask about Verstehen, your notes, or anything else…"]')
 	).toBeVisible();
 	await expect(page.getByTestId('node-picker-chip')).toHaveCount(0);
 

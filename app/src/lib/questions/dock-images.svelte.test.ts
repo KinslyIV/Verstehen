@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import type { Locator } from 'vitest/browser';
 import * as api from '#lib/api/client.js';
 import PracticeDock from '#lib/practice/practice-dock.svelte';
 import ThinkingCard from '#lib/practice/thinking-card.svelte';
@@ -23,7 +24,9 @@ const transferOf = (...files: File[]) => {
 	files.forEach((file) => transfer.items.add(file));
 	return transfer;
 };
-const paste = (target: Element, ...files: File[]) => {
+const paste = async (box: Locator, ...files: File[]) => {
+	await expect.element(box).toBeInTheDocument();
+	const target = box.element();
 	const event = new ClipboardEvent('paste', {
 		clipboardData: transferOf(...files),
 		bubbles: true,
@@ -69,7 +72,7 @@ test('a_pasted_image_alone_submits_a_free_text_answer', async () => {
 	const screen = await render(QuestionDock, questionProps({ images, onsubmit: submit }));
 	const button = screen.getByRole('button', { name: 'Submit answer' });
 	await expect.element(button).toBeDisabled();
-	const event = paste(screen.getByRole('textbox', { name: 'Your answer' }).element(), png());
+	const event = await paste(screen.getByRole('textbox', { name: 'Your answer' }), png());
 	expect(event.defaultPrevented).toBe(true);
 	await expect.poll(() => images.uploaded).toEqual([stored]);
 	await expect.element(screen.getByTestId('composer-image')).toBeVisible();
@@ -83,7 +86,7 @@ test('choice_thinking_takes_images_but_they_alone_never_submit', async () => {
 		QuestionDock,
 		questionProps({ question: parseQuestionInput('probe', probeArguments)!, images })
 	);
-	paste(screen.getByRole('textbox', { name: 'Your thinking' }).element(), png());
+	await paste(screen.getByRole('textbox', { name: 'Your thinking' }), png());
 	await expect.poll(() => images.uploaded).toEqual([stored]);
 	await expect.element(screen.getByRole('button', { name: 'Submit answer' })).toBeDisabled();
 });
@@ -105,7 +108,7 @@ test('an_upload_in_progress_blocks_submitting', async () => {
 	const uploading = new ComposerImages();
 	const screen = await render(QuestionDock, questionProps({ images: uploading }));
 	await screen.getByRole('textbox', { name: 'Your answer' }).fill('A parabola');
-	paste(screen.getByRole('textbox', { name: 'Your answer' }).element(), png());
+	await paste(screen.getByRole('textbox', { name: 'Your answer' }), png());
 	await expect.element(screen.getByRole('button', { name: 'Submit answer' })).toBeDisabled();
 });
 
@@ -130,7 +133,7 @@ test('a_pasted_image_alone_submits_practice_thinking', async () => {
 	const screen = await render(PracticeDock, practiceProps({ images, onsubmit: submit }));
 	const button = screen.getByRole('button', { name: 'Submit thinking' });
 	await expect.element(button).toBeDisabled();
-	paste(screen.getByRole('textbox', { name: 'Your thinking' }).element(), png());
+	await paste(screen.getByRole('textbox', { name: 'Your thinking' }), png());
 	await expect.poll(() => images.uploaded).toEqual([stored]);
 	await button.click();
 	expect(submit).toHaveBeenCalledOnce();

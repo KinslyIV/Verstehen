@@ -12,7 +12,7 @@ test('shell-layout', async ({ page }) => {
 	await expect(
 		page.getByText('The teacher will open by probing what you already know.')
 	).toBeVisible();
-	await expect(page.getByPlaceholder('What do you want to learn?')).toBeVisible();
+	await expect(page.locator('[aria-placeholder="What do you want to learn?"]')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
 	await expect(page.getByText('No sessions yet')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
@@ -42,7 +42,7 @@ test('shell-layout', async ({ page }) => {
 		animations: 'disabled'
 	});
 	await expect(page.getByRole('heading', { name: 'New session' })).toBeVisible();
-	await expect(page.getByPlaceholder('What do you want to learn?')).toBeVisible();
+	await expect(page.locator('[aria-placeholder="What do you want to learn?"]')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
 	await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
 	await expect(page.locator('[data-slot="sidebar"]')).toHaveAttribute('data-state', 'expanded');

@@ -28,7 +28,7 @@ test('side-chat-revert', async ({ page, request }, testInfo) => {
 	await confirmRevert(dialog);
 	await expect(questions).toHaveCount(1);
 	await expect(answers).toHaveCount(1);
-	await expect(input).toHaveValue('What is a secant?');
+	await expect(input).toHaveText('What is a secant?');
 	await expect(input).toBeFocused();
 	await page.screenshot({ path: testInfo.outputPath('restored.png'), animations: 'disabled' });
 
@@ -37,7 +37,7 @@ test('side-chat-revert', async ({ page, request }, testInfo) => {
 	await expect(side.getByTestId('side-streaming-answer')).toBeVisible();
 	await confirmRevert(await openRevert(page, questions.nth(1)));
 	await expect(side.getByTestId('side-streaming-answer')).toHaveCount(0);
-	await expect(input).toHaveValue('What is a chord?');
+	await expect(input).toHaveText('What is a chord?');
 	await expect(questions).toHaveCount(1);
 
 	// The tutor hears only what is left of the side thread.

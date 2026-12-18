@@ -730,6 +730,18 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **The question and practice docks have an Attach image button:** besides paste (LH `39c16180`
   is paste-only there), a paperclip in each dock footer opens the image picker; with a text-only
   model it shows *Current model does not accept images*, as in the composer. No dock drag-and-drop.
+- **Learner inputs format Markdown as you type:** the composer, the side chat, the question dock
+  (thinking while reading, the free-text answer, choice thinking), and the practice dock's **Your
+  thinking** use a headless Milkdown editor (`markdown-input.svelte`) instead of LH's plain
+  textareas. Enter still sends or submits; Shift+Enter starts a new paragraph; Enter continues a
+  list or code block (an empty item ends the list); Ctrl/⌘+Enter always sends; ```` ``` ```` +
+  Enter opens a code block and ```` ``` ```` + Enter on its last line closes it; Tab moves focus
+  except in lists and code. What is sent is the Markdown source, with typed text kept as typed
+  (no escaping); a new line is a blank-line paragraph break, so a lone `\n` is never sent.
+- **Sent learner text renders as Markdown:** learner messages, side questions, free-text answers,
+  answer and reading thinking, and practice thinking use the shared sanitized pipeline
+  (`learner-markdown.svelte`); LH shows them as plain text. Copy still copies the raw Markdown,
+  and a free-text answer no longer sits inside “ ” quotes.
 - **Animated PNG attachments are stored as a still image** (the first frame); LH keeps the
   animation.
 - **Session stats from before the stats change count each model call as one turn**, and the

@@ -44,6 +44,7 @@ Frontend, `app/src/`:
 | `lib/session/controller.svelte.ts` | `SessionController`: send, follow the stream, bounded 409 wait, one read-only recovery, append-only adoption of the saved record, question actions |
 | `lib/components/session-thread.svelte` | mounts the controller and renders entries, cards, dividers, and the floating dock ([shell](frontend-shell.md)) |
 | `lib/components/composer.svelte` | text input, Send/Stop, steering while a turn runs |
+| `lib/components/markdown-input.svelte`, `markdown-input.ts` | the live-Markdown text field of the composer, side chat, and both docks: a headless Milkdown editor with a controlled Markdown `value`, `focus()`/`blur()` that wait for the async editor, Enter forwarded to the parent outside lists and code, `maxlength` on the Markdown source, and image pastes or file drops left to the input group |
 | `lib/components/stats-bar.svelte`, `lib/session/session-stats.svelte.ts`, `stats-format.ts` | the usage row under the composer and its Session stats popover; `SessionStatsReader` reads one session's stats single-flight |
 | `lib/components/session-list.svelte`, `new-session.svelte`, `rename-session.svelte` | sidebar rows, the new-session screen, rename |
 | `lib/session/session-rows.svelte.ts` | `SessionRows`: the sidebar's rows; one full read to start or recover, then one row read per changed session, one round at a time |
@@ -385,7 +386,9 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   shimmer status label, and elapsed timer (`>= 2 s`) visible across empty streaming assistant
   shells and built-in tool calls; completed assistant rows render `message-footer` (markdown Copy
   button, localized finish time, and folded `SideEntryButton`), and learner messages render a
-  hover/focus/touch timestamp + Copy footer.
+  hover/focus/touch timestamp + Copy footer. Learner text (messages, side questions, answers,
+  thinking) renders through `learner-markdown.svelte`: one settled `MarkdownBlock` with compact
+  margins; Copy keeps the raw Markdown.
 
 - **Session files:** any local desktop session (`teach`, `practice`, `chat`, or `code`) can have
   attached folders and files (`session_files`, laptop-only, never synced; non-local synced Code

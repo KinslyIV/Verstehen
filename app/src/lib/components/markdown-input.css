@@ -1,0 +1,56 @@
+.markdown-input {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-variant-ligatures: none;
+	line-height: 1.5;
+}
+.markdown-input p {
+	margin: 0;
+}
+.markdown-input p + p,
+.markdown-input li + li {
+	margin-top: 0.25em;
+}
+.markdown-input :is(h1, h2, h3, h4, h5, h6, ul, ol, blockquote, pre, hr, table) {
+	margin: 0.4em 0;
+}
+.markdown-input > :first-child {
+	margin-top: 0;
+}
+.markdown-input > :last-child {
+	margin-bottom: 0;
+}
+.markdown-input pre {
+	border-radius: 0.375rem;
+	background: var(--muted);
+	padding: 0.5em 0.75em;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 0.9em;
+	white-space: pre-wrap;
+}
+.markdown-input hr {
+	border-color: var(--border);
+}
+.markdown-input a {
+	color: var(--primary);
+	text-decoration: underline;
+}
+.markdown-input del {
+	text-decoration: line-through;
+}
+.markdown-input li[data-item-type='task'] {
+	list-style: none;
+}
+.markdown-input li[data-item-type='task']::before {
+	content: '☐ ';
+}
+.markdown-input li[data-item-type='task'][data-checked='true']::before {
+	content: '☑ ';
+}
+.markdown-input .is-empty::before {
+	content: attr(data-placeholder);
+	float: left;
+	height: 0;
+	color: var(--muted-foreground);
+	pointer-events: none;
+}

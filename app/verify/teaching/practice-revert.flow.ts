@@ -30,7 +30,7 @@ test('practice-revert', async ({ page }, testInfo) => {
 	const bar = page.getByTestId('practice-dock-bar');
 	await expect(field.or(bar)).toBeVisible();
 	if (await bar.isVisible()) await bar.click();
-	await expect(field).toHaveValue('Multiply by four.');
+	await expect(field).toHaveText('Multiply by four.');
 
 	// A discarded problem reopens.
 	await page.keyboard.press('Escape');
@@ -56,7 +56,7 @@ test('practice-revert', async ({ page }, testInfo) => {
 	const dialog = await openRevert(page, work);
 	await page.screenshot({ path: testInfo.outputPath('confirm-work.png'), animations: 'disabled' });
 	await confirmRevert(dialog);
-	await expect(field).toHaveValue('Bring down the exponent.');
+	await expect(field).toHaveText('Bring down the exponent.');
 	await expect(field).toBeFocused();
 	await expect(page.getByTestId('conclude-card')).toHaveCount(0);
 	await page.screenshot({ path: testInfo.outputPath('work-restored.png'), animations: 'disabled' });

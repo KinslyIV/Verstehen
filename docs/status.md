@@ -1,9 +1,15 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-17 (permanent rewind).
+> PRs. Last update: 2026-12-18 (Markdown learner inputs).
 
 ## Where we are
+
+- **Markdown learner inputs:** the composer, side chat, question dock, and practice dock format
+  Markdown as you type (`components/markdown-input.svelte`, headless Milkdown), and sent learner
+  messages, answers, and thinking render as Markdown (`markdown/learner-markdown.svelte`). Its
+  differences from LearnHarness are in [decisions](decisions.md#frontend); verify flow
+  `markdown-composer`.
 
 - **[Revert a learner action](plans/revert-chat-answers.md):** hovering, focusing or tapping a
   message, answer, dismissal, practice work, Next, queued message or side question shows **Revert**.

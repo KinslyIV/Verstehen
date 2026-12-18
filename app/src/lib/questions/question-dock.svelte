@@ -5,6 +5,7 @@
 	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import Nodes from '#lib/markdown/nodes.svelte';
 	import { cn } from '#lib/utils.js';
 	import { hasOpenOverlay, isTypingSurface, questionShortcut } from './keyboard.js';
@@ -111,9 +112,9 @@
 	let row = $state<number | null>(null);
 	let root = $state<HTMLDivElement | null>(null);
 	let otherInput = $state<HTMLInputElement | null>(null);
-	let thinkingInput = $state<HTMLTextAreaElement | null>(null);
-	let textInput = $state<HTMLTextAreaElement | null>(null);
-	let readingInput = $state<HTMLTextAreaElement | null>(null);
+	let thinkingInput = $state<MarkdownInput | null>(null);
+	let textInput = $state<MarkdownInput | null>(null);
+	let readingInput = $state<MarkdownInput | null>(null);
 	let card = $state<HTMLDivElement | null>(null);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let body = $state<HTMLDivElement | null>(null);
@@ -316,7 +317,7 @@
 		onexpand();
 	}
 
-	function readingKey(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+	function readingKey(event: KeyboardEvent) {
 		if (event.isComposing || modelMenuOpen || hasOpenOverlay()) return;
 		if (event.key === 'Escape') {
 			event.preventDefault();
@@ -329,7 +330,7 @@
 			openQuestion();
 		} else if (event.ctrlKey || event.metaKey) {
 			event.preventDefault();
-			event.currentTarget.blur();
+			readingInput?.blur();
 		}
 	}
 
@@ -497,8 +498,8 @@
 							testid="dock-references"
 							onremove={(index) => onremovereference?.(index)}
 						/>{/if}
-					<InputGroup.Textarea
-						bind:ref={readingInput}
+					<MarkdownInput
+						bind:this={readingInput}
 						bind:value={draft.readingThinking}
 						aria-label="Thinking while reading"
 						placeholder="Whatever comes to mind as you read."
@@ -723,8 +724,8 @@
 							/>{/if}
 						{#if images}<PendingImages {images} {acceptsImages} />{/if}
 						{#if isText}
-							<InputGroup.Textarea
-								bind:ref={textInput}
+							<MarkdownInput
+								bind:this={textInput}
 								bind:value={draft.text}
 								aria-label="Your answer"
 								placeholder="Type your answer…"
@@ -732,8 +733,8 @@
 								onkeydown={fieldKey}
 							/>
 						{:else}
-							<InputGroup.Textarea
-								bind:ref={thinkingInput}
+							<MarkdownInput
+								bind:this={thinkingInput}
 								bind:value={draft.thinking}
 								aria-label="Your thinking"
 								placeholder="Why this answer? Whatever comes to mind."

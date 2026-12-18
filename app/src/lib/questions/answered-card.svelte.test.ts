@@ -50,7 +50,7 @@ test('recall_card_reveals_the_commitment_without_a_verdict', async () => {
 	});
 	await expect.element(screen.getByText('The answer:')).toBeVisible();
 	await expect.element(screen.getByText('Four', { exact: true })).toBeVisible();
-	await expect.element(screen.getByText('“I think four.”')).toBeVisible();
+	await expect.element(screen.getByText('I think four.')).toBeVisible();
 	await expect.element(screen.getByText(/^(correct|incorrect)$/)).not.toBeInTheDocument();
 });
 
