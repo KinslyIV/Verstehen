@@ -399,8 +399,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - New session opens Chat from the split button. Folder menus use a session submenu. Compact
   one-line rows, multi-select filters and subtle scrollbars give the list more room. Creating
   a session outside the selected types clears the type filter.
-- Group searchable models by account. Keep three composer tabs. Settings saves Main immediately,
-  while changing the composer’s Main default remains explicit.
 - Notes opens valid blocks in preview, shares folder actions with Files and adds a personal
   collection under the data directory. Moving the collection and switching to another folder
   are separate local operations. Personal notes grant no additional tutor access.
@@ -666,8 +664,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
   and a model. LH has one active ChatGPT account.
-- **One composer model menu** with Main, Cheap, and Vision; only **Set as default** writes the strong
-  slot. LH writes it when you pick on the new-session screen.
+- **One composer model menu** with Main, Cheap, and Vision, each labelled with its scope. In the
+  composer Main changes only the session or draft, and **Use for new sessions** writes the strong
+  slot; Settings → Models writes Main (and every thinking level) on pick. LH writes it when you pick
+  on the new-session screen.
 - **Background use is one switch per provider, Claude Code included.**
 - **The user never enters a model's context limit.**
 - **ChatGPT model lists are cached** per account for the process's lifetime; LH refreshes every turn.
@@ -803,9 +803,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   `/chat/new`). Verstehen differs by keeping `/settings` as a working route for phones (`< 768 px`)
   and direct URLs, with its Back link returning to the last in-app non-Settings/non-Pair route
   remembered in `sessionStorage` (`returnPath`).
-- **Compact model menu and setup dialog:** `ModelMenu` uses a compact `28rem` width (`0.9fr`/`1.1fr`
-  columns) on desktop/tablet and `SetupDialog` uses `32rem` instead of wide `42rem`/`46rem`
-  containers.
+- **Compact model menu and setup dialog:** `ModelMenu` is one searchable `24rem` list grouped by
+  account, with thinking levels as buttons, and `SetupDialog` uses `32rem` instead of wide
+  `42rem`/`46rem` containers.
 - **Session title, phase badge, and coverage ring sit in the top bar:** desktop and tablet render
   `RenameSession`, `phase-chip`, and `CoverageRing` inside `(lesson)/+layout.svelte`
   (`session-header`); phone puts the single editable `RenameSession` inside `phone-heading` and a

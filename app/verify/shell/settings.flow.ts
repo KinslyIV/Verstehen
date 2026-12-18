@@ -90,6 +90,19 @@ test('settings', async ({ page, request }) => {
 	});
 	await page.unroute('**/api/models');
 	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Choose Main model' }).click();
+	const mainMenu = page.getByRole('group', { name: 'Model menu' });
+	await expect(mainMenu.getByTestId('model-scope')).toHaveText('Saved for new sessions');
+	await expect(mainMenu.getByRole('searchbox', { name: 'Search models' })).toBeFocused();
+	await mainMenu.getByRole('button', { name: 'High', exact: true }).click();
+	await expect.poll(async () => (await saved()).models?.strong?.thinking_level).toBe('high');
+	await expect(mainMenu.getByRole('button', { name: /for new sessions/ })).toHaveCount(0);
+	await page.screenshot({
+		path: test.info().outputPath('settings-main-saved.png'),
+		animations: 'disabled'
+	});
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('button', { name: 'Choose Main model' })).toContainText('High');
 
 	await page.getByRole('button', { name: 'Lesson', exact: true }).click();
 	const limit = page.getByRole('spinbutton', { name: 'Compaction limit' });

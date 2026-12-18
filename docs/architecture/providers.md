@@ -17,7 +17,7 @@ Backend, `backend/src/verstehen/providers/`:
 | `policy.py` | `ProviderPolicy.admit(purpose, account)`: foreground always; background only while the provider's switch is on |
 | `catalog.py` | `CatalogModel.normalize_pick` for session picks, slot changes and dispatch, `default_thinking_level` (LH's preference order: medium, low, high, minimal, xhigh, max), context limits |
 | `catalog_store.py` | `AccountCatalog` and `ModelCatalogStore`: each account's last-known safe model list in `<data dir>/model-catalog.json` |
-| `service.py` | `ProviderService`: settings, the saved catalog read, the account refresh, Set as default |
+| `service.py` | `ProviderService`: settings, the saved catalog read, the account refresh, the default Main pick |
 | `usage.py` | `UsageModel`: wraps every request, saves a `usage` row per call through `UsageStore` |
 | `claude_code/` | `ClaudeCodeAccountAdapter` and binary discovery (`binary.py`), plus the vendored `ClaudeCodeModel` (`model.py`, `_transport.py`, `_request.py`; see `VENDORED.md`) |
 | `chatgpt/` | `ChatGPTAccountAdapter` (with each account's model list cached for the process's lifetime), the lazily loaded provider/model wrappers (`client.py`: `AccountProvider`, `AccountModel`, `catalog_model`), the browser sign-in (`ChatGPTSignInService`), the credential source |
@@ -30,9 +30,12 @@ Backend, `backend/src/verstehen/providers/`:
 | `events.py` | `log_provider_event`, raw events to the log when `VERSTEHEN_PROVIDER_EVENTS=1` |
 
 Frontend, `app/src/lib/`: `models/catalog.svelte.ts` (`ModelCatalogState`, the one shared
-catalog: read, refresh, stale-read guard), `components/model-menu.svelte` (the account rail, models,
-and a full-width Thinking slider under them, shared by the composer, Settings, and setup; one fixed size), `components/model-controls.svelte`
-(popover, shortcuts, which target a pick writes; `tabs={false}` is Settings' slot picker),
+catalog: read, refresh, stale-read guard), `components/model-menu.svelte` (a search field, the models
+grouped by account (`matchingModels`), the scope line, and thinking-level buttons when the model has
+levels; shared by the composer, Settings, and setup), `components/model-controls.svelte`
+(popover, shortcuts, which target a pick writes and the scope it shows; `tabs={false}` with
+`saveMain` is Settings' slot picker, which saves Main as soon as it is picked; a failed save shows
+"Not saved" and the trigger keeps the last saved pick),
 `models/picks.ts` (pure selection rules, including which accounts serve a session kind), `components/settings-models.svelte` (slot pickers and the
 manual refresh), `components/settings-accounts.svelte`, `components/codex-account.svelte` (shared by Settings → Accounts and Settings → Sync), `components/setup-dialog.svelte`.
 
@@ -73,7 +76,7 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   (`state: unavailable`) keeps the last list and sets `refresh_error`, also on first discovery when
   there is no list to keep; an unusable account
   (`needs_sign_in`, `not_installed`, `too_old`) drops its models and takes the new state. The
-  resolver, Set as default, and every settings write validate against the account itself, never this
+  resolver, the default Main pick, and every settings write validate against the account itself, never this
   file. Removing or signing in again calls `ModelCatalogStore.forget`, which deletes the entry and bumps
   that account's epoch so a refresh already in flight cannot save its older result; a refresh also drops
   accounts discovery no longer reports. An unreadable file reads as empty.
@@ -119,7 +122,7 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   routing.
 - **Google Antigravity serves Teaching, Practice, and Chat.** The account (id `antigravity`)
   runs the installed `agy acp`; `Account.session_kinds = ["chat", "teach", "practice"]` records its
-  session scope. Main and Set as default accept it; Cheap and Vision refuse it with a 400 before
+  session scope. Main and Use for new sessions accept it; Cheap and Vision refuse it with a 400 before
   catalog discovery, including Chat settings proposals. Resolution checks the slot on dispatch too.
   The strong slot serves session roles and side questions only; workers, extraction, and titles
   use Cheap or Vision. States: `not_installed`, `untested` until the first model listing, then
@@ -181,10 +184,10 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   `no-session-persistence`).
 - **A saved catalog must never feed dispatch.** Showing a model the account no longer offers is
   harmless; resolving it would not be. Validation stays on the adapters.
-- **The menu keeps one size.** Its body is fixed at a compact `28rem` (`[0.9fr, 1.1fr]` columns,
-  scrolling inside; `SetupDialog` uses `32rem`) and its footer is always present for the status line
-  and Set as default, so changing slot or account cannot resize it. Component tests run without
-  Tailwind, so the size is checked in the `model-catalog` flow.
+- **The menu's list keeps one size.** The model list is fixed at `min(17rem, 42vh)` inside a `24rem`
+  menu (`SetupDialog` uses `32rem`) and scrolls inside, so searching or changing slot cannot resize
+  it; the thinking strip appears only for a model with levels. Component tests run without Tailwind,
+  so the width is checked in the `mobile-lesson-turn` flow.
 - **Claude Code has no native web search through the adapter.** With the search engine set to
   Native, Claude Code research uses Tavily, then Brave; an explicitly chosen keyed engine is used
   as chosen.
