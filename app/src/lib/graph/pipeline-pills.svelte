@@ -15,7 +15,7 @@
 {#each runs as run (run.id)}
 	<div
 		data-testid="pipeline-pill"
-		class="flex items-center gap-2 rounded-full border bg-card/85 px-3 py-1.5 text-xs text-muted-foreground shadow-lg backdrop-blur"
+		class="flex items-center gap-2 rounded-lg border bg-card/85 px-3 py-1.5 text-xs text-muted-foreground shadow-lg backdrop-blur"
 	>
 		<LoaderCircle class="size-3.5 shrink-0 animate-spin" />
 		<span class="capitalize">{run.phase}</span>

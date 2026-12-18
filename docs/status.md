@@ -10,8 +10,9 @@
   filter in search, one-line rows, subtle scrollbars), the searchable model menu grouped by
   account with immediate Settings saves, Notes preview blocks, a shared Notes/Files folder tree
   with inline **New note** and **New folder**, and the personal **My notes** folder with
-  **Settings → Notes** (Open, Move, Use existing). Left: the visual choices for controls,
-  questions and the dock.
+  **Settings → Notes** (Open, Move, Use existing), and the visual choices for controls,
+  questions and the dock (soft corners, labelled grading, neutral confidence, an
+  **Explanation** panel, a thin dock divider, red Stop). Next: review and the pre-PR checks.
 
 - **Collapsible question and practice docks:** expanded question and practice cards now have a
   header **Collapse** button that folds them into their bottom bar while preserving selections and

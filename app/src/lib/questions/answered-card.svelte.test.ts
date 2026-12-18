@@ -21,9 +21,11 @@ for (const [values, verdict] of [
 		});
 		await expect.element(screen.getByText(verdict, { exact: true })).toBeVisible();
 		await expect.element(screen.getByLabelText('Correct option')).toBeVisible();
-		await expect.element(screen.getByTestId('answered-confidence')).toHaveTextContent('70%');
+		await expect
+			.element(screen.getByTestId('answered-confidence'))
+			.toHaveTextContent('Your confidence 70%');
 		await expect.element(screen.getByText(probeArguments.explanation)).not.toBeInTheDocument();
-		await screen.getByRole('button', { name: 'Why' }).click();
+		await screen.getByRole('button', { name: 'Explanation' }).click();
 		await expect.element(screen.getByText(probeArguments.explanation)).toBeVisible();
 	});
 }
@@ -86,7 +88,7 @@ test('selecting_why_or_committed_answer_quotes_the_tutor_explanation_without_ui_
 		entryId: 'tutor-q1',
 		answer: buildAnswer(source, { values: ['two'], confidence: 70 })
 	});
-	await screen.getByRole('button', { name: 'Why' }).click();
+	await screen.getByRole('button', { name: 'Explanation' }).click();
 	const why = screen.getByTestId('answered-why').element();
 	const selection = window.getSelection()!;
 	selection.selectAllChildren(why);
@@ -94,4 +96,69 @@ test('selecting_why_or_committed_answer_quotes_the_tutor_explanation_without_ui_
 	expect(found?.entryId).toBe('tutor-q1');
 	expect(selectedText(found!.range)).toBe(probeArguments.explanation);
 	selection.removeAllRanges();
+});
+
+const tags = (container: HTMLElement) =>
+	[...container.querySelectorAll('[data-testid="answered-option-tag"]')].map((tag) =>
+		tag.textContent?.trim()
+	);
+
+test('a_wrong_answer_at_high_confidence_labels_the_pick_and_the_readable_correct_answer', async () => {
+	const source = parseQuestionInput('probe', probeArguments)!;
+	const screen = await render(AnsweredCard, {
+		source,
+		answer: buildAnswer(source, { values: ['three'], confidence: 100 })
+	});
+	expect(tags(screen.container)).toEqual(['Correct answer', 'Your answer']);
+	const missed = screen.getByText('Two', { exact: true }).element().closest('.rounded-lg')!;
+	expect(missed.className).not.toContain('text-muted-foreground');
+	await expect.element(screen.getByLabelText('Incorrect selection')).toBeVisible();
+	await expect
+		.element(screen.getByTestId('answered-confidence'))
+		.toHaveTextContent('Your confidence 100%');
+});
+
+test('a_partial_multi_select_labels_each_pick_and_each_missed_key', async () => {
+	const source = parseQuestionInput('probe', {
+		question: 'Which are even?',
+		options: [
+			{ label: 'Two', value: 'two' },
+			{ label: 'Three', value: 'three' },
+			{ label: 'Four', value: 'four' }
+		],
+		correctAnswer: ['two', 'four'],
+		multiSelect: true,
+		explanation: 'Both divide by two.'
+	})!;
+	const screen = await render(AnsweredCard, {
+		source,
+		answer: buildAnswer(source, { values: ['two', 'three'], confidence: 30 })
+	});
+	expect(tags(screen.container)).toEqual([
+		'Your answer · correct',
+		'Your answer',
+		'Correct answer'
+	]);
+});
+
+test('ungraded_and_unknown_answers_stay_neutral', async () => {
+	const ask = parseQuestionInput('ask_user_question', {
+		question: 'Preference?',
+		options: probeArguments.options
+	})!;
+	const asked = await render(AnsweredCard, {
+		source: ask,
+		answer: buildAnswer(ask, { values: ['two'] })
+	});
+	expect(tags(asked.container)).toEqual(['Your answer']);
+	expect(asked.container.querySelector('.text-destructive')).toBeNull();
+	asked.unmount();
+
+	const probe = parseQuestionInput('probe', probeArguments)!;
+	const unknown = await render(AnsweredCard, {
+		source: probe,
+		answer: buildAnswer(probe, { dontKnow: true })
+	});
+	expect(tags(unknown.container)).toEqual(['Correct answer']);
+	await expect.element(unknown.getByLabelText('Incorrect selection')).not.toBeInTheDocument();
 });

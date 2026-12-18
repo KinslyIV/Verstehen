@@ -354,14 +354,14 @@
 			>
 				{#each attachedPaths as path (path)}
 					<span
-						class="flex items-center gap-1 rounded-full border bg-card py-0.5 pr-1 pl-2.5 text-xs"
+						class="flex items-center gap-1 rounded-md border bg-card py-0.5 pr-1 pl-2.5 text-xs"
 						title={path}
 						data-testid="attached-chip"
 					>
 						{fileName(path)}
 						<button
 							type="button"
-							class="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+							class="rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
 							aria-label="Remove {fileName(path)}"
 							disabled={busy}
 							onclick={() => detach(path)}

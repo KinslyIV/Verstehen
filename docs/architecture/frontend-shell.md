@@ -101,7 +101,7 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   documented in [session](session.md#turn-minimap).
 - **Floating bottom block:** as in LearnHarness, the error line, the composer or the question and
   practice dock (and their folded bars), and the stats bar sit in one overlay over the bottom of the
-  transcript (`session-thread.svelte`), with a short gradient above it. The overlay's height
+  transcript (`session-thread.svelte`), on an opaque background with a thin divider above it. The overlay's height
   (`bind:clientHeight`) becomes the transcript's bottom padding (`--dock-reserve`); while one
   question or problem owns the dock the reserve only grows, so folding and unfolding (at 96 and
   16 px from the end, or through the card's Collapse button) are visual only and never change the

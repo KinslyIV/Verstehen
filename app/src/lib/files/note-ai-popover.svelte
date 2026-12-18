@@ -228,7 +228,12 @@
 		{/if}
 		<div class="ml-auto flex items-center gap-1">
 			{#if streaming}
-				<Button variant="outline" size="xs" onclick={stop}>
+				<Button
+					variant="outline"
+					size="xs"
+					class="text-destructive hover:text-destructive"
+					onclick={stop}
+				>
 					<Square aria-hidden="true" />Stop
 				</Button>
 			{:else}

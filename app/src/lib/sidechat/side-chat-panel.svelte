@@ -211,6 +211,7 @@
 					{#if feed.answering}<InputGroup.Button
 							aria-label="Stop side answer"
 							size="icon-sm"
+							class="text-destructive hover:text-destructive"
 							onclick={() => void feed.stop()}
 						>
 							<Square class="size-4" />

@@ -1245,7 +1245,7 @@
 								<span class="truncate text-sm font-medium">{device.name}</span>
 								{#if device.id === status.server_device_id}
 									<span
-										class="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground"
+										class="rounded-md border px-2 py-0.5 text-[11px] text-muted-foreground"
 										data-testid="this-laptop-badge"
 									>
 										This laptop
@@ -1253,7 +1253,7 @@
 								{/if}
 								{#if device.revoked_at}
 									<span
-										class="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] text-destructive"
+										class="rounded-md bg-destructive/10 px-2 py-0.5 text-[11px] text-destructive"
 									>
 										Revoked
 									</span>

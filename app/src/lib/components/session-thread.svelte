@@ -485,7 +485,7 @@
 											<span class="flex-1 border-t-2 border-dotted border-border" aria-hidden="true"
 											></span>
 											<span
-												class="rounded-full border px-2.5 py-0.5 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+												class="rounded-md border px-2.5 py-0.5 text-xs font-medium tracking-wide text-muted-foreground uppercase"
 											>
 												{cutDividerText(dividers.cutBefore.tokensBefore)}
 											</span>
@@ -797,7 +797,7 @@
 			>
 				<div
 					aria-hidden="true"
-					class="pointer-events-none absolute inset-x-0 bottom-full h-6 bg-linear-to-t from-background to-transparent"
+					class="pointer-events-none absolute inset-x-0 bottom-full h-px bg-border"
 				></div>
 				{#if folderNotice}<div
 						role="status"

@@ -227,7 +227,7 @@
 				{/if}
 			</div>
 			<div
-				class="flex items-center gap-2 rounded-full bg-card/85 py-0.5 pr-1 pl-1 shadow-lg backdrop-blur"
+				class="flex items-center gap-2 rounded-lg bg-card/85 py-0.5 pr-1 pl-1 shadow-lg backdrop-blur"
 			>
 				<NodePicker
 					count={picks.items.length}
@@ -239,7 +239,7 @@
 						href={resolve('/(lesson)/session/new')}
 						size="sm"
 						data-testid="start-teaching"
-						class="rounded-full"
+						class="rounded-md"
 					>
 						Start teaching
 					</Button>
@@ -248,7 +248,7 @@
 						size="sm"
 						variant="outline"
 						data-testid="start-practice"
-						class="rounded-full"
+						class="rounded-md"
 					>
 						<Dumbbell class="size-3" /> Start practice
 					</Button>

@@ -138,7 +138,7 @@
 					aria-label={label ?? 'Choose model'}
 					variant="ghost"
 					size="sm"
-					class="max-w-full rounded-full text-xs text-muted-foreground"
+					class="max-w-full rounded-md text-xs text-muted-foreground"
 				>
 					<span class="truncate">
 						{modelLabel(catalog, initialTab === 'strong' ? main : catalog?.slots[initialTab])}

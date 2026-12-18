@@ -35,14 +35,6 @@ export interface Question {
 }
 
 export const CONFIDENCE_STOPS = [0, 30, 50, 70, 90, 100] as const;
-export const CONFIDENCE_COLORS = [
-	'#ef4444',
-	'#f97316',
-	'#eab308',
-	'#84cc16',
-	'#22c55e',
-	'#10b981'
-] as const;
 export const DEFAULT_CONFIDENCE_INDEX = 4;
 
 export interface DockSelection {

@@ -394,17 +394,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ## Decided, not yet implemented
 
-**[Usability refresh](plans/usability-refresh.md)**
-
-- Use soft corners, compact labels and one prominent action. Cancel stays neutral. Stop,
-  Discard and Delete use red. Replace the dock fade with a fine divider and keep the model
-  visible on small screens. Use outlined answers, subtle grading colors, neutral confidence
-  and an inset explanation panel.
-
-- New session opens Chat from the split button. Folder menus use a session submenu. Compact
-  one-line rows, multi-select filters and subtle scrollbars give the list more room. Creating
-  a session outside the selected types clears the type filter.
-
 **Session files & document viewer, Step 2 (visual PDF snipping):**
 
 - **Deferred:** visual drag-box PDF region snipping remains deferred.
@@ -746,6 +735,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Touch on `/graph`:** a tap opens the card, a press and hold the menu, any drag pans, and a pinch
   zooms; touch never drags a node. Mouse input is LH's.
 - **The look is new** (sleek, T3 Code style); behavior is LH's.
+- **Sidebar new sessions open Chat** ([usability refresh](plans/usability-refresh.md)): the main
+  **New session** click opens the Chat form and its arrow menu offers every kind; folder menus
+  use a **New session here** submenu. Creating a session outside the selected type filter
+  clears the filter, so the new session is never hidden.
 - **Pasted image paths attach on the laptop:** a paste of only image paths (plain, quoted, or
   `file://`, one per line) attaches those files instead of inserting the text, in the composer
   and the side chat. LH, a web page, cannot read laptop paths and inserts the text.
