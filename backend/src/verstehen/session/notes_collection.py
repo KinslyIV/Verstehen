@@ -20,8 +20,10 @@ def real_path(path: str | Path) -> Path:
 
 DEFAULT_NOTES_FOLDER = "notes"
 NOT_REMOVED = (
-    "Your notes were moved, but some originals could not be removed from {path}."
+    "Your notes were moved, but some files stayed in {path} because they "
+    "changed during the move or could not be removed."
 )
+MISSING = "Your notes folder is missing, so nothing was moved."
 REDIRECTED = (
     "Your notes folder now leads somewhere else, so nothing was moved. "
     "Use existing folder to choose where your notes are."
@@ -92,6 +94,8 @@ class NotesCollection:
             source = await self.root()
             if real_path(source) != source:
                 return Refused(409, {"error": REDIRECTED})
+            if not source.is_dir():
+                return Refused(404, {"error": MISSING})
             if target == source or target.is_relative_to(source):
                 return Refused(400, {"error": "Choose a folder outside your notes."})
             if source.is_relative_to(target):
@@ -110,7 +114,7 @@ class NotesCollection:
             except BaseException:
                 await asyncio.to_thread(undo_copy, copied)
                 raise
-            removed = await asyncio.to_thread(remove_originals, source)
+            removed = await asyncio.to_thread(remove_originals, source, copied)
         info = await self.info()
         if not removed:
             info.warning = NOT_REMOVED.format(path=source)
@@ -144,6 +148,7 @@ class CopiedCollection:
     target: Path
     created_target: bool
     added: list[Path] = field(default_factory=list)
+    originals: dict[Path, tuple[int, ...]] = field(default_factory=dict)
 
 
 def copy_collection(source: Path, target: Path) -> CopiedCollection | Refused:
@@ -164,10 +169,12 @@ def copy_collection(source: Path, target: Path) -> CopiedCollection | Refused:
         copied = CopiedCollection(target, created_target=True)
     staging = target / f".moving-{secrets.token_hex(4)}"
     try:
-        if source.is_dir():
-            shutil.copytree(source, staging, symlinks=True)
-            place_copies(staging, copied)
-            staging.rmdir()
+        copied.originals = {
+            path.relative_to(source): fingerprint(path) for path in tree(source)
+        }
+        shutil.copytree(source, staging, symlinks=True)
+        place_copies(staging, copied)
+        staging.rmdir()
     except OSError as error:
         shutil.rmtree(staging, ignore_errors=True)
         undo_copy(copied)
@@ -211,12 +218,22 @@ def undo_copy(copied: CopiedCollection) -> None:
             copied.target.rmdir()
 
 
-def remove_originals(source: Path) -> bool:
-    """Delete the old collection after a successful move; links are removed, never followed."""
-    if not source.exists():
-        return True
+def fingerprint(path: Path) -> tuple[int, ...]:
+    """What changes when a file or link is edited, replaced, or recreated."""
+    stat = path.lstat()
+    return (stat.st_mode, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def remove_originals(source: Path, copied: CopiedCollection) -> bool:
+    """Delete only originals unchanged since they were copied, then the folders left empty."""
     try:
-        shutil.rmtree(source)
+        paths = tree(source)
     except OSError:
         return False
-    return True
+    for path in reversed(paths):
+        with contextlib.suppress(OSError):
+            if path.is_dir() and not path.is_symlink():
+                path.rmdir()
+            elif copied.originals.get(path.relative_to(source)) == fingerprint(path):
+                path.unlink()
+    return not os.path.lexists(source)

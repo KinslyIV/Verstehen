@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from verstehen.app import create_app
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.session.notes import MAX_OPEN_NOTES, note_version
+from verstehen.session.notes_collection import NOT_REMOVED
 from verstehen.store.session_notes import SessionNotesStore
 
 VERIFY_TOKEN = "verify-token-" * 8
@@ -804,6 +805,54 @@ def test_a_failed_save_removes_only_the_copies_and_keeps_the_chosen_folder(
     assert (source / "algebra" / "groups.assets" / "a.png").read_bytes() == b"\x89PNG"
     assert (home.parent / "data" / "outside" / "keep.md").read_text() == "outside\n"
     assert collection(client) == source
+
+
+def test_files_written_to_the_old_folder_during_the_move_are_kept_there(
+    client: TestClient, home: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = collection(client)
+    fill(source)
+    (source / "edited.md").write_text("before\n")
+    chosen = home / "Notes"
+    copy = shutil.copytree
+
+    def copy_while_syncing(*args: object, **kwargs: object) -> None:
+        copy(*args, **kwargs)  # type: ignore[arg-type]
+        if args[0] != source:
+            return
+        (source / "algebra" / "synced.md").write_text("from another device\n")
+        (source / "edited.md").write_text("after\n")
+
+    monkeypatch.setattr(shutil, "copytree", copy_while_syncing)
+    moved = client.post("/api/files/notes/collection/move", json={"path": str(chosen)})
+
+    assert moved.status_code == 200
+    assert moved.json()["warning"] == NOT_REMOVED.format(path=source)
+    assert sorted(path.relative_to(source) for path in source.rglob("*")) == [
+        Path("algebra"),
+        Path("algebra/synced.md"),
+        Path("edited.md"),
+    ]
+    assert (source / "edited.md").read_text() == "after\n"
+    assert (chosen / "edited.md").read_text() == "before\n"
+    assert (chosen / "algebra" / "groups.md").exists()
+    assert (home.parent / "data" / "outside" / "keep.md").read_text() == "outside\n"
+    assert collection(client) == chosen
+
+
+def test_moving_a_missing_custom_folder_is_refused_and_keeps_it_selected(
+    client: TestClient, home: Path
+):
+    chosen = home / "drive" / "notes"
+    chosen.mkdir(parents=True)
+    client.post("/api/files/notes/collection/use", json={"path": str(chosen)})
+    chosen.rmdir()
+    refused = client.post(
+        "/api/files/notes/collection/move", json={"path": str(home / "Notes")}
+    )
+    assert refused.status_code == 404
+    assert not (home / "Notes").exists()
+    assert collection(client) == chosen
 
 
 def test_show_folder_opens_the_collection_only_where_a_native_shell_exists(
