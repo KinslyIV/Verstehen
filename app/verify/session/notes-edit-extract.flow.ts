@@ -181,7 +181,7 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 		.first()
 		.click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'New note here' }).click();
-	await expect(page.getByTestId('new-note-input')).toBeFocused();
+	await expect(page.getByTestId('new-entry-input')).toBeFocused();
 	await page.keyboard.type('quick-note');
 	await page.keyboard.press('Enter');
 	await expect(page.getByTestId('notes-panel')).toBeVisible();

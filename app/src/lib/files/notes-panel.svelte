@@ -5,6 +5,7 @@
 		FolderOpen,
 		LoaderCircle,
 		NotebookPen,
+		PanelLeft,
 		Sigma,
 		Sparkles,
 		TriangleAlert,
@@ -17,13 +18,18 @@
 	import NoteAiPopover from './note-ai-popover.svelte';
 	import type { NoteSelection } from './note-edits.js';
 	import NoteEditor from './note-editor.svelte';
-	import type { SessionNotesController } from './notes.svelte.js';
+	import { NOTES_COLLECTION_CHANGED, type SessionNotesController } from './notes.svelte.js';
+	import NotesTree from './notes-tree.svelte';
+	import type { SessionFilesController } from './store.svelte.js';
 
 	let {
 		notes,
+		files,
 		canIncludeLesson
 	}: {
 		notes: SessionNotesController;
+		/** Lists the notes folders; absent where session files are unavailable. */
+		files?: SessionFilesController;
 		/** Whether AI edits may read the lesson; Code sessions have none. */
 		canIncludeLesson: boolean;
 	} = $props();
@@ -72,6 +78,10 @@
 
 	$effect(() => {
 		void notes.load();
+		void files?.refresh();
+		const refresh = () => void files?.refresh();
+		window.addEventListener(NOTES_COLLECTION_CHANGED, refresh);
+		return () => window.removeEventListener(NOTES_COLLECTION_CHANGED, refresh);
 	});
 
 	$effect(() => {
@@ -93,6 +103,17 @@
 
 <div class="flex h-full min-h-0 flex-col" data-testid="notes-panel">
 	<div class="@container flex shrink-0 items-center gap-1 border-b px-2 py-1">
+		{#if files}
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				aria-label="Toggle notes folders"
+				aria-pressed={notes.treeOpen}
+				onclick={() => (notes.treeOpen = !notes.treeOpen)}
+			>
+				<PanelLeft aria-hidden="true" />
+			</Button>
+		{/if}
 		{@render pickButtons('ghost', 'xs')}
 		<span
 			class="ml-auto truncate px-1 text-xs text-muted-foreground"
@@ -184,107 +205,118 @@
 			<Button variant="ghost" size="xs" onclick={() => notes.dismissExtract()}>Dismiss</Button>
 		</div>
 	{/if}
-	{#if notes.notes.length}
-		<div
-			role="tablist"
-			aria-label="Open notes"
-			class="flex shrink-0 overflow-x-auto border-b"
-			data-testid="note-tabs"
-		>
-			{#each notes.notes as note (note.path)}
+	<div class="flex min-h-0 flex-1">
+		{#if files && notes.treeOpen}
+			<aside class="w-48 shrink-0 overflow-y-auto border-r">
+				<NotesTree {files} {notes} />
+			</aside>
+		{/if}
+		<div class="flex min-w-0 flex-1 flex-col">
+			{#if notes.notes.length}
 				<div
-					class={cn(
-						'flex shrink-0 items-center border-r text-xs',
-						note.path === notes.activePath ? 'bg-background' : 'bg-muted/30 text-muted-foreground'
-					)}
+					role="tablist"
+					aria-label="Open notes"
+					class="flex shrink-0 overflow-x-auto border-b"
+					data-testid="note-tabs"
 				>
-					<button
-						type="button"
-						role="tab"
-						aria-selected={note.path === notes.activePath}
-						title={note.path}
-						class={cn('max-w-48 truncate py-1 pr-1 pl-2.5', !note.exists && 'line-through')}
-						onclick={() => void notes.activate(note.path)}
-					>
-						{note.name}
-					</button>
-					<button
-						type="button"
-						class="mr-1 rounded-sm p-1 hover:bg-accent"
-						aria-label="Close {note.name}"
-						onclick={() => void notes.close(note.path)}
-					>
-						<X class="size-3" aria-hidden="true" />
-					</button>
+					{#each notes.notes as note (note.path)}
+						<div
+							class={cn(
+								'flex shrink-0 items-center border-r text-xs',
+								note.path === notes.activePath
+									? 'bg-background'
+									: 'bg-muted/30 text-muted-foreground'
+							)}
+						>
+							<button
+								type="button"
+								role="tab"
+								aria-selected={note.path === notes.activePath}
+								title={note.path}
+								class={cn('max-w-48 truncate py-1 pr-1 pl-2.5', !note.exists && 'line-through')}
+								onclick={() => void notes.activate(note.path)}
+							>
+								{note.name}
+							</button>
+							<button
+								type="button"
+								class="mr-1 rounded-sm p-1 hover:bg-accent"
+								aria-label="Close {note.name}"
+								onclick={() => void notes.close(note.path)}
+							>
+								<X class="size-3" aria-hidden="true" />
+							</button>
+						</div>
+					{/each}
 				</div>
-			{/each}
-		</div>
-	{/if}
-	{#if notes.loaded && !notes.notes.length}
-		<div
-			class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
-			data-testid="notes-empty"
-		>
-			<NotebookPen class="size-6 text-muted-foreground" aria-hidden="true" />
-			<p class="max-w-xs text-sm text-muted-foreground">
-				Write notes in Markdown files on this computer. Your tutor doesn't read them; use Extract to
-				add a note to your knowledge graph.
-			</p>
-			<div class="flex gap-2">{@render pickButtons('outline', 'sm')}</div>
-		</div>
-	{:else if draft}
-		<section class="relative min-h-0 flex-1" aria-label="Note">
-			{#if draft.status === 'loading'}
-				<p class="flex items-center gap-2 p-5 text-xs text-muted-foreground">
-					<LoaderCircle class="size-3.5 animate-spin" aria-hidden="true" /> Loading…
-				</p>
-			{:else if draft.status === 'error'}
-				<p
-					role="alert"
-					class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground"
-					data-testid="note-error"
-				>
-					{activeNote && !activeNote.exists ? 'This note is no longer on disk.' : draft.error}
-				</p>
-			{:else}
-				{#key editorKey}
-					<NoteEditor
-						bind:this={editor}
-						path={draft.path}
-						text={draft.text}
-						onchange={(markdown) => draft.edit(markdown)}
-						onerror={(message) => (draft.error = message)}
-						onmathpicker={openMathPicker}
-						onai={openAi}
-						onteardown={() => (aiTarget = undefined)}
-					/>
-				{/key}
-				{#if mathPickerOpen}
-					<MathPicker
-						oninsert={(symbol) => {
-							mathPickerKey = undefined;
-							editor?.insertMath(symbol.latex);
-						}}
-						oncancel={() => {
-							mathPickerKey = undefined;
-							editor?.focus();
-						}}
-						onleave={() => (mathPickerKey = undefined)}
-					/>
-				{/if}
-				{#if aiTarget}
-					{#key aiTarget}
-						<NoteAiPopover
-							sessionId={notes.sessionId}
-							path={draft.path}
-							source={aiTarget}
-							{canIncludeLesson}
-							onaccept={acceptAi}
-							onclose={closeAi}
-						/>
-					{/key}
-				{/if}
 			{/if}
-		</section>
-	{/if}
+			{#if notes.loaded && !notes.notes.length}
+				<div
+					class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+					data-testid="notes-empty"
+				>
+					<NotebookPen class="size-6 text-muted-foreground" aria-hidden="true" />
+					<p class="max-w-xs text-sm text-muted-foreground">
+						Write notes in Markdown files on this computer. Your tutor doesn't read them; use
+						Extract to add a note to your knowledge graph.
+					</p>
+					<div class="flex gap-2">{@render pickButtons('outline', 'sm')}</div>
+				</div>
+			{:else if draft}
+				<section class="relative min-h-0 flex-1" aria-label="Note">
+					{#if draft.status === 'loading'}
+						<p class="flex items-center gap-2 p-5 text-xs text-muted-foreground">
+							<LoaderCircle class="size-3.5 animate-spin" aria-hidden="true" /> Loading…
+						</p>
+					{:else if draft.status === 'error'}
+						<p
+							role="alert"
+							class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground"
+							data-testid="note-error"
+						>
+							{activeNote && !activeNote.exists ? 'This note is no longer on disk.' : draft.error}
+						</p>
+					{:else}
+						{#key editorKey}
+							<NoteEditor
+								bind:this={editor}
+								path={draft.path}
+								text={draft.text}
+								onchange={(markdown) => draft.edit(markdown)}
+								onerror={(message) => (draft.error = message)}
+								onmathpicker={openMathPicker}
+								onai={openAi}
+								onteardown={() => (aiTarget = undefined)}
+							/>
+						{/key}
+						{#if mathPickerOpen}
+							<MathPicker
+								oninsert={(symbol) => {
+									mathPickerKey = undefined;
+									editor?.insertMath(symbol.latex);
+								}}
+								oncancel={() => {
+									mathPickerKey = undefined;
+									editor?.focus();
+								}}
+								onleave={() => (mathPickerKey = undefined)}
+							/>
+						{/if}
+						{#if aiTarget}
+							{#key aiTarget}
+								<NoteAiPopover
+									sessionId={notes.sessionId}
+									path={draft.path}
+									source={aiTarget}
+									{canIncludeLesson}
+									onaccept={acceptAi}
+									onclose={closeAi}
+								/>
+							{/key}
+						{/if}
+					{/if}
+				</section>
+			{/if}
+		</div>
+	</div>
 </div>

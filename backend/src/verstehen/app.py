@@ -92,6 +92,7 @@ from verstehen.session.graph_proposals import GraphProposalService
 from verstehen.session.jobs import JobService
 from verstehen.session.note_edit import NoteEditService
 from verstehen.session.notes import SessionNotesService
+from verstehen.session.notes_collection import NotesCollection
 from verstehen.session.rewind import RewindService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
@@ -218,14 +219,20 @@ def create_app(
             state.session_files_store = session_files_store = SessionFilesStore(
                 database
             )
+            settings_store = SettingsStore(database)
+            session_notes_store = SessionNotesStore(database)
+            state.notes_collection = notes_collection = NotesCollection(
+                settings_store, session_notes_store, settings.data_dir
+            )
             state.session_files_service = SessionFilesService(
                 sessions_store,
                 session_files_store,
                 settings.data_dir,
                 code_sessions_store=code_sessions_store,
+                notes_collection=notes_collection,
             )
             state.session_notes_service = SessionNotesService(
-                sessions_store, SessionNotesStore(database), settings.data_dir
+                sessions_store, session_notes_store, settings.data_dir
             )
             state.folder_files_service = FolderFilesService(
                 FolderFilesStore(database), settings.data_dir
@@ -234,7 +241,6 @@ def create_app(
                 CodeAgentConversationsStore(database)
             )
             entries_store = EntriesStore(database)
-            settings_store = SettingsStore(database)
             state.notifications = notifications = Notifications()
             state.sync_store = sync_store = SyncStore(database)
             state.prompt_lock = prompt_lock = asyncio.Lock()

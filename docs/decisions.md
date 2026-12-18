@@ -133,6 +133,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - The math symbol picker inserts after a selected text range or formula instead of replacing
   it, so nothing typed is lost; Ctrl+Z still undoes the insertion. In a code or math block it
   inserts the raw command, and its Ctrl+Shift+M replaces CodeMirror's lint panel shortcut there.
+- Keep the personal **My notes** folder at `<data dir>/notes` unless the learner picks another,
+  stored only on this computer (`notes_dir`, never synced). **Move existing notes** copies
+  through a staging folder and removes the originals only after open notes point at the copy;
+  **Use existing folder** moves nothing. Folders holding home or app data are refused, so a move
+  can never delete them. Personal notes grant the tutor and the file viewer nothing.
 
 **Frontend ([plan](plans/simplification.md#5-frontend))**
 
@@ -399,9 +404,6 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - New session opens Chat from the split button. Folder menus use a session submenu. Compact
   one-line rows, multi-select filters and subtle scrollbars give the list more room. Creating
   a session outside the selected types clears the type filter.
-- Notes opens valid blocks in preview, shares folder actions with Files and adds a personal
-  collection under the data directory. Moving the collection and switching to another folder
-  are separate local operations. Personal notes grant no additional tutor access.
 
 **Session files & document viewer, Step 2 (visual PDF snipping):**
 

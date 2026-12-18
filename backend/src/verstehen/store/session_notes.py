@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
+from pathlib import Path
 
+from aiosqlite import Connection
 from pydantic import BaseModel, Field
 
 from verstehen.store.database import Database
@@ -39,3 +41,32 @@ class SessionNotesStore:
                 (state.model_dump_json(), datetime.now(UTC).isoformat(), session_id),
             ) as cursor:
                 return cursor.rowcount > 0
+
+    async def move_root(self, old: Path, new: Path, connection: Connection) -> None:
+        """Point every session's open notes under `old` at the same place under `new`."""
+        async with connection.execute(
+            "SELECT session_id, state FROM session_notes"
+        ) as cursor:
+            rows = await cursor.fetchall()
+        now = datetime.now(UTC).isoformat()
+        for session_id, encoded in rows:
+            state = SessionNotesState.model_validate_json(encoded)
+            moved = SessionNotesState(
+                paths=[moved_path(path, old, new) for path in state.paths],
+                active_path=state.active_path
+                and moved_path(state.active_path, old, new),
+            )
+            if moved != state:
+                await connection.execute(
+                    "UPDATE session_notes SET state = ?, updated_at = ? "
+                    "WHERE session_id = ?",
+                    (moved.model_dump_json(), now, session_id),
+                )
+
+
+def moved_path(path: str, old: Path, new: Path) -> str:
+    """`path` re-rooted from `old` to `new`, or unchanged when it lies elsewhere."""
+    candidate = Path(path)
+    if not candidate.is_relative_to(old):
+        return path
+    return str(new / candidate.relative_to(old))

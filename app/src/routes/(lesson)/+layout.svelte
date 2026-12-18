@@ -386,6 +386,7 @@
 			{#if sessionNotes}
 				{#key sessionNotes.sessionId}<NotesPanel
 						notes={sessionNotes}
+						files={sessionFiles ?? undefined}
 						canIncludeLesson={!isCodeSession}
 					/>{/key}
 			{/if}

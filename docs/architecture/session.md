@@ -27,6 +27,7 @@ Backend, `backend/src/verstehen/session/`:
 | `folder_files.py` | `FolderFilesService`: attach and detach for a sidebar folder's roots (same validation and 64 limit as `files.py`), `404` for an unknown folder |
 | `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`, refusing non-local synced Code stubs with `409 code_session_not_local`), one-level lazy tree listing, content reads and single byte ranges for explicitly attached files or descendants of readable attached folders (`O_NOFOLLOW`, regular files, size caps; full PDFs stream in 64 KiB chunks), and viewer-state saves; routes in `api/session_files.py` |
 | `notes.py` | `SessionNotesService`: each session's open notes (12 at most, canonical paths, `SourceAccess.denied()`), note reads and writes (UTF-8, 2 MiB, atomic replace, a sha256 `version` so a changed or deleted file is a `409 note_changed` conflict, one lock per path), pasted images in `<note>.assets/` served only by relative links, and the saved text for **Extract**; routes in `api/session_notes.py` under `/api/files/notes` |
+| `notes_collection.py` | `NotesCollection`: the personal notes folder (the local `notes_dir` setting, else `<data dir>/notes`), **Use existing folder**, and **Move existing notes** (copy through a staging folder beside the target, re-point `session_notes` paths and save the setting in one transaction, then remove the originals; links are copied, never followed). `SessionFilesService.list_tree` also lists it, and `SessionFilesState.notes_collection` names it; file reads still need an attachment |
 | `note_edit.py` | `NoteEditService`: one AI edit of a note as a stream (`text`, then `done` or `error`), saved nowhere. Refuses bad input, models and oversized contexts before streaming; the model call runs in its own task, so a disconnect cancels it; route `POST /api/files/notes/edit` in `api/session_notes.py` |
 | `proposals.py` | Shared checks for saved Chat proposals, selected item IDs and outcome markers. Graph and settings services each check their own snapshots before applying changes. |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
@@ -424,7 +425,7 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
 
 - **Markdown notes:** the same desktop sessions have a **Notes** tab (`session_notes`, local only)
   that edits Markdown files on disk, opened with native dialogs (`DesktopNotePicker`),
-  **Edit in Notes**, or **New note here** on a folder in Files. A note is not an attachment and grants the tutor nothing. Saves send
+  **Edit in Notes**, or **New note** on a folder in the Notes or Files tree. Notes also lists the personal **My notes** folder (`notes_collection.py`). A note is not an attachment and grants the tutor nothing. Saves send
   the `version` last read; a mismatch is a conflict the learner settles. **Extract** reads the saved
   file and runs the graph's notes import (`import_notes_result`) under a name relative to home (or
   to `/` outside it), so its folders show in the sources sidebar; it never attaches the file.

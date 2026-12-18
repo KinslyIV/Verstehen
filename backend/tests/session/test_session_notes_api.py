@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from verstehen.app import create_app
 from verstehen.config import TOKEN_COOKIE, Settings, load_settings
 from verstehen.session.notes import MAX_OPEN_NOTES, note_version
+from verstehen.store.session_notes import SessionNotesStore
 
 VERIFY_TOKEN = "verify-token-" * 8
 PNG = base64.b64decode(
@@ -436,3 +438,225 @@ def test_create_note_in_folder_refuses_bad_names_and_protected_or_missing_folder
         json={"directory": str(protected), "name": "note"},
     )
     assert denied.status_code == 403
+
+
+def collection(client: TestClient) -> Path:
+    return Path(client.get("/api/files/notes/collection").json()["path"])
+
+
+def fill(root: Path) -> None:
+    """A collection with a nested note, an image beside a note, and links in and out."""
+    (root / "algebra" / "groups.assets").mkdir(parents=True)
+    (root / "algebra" / "groups.md").write_text("![](groups.assets/a.png)\n")
+    (root / "algebra" / "groups.assets" / "a.png").write_bytes(b"\x89PNG")
+    (root / "inbox.md").write_text("# Inbox\n")
+    (root / "shortcut.md").symlink_to("inbox.md")
+    outside = root.parent / "outside"
+    outside.mkdir(exist_ok=True)
+    (outside / "keep.md").write_text("outside\n")
+    (root / "outside-link").symlink_to(outside)
+
+
+def test_the_collection_defaults_to_the_notes_folder_in_app_data_and_is_listed_for_sessions(
+    client: TestClient, tmp_path: Path
+):
+    root = collection(client)
+    assert root == tmp_path / "data" / "notes"
+    assert root.is_dir()
+    assert client.get("/api/files/notes/collection").json()["is_default"] is True
+    (root / "first.md").write_text("# First\n")
+    session_id = new_session(client)
+    state = client.get(f"/api/files/sessions/{session_id}").json()
+    assert state["notes_collection"] == str(root)
+    assert state["attachments"] == []
+    tree = client.get(
+        f"/api/files/sessions/{session_id}/tree", params={"root": str(root)}
+    )
+    assert [entry["name"] for entry in tree.json()] == ["first.md"]
+
+
+def test_the_tutor_and_file_viewer_get_nothing_from_the_collection(client: TestClient):
+    root = collection(client)
+    (root / "private.md").write_text("secret\n")
+    session_id = new_session(client)
+    content = client.get(
+        f"/api/files/sessions/{session_id}/content",
+        params={"path": str(root / "private.md")},
+    )
+    assert content.status_code == 403
+
+
+def test_new_folders_are_created_at_any_depth_without_replacing_anything(
+    client: TestClient, home: Path
+):
+    root = collection(client)
+    created = client.post(
+        "/api/files/notes/folders", json={"directory": str(root), "name": "algebra"}
+    )
+    assert created.json()["path"] == str(root / "algebra")
+    nested = client.post(
+        "/api/files/notes/folders",
+        json={"directory": str(root / "algebra"), "name": "groups"},
+    )
+    assert Path(nested.json()["path"]).is_dir()
+    (root / "algebra" / "groups" / "keep.md").write_text("kept\n")
+    again = client.post(
+        "/api/files/notes/folders",
+        json={"directory": str(root / "algebra"), "name": "groups"},
+    )
+    assert again.status_code == 409
+    assert (root / "algebra" / "groups" / "keep.md").read_text() == "kept\n"
+    for bad in ("", "a/b", "..", "."):
+        refused = client.post(
+            "/api/files/notes/folders", json={"directory": str(root), "name": bad}
+        )
+        assert refused.status_code == 400
+    (home / ".ssh").mkdir()
+    protected = client.post(
+        "/api/files/notes/folders",
+        json={"directory": str(home / ".ssh"), "name": "keys"},
+    )
+    assert protected.status_code == 403
+
+
+def test_using_an_existing_folder_switches_and_leaves_the_previous_collection(
+    client: TestClient, home: Path, tmp_path: Path
+):
+    previous = collection(client)
+    (previous / "old.md").write_text("old\n")
+    chosen = home / "Documents" / "notes"
+    chosen.mkdir(parents=True)
+    used = client.post("/api/files/notes/collection/use", json={"path": str(chosen)})
+    assert used.json() == {"path": str(chosen), "is_default": False, "warning": None}
+    assert (previous / "old.md").read_text() == "old\n"
+    with notes_client(tmp_path) as restarted:
+        assert collection(restarted) == chosen
+
+
+@pytest.mark.parametrize(
+    "target", ["relative/notes", "{home}/missing", "{home}/.ssh", "{home}", "{data}"]
+)
+def test_using_a_folder_refuses_missing_protected_or_too_broad_places(
+    client: TestClient, home: Path, tmp_path: Path, target: str
+):
+    (home / ".ssh").mkdir()
+    path = target.format(home=home, data=tmp_path / "data")
+    refused = client.post("/api/files/notes/collection/use", json={"path": path})
+    assert refused.status_code in (400, 403, 404)
+    assert collection(client) == tmp_path / "data" / "notes"
+
+
+def test_moving_copies_everything_repoints_open_notes_and_removes_the_originals(
+    client: TestClient, home: Path, tmp_path: Path
+):
+    source = collection(client)
+    fill(source)
+    elsewhere = home / "elsewhere.md"
+    elsewhere.write_text("unrelated\n")
+    first, second = new_session(client), new_session(client)
+    open_notes(client, first, source / "algebra" / "groups.md", elsewhere)
+    open_notes(client, second, source / "inbox.md", active=source / "inbox.md")
+    target = home / "Notes"
+
+    moved = client.post("/api/files/notes/collection/move", json={"path": str(target)})
+
+    assert moved.json() == {"path": str(target), "is_default": False, "warning": None}
+    assert not source.exists()
+    assert (target / "algebra" / "groups.assets" / "a.png").read_bytes() == b"\x89PNG"
+    assert (target / "shortcut.md").readlink() == Path("inbox.md")
+    assert (target / "outside-link").is_symlink()
+    assert (tmp_path / "data" / "outside" / "keep.md").read_text() == "outside\n"
+    notes = client.get(f"/api/files/notes/sessions/{first}").json()["notes"]
+    assert [note["path"] for note in notes] == [
+        str(target / "algebra" / "groups.md"),
+        str(elsewhere),
+    ]
+    reopened = client.get(f"/api/files/notes/sessions/{second}").json()
+    assert reopened["active_path"] == str(target / "inbox.md")
+    assert not list(home.glob(".Notes.moving-*"))
+
+
+def test_moving_into_an_existing_empty_folder_works_but_never_overwrites(
+    client: TestClient, home: Path
+):
+    source = collection(client)
+    (source / "kept.md").write_text("kept\n")
+    busy = home / "busy"
+    busy.mkdir()
+    (busy / "theirs.md").write_text("theirs\n")
+    refused = client.post("/api/files/notes/collection/move", json={"path": str(busy)})
+    assert refused.status_code == 409
+    assert (busy / "theirs.md").read_text() == "theirs\n"
+    assert (source / "kept.md").read_text() == "kept\n"
+
+    empty = home / "empty"
+    empty.mkdir()
+    moved = client.post("/api/files/notes/collection/move", json={"path": str(empty)})
+    assert moved.status_code == 200
+    assert (empty / "kept.md").read_text() == "kept\n"
+
+
+def test_moving_refuses_folders_inside_or_around_the_collection(
+    client: TestClient, home: Path
+):
+    chosen = home / "chosen"
+    chosen.mkdir()
+    client.post("/api/files/notes/collection/use", json={"path": str(chosen)})
+    for target in (chosen, chosen / "inner", home / "notes-link"):
+        if target.name == "notes-link":
+            target.symlink_to(chosen / "inner", target_is_directory=True)
+        refused = client.post(
+            "/api/files/notes/collection/move", json={"path": str(target)}
+        )
+        assert refused.status_code == 400
+    assert collection(client) == chosen
+
+
+def test_a_failed_copy_moves_nothing(
+    client: TestClient, home: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = collection(client)
+    (source / "kept.md").write_text("kept\n")
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shutil, "copytree", fail)
+    refused = client.post(
+        "/api/files/notes/collection/move", json={"path": str(home / "Notes")}
+    )
+    assert refused.status_code == 403
+    assert not (home / "Notes").exists()
+    assert not list(home.glob(".Notes.moving-*"))
+    assert (source / "kept.md").read_text() == "kept\n"
+    assert collection(client) == source
+
+
+def test_a_failed_save_after_copying_keeps_the_originals_and_the_old_location(
+    client: TestClient, home: Path, monkeypatch: pytest.MonkeyPatch
+):
+    source = collection(client)
+    (source / "kept.md").write_text("kept\n")
+
+    async def fail(*args: object) -> None:
+        raise RuntimeError("database locked")
+
+    monkeypatch.setattr(SessionNotesStore, "move_root", fail)
+    with pytest.raises(RuntimeError):
+        client.post(
+            "/api/files/notes/collection/move", json={"path": str(home / "Notes")}
+        )
+    assert list((home / "Notes").iterdir()) == []
+    assert (source / "kept.md").read_text() == "kept\n"
+    assert collection(client) == source
+
+
+def test_show_folder_opens_the_collection_only_where_a_native_shell_exists(
+    client: TestClient, tmp_path: Path, home: Path
+):
+    assert client.post("/api/files/notes/collection/show").status_code == 503
+    (tmp_path / "desktop").mkdir()
+    with notes_client(tmp_path / "desktop", fake_note_picker="") as desktop:
+        assert desktop.post("/api/files/notes/collection/show").status_code == 204
+        picker = desktop.app.state.note_picker  # type: ignore[attr-defined]
+        assert picker.shown_folders == [str(collection(desktop))]

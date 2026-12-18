@@ -37,6 +37,8 @@ export class SessionFilesController {
 	attachments = $state.raw<AttachedItem[]>([]);
 	/** Roots read live from the session's folder chain; they cannot be detached here. */
 	inherited = $state.raw<InheritedItem[]>([]);
+	/** The learner's personal notes folder; listed in Notes only, never opened as a file tab. */
+	collection = $state<string | null>(null);
 	tabs = $state.raw<OpenFileTab[]>([]);
 	activePath = $state<string | null>(null);
 	treeOpen = $state(true);
@@ -77,6 +79,7 @@ export class SessionFilesController {
 			const state = await getSessionFiles(this.sessionId, this.lifetime.signal);
 			this.attachments = state.attachments;
 			this.inherited = state.inherited;
+			this.collection = state.notes_collection ?? null;
 			this.adoptViewerState(state);
 			this.loaded = true;
 		} catch (cause) {
@@ -104,6 +107,7 @@ export class SessionFilesController {
 				if (request !== this.rootRequests) return (await this.latestRootRefresh) ?? false;
 				this.attachments = state.attachments;
 				this.inherited = state.inherited;
+				this.collection = state.notes_collection ?? null;
 				this.dropTabsOutsideRoots();
 				this.forgetDirectoriesOutsideRoots();
 				if (this.refreshError && this.error === this.refreshError) this.error = null;
@@ -170,7 +174,7 @@ export class SessionFilesController {
 	}
 
 	private hasRoot(path: string): boolean {
-		return this.roots.some((root) => root.path === path);
+		return path === this.collection || this.roots.some((root) => root.path === path);
 	}
 
 	private forgetDirectoriesOutsideRoots(): void {
@@ -271,7 +275,7 @@ export class SessionFilesController {
 		this.directoryRequests.set(key, request);
 		const current = () =>
 			!this.lifetime.signal.aborted &&
-			this.roots.some((item) => item.path === root && item.exists) &&
+			(root === this.collection || this.roots.some((item) => item.path === root && item.exists)) &&
 			this.directories.get(key) === previous &&
 			this.directoryRequests.get(key) === request;
 		const rel = directory === root ? '' : directory.slice(root.length + 1);

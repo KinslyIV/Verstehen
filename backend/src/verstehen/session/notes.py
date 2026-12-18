@@ -170,9 +170,31 @@ class SessionNotesService:
 
     async def create_in_folder(self, directory: str, name: str) -> str | Refused:
         """Create an empty Markdown note inside an existing folder without path traversal."""
+        child = self._folder_child(directory, name)
+        if isinstance(child, Refused):
+            return child
+        if child.suffix.lower() not in MARKDOWN_SUFFIXES:
+            child = child.with_name(f"{child.name}.md")
+        return await self.create(str(child))
+
+    async def create_folder(self, directory: str, name: str) -> str | Refused:
+        """Create an empty folder inside an existing folder; an existing one is refused."""
+        child = self._folder_child(directory, name)
+        if isinstance(child, Refused):
+            return child
+        try:
+            await asyncio.to_thread(child.mkdir)
+        except FileExistsError:
+            return Refused(409, {"error": f"{child.name} already exists."})
+        except OSError:
+            return Refused(403, {"error": "That folder cannot be created there."})
+        return str(child)
+
+    def _folder_child(self, directory: str, name: str) -> Path | Refused:
+        """The path of a new entry named `name` directly inside the existing `directory`."""
         cleaned = name.strip()
         if not cleaned:
-            return Refused(400, {"error": "Enter a file name."})
+            return Refused(400, {"error": "Enter a name."})
         if (
             "/" in cleaned
             or "\\" in cleaned
@@ -180,19 +202,17 @@ class SessionNotesService:
             or cleaned.strip(".") == ""
             or cleaned.lower() in MARKDOWN_SUFFIXES
         ):
-            return Refused(400, {"error": "Enter a valid file name without folders."})
+            return Refused(400, {"error": "Enter a valid name without folders."})
         folder = Path(directory)
         if not folder.is_absolute():
             return Refused(400, {"error": "The folder path must be absolute."})
         real_folder = real_path(folder)
         access = self._access()
         if access.denied(folder) or access.denied(real_folder):
-            return Refused(403, {"error": "That note is in a protected location."})
+            return Refused(403, {"error": "That folder is in a protected location."})
         if not real_folder.is_dir():
             return Refused(404, {"error": "That folder no longer exists."})
-        if Path(cleaned).suffix.lower() not in MARKDOWN_SUFFIXES:
-            cleaned = f"{cleaned}.md"
-        return await self.create(str(real_folder / cleaned))
+        return real_folder / cleaned
 
     async def read(self, path: str) -> NoteContent | Refused:
         real = self.note_path(path)
