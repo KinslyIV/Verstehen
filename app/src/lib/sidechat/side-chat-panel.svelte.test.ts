@@ -367,7 +367,7 @@ test('a_reverted_side_question_replaces_its_threads_unsent_draft_after_a_warning
 	await screen.getByRole('button', { name: 'Revert', exact: true }).click();
 	await expect.element(screen.getByText('Because')).not.toBeInTheDocument();
 	const field = screen.getByRole('textbox', { name: 'Side question' });
-	await expect.element(field).toHaveValue('Why?');
+	await expect.element(field).toHaveTextContent('Why?');
 	await expect.element(field).toHaveFocus();
 	await expect.element(screen.getByTestId('side-pending-quote')).toHaveTextContent('The passage');
 	expect(feed.images.uploaded).toEqual([sent]);
