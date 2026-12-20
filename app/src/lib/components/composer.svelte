@@ -124,9 +124,7 @@
 	</button>
 {/snippet}
 
-<div
-	class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-5 max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
->
+<div class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-0 max-md:px-3">
 	{#if queuedSteers.length}<div
 			data-testid="queued-steers"
 			class="flex flex-col items-end gap-0.5 pr-4 pb-1"

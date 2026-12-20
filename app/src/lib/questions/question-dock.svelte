@@ -485,7 +485,7 @@
 {/snippet}
 
 <div
-	class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 px-6 pt-2 pb-6 transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
+	class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 px-6 pt-2 pb-0 transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:px-3"
 	bind:this={root}
 >
 	<div bind:this={viewport} data-dock-viewport="" class="overscroll-contain">
