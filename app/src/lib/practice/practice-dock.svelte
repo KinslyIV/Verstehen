@@ -169,17 +169,14 @@
 	});
 </script>
 
-<div
-	bind:this={root}
-	class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-6 max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
->
+<div bind:this={root} class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-0 max-md:px-3">
 	<div bind:this={viewport} data-dock-viewport="" class="overscroll-contain">
 		<div bind:this={body}>
 			{#if !expanded}
 				<Button
 					variant="outline"
 					data-testid="practice-dock-bar"
-					class="w-full justify-start gap-3 rounded-xl bg-card"
+					class="pointer-events-auto w-full justify-start gap-3 rounded-xl bg-card shadow-sm"
 					onclick={onexpand}
 				>
 					<span class="text-xs font-medium text-muted-foreground">Problem</span>
@@ -199,7 +196,7 @@
 				bind:this={card}
 				hidden={!expanded}
 				data-testid="practice-dock"
-				class="rounded-xl border bg-card shadow-sm"
+				class="pointer-events-auto rounded-xl border bg-card shadow-md"
 			>
 				<div class="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
 					<div

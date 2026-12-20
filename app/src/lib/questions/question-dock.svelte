@@ -485,13 +485,16 @@
 {/snippet}
 
 <div
-	class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 px-6 pt-2 pb-6 transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
+	class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 px-6 pt-2 pb-0 transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:px-3"
 	bind:this={root}
 >
 	<div bind:this={viewport} data-dock-viewport="" class="overscroll-contain">
 		<div bind:this={body}>
 			{#if requiresReveal}
-				<InputGroup.Root class="mb-2 bg-card" data-testid="reading-thinking-field">
+				<InputGroup.Root
+					class="pointer-events-auto mb-2 bg-card shadow-sm"
+					data-testid="reading-thinking-field"
+				>
 					<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 						Thinking while reading
 					</InputGroup.Addon>
@@ -514,7 +517,7 @@
 				<Button
 					variant="outline"
 					data-testid="teach-check-reveal"
-					class="h-auto w-full justify-start gap-3 rounded-xl bg-card px-4 py-3"
+					class="pointer-events-auto h-auto w-full justify-start gap-3 rounded-xl bg-card px-4 py-3 shadow-sm"
 					onclick={openQuestion}
 				>
 					<span
@@ -536,7 +539,7 @@
 				<Button
 					variant="outline"
 					data-testid="question-dock-bar"
-					class="w-full justify-start gap-3 rounded-xl bg-card"
+					class="pointer-events-auto w-full justify-start gap-3 rounded-xl bg-card shadow-sm"
 					onclick={openQuestion}
 				>
 					<span class="text-xs font-medium text-muted-foreground">{label}</span>
@@ -559,7 +562,7 @@
 				bind:this={card}
 				data-testid="question-dock"
 				data-question-layout={arrangement}
-				class="relative rounded-xl border bg-card shadow-sm"
+				class="pointer-events-auto relative rounded-xl border bg-card shadow-md"
 			>
 				<div class="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
 					<div
