@@ -67,7 +67,7 @@
 {#if stats}
 	<div
 		data-testid="stats-bar"
-		class="mx-auto -mt-3 flex w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 items-center px-7 pb-2 text-xs text-muted-foreground transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:-mt-1 max-md:px-4 max-md:pb-[calc(0.5rem+var(--safe-bottom))]"
+		class="mx-auto -mt-3 flex w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 items-center px-6 pb-2 text-xs text-muted-foreground transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:-mt-1 max-md:px-3 max-md:pb-[calc(0.5rem+var(--safe-bottom))]"
 	>
 		<Popover.Root>
 			<Popover.Trigger>
@@ -76,7 +76,7 @@
 						{...props}
 						type="button"
 						data-testid="stats-summary"
-						class="flex min-w-0 items-center gap-1.5 tabular-nums transition-colors hover:text-foreground coarse:min-h-11"
+						class="pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-md border border-border/60 bg-card/95 px-2 py-0.5 tabular-nums shadow-sm backdrop-blur-sm transition-colors hover:text-foreground coarse:min-h-11"
 					>
 						<span data-testid="stats-context">{context}</span>
 						<span aria-hidden="true">·</span>

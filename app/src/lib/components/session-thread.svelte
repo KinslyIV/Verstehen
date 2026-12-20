@@ -712,7 +712,7 @@
 					aria-label="Scroll to bottom"
 					variant="outline"
 					size="icon"
-					class="rounded-full shadow-lg ring-1 ring-foreground/10 data-[direction=end]:bottom-[calc(var(--dock-height)+2.5rem)]"
+					class="rounded-full bg-card shadow-lg ring-1 ring-foreground/10 data-[direction=end]:bottom-[calc(var(--dock-height)+2.5rem)] dark:bg-card"
 				/>
 			</Scroller.Root>
 		</Scroller.Provider>
@@ -790,44 +790,48 @@
 				bind:this={dockBlock}
 				bind:clientHeight={dockHeight}
 				{@attach forwardDockWheel(() => viewport)}
-				class="pointer-events-auto relative bg-background"
+				class="pointer-events-none relative"
 				style:--verstehen-dock-max={wideDock
 					? `min(${WIDE_DOCK_REM}rem, var(--verstehen-transcript-max, 100%))`
 					: undefined}
 			>
-				<div
-					aria-hidden="true"
-					class="pointer-events-none absolute inset-x-0 bottom-full h-px bg-border"
-				></div>
 				{#if folderNotice}<div
 						role="status"
 						data-testid="session-folder-notice"
-						class="mx-auto flex w-full max-w-[var(--verstehen-dock-max,48rem)] items-center justify-between gap-3 px-6 pb-1 text-xs text-muted-foreground max-md:px-4"
+						class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] px-6 pb-2 max-md:px-4"
 					>
-						<span>{folderNotice}</span>
-						<Button
-							variant="ghost"
-							size="xs"
-							onclick={() => {
-								folderNotice = null;
-								clearOpeningNotice(id);
-							}}
+						<div
+							class="pointer-events-auto flex items-center justify-between gap-3 rounded-lg border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur-sm"
 						>
-							Dismiss
-						</Button>
+							<span>{folderNotice}</span>
+							<Button
+								variant="ghost"
+								size="xs"
+								onclick={() => {
+									folderNotice = null;
+									clearOpeningNotice(id);
+								}}
+							>
+								Dismiss
+							</Button>
+						</div>
 					</div>{/if}
 				{#if controller.error}<div
 						role="alert"
-						class="mx-auto flex w-full max-w-[var(--verstehen-dock-max,48rem)] items-center gap-3 px-6 text-sm text-destructive max-md:px-4"
+						class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] px-6 pb-2 max-md:px-4"
 					>
-						<span>{controller.error}</span>{#if !pending && !controller.retryBlocked}<Button
-								variant="outline"
-								size="sm"
-								disabled={controller.busy || controller.compacting}
-								onclick={() => void controller.send('retry')}
-							>
-								Retry
-							</Button>{/if}
+						<div
+							class="pointer-events-auto flex items-center gap-3 rounded-lg border border-destructive/30 bg-card/95 px-3 py-1.5 text-sm text-destructive shadow-sm backdrop-blur-sm"
+						>
+							<span>{controller.error}</span>{#if !pending && !controller.retryBlocked}<Button
+									variant="outline"
+									size="sm"
+									disabled={controller.busy || controller.compacting}
+									onclick={() => void controller.send('retry')}
+								>
+									Retry
+								</Button>{/if}
+						</div>
 					</div>{/if}
 				{#if pending}
 					{#key pending.key}

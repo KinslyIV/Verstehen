@@ -125,14 +125,14 @@
 {/snippet}
 
 <div
-	class="mx-auto w-full max-w-3xl shrink-0 p-6 max-md:p-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
+	class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-5 max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
 >
 	{#if queuedSteers.length}<div
 			data-testid="queued-steers"
 			class="flex flex-col items-end gap-0.5 pr-4 pb-1"
 		>
 			{#each queuedSteers as steer (steer.id)}<div
-					class="group/revert flex items-center gap-1 outline-none"
+					class="group/revert pointer-events-auto flex items-center gap-1 rounded-md bg-background/85 px-2 py-0.5 backdrop-blur-sm outline-none"
 					tabindex="-1"
 				>
 					{#if onrevertsteer}<RevertButton
@@ -145,7 +145,7 @@
 				</div>{/each}
 		</div>{/if}
 	<InputGroup.Root
-		class="rounded-xl border-border bg-card p-2 shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+		class="pointer-events-auto rounded-xl border-border bg-card p-2 shadow-md has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
 		onpaste={(event) => pasteImages(event, attach, (message) => (images.notice = message))}
 		ondragover={dragOverFiles}
 		ondrop={(event) => {

@@ -14,7 +14,7 @@ are Verstehen features. These changes do not change sync or grant the tutor addi
 | 1A | Soft corners | Use consistent softly rounded actions and chips, including Pick nodes, graph actions and model selection. Keep round radios and square checkboxes. |
 | 2A | Subtle color | Pair restrained red and green feedback with icons and explicit labels for the learner’s selection and correct answer. Keep missed correct answers readable and ungraded selections neutral. |
 | 3A | Neutral slider | Show the confidence percentage beside the slider and label it “Your confidence” after submission. |
-| 4B | Fine divider | Replace the gradient above the dock with a thin divider and opaque background. |
+| 4 | Floating dock | Remove the gradient, full-width divider and opaque backdrop cover so the composer, question and practice cards float directly over the chat transcript. |
 | 5A | Outlined options | Give each answer a visible border and distinguish the selection with a neutral fill and selection marker before grading. |
 | 6B | Inset panel | Present the existing explanation in a subtly shaded, collapsible panel labelled “Explanation” with a chevron. Preserve when it can be revealed. |
 | 7A | Model visible | Keep the model selector beside Submit on small screens. Allow room for the confidence control and thinking field by hiding desktop shortcut hints on touch screens. |
