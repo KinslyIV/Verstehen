@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, X } from '@lucide/svelte';
+	import { Check, ChevronRight, X } from '@lucide/svelte';
 	import type { QuestionAnswer } from '#lib/api/client.js';
 	import { adaptiveQuestionLayout } from '#lib/layout/adaptive-question-layout.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
@@ -9,7 +9,9 @@
 	import { questionLabel, type Question } from './question-core.js';
 	import { QuestionColumns } from './question-layout.svelte.js';
 	import ReferenceCard from '#lib/references/reference-card.svelte';
+	import MessageImages from '#lib/session/message-images.svelte';
 	import ToolContent from './tool-content.svelte';
+	import LearnerMarkdown from '#lib/markdown/learner-markdown.svelte';
 
 	let {
 		answer: saved,
@@ -77,7 +79,7 @@
 		class="mb-3 border-l pl-3 text-sm text-muted-foreground"
 	>
 		<summary class="cursor-pointer text-xs font-medium">YOUR THINKING</summary>
-		<p class="mt-2 whitespace-pre-wrap">{answer.reading_thinking}</p>
+		<LearnerMarkdown content={answer.reading_thinking} class="mt-2" />
 	</details>
 {/if}
 
@@ -144,13 +146,12 @@
 								class={cn(
 									'flex items-center gap-2 rounded-lg border px-3 py-1.5',
 									key
-										? 'border-green-600/50'
+										? 'border-green-600/40 bg-green-500/5'
 										: picked &&
 												(quiz
-													? 'border-destructive/50 bg-destructive/5'
-													: 'border-primary bg-accent'),
-									key && picked && 'bg-green-500/10',
-									!picked && 'text-muted-foreground'
+													? 'border-destructive/40 bg-destructive/5'
+													: 'border-foreground/30 bg-accent'),
+									!picked && !key && 'text-muted-foreground'
 								)}
 							>
 								{#if letter}<span
@@ -170,13 +171,30 @@
 										aria-label="Incorrect selection"
 										class="size-3.5 shrink-0 text-destructive"
 									/>{/if}
-								<div class="min-w-0" data-answered-option-label="">
+								<div class="min-w-0 flex-1" data-answered-option-label="">
 									<ToolContent content={option.label} />
 									{#if description}<ToolContent
 											content={description}
 											class="text-xs text-muted-foreground"
 										/>{/if}
 								</div>
+								{#if picked || key}<span
+										class={cn(
+											'shrink-0 text-[0.65rem] font-medium tracking-wide uppercase select-none',
+											key
+												? 'text-green-700 dark:text-green-400'
+												: quiz
+													? 'text-destructive'
+													: 'text-muted-foreground'
+										)}
+										data-testid="answered-option-tag"
+									>
+										{picked && key
+											? 'Your answer · correct'
+											: key
+												? 'Correct answer'
+												: 'Your answer'}
+									</span>{/if}
 							</div>
 						{/each}
 						{#if answer.other}<div
@@ -186,9 +204,18 @@
 							</div>{/if}
 					</div>
 				{/if}
-				{#if answer.text}<div class="whitespace-pre-wrap">“{answer.text}”</div>{/if}
+				{#if answer.text}<LearnerMarkdown content={answer.text} />{/if}
+				{#if !answer.options?.length && answer.images?.length}<MessageImages
+						images={answer.images}
+						align="start"
+					/>{/if}
 				{#if quiz && answer.confidence != null}
 					<div class="flex items-center gap-3" data-testid="answered-confidence">
+						<span
+							class="shrink-0 text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
+						>
+							Your confidence
+						</span>
 						<ConfidenceRail value={answer.confidence} class="min-w-0 flex-1" />
 						<span class="w-10 text-right font-mono text-xs text-muted-foreground">
 							{answer.confidence}%
@@ -203,29 +230,38 @@
 		{#if thinking}
 			<details class="border-l pl-3 text-muted-foreground">
 				<summary class="cursor-pointer text-xs font-medium uppercase">Your thinking</summary>
-				<p class="mt-2 whitespace-pre-wrap">{thinking}</p>
+				<LearnerMarkdown content={thinking} class="mt-2" />
 			</details>
 		{/if}
+		{#if answer.options?.length && answer.images?.length}<MessageImages
+				images={answer.images}
+				align="start"
+			/>{/if}
 		{#if answer.references?.length}<div class="flex flex-col items-start gap-1">
 				{#each answer.references as reference, index (index)}<ReferenceCard {reference} />{/each}
 			</div>{/if}
 		{#if quiz && answer.explanation}
-			<button
-				type="button"
-				aria-expanded={whyOpen}
-				class="self-start text-xs font-medium text-muted-foreground hover:text-foreground"
-				onclick={() => (whyOpen = !whyOpen)}
-			>
-				{whyOpen ? 'Hide why' : 'Why'}
-			</button>
-			{#if whyOpen}<div
-					class="rounded-lg bg-muted p-3 text-muted-foreground"
-					data-testid="answered-why"
-					data-source-entry-id={entryId}
+			<div class="rounded-lg bg-muted/60">
+				<button
+					type="button"
+					aria-expanded={whyOpen}
+					class="flex w-full items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase hover:text-foreground"
+					onclick={() => (whyOpen = !whyOpen)}
 				>
-					<span class="font-medium select-none">Why:</span>
-					<ToolContent content={answer.explanation} class="inline [&>p:first-child]:inline" />
-				</div>{/if}
+					<ChevronRight
+						class={cn('size-3.5 transition-transform', whyOpen && 'rotate-90')}
+						aria-hidden="true"
+					/>
+					Explanation
+				</button>
+				{#if whyOpen}<div
+						class="px-3 pb-3 text-muted-foreground"
+						data-testid="answered-why"
+						data-source-entry-id={entryId}
+					>
+						<ToolContent content={answer.explanation} />
+					</div>{/if}
+			</div>
 		{/if}
 		{#if answer.kind === 'explain' && answer.committed}
 			<div

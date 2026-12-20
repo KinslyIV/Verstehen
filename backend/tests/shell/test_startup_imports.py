@@ -83,6 +83,17 @@ assert "acp" not in sys.modules, "acp loaded on adapter import"
     _run_python(code, tmp_path)
 
 
+def test_the_codex_provider_loads_no_heavy_modules(tmp_path: Path):
+    code = f"""
+import sys
+import verstehen.providers.codex.model
+
+loaded = [name for name in {HEAVY_MODULES!r} if name in sys.modules]
+assert not loaded, f"Heavy modules loaded by the Codex provider: {{loaded}}"
+"""
+    _run_python(code, tmp_path)
+
+
 def test_cli_main_startup_and_health_defer_heavy_imports(tmp_path: Path):
     stderr_log = tmp_path / "importtime.log"
     env = {

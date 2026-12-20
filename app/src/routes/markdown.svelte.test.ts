@@ -55,11 +55,11 @@ test('hardening_removes_scripts_events_unsafe_links_and_all_images', async () =>
 	expect(document.body.textContent).not.toContain('alert(1)');
 });
 
-test('learner_text_keeps_whitespace_and_markdown_literal', async () => {
-	const content = '**literal**\n  <b>text</b> $a$';
-	await render(Learner, { content });
-	expect(document.querySelector('[data-slot="message-content"]')?.textContent).toBe(content);
-	expect(document.querySelectorAll('strong, b, .katex')).toHaveLength(0);
+test('learner_text_renders_markdown_through_the_sanitized_pipeline', async () => {
+	await render(Learner, { content: '**bold** $a$ <img src=x onerror="alert(1)">' });
+	await expect.poll(() => document.querySelector('strong')?.textContent).toBe('bold');
+	await expect.poll(() => document.querySelectorAll('.katex').length).toBeGreaterThan(0);
+	expect(document.querySelector('[onerror]')).toBeNull();
 });
 
 for (const theme of ['dark', 'light'] as const)
@@ -202,7 +202,7 @@ test('mermaid_updates_colors_in_place_when_the_theme_changes', async () => {
 	expect(getComputedStyle(svg).color).not.toBe(darkColor);
 });
 
-test('block_controls_copy_literal_code_tex_and_markdown_table', async () => {
+test('block_controls_copy_literal_code_display_math_and_markdown_table', async () => {
 	const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
 	const source = 'const a = 1;\nconst b = 2;';
 	const screen = await render(Assistant, {
@@ -213,7 +213,7 @@ test('block_controls_copy_literal_code_tex_and_markdown_table', async () => {
 	await page.getByRole('button', { name: 'Copy code', exact: true }).click();
 	expect(copy).toHaveBeenLastCalledWith(source);
 	await page.getByRole('button', { name: 'Copy TeX', exact: true }).click();
-	expect(copy).toHaveBeenLastCalledWith('x^2');
+	expect(copy).toHaveBeenLastCalledWith('$$\nx^2\n$$');
 	await page.getByRole('button', { name: 'Copy table', exact: true }).click();
 	expect(copy).toHaveBeenLastCalledWith('| a | b |\n| --- | --- |\n| 1 | 2 |');
 	await screen.rerender({ content: '```unknown-language noLineNumbers\n' + source + '\n```' });
@@ -239,6 +239,148 @@ test('copy_table_preserves_katex_math_and_inline_code_without_duplicating_text',
 		].join('\n')
 	);
 	copy.mockRestore();
+});
+
+test('copied_display_math_renders_again_as_display_math', async () => {
+	const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+	const screen = await render(Assistant, { content: '$$\n\\int_0^1 x^2\\,dx\n$$' });
+	await page.getByRole('button', { name: 'Copy TeX', exact: true }).click();
+	const copied = copy.mock.lastCall![0];
+	expect(copied).toBe('$$\n\\int_0^1 x^2\\,dx\n$$');
+	await screen.rerender({ content: copied });
+	expect(document.querySelectorAll('.katex-display')).toHaveLength(1);
+	copy.mockRestore();
+});
+
+test('mermaid_copies_its_whole_fence_including_info_string_meta', async () => {
+	const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+	const markdown = '```mermaid title="Proof chart"\nflowchart LR\nAlpha --> Beta\n```';
+	await render(Assistant, { content: markdown });
+	await expect.poll(() => document.querySelector('[data-testid="md-mermaid"] svg')).toBeTruthy();
+	await page.getByRole('button', { name: 'Copy diagram source', exact: true }).click();
+	expect(copy).toHaveBeenLastCalledWith(markdown);
+	copy.mockRestore();
+});
+
+test('mermaid_copy_outruns_backtick_fences_in_its_source', async () => {
+	const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+	await render(Assistant, { content: '````mermaid\ngraph LR\n  A --> B\n```\n````' });
+	await expect.element(page.getByRole('button', { name: 'Copy diagram source' })).toBeVisible();
+	await page.getByRole('button', { name: 'Copy diagram source', exact: true }).click();
+	expect(copy).toHaveBeenLastCalledWith('````mermaid\ngraph LR\n  A --> B\n```\n````');
+	copy.mockRestore();
+});
+
+test('copy_table_keeps_inline_formatting_links_and_alignment', async () => {
+	const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+	const table = [
+		'| Expression | New objects | Shared with the original |',
+		'| :--- | :---: | ---: |',
+		'| `a.copy()`, `a[:]` | the **outer list** | *every* ~~old~~ element |',
+		'| $x^2$ | [Guide](https://example.com/guide) | a\\|b snake\\_case |'
+	].join('\n');
+	const screen = await render(Assistant, { content: table });
+	await page.getByRole('button', { name: 'Copy table', exact: true }).click();
+	const copied = copy.mock.lastCall![0];
+	expect(copied).toBe(table.replace('snake\\_case', 'snake_case'));
+	await screen.rerender({ content: copied });
+	expect(document.querySelector('td strong')?.textContent).toBe('outer list');
+	expect(document.querySelector('td em')?.textContent).toBe('every');
+	expect(document.querySelector('td del')?.textContent).toBe('old');
+	expect(document.querySelector('td a')?.getAttribute('href')).toBe('https://example.com/guide');
+	copy.mockRestore();
+});
+
+test('mermaid_expand_opens_the_diagram_full_window', async () => {
+	await render(Assistant, { content: '```mermaid\ngraph LR\n  A --> B\n```' });
+	await page.getByRole('button', { name: 'Expand diagram' }).click();
+	const zoomed = page.getByTestId('md-mermaid-zoomed');
+	await expect.element(zoomed).toBeVisible();
+	const box = zoomed.element().getBoundingClientRect();
+	expect(box.width).toBe(window.innerWidth);
+	expect(box.height).toBe(window.innerHeight);
+	await page.getByRole('button', { name: 'Close zoomed view' }).click();
+	await expect.element(zoomed).not.toBeInTheDocument();
+});
+
+test('expanded_mermaid_zooms_pans_and_fits_back', async () => {
+	await render(Assistant, { content: '```mermaid\ngraph LR\n  A --> B\n```' });
+	await page.getByRole('button', { name: 'Expand diagram' }).click();
+	const view = page.getByTestId('md-mermaid-view').element() as HTMLElement;
+	const zoomOf = () => Number(view.dataset.zoom);
+	await expect.poll(zoomOf).toBeGreaterThan(0.02);
+	const fitted = zoomOf();
+	await page.getByRole('button', { name: 'Zoom in' }).click();
+	await expect.poll(zoomOf).toBeCloseTo(Math.min(4, fitted * 1.25));
+	const region = page.getByRole('region', { name: /Diagram viewport/ }).element() as HTMLElement;
+	Object.assign(region, { setPointerCapture() {} });
+	const zoomed = view.style.transform;
+	const fire = (type: string, x: number) =>
+		region.dispatchEvent(
+			new PointerEvent(type, { bubbles: true, button: 0, pointerId: 3, clientX: x, clientY: 50 })
+		);
+	fire('pointerdown', 50);
+	fire('pointermove', 90);
+	await expect.poll(() => view.style.transform).not.toBe(zoomed);
+	const zoomInButton = page.getByRole('button', { name: 'Zoom in' }).element() as HTMLElement;
+	zoomInButton.dispatchEvent(
+		new WheelEvent('wheel', {
+			bubbles: true,
+			cancelable: true,
+			deltaY: -200,
+			clientX: 10,
+			clientY: 10
+		})
+	);
+	await expect.poll(zoomOf).toBeGreaterThan(fitted * 1.25);
+	const afterControlsWheel = zoomOf();
+	const closeButton = page
+		.getByRole('button', { name: 'Close zoomed view' })
+		.element() as HTMLElement;
+	closeButton.dispatchEvent(
+		new WheelEvent('wheel', {
+			bubbles: true,
+			cancelable: true,
+			deltaY: -200,
+			clientX: 10,
+			clientY: 10
+		})
+	);
+	await expect.poll(zoomOf).toBeGreaterThan(afterControlsWheel);
+	await page.getByRole('button', { name: 'Fit diagram to screen' }).click();
+	await expect.poll(zoomOf).toBe(fitted);
+	await page.getByRole('button', { name: 'Zoom out' }).click();
+	expect(zoomOf()).toBe(fitted);
+});
+
+test('expanded_mermaid_uses_distinct_svg_ids_from_inline_diagram', async () => {
+	await render(Assistant, { content: '```mermaid\nsankey-beta\nA,B,10\nB,C,5\n```' });
+	await page.getByRole('button', { name: 'Expand diagram' }).click();
+	const view = page.getByTestId('md-mermaid-view').element() as HTMLElement;
+	const inlineIds = [
+		...document.querySelectorAll('[data-testid="md-mermaid"] > .diagram [id]')
+	].map((el) => el.id);
+	const zoomedIds = [...view.querySelectorAll('[id]')].map((el) => el.id);
+	expect(inlineIds.length).toBeGreaterThan(0);
+	expect(zoomedIds.length).toBe(inlineIds.length);
+	for (const id of zoomedIds) expect(inlineIds).not.toContain(id);
+});
+
+test('expanded_mermaid_keeps_last_valid_svg_during_malformed_streaming_update', async () => {
+	const screen = await render(Assistant, {
+		content: '```mermaid\ngraph LR\n  A --> B',
+		streaming: true
+	});
+	await expect.poll(() => document.querySelector('[data-testid="md-mermaid"] svg')).toBeTruthy();
+	await page.getByRole('button', { name: 'Expand diagram' }).click();
+	const view = page.getByTestId('md-mermaid-view');
+	await expect.element(view).toBeVisible();
+	await screen.rerender({
+		content: '```mermaid\ngraph LR\n  A --> B["',
+		streaming: true
+	});
+	await expect.element(view).toBeVisible();
+	expect(view.element().querySelector('svg')).toBeTruthy();
 });
 
 test('mermaid_streaming_updates_render_latest_source_and_recover_after_error', async () => {

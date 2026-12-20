@@ -45,11 +45,12 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
 
 - **Sessions and their content:** sessions, entries, side threads and exchanges, artifact views
   (figure invert switches), usage, and **finished** jobs (`done` or `error`; a running job stays with
-  the device running it).
+  the device running it), and **rewinds** (the ids each one deleted).
 - **The knowledge graph:** every ledger table, node positions, and sidebar folder placements.
   A folder's instructions travel in its `graph_source_folders` payload (left out when absent);
   migration 0024 is empty and makes peers without them refuse the handshake.
-- **Settings in `SYNCED_SETTINGS_KEYS`:** graph, agent (including the prompt switches), background,
+- **Settings in `SYNCED_SETTINGS_KEYS`:** graph, agent (including the prompt switches), background
+  (including `codex`; migration 0025 is empty so older peers refuse the handshake),
   tools, worker concurrency, search engine, quizzing, compaction limit.
 - **Prompt override files** under `<data dir>/prompts/` (regular `.md` files only; symlinks are
   skipped).
@@ -58,6 +59,7 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
   agent conversations, and transcripts stay on the laptop that made it. See
   [store](store.md).
 - **Never synced:** `credentials.json` (account tokens and the sync token), the Claude Code login,
+  `<data dir>/codex/` (the private Codex home and login),
   any setting not in the list above (file access, demo browser, terminal), the saved model catalog,
   plugins and their data, session files and viewer state, and per-browser UI state in
   `localStorage`.
@@ -74,8 +76,12 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
   1. Retry any deferred sessions, and record prompt files changed on disk since the last scan.
   2. Pull pages from `GET /api/sync/pull?since=<cursor>` until `has_more` is false: download missing
      image blobs first, then apply the page in one transaction and advance the cursor.
-  3. Push unpushed rows in batches: upload referenced blobs first, then `POST /api/sync/push`. The
-     server answers with each change's `server_seq`, and the laptop marks those rows pushed.
+  3. Push unpushed rows in batches. Upload referenced blobs first, then send the laptop's
+     `pulled_seq` with each `POST /api/sync/push`. The server checks for unseen changes inside
+     the write transaction. If another device changed that session's history after the pull,
+     it defers that session for the next pull and accepts unrelated sessions. Each accepted
+     change gets a `server_seq`. Pulls also return `accepted_changes` so a lost push response
+     can be reconciled before the laptop checks for conflicts.
 - **Three triggers start a cycle:** a local write, a `sync-changed` event on the laptop's long-lived
   `GET /api/events` stream to the server (reconnecting after 5, 15, 30, then 60 s), and a fallback
   timer. One loop waits for local writes to settle for 0.3 s or for the 60 s deadline,
@@ -94,14 +100,29 @@ content queries. Entries, side chats and usage use their existing store writers.
 - **Append-only rows merge:** entries, side threads and exchanges, usage, and graph ledger rows are
   inserted if absent, so both devices' additions survive.
 - **Mutable rows take the latest the server received** (the session row, settings,
-  artifact views, graph positions, folder placements, prompt overrides). `sync_versions` remembers
+  artifact views, a side thread's **Send to main** choice, graph positions, folder placements,
+  prompt overrides). `sync_versions` remembers
   each row's last applied `server_seq`, and an older one is ignored.
 - **A session written on two devices while offline is forked, not merged.** When a pull brings new
   entries (or a delete) for a session that still has unpushed local entries, the laptop first copies
   its own timeline to a new session titled `<Title> (Laptop copy)`, then applies the remote changes
   to the original. The laptop's pending title and model changes still sync on the original ID
   using normal last-writer rules, rather than restoring an earlier title from a separate snapshot.
+  So does a pending **Send to main** change on a side thread that was already synced.
   The conversations have distinct IDs even if their titles are similar.
+- **A rewind is one change listing the ids it deletes**, so it is never half applied. Each device
+  deletes them, records tombstones and clears their `sync_log` payloads to `{}`, including late
+  pushes. Sequence numbers remain stable. Outcomes of surviving proposals stay with their cards.
+  A laptop with an unpushed rewind skips remote entries that continue the deleted history when
+  the server will set them aside. Concurrent replacements of the same lesson message use the
+  ordinary Laptop copy. A conflict confined to a side thread preserves the alternative in a
+  Conflict copy and keeps unrelated threads intact. Usage stays with the original session.
+  A local decision for a surviving proposal follows the pulled entries and syncs without
+  forcing a copy. If both devices decided the same proposal, the original keeps the server
+  decision and a Laptop copy preserves the local one.
+- **Before applying a lesson rewind**, push and pull stop extraction for that session and block
+  new runs until the transaction finishes. If extraction is still stopping after ten seconds,
+  sync defers that session. Already committed graph batches stay in place.
 - **Deletes win and stay deleted.** A session delete leaves a tombstone, so late rows for it are
   ignored on every device; its stored `sync_log` rows are hidden on read, not deleted, so origin
   sequence numbers never repeat. A folder deleted on one device while another moved something into
@@ -155,7 +176,8 @@ time):
 - **An interrupted run leaves the lock and backups in place** on purpose, and later installs refuse
   until they are cleared over SSH, so the only good backup is never overwritten.
 - **Server ChatGPT sign-in** runs the ChatGPT login on the server through a temporary SSH tunnel of
-  port 1455, so the browser on the laptop completes it. Claude Code on the server is installed and
-  signed in by hand.
+  port 1455, so the browser on the laptop completes it. **Server Codex sign-in** proxies
+  `chatgptDeviceCode` (`/api/server/accounts/codex*`) directly over `ServerProxy` with no SSH
+  tunnel. Claude Code on the server is installed and signed in by hand.
 
 **Chat graph edits:** migration 0021 gates the new `graph-proposal-outcome` marker against older peers. Edited identities and rewritten merge rows use the existing fresh-sync-id plus tombstone replacement path; two-device tests check convergence and identity-before-links ordering. A late new link targeting a removed logical node can still recreate a half-node because the protocol tombstones sync ids only; this remains a documented limitation requiring a separate decision.

@@ -438,7 +438,10 @@ def test_a_plugins_folder_that_is_a_file_is_reported_and_the_app_still_starts(
     with TestClient(app, base_url="http://localhost") as client:
         assert client.get("/api/health").status_code == 200
         listed = client.get("/api/plugins").json()
-        assert [plugin["id"] for plugin in listed["plugins"]] == ["mcp-servers"]
+        assert [plugin["id"] for plugin in listed["plugins"]] == [
+            "drawing-pad",
+            "mcp-servers",
+        ]
         assert "Cannot read the plugins folder" in listed["error"]
         refreshed = client.post("/api/plugins/refresh").json()
         assert "Cannot read the plugins folder" in refreshed["error"]

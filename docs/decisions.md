@@ -14,6 +14,111 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Permanent rewind ([plan](plans/revert-chat-answers.md)):**
+
+- **A rewind syncs as one change that lists the deleted ids** (entity `rewind`, table
+  `session_rewinds`). Alternative: one delete per entry, side thread and job. Those could be split
+  over two pages or batches and leave a half-deleted lesson on the other device. Consequence:
+  migration 0029, so a paired server must be updated before sync resumes; the row is also the
+  receipt that makes a repeated confirmation safe. It keeps ids only, never the deleted content.
+- **Offline work that a rewind would delete on the other device moves to
+  `<Title> (Conflict copy)`**, with the history as it was there; the original is rewound.
+  Alternative: the newer entries win and cancel the rewind. Consequence: nothing unseen is lost,
+  but the copy holds the reverted text again and must be deleted by hand. Concurrent replacements
+  of the same main message use the existing Laptop copy. Side replacements use a Conflict copy.
+- **After a lesson rewind the session waits for the learner**: finished jobs, an owed handoff and
+  automatic `continue` start no turn until the learner sends something. Alternative: resume at
+  once. A job result may arrive one turn later. Only explicitly requested extraction calls a model.
+- **A running reply ends before the chosen extraction**, so its text is extracted too. Consequence:
+  if the extraction then fails, nothing is deleted, but that reply stays stopped and the new list
+  must be confirmed. The dialog cannot be cancelled while it extracts.
+- **Allow five minutes for extraction during rewind.** Waiting indefinitely could leave the
+  confirmation dialog blocked. On timeout, keep the conversation and any completed batches,
+  cancel only the extraction launched by this request and offer another attempt.
+- **Push the laptop's last observed server sequence with each batch.** Accepting writes
+  against unseen changes could leave devices with different histories. Affected sessions
+  wait for another pull. Pull also acknowledges writes whose push response was lost.
+- **Keep work changed after confirmation.** A lost reply can let the learner edit a draft before
+  the rewind reaches the screen. Replacing it then would discard work the learner never agreed
+  to lose. In that case the restored input comes first and the changed draft follows. Sending
+  stays disabled if the combined draft exceeds the image limit.
+- **`continue` has no Revert of its own.** It is sent automatically and saves nothing, so reverting
+  the answer before it covers it.
+- **A discarded practice problem now leaves a "Problem discarded" line**, the place its Revert
+  lives. LH shows nothing there.
+
+**LearnHarness v0.9.0 polish ([plan](plans/lh-090-polish.md)):**
+
+- **Ask and Side chat quote the selection as Markdown** (headings, emphasis, lists, quotes, links,
+  formulas, code fences, and whole tables and diagrams). LH quotes plain projected text there, with
+  formulas, tables and diagrams as source, and gives rebuilt Markdown only to plugin selection
+  actions. Consequence: quotes keep their structure; Markdown file previews quote the same way.
+- **Selection Markdown keeps link destinations and leaves literal prose unescaped.** Alternative:
+  LH's label-only links and escaped prose (`a\*b`). Consequence: the tutor sees where a link
+  pointed, and plain prose quotes read exactly as before.
+- **`Ctrl+C` on rendered Markdown copies reconstructed Markdown** (`text/plain`: plain code without
+  fences when the selection stays inside one `<pre>`, cell Markdown inside one table cell, and full
+  reconstructed Markdown otherwise), across every `.markdown` surface (main transcript, side chat,
+  Markdown file previews, question/practice cards, plugin Markdown, and the Notes AI preview). LH
+  does not intercept browser `copy`. Consequence: copying prose, math, tables, or diagrams pastes
+  clean Markdown instead of rendered text or broken KaTeX HTML.
+
+**Codex app-server ([plan](plans/codex-app-server.md)):**
+
+- **Include tool-result text in thread-matching fingerprints** alongside call ID and binary
+  success/non-success. Alternative: compare call ID and success only. Consequence: when a turn
+  continues past a posed question (`"question posed"` later replayed as `"interrupted"`), Codex
+  reseeds instead of reusing stale context; ordinary turns still reuse their thread.
+- **Delete the old `trim_chatgpt_images_to_budget` aliases in `chatgpt/client.py`** and import the
+  shared 30 MiB trimmer directly from `providers/images.py`. Alternative: keep compatibility
+  aliases. Consequence: one shared pattern everywhere (`AGENTS.md`).
+- **Accept one leftover idle ephemeral thread if Stop lands mid-`thread/start`.** Alternative:
+  track and asynchronously reap late `thread/start` responses. Consequence: simpler cancel path; the
+  ephemeral thread holds negligible memory and exits when the Codex process stops.
+- **Detect signed-in state by checking `<data dir>/codex/auth.json` existence** (never reading it)
+  and launch Codex with `cli_auth_credentials_store="file"`. Alternative: start `codex app-server`
+  and call `account/read` on discovery. Consequence: Codex never spawns for a signed-out user; a
+  server-revoked login surfaces on the failed turn rather than automatically flipping the account to
+  `needs_sign_in` until sign-out or re-sign-in.
+- **Before the first model listing, a signed-in Codex account shows `untested` with no warning**,
+  then `ready`; a newer-than-tested binary stays `untested` with its warning. Alternative: probe
+  `codex` at startup. Consequence: matches Antigravity and keeps app startup fast.
+- **Sign-out deletes `<data dir>/codex/auth.json` even if `codex` cannot run or refuses logout.**
+  Alternative: fail sign-out when `account/logout` errors. Consequence: a broken CLI never traps a
+  saved login in Verstehen.
+- **Pending device-code sign-ins bind to the Codex process that started them and expire after 15
+  minutes.** Alternative: restart sign-in silently on process exit. Consequence: a crash fails the
+  pending sign-in with "Start again" instead of stranding a stale code.
+- **A Codex version change always retires the running process for new work** (letting active threads
+  drain). Alternative: restart only if the model list changed. Consequence: upgrades take effect
+  cleanly even when the model names match.
+- **Stats bar shows the "Manage ChatGPT usage" link for Codex sessions too.** Alternative: omit the
+  link on Codex. Consequence: convenient link to the underlying ChatGPT plan without adding
+  plan-limits UI.
+
+**Inline Notes AI ([plan](plans/notes-ai-edit.md)):**
+
+- **Add finished note edits to the session totals explicitly.** The totals only count roles listed
+  as turns, so `noteEdit` needed its own step to be counted. Alternative: leave it out of the totals.
+  Consequence: the popover's run counts include note edits that its Turns list does not show;
+  stopped edits are left out, like stopped turns.
+- **Grow a selection that crosses blocks to whole blocks**, or to the whole table when it crosses
+  cells. Alternative: replace exactly the selected characters. Consequence: Accept can rewrite
+  slightly more than was highlighted, but never leaves broken lists or tables.
+- **Fit the reply to where it lands:** list items join a list of the same type, and a reply inside a
+  table cell becomes one line. Alternative: insert the Markdown as it is. Consequence: a multi-block
+  reply loses its line breaks inside a cell.
+- **Refuse Accept when the note changed after the edit was opened.** Alternative: map the range
+  through the changes. Consequence: the learner asks again, and typed text is never overwritten.
+- **A stopped reply can be accepted; a failed or length-cut one restores the previous result.**
+  Alternative: treat all three alike. Consequence: only a deliberate stop leaves partial text to use.
+- **One AI popover at a time, at the bottom of the panel.** Opening AI again replaces it, and opening
+  Symbol closes it. Alternative: anchor it beside the selection. Consequence: it fits narrow panels,
+  but an unaccepted result is lost.
+- **Limits:** 4,000 characters of instruction, 50,000 selected, 12,000 of context on each side, and
+  20 refinements. Alternative: only the model's context limit. Consequence: in a long note the model
+  does not see distant sections.
+
 **Desktop Notes ([plan](plans/markdown-notes.md))**
 
 - Remember up to 12 tabs per session, matching Files. Use local SQLite so they survive a
@@ -28,6 +133,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - The math symbol picker inserts after a selected text range or formula instead of replacing
   it, so nothing typed is lost; Ctrl+Z still undoes the insertion. In a code or math block it
   inserts the raw command, and its Ctrl+Shift+M replaces CodeMirror's lint panel shortcut there.
+- Keep the personal **My notes** folder at `<data dir>/notes` unless the learner picks another,
+  stored only on this computer (`notes_dir`, never synced). **Move existing notes** moves the entire
+  folder, including unrelated files, to preserve relative links. Confirmation shows both paths
+  and warns that the original folder will be removed and references to it may break. Open note
+  paths change before originals are removed. **Use existing folder** moves nothing. Folders
+  holding home or app data are refused. Personal notes grant no additional tutor or viewer access.
 
 **Frontend ([plan](plans/simplification.md#5-frontend))**
 
@@ -292,6 +403,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Session and turns
 
+- **Permanent learner rewind.** The learner can revert a message, answer, dismissal, practice work,
+  Next or side question after a confirmation ([session](architecture/session.md#rewind)). The
+  reverted input replaces an unsent draft in its field, after the confirmation names it. Extracting
+  the deleted teaching first is opt-in. Committed
+  graph knowledge, external effects and actual usage stay. LearnHarness has no general learner
+  rewind.
 - **Event-driven delivery.** No polling (`waitForIdle`, `POLL_MS`, `GRACE_MS`) and no TTL guards.
   LH's answer race is closed by design: a wake fires only from an idle runtime with no pending
   question, an answer is saved and claimed in one step, and if a wake and an answer collide the
@@ -316,6 +433,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Desktop Markdown notes.** LH has no note editor. A session's Notes tab edits local Markdown
   files with Milkdown Crepe; a note grants no tutor access and is never an attachment, and only
   **Extract** sends its saved text to LH's notes import (`importNotes`).
+- **Inline Notes AI.** LH has nothing like it. A one-shot, tool-less model call rewrites or inserts
+  note text after the learner accepts a preview. It is not part of the lesson, Side Chat or the
+  graph, and is saved only as `noteEdit` usage.
 - **The desktop server refuses to start** without a valid token (LH starts and refuses every
   request), and the backend rotates its log (5 MiB, three backups).
 - **Mid-session file attachment changes are append-only:** attached folders and files present at
@@ -335,11 +455,29 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Invalid question arguments go back to the model at most 10 times per tool per turn**, then the
   turn fails with Retry. LH has no limit.
 - **The question dock keeps the model menu** beside Submit; LH's dock has none.
+- **Question and practice docks have a Collapse button**, and on Android **Back** folds an open
+  dock into its bottom bar first (keeping the draft intact) and opens the Dismiss/Discard
+  confirmation on a second press when already folded (or before a teach check is revealed). LH has
+  no phone app and folds only by scrolling up; desktop `Esc` still opens the confirmation directly.
 - **Space on a focused button** outside the answer rows presses that button.
 - **The plan diagram lives only in the right panel's Plan tab**, opening on each new plan. LH's
   marginalia, Plan chip, and popup are not ported.
 - **Quiz confidence starts at 90%** (the fifth of LH's stops 0, 30, 50, 70, 90, 100); LH starts
   at 50% (`DEFAULT_CONFIDENCE_INDEX = 2`).
+
+### Saved session evidence
+
+- **`query_sessions` and `grep_sessions` read only Teaching and Practice sessions.** Chat and Code
+  sessions are left out without counting as skipped. LH has no other session kinds.
+- **`grep_sessions` patterns use Python `regex` syntax**, not JavaScript's; the pattern field's
+  description says so. Each search has the 5-second deadline as its regex timeout.
+- **Queries and searches run in a worker thread**, stopped by a progress handler at the 5-second
+  deadline or when the turn is cancelled. LH runs them in a child process with a 128 MiB SQLite
+  heap limit and kills it at the deadline. Python exposes no per-connection heap limit, so Verstehen
+  spills temporary sort storage to disk (`PRAGMA temp_store = FILE`), caps the sort/cache budget to
+  16 MiB, and caps each individual value at 32 MiB (`SQLITE_LIMIT_LENGTH`).
+- **Side messages have no part anchor:** `anchor_part_id` and `anchor_block_index` are always
+  NULL. Side threads anchor only to an entry (`anchor_message_id`).
 
 ### Background jobs
 
@@ -381,6 +519,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
   answer holds one list of quotes (at most 5), shown in the answer card, where LH attaches
   citations to the notes themselves. Quoting while a question or problem is open puts the quotes in
   that dock's field, as in LH.
+- **Send to main can be turned off per thread.** LH always delivers side exchanges to the tutor;
+  Verstehen does so by default. Off: nothing new from that thread is delivered, and
+  `query_sessions` and `grep_sessions` leave the thread out. Turned on later, the next main model
+  request carries everything not yet delivered, without waking an idle tutor. Already-delivered
+  exchanges stay in the transcript when it is turned off. The helper is not told, so toggling keeps
+  its prompt cache.
 - **Segments are computed on the server.**
 - **A wake whose side-chat updates don't fit is refused for every provider** (LH: subscriptions only).
 - **The size check reserves a fixed 16,384 tokens**; LH uses the smaller of that and the model's
@@ -512,8 +656,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
   and a model. LH has one active ChatGPT account.
-- **One composer model menu** with Main, Cheap, and Vision; only **Set as default** writes the strong
-  slot. LH writes it when you pick on the new-session screen.
+- **One composer model menu** with Main, Cheap, and Vision, each labelled with its scope. In the
+  composer Main changes only the session or draft, and **Use for new sessions** writes the strong
+  slot; Settings → Models writes Main (and every thinking level) on pick. LH writes it when you pick
+  on the new-session screen.
 - **Background use is one switch per provider, Claude Code included.**
 - **The user never enters a model's context limit.**
 - **ChatGPT model lists are cached** per account for the process's lifetime; LH refreshes every turn.
@@ -535,6 +681,16 @@ alternative, and the consequence, until the user reviews them at the end of the 
   LH has no Antigravity account. `agy` runs its own loop and calls our tools over MCP. Main can
   default to it; Cheap and Vision require another account. A private hook stops at questions and
   problems; answers continue the same process, and the teacher handoff restarts with history.
+- **Codex (`codex app-server`)** runs alongside ChatGPT across Main, Cheap, and Vision
+  (`session_kinds = None`) on one shared multiplexed `codex app-server` process with a private
+  `<data dir>/codex/` (`CODEX_HOME`, protected from learner file tools) and `chatgptDeviceCode`
+  sign-in on desktop and `--server`; LH has no Codex app-server provider. `CodexModel` runs inside
+  Pydantic AI's normal loop by holding `item/tool/call` open, using `experimentalApi`,
+  `experimentalRawEvents`, and a patched `model_catalog_json` (`tool_mode="direct"`,
+  `use_responses_lite=false`, `872_000` window to prevent Codex auto-compaction while preserving
+  unpatched limits for Verstehen). Native web search works for Research jobs; streamed lesson drops
+  after partial text fail with Retry (like Claude Code) while background roles retry invisibly.
+  Plan-limits UI and fast `priority` tier are excluded from v1.
 
 ### Plugins
 
@@ -546,6 +702,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **MCP Servers ships with the desktop app and starts disabled**, as LearnHarness core plugins do.
   It configures local stdio commands and explicit per-agent tool selections in Settings. The next
   turn reads saved changes. LearnHarness defines its per-agent plugin tools in code.
+- **Drawing Pad ships as a built-in desktop core plugin (Verstehen-only, starts disabled):** serves
+  an offline Excalidraw canvas on `0.0.0.0` behind a per-run rotatable token so a tablet/phone can
+  scan a QR code and attach PNG drawings to the open Question Dock, Practice Dock, or composer, to
+  Side chat, or to the open note via `ctx.app.attachSessionImages`. Figures, Mermaid diagrams, and
+  message images can be sent back to the pad's canvas. LearnHarness's `f2cb91b0` drawing pad is an in-app canvas, not a
+  companion LAN server or plugin.
 - **Core plugin data shares the existing per-ID data path.** LearnHarness has a separate core data
   directory. Verstehen loads code from the app bundle and reuses the current data path and enable
   choice so an earlier manual MCP Servers installation keeps its configuration.
@@ -574,9 +736,28 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Touch on `/graph`:** a tap opens the card, a press and hold the menu, any drag pans, and a pinch
   zooms; touch never drags a node. Mouse input is LH's.
 - **The look is new** (sleek, T3 Code style); behavior is LH's.
+- **Sidebar new sessions open Chat** ([usability refresh](plans/usability-refresh.md)): the main
+  **New session** click opens the Chat form and its arrow menu offers every kind; folder menus
+  use a **New session here** submenu. Creating a session outside the selected type filter
+  clears the filter, so the new session is never hidden.
 - **Pasted image paths attach on the laptop:** a paste of only image paths (plain, quoted, or
   `file://`, one per line) attaches those files instead of inserting the text, in the composer
   and the side chat. LH, a web page, cannot read laptop paths and inserts the text.
+- **The question and practice docks have an Attach image button:** besides paste (LH `39c16180`
+  is paste-only there), a paperclip in each dock footer opens the image picker; with a text-only
+  model it shows *Current model does not accept images*, as in the composer. No dock drag-and-drop.
+- **Learner inputs format Markdown as you type:** the composer, the side chat, the question dock
+  (thinking while reading, the free-text answer, choice thinking), and the practice dock's **Your
+  thinking** use a headless Milkdown editor (`markdown-input.svelte`) instead of LH's plain
+  textareas. Enter still sends or submits; Shift+Enter starts a new paragraph; Enter continues a
+  list or code block (an empty item ends the list); Ctrl/⌘+Enter always sends; ```` ``` ```` +
+  Enter opens a code block and ```` ``` ```` + Enter on its last line closes it; Tab moves focus
+  except in lists and code. What is sent is the Markdown source, with typed text kept as typed
+  (no escaping); a new line is a blank-line paragraph break, so a lone `\n` is never sent.
+- **Sent learner text renders as Markdown:** learner messages, side questions, free-text answers,
+  answer and reading thinking, and practice thinking use the shared sanitized pipeline
+  (`learner-markdown.svelte`); LH shows them as plain text. Copy still copies the raw Markdown,
+  and a free-text answer no longer sits inside “ ” quotes.
 - **Animated PNG attachments are stored as a still image** (the first frame); LH keeps the
   animation.
 - **Session stats from before the stats change count each model call as one turn**, and the
@@ -618,9 +799,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
   `/chat/new`). Verstehen differs by keeping `/settings` as a working route for phones (`< 768 px`)
   and direct URLs, with its Back link returning to the last in-app non-Settings/non-Pair route
   remembered in `sessionStorage` (`returnPath`).
-- **Compact model menu and setup dialog:** `ModelMenu` uses a compact `28rem` width (`0.9fr`/`1.1fr`
-  columns) on desktop/tablet and `SetupDialog` uses `32rem` instead of wide `42rem`/`46rem`
-  containers.
+- **Compact model menu and setup dialog:** `ModelMenu` is one searchable `24rem` list grouped by
+  account, with thinking levels as buttons, and `SetupDialog` uses `32rem` instead of wide
+  `42rem`/`46rem` containers.
 - **Session title, phase badge, and coverage ring sit in the top bar:** desktop and tablet render
   `RenameSession`, `phase-chip`, and `CoverageRing` inside `(lesson)/+layout.svelte`
   (`session-header`); phone puts the single editable `RenameSession` inside `phone-heading` and a

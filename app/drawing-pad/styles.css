@@ -1,0 +1,127 @@
+html,
+body,
+#root {
+	margin: 0;
+	padding: 0;
+	width: 100%;
+	height: 100dvh;
+	overflow: hidden;
+	font-family:
+		system-ui,
+		-apple-system,
+		BlinkMacSystemFont,
+		'Segoe UI',
+		sans-serif;
+	background: #ffffff;
+}
+
+.pad-shell {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100dvh;
+}
+
+.pad-bar {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	height: 2.75rem;
+	padding: 0 0.75rem;
+	padding-top: env(safe-area-inset-top, 0px);
+	background: #141416;
+	color: #f4f4f5;
+	border-bottom: 1px solid #27272a;
+	flex-shrink: 0;
+}
+
+.pad-brand {
+	font-size: 0.875rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.pad-status {
+	flex: 1;
+	min-width: 0;
+	font-size: 0.8125rem;
+	color: #a1a1aa;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pad-status-error {
+	color: #f87171;
+}
+
+.pad-actions {
+	display: flex;
+	gap: 0.5rem;
+	flex-shrink: 0;
+}
+
+.pad-btn {
+	height: 2rem;
+	padding: 0 0.85rem;
+	font-size: 0.8125rem;
+	font-weight: 500;
+	color: #f4f4f5;
+	background: #27272a;
+	border: 1px solid #3f3f46;
+	border-radius: 0.375rem;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.pad-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.pad-target {
+	padding: 0 0.5rem;
+}
+
+.pad-btn-primary {
+	color: #09090b;
+	background: #fafafa;
+	border-color: #fafafa;
+}
+
+.pad-canvas {
+	flex: 1;
+	min-height: 0;
+	position: relative;
+}
+
+@media (max-width: 640px) {
+	.pad-bar {
+		flex-wrap: wrap;
+		height: auto;
+		min-height: 2.75rem;
+		padding: 0.375rem 0.75rem;
+		padding-top: calc(0.375rem + env(safe-area-inset-top, 0px));
+		row-gap: 0.25rem;
+	}
+
+	.pad-actions {
+		margin-left: auto;
+	}
+
+	.pad-status {
+		order: 3;
+		flex: 1 0 100%;
+		white-space: normal;
+	}
+
+	.pad-status:empty {
+		display: none;
+	}
+}
+
+@media (max-width: 480px) {
+	.pad-brand {
+		display: none;
+	}
+}

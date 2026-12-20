@@ -41,6 +41,13 @@ def _image_payload(change: SyncChange, *, legacy_only: bool = False) -> object:
                 return entry.get("details")
             if entry.get("kind") == "user" and not legacy_only:
                 return entry.get("images")
+            if (
+                entry.get("kind") == "marker"
+                and entry.get("marker_type") == "practice-thinking"
+                and not legacy_only
+                and isinstance(details := entry.get("details"), dict)
+            ):
+                return details.get("images")
     return None
 
 

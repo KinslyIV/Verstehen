@@ -19,6 +19,7 @@ Backend, `backend/src/verstehen/session/`:
 | `antigravity_turn.py` | `AgyTurn`: one session turn run by `agy`: cuts replies, matches ACP calls to MCP requests, executes our tools, steers, Stop, usage |
 | `antigravity_mcp.py`, `tool_results.py` | the MCP server `agy` calls (our session and plugin tools), and `saved_tool_result` (a tool return to a `ToolResultEntry`, shared with the Pydantic AI loop) |
 | `runtime.py` | `SessionRuntime` (lock, claim, compaction task, failure, deletion, delivery queue), `TurnRun` (task, abort, replayable event log, ~100 ms coalescing), `RuntimeRegistry` |
+| `rewind.py` | `RewindService`: what reverting a learner action deletes, and the confirmed, permanent rewind ([below](#rewind)) |
 | `projection.py` | `to_llm_messages`: the one place deciding what the model sees; `retry_drops` and `side_budget_retry_drops` |
 | `context_updates.py` | `SessionDelivery` (queued job markers and composer steers) and the `ContextUpdates` capability run before every model request |
 | `delivery.py` | `DeliveryService`: restores saved deliveries and starts wake turns for idle sessions |
@@ -26,6 +27,8 @@ Backend, `backend/src/verstehen/session/`:
 | `folder_files.py` | `FolderFilesService`: attach and detach for a sidebar folder's roots (same validation and 64 limit as `files.py`), `404` for an unknown folder |
 | `files.py` | `SessionFilesService`: attach and detach validation (64 roots, canonical paths, `SourceAccess.denied()`, refusing non-local synced Code stubs with `409 code_session_not_local`), one-level lazy tree listing, content reads and single byte ranges for explicitly attached files or descendants of readable attached folders (`O_NOFOLLOW`, regular files, size caps; full PDFs stream in 64 KiB chunks), and viewer-state saves; routes in `api/session_files.py` |
 | `notes.py` | `SessionNotesService`: each session's open notes (12 at most, canonical paths, `SourceAccess.denied()`), note reads and writes (UTF-8, 2 MiB, atomic replace, a sha256 `version` so a changed or deleted file is a `409 note_changed` conflict, one lock per path), pasted images in `<note>.assets/` served only by relative links, and the saved text for **Extract**; routes in `api/session_notes.py` under `/api/files/notes` |
+| `notes_collection.py` | `NotesCollection`: the personal notes folder (the local `notes_dir` setting, else `notes` under the data folder's canonical path, so a linked data folder still lists and compares as one path), **Use existing folder**, and **Move existing notes** (into a new folder or a chosen empty one, which is never renamed or replaced: copy into a hidden staging folder inside it, move each entry out without overwriting a name that appeared meanwhile, re-point `session_notes` paths and save the setting in one transaction, then remove only originals whose file metadata is unchanged since just before the copy, plus folders left empty, so files written or edited in the old folder during the move stay there with a warning; a missing custom folder is refused and stays selected; a failed copy or save removes only the entries this move added, and the target only if the move created it and it is empty again; links are copied, never followed; a collection whose path now resolves elsewhere, such as a folder replaced by a link, is refused with nothing copied or removed). `SessionFilesService.list_tree` also lists it, and `SessionFilesState.notes_collection` names it; file reads still need an attachment |
+| `note_edit.py` | `NoteEditService`: one AI edit of a note as a stream (`text`, then `done` or `error`), saved nowhere. Refuses bad input, models and oversized contexts before streaming; the model call runs in its own task, so a disconnect cancels it; route `POST /api/files/notes/edit` in `api/session_notes.py` |
 | `proposals.py` | Shared checks for saved Chat proposals, selected item IDs and outcome markers. Graph and settings services each check their own snapshots before applying changes. |
 | `settings_proposals.py` | `SettingsProposalService`: apply or dismiss a chat settings proposal once and append its outcome marker |
 | `jobs.py` | `JobService`: the session-facing job list, recovery sweep, and abort |
@@ -42,10 +45,13 @@ Frontend, `app/src/`:
 | `lib/session/controller.svelte.ts` | `SessionController`: send, follow the stream, bounded 409 wait, one read-only recovery, append-only adoption of the saved record, question actions |
 | `lib/components/session-thread.svelte` | mounts the controller and renders entries, cards, dividers, and the floating dock ([shell](frontend-shell.md)) |
 | `lib/components/composer.svelte` | text input, Send/Stop, steering while a turn runs |
+| `lib/components/markdown-input.svelte`, `markdown-input.ts` | the live-Markdown text field of the composer, side chat, and both docks: a headless Milkdown editor with a controlled Markdown `value`, `focus()`/`blur()` that wait for the async editor, Enter forwarded to the parent outside lists and code, `maxlength` on the Markdown source, and image pastes or file drops left to the input group |
 | `lib/components/stats-bar.svelte`, `lib/session/session-stats.svelte.ts`, `stats-format.ts` | the usage row under the composer and its Session stats popover; `SessionStatsReader` reads one session's stats single-flight |
 | `lib/components/session-list.svelte`, `new-session.svelte`, `rename-session.svelte` | sidebar rows, the new-session screen, rename |
 | `lib/session/session-rows.svelte.ts` | `SessionRows`: the sidebar's rows; one full read to start or recover, then one row read per changed session, one round at a time |
+| `lib/files/note-edits.ts`, `note-ai-popover.svelte` | Inline Notes AI: capturing the selection as Markdown and applying a reply in one transaction; the prompt, preview and refine popover |
 | `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`copy-path-button.svelte`), tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); quote chips and cards live in `lib/references/` (`reference-chips.svelte` in the composer and both docks; `reference-card.svelte` in learner messages, answered cards and thinking cards; read-only everywhere, they do not open the file), and `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` use them |
+| `lib/session/revertible.svelte`, `revert-button.svelte`, `revert-dialog.svelte`, `revert-losses.ts`, `restored-input.ts` | Revert on a learner action, its confirmation, and reading the reverted input back as a draft |
 | `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
 
 ## How it works
@@ -105,7 +111,8 @@ Frontend, `app/src/`:
   anchored `[Attached session files updated]` message via `to_llm_messages` before the new turn's
   user message, resetting cleanly on role switch or compaction.
 - **No request cap**, as in LH: a turn passes `UsageLimits(request_limit=None)` (Pydantic AI
-  would otherwise stop it at 50 model requests); Stop is the learner's way out.
+  would otherwise stop it at 50 model requests) and `conversation_id=session_id` (so stateful
+  providers such as `CodexModel` own threads per lesson); Stop is the learner's way out.
 - **One turn per session.** A second input gets 409; the controller waits a bounded time and
   retries the same input.
 - **Saved without a turn:** an answer that leaves sibling questions unanswered is saved and no
@@ -233,6 +240,9 @@ fine pointer at 768 px and wider, once there is at least one tick.
   and `chatgpt:…` to `ChatGPT`; anything else is unpriced and has no label (the UI shows `—`,
   never `$0`; Verstehen has no priced provider yet). `CostTotals` is folded once per turn, so
   `runs`, `subscription_runs`, and `unpriced_runs` count turns, and `tokens` count every call.
+  Finished `noteEdit` calls (Inline Notes AI) are added to these totals, one run each, but are
+  never listed as turns. The popover announces the end of each edit as the window event
+  `verstehen:note-edit-finished`, on which `stats-bar.svelte` reads the stats again.
 - **Context** is the newest assistant entry with positive `EntryUsage.context_tokens`
   (`input_tokens + output_tokens`, since Pydantic AI's normalized `input_tokens` already includes
   cached tokens), skipping aborted, failed, and unmeasured replies, and `null` at or after a
@@ -280,6 +290,63 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
 - **The projection** sends the summary first, then entries from the kept entry on, skipping every
   compaction marker. A missing kept entry replays the full history.
 
+## Rewind
+
+Reverting a learner action returns the session to just before it, for good. Targets are learner
+messages, submitted or dismissed questions, `practice-thinking`, `practice-next`,
+`problem-dismissed`, a queued steer, and a side question (`thread_id` set).
+
+1. **Preview.** `POST …/rewind/preview` returns the counts shown in the confirmation and a
+   `version`: a hash of exactly what would go (entries, side threads, jobs, steers, the running turn).
+2. **Confirm.** `POST …/rewind` takes a `request_id`, the target and that version. A known
+   `request_id` succeeds without deleting more; a different version returns 409 `rewind_stale` with
+   the new preview and deletes nothing. A running compaction or starting handoff is waited for.
+3. **Stop dependent work.** `SessionRuntime.rewinding` blocks turns, steers and dismissals.
+   The service reserves affected side threads and anchors before it releases the lock. It stops
+   the running turn and affected side answers, and waits for extraction to stop unless the learner
+   requested extraction first. Reverting a steer the turn has not taken yet only withdraws that steer.
+   A final check for new learner work can return a fresh preview and require confirmation again.
+4. **Delete** in one transaction (`store/rewinds.py`): the target and everything after it, side
+   threads anchored there, and jobs dispatched there. A checkpoint survives when its
+   `last_summarized_entry_id` does. Tombstones stop late writes; a surviving job whose delivered
+   result was deleted becomes deliverable again. Decisions attached to surviving proposal cards
+   remain settled even when made after the target action. A title request can only write while
+   its opening message still exists.
+
+- **State follows the history.** Phase, plan, assessment and the active problem are derived from the
+  surviving entries. Codex threads and side-lesson snapshots check their own prefix; the Antigravity
+  conversation is closed.
+- **Extract first (opt-in).** `unextracted_count` in the preview is the number of tutor replies about
+  to go that no extraction covered. Only then the dialog offers the extraction, unchecked, and sends
+  `extract_before_revert`. A failure returns 409 `extraction_failed`, deletes nothing, and keeps the
+  dialog open with a fresh count; a preview with another `version` unchecks it.
+  The five-minute limit includes provider readiness, stopping the reply, waiting for a prior
+  extraction and extracting the selected entries. A timeout cancels only the extraction
+  started by this request. A reply already stopped stays stopped.
+- **No other model call.** `awaiting_learner` (no entry since the newest lesson rewind) holds wakes,
+  handoff recovery and `continue` until the learner acts.
+- **Derived marker ids are never reused.** A deleted `steer_…` or `exchange_…` id gets a suffix
+  (`unused_id`), since its tombstone would refuse it.
+- **Stays:** session id, title, model, folder, attachments, usage, files, notes, settings and
+  committed graph changes. Extraction coverage is by content fingerprint, so it needs no change.
+- **The page** replaces its transcript when the record's `rewinds` count grows and ignores a record
+  with a lower one. If entries went or no turn runs any more, it also drops the live entries and the
+  turn's stream; a withdrawn queued message leaves both. It restores the input from the entries it
+  held before the rewind; later siblings of a reverted answer come back as drafts too, without their
+  grading.
+- **Unsent drafts.** The restored input replaces the text, quotes and images the learner confirmed
+  losing. `unsentLosses` lists each affected draft, resolving side threads by anchor (covering
+  conflict-copy UUIDs as well as unsaved segments). Other fields keep their contents, including an
+  open sibling question's answer.
+- **Lost response.** If the first read after a successful rewind fails, the controller keeps
+  the input until it receives the shorter history. If the learner edits a draft after confirming and the shorter history arrives
+  later, the composer keeps the changed draft after the restored input. The same applies to
+  practice work and a side question reverted in its own thread. Text, selections ("I don't know",
+  option labels, Other, confidence), references and images changed on a question, problem, or side
+  thread whose segment disappeared move to the main composer without sending anything automatically;
+  unaffected side threads stay intact. If combining drafts exceeds five images, the learner must
+  remove the excess before sending.
+
 ## Projection details
 
 - Failed and aborted replies and their results are left out; empty unsigned thinking never
@@ -294,9 +361,13 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   replays only its text confirmation.
 - A learner's `UserEntry.images` are sent as `BinaryContent` after the text; for a text-only model
   they become the note `[Attached image omitted: current model does not support images.]`. Text-only
-  models refuse new images on `/input`, `/steer`, and `/side-chats` (400). Summaries, the lesson
-  document, and the minimap show `[Attached image]` or `[N attached images]`. Storage and lifecycle:
-  [store](store.md#learner-message-images).
+  models refuse new images on `/input`, `/steer`, and `/side-chats` (400). Question answers
+  (`QuestionAnswer.images`) and practice thinking (`details.images` on the `practice-thinking`
+  marker) carry images too: answers replay them in the tool return after an `Answer images:` or
+  `Question thinking images:` label, thinking after its text; `learner_images` reads all three,
+  and a sibling answer saved without a turn is refused on a text-only model too. Summaries, the
+  lesson document, and the minimap show `[Attached image]` or `[N attached images]`. Storage and
+  lifecycle: [store](store.md#learner-message-images).
 
 ## Data and events
 
@@ -316,7 +387,9 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
   shimmer status label, and elapsed timer (`>= 2 s`) visible across empty streaming assistant
   shells and built-in tool calls; completed assistant rows render `message-footer` (markdown Copy
   button, localized finish time, and folded `SideEntryButton`), and learner messages render a
-  hover/focus/touch timestamp + Copy footer.
+  hover/focus/touch timestamp + Copy footer. Learner text (messages, side questions, answers,
+  thinking) renders through `learner-markdown.svelte`: one settled `MarkdownBlock` with compact
+  margins; Copy keeps the raw Markdown.
 
 - **Session files:** any local desktop session (`teach`, `practice`, `chat`, or `code`) can have
   attached folders and files (`session_files`, laptop-only, never synced; non-local synced Code
@@ -352,12 +425,22 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
 
 - **Markdown notes:** the same desktop sessions have a **Notes** tab (`session_notes`, local only)
   that edits Markdown files on disk, opened with native dialogs (`DesktopNotePicker`),
-  **Edit in Notes**, or **New note here** on a folder in Files. A note is not an attachment and grants the tutor nothing. Saves send
+  **Edit in Notes**, or **New note** on a folder in the Notes or Files tree. **New note** and **New folder** send the session id and are confined to that session's own and inherited folder roots plus My notes (`SessionFilesService.note_folder_roots`), checked on canonical paths, refusing protected paths and roots that a link now redirects; the native **New** / **Open** dialogs still reach any unprotected Markdown file. Notes also lists the personal **My notes** folder (`notes_collection.py`). A note is not an attachment and grants the tutor nothing. Saves send
   the `version` last read; a mismatch is a conflict the learner settles. **Extract** reads the saved
   file and runs the graph's notes import (`import_notes_result`) under a name relative to home (or
   to `/` outside it), so its folders show in the sources sidebar; it never attaches the file.
   **Symbol** (or Ctrl+Shift+M in the editor) opens an offline math symbol picker that searches
   names, LaTeX commands and ML terms (`math-symbols.ts`) and inserts inline math at the cursor.
+- **Inline Notes AI:** `captureNoteSelection` sends the Markdown before, inside and after the
+  selection (at most 12,000 characters each side); an empty selection means insert. `noteEdit`
+  resolves to Cheap, or with `slot: main` to the session's pinned Main (the global Main slot for
+  Code and unpinned sessions). **Include lesson** waits for a running compaction, then attaches
+  Side Chat's redacted lesson document; Code sessions ignore it. Refinements resend the popover's
+  earlier turns. Accept is refused if the note changed since the capture. A selection across
+  blocks grows to whole blocks (a whole table when it crosses cells). Replies inside code or math
+  blocks go in as raw text: an insert keeps the reply's newlines, a replacement keeps those at the
+  edges of the selection. A cursor beside a table or divider inserts blocks there. The popover
+  closes with the editor it was opened from (tab switch, close, or reload).
 
 ## Collaborators
 

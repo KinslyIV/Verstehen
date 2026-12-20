@@ -12,6 +12,7 @@ from verstehen.store.settings import SettingsStore
 from verstehen.teaching.prompts import (
     PRACTICE_SHARED_FRAGMENTS,
     PROMPTS_DIR,
+    PromptKind,
     compose_instructions,
 )
 
@@ -60,6 +61,27 @@ def test_teacher_composition_matches_learnharness_byte_for_byte_except_approved_
                 hashlib.sha256(composed.encode()).hexdigest()
                 == (FIXTURES / "teacher-composition.sha256").read_text().strip()
             )
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("agent", ["prober", "teacher", "practice"])
+def test_saved_session_evidence_prompt_follows_the_session_tools_switch(
+    tmp_path: Path, agent: PromptKind
+):
+    evidence = (PROMPTS_DIR / "shared/18-saved-session-evidence.md").read_text()
+    learning = (PROMPTS_DIR / "shared/17-learning-evidence.md").read_text()
+
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            settings_store = SettingsStore(database)
+            lock = asyncio.Lock()
+            on = await compose_instructions(settings_store, tmp_path, agent, lock)
+            await settings_store.set("agent", {"session_tools": False})
+            off = await compose_instructions(settings_store, tmp_path, agent, lock)
+            assert evidence.strip() in on and evidence.strip() not in off
+            assert learning.strip() in on and learning.strip() in off
 
     asyncio.run(run())
 

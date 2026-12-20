@@ -78,7 +78,7 @@ test('lesson-quotes', async ({ page, request }) => {
 
 	// Selecting the tutor's Why explanation on an answered card offers Ask and Side chat.
 	const whyText = 'The height is constant, so the slope is zero.';
-	await answered.getByRole('button', { name: 'Why', exact: true }).click();
+	await answered.getByRole('button', { name: 'Explanation', exact: true }).click();
 	await answered.getByText(whyText).click({ clickCount: 3 });
 	await expect(toolbar).toBeVisible();
 	await expect(toolbar.getByRole('button', { name: 'Side chat' })).toBeEnabled();

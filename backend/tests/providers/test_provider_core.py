@@ -33,7 +33,7 @@ from verstehen.session.turns import Refused, TurnInput, TurnService, TurnState
 from verstehen.store.artifact_views import ArtifactViewsStore
 from verstehen.store.code_sessions import CodeAgentConversationsStore
 from verstehen.store.database import open_database
-from verstehen.store.entries import EntriesStore
+from verstehen.store.entries import EntriesStore, UserEntry
 from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import MIGRATIONS, migrate
@@ -146,6 +146,7 @@ def test_settings_defaults_round_trip_and_whole_top_level_fields(tmp_path: Path)
                 "chatgpt": True,
                 "claude_code": True,
                 "antigravity": True,
+                "codex": True,
             }
             await settings_store.write(Settings.model_validate({"models": picks()}))
             saved = await settings_store.read()
@@ -441,7 +442,7 @@ def test_title_failure_or_empty_reply_keeps_cut_title_and_never_retries(
             adapter.models_by_id["fake-title"] = FunctionModel(title)
             session = await sessions.create("Cut title")
             assert not isinstance(session, Refused)
-            await turns.title_service.generate(session.id, "Hello")
+            await turns.title_service.generate(session.id, UserEntry(text="Hello"))
             saved = await sessions.sessions_store.get(session.id)
             assert saved and saved.title == "Cut title"
             assert len(calls) == 1
@@ -649,7 +650,7 @@ def test_refused_title_admission_logs_failure_without_call_or_rename(
             turns.provider_policy.admit = refuse
             session = await sessions.create("Cut title")
             assert not isinstance(session, Refused)
-            await turns.title_service.generate(session.id, "Hello")
+            await turns.title_service.generate(session.id, UserEntry(text="Hello"))
             assert await sessions.sessions_store.get(session.id) == session
             assert await turns.usage_store.list(session.id) == []
             assert calls == []

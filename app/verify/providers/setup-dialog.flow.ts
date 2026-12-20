@@ -35,7 +35,7 @@ test('setup-dialog', async ({ page }) => {
 	await page.getByRole('button', { name: 'Send', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Connect a provider' })).toBeVisible();
 	await expect(
-		page.getByText('Add a ChatGPT account or set up Claude Code in Settings.')
+		page.getByText('Add a ChatGPT account, or set up Claude Code or Codex in Settings.')
 	).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Open Settings' })).toBeVisible();
 
@@ -49,6 +49,17 @@ test('setup-dialog', async ({ page }) => {
 					minimum_version: '2.1.259',
 					tested_version: '2.1.327',
 					reason: 'Install Claude Code, then run claude to sign in.'
+				}
+			});
+		if (path === '/api/accounts/codex')
+			return route.fulfill({
+				json: {
+					state: 'not_installed',
+					minimum_version: '0.177.3',
+					tested_version: '0.177.3',
+					reason: 'Install the Codex CLI.',
+					installed: false,
+					signed_in: false
 				}
 			});
 		throw new Error(`Unmocked account route ${path}`);
@@ -68,7 +79,7 @@ test('setup-dialog', async ({ page }) => {
 	await page.getByRole('button', { name: 'Scripted teacher', exact: true }).click();
 	await page.getByRole('button', { name: 'Save models', exact: true }).click();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveValue(
+	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveText(
 		'Understanding derivatives'
 	);
 	expect((await (await page.request.get('/api/sessions')).json()).sessions).toHaveLength(0);
@@ -76,13 +87,13 @@ test('setup-dialog', async ({ page }) => {
 	await page.getByRole('button', { name: 'Send', exact: true }).click();
 	await expect(page.getByRole('dialog')).toBeVisible();
 	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveValue(
+	await expect(page.getByRole('textbox', { name: 'What do you want to learn?' })).toHaveText(
 		'Understanding derivatives'
 	);
 	connected = false;
 	await page.getByRole('button', { name: 'Send', exact: true }).click();
 	await expect(
-		page.getByText('Add a ChatGPT account or set up Claude Code in Settings.')
+		page.getByText('Add a ChatGPT account, or set up Claude Code or Codex in Settings.')
 	).toBeVisible();
 
 	await page.getByRole('button', { name: 'Cancel', exact: true }).click();

@@ -54,7 +54,7 @@ beforeEach(() => {
 		.mockReset()
 		.mockResolvedValue(new Blob([new Uint8Array(4)], { type: 'image/png' }));
 });
-test('saved_thread_renders_plain_learner_text_markdown_and_collapsed_thinking', async () => {
+test('saved_thread_renders_learner_and_tutor_markdown_and_collapsed_thinking', async () => {
 	vi.mocked(api.getSession).mockResolvedValue({
 		side_segments: { by_entry: {}, entry_points: {}, current: null },
 		id: 'one',
@@ -76,7 +76,9 @@ test('saved_thread_renders_plain_learner_text_markdown_and_collapsed_thinking', 
 		]
 	});
 	const screen = await render(SessionThread, { id: 'one' });
-	await expect.element(screen.getByText('**plain**', { exact: true })).toBeVisible();
+	await expect
+		.element(screen.getByText('plain', { exact: true }))
+		.toHaveProperty('tagName', 'STRONG');
 	await expect.element(screen.getByText('Answer', { exact: true })).toBeVisible();
 	await expect
 		.element(screen.getByRole('button', { name: "AGENT'S THINKING" }))
@@ -189,7 +191,7 @@ test('the_question_draft_is_restored_after_a_failed_submit', async () => {
 	await expect.element(screen.getByText('Network unavailable')).toBeVisible();
 	await expect.element(two).toHaveAttribute('aria-checked', 'true');
 	await expect.element(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '70 percent');
-	await expect.element(thinking).toHaveValue('An even number is divisible by two.');
+	await expect.element(thinking).toHaveTextContent('An even number is divisible by two.');
 	expect(api.postInput).toHaveBeenCalledWith(
 		'one',
 		expect.objectContaining({
@@ -396,7 +398,7 @@ test('a_practice_problem_tick_is_anchored_to_its_problem_card', async () => {
 	expect(item?.getAttribute('data-message-id')).toBe('p');
 });
 
-test('android_back_opens_the_dismiss_confirmation_for_a_pending_question_like_escape', async () => {
+test('android_back_folds_an_open_question_before_asking_to_dismiss', async () => {
 	vi.mocked(api.getSession).mockResolvedValue({
 		side_segments: { by_entry: {}, entry_points: {}, current: null },
 		id: 'one',
@@ -407,10 +409,180 @@ test('android_back_opens_the_dismiss_confirmation_for_a_pending_question_like_es
 		entries: [questionBatch('one')]
 	});
 	const screen = await render(SessionThread, { id: 'one' });
-	await expect.element(screen.getByRole('radio', { name: /^[A-Z]\. Two$/ })).toBeVisible();
+	const option = screen.getByRole('radio', { name: /^[A-Z]\. Two$/ });
+	await expect.element(option).toBeVisible();
+	await option.click();
+	await screen.getByRole('textbox', { name: 'Your thinking' }).fill('Checking the lesson.');
+	pressBack();
+	await expect.element(screen.getByTestId('question-dock')).not.toBeVisible();
+	await expect.element(screen.getByTestId('question-dock-bar')).toBeVisible();
+	await expect.element(screen.getByText('Dismiss this question?')).not.toBeInTheDocument();
+	expect(history.back).not.toHaveBeenCalled();
+
 	pressBack();
 	await expect.element(screen.getByText('Dismiss this question?')).toBeVisible();
 	expect(history.back).not.toHaveBeenCalled();
+});
+
+test('collapsing_a_question_folds_it_with_draft_intact_and_reopens_from_the_bar', async () => {
+	vi.mocked(api.getSession).mockResolvedValue({
+		side_segments: { by_entry: {}, entry_points: {}, current: null },
+		id: 'one',
+		title: 'Algebra',
+		kind: 'teach',
+		turn_in_flight: false,
+		turn_error: null,
+		entries: [questionBatch('one')]
+	});
+	const screen = await render(SessionThread, { id: 'one' });
+	const option = screen.getByRole('radio', { name: /^[A-Z]\. Two$/ });
+	await option.click();
+	const thinking = screen.getByRole('textbox', { name: 'Your thinking' });
+	await thinking.fill('Keep this draft.');
+	await screen.getByRole('button', { name: 'Collapse question' }).click();
+	await expect.element(screen.getByTestId('question-dock')).not.toBeVisible();
+	await expect.element(screen.getByTestId('question-dock-bar')).toBeVisible();
+
+	await screen.getByTestId('question-dock-bar').click();
+	await expect.element(screen.getByTestId('question-dock')).toBeVisible();
+	await expect.element(option).toHaveAttribute('aria-checked', 'true');
+	await expect.element(thinking).toHaveTextContent('Keep this draft.');
+
+	await userEvent.keyboard('{Escape}');
+	await expect.element(screen.getByText('Dismiss this question?')).toBeVisible();
+});
+
+test('android_back_asks_to_dismiss_an_unrevealed_check_and_folds_a_revealed_check_first', async () => {
+	const checkBatch: api.Entry = {
+		kind: 'assistant',
+		entry_id: 'a-check',
+		stop_reason: 'stop',
+		parts: [
+			{
+				type: 'tool_call',
+				tool_call_id: 'one',
+				tool_name: 'quiz',
+				arguments: {
+					nodeId: 'n1',
+					question: 'Does the theorem still hold?',
+					type: 'check',
+					options: [
+						{ label: 'Yes', value: 'yes' },
+						{ label: 'No', value: 'no' }
+					],
+					correctAnswer: 'yes',
+					explanation: 'All hypotheses are satisfied.'
+				}
+			}
+		]
+	};
+	vi.mocked(api.getSession).mockResolvedValue({
+		side_segments: { by_entry: {}, entry_points: {}, current: null },
+		id: 'one',
+		title: 'Algebra',
+		kind: 'teach',
+		turn_in_flight: false,
+		turn_error: null,
+		entries: [
+			{
+				kind: 'assistant',
+				entry_id: 'pd-call',
+				stop_reason: 'stop',
+				parts: [
+					{
+						type: 'tool_call',
+						tool_call_id: 'pd',
+						tool_name: 'probe_done',
+						arguments: {}
+					}
+				]
+			},
+			{
+				kind: 'tool_result',
+				entry_id: 'pd-res',
+				tool_call_id: 'pd',
+				tool_name: 'probe_done',
+				text: '{}',
+				is_error: false,
+				details: { ok: true }
+			},
+			checkBatch
+		]
+	});
+	const screen = await render(SessionThread, { id: 'one' });
+	const reveal = screen.getByTestId('teach-check-reveal');
+	await expect.element(reveal).toBeVisible();
+
+	pressBack();
+	await expect.element(screen.getByText('Dismiss this question?')).toBeVisible();
+	await screen.getByRole('button', { name: 'Cancel' }).click();
+	await expect.element(screen.getByText('Dismiss this question?')).not.toBeInTheDocument();
+
+	await reveal.click();
+	await expect.element(screen.getByTestId('question-dock')).toBeVisible();
+
+	pressBack();
+	await expect.element(screen.getByTestId('question-dock')).not.toBeVisible();
+	await expect.element(screen.getByTestId('question-dock-bar')).toBeVisible();
+	await expect.element(screen.getByText('Dismiss this question?')).not.toBeInTheDocument();
+
+	pressBack();
+	await expect.element(screen.getByText('Dismiss this question?')).toBeVisible();
+});
+
+test('android_back_and_collapse_button_fold_a_practice_problem_before_discarding', async () => {
+	vi.mocked(api.getSession).mockResolvedValue({
+		side_segments: { by_entry: {}, entry_points: {}, current: null },
+		id: 'one',
+		title: 'Practice',
+		kind: 'practice',
+		turn_in_flight: false,
+		turn_error: null,
+		entries: [
+			{ kind: 'user', entry_id: 'u', text: 'Practice the power rule' },
+			{
+				kind: 'assistant',
+				entry_id: 'p',
+				stop_reason: 'stop',
+				parts: [
+					{
+						type: 'tool_call',
+						tool_call_id: 'c1',
+						tool_name: 'problem',
+						arguments: '{"statement":"Differentiate x^3."}'
+					}
+				]
+			},
+			{
+				kind: 'tool_result',
+				entry_id: 'pr',
+				tool_call_id: 'c1',
+				tool_name: 'problem',
+				is_error: false,
+				text: ''
+			}
+		]
+	});
+	const screen = await render(SessionThread, { id: 'one' });
+	const dock = screen.getByTestId('practice-dock');
+	await expect.element(dock).toBeVisible();
+	const thinking = dock.getByRole('textbox', { name: 'Your thinking' });
+	await thinking.fill('Power rule gives 3x^2.');
+
+	await screen.getByRole('button', { name: 'Collapse problem' }).click();
+	await expect.element(dock).not.toBeVisible();
+	await expect.element(screen.getByTestId('practice-dock-bar')).toBeVisible();
+
+	await screen.getByTestId('practice-dock-bar').click();
+	await expect.element(dock).toBeVisible();
+	await expect.element(thinking).toHaveTextContent('Power rule gives 3x^2.');
+
+	pressBack();
+	await expect.element(dock).not.toBeVisible();
+	await expect.element(screen.getByText('Discard this problem?')).not.toBeInTheDocument();
+
+	pressBack();
+	await expect.element(screen.getByText('Discard this problem?')).toBeVisible();
 });
 
 test('android_back_closes_the_open_drawer_instead_of_asking_to_dismiss', async () => {
@@ -437,6 +609,7 @@ test('android_back_closes_the_open_drawer_instead_of_asking_to_dismiss', async (
 	drawer.remove();
 	expect(escapes).toHaveReturnedWith(true);
 	expect(history.back).not.toHaveBeenCalled();
+	await expect.element(screen.getByTestId('question-dock')).toBeVisible();
 	await expect.element(screen.getByText('Dismiss this question?')).not.toBeInTheDocument();
 });
 

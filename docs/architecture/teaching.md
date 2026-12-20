@@ -30,7 +30,8 @@ Backend, `backend/src/verstehen/teaching/`:
 | `images.py`, `image_dimensions.py` | `show_image` and learner-image loading and normalization |
 | `job_tools.py` | the `research`, `pdf`, `visual`, `demo` tools; they call an injected `start_job` |
 | `graph_tools.py` | the prober's `list_sessions` and `list_propositions` |
-| `compaction.py` | pure compaction: token estimates, the cut, the summary prompt, `compacted_history` |
+| `session_evidence/` | the saved session evidence tools: `projection.py` (entries and side threads into LH's `sessions`, `events` and `side_messages` rows), `query.py` (`query_sessions`: events as table rows for `store/evidence_query.py`), `grep.py` (`grep_sessions`: regex or literal search with exact coordinates), `tools.py` (`SessionEvidenceService`: one query at a time in a worker thread, 5-second deadline, cancel; `session_evidence_tools`) |
+| `compaction.py` | pure compaction: token estimates, the cut (skipping failed/aborted assistant replies), the summary prompt, `compacted_history` |
 | `pdf_lock.py` | `PDF_LOCK`, shared by PDF workers and notes imports |
 | `tool_schema.py` | the model-facing tool input shapes |
 
@@ -39,10 +40,10 @@ Frontend, `app/src/lib/`:
 | Folder | What it holds |
 |---|---|
 | `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
-| `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte`, `conclude-card.svelte` with `metadata-popover.svelte` |
-| `questions/` | `question-dock.svelte` (replaces the composer while a question is pending), `answered-card.svelte`, `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte`; adaptive layout in `question-layout.svelte.ts` (shared by pending and answered cards), `dock-switch.ts` (reading position and focus), `dock-height.ts` (the dock's height budget: caps the areas to the transcript's height, else scrolls the whole card) |
+| `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING `markdown-input.svelte` field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte` (thinking as rendered Markdown), `conclude-card.svelte` with `metadata-popover.svelte` |
+| `questions/` | `question-dock.svelte` (replaces the composer while a question is pending; its fields are `markdown-input.svelte`), `answered-card.svelte` (answers and thinking render through `learner-markdown.svelte`), `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte`; adaptive layout in `question-layout.svelte.ts` (shared by pending and answered cards), `dock-switch.ts` (reading position and focus), `dock-height.ts` (the dock's height budget: caps the areas to the transcript's height, else scrolls the whole card) |
 | `stations/` | the Station Practice page: `stations-page.svelte` (lessons list, plan, states), `station-card.svelte`, `stations.svelte.ts` (`StationsState`: reads, refetch on `verstehen:graph-changed` and `verstehen:sessions-changed`, a slower older response never wins), `practice-launch.svelte.ts` (`PracticeLaunch`: models, setup dialog, one request id per attempt, `stashOpening`, navigate), `stations.ts` (labels and the launch payload) |
-| `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`), `send_to_user` prose and the shared index of tool replies and acknowledged job calls (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
+| `teaching/` | phases and dividers, the probe assessment, the plan diagram (`plan-diagram.svelte`, `plan-layout.ts`, `plan-navigation.ts`: clickable live nodes jump to teaching passages, and Expand opens a full-window pan/zoom dialog), `send_to_user` prose and the shared index of tool replies and acknowledged job calls (`delivery.ts`), live tool results (`response-prose.ts`), image card (click to zoom edge-to-edge in the shared zoom dialog, see [jobs](jobs.md)), file-access helpers |
 
 ## How it works
 
@@ -73,17 +74,25 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   width. The same controls stay mounted across a switch.
   `dock-switch.ts` tracks visible blocks and options so a resize can preserve the reading position
   without finding individual characters.
-- **Dock height.** `dock-height.ts` subtracts fixed controls from the available height for both
-  questions and practice. Both forms use `dock-footer.svelte` for the model picker, keyboard
-  hint and submit controls. When the remaining scroll area would show fewer than about three
-  lines, the whole card scrolls instead. The focused editor stays reachable.
+- **Dock height.** `dock-height.ts` subtracts fixed controls (the card's header with its
+  Collapse button and `dock-footer.svelte` with the model picker, keyboard hint and submit
+  controls) from the available height for both questions and practice. When the remaining scroll
+  area would show fewer than about three lines, the whole card scrolls instead. The focused editor
+  stays reachable.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.
 - **Prompts** are composed fresh each turn: `system-prompt.md`, then the role's folder, then
   `shared/`. An override in `<data dir>/prompts/<segment>.md` applies only while its switch
   `agent.prompts[<segment>]` is on and the file is readable. The only deliberate prompt change
-  from LH is the 5–15 node plan size in `teacher/10-planning.md`.
+  from LH is the 5–15 node plan size in `teacher/10-planning.md`. `shared/18-saved-session-evidence.md`
+  composes only while `agent.session_tools` is on.
+- **Saved session evidence.** While `agent.session_tools` is on (default), the prober, teacher,
+  and practitioner get `query_sessions` (one read-only SQL `SELECT` over LH's `sessions`, `events`
+  and `side_messages` tables) and `grep_sessions` (regex or literal search over the same rows).
+  Each call reads every saved Teaching and Practice session fresh, including history before a
+  compaction, and skips a session whose entries don't validate (counted in `coverage.skipped`).
+  Chat has neither. One call runs at a time, in a worker thread, within 5 seconds.
 - **Settings → Prompts** edits those overrides, as LH's per-segment editor does. `PromptOverridesService`
   (`sync/prompt_overrides.py`, in `sync/` because it reuses sync's safe write and delete of override
   files and its prompt lock) lists each agent's fragments (`GET /api/prompts`: shipped text, saved
@@ -242,7 +251,7 @@ no such page; it follows the community plugin of the same name (behavior reimple
 - Entries: question calls in `assistant` entries, answers in `tool_result.details`, markers
   `probe-handoff`, `plan-block`, `graph-context`, and for practice `practice-thinking`,
   `practice-next`, `problem-dismissed`, and for chat `settings-proposal-outcome`.
-- Settings: `quizzing`, `file_access`, `compaction_limit`, `agent.prompts` (switches, written only by `PromptOverridesService` and sync), `agent.graph_tools`.
+- Settings: `quizzing`, `file_access`, `compaction_limit`, `agent.prompts` (switches, written only by `PromptOverridesService` and sync), `agent.graph_tools`, `agent.session_tools`.
 
 ## Collaborators
 

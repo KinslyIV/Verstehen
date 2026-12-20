@@ -165,6 +165,18 @@ async def mark_delivered(
         await _log_job(connection, job_id)
 
 
+async def redeliver(connection: Connection, job_id: str, *, log_sync: bool) -> None:
+    """Make a delivered job pending again, because the marker that delivered it was deleted."""
+    async with connection.execute(
+        "UPDATE jobs SET delivery_status = 'pending', updated_at = ? "
+        "WHERE id = ? AND delivery_status = 'delivered'",
+        (datetime.now(UTC).isoformat(), job_id),
+    ) as cursor:
+        changed = cursor.rowcount > 0
+    if changed and log_sync:
+        await _log_job(connection, job_id)
+
+
 async def insert_job(connection: Connection, job: JobRecord) -> None:
     await connection.execute(
         f"INSERT INTO jobs ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

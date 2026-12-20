@@ -13,6 +13,7 @@
 	import type { Reference } from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
 	import { MAX_REFERENCES } from '#lib/references/reference.js';
+	import RevertButton from '#lib/session/revert-button.svelte';
 	import ReferenceChips from '#lib/references/reference-chips.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { isPlainEnterOutsideFields } from '#lib/questions/keyboard.js';
@@ -23,6 +24,7 @@
 		pasteImages
 	} from '#lib/session/composer-images.svelte.js';
 	import PendingImages from '#lib/session/pending-images.svelte';
+	import MarkdownInput from './markdown-input.svelte';
 	let {
 		draft = $bindable(''),
 		busy = false,
@@ -30,6 +32,7 @@
 		disabled = false,
 		placeholder = 'What do you want to learn?',
 		queuedSteers = [],
+		onrevertsteer,
 		nextReady = false,
 		references = [],
 		onremovereference,
@@ -49,6 +52,7 @@
 		disabled?: boolean;
 		placeholder?: string;
 		queuedSteers?: { id: string; text: string }[];
+		onrevertsteer?: (id: string) => void;
 		nextReady?: boolean;
 		references?: Reference[];
 		onremovereference?: (index: number) => void;
@@ -65,7 +69,7 @@
 	const tooManyReferences = $derived(references.length > MAX_REFERENCES);
 	const empty = $derived(!draft.trim() && images.items.length === 0);
 	const imagesBlockSending = $derived(
-		images.uploading || images.failed || (!acceptsImages && images.items.length > 0)
+		images.blocked || (!acceptsImages && images.items.length > 0)
 	);
 	const canSend = $derived(
 		!disabled && !compacting && !tooManyReferences && !imagesBlockSending && !empty
@@ -73,7 +77,7 @@
 	const offersNext = $derived(nextReady && empty);
 	const attachMenu = $derived(clientMode() !== 'remote' && (!!onattachfile || !!onattachfolder));
 
-	let textarea = $state<HTMLTextAreaElement | null>(null);
+	let input = $state<MarkdownInput | null>(null);
 	let imageInput = $state<HTMLInputElement | null>(null);
 	let attachMenuOpen = $state(false);
 
@@ -90,7 +94,7 @@
 		if (disabled) attachMenuOpen = false;
 	});
 	$effect(() => {
-		if (focusToken > 0) textarea?.focus({ preventScroll: true });
+		if (focusToken > 0) input?.focus({ preventScroll: true });
 	});
 
 	function windowEnter(event: KeyboardEvent) {
@@ -120,22 +124,26 @@
 	</button>
 {/snippet}
 
-<div
-	class="mx-auto w-full max-w-3xl shrink-0 p-6 max-md:p-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
->
+<div class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-0 max-md:px-3">
 	{#if queuedSteers.length}<div
 			data-testid="queued-steers"
 			class="flex flex-col items-end gap-0.5 pr-4 pb-1"
 		>
-			{#each queuedSteers as steer (steer.id)}<span
-					title={steer.text}
-					class="block max-w-60 truncate text-xs text-muted-foreground/70"
+			{#each queuedSteers as steer (steer.id)}<div
+					class="group/revert pointer-events-auto flex items-center gap-1 rounded-md bg-background/85 px-2 py-0.5 backdrop-blur-sm outline-none"
+					tabindex="-1"
 				>
-					{steer.text}
-				</span>{/each}
+					{#if onrevertsteer}<RevertButton
+							action="this queued message"
+							onrevert={() => onrevertsteer(steer.id)}
+						/>{/if}
+					<span title={steer.text} class="block max-w-60 truncate text-xs text-muted-foreground/70">
+						{steer.text}
+					</span>
+				</div>{/each}
 		</div>{/if}
 	<InputGroup.Root
-		class="rounded-xl border-border bg-card p-2 shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+		class="pointer-events-auto rounded-xl border-border bg-card p-2 shadow-md has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
 		onpaste={(event) => pasteImages(event, attach, (message) => (images.notice = message))}
 		ondragover={dragOverFiles}
 		ondrop={(event) => {
@@ -154,12 +162,12 @@
 			</p>
 		{/if}
 		<PendingImages {images} {acceptsImages} {disabled} />
-		<InputGroup.Textarea
-			bind:ref={textarea}
+		<MarkdownInput
+			bind:this={input}
 			bind:value={draft}
 			aria-label="What do you want to learn?"
 			{placeholder}
-			class="min-h-14 resize-none"
+			class="max-h-60 min-h-14"
 			onkeydown={(event) => {
 				if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
 					event.preventDefault();
@@ -231,7 +239,12 @@
 				</InputGroup.Button>
 			{/if}
 			{@render models?.()}
-			{#if busy && empty}<InputGroup.Button aria-label="Stop" size="icon-sm" onclick={onstop}>
+			{#if busy && empty}<InputGroup.Button
+					aria-label="Stop"
+					size="icon-sm"
+					class="text-destructive hover:text-destructive"
+					onclick={onstop}
+				>
 					<Square class="size-4" />
 				</InputGroup.Button>
 			{:else if offersNext}<InputGroup.Button

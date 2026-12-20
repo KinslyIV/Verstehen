@@ -3,6 +3,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 
 
 def main() -> None:
@@ -16,6 +17,10 @@ def main() -> None:
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
+    if Path("app/drawing-pad").is_dir():
+        subprocess.run(
+            ["npm", "run", "build:drawing-pad", "--prefix", "app"], check=True
+        )
     with tempfile.TemporaryDirectory(prefix="verstehen-dev-") as directory:
         env = os.environ.copy()
         env["VERSTEHEN_DATA_DIR"] = directory

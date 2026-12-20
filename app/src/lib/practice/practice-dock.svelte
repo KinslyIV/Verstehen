@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
-	import { ArrowDown } from '@lucide/svelte';
+	import { ArrowDown, ChevronDown } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import Nodes from '#lib/markdown/nodes.svelte';
 	import {
 		clearDockHeight,
@@ -23,6 +24,8 @@
 	import type { Reference } from '#lib/api/client.js';
 	import ReferenceChips from '#lib/references/reference-chips.svelte';
 	import { quoteCount } from '#lib/references/reference.js';
+	import { pasteImages, type ComposerImages } from '#lib/session/composer-images.svelte.js';
+	import PendingImages from '#lib/session/pending-images.svelte';
 
 	let {
 		statement,
@@ -33,13 +36,16 @@
 		compacting = false,
 		modelMenuOpen,
 		onexpand,
+		oncollapse,
 		onsubmit,
 		onstop,
 		references = [],
 		onremovereference,
 		focusToken = 0,
 		models,
-		columnHeight = 0
+		columnHeight = 0,
+		images,
+		acceptsImages = true
 	}: {
 		statement: string;
 		/** The tutor entry that posed the problem, for quoting it. */
@@ -50,6 +56,7 @@
 		compacting?: boolean;
 		modelMenuOpen: boolean;
 		onexpand: () => void;
+		oncollapse?: () => void;
 		onsubmit: () => void;
 		onstop: () => void;
 		/** The passages quoted for this problem; they are sent with the next thinking. */
@@ -60,8 +67,11 @@
 		models?: Snippet;
 		/** The transcript's height: the dock's whole height budget. 0 leaves the caps at their default. */
 		columnHeight?: number;
+		/** Images attached to the next thinking; they may be sent without text. */
+		images?: ComposerImages;
+		acceptsImages?: boolean;
 	} = $props();
-	let field = $state<HTMLTextAreaElement | null>(null);
+	let field = $state<MarkdownInput | null>(null);
 	let root = $state<HTMLDivElement | null>(null);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let body = $state<HTMLDivElement | null>(null);
@@ -69,7 +79,11 @@
 	let statementPart = $state<HTMLDivElement | null>(null);
 	let stopHeightHold: (() => void) | null = null;
 	const preview = $derived(questionPreview(statement));
-	const canSubmit = $derived(!!thinking.trim() && !busy && !compacting);
+	const hasWork = $derived(!!thinking.trim() || !!images?.items.length);
+	const imagesBlockSubmit = $derived(
+		!!images && (images.blocked || (!acceptsImages && images.items.length > 0))
+	);
+	const canSubmit = $derived(hasWork && !imagesBlockSubmit && !busy && !compacting);
 
 	$effect(() => () => stopHeightHold?.());
 
@@ -145,7 +159,7 @@
 	function windowKey(event: KeyboardEvent) {
 		if (modelMenuOpen || !isPlainEnterOutsideFields(event)) return;
 		event.preventDefault();
-		if (thinking.trim()) submit();
+		if (hasWork) submit();
 		else if (expanded) field?.focus();
 	}
 
@@ -155,17 +169,14 @@
 	});
 </script>
 
-<div
-	bind:this={root}
-	class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-6 max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
->
+<div bind:this={root} class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-0 max-md:px-3">
 	<div bind:this={viewport} data-dock-viewport="" class="overscroll-contain">
 		<div bind:this={body}>
 			{#if !expanded}
 				<Button
 					variant="outline"
 					data-testid="practice-dock-bar"
-					class="w-full justify-start gap-3 rounded-xl bg-card"
+					class="pointer-events-auto w-full justify-start gap-3 rounded-xl bg-card shadow-sm"
 					onclick={onexpand}
 				>
 					<span class="text-xs font-medium text-muted-foreground">Problem</span>
@@ -185,16 +196,34 @@
 				bind:this={card}
 				hidden={!expanded}
 				data-testid="practice-dock"
-				class="rounded-xl border bg-card shadow-sm"
+				class="pointer-events-auto rounded-xl border bg-card shadow-md"
 			>
+				<div class="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
+					<div
+						class="text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
+					>
+						Problem
+					</div>
+					{#if oncollapse}
+						<Button
+							type="button"
+							size="icon-sm"
+							variant="ghost"
+							class="-my-1.5 -mr-2 text-muted-foreground hover:text-foreground coarse:-my-1"
+							aria-label="Collapse problem"
+							title="Collapse problem"
+							data-testid="dock-collapse"
+							onclick={oncollapse}
+						>
+							<ChevronDown class="size-4" />
+						</Button>
+					{/if}
+				</div>
 				<div
 					data-dock-scroll-area=""
-					class="max-h-[var(--dock-max-h,42dvh)] space-y-1 overflow-y-auto overscroll-contain p-4"
+					class="max-h-[var(--dock-max-h,42dvh)] space-y-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
 				>
 					<div bind:this={statementPart}>
-						<div class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-							Problem
-						</div>
 						<div data-source-entry-id={entryId}><ToolContent content={statement} /></div>
 					</div>
 				</div>
@@ -205,7 +234,17 @@
 						submit();
 					}}
 				>
-					<InputGroup.Root class="bg-background/60">
+					<InputGroup.Root
+						class="bg-background/60"
+						onpaste={(event) => {
+							if (images)
+								pasteImages(
+									event,
+									(files) => images.add(files, acceptsImages),
+									(message) => (images.notice = message)
+								);
+						}}
+					>
 						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 							Your thinking
 						</InputGroup.Addon>
@@ -214,8 +253,9 @@
 							testid="dock-references"
 							onremove={(index) => onremovereference?.(index)}
 						/>
-						<InputGroup.Textarea
-							bind:ref={field}
+						{#if images}<PendingImages {images} {acceptsImages} />{/if}
+						<MarkdownInput
+							bind:this={field}
 							bind:value={thinking}
 							aria-label="Your thinking"
 							placeholder="Work here, think out loud."
@@ -229,6 +269,8 @@
 							{compacting}
 							{onstop}
 							{models}
+							{images}
+							{acceptsImages}
 						/>
 					</InputGroup.Root>
 				</form>

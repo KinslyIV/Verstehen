@@ -37,6 +37,12 @@ export function pickModel(
 				: (model.default_thinking_level ?? null)
 	};
 }
+export const samePick = (a?: ModelPick | null, b?: ModelPick | null): boolean =>
+	!!a &&
+	!!b &&
+	a.account === b.account &&
+	a.model === b.model &&
+	(a.thinking_level ?? null) === (b.thinking_level ?? null);
 export function cycleLevel(pick: ModelPick, model: CatalogModel): ModelPick {
 	const levels = model.thinking_levels ?? [];
 	if (!levels.length) return pick;
@@ -59,6 +65,33 @@ export function tabAccounts(catalog: ModelCatalog, tab: ModelTab, kind?: Session
 			unrestricted(account) ||
 			(tab === 'strong' && (!kind || !!account.session_kinds?.includes(kind)))
 	);
+}
+export const accountName = (account: Account): string =>
+	account.kind === 'chatgpt' ? `ChatGPT · ${account.label}` : account.label;
+/** The tab's accounts with the models matching every word of the query, by model or account name. */
+export function matchingModels(
+	accounts: ModelCatalog['accounts'],
+	tab: ModelTab,
+	query: string
+): { account: Account; models: CatalogModel[]; note: string | null }[] {
+	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+	return accounts.flatMap((item) => {
+		const name = accountName(item.account).toLowerCase();
+		const models = item.models.filter(
+			(model) =>
+				(tab !== 'vision' || model.accepts_images) &&
+				words.every((word) => `${name} ${model.name.toLowerCase()}`.includes(word))
+		);
+		const note = words.length
+			? null
+			: item.refresh_error
+				? `${item.models.length ? 'Showing saved models. ' : ''}${item.refresh_error}`
+				: models.length
+					? null
+					: (item.account.reason ??
+						(tab === 'vision' ? 'No image models available.' : 'No models available.'));
+		return models.length || note ? [{ account: item.account, models, note }] : [];
+	});
 }
 export function pickServes(
 	catalog: ModelCatalog | undefined,

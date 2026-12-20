@@ -1,6 +1,6 @@
 [project]
 name = "verstehen"
-version = "0.3.10"
+version = "0.3.11"
 license = "AGPL-3.0-only"
 requires-python = "==3.14.*"
 dependencies = [
@@ -16,6 +16,7 @@ dependencies = [
     "pymupdf>=1.28.2,<2",
     "regex>=2026.11.19",
     "resvg-py==0.5.0",
+    "segno>=1.6.6",
     "uvicorn>=0.54.0",
     "websockets>=15",
 ]

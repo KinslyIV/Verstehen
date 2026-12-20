@@ -11,6 +11,7 @@
 		svgSize,
 		type VisualResult
 	} from './jobs.js';
+	import SendToPadButton from '#lib/plugins/send-to-pad-button.svelte';
 	import ImagePlaceholder from '#lib/components/image-placeholder.svelte';
 
 	let {
@@ -119,6 +120,16 @@
 						label="Invert figure brightness"
 						onchange={oninvert}
 					/>{/if}
+				{#if !waiting}<SendToPadButton
+						item={() => ({
+							kind: 'image',
+							mimeType: 'image/svg+xml',
+							dataUrl: svgDataUri(svg),
+							width: box?.width,
+							height: box?.height,
+							label: 'Figure'
+						})}
+					/>{/if}
 				<button
 					type="button"
 					aria-label="Download figure as SVG"
@@ -138,11 +149,7 @@
 			alt="Enlarged figure"
 			draggable={false}
 			style:filter={shownInverted ? 'invert(1) hue-rotate(180deg)' : undefined}
-			class={[
-				'block h-auto max-h-[calc(100dvh-2rem)] max-w-[calc(100vw-2rem)] rounded-lg object-contain',
-				'w-[min(calc(100vw-2rem),96rem)]',
-				!photo && 'bg-white'
-			]}
+			class={['block h-auto max-h-dvh w-screen max-w-none object-contain', !photo && 'bg-white']}
 		/>
 	</ZoomDialog>
 {/if}

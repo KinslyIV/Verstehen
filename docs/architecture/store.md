@@ -18,8 +18,11 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `entries.py` | the entry models (`UserEntry` (with optional `references: list[Reference]`, a `FileReference` or `LessonReference`, omitted when empty), `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
 | `model_identity.py` | `ModelIdentity`: provider and requested model id shared by projection and token estimates; no Pydantic AI dependency |
 | `sessions.py` | `Session` and `SessionsStore` (including image references for deletion) |
-| `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models` and `read_compaction_limit` for individual typed values, `get` and `set` for prompt switches) |
+| `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models`, `read_compaction_limit` and `read_agent` for individual typed values, `read_notes_dir` and `set_notes_dir` for the local, never-synced notes folder, `get` and `set` for prompt switches) |
+| `rewinds.py` | `RewindsStore`: deletes a rewind's entries, side content and jobs atomically, and keeps its receipt ([session](session.md#rewind)) |
 | `jobs.py`, `artifact_views.py` | `JobsStore` (status, result, delivery in one update) and the invert switches |
+| `session_evidence.py` | `SessionEvidenceStore`: one read snapshot of every saved Teaching and Practice session (unparsed entry payloads and side threads), ordered by session id, for the saved session evidence tools ([teaching](teaching.md)) |
+| `evidence_query.py` | `query_rows` behind `query_sessions`: LH's three evidence tables in a fresh in-memory SQLite database, one `SELECT` allowed by an authorizer, row, cell and 32 KiB result caps, and a progress-handler stop ([teaching](teaching.md)) |
 | `side_chats.py` | `SideChatsStore` reads a session or a single thread with one ordered left join, including threads without messages |
 | `graph.py` | `GraphStore` owns the ledger transaction and exposes its connection for atomic writes. Every mutation advances the revision and notifies after commit |
 | `session_files.py` | `SessionFilesStore`: a session's attached paths and viewer state (open tabs, active tab, tree state) as two JSON columns, saved independently; `inherited` and `roots` add the folder chain's attachments (targeted reads of the placement, folders, and `folder_files`); never synced |
@@ -51,11 +54,12 @@ active sessions; it does not evict live application state.
 
 | Table | Migration | Holds |
 |---|---|---|
-| `settings` | 0001 | key → JSON value, one row per top-level settings field |
+| `settings` | 0001 | key → JSON value, one row per top-level settings field, plus local keys outside the `Settings` model such as `notes_dir` |
 | `sessions`, `entries`, `session_create_requests` | 0002 (model columns in 0003; `kind` widened to `practice` in 0010 and `chat` + `session_create_requests` in 0011) | sessions with their model pick; the entry log (sequence, entry id, kind, JSON payload), deleted with its session; atomic `client_request_id` receipts for idempotent session creation |
 | `usage` | 0003, rebuilt in 0006 | per-call usage by request id, role, and source id; a trigger removes a deleted session's rows |
 | `jobs`, `artifact_views` | 0004 | kind, status, input, result, delivery state, usage; demo/figure inversion |
 | `side_threads`, `side_exchanges` | 0005 | side-chat threads per segment and their exchanges |
+| `session_rewinds` | 0029 | one row per rewind: the deleted ids (JSON, no content) and the last surviving entry; deleted with the session |
 | `schema_migrations` | created by the runner | applied migration numbers |
 | `graph_nodes`, `graph_node_links`, `graph_chains`, `graph_coverage`, `graph_checkpoints`, `graph_sources`, `graph_source_folders`, `graph_source_placements`, `graph_positions`, `graph_revision` | 0006 | the graph ledgers, organization, positions, and the monotonic revision |
 | `code_sessions` | 0013 (`sessions.kind` widened to `code`) | project `folder` and terminal `layout` JSON per Code session, deleted with the session; never synced |
@@ -102,8 +106,9 @@ browsers in `<data dir>/browsers/`.
 
 ## Learner message images
 
-A learner's image is a content-addressed file referenced by `UserImage` from `UserEntry.images` or a
-side-chat exchange's `images`.
+A learner's image is a content-addressed file referenced by `UserImage` from `UserEntry.images`, a
+question answer's `images`, practice thinking's `details.images`, or a side-chat exchange's
+`images`. Migration `0026_dock_images` is empty: it only makes older sync peers refuse the schema.
 
 - **Upload:** `POST /api/images` normalizes the bytes (`normalize_image`: PNG, JPEG, GIF, WebP, BMP,
   and animated PNG as a still, up to 25 MiB, shrunk to 1600 px and under 1 MiB as base64) and saves
@@ -144,9 +149,10 @@ The unchanged path returns the same list without fetching or decoding the entrie
   lock through pragma changes and rollback, then propagates any cancellation. The rebuild
   recreates the `delete_session_usage` trigger.
 - **Sync requires matching schema versions.** After updating a paired laptop to a new schema (now
-  `0024`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
+  `0028`), use Settings → Sync to update the server before sync resumes. `0012` changes no tables:
   it marks the `settings-proposal-outcome` marker type, which older peers can't read. `0013` widens
-  `sessions.kind` for laptop-only Code sessions.
+  `sessions.kind` for laptop-only Code sessions. `0027` changes no tables: synced agent settings
+  gain `session_tools`. `0028` adds `side_threads.share_with_tutor` (Send to main).
 - **Applied migrations never change.** Add a new numbered file and run `make lock-migrations`.
 - **A setting is never stored as `null`;** a missing setting reads as its typed default.
 

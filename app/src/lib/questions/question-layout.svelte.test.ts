@@ -89,7 +89,7 @@ test('a_short_question_stays_stacked_and_never_widens_the_dock', async () => {
 });
 
 test('a_tall_question_widens_the_dock_into_columns_with_confidence_beside_and_thinking_below', async () => {
-	const { dock, widens } = await dockIn(1200, 'columns-q');
+	const { dock, widens, screen } = await dockIn(1200, 'columns-q');
 	await expect.poll(() => dock.dataset.questionLayout).toBe('columns');
 	expect(widens.at(-1)).toBe(true);
 	expect(dock.getBoundingClientRect().width).toBeGreaterThan(1000);
@@ -101,8 +101,8 @@ test('a_tall_question_widens_the_dock_into_columns_with_confidence_beside_and_th
 	const scroller = right!.querySelector<HTMLElement>('[data-dock-scroll-area]')!;
 	expect(scroller.querySelector('[data-question-options]')).not.toBeNull();
 	expect(scroller.querySelector('[data-question-confidence]')).not.toBeNull();
-	expect(grid.querySelector('textarea')).toBeNull();
-	expect(dock.querySelector('textarea[aria-label="Your thinking"]')).not.toBeNull();
+	expect(grid.querySelector('[role="textbox"]')).toBeNull();
+	await expect.element(screen.getByRole('textbox', { name: 'Your thinking' })).toBeInTheDocument();
 });
 
 test('selecting_and_typing_keep_the_columns_and_the_width', async () => {
@@ -117,26 +117,32 @@ test('selecting_and_typing_keep_the_columns_and_the_width', async () => {
 });
 
 test('narrowing_below_two_columns_stacks_the_same_nodes_so_focus_and_the_caret_survive', async () => {
-	const { dock, host } = await dockIn(1200, 'identity-q');
+	const { dock, host, screen } = await dockIn(1200, 'identity-q');
 	await expect.poll(() => dock.dataset.questionLayout).toBe('columns');
+	await screen.getByRole('textbox', { name: 'Your thinking' }).fill('hello');
 	const pick = () => ({
 		radio: dock.querySelector('[role="radio"]'),
 		question: dock.querySelector('[data-question-part]'),
 		options: dock.querySelector('[data-question-options]'),
 		slider: dock.querySelector('[data-testid="confidence-slider"]'),
-		thinking: dock.querySelector('textarea[aria-label="Your thinking"]')
+		thinking: dock.querySelector('[role="textbox"][aria-label="Your thinking"]')
 	});
 	const wide = pick();
 	for (const [key, node] of Object.entries(wide)) expect(node, key).not.toBeNull();
-	const thinking = wide.thinking as HTMLTextAreaElement;
+	const thinking = wide.thinking as HTMLElement;
+	const text = thinking.querySelector('p')!.firstChild!;
 	thinking.focus();
-	thinking.value = 'hello';
-	thinking.setSelectionRange(2, 3);
+	document.getSelection()!.setBaseAndExtent(text, 2, text, 3);
 	host.style.width = '700px';
 	await expect.poll(() => dock.dataset.questionLayout).toBe('stacked');
 	expect(pick()).toEqual(wide);
 	expect(document.activeElement).toBe(thinking);
-	expect([thinking.selectionStart, thinking.selectionEnd]).toEqual([2, 3]);
+	const selection = document.getSelection()!;
+	expect([selection.anchorNode, selection.anchorOffset, selection.focusOffset]).toEqual([
+		text,
+		2,
+		3
+	]);
 	expect(dock.querySelectorAll('[data-dock-scroll-area]')).toHaveLength(1);
 	host.style.width = '1200px';
 	await expect.poll(() => dock.dataset.questionLayout).toBe('columns');

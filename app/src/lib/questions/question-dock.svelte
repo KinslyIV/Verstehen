@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import { ArrowDown, Check, Play } from '@lucide/svelte';
+	import { ArrowDown, Check, ChevronDown, Play } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import Nodes from '#lib/markdown/nodes.svelte';
 	import { cn } from '#lib/utils.js';
 	import { hasOpenOverlay, isTypingSurface, questionShortcut } from './keyboard.js';
@@ -26,6 +27,8 @@
 	import type { QuestionAnswer, Reference } from '#lib/api/client.js';
 	import ReferenceChips from '#lib/references/reference-chips.svelte';
 	import { quoteCount } from '#lib/references/reference.js';
+	import { pasteImages, type ComposerImages } from '#lib/session/composer-images.svelte.js';
+	import PendingImages from '#lib/session/pending-images.svelte';
 	import ConfidenceSlider from './confidence-slider.svelte';
 	import { clearDockHeight, DOCK_HEIGHT_REGION, syncDockHeight } from './dock-height.js';
 	import {
@@ -52,9 +55,11 @@
 		compacting = false,
 		modelMenuOpen,
 		onexpand,
+		oncollapse,
 		onsubmit,
 		onstop,
 		onworking,
+		ondraft,
 		references = [],
 		onremovereference,
 		focusToken = 0,
@@ -62,7 +67,9 @@
 		layoutId,
 		adaptive = false,
 		onwiden,
-		columnHeight = 0
+		columnHeight = 0,
+		images,
+		acceptsImages = true
 	}: {
 		question: Question;
 		/** The tutor entry that asked the question, for quoting it. */
@@ -76,9 +83,12 @@
 		compacting?: boolean;
 		modelMenuOpen: boolean;
 		onexpand: () => void;
+		oncollapse?: () => void;
 		onsubmit: (answer: QuestionAnswer, draft: QuestionDraft) => void;
 		onstop: () => void;
 		onworking?: (text: string) => void;
+		/** Receives the live draft while the dock is mounted, then undefined. */
+		ondraft?: (draft: QuestionDraft | undefined) => void;
 		/** The passages quoted for this question; they are sent with its answer. */
 		references?: Reference[];
 		onremovereference?: (index: number) => void;
@@ -93,6 +103,9 @@
 		onwiden?: (wide: boolean) => void;
 		/** The transcript's height: the dock's whole height budget. 0 leaves the caps at their default. */
 		columnHeight?: number;
+		/** Images attached to the answer; a free-text answer may be images alone. */
+		images?: ComposerImages;
+		acceptsImages?: boolean;
 	} = $props();
 	let draft = $state(untrack(() => initialDraft ?? emptyDraft()));
 	let revealed = $state(untrack(() => revealArrival(wasQuestion).revealed));
@@ -101,9 +114,9 @@
 	let row = $state<number | null>(null);
 	let root = $state<HTMLDivElement | null>(null);
 	let otherInput = $state<HTMLInputElement | null>(null);
-	let thinkingInput = $state<HTMLTextAreaElement | null>(null);
-	let textInput = $state<HTMLTextAreaElement | null>(null);
-	let readingInput = $state<HTMLTextAreaElement | null>(null);
+	let thinkingInput = $state<MarkdownInput | null>(null);
+	let textInput = $state<MarkdownInput | null>(null);
+	let readingInput = $state<MarkdownInput | null>(null);
 	let card = $state<HTMLDivElement | null>(null);
 	let viewport = $state<HTMLDivElement | null>(null);
 	let body = $state<HTMLDivElement | null>(null);
@@ -115,16 +128,24 @@
 	const isText = $derived(question.mode === 'text');
 	const rowCount = $derived(isText ? 0 : question.options.length + 1);
 	const preview = $derived(!expanded ? questionPreview(question.question) : []);
+	const imagesBlockSubmit = $derived(
+		!!images && (images.blocked || (!acceptsImages && images.items.length > 0))
+	);
 	const canSubmit = $derived(
-		isText
-			? !!draft.text.trim()
-			: draft.selection.dontKnow ||
+		!imagesBlockSubmit &&
+			(isText
+				? !!draft.text.trim() || !!images?.items.length
+				: draft.selection.dontKnow ||
 					draft.selection.selected.size > 0 ||
-					(draft.selection.otherSelected && !!draft.other.trim())
+					(draft.selection.otherSelected && !!draft.other.trim()))
 	);
 	$effect(() => {
 		onworking?.((isText ? draft.text : draft.thinking).trim());
 		return () => onworking?.('');
+	});
+	$effect(() => {
+		ondraft?.(draft);
+		return () => ondraft?.(undefined);
 	});
 	const rowClass = cn(
 		'flex w-full items-center gap-3 rounded-lg border px-3 py-2 text-left text-sm',
@@ -298,7 +319,7 @@
 		onexpand();
 	}
 
-	function readingKey(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+	function readingKey(event: KeyboardEvent) {
 		if (event.isComposing || modelMenuOpen || hasOpenOverlay()) return;
 		if (event.key === 'Escape') {
 			event.preventDefault();
@@ -311,7 +332,7 @@
 			openQuestion();
 		} else if (event.ctrlKey || event.metaKey) {
 			event.preventDefault();
-			event.currentTarget.blur();
+			readingInput?.blur();
 		}
 	}
 
@@ -464,13 +485,16 @@
 {/snippet}
 
 <div
-	class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 px-6 pt-2 pb-6 transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:px-3 max-md:pb-[calc(0.75rem+var(--safe-bottom))]"
+	class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 px-6 pt-2 pb-0 transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:px-3"
 	bind:this={root}
 >
 	<div bind:this={viewport} data-dock-viewport="" class="overscroll-contain">
 		<div bind:this={body}>
 			{#if requiresReveal}
-				<InputGroup.Root class="mb-2 bg-card" data-testid="reading-thinking-field">
+				<InputGroup.Root
+					class="pointer-events-auto mb-2 bg-card shadow-sm"
+					data-testid="reading-thinking-field"
+				>
 					<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 						Thinking while reading
 					</InputGroup.Addon>
@@ -479,8 +503,8 @@
 							testid="dock-references"
 							onremove={(index) => onremovereference?.(index)}
 						/>{/if}
-					<InputGroup.Textarea
-						bind:ref={readingInput}
+					<MarkdownInput
+						bind:this={readingInput}
 						bind:value={draft.readingThinking}
 						aria-label="Thinking while reading"
 						placeholder="Whatever comes to mind as you read."
@@ -493,7 +517,7 @@
 				<Button
 					variant="outline"
 					data-testid="teach-check-reveal"
-					class="h-auto w-full justify-start gap-3 rounded-xl bg-card px-4 py-3"
+					class="pointer-events-auto h-auto w-full justify-start gap-3 rounded-xl bg-card px-4 py-3 shadow-sm"
 					onclick={openQuestion}
 				>
 					<span
@@ -514,7 +538,8 @@
 			{:else if !expanded}
 				<Button
 					variant="outline"
-					class="w-full justify-start gap-3 rounded-xl bg-card"
+					data-testid="question-dock-bar"
+					class="pointer-events-auto w-full justify-start gap-3 rounded-xl bg-card shadow-sm"
 					onclick={openQuestion}
 				>
 					<span class="text-xs font-medium text-muted-foreground">{label}</span>
@@ -537,28 +562,44 @@
 				bind:this={card}
 				data-testid="question-dock"
 				data-question-layout={arrangement}
-				class="relative rounded-xl border bg-card shadow-sm"
+				class="pointer-events-auto relative rounded-xl border bg-card shadow-md"
 			>
+				<div class="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
+					<div
+						class="text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
+					>
+						{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
+					</div>
+					{#if oncollapse}
+						<Button
+							type="button"
+							size="icon-sm"
+							variant="ghost"
+							class="-my-1.5 -mr-2 text-muted-foreground hover:text-foreground coarse:-my-1"
+							aria-label="Collapse question"
+							title="Collapse question"
+							data-testid="dock-collapse"
+							onclick={oncollapse}
+						>
+							<ChevronDown class="size-4" />
+						</Button>
+					{/if}
+				</div>
 				<div
 					data-dock-scroll-area={columns ? undefined : ''}
 					data-testid={columns ? 'question-columns' : undefined}
 					data-dock-height-region={columns ? '' : undefined}
 					class={columns
 						? 'grid grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]'
-						: 'max-h-[var(--dock-max-h,42dvh)] overflow-y-auto overscroll-contain px-4 pt-3'}
+						: 'max-h-[var(--dock-max-h,42dvh)] overflow-y-auto overscroll-contain px-4 pt-1'}
 				>
 					<div
 						data-dock-scroll-area={columns ? '' : undefined}
 						class={columns
-							? 'max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto overscroll-contain pt-3 pr-3 pb-2 pl-4'
+							? 'max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto overscroll-contain pt-1 pr-3 pb-2 pl-4'
 							: 'contents'}
 					>
 						<div bind:this={questionPart} data-question-part="" data-source-entry-id={entryId}>
-							<div
-								class="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
-							>
-								{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
-							</div>
 							<div class="mb-3 font-medium"><ToolContent content={question.question} /></div>
 							{#if question.details}<div class="mb-3 text-sm text-muted-foreground">
 									<ToolContent content={question.details} />
@@ -575,7 +616,7 @@
 							<div
 								data-dock-scroll-area={columns ? '' : undefined}
 								class={columns
-									? 'flex min-h-0 flex-col overflow-y-auto overscroll-contain pt-3 pr-4 pl-3'
+									? 'flex min-h-0 flex-col overflow-y-auto overscroll-contain pt-1 pr-4 pl-3'
 									: 'contents'}
 							>
 								<div bind:this={optionsPart} data-question-options="">
@@ -684,7 +725,17 @@
 						submit();
 					}}
 				>
-					<InputGroup.Root class="bg-background/60">
+					<InputGroup.Root
+						class="bg-background/60"
+						onpaste={(event) => {
+							if (images)
+								pasteImages(
+									event,
+									(files) => images.add(files, acceptsImages),
+									(message) => (images.notice = message)
+								);
+						}}
+					>
 						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
 							{isText ? 'Your answer' : 'Your thinking'}
 						</InputGroup.Addon>
@@ -693,9 +744,10 @@
 								testid="dock-references"
 								onremove={(index) => onremovereference?.(index)}
 							/>{/if}
+						{#if images}<PendingImages {images} {acceptsImages} />{/if}
 						{#if isText}
-							<InputGroup.Textarea
-								bind:ref={textInput}
+							<MarkdownInput
+								bind:this={textInput}
 								bind:value={draft.text}
 								aria-label="Your answer"
 								placeholder="Type your answer…"
@@ -703,8 +755,8 @@
 								onkeydown={fieldKey}
 							/>
 						{:else}
-							<InputGroup.Textarea
-								bind:ref={thinkingInput}
+							<MarkdownInput
+								bind:this={thinkingInput}
 								bind:value={draft.thinking}
 								aria-label="Your thinking"
 								placeholder="Why this answer? Whatever comes to mind."
@@ -719,6 +771,8 @@
 							{compacting}
 							{onstop}
 							{models}
+							{images}
+							{acceptsImages}
 						/>
 					</InputGroup.Root>
 				</form>

@@ -4,6 +4,7 @@ test.use({ script: 'verify/scripts/health.json', fakeFolderPicker: 'temp' });
 
 test('code-terminal-settings', async ({ page }) => {
 	await page.goto('/');
+	await page.getByRole('button', { name: 'Choose session type' }).click();
 	await page.getByTestId('sidebar-new-code').click();
 	await page.getByTestId('choose-code-folder').click();
 	const pane = page.locator('[data-terminal-pane]');

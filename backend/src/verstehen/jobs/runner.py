@@ -1,8 +1,8 @@
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from verstehen.jobs.contracts import (
     DemoInput,
@@ -187,6 +187,16 @@ class JobRunner:
         await self.wake_session(job.session_id)
         return "aborted"
 
+    def discard(self, job_ids: Iterable[str]) -> None:
+        """Stop the workers of deleted jobs, with no result, notice, or wake."""
+        for job_id in job_ids:
+            task = self.live.get(job_id)
+            if task is None:
+                continue
+            self.aborted.add(job_id)
+            if not task.cancelling():
+                task.cancel()
+
     async def run(self, job_id: str) -> None:
         """Run the job to a stored result, or stop quietly when it was aborted."""
         job: JobRecord | None = None
@@ -239,40 +249,47 @@ class JobRunner:
             add_usage(usage, request)
             await self.save_progress(job, JobPatch(usage=usage.model_copy()))
 
-        callbacks = {"on_activity": on_activity, "on_usage": on_usage}
-        match job.kind:
-            case "research":
-                settings = await self.settings_store.read()
-                keys = {
-                    engine: key
-                    for engine, key in self.credentials_store.search_keys().items()
-                    if key
-                }
-                return await run_researcher(
-                    ResearchInput.model_validate(job.input),
-                    model,
-                    search=choose_search(settings.search_engine, resolved.kind, keys),
-                    keys=keys,
-                    **callbacks,
-                )
-            case "demo":
-                settings = await self.settings_store.read()
-                return await run_demo_builder(
-                    DemoInput.model_validate(job.input),
-                    model,
-                    runner=self.demo_runner_provider(settings.demo_browser),
-                    **callbacks,
-                )
-            case "visual":
-                return await self.run_visual(job, model, resolved, callbacks)
-            case "pdf":
-                access = await self.source_access(job)
-                return await run_pdf_reader(
-                    PdfInput.model_validate(job.input),
-                    model,
-                    access=access,
-                    **callbacks,
-                )
+        callbacks: dict[str, Any] = {
+            "on_activity": on_activity,
+            "on_usage": on_usage,
+            "model_settings": resolved.settings,
+        }
+        async with model:
+            match job.kind:
+                case "research":
+                    settings = await self.settings_store.read()
+                    keys = {
+                        engine: key
+                        for engine, key in self.credentials_store.search_keys().items()
+                        if key
+                    }
+                    return await run_researcher(
+                        ResearchInput.model_validate(job.input),
+                        model,
+                        search=choose_search(
+                            settings.search_engine, resolved.kind, keys
+                        ),
+                        keys=keys,
+                        **callbacks,
+                    )
+                case "demo":
+                    settings = await self.settings_store.read()
+                    return await run_demo_builder(
+                        DemoInput.model_validate(job.input),
+                        model,
+                        runner=self.demo_runner_provider(settings.demo_browser),
+                        **callbacks,
+                    )
+                case "visual":
+                    return await self.run_visual(job, model, resolved, callbacks)
+                case "pdf":
+                    access = await self.source_access(job)
+                    return await run_pdf_reader(
+                        PdfInput.model_validate(job.input),
+                        model,
+                        access=access,
+                        **callbacks,
+                    )
 
     async def save_progress(self, job: JobRecord, patch: JobPatch) -> bool:
         """Store worker progress while the job runs; a failed write never stops the worker."""

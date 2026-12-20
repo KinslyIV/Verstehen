@@ -129,6 +129,9 @@ are known gaps until a milestone ports them or a decision records the difference
 | Copy TeX from display equations; TeX omission healing in code blocks (`44bae34a`, `399d6a74`) | Copy TeX already equivalent (`nodes.svelte`); TeX healing is LH's rich-code-blocks plugin, deferred with the plugin API |
 | Background agents: implicit turn caps removed (`c7dd027b`) | Ported ([jobs](architecture/jobs.md), [graph](architecture/graph.md)); explicit caps remain a test seam |
 | Claude Code: parked processes handed off between worker requests, late errors can't restore retired continuations, Fable in the model list (`62a2da58`, `4070d53d`, `39babf15`) | Fable ported ([providers](architecture/providers.md)); the process handoff and continuation fixes do not apply: each request is one stateless `claude` query with no parked process |
+| v0.9.0 / v0.9.1 polish: Claude Code `--permission-mode default`, compaction cut skips failed/aborted turns, Markdown block copy & selections, clickable live Plan nodes, edge-to-edge expanded Plan/Mermaid/images (`ac949a8d`, `5c61c749`, `7dd80c93`, `2e6c0c91`, `8792ebfd`, `54f98856`, `8668cab7`, `d233734b`, `946f7ddc`) | Ported ([providers](architecture/providers.md), [teaching](architecture/teaching.md), [side chat](architecture/sidechat.md)) |
+| Clipboard image paste in question answers and practice work (`39c16180`) | Ported ([session](architecture/session.md), [store](architecture/store.md)); also adds an Attach image button in dock footers ([decision](decisions.md#frontend)); LH importer still drops imported answer/thinking images |
+| Saved session evidence tools: `query_sessions` and `grep_sessions` (`532e7d2a`, `49deacd5`) | Ported ([teaching](architecture/teaching.md), [store](architecture/store.md)); exposes Teaching and Practice sessions only ([decision](decisions.md#saved-session-evidence)) |
 | PDF figure annotation from learner PDFs (`00316ab1`, `6123decd`, `f20aff1c`, `3e6aafcc`) | ported ([jobs](architecture/jobs.md)) |
 | Prompt editor per segment and its fixes (`53f92387`, `f3f7f74f`, `6b1d2d14`, `7b685346`) | M11a task 6 (Settings → Prompts follow-ups; built) |
 | Manual model catalog refresh; imported model metadata validated (`1cfb7ea2`, `1f77ebc9`) | already equivalent (`POST /api/models`); the validation does not apply: Verstehen imports no remote catalog, and ChatGPT models come only from Pydantic AI's bundled metadata |
@@ -154,6 +157,23 @@ are known gaps until a milestone ports them or a decision records the difference
 
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
+
+- **Rewind verification on Pixal (2026-12-17).** Under concurrent load, `session-revert`
+  exhausted the 30-second test budget even with the earlier backend (resolved by splitting the
+  message and answer scenarios in `session-revert.flow.ts`). `practice-revert` failed twice in four
+  runs after Cancel because scrolling to Revert or focus restoration collapsed the practice dock
+  (resolved by expanding `practice-dock-bar` if collapsed before asserting the preserved draft).
+  The turn coalescing test
+  `test_first_update_is_live_at_once_and_later_updates_coalesce_at_25_ms` also failed once
+  under load and passed five times in isolation (resolved by using a deterministic timer check).
+  Under concurrent load a scripted reply also finished between rewind preview and confirmation
+  in `test_a_failure_on_the_stopped_reply_is_reported_without_a_second_attempt`. The two
+  stopped-reply tests now hold the stream open until the rewind cancels it. The in-flight
+  extraction tests wait until rewind joins the running extraction, since a fixed delay could
+  release the failed run too early and trigger a second request.
+  Two fake Codex turns (dismissing a question and concluding a practice problem) hit the
+  three-second test deadline during a concurrent sync and session check; all nine tests in
+  `test_codex_turns.py` passed in isolation.
 
 - **A Code session reopened in a narrower pane can cut its terminal prompt.** When the prompt
   is wider than the pane (for example with the Files panel open), the restored line ends early
@@ -236,9 +256,7 @@ merges.
   `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
   probe now waits for the text each test expects, and the next full `make check` passed (1829).
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
-  fails on them: `backend/tests/teaching/test_chat.py::test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials`
-  (an `asyncio` `TimeoutError` once in a scoped backend run on the same branch, 2026-12-11; it
-  passed 3 of 3 alone and in the next full run, then timed out again in a later scoped run), the thinking auto-close timer,
+  fails on them: the thinking auto-close timer,
   `teaching-handoff`,
   `side-chat-reload`, `question-ask`, `job-research-live` (30 s timeout during concurrent
   backend checks on Pixal on 2026-12-12, passed separately), `job-demo` (its `scrollTo('end')` poll timed out at
@@ -284,15 +302,24 @@ merges.
   Vitest's browser mode fails to connect to Chromium. Both passed once the load dropped
   (2026-11-21). Playwright's sidecar handshake also missed its 15 s deadline when the M10 flows
   and `make check` ran together on Pixal (2026-11-22).
-- **Chat settings test timeout.** The offline settings test now isolates title generation so its
-  streaming-only model runs only the chat turn.
+- **Cold loads inside timed assertions (two fixed, 2026-12-17).** Both failed only under load and
+  were reproduced with the process pinned to busy CPUs; no timeout or assertion changed.
+  - `test_read_settings_exposes_non_secret_settings_and_never_leaks_credentials` timed out because
+    its 3 s turn included the first import of the OpenAI SDK (529 modules, 0.7 to 1.1 s of CPU),
+    made by the first ChatGPT account read. It starts no provider process. The setup now reads the
+    accounts first: the turn took 0.5 s instead of 7.9 s under the same load.
+  - The first test in `pdf-viewer.svelte.test.ts` spent its 10 s canvas wait on Vite transforming
+    PDF.js's 1.3 MB worker for its first request (1.8 to 4 s measured). A `beforeAll` now
+    opens a PDF once: the test took 2.2 s under a load that failed it before. Only the dev server
+    does this; the built app serves the worker as a file.
 - **Long single paragraphs stream slowly.** One huge paragraph re-parses as one block, as in LH;
   smooth sustained streaming is not established.
 - **Account sign-in doesn't wake a session** waiting on background consent; the next event does.
 - **Live Claude verification is quota-blocked** on 2026-11-21 until the five-hour reset at
   17:00 UTC. Full fake verification and live ChatGPT reasoning acceptance pass.
-- **Laptop checks never done:** ChatGPT sign-in, Claude Code discovery, the model menu, and a real
-  lesson through probe, plan, teaching, research, and a demo in the installed app.
+- **Laptop checks never done:** ChatGPT sign-in, Codex completed device-code sign-in and a
+  >10-minute live held question with real Verstehen prompts, Claude Code discovery, the model menu,
+  and a real lesson through probe, plan, teaching, research, and a demo in the installed app.
 - **Small upkeep:** remove the openapi-typescript TypeScript 6 override once it supports TS 6;
   re-check the mode-watcher pre-paint write after 1.1.0; graph cards could deep-link to a message
   once the thread has message anchors.

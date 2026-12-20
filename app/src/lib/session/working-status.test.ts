@@ -158,3 +158,15 @@ test('workingStatus_shows_working_between_completed_steps', () => {
 	};
 	expect(workingStatus([settledStep], noResults, undefined, true)).toBe('Working…');
 });
+
+test('workingStatus_labels_saved_session_evidence_tools_as_reading_sessions', () => {
+	for (const tool_name of ['query_sessions', 'grep_sessions']) {
+		const entry: Entry = {
+			kind: 'assistant',
+			entry_id: 'a1',
+			stop_reason: 'stop',
+			parts: [{ type: 'tool_call', tool_call_id: 'c1', tool_name, arguments: {} }]
+		};
+		expect(workingStatus([entry], noResults, 'a1', true)).toBe('Reading sessions…');
+	}
+});

@@ -29,6 +29,7 @@ from verstehen.api.chatgpt import router as chatgpt_router
 from verstehen.api.claude_code import router as claude_code_router
 from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
+from verstehen.api.codex import router as codex_router
 from verstehen.api.demo_browser import router as demo_browser_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
@@ -74,6 +75,8 @@ from verstehen.providers.chatgpt.adapter import ChatGPTAccountAdapter
 from verstehen.providers.chatgpt.callback_port import CallbackPort
 from verstehen.providers.chatgpt.sign_in import ChatGPTSignInService
 from verstehen.providers.claude_code.adapter import ClaudeCodeAccountAdapter
+from verstehen.providers.codex.adapter import CodexAccountAdapter
+from verstehen.providers.codex.sign_in import CodexSignInService
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.providers.fake import FakeAccountAdapter
 from verstehen.providers.policy import ProviderPolicy
@@ -87,7 +90,10 @@ from verstehen.session.files import SessionFilesService
 from verstehen.session.folder_files import FolderFilesService
 from verstehen.session.graph_proposals import GraphProposalService
 from verstehen.session.jobs import JobService
+from verstehen.session.note_edit import NoteEditService
 from verstehen.session.notes import SessionNotesService
+from verstehen.session.notes_collection import NotesCollection
+from verstehen.session.rewind import RewindService
 from verstehen.session.runtime import RuntimeRegistry
 from verstehen.session.sessions import SessionService, prune_stale_unreferenced_images
 from verstehen.session.settings_proposals import SettingsProposalService
@@ -110,6 +116,7 @@ from verstehen.store.graph import GraphStore
 from verstehen.store.jobs import JobsStore
 from verstehen.store.migrate import migrate
 from verstehen.store.plugins import PluginsStore
+from verstehen.store.session_evidence import SessionEvidenceStore
 from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.session_notes import SessionNotesStore
 from verstehen.store.sessions import SessionsStore
@@ -134,6 +141,7 @@ from verstehen.teaching.chat import (
 )
 from verstehen.teaching.chat.knowledge_tools import knowledge_mcp_app
 from verstehen.teaching.prompts import compose_instructions
+from verstehen.teaching.session_evidence.tools import SessionEvidenceService
 from verstehen.terminal.code_agent import CODE_MCP_PATH, CodeAgentLauncher
 from verstehen.terminal.folder_picker import (
     FilePicker,
@@ -211,14 +219,20 @@ def create_app(
             state.session_files_store = session_files_store = SessionFilesStore(
                 database
             )
+            settings_store = SettingsStore(database)
+            session_notes_store = SessionNotesStore(database)
+            state.notes_collection = notes_collection = NotesCollection(
+                settings_store, session_notes_store, settings.data_dir
+            )
             state.session_files_service = SessionFilesService(
                 sessions_store,
                 session_files_store,
                 settings.data_dir,
                 code_sessions_store=code_sessions_store,
+                notes_collection=notes_collection,
             )
             state.session_notes_service = SessionNotesService(
-                sessions_store, SessionNotesStore(database), settings.data_dir
+                sessions_store, session_notes_store, settings.data_dir
             )
             state.folder_files_service = FolderFilesService(
                 FolderFilesStore(database), settings.data_dir
@@ -227,7 +241,6 @@ def create_app(
                 CodeAgentConversationsStore(database)
             )
             entries_store = EntriesStore(database)
-            settings_store = SettingsStore(database)
             state.notifications = notifications = Notifications()
             state.sync_store = sync_store = SyncStore(database)
             state.prompt_lock = prompt_lock = asyncio.Lock()
@@ -249,13 +262,27 @@ def create_app(
             state.chatgpt_sign_in_service = chatgpt_sign_in_service
             antigravity_adapter = AntigravityAccountAdapter(settings.agy_command)
             state.antigravity_service = antigravity_service = AntigravityService()
+            codex_adapter = CodexAccountAdapter(
+                settings.data_dir,
+                settings.codex_command,
+                on_invalidated=catalog_store.forget,
+            )
+            state.codex_sign_in_service = codex_sign_in_service = CodexSignInService(
+                codex_adapter
+            )
             adapters: list[AccountAdapter] = (
                 [
                     FakeAccountAdapter(settings.fake_model_script),
                     *([antigravity_adapter] if settings.agy_command else []),
+                    *([codex_adapter] if settings.codex_command else []),
                 ]
                 if settings.fake_model_script
-                else [chatgpt_adapter, claude_code_adapter, antigravity_adapter]
+                else [
+                    chatgpt_adapter,
+                    claude_code_adapter,
+                    antigravity_adapter,
+                    codex_adapter,
+                ]
             )
             accounts_service = AccountsService(adapters)
             resolver_service = ResolverService(settings_store, accounts_service)
@@ -301,7 +328,7 @@ def create_app(
 
             state.images_lock = images_lock = job_runner.images_lock
 
-            async def before_side_ask(session_id: str) -> None:
+            async def wait_for_compaction(session_id: str) -> None:
                 if task := runtimes.get(session_id).compaction:
                     await asyncio.shield(task)
 
@@ -313,7 +340,7 @@ def create_app(
                 resolver_service,
                 provider_policy,
                 settings.data_dir,
-                before_side_ask,
+                wait_for_compaction,
                 lambda session_id: notifications.publish(
                     Notification(type="side-chats-changed", session_id=session_id)
                 ),
@@ -321,6 +348,16 @@ def create_app(
                 settings.provider_events,
                 prompt_edit_lock,
                 images_lock,
+            )
+
+            state.note_edit_service = note_edit_service = NoteEditService(
+                sessions_store,
+                entries_store,
+                resolver_service,
+                provider_policy,
+                usage_store,
+                wait_for_compaction,
+                settings.provider_events,
             )
 
             graph_store = GraphStore(
@@ -383,6 +420,19 @@ def create_app(
                 pinned_image_hashes=lambda: (
                     upload_pins.live_hashes() | sync_service.live_image_hashes()
                 ),
+            )
+
+            state.rewind_service = rewind_service = RewindService(
+                sessions_store,
+                entries_store,
+                runtimes,
+                notifications,
+                side_chat_service,
+                job_runner,
+                extraction_service,
+                settings.data_dir,
+                images_lock,
+                antigravity_service,
             )
 
             state.station_service = StationService(
@@ -511,6 +561,9 @@ def create_app(
                     terminal_available=code_available,
                 ),
                 session_files_store=session_files_store,
+                session_evidence_service=SessionEvidenceService(
+                    SessionEvidenceStore(database)
+                ),
                 images_lock=images_lock,
                 antigravity_service=antigravity_service,
             )
@@ -565,6 +618,8 @@ def create_app(
                 prompt_edit_lock=prompt_edit_lock,
                 images_lock=images_lock,
                 release_code_sessions=session_service.release_deleted_code_sessions,
+                forget_rewound=rewind_service.forget,
+                receive_rewinds=rewind_service.receiving,
             )
             server_proxy = ServerProxy(sync_service)
             server_install_service = ServerInstallService(sync_store, sync_service)
@@ -574,12 +629,15 @@ def create_app(
             state.server_oauth_service = server_oauth_service
             shutdown.push_async_callback(chatgpt_adapter.close)
             shutdown.push_async_callback(chatgpt_sign_in_service.close)
+            shutdown.push_async_callback(codex_adapter.close)
+            shutdown.push_async_callback(codex_sign_in_service.close)
             shutdown.callback(claude_code_adapter.close)
             shutdown.push_async_callback(title_service.close)
             if browser_download_service is not None:
                 shutdown.push_async_callback(browser_download_service.close)
             shutdown.push_async_callback(job_runner.close)
             shutdown.push_async_callback(side_chat_service.close)
+            shutdown.push_async_callback(note_edit_service.close)
             shutdown.push_async_callback(extraction_service.close)
             shutdown.push_async_callback(delivery_service.close)
             shutdown.push_async_callback(sync_service.close)
@@ -773,6 +831,7 @@ def create_app(
     app.include_router(providers_router)
     app.include_router(claude_code_router)
     app.include_router(chatgpt_router)
+    app.include_router(codex_router)
     if settings.desktop and settings.spa_dir is not None:
 
         @app.middleware("http")

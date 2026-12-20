@@ -34,6 +34,7 @@
 	import SetupDialog from './setup-dialog.svelte';
 	import { acceptsImages as modelAcceptsImages, pickServes } from '#lib/models/picks.js';
 	import { ComposerImages } from '#lib/session/composer-images.svelte.js';
+	import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
 	const toggleClass = (active: boolean) =>
 		cn(
 			'rounded-sm px-3',
@@ -122,6 +123,7 @@
 		error = null;
 		try {
 			const createdCode = await createCodeSession(folder, folderId);
+			sessionKindFilter.created('code');
 			await goto(resolve('/(lesson)/session/[id]', { id: createdCode.id }));
 		} catch (cause) {
 			if (cause instanceof ApiError && cause.status === 400 && folderId) {
@@ -160,7 +162,7 @@
 		const snapshotImages = [...images.uploaded];
 		const snapshotPaths = [...attachedPaths];
 		const hasMessage = text.trim() !== '' || images.items.length > 0;
-		if (kind === 'code' || !hasMessage || images.uploading || images.failed || busy) return;
+		if (kind === 'code' || !hasMessage || images.blocked || busy) return;
 		if (!acceptsImages && images.items.length > 0) return;
 		busy = true;
 		error = null;
@@ -186,6 +188,7 @@
 						snapshotPaths
 					))
 				};
+				sessionKindFilter.created(kind);
 			}
 			stashOpening(created.id, text, false, null, snapshotImages);
 			if (kind !== 'chat') picks.clear();
@@ -351,14 +354,14 @@
 			>
 				{#each attachedPaths as path (path)}
 					<span
-						class="flex items-center gap-1 rounded-full border bg-card py-0.5 pr-1 pl-2.5 text-xs"
+						class="flex items-center gap-1 rounded-md border bg-card py-0.5 pr-1 pl-2.5 text-xs"
 						title={path}
 						data-testid="attached-chip"
 					>
 						{fileName(path)}
 						<button
 							type="button"
-							class="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+							class="rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
 							aria-label="Remove {fileName(path)}"
 							disabled={busy}
 							onclick={() => detach(path)}

@@ -59,7 +59,7 @@ imports PySide6 (a ruff rule enforces it), and it starts `api` through `create_a
 
 - A package imports only packages to its right. `session` calls `jobs`, `sidechat`, and `graph`
   directly; they reach a session only through plain functions injected at startup (for example
-  `wake_session`, `before_side_ask`, `graph_changed`, and `plugins`' notification callbacks).
+  `wake_session`, `wait_for_compaction`, `graph_changed`, and `plugins`' notification callbacks).
 - **All wiring happens once**, in `create_app` in [`app.py`](../backend/src/verstehen/app.py). Read
   it to see which service gets which store, callback, and collaborator.
 - ruff's banned-API rules keep `sqlite3`/`aiosqlite` in `store/` only, and keep Pydantic AI out of

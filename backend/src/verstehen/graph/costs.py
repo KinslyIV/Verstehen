@@ -50,6 +50,8 @@ def subscription_provider(account: str) -> str | None:
         return "CLI"
     if account == "antigravity":
         return "Antigravity"
+    if account == "codex":
+        return "Codex"
     return "ChatGPT" if account.startswith("chatgpt:") else None
 
 

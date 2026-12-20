@@ -52,6 +52,7 @@ class BackgroundSettings(BaseModel):
     chatgpt: bool = True
     claude_code: bool = True
     antigravity: bool = True
+    codex: bool = True
 
 
 FILE_ACCESS_UNREADABLE = (
@@ -147,10 +148,11 @@ class GraphSettings(BaseModel):
 
 class AgentSettings(BaseModel):
     graph_tools: bool = True
+    session_tools: bool = True
 
-    @field_validator("graph_tools", mode="before")
+    @field_validator("graph_tools", "session_tools", mode="before")
     @classmethod
-    def sanitize_graph_tools(cls, value: object) -> bool:
+    def sanitize_tool_switch(cls, value: object) -> bool:
         return value if isinstance(value, bool) else True
 
 
@@ -292,6 +294,9 @@ def decode_file_access(encoded: str | None) -> FileAccessSettings:
     )
 
 
+NOTES_DIR_KEY = "notes_dir"
+
+
 class SettingsStore:
     """Persist whole top-level settings fields, with fresh typed reads and defaults.
     The key interface also retains prompt-override switches used by prompt composition.
@@ -331,6 +336,14 @@ class SettingsStore:
         encoded = await self._get_encoded("models")
         return (
             ModelSlots() if encoded is None else ModelSlots.model_validate_json(encoded)
+        )
+
+    async def read_agent(self) -> AgentSettings:
+        encoded = await self._get_encoded("agent")
+        return (
+            AgentSettings()
+            if encoded is None
+            else AgentSettings.model_validate_json(encoded)
         )
 
     async def read_compaction_limit(self) -> int | None:
@@ -396,6 +409,16 @@ class SettingsStore:
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
                 (models.model_dump_json(), utc_now()),
             )
+
+    async def read_notes_dir(self) -> str | None:
+        """The learner's chosen notes collection on this computer; never synced."""
+        value = await self.get(NOTES_DIR_KEY)
+        return value if isinstance(value, str) else None
+
+    async def set_notes_dir(
+        self, path: str, connection: Connection | None = None
+    ) -> None:
+        await self.set(NOTES_DIR_KEY, path, connection)
 
     async def get(self, key: str) -> JsonValue:
         encoded = await self._get_encoded(key)

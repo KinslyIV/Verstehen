@@ -43,6 +43,12 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 - **Extraction.** When a turn settles, `ExtractionService.trigger` runs if extraction is on, enough
   teacher prose is uncovered (`graph.extraction_chunk_tokens`, default 4,096), and background
   consent allows it. **Extract now** and notes imports are foreground.
+- **Extraction before rewind.** With the learner's consent, `ExtractionService.extract_entries`
+  waits for any current run and checks which of the selected tutor entries still lack coverage.
+  It runs the foreground pipeline on those entries only, even when automatic extraction is off.
+  Incomplete coverage blocks deletion. Completed batches remain covered on retry. Stopping a
+  tutor turn for rewind suppresses automatic extraction. A failed in-flight run reports the
+  failure to the learner before another attempt can use their subscription.
 - **Starting a run.** `ExtractionService.start` holds the source with a `queued` row (abortable) while
   it checks coverage, then model readiness, then coverage again; nothing uncovered starts nothing.
   A failed start or run records a sanitized `failure_reason` (`format_extraction_error`, at most 200
@@ -74,7 +80,9 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   even when a later batch fails or is cancelled.
 - **Pipeline.** For each batch: the extractor proposes propositions and chains; the auditor reviews
   them against BM25 candidates; the merge applies the verdicts deterministically and commits with
-  the coverage or checkpoint. Audit and merge are serialized app-wide (FIFO). Neither agent has a
+  the coverage or checkpoint. Each stage enters `async with model:` around `run_submit_agent` so
+  stateful providers (`CodexModel`) close their run threads before the audit lock is awaited. Audit
+  and merge are serialized app-wide (FIFO). Neither agent has a
   turn cap (LH `c7dd027b`); `run_submit_agent` loops until a submission is accepted (a rejected one goes back to the model
   as a tool error) and fails if the model stops without one.
 - **Stored as ledgers, merged on read.** A node's first row is its identity; later assertions are

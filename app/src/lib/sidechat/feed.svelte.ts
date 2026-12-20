@@ -2,14 +2,21 @@ import {
 	ApiError,
 	askSideChat,
 	getSideChats,
+	previewRewind,
+	rewindSession,
+	setSideChatShare,
 	stopSideChat,
 	streamSideChat,
+	type RewindPreview,
+	type SideExchange,
 	type SideStreamEvent,
 	type SideThread,
 	type UserImage
 } from '#lib/api/client.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { ComposerImages } from '#lib/session/composer-images.svelte.js';
+import { unsentLoss, type Unsent } from '#lib/session/revert-losses.js';
+import { changedSince, joinTexts, type FieldWork } from '#lib/session/restored-input.js';
 import { canRetry, hasHistory } from './thread.js';
 
 interface Connection {
@@ -26,6 +33,8 @@ export class SideChatFeed {
 	live = $state.raw<Record<string, string>>({});
 	errors = $state.raw<Record<string, string>>({});
 	drafts = $state.raw<Record<string, string>>({});
+	/** Thread id → the Send to main choice for a thread that is not saved yet. */
+	pendingShare = $state.raw<Record<string, boolean>>({});
 	/** The segment the learner opened; with none, the view follows the current segment. */
 	openSegment = $state<string>();
 	pendingQuote = $state<string>();
@@ -38,16 +47,22 @@ export class SideChatFeed {
 	streamText = $derived(this.threadId ? (this.live[this.threadId] ?? '') : '');
 	error = $derived(this.threadId ? this.errors[this.threadId] : undefined);
 	draft = $derived(this.threadId ? (this.drafts[this.threadId] ?? '') : '');
+	shareWithTutor = $derived(
+		this.thread?.share_with_tutor ?? this.pendingShare[this.threadId ?? ''] ?? true
+	);
 	/** The viewed thread's attached images; each thread keeps its own until the feed is disposed. */
 	images = $derived(this.imagesFor(this.threadId ?? ''));
 	offCurrent = $derived.by(() => this.segmentId !== undefined && this.segmentId !== this.current());
 	canClose = $derived(this.openSegment !== undefined || this.pendingQuote !== undefined);
 	canRetryAnswer = $derived(!this.answering && canRetry(this.messages));
 	private imageDrafts: Record<string, ComposerImages> = {};
+	private shareSaves: Record<string, { confirmed: boolean; wanted: boolean }> = {};
 	private connection?: Connection;
 	private lifetime = new AbortController();
 	private revision = 0;
 	private refreshNumber = 0;
+	/** The question a revert puts back, kept if the server's reply was lost, and the draft it may replace. */
+	private restoring?: { threadId: string; question: SideExchange; confirmed: FieldWork };
 	private uncertain?: {
 		segment: string;
 		text: string;
@@ -100,6 +115,11 @@ export class SideChatFeed {
 		if (this.threadId) this.drafts = { ...this.drafts, [this.threadId]: text };
 	}
 
+	setShareWithTutor(value: boolean): void {
+		if (this.thread) void this.saveShare(this.thread.id, value);
+		else if (this.threadId) this.pendingShare = { ...this.pendingShare, [this.threadId]: value };
+	}
+
 	/** Send the draft with the viewed thread's attached images (or `explicitImages`); the draft and
 	 * images are cleared only once the question is saved.
 	 */
@@ -148,7 +168,9 @@ export class SideChatFeed {
 			const thread = await askSideChat(
 				this.sessionId,
 				{
-					...(this.thread ? { thread_id: threadId } : { anchor: { entry_id: segment } }),
+					...(this.thread
+						? { thread_id: threadId }
+						: { anchor: { entry_id: segment }, share_with_tutor: this.shareWithTutor }),
 					text,
 					quotes: quote ? [quote] : [],
 					...(images.length > 0 && { images }),
@@ -159,6 +181,10 @@ export class SideChatFeed {
 				this.lifetime.signal
 			);
 			this.adopt(thread);
+			const share = this.pendingShare[threadId];
+			this.pendingShare = withoutKey(this.pendingShare, threadId);
+			if (share !== undefined && share !== thread.share_with_tutor)
+				void this.saveShare(thread.id, share);
 			if (this.pendingQuote === quote) this.pendingQuote = undefined;
 			this.attach(thread.id);
 			return true;
@@ -169,6 +195,136 @@ export class SideChatFeed {
 			}
 			return false;
 		}
+	}
+
+	/** What reverting this side question would delete; nothing changes yet. */
+	previewRevert(threadId: string, exchangeId: string): Promise<RewindPreview> {
+		return previewRewind(this.sessionId, { entry_id: exchangeId, thread_id: threadId });
+	}
+
+	/** The thread id for a segment: its saved thread's id, else the unsaved key. */
+	threadIdFor(segmentId: string): string {
+		return (
+			this.threads.find((thread) => thread.anchor.entry_id === segmentId)?.id ?? `side_${segmentId}`
+		);
+	}
+
+	/** What this thread's composer holds unsent; a waiting quote belongs to the viewed thread. */
+	unsentIn(threadId: string): Unsent {
+		return {
+			written: !!this.drafts[threadId]?.trim(),
+			quotes: this.threadId === threadId && this.pendingQuote ? 1 : 0,
+			images: this.imageDrafts[threadId]?.items.length ?? 0
+		};
+	}
+
+	/** The unsent work for a segment's thread, keyed by the thread id that holds it. */
+	workForSegment(segmentId: string, knownThreadId?: string): { threadId: string; work: FieldWork } {
+		const threadId = this.draftKeyFor(segmentId, knownThreadId);
+		const quote = this.segmentId === segmentId ? this.pendingQuote?.trim() : undefined;
+		return {
+			threadId,
+			work: {
+				text: this.drafts[threadId] ?? '',
+				references: quote ? [{ entry_id: segmentId, quote }] : [],
+				images: [...(this.imageDrafts[threadId]?.items ?? [])]
+			}
+		};
+	}
+
+	/** Drops one thread's draft and returns its image holder so the composer can take over uploads. */
+	takeSegmentDraft(threadId: string): ComposerImages | undefined {
+		if (threadId in this.drafts) this.drafts = withoutKey(this.drafts, threadId);
+		const images = this.imageDrafts[threadId];
+		delete this.imageDrafts[threadId];
+		return images;
+	}
+
+	/** The active draft key for a segment, falling back to `knownThreadId` if its thread just vanished. */
+	private draftKeyFor(segmentId: string, knownThreadId?: string): string {
+		const saved = this.threads.find((thread) => thread.anchor.entry_id === segmentId)?.id;
+		if (saved) return saved;
+		const unsaved = `side_${segmentId}`;
+		const hasStored = (id: string) =>
+			!!this.drafts[id]?.trim() || (this.imageDrafts[id]?.items.length ?? 0) > 0;
+		if (hasStored(unsaved)) return unsaved;
+		if (knownThreadId && hasStored(knownThreadId)) return knownThreadId;
+		return knownThreadId ?? unsaved;
+	}
+
+	/** The unsent side question that reverting one in this thread replaces. */
+	unsentLosses(threadId: string): string[] {
+		return unsentLoss('Your unsent side question', [this.unsentIn(threadId)]);
+	}
+
+	/** Reverts a confirmed side question, replacing its thread's draft. Returns a new preview if it changed. */
+	async revert(
+		threadId: string,
+		exchangeId: string,
+		version: string,
+		requestId: string
+	): Promise<RewindPreview | null> {
+		const thread = this.threads.find((known) => known.id === threadId);
+		const sent = thread?.messages?.find((message) => message.id === exchangeId);
+		const question =
+			sent ?? (this.restoring?.question.id === exchangeId ? this.restoring.question : undefined);
+		this.restoring = question && { threadId, question, confirmed: this.workIn(threadId) };
+		const target = { entry_id: exchangeId, thread_id: threadId };
+		try {
+			const stale = await rewindSession(this.sessionId, requestId, target, version);
+			if (stale) {
+				this.restoring = undefined;
+				return stale;
+			}
+		} catch (error) {
+			if (error instanceof ApiError) this.restoring = undefined;
+			throw error;
+		}
+		if (this.connection?.threadId === threadId) {
+			this.connection.controller.abort();
+			this.connection = undefined;
+		}
+		this.uncertain = undefined;
+		this.live = withoutKey(this.live, threadId);
+		this.errors = withoutKey(this.errors, threadId);
+		this.revision++;
+		this.restoreReverted();
+		await this.refresh();
+		return null;
+	}
+
+	private workIn(threadId: string): FieldWork {
+		const quote = this.threadId === threadId ? this.pendingQuote : undefined;
+		return {
+			text: this.drafts[threadId] ?? '',
+			references: quote ? [{ entry_id: threadId, quote }] : [],
+			images: [...(this.imageDrafts[threadId]?.items ?? [])]
+		};
+	}
+
+	/** Puts the reverted question back, replacing the confirmed draft but joining one changed since.
+	 * Inline the quote when its thread is offscreen or a newer quote occupies the composer.
+	 */
+	private restoreReverted(): void {
+		if (!this.restoring) return;
+		const { threadId, question, confirmed } = this.restoring;
+		this.restoring = undefined;
+		const work = this.workIn(threadId);
+		const images = this.imagesFor(threadId);
+		const quote = question.quotes?.[0];
+		const changed = changedSince(work, confirmed);
+		const useQuoteSlot = this.threadId === threadId && !(changed && work.references.length);
+		const quoted = !useQuoteSlot && quote ? `${quote.replace(/^/gm, '> ')}\n\n` : '';
+		const text = joinTexts(`${quoted}${question.text}`, changed ? work.text : '');
+		this.drafts = { ...this.drafts, [threadId]: text };
+		if (changed) images.putFirst(question.images ?? []);
+		else images.replaceWith(question.images ?? []);
+		if (useQuoteSlot) this.pendingQuote = quote;
+	}
+
+	/** After a revert, stop viewing the `viewed` segment, and drop its quote, if its message is gone. */
+	leaveDeleted(entryIds: ReadonlySet<string | undefined>, viewed: string | undefined): void {
+		if (viewed && !entryIds.has(viewed)) this.close();
 	}
 
 	async stop(): Promise<void> {
@@ -193,6 +349,7 @@ export class SideChatFeed {
 				return;
 			this.threads = threads;
 			this.live = answering;
+			if (this.restoring && !this.hasQuestion(this.restoring)) this.restoreReverted();
 			this.attachViewed();
 		} catch {
 			/* The next side-chats-changed announcement reads again. */
@@ -206,8 +363,60 @@ export class SideChatFeed {
 		this.imageDrafts = {};
 	}
 
+	private hasQuestion({
+		threadId,
+		question
+	}: {
+		threadId: string;
+		question: SideExchange;
+	}): boolean {
+		const thread = this.threads.find((known) => known.id === threadId);
+		return !!thread?.messages?.some((message) => message.id === question.id);
+	}
+
 	private imagesFor(key: string): ComposerImages {
 		return (this.imageDrafts[key] ??= new ComposerImages());
+	}
+
+	private async saveShare(threadId: string, value: boolean): Promise<void> {
+		this.pendingShare = withoutKey(this.pendingShare, threadId);
+		this.errors = withoutKey(this.errors, threadId);
+		const existing = this.shareSaves[threadId];
+		if (existing) {
+			existing.wanted = value;
+			this.showShare(threadId, value);
+			return;
+		}
+		const confirmed = this.threads.find((known) => known.id === threadId)?.share_with_tutor ?? true;
+		const save = { confirmed, wanted: value };
+		this.shareSaves[threadId] = save;
+		this.showShare(threadId, value);
+		try {
+			while (save.wanted !== save.confirmed) {
+				const target = save.wanted;
+				try {
+					await setSideChatShare(this.sessionId, threadId, target);
+					if (this.lifetime.signal.aborted) return;
+					save.confirmed = target;
+				} catch (error) {
+					if (this.lifetime.signal.aborted) return;
+					if (save.wanted === target) {
+						this.showShare(threadId, save.confirmed);
+						this.fail(threadId, error);
+						return;
+					}
+				}
+			}
+		} finally {
+			delete this.shareSaves[threadId];
+		}
+	}
+
+	private showShare(threadId: string, value: boolean): void {
+		this.revision++;
+		this.threads = this.threads.map((known) =>
+			known.id === threadId ? { ...known, share_with_tutor: value } : known
+		);
 	}
 
 	private adopt(thread: SideThread): void {

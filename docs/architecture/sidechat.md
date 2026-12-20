@@ -20,8 +20,14 @@ Backend, `backend/src/verstehen/sidechat/`:
 | `inputs.py`, `turns.py` | request validation and clipping (UTF-16 limits), helper model turns |
 
 Frontend, `app/src/lib/sidechat/`: `feed.svelte.ts` (threads, drafts, streams), `side-chat-panel.svelte`
-(the right panel's Side chat tab), `side-entry-button.svelte` (under each segment's last teacher
-message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection toolbar: **Side chat**, with a quote, or **Ask**, which quotes it into your message; see [session](session.md)).
+(the right panel's Side chat tab; a live-Markdown `markdown-input.svelte` field, learner bubbles through
+`learner-markdown.svelte`), `side-entry-button.svelte` (under each segment's last teacher
+message), `lesson-selection.svelte` and `selection.ts` (select teacher text → the shared selection
+toolbar: **Side chat**, with a Markdown-reconstructed quote, or **Ask**, which quotes it as Markdown
+into your message; see [session](session.md); `selection.ts` also exports `copyMarkdownSelection`,
+mounted on `document` in `app/src/routes/+layout.svelte`, so `Ctrl+C` on any rendered `.markdown`
+surface copies reconstructed Markdown — plain code inside one `<pre>`, cell Markdown inside one
+table cell).
 
 ## How it works
 
@@ -54,7 +60,7 @@ message), `lesson-selection.svelte` and `selection.ts` (select teacher text → 
   `GET …/side-chats/{thread}/stream` replays and then streams live, and also reattaches after a
   reload. A repeated request id returns the existing thread (reattach); a second ask while one is
   being answered gets 409. Stop keeps the partial text.
-- **The ask waits for a running compaction** (injected `before_side_ask`), so the lesson document
+- **The ask waits for a running compaction** (injected `wait_for_compaction`), so the lesson document
   never reads a half-written cut.
 - **Side answers are foreground requests** on the session's model. An admitted answer that got a
   model response writes one `usage` row with role `sideQuestion`.
@@ -70,6 +76,12 @@ message), `lesson-selection.svelte` and `selection.ts` (select teacher text → 
   (`exchange_<thread>_update_<n>`) are saved with the input; mid-run markers arrive before later
   model requests. Delivery is withheld while a question is pending and never wakes the teacher by
   itself.
+- **Send to main** (`side_threads.share_with_tutor`, on by default) is a switch in the panel header.
+  `side_conversation_entries` skips a thread that is off, so its ledger stays behind and turning it
+  on delivers the rest with the next request. The choice for a thread that is not saved yet lives in
+  the feed (`pendingShare`) and goes with the first ask; later changes use
+  `PATCH …/side-chats/{thread}`, and follow-up asks never change it. The saved-evidence tools also
+  leave out threads that are off.
 - **Budget for delivery** (the context limit minus the 16,384-token reserve, or the compaction
   limit when the limit is unknown). Three outcomes: at turn start, ordinary input proceeds without
   the markers; a wake is refused with 400; during a model-request hook the running turn fails with
@@ -79,9 +91,22 @@ message), `lesson-selection.svelte` and `selection.ts` (select teacher text → 
 - **The helper's own size check** is separate and runs only when the model's context limit is
   known.
 
+- **Rewind.** Reverting a side question deletes it and what follows in that thread only, and discards
+  a running answer. The question replaces the thread's unsent draft, which the confirmation names.
+  If a delayed response arrives while another thread is open, the restored question keeps its
+  quote as Markdown in the draft. The visible thread keeps its own quote.
+  Exchanges the tutor already received stay in its history without a correction.
+  undelivered ones are never sent. A main rewind deletes the threads anchored to deleted segments and
+  keeps the others whole ([session](session.md#rewind)). `SideChatFeed.threadIdFor` resolves each
+  segment's accessible thread by anchor (falling back to `side_<segment>` when unsaved), so UUID
+  threads in conflict copies are included in loss warnings and lost-reply draft preservation. While
+  it stops dependent work, the service reserves affected threads and anchors. Asking on a segment
+  being removed returns 409 even if it had no thread when the learner confirmed. Other segments stay
+  available.
+
 ## Data and events
 
-- Tables: `side_threads`, `side_exchanges` (primary key `(thread_id, id)`).
+- Tables: `side_threads` (with `share_with_tutor`), `side_exchanges` (primary key `(thread_id, id)`).
 - Session detail: `side_segments` (`by_entry`, `entry_points`, `current`).
 - Markers: `side-question` (hidden in the thread).
 - Notifications: `side-chats-changed`.

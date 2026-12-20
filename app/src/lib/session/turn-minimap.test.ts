@@ -92,6 +92,18 @@ test('long_excerpts_are_shortened', () => {
 	expect(tick!.excerpt.endsWith('…')).toBe(true);
 });
 
+test('image_only_free_text_answer_shows_attached_image_note', () => {
+	const imageAnswer: QuestionAnswer = {
+		...answer,
+		options: undefined,
+		answers: [],
+		text: undefined,
+		images: [{ sha256: 'a'.repeat(64), extension: 'png', width: 10, height: 10 }]
+	};
+	const [tick] = ticksOf([questionResult('q1', imageAnswer)]);
+	expect(tick?.excerpt).toBe('Which example? — [Attached image]');
+});
+
 test('ticks_are_spread_evenly_and_the_nearest_one_is_found_from_the_pointer', () => {
 	expect(tickCenter(0, 4, 56)).toBe(7);
 	expect(tickCenter(3, 4, 56)).toBe(49);

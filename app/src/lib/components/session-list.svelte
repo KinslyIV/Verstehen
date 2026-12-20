@@ -4,18 +4,12 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import {
-		Dumbbell,
-		FolderPlus,
-		LoaderCircle,
-		MessageSquare,
-		Search,
-		Terminal
-	} from '@lucide/svelte';
+	import { Ellipsis, FolderPlus, ListFilter, LoaderCircle, Search, X } from '@lucide/svelte';
 	import type { SessionItem, SourceFolder } from '#lib/api/client.js';
 	import { forgetCodeSession } from '#lib/code/live-terminals.svelte.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import CoverageMenuBlock from '#lib/graph/coverage-menu-block.svelte';
 	import { extractsToGraph } from '#lib/graph/session-kinds.js';
@@ -30,36 +24,39 @@
 		folderChoices,
 		folderHoldsNoSources
 	} from '#lib/graph/source-organization.js';
-	import { newSessionQuery, type NewSessionMode } from './new-session-query.js';
+	import {
+		creatableKinds,
+		kindChoice,
+		newSessionQuery,
+		type NewSessionMode
+	} from './new-session-query.js';
 	import FolderInstructionsDialog from './folder-instructions-dialog.svelte';
 	import NewFolderRow from './new-folder-row.svelte';
 	import RenameSession from './rename-session.svelte';
 	import SidebarFolderRow from './sidebar-folder-row.svelte';
+	import SidebarGuides from './sidebar-guides.svelte';
 	import { sessionIndent } from './sidebar-indent.js';
 	import { sidebarSearch } from '#lib/session/sidebar-search.svelte.js';
 	import { SessionRows } from '#lib/session/session-rows.svelte.js';
 	import {
-		availableKindFilters,
 		isSearchFolded,
 		kindIncludes,
 		noSearchFolds,
-		readKindFilter,
 		readOpenFolders,
-		saveKindFilter,
 		saveOpenFolders,
 		sessionMeta,
+		shortTime,
 		toggleSearchFold,
 		unfoldSearchFold,
-		walkIndex,
-		type KindFilter
+		walkIndex
 	} from '#lib/session/session-list-model.js';
+	import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
 	import { markLeaving, unmarkLeaving } from '#lib/session/leaving-sessions.js';
 	import { cn } from '#lib/utils.js';
 	const rows = new SessionRows();
 	const folders = new SourceDirectoryReader();
 	const openFolders = new SvelteSet<string>(readOpenFolders());
-	const visibleKindFilters = availableKindFilters();
-	let filter = $state<KindFilter>(readKindFilter());
+	const filterKinds = creatableKinds();
 	const organization = $derived(folders.directory?.organization);
 	const drop = new SourceDrop(
 		() => organization,
@@ -76,7 +73,10 @@
 		searching ? !isSearchFolded(searchFolds, query, id) : openFolders.has(id);
 	const treeRows = $derived(
 		flattenSessionTree(
-			buildSessionTree(rows.rows, organization, { query, include: kindIncludes(filter) }),
+			buildSessionTree(rows.rows, organization, {
+				query,
+				include: kindIncludes(sessionKindFilter.kinds)
+			}),
 			isOpen
 		)
 	);
@@ -171,6 +171,14 @@
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(resolve('/(lesson)/session/new') + newSessionQuery(mode, folderId));
 	}
+	/** Opens the row's context menu under its menu button, for mouse and keyboard alike. */
+	function openRowMenu(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
+		event.preventDefault();
+		const box = event.currentTarget.getBoundingClientRect();
+		event.currentTarget.dispatchEvent(
+			new MouseEvent('contextmenu', { bubbles: true, clientX: box.left, clientY: box.bottom })
+		);
+	}
 	function deleteFolder(id: string) {
 		const directory = folders.directory;
 		if (!directory || !folderHoldsNoSources(directory, id)) return;
@@ -190,13 +198,15 @@
 		<ContextMenu.Root>
 			<ContextMenu.Trigger
 				class={cn(
-					'block rounded-lg hover:bg-sidebar-accent',
-					walkedId === session.id && 'bg-sidebar-accent'
+					'group/row relative block rounded-md hover:bg-sidebar-accent',
+					walkedId === session.id && 'bg-sidebar-accent',
+					page.params.id === session.id && 'bg-sidebar-accent font-medium'
 				)}
 				data-walked={walkedId === session.id}
 			>
+				<SidebarGuides {depth} />
 				{#if renaming === session.id}
-					<div class="p-3" style:padding-left={sessionIndent(depth)}>
+					<div class="py-1.5 pr-2" style:padding-left={sessionIndent(depth)}>
 						<RenameSession
 							id={session.id}
 							title={session.title}
@@ -209,35 +219,45 @@
 						/>
 					</div>
 				{:else}
+					{@const choice = kindChoice(session.kind)}
+					{@const meta = sessionMeta(session, now)}
 					<a
 						href={resolve('/(lesson)/session/[id]', { id: session.id })}
-						class="flex min-w-0 items-center gap-2 rounded-lg p-3"
+						class="flex min-w-0 items-center gap-2 rounded-md py-1.5 pr-1.5 text-sm coarse:min-h-11"
 						style:padding-left={sessionIndent(depth)}
+						title={`${session.title} · ${meta}`}
 						aria-current={page.params.id === session.id ? 'page' : undefined}
 						onclick={() => (walked = null)}
 					>
-						<div class="min-w-0 flex-1">
-							<span class="block truncate text-sm">{session.title}</span><span
-								class="block text-xs text-muted-foreground"
-							>
-								{sessionMeta(session, now)}
-							</span>
-						</div>
-						{#if session.busy || session.compacting}<LoaderCircle
-								aria-label={session.compacting ? 'Compacting context' : 'Working'}
-								class="size-3 animate-spin text-muted-foreground"
-							/>{/if}
-						{#if session.kind === 'practice'}<Dumbbell
-								aria-label="Practice session"
-								class="size-3.5 shrink-0 text-muted-foreground/70"
-							/>{:else if session.kind === 'chat'}<MessageSquare
-								aria-label="Chat session"
-								class="size-3.5 shrink-0 text-muted-foreground/70"
-							/>{:else if session.kind === 'code'}<Terminal
-								aria-label="Code session"
-								class="size-3.5 shrink-0 text-muted-foreground/70"
-							/>{/if}
+						<span data-source-icon class="flex shrink-0 text-muted-foreground/80">
+							<choice.icon aria-label={`${choice.label} session`} class="size-3.5" />
+						</span>
+						<span class="min-w-0 flex-1 truncate">{session.title}</span>
+						<span class="sr-only">{meta}</span>
+						<span
+							aria-hidden="true"
+							class="flex min-w-6 shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground tabular-nums transition-opacity group-focus-within/row:opacity-0 group-hover/row:opacity-0"
+						>
+							{#if session.busy || session.compacting}<LoaderCircle
+									class="size-3 animate-spin"
+								/>{:else}
+								{#if session.pending_question || (session.kind === 'practice' && session.pending_problem)}<span
+										data-testid="session-waiting"
+										class="size-1.5 rounded-full bg-primary"
+									></span>{/if}
+								{shortTime(session.updated_at, now)}
+							{/if}
+						</span>
 					</a>
+					<button
+						type="button"
+						aria-label={`More actions for ${session.title}`}
+						data-testid="session-row-menu"
+						class="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 hover:bg-background/60 hover:text-foreground focus-visible:opacity-100 coarse:hidden"
+						onclick={openRowMenu}
+					>
+						<Ellipsis class="size-3.5" />
+					</button>
 				{/if}
 			</ContextMenu.Trigger>
 			<ContextMenu.Content>
@@ -289,7 +309,7 @@
 	</SourceDragRow>
 {/snippet}
 
-<div bind:this={list} data-testid="session-list" class="flex flex-1 flex-col gap-1">
+<div bind:this={list} data-testid="session-list" class="flex flex-1 flex-col gap-px">
 	{#if rows.error}<p role="alert" class="px-3 text-xs text-destructive">{rows.error}</p>{/if}
 	{#if folders.failure}
 		<p
@@ -321,10 +341,35 @@
 				aria-label="Search sessions"
 				spellcheck={false}
 				autocomplete="off"
-				class="h-8 pl-8 text-xs coarse:h-11 coarse:text-base"
+				class="h-8 pr-9 pl-8 text-xs coarse:h-11 coarse:pr-12 coarse:text-base"
 				oninput={(event) => setQuery(event.currentTarget.value)}
 				onkeydown={searchKeydown}
 			/>
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger
+					aria-label="Filter by session type"
+					data-testid="session-kind-filter"
+					class={cn(
+						'absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground aria-expanded:bg-sidebar-accent coarse:size-9',
+						sessionKindFilter.kinds.length > 0 && 'text-foreground'
+					)}
+				>
+					<ListFilter class="size-3.5" />
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" class="min-w-40">
+					<DropdownMenu.Label>Show types</DropdownMenu.Label>
+					{#each filterKinds as choice (choice.mode)}
+						<DropdownMenu.CheckboxItem
+							checked={sessionKindFilter.kinds.includes(choice.mode)}
+							onCheckedChange={() => sessionKindFilter.toggle(choice.mode)}
+							data-testid={`kind-filter-${choice.mode}`}
+						>
+							<choice.icon aria-hidden="true" class="size-3.5 text-muted-foreground" />
+							{choice.label}
+						</DropdownMenu.CheckboxItem>
+					{/each}
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
 		</div>
 		{#if organization}
 			<button
@@ -338,34 +383,29 @@
 			</button>
 		{/if}
 	</div>
-	<div class="mb-1 flex items-center gap-1">
+	{#if sessionKindFilter.kinds.length}
 		<div
 			role="group"
-			aria-label="Session kind"
-			data-testid="session-kind-filter"
-			class="flex min-w-0 flex-1 items-center gap-0.5 rounded-md border bg-background p-0.5"
+			aria-label="Session type filter"
+			data-testid="session-kind-chips"
+			class="mb-1 flex flex-wrap gap-1"
 		>
-			{#each visibleKindFilters as option (option.value)}
+			{#each sessionKindFilter.kinds as kind (kind)}
+				{@const choice = kindChoice(kind)}
 				<button
 					type="button"
-					aria-pressed={filter === option.value}
-					data-testid={`kind-filter-${option.value}`}
-					class={cn(
-						'flex-1 rounded-sm px-1 py-1 text-xs transition-colors',
-						filter === option.value
-							? 'bg-accent text-foreground'
-							: 'text-muted-foreground hover:text-foreground'
-					)}
-					onclick={() => {
-						filter = option.value;
-						saveKindFilter(option.value);
-					}}
+					aria-label={`Remove ${choice.label} filter`}
+					data-testid={`kind-chip-${kind}`}
+					class="flex items-center gap-1 rounded-md border bg-background py-0.5 pr-1 pl-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground coarse:min-h-9"
+					onclick={() => sessionKindFilter.toggle(kind)}
 				>
-					{option.label}
+					<choice.icon aria-hidden="true" class="size-3" />
+					{choice.label}
+					<X aria-hidden="true" class="size-3" />
 				</button>
 			{/each}
 		</div>
-	</div>
+	{/if}
 	{#if creatingIn?.parentId === null}
 		<NewFolderRow
 			depth={0}
@@ -377,7 +417,7 @@
 			{searching
 				? 'No sessions match'
 				: rows.rows.length
-					? 'No sessions of this kind'
+					? 'No sessions of these types'
 					: 'No sessions yet'}
 		</p>{/if}
 	{#each treeRows as row (row.type === 'folder' ? `folder:${row.folder.id}` : row.session.id)}

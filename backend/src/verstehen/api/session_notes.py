@@ -1,19 +1,38 @@
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from verstehen.api.deps import (
     get_extraction_service,
+    get_note_edit_service,
     get_note_picker,
+    get_notes_collection,
     get_session_notes_service,
 )
 from verstehen.api.graph import ImportResult, import_notes_result
-from verstehen.api.session_files import CONTENT_HEADERS, PickedFolderPath
-from verstehen.api.sessions import ApiError, require_accepted
+from verstehen.api.session_files import (
+    CONTENT_HEADERS,
+    PickedFolderPath,
+    SessionFilesServiceDependency,
+)
+from verstehen.api.sessions import (
+    HEADERS,
+    ApiError,
+    ModelsNotConfigured,
+    ModelUnavailable,
+    require_accepted,
+)
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.notes import NotesFile
+from verstehen.session.note_edit import (
+    NoteEditEvent,
+    NoteEditInput,
+    NoteEditService,
+)
 from verstehen.session.notes import (
     NoteContent,
     NoteImage,
@@ -21,6 +40,7 @@ from verstehen.session.notes import (
     SessionNotes,
     SessionNotesService,
 )
+from verstehen.session.notes_collection import NotesCollection, NotesCollectionInfo
 from verstehen.store.session_notes import SessionNotesState
 from verstehen.teaching.images import MAX_IMAGE_BYTES
 from verstehen.terminal.folder_picker import NotePicker
@@ -28,7 +48,9 @@ from verstehen.terminal.folder_picker import NotePicker
 SessionNotesServiceDependency = Annotated[
     SessionNotesService, Depends(get_session_notes_service)
 ]
+NotesCollectionDependency = Annotated[NotesCollection, Depends(get_notes_collection)]
 NotePickerDependency = Annotated[NotePicker | None, Depends(get_note_picker)]
+NoteEditServiceDependency = Annotated[NoteEditService, Depends(get_note_edit_service)]
 ExtractionServiceDependency = Annotated[
     ExtractionService, Depends(get_extraction_service)
 ]
@@ -58,20 +80,73 @@ class NotePath(BaseModel):
 
 
 class NewNoteInFolder(BaseModel):
+    session_id: str
     directory: str
     name: str
 
 
 @router.post("/create", response_model=NotePath)
 async def create_note_in_folder(
-    body: NewNoteInFolder, notes_service: SessionNotesServiceDependency
+    body: NewNoteInFolder,
+    notes_service: SessionNotesServiceDependency,
+    session_files_service: SessionFilesServiceDependency,
 ):
-    """Create an empty Markdown note inside `directory` unless it already exists."""
+    """Create an empty Markdown note in the session's folders or My notes unless it exists."""
+    roots = require_accepted(
+        await session_files_service.note_folder_roots(body.session_id)
+    )
     return NotePath(
         path=require_accepted(
-            await notes_service.create_in_folder(body.directory, body.name)
+            await notes_service.create_in_folder(body.directory, body.name, roots)
         )
     )
+
+
+@router.post("/folders", response_model=NotePath)
+async def create_notes_folder(
+    body: NewNoteInFolder,
+    notes_service: SessionNotesServiceDependency,
+    session_files_service: SessionFilesServiceDependency,
+):
+    """Create an empty folder named `name` in the session's folders or My notes."""
+    roots = require_accepted(
+        await session_files_service.note_folder_roots(body.session_id)
+    )
+    return NotePath(
+        path=require_accepted(
+            await notes_service.create_folder(body.directory, body.name, roots)
+        )
+    )
+
+
+@router.get("/collection", response_model=NotesCollectionInfo)
+async def get_notes_collection_info(notes_collection: NotesCollectionDependency):
+    return await notes_collection.info()
+
+
+@router.post("/collection/use", response_model=NotesCollectionInfo)
+async def use_notes_folder(body: NotePath, notes_collection: NotesCollectionDependency):
+    """Keep notes in an existing folder; the previous collection is left untouched."""
+    return require_accepted(await notes_collection.use(body.path))
+
+
+@router.post("/collection/move", response_model=NotesCollectionInfo)
+async def move_notes_folder(
+    body: NotePath, notes_collection: NotesCollectionDependency
+):
+    """Move the collection into a new or empty folder and re-point open notes."""
+    return require_accepted(await notes_collection.move(body.path))
+
+
+@router.post("/collection/show", status_code=204, responses={503: {"model": ApiError}})
+async def show_notes_folder(
+    note_picker: NotePickerDependency, notes_collection: NotesCollectionDependency
+):
+    """Open the collection in the system file manager."""
+    if note_picker is None:
+        return JSONResponse({"error": PICKER_UNAVAILABLE}, status_code=503)
+    await note_picker.show_folder(str(await notes_collection.root()))
+    return Response(status_code=204)
 
 
 @router.post(
@@ -179,4 +254,36 @@ async def extract_note(
     source = require_accepted(await notes_service.extraction_source(body.path))
     return await import_notes_result(
         extraction_service, 0, source.name, NotesFile(text=source.text)
+    )
+
+
+async def note_edit_frames(
+    events: AsyncGenerator[NoteEditEvent],
+) -> AsyncGenerator[str]:
+    async with aclosing(events):
+        async for event in events:
+            yield f"data: {event.model_dump_json(exclude_none=True)}\n\n"
+    yield "data: [DONE]\n\n"
+
+
+@router.post(
+    "/edit",
+    response_model=NoteEditEvent,
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {
+                "text/event-stream": {
+                    "schema": {"$ref": "#/components/schemas/NoteEditEvent"}
+                }
+            }
+        },
+        503: {"model": ModelsNotConfigured | ModelUnavailable},
+    },
+)
+async def edit_note(body: NoteEditInput, note_edit_service: NoteEditServiceDependency):
+    """Stream an AI edit of unsaved note text; closing the connection stops the model."""
+    result = require_accepted(await note_edit_service.edit(body))
+    return StreamingResponse(
+        note_edit_frames(result), media_type="text/event-stream", headers=HEADERS
     )

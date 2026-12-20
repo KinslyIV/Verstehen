@@ -13,6 +13,13 @@
 	import { Crepe } from '@milkdown/crepe';
 	import { untrack } from 'svelte';
 	import { noteImageUrl, saveNoteImage } from '#lib/api/client.js';
+	import {
+		applyNoteEdit,
+		captureNoteSelection,
+		insertNoteImage,
+		isRemoteSrc,
+		type NoteSelection
+	} from './note-edits.js';
 	import { renderMermaid, renderMermaidNow } from '#lib/markdown/mermaid-render.js';
 
 	let {
@@ -20,7 +27,9 @@
 		text,
 		onchange,
 		onerror,
-		onmathpicker
+		onmathpicker,
+		onai,
+		onteardown
 	}: {
 		path: string;
 		/** The text the editor starts from; later edits flow out through `onchange` only. */
@@ -28,9 +37,14 @@
 		onchange: (markdown: string) => void;
 		onerror: (message: string) => void;
 		onmathpicker: () => void;
+		onai: () => void;
+		/** This editor is going away, so selections captured from it can no longer be edited. */
+		onteardown?: () => void;
 	} = $props();
 
 	let crepe: Crepe | undefined;
+	/** The learner has put the cursor somewhere; until then it only sits at the note's start. */
+	let cursorPlaced = false;
 
 	/** Inserts at the cursor kept while the picker had focus: raw in code, inline math in text. */
 	export function insertMath(latex: string) {
@@ -55,23 +69,42 @@
 		});
 	}
 
+	/** Inserts an image block at the cursor, else at the note's end; false while still loading. */
+	export function insertImage(src: string): boolean {
+		if (!crepe) return false;
+		crepe.editor.action((ctx) => insertNoteImage(ctx, src, cursorPlaced));
+		return true;
+	}
+
+	/** The selection an AI edit works on, or undefined while the editor is still loading. */
+	export function captureSelection(): NoteSelection | undefined {
+		return crepe?.editor.action(captureNoteSelection);
+	}
+
+	/** Puts an AI edit into the note in one undo step; false when the note has changed since. */
+	export function applyEdit(target: NoteSelection, text: string): boolean {
+		return crepe?.editor.action((ctx) => applyNoteEdit(ctx, target, text)) ?? false;
+	}
+
 	export function focus() {
 		crepe?.editor.action((ctx) => ctx.get(editorViewCtx).focus());
 	}
 
-	/** Runs before CodeMirror, whose own Ctrl+Shift+M opens its lint panel in code blocks. */
+	/** Runs before CodeMirror, which has its own Ctrl+Shift+M and Ctrl+Shift+K in code blocks. */
 	function onkeydowncapture(event: KeyboardEvent) {
-		if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'm') {
-			event.preventDefault();
-			event.stopPropagation();
-			onmathpicker();
-		}
+		if (!event.ctrlKey || !event.shiftKey) return;
+		const action = { m: onmathpicker, k: onai }[event.key.toLowerCase()];
+		if (!action) return;
+		event.preventDefault();
+		event.stopPropagation();
+		action();
 	}
-
-	const isRemote = (src: string) => /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//');
 
 	const mermaidIcon =
 		'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="5" rx="1"/><rect x="15" y="3" width="6" height="5" rx="1"/><rect x="9" y="16" width="6" height="5" rx="1"/><path d="M6 8v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8M12 13v3"/></svg>';
+
+	const sparklesIcon =
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6a2.4 2.4 0 0 0 1.5 1.5L21 12l-5.6 1.9a2.4 2.4 0 0 0-1.5 1.5L12 21l-1.9-5.6a2.4 2.4 0 0 0-1.5-1.5L3 12l5.6-1.9a2.4 2.4 0 0 0 1.5-1.5z"/></svg>';
 
 	/** Minimal entry for Crepe's code-block language picker (no CodeMirror grammar). */
 	const mermaidLanguage = {
@@ -101,32 +134,58 @@
 		}
 	}
 
+	/** A Mermaid or display-math block whose preview rendered without an error. */
+	function validPreview(block: Element): boolean {
+		const preview = block.querySelector('.preview');
+		return (
+			!!preview?.querySelector('[data-testid="note-mermaid"], .katex-display') &&
+			!preview.querySelector('[data-testid="note-mermaid-error"], .katex-error')
+		);
+	}
+
+	function sourceShown(block: Element): boolean {
+		return !block.querySelector('.codemirror-host')?.classList.contains('hidden');
+	}
+
+	function showPreviewOnly(block: Element) {
+		if (sourceShown(block))
+			block.querySelector<HTMLButtonElement>('.preview-toggle-button')?.click();
+	}
+
 	function editor(root: HTMLElement) {
 		let disposed = false;
-		const seenMermaid = new WeakSet<Element>();
+		const seen = new WeakSet<Element>();
 
-		/** Hides existing Mermaid blocks' source once rendered; newly inserted blocks stay open. */
-		function collapseInitialMermaid() {
+		/** Shows saved Mermaid and display-math blocks as their result; new blocks stay open. */
+		function collapseSavedPreviews() {
 			for (const block of root.querySelectorAll<HTMLElement>('.milkdown-code-block')) {
-				if (seenMermaid.has(block)) continue;
-				if (block.querySelector('[data-testid="note-mermaid"]')) {
-					seenMermaid.add(block);
-					if (block.contains(document.activeElement)) continue;
-					const host = block.querySelector('.codemirror-host');
-					const toggle = block.querySelector<HTMLButtonElement>('.preview-toggle-button');
-					if (host && !host.classList.contains('hidden')) toggle?.click();
+				if (seen.has(block)) continue;
+				if (validPreview(block)) {
+					seen.add(block);
+					if (!block.contains(document.activeElement)) showPreviewOnly(block);
 				} else if (
 					block.contains(document.activeElement) ||
+					block.querySelector('[data-testid="note-mermaid-error"], .katex-error') ||
 					(block.querySelector('.cm-content') &&
 						!block.querySelector('.cm-content')?.textContent?.trim())
 				) {
-					seenMermaid.add(block);
+					seen.add(block);
 				}
 			}
 		}
 
-		const observer = new MutationObserver(collapseInitialMermaid);
+		/** Folds a valid preview block when focus moves to another part of the note. */
+		function foldOnLeave(event: FocusEvent) {
+			const block = (event.target as Element | null)?.closest?.('.milkdown-code-block');
+			if (!block) return;
+			const next = event.relatedTarget;
+			const movedWithinNote = next instanceof Node && root.contains(next) && !block.contains(next);
+			if (movedWithinNote && validPreview(block)) showPreviewOnly(block);
+		}
+
+		const observer = new MutationObserver(collapseSavedPreviews);
 		observer.observe(root, { childList: true, subtree: true });
+		root.addEventListener('focusout', foldOnLeave);
 		const instance = new Crepe({
 			root,
 			defaultValue: untrack(() => text),
@@ -153,6 +212,18 @@
 						return undefined;
 					}
 				},
+				[Crepe.Feature.Toolbar]: {
+					buildToolbar: (builder) => {
+						builder.addGroup('ai', 'AI').addItem('ai', {
+							label: 'Edit with AI',
+							icon: sparklesIcon,
+							shortcut: 'Ctrl+Shift+K',
+							ariaKeyshortcuts: 'Control+Shift+K',
+							active: () => false,
+							onRun: () => onai()
+						});
+					}
+				},
 				[Crepe.Feature.BlockEdit]: {
 					buildMenu: (builder) => {
 						builder.getGroup('advanced').addItem('mermaid', {
@@ -173,7 +244,7 @@
 				[Crepe.Feature.ImageBlock]: {
 					onUpload: upload,
 					proxyDomURL: (src: string) =>
-						!src || isRemote(src)
+						!src || isRemoteSrc(src)
 							? src
 							: noteImageUrl(
 									untrack(() => path),
@@ -201,7 +272,9 @@
 		return () => {
 			disposed = true;
 			observer.disconnect();
+			root.removeEventListener('focusout', foldOnLeave);
 			crepe = undefined;
+			onteardown?.();
 			void created.then(() => instance.destroy());
 		};
 	}
@@ -212,6 +285,7 @@
 	data-testid="note-editor"
 	role="presentation"
 	{onkeydowncapture}
+	onfocusin={() => (cursorPlaced = true)}
 	{@attach editor}
 ></div>
 
@@ -242,6 +316,9 @@
 		--crepe-shadow-2: 0 4px 12px rgb(0 0 0 / 0.2), 0 0 0 1px var(--border);
 		background: transparent;
 	}
+	.note-editor:not(:focus-within) :global(.milkdown-toolbar) {
+		display: none;
+	}
 	.note-editor :global(.milkdown .milkdown-table-block th),
 	.note-editor :global(.milkdown .milkdown-table-block td) {
 		border-color: color-mix(in srgb, var(--crepe-color-outline), transparent 55%);
@@ -265,6 +342,29 @@
 		max-width: 100%;
 		height: auto;
 		margin: auto;
+	}
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden)) {
+		background: transparent;
+	}
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden) .tools) {
+		position: absolute;
+		top: 4px;
+		right: 4px;
+		z-index: 1;
+		opacity: 0;
+		transition: opacity 120ms;
+	}
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden) .language-picker) {
+		display: none;
+	}
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden):hover .tools),
+	.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden):focus-within .tools) {
+		opacity: 1;
+	}
+	@media (pointer: coarse) {
+		.note-editor :global(.milkdown-code-block:has(.codemirror-host.hidden) .tools) {
+			opacity: 1;
+		}
 	}
 	.note-editor :global(.note-mermaid-error) {
 		margin: 0;

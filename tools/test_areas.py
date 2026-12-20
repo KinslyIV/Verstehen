@@ -30,9 +30,11 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
         "src/lib/files/*.test.ts",
         "src/lib/references/*.test.ts",
         "src/lib/components/composer.svelte.test.ts",
+        "src/lib/components/markdown-input.svelte.test.ts",
         "src/lib/components/session-thread.svelte.test.ts",
         "src/lib/components/stats-bar.svelte.test.ts",
         "src/lib/components/folder-instructions-dialog.svelte.test.ts",
+        "src/lib/components/settings-notes.svelte.test.ts",
     ),
     "teaching": (
         "src/lib/teaching/*.test.ts",
@@ -41,6 +43,7 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
         "src/lib/chat/*.test.ts",
         "src/lib/questions/*.test.ts",
         "src/lib/components/settings-prompts.svelte.test.ts",
+        "src/lib/components/settings-tools.svelte.test.ts",
         "src/lib/prompts/*.test.ts",
     ),
     "jobs": ("src/lib/jobs/*.test.ts",),
@@ -49,6 +52,7 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
     "providers": (
         "src/lib/models/*.test.ts",
         "src/lib/components/model-menu.svelte.test.ts",
+        "src/lib/components/model-controls.svelte.test.ts",
         "src/lib/components/settings-accounts.svelte.test.ts",
         "src/lib/components/setup-dialog.svelte.test.ts",
     ),

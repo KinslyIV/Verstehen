@@ -16,6 +16,7 @@ CONFIGS = (
     ".node-version",
     ".nvmrc",
     "vite.config.*",
+    "vite.*.config.*",
     "svelte.config.*",
     "tsconfig*.json",
     "postcss.config.*",
@@ -47,8 +48,10 @@ def digest_files(directory: Path, paths: Sequence[Path]) -> str:
 
 def input_paths(app: Path) -> list[Path]:
     paths = []
-    for name in ("src", "static"):
+    for name in ("src", "static", "drawing-pad"):
         directory = app / name
+        if name == "drawing-pad" and not directory.exists():
+            continue
         paths.append(directory)
         if not directory.is_symlink():
             paths.extend(directory.rglob("*"))
@@ -74,12 +77,22 @@ def inputs(app: Path) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
+def _pad_output(app: Path) -> Path | None:
+    if not (app / "drawing-pad").is_dir():
+        return None
+    return app.parent / "backend/src/verstehen/core_plugins/drawing-pad/dist/pad"
+
+
 def output(app: Path) -> str:
     if not all((app / name / "index.html").is_file() for name in OUTPUTS):
         raise BuildError(f"Frontend build output is missing; {REBUILD}.")
-    return digest_files(
-        app, [path for name in OUTPUTS for path in (app / name).rglob("*")]
-    )
+    pad = _pad_output(app)
+    if pad is not None and not (pad / "index.html").is_file():
+        raise BuildError(f"Drawing pad build output is missing; {REBUILD}.")
+    paths = [path for name in OUTPUTS for path in (app / name).rglob("*")]
+    if pad is not None:
+        paths.extend(pad.rglob("*"))
+    return digest_files(app.parent, paths)
 
 
 def reuse_blocker(app: Path) -> str | None:
@@ -102,6 +115,8 @@ def build(app: Path, command: Sequence[str] = ("npm", "run", "build")) -> None:
     before = None if blocked else inputs(app)
     subprocess.run(command, cwd=app, check=True)
     subprocess.run(command, cwd=app, check=True, env={**os.environ, **REMOTE_BUILD_ENV})
+    if tuple(command) == ("npm", "run", "build") and (app / "drawing-pad").is_dir():
+        subprocess.run(["npm", "run", "build:drawing-pad"], cwd=app, check=True)
     if not all((app / name / "index.html").is_file() for name in OUTPUTS):
         raise BuildError(f"Frontend build output is missing; {REBUILD}.")
     blocked = blocked or reuse_blocker(app)

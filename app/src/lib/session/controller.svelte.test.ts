@@ -3,6 +3,8 @@ import { SessionController } from './controller.svelte';
 import * as api from '#lib/api/client.js';
 import { live } from '#lib/api/live.svelte.js';
 import { models } from '#lib/models/catalog.svelte.js';
+import { rewindPreview } from './revert-fixtures.js';
+import { emptyDraft, toggleDontKnow, toggleOption } from '#lib/questions/question-core.js';
 import { questionBatch, questionResult } from '#lib/questions/question-fixtures.js';
 import {
 	ack,
@@ -24,7 +26,10 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	abortSession: vi.fn(),
 	getSession: vi.fn(),
 	postInput: vi.fn(),
-	streamTurn: vi.fn()
+	streamTurn: vi.fn(),
+	uploadImage: vi.fn(),
+	previewRewind: vi.fn(),
+	rewindSession: vi.fn()
 }));
 const record = (
 	entries: api.Entry[] = [],
@@ -48,6 +53,7 @@ beforeEach(() => {
 	vi.mocked(api.dismissQuestion).mockReset().mockResolvedValue(false);
 	vi.mocked(api.postInput).mockReset().mockResolvedValue();
 	vi.mocked(api.streamTurn).mockReset().mockResolvedValue(true);
+	vi.mocked(api.rewindSession).mockReset().mockResolvedValue(null);
 	controller = new SessionController('one', 1, 20);
 });
 afterEach(() => controller.dispose());
@@ -1211,4 +1217,659 @@ test('a_failed_completion_read_is_polled_every_two_seconds_until_the_ring_settle
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+test('refused_answer_restores_dock_images_for_retry_and_keeps_siblings_separate', async () => {
+	const photo = { sha256: 'a'.repeat(64), extension: 'png' as const, width: 10, height: 10 };
+	const otherPhoto = { sha256: 'b'.repeat(64), extension: 'png' as const, width: 10, height: 10 };
+	const askEntry: api.Entry = {
+		kind: 'assistant',
+		entry_id: 'a1',
+		stop_reason: 'stop',
+		parts: [
+			{
+				type: 'tool_call',
+				tool_call_id: 'q1',
+				tool_name: 'ask_user_question',
+				arguments: { question: 'Explain why', mode: 'text' }
+			},
+			{
+				type: 'tool_call',
+				tool_call_id: 'q2',
+				tool_name: 'ask_user_question',
+				arguments: { question: 'Second question', mode: 'text' }
+			}
+		]
+	};
+	const answer: api.QuestionAnswer = {
+		kind: 'ask',
+		tool: 'ask_user_question',
+		question_text: 'Explain why',
+		dont_know: false,
+		answers: [],
+		answered_at: '2026-12-17T00:00:00.000Z'
+	};
+	const draft = emptyDraft();
+	vi.mocked(api.getSession).mockResolvedValue(record([askEntry], false, 'teach'));
+	await controller.load();
+	const pending = controller.pendingQuestion!;
+	const first = controller.dockImagesFor(pending.key);
+	const sibling = controller.dockImagesFor(JSON.stringify(['a1', 1, 'q2']));
+	first.restore([{ id: 'i1', name: 'a.png', status: 'ready', image: photo }]);
+	sibling.restore([{ id: 'i2', name: 'b.png', status: 'ready', image: otherPhoto }]);
+	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
+	await controller.answerQuestion(pending, answer, draft);
+	expect(first.items.map((item) => item.image)).toEqual([photo]);
+	expect(sibling.items.map((item) => item.image)).toEqual([otherPhoto]);
+	vi.mocked(api.postInput).mockResolvedValueOnce(undefined);
+	await controller.answerQuestion(pending, answer, draft);
+	expect(api.postInput).toHaveBeenLastCalledWith(
+		'one',
+		expect.objectContaining({
+			type: 'answer',
+			tool_call_id: 'q1',
+			answer: expect.objectContaining({ images: [photo] })
+		}),
+		expect.anything()
+	);
+	expect(first.items).toEqual([]);
+	expect(sibling.items.map((item) => item.image)).toEqual([otherPhoto]);
+});
+
+test('attach_to_active_input_routes_to_composer_question_and_practice_and_enforces_limits', async () => {
+	const uploaded = { sha256: 'c'.repeat(64), extension: 'png' as const, width: 10, height: 10 };
+	vi.mocked(api.uploadImage).mockResolvedValue(uploaded);
+	const png = (name: string) => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+
+	vi.mocked(api.getSession).mockResolvedValue(record([], false, 'teach'));
+	await controller.load();
+	expect(controller.attachToActiveInput([png('one.png')])).toEqual({
+		ok: true,
+		target: 'composer'
+	});
+	expect(controller.images.items).toHaveLength(1);
+
+	for (let i = 0; i < 4; i++) {
+		expect(controller.attachToActiveInput([png(`extra-${i}.png`)])).toEqual({
+			ok: true,
+			target: 'composer'
+		});
+	}
+	expect(controller.attachToActiveInput([png('sixth.png')])).toEqual({
+		ok: false,
+		reason: 'At most 5 images per message.'
+	});
+
+	const askEntry: api.Entry = {
+		kind: 'assistant',
+		entry_id: 'a-q',
+		stop_reason: 'stop',
+		parts: [
+			{
+				type: 'tool_call',
+				tool_call_id: 'q-dock',
+				tool_name: 'ask_user_question',
+				arguments: { question: 'Show your steps', mode: 'text' }
+			}
+		]
+	};
+	vi.mocked(api.getSession).mockResolvedValue(record([askEntry], false, 'teach'));
+	await controller.load();
+	expect(controller.attachToActiveInput([png('q.png')])).toEqual({ ok: true, target: 'question' });
+	expect(controller.dockImagesFor(controller.pendingQuestion!.key).items).toHaveLength(1);
+
+	const practice = new SessionController('two', 1, 5_000);
+	const noVision = new SessionController('three', 1, 5_000);
+	try {
+		vi.mocked(api.getSession).mockResolvedValue(record(pose('p-dock'), false, 'practice'));
+		await practice.load();
+		expect(practice.attachToActiveInput([png('p.png')])).toEqual({ ok: true, target: 'practice' });
+		expect(practice.dockImagesFor('p-dock').items).toHaveLength(1);
+
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record([], true, 'teach'),
+			running_accepts_images: false
+		});
+		await noVision.load();
+		expect(noVision.attachToActiveInput([png('no-vision.png')])).toEqual({
+			ok: false,
+			reason: 'Current model does not accept images'
+		});
+	} finally {
+		practice.dispose();
+		noVision.dispose();
+	}
+});
+
+test('images_for_side_chat_join_the_open_thread_and_are_refused_without_one', async () => {
+	vi.mocked(api.uploadImage).mockResolvedValue({
+		sha256: 'd'.repeat(64),
+		extension: 'png',
+		width: 10,
+		height: 10
+	});
+	const drawing = new File([new Uint8Array([1])], 'd.png', { type: 'image/png' });
+	vi.mocked(api.getSession).mockResolvedValue(record([], false, 'teach'));
+	await controller.load();
+	expect(controller.attachToSideChat([drawing])).toEqual({
+		ok: false,
+		reason: 'Side chat opens once the lesson has started.'
+	});
+
+	controller.side.open('a-1');
+	expect(controller.attachToSideChat([drawing])).toEqual({ ok: true, target: 'side-chat' });
+	expect(controller.side.segmentId).toBe('a-1');
+	expect(controller.side.images.items).toHaveLength(1);
+	expect(controller.attachToSideChat(Array(5).fill(drawing))).toEqual({
+		ok: false,
+		reason: 'At most 5 images per message.'
+	});
+
+	vi.mocked(api.getSession).mockResolvedValue(record([], false, 'code'));
+	await controller.load();
+	expect(controller.attachToSideChat([drawing])).toEqual({
+		ok: false,
+		reason: 'Code sessions do not have Side Chat.'
+	});
+});
+
+const image: api.UserImage = { sha256: 'a'.repeat(64), extension: 'png', width: 1, height: 1 };
+const reply = { ...questionBatch(), parts: [{ type: 'text' as const, text: 'Partial' }] };
+const learner = (id: string, text: string): Extract<api.Entry, { kind: 'user' }> => ({
+	kind: 'user',
+	entry_id: id,
+	text
+});
+const answerOf = (id: string, details: Partial<api.QuestionAnswer> = {}) =>
+	questionResult(id, {
+		kind: 'quiz',
+		question_text: 'Which number is even?',
+		dont_know: false,
+		answers: [{ index: 1, label: 'Two', value: 'two' }],
+		confidence: 50,
+		thinking: 'It halves',
+		correct: true,
+		answered_at: '2026-12-17T00:00:00Z',
+		...details
+	} as never);
+/** Load `before`, then serve `after` as the history one rewind later. */
+async function loadThenRewind(before: api.Entry[], after: api.Entry[]) {
+	vi.mocked(api.getSession).mockResolvedValue(record(before));
+	await controller.load();
+	vi.mocked(api.rewindSession).mockImplementation(async () => {
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record(after),
+			rewinds: 1,
+			awaiting_learner: true
+		});
+		return null;
+	});
+}
+
+test('a_reverted_message_replaces_the_unsent_message_it_warned_about', async () => {
+	const quote = { entry_id: 'u1', text: 'quoted' } as unknown as api.Reference;
+	const sent = { ...learner('u2', 'Second'), images: [image], references: [quote] } as api.Entry;
+	await loadThenRewind([learner('u1', 'First'), sent], [learner('u1', 'First')]);
+	controller.draft = 'Typed';
+	controller.addReference({ entry_id: 'u1', text: 'unsent quote' } as unknown as api.Reference);
+	controller.images.addUploaded([{ ...image, sha256: 'b'.repeat(64) }, image]);
+	expect(controller.unsentLosses('u2')).toEqual(['Your unsent message (text, 1 quote, 2 images)']);
+	expect(controller.draft).toBe('Typed');
+	expect(await controller.revert('u2', 'v', 'r')).toBeNull();
+	expect(controller.entries.map((entry) => entry.entry_id)).toEqual(['u1']);
+	expect(controller.draft).toBe('Second');
+	expect(controller.images.uploaded).toEqual([image]);
+	expect(controller.pendingReferences).toEqual([quote]);
+	expect(api.postInput).not.toHaveBeenCalled();
+});
+test('a_reverted_answer_and_its_later_siblings_reopen_as_ungraded_drafts', async () => {
+	const batch = questionBatch('q1', 'q2', 'q3');
+	const first = answerOf('q1');
+	const before = [batch, first, answerOf('q2'), answerOf('q3', { thinking: 'Third' })];
+	await loadThenRewind(before, [batch, first]);
+	await controller.revert('result-q2', 'v', 'r');
+	const [second, third] = controller.questionCalls;
+	expect([second!.toolCallId, third!.toolCallId]).toEqual(['q2', 'q3']);
+	const draft = controller.getQuestionDraft(second!.key)!;
+	const picked = [...draft.selection.selected].map((i) => second!.question!.options[i]!.value);
+	expect(picked).toEqual(['two']);
+	expect(draft).toMatchObject({ thinking: 'It halves', confidenceIndex: 2 });
+	expect(controller.getQuestionDraft(third!.key)?.thinking).toBe('Third');
+});
+test('a_dismissed_question_reopens_empty', async () => {
+	const batch = questionBatch('q1');
+	await loadThenRewind([batch, answerOf('q1', { dismissed: true, answers: [] })], [batch]);
+	await controller.revert('result-q1', 'v', 'r');
+	expect(controller.pendingQuestion?.toolCallId).toBe('q1');
+	expect(controller.getQuestionDraft(controller.pendingQuestion!.key)).toBeUndefined();
+});
+test('a_record_from_before_the_rewind_cannot_bring_the_history_back', async () => {
+	const before = [learner('u1', 'First'), learner('u2', 'Second')];
+	await loadThenRewind(before, [learner('u1', 'First')]);
+	await controller.revert('u2', 'v', 'r');
+	controller.adoptRecord(record(before));
+	expect(controller.entries).toHaveLength(1);
+});
+test('a_changed_history_returns_the_new_preview_and_restores_nothing', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	const preview = rewindPreview({ version: 'v2', messages: 3 });
+	vi.mocked(api.rewindSession).mockResolvedValue(preview);
+	expect(await controller.revert('u1', 'v', 'r')).toEqual(preview);
+	expect(controller.entries).toHaveLength(1);
+	expect(controller.draft).toBe('');
+});
+test('a_failed_refresh_after_a_committed_revert_keeps_the_input_for_the_next_read', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	vi.mocked(api.getSession).mockRejectedValueOnce(new api.ApiError(503, undefined, 'offline'));
+	await expect(controller.revert('u1', 'v', 'r')).rejects.toThrow('offline');
+	await controller.refresh();
+	expect(controller.draft).toBe('First');
+	expect(api.rewindSession).toHaveBeenCalledTimes(1);
+});
+
+test('a_revert_whose_reply_was_lost_still_restores_the_input', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+	await expect(controller.revert('u1', 'v', 'r')).rejects.toThrow('Failed to fetch');
+	controller.adoptRecord({ ...record([]), rewinds: 1, awaiting_learner: true });
+	expect(controller.draft).toBe('First');
+	await controller.revert('u1', 'v', 'r');
+	expect(controller.draft).toBe('First');
+});
+/** Confirm a revert that the server commits but whose reply is lost; the returned call delivers the history. */
+async function loseTheReply(entryId: string, after: api.Entry[]) {
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+	await expect(controller.revert(entryId, 'v', 'r')).rejects.toThrow('Failed to fetch');
+	return () => controller.adoptRecord({ ...record(after), rewinds: 1, awaiting_learner: true });
+}
+const added: api.UserImage = { ...image, sha256: 'b'.repeat(64) };
+const quoteOf = (quote: string) => ({ entry_id: 'u1', quote }) as api.Reference;
+
+test('work_added_after_a_lost_revert_reply_joins_the_restored_message', async () => {
+	const sent = { ...learner('u2', 'Second'), images: [image], references: [quoteOf('old')] };
+	await loadThenRewind([learner('u1', 'First'), sent], [learner('u1', 'First')]);
+	controller.draft = 'Confirmed';
+	const deliver = await loseTheReply('u2', [learner('u1', 'First')]);
+	expect(controller.draft).toBe('Confirmed');
+	controller.draft = 'Written since';
+	controller.addReference(quoteOf('new'));
+	controller.images.addUploaded([added]);
+	deliver();
+	expect(controller.draft).toBe('Second\n\nWritten since');
+	expect(controller.pendingReferences).toEqual([quoteOf('old'), quoteOf('new')]);
+	expect(controller.images.uploaded).toEqual([image, added]);
+	deliver();
+	expect(controller.draft).toBe('Second\n\nWritten since');
+});
+test('a_quote_or_image_alone_added_after_a_lost_revert_reply_is_kept', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	controller.images.addUploaded([image]);
+	const deliver = await loseTheReply('u1', []);
+	controller.images.addUploaded([added]);
+	deliver();
+	expect(controller.draft).toBe('First');
+	expect(controller.images.uploaded).toEqual([image, added]);
+});
+test('a_confirmed_draft_left_alone_is_still_replaced_after_a_lost_revert_reply', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	controller.draft = 'Confirmed';
+	controller.images.addUploaded([image]);
+	const deliver = await loseTheReply('u1', []);
+	deliver();
+	expect(controller.draft).toBe('First');
+	expect(controller.images.uploaded).toEqual([]);
+});
+test('confirming_again_after_a_lost_reply_replaces_the_newly_listed_work', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	await loseTheReply('u1', []);
+	controller.draft = 'Written since';
+	expect(controller.unsentLosses('u1')).toEqual(['Your unsent message (text)']);
+	await controller.revert('u1', 'v', 'r2');
+	expect(controller.draft).toBe('First');
+});
+test('an_answer_continued_after_a_lost_revert_reply_moves_to_the_composer', async () => {
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const { key } = controller.pendingQuestion!;
+	controller.openDraft = { ...emptyDraft(), thinking: 'Half' };
+	const deliver = await loseTheReply('u1', []);
+	controller.openDraft = { ...emptyDraft(), thinking: 'Half an idea' };
+	controller.addReference(quoteOf('new'));
+	let finish!: (stored: api.UserImage) => void;
+	vi.mocked(api.uploadImage).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+	controller.dockImagesFor(key).add([new File(['x'], 'a.png', { type: 'image/png' })]);
+	deliver();
+	expect(controller.pendingQuestion).toBeUndefined();
+	expect(controller.draft).toBe('First\n\nHalf an idea');
+	expect(controller.pendingReferences).toEqual([quoteOf('new')]);
+	expect(controller.images.uploading).toBe(true);
+	finish(added);
+	await expect.poll(() => controller.images.uploaded).toEqual([added]);
+});
+test('an_answer_left_alone_after_a_lost_revert_reply_goes_with_its_question', async () => {
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	controller.openDraft = { ...emptyDraft(), thinking: 'Half' };
+	const deliver = await loseTheReply('u1', []);
+	deliver();
+	expect(controller.draft).toBe('First');
+});
+test('restored_images_past_the_limit_block_sending_until_removed', async () => {
+	const five = Array.from({ length: 5 }, (_, i) => ({ ...image, sha256: `${i}`.repeat(64) }));
+	await loadThenRewind([{ ...learner('u1', 'First'), images: five }], []);
+	const deliver = await loseTheReply('u1', []);
+	controller.images.addUploaded([added]);
+	deliver();
+	expect(controller.images.excess).toBe(1);
+	await controller.send();
+	expect(api.postInput).not.toHaveBeenCalled();
+	controller.images.remove(controller.images.items[0]!.id);
+	await controller.send();
+	expect(api.postInput).toHaveBeenCalledOnce();
+});
+test('extracting_first_is_sent_only_when_the_learner_asked', async () => {
+	await loadThenRewind([learner('u1', 'First')], []);
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(
+		new api.ApiError(409, 'extraction_failed', 'Nothing was deleted.')
+	);
+	controller.draft = 'Typed';
+	await expect(controller.revert('u1', 'v', 'r', true)).rejects.toThrow('Nothing was deleted.');
+	expect(controller.draft).toBe('Typed');
+	expect(controller.entries).toHaveLength(1);
+	await controller.revert('u1', 'v', 'r');
+	expect(vi.mocked(api.rewindSession).mock.calls.map((call) => call[4])).toEqual([true, false]);
+	expect(controller.draft).toBe('First');
+});
+test('a_session_waiting_after_a_rewind_does_not_continue_by_itself', async () => {
+	const answered = [questionBatch('q1'), answerOf('q1')];
+	vi.mocked(api.getSession).mockResolvedValue({
+		...record(answered),
+		rewinds: 1,
+		awaiting_learner: true
+	});
+	await controller.load();
+	expect(api.postInput).not.toHaveBeenCalled();
+});
+test('reverting_a_queued_message_returns_it_and_leaves_the_reply_running', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([learner('u1', 'First')], true));
+	let receive!: (event: api.TurnEvent) => void;
+	vi.mocked(api.streamTurn).mockImplementation((_id, listen) => {
+		receive = listen;
+		return new Promise(() => {});
+	});
+	await controller.load();
+	controller.draft = 'And this';
+	await controller.send();
+	const [steer] = controller.queuedSteers;
+	receive({ type: 'message_update', message: { ...reply, entry_id: 'live' } });
+	controller.draft = 'Typed since';
+	expect(controller.unsentLosses(steer!.id)).toEqual(['Your unsent message (text)']);
+	vi.mocked(api.rewindSession).mockImplementation(async () => {
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record([learner('u1', 'First')], true),
+			rewinds: 1
+		});
+		return null;
+	});
+	await controller.revert(steer!.id, 'v', 'r');
+	expect(controller.queuedSteers).toEqual([]);
+	expect(controller.draft).toBe('And this');
+	expect(controller.busy).toBe(true);
+	expect(controller.entries.map((entry) => entry.entry_id)).toEqual(['u1', 'live']);
+	expect(vi.mocked(api.streamTurn).mock.calls.map(([, , signal]) => signal.aborted)).toEqual([
+		false
+	]);
+});
+test('reverting_a_landed_steer_drops_the_live_reply_and_its_stream', async () => {
+	const saved = [learner('u1', 'First')];
+	vi.mocked(api.getSession).mockResolvedValue(record(saved, true));
+	let receive!: (event: api.TurnEvent) => void;
+	vi.mocked(api.streamTurn).mockImplementationOnce((_id, listen, signal) => {
+		receive = listen;
+		return new Promise((_, reject) =>
+			signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))
+		);
+	});
+	await controller.load();
+	const steer = learner('steer_1', 'And this');
+	receive({ type: 'context_update', entries: [steer] });
+	receive({ type: 'message_update', message: { ...reply, entry_id: 'live' } });
+	expect(controller.entries).toHaveLength(3);
+	vi.mocked(api.rewindSession).mockImplementation(async () => {
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record(saved),
+			rewinds: 1,
+			awaiting_learner: true
+		});
+		return null;
+	});
+	await controller.revert('steer_1', 'v', 'r');
+	receive({ type: 'message_end', message: { ...reply, entry_id: 'live' } });
+	expect(controller.entries).toEqual(saved);
+	expect(controller.queuedSteers).toEqual([]);
+	expect(controller.draft).toBe('And this');
+	await expect.poll(() => controller.busy).toBe(false);
+	expect(controller.entries).toEqual(saved);
+	expect(api.postInput).not.toHaveBeenCalled();
+});
+test('an_open_question_is_warned_about_only_when_the_revert_deletes_it', async () => {
+	const before = [learner('u1', 'First'), questionBatch('q1', 'q2'), answerOf('q1')];
+	await loadThenRewind(before, before.slice(0, 2));
+	const second = controller.pendingQuestion!;
+	expect(controller.unsentLosses('u1')).toEqual([]);
+	controller.openDraft = { ...emptyDraft(), thinking: 'Half an idea' };
+	controller.dockImagesFor(second.key).addUploaded([image]);
+	controller.addReference({ entry_id: 'a', text: 'quoted' } as unknown as api.Reference);
+	controller.draft = 'Composer text';
+	expect(controller.unsentLosses('u1')).toEqual([
+		'Your unsent message (text)',
+		'Your unsent answer to the open question (answer, 1 quote, 1 image)'
+	]);
+	expect(controller.unsentLosses('result-q1')).toEqual([]);
+	await controller.revert('result-q1', 'v', 'r');
+	expect(controller.pendingQuestion?.toolCallId).toBe('q1');
+	expect(controller.getQuestionDraft(second.key)?.thinking).toBe('Half an idea');
+	expect(controller.dockImagesFor(second.key).uploaded).toEqual([image]);
+	expect(controller.draft).toBe('Composer text');
+});
+test('unsent_side_questions_are_warned_about_when_their_segment_goes', async () => {
+	const tutor = { ...questionBatch(), entry_id: 'segment' };
+	const kept = [learner('u0', 'Zero'), { ...tutor, entry_id: 'kept' }];
+	await loadThenRewind([...kept, learner('u1', 'First'), tutor], kept);
+	controller.side.open('kept');
+	controller.side.setDraft('Stays');
+	controller.side.open('segment', 'A passage');
+	controller.side.setDraft('Goes');
+	expect(controller.unsentLosses('u1')).toEqual([
+		'Unsent side questions in deleted side threads (text, 1 quote)'
+	]);
+	await controller.revert('u1', 'v', 'r');
+	expect(controller.side.openSegment).toBeUndefined();
+	expect(controller.side.pendingQuote).toBeUndefined();
+	controller.side.open('kept');
+	expect(controller.side.draft).toBe('Stays');
+});
+test('reverted_practice_work_replaces_the_work_typed_since_on_its_problem', async () => {
+	const thinking: api.Entry = {
+		kind: 'marker',
+		entry_id: 't1',
+		marker_type: 'practice-thinking',
+		content: 'My work',
+		display: true,
+		details: { problem_call_id: 'p1', text: 'My work' }
+	};
+	const open = pose('p1');
+	vi.mocked(api.getSession).mockResolvedValue(record([...open, thinking], false, 'practice'));
+	await controller.load();
+	vi.mocked(api.rewindSession).mockImplementation(async () => {
+		vi.mocked(api.getSession).mockResolvedValue({
+			...record(open, false, 'practice'),
+			rewinds: 1
+		});
+		return null;
+	});
+	controller.thinkingDraft = 'Typed since';
+	controller.dockImagesFor('p1').addUploaded([image]);
+	controller.draft = 'Composer text';
+	expect(controller.unsentLosses('t1')).toEqual([
+		'Your unsent work on the problem (text, 1 image)'
+	]);
+	await controller.revert('t1', 'v', 'r');
+	expect(controller.thinkingDraft).toBe('My work');
+	expect(controller.dockImagesFor('p1').uploaded).toEqual([]);
+	expect(controller.draft).toBe('Composer text');
+});
+test('practice_work_added_after_a_lost_revert_reply_joins_the_restored_work', async () => {
+	const open = pose('p1');
+	const thinking: api.Entry = {
+		kind: 'marker',
+		entry_id: 't1',
+		marker_type: 'practice-thinking',
+		content: 'My work',
+		display: true,
+		details: { problem_call_id: 'p1', text: 'My work', images: [image] }
+	};
+	vi.mocked(api.getSession).mockResolvedValue(record([...open, thinking], false, 'practice'));
+	await controller.load();
+	controller.thinkingDraft = 'Confirmed';
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+	await expect(controller.revert('t1', 'v', 'r')).rejects.toThrow('Failed to fetch');
+	controller.thinkingDraft = 'Written since';
+	controller.addReference(quoteOf('new'));
+	controller.dockImagesFor('p1').addUploaded([added]);
+	controller.adoptRecord({ ...record(open, false, 'practice'), rewinds: 1 });
+	expect(controller.thinkingDraft).toBe('My work\n\nWritten since');
+	expect(controller.activeReferences).toEqual([quoteOf('new')]);
+	expect(controller.dockImagesFor('p1').uploaded).toEqual([image, added]);
+	expect(controller.draft).toBe('');
+});
+test('reverting_a_plan_revision_shows_the_earlier_plan_without_opening_the_panel', async () => {
+	const planResult = (id: string, title: string): api.Entry => ({
+		kind: 'tool_result',
+		entry_id: id,
+		tool_call_id: id,
+		tool_name: 'plan_init',
+		is_error: false,
+		text: 'Plan',
+		details: { ok: true, tree: { nodes: [{ id: 'slope', title }], edges: [], version: 1 } }
+	});
+	const kept = [planResult('first', 'First'), learner('u1', 'Change it')];
+	await loadThenRewind([...kept, planResult('second', 'Revised')], [kept[0]!]);
+	expect(controller.plan?.nodes[0]?.title).toBe('Revised');
+	const onPlan = vi.fn();
+	controller.onNewPlan = onPlan;
+	await controller.revert('u1', 'v', 'r');
+	expect(controller.plan?.nodes[0]?.title).toBe('First');
+	expect(onPlan).not.toHaveBeenCalled();
+});
+test('side_work_added_after_a_lost_main_revert_reply_moves_to_the_composer', async () => {
+	const keptSeg = { ...questionBatch(), entry_id: 'kept' };
+	const goneSeg = { ...questionBatch(), entry_id: 'gone' };
+	const kept = [learner('u0', 'Zero'), keptSeg];
+	await loadThenRewind([...kept, learner('u1', 'First'), goneSeg], kept);
+	controller.side.open('kept');
+	controller.side.setDraft('Unaffected');
+	controller.side.open('gone');
+	controller.side.setShareWithTutor(false);
+	controller.side.setDraft('Confirmed side');
+	const deliver = await loseTheReply('u1', kept);
+	controller.side.open('gone', 'Quoted from gone');
+	controller.side.setDraft('Edited after error');
+	let finish!: (stored: api.UserImage) => void;
+	vi.mocked(api.uploadImage).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+	controller.side.images.add([new File(['x'], 'side.png', { type: 'image/png' })]);
+	deliver();
+	expect(controller.draft).toBe('First\n\nEdited after error');
+	expect(controller.pendingReferences).toEqual([{ entry_id: 'gone', quote: 'Quoted from gone' }]);
+	expect(controller.images.uploading).toBe(true);
+	expect(api.postInput).not.toHaveBeenCalled();
+	finish(added);
+	await expect.poll(() => controller.images.uploaded).toEqual([added]);
+	controller.side.open('kept');
+	expect(controller.side.draft).toBe('Unaffected');
+});
+test('confirmed_side_work_left_alone_after_a_lost_main_revert_reply_is_not_moved', async () => {
+	const goneSeg = { ...questionBatch(), entry_id: 'gone' };
+	await loadThenRewind([learner('u1', 'First'), goneSeg], []);
+	controller.side.open('gone', 'Confirmed quote');
+	controller.side.setDraft('Confirmed side');
+	const deliver = await loseTheReply('u1', []);
+	deliver();
+	expect(controller.draft).toBe('First');
+	expect(controller.pendingReferences).toEqual([]);
+	expect(controller.images.uploaded).toEqual([]);
+});
+test('question_selection_dont_know_and_confidence_changes_after_a_lost_reply_move_to_the_composer', async () => {
+	const reset = () => {
+		controller.dispose();
+		controller = new SessionController('one', 1, 20);
+	};
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const optionLabel = controller.pendingQuestion!.question.options[0]!.label;
+	controller.openDraft = {
+		...emptyDraft(),
+		selection: toggleOption('single-select', emptyDraft().selection, 0)
+	};
+	const deliverSame = await loseTheReply('u1', []);
+	deliverSame();
+	expect(controller.draft).toBe('First');
+
+	reset();
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const deliverPick = await loseTheReply('u1', []);
+	controller.openDraft = {
+		...emptyDraft(),
+		selection: toggleOption('single-select', emptyDraft().selection, 0)
+	};
+	deliverPick();
+	expect(controller.draft).toBe(`First\n\nA. ${optionLabel}`);
+
+	reset();
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const deliverDontKnow = await loseTheReply('u1', []);
+	controller.openDraft = { ...emptyDraft(), selection: toggleDontKnow(emptyDraft().selection) };
+	deliverDontKnow();
+	expect(controller.draft).toBe("First\n\nI don't know");
+
+	reset();
+	await loadThenRewind([learner('u1', 'First'), questionBatch('q1')], []);
+	const deliverConfidence = await loseTheReply('u1', []);
+	controller.openDraft = { ...emptyDraft(), confidenceIndex: 2 };
+	deliverConfidence();
+	expect(controller.draft).toBe('First\n\nConfidence: 50%');
+});
+test('unsent_side_losses_resolve_uuid_threads_by_anchor_and_preserve_lost_reply_edits', async () => {
+	const entryUuid = '11111111-1111-4111-8111-111111111111';
+	const threadUuid = '22222222-2222-4222-8222-222222222222';
+	const unsavedEntry = '33333333-3333-4333-8333-333333333333';
+	const segSaved = { ...questionBatch(), entry_id: entryUuid };
+	const segUnsaved = { ...questionBatch(), entry_id: unsavedEntry };
+	await loadThenRewind([learner('u1', 'First'), segSaved, segUnsaved], []);
+	controller.side.threads = [
+		{
+			id: threadUuid,
+			anchor: { entry_id: entryUuid, block_text: '' },
+			messages: [],
+			share_with_tutor: false
+		}
+	];
+	controller.side.open(entryUuid, 'Saved quote');
+	controller.side.setDraft('Saved draft');
+	controller.side.images.addUploaded([image]);
+	expect(controller.side.threadId).toBe(threadUuid);
+	expect(controller.unsentLosses('u1')).toEqual([
+		'Unsent side questions in deleted side threads (text, 1 quote, 1 image)'
+	]);
+	controller.side.open(unsavedEntry);
+	controller.side.setDraft('Unsaved draft');
+	expect(controller.unsentLosses('u1')).toEqual([
+		'Unsent side questions in deleted side threads (text, 1 image)'
+	]);
+
+	const deliver = await loseTheReply('u1', []);
+	controller.side.open(entryUuid, 'New quote');
+	controller.side.setDraft('Edited uuid draft');
+	controller.side.threads = [];
+	deliver();
+	expect(controller.draft).toBe('First\n\nEdited uuid draft');
+	expect(controller.pendingReferences).toEqual([{ entry_id: entryUuid, quote: 'New quote' }]);
+	expect(controller.images.uploaded).toEqual([image]);
 });

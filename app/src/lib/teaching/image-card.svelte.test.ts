@@ -128,6 +128,21 @@ test('image_card_zooms_into_a_popup_and_closes_on_backdrop_click', async () => {
 	expect(dialog.open).toBe(false);
 });
 
+test('the_zoomed_image_fills_the_window_edge_to_edge', async () => {
+	const canvas = new OffscreenCanvas(4, 1);
+	canvas.getContext('2d')!.fillRect(0, 0, 4, 1);
+	const png = await canvas.convertToBlob({ type: 'image/png' });
+	vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(png)));
+	const screen = await render(ImageCard, {
+		result: { ...result, details: { ...details, width: 4000, height: 1000 } }
+	});
+	await screen.getByRole('button', { name: 'Zoom image' }).click();
+	const zoomed = screen.getByRole('img', { name: 'Zoomed view' }).element() as HTMLImageElement;
+	await vi.waitFor(() => expect(zoomed.naturalWidth).toBe(4));
+	expect(zoomed.getBoundingClientRect().width).toBe(window.innerWidth);
+	expect(getComputedStyle(zoomed).borderRadius).toBe('0px');
+});
+
 test('image_card_holds_the_images_size_while_it_loads', async () => {
 	vi.stubGlobal(
 		'fetch',

@@ -20,7 +20,9 @@ from verstehen.store.entries import (
     MarkerEntry,
     ToolResultEntry,
     UserEntry,
+    UserImage,
     format_user_entry_text,
+    learner_images,
     omitted_images_note,
 )
 from verstehen.store.entries import ThinkingPart as SavedThinkingPart
@@ -186,6 +188,14 @@ def tool_returns(
                     if accepts_images
                     else f"{result.text}\n{omitted_images_note(1)}"
                 )
+        elif images := learner_images(result):
+            content = with_images(
+                result.text,
+                images,
+                data_dir,
+                accepts_images,
+                label=answer_images_label(result.details),
+            )
         returned.append(
             ToolReturnPart(
                 result.tool_name,
@@ -208,6 +218,38 @@ def tool_returns(
     return returned
 
 
+def answer_images_label(details: object) -> str:
+    """Name an answer's images as LearnHarness does: free-text answers versus choice thinking."""
+    options = details.get("options") if isinstance(details, dict) else None
+    return "Question thinking images:" if options else "Answer images:"
+
+
+def with_images(
+    text: str,
+    images: Sequence[UserImage],
+    data_dir: Path | None,
+    accepts_images: bool,
+    *,
+    label: str | None = None,
+) -> str | list[str | BinaryContent]:
+    """The text and each attached image as bytes, or a note for images that cannot be sent.
+    Learner messages put the note above the text; labelled answer images follow it.
+    """
+    loaded: list[BinaryContent] = []
+    note = ""
+    if not accepts_images:
+        note = omitted_images_note(len(images))
+    elif data_dir is not None:
+        found = load_user_images(images, data_dir)
+        loaded = [image for image in found if image is not None]
+        note = omitted_images_note(len(found) - len(loaded), "file not found")
+    if label is None:
+        text = "\n\n".join(part for part in (note, text) if part)
+        return [*([text] if text else []), *loaded] if loaded else text
+    text = "\n".join(part for part in (text, note) if part)
+    return [text, label, *loaded] if loaded else text
+
+
 def user_message(
     entry: UserEntry | MarkerEntry,
     data_dir: Path | None = None,
@@ -215,21 +257,12 @@ def user_message(
     accepts_images: bool = True,
 ) -> ModelRequest:
     """The learner's text with each attached image as bytes, or as a note when it cannot be sent."""
-    if not isinstance(entry, UserEntry):
-        return ModelRequest(
-            parts=[UserPromptPart(entry.content, timestamp=entry.created_at)]
-        )
-    notes: list[str] = []
-    images: list[BinaryContent] = []
-    if entry.images and not accepts_images:
-        notes.append(omitted_images_note(len(entry.images)))
-    elif entry.images and data_dir is not None:
-        loaded = load_user_images(entry.images, data_dir)
-        images = [image for image in loaded if image is not None]
-        notes.append(omitted_images_note(len(loaded) - len(images), "file not found"))
-    notes.append(format_user_entry_text(entry))
-    text = "\n\n".join(note for note in notes if note)
-    content = [*([text] if text else []), *images] if images else text
+    if isinstance(entry, UserEntry):
+        text = format_user_entry_text(entry)
+    else:
+        text = entry.content
+    images = learner_images(entry)
+    content = with_images(text, images, data_dir, accepts_images) if images else text
     return ModelRequest(parts=[UserPromptPart(content, timestamp=entry.created_at)])
 
 

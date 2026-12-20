@@ -100,12 +100,13 @@ async def public_dns(host: str, port: int) -> list[str]:
 
 
 @pytest.mark.parametrize("setting", ["native", "tavily", "brave"])
-@pytest.mark.parametrize("provider", ["chatgpt", "claudeCode"])
+@pytest.mark.parametrize("provider", ["chatgpt", "codex", "claudeCode"])
 @pytest.mark.parametrize(
     "keys", [{}, {"tavily": "t"}, {"brave": "b"}, {"tavily": "t", "brave": "b"}]
 )
 def test_search_choice_uses_every_approved_fallback(setting, provider, keys):
-    if setting == "native" and provider == "chatgpt":
+    native = provider in ("chatgpt", "codex")
+    if setting == "native" and native:
         expected = "native"
     elif keys.get(setting):
         expected = setting
@@ -114,7 +115,7 @@ def test_search_choice_uses_every_approved_fallback(setting, provider, keys):
     elif keys.get("brave"):
         expected = "brave"
     else:
-        expected = "native" if provider == "chatgpt" else None
+        expected = "native" if native else None
     assert choose_search(setting, provider, keys) == expected
 
 

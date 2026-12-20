@@ -295,6 +295,59 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/server/accounts/codex': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Server Codex */
+		get: operations['get_server_codex_api_server_accounts_codex_get'];
+		put?: never;
+		post?: never;
+		/** Sign Out Server Codex */
+		delete: operations['sign_out_server_codex_api_server_accounts_codex_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/server/accounts/codex/sign-in': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Start Server Codex Sign In */
+		post: operations['start_server_codex_sign_in_api_server_accounts_codex_sign_in_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/server/accounts/codex/sign-in/{sign_in_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Server Codex Sign In Status */
+		get: operations['get_server_codex_sign_in_status_api_server_accounts_codex_sign_in__sign_in_id__get'];
+		put?: never;
+		post?: never;
+		/** Cancel Server Codex Sign In */
+		delete: operations['cancel_server_codex_sign_in_api_server_accounts_codex_sign_in__sign_in_id__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/server/devices': {
 		parameters: {
 			query?: never;
@@ -796,6 +849,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/sessions/{session_id}/rewind/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Preview Rewind */
+		post: operations['preview_rewind_api_sessions__session_id__rewind_preview_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/sessions/{session_id}/rewind': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Rewind Session */
+		post: operations['rewind_session_api_sessions__session_id__rewind_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/sessions/{session_id}/stream': {
 		parameters: {
 			query?: never;
@@ -1047,9 +1134,106 @@ export interface paths {
 		put?: never;
 		/**
 		 * Create Note In Folder
-		 * @description Create an empty Markdown note inside `directory` unless it already exists.
+		 * @description Create an empty Markdown note in the session's folders or My notes unless it exists.
 		 */
 		post: operations['create_note_in_folder_api_files_notes_create_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/notes/folders': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Create Notes Folder
+		 * @description Create an empty folder named `name` in the session's folders or My notes.
+		 */
+		post: operations['create_notes_folder_api_files_notes_folders_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/notes/collection': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Notes Collection Info */
+		get: operations['get_notes_collection_info_api_files_notes_collection_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/notes/collection/use': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Use Notes Folder
+		 * @description Keep notes in an existing folder; the previous collection is left untouched.
+		 */
+		post: operations['use_notes_folder_api_files_notes_collection_use_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/notes/collection/move': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Move Notes Folder
+		 * @description Move the collection into a new or empty folder and re-point open notes.
+		 */
+		post: operations['move_notes_folder_api_files_notes_collection_move_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/notes/collection/show': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Show Notes Folder
+		 * @description Open the collection in the system file manager.
+		 */
+		post: operations['show_notes_folder_api_files_notes_collection_show_post'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1180,6 +1364,26 @@ export interface paths {
 		 * @description Send the note as saved on disk to the notes importer; nothing else extracts notes.
 		 */
 		post: operations['extract_note_api_files_notes_extract_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/notes/edit': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Edit Note
+		 * @description Stream an AI edit of unsaved note text; closing the connection stops the model.
+		 */
+		post: operations['edit_note_api_files_notes_edit_post'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -1521,6 +1725,23 @@ export interface paths {
 		options?: never;
 		head?: never;
 		patch?: never;
+		trace?: never;
+	};
+	'/api/sessions/{session_id}/side-chats/{thread_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/** Share Side Chat */
+		patch: operations['share_side_chat_api_sessions__session_id__side_chats__thread_id__patch'];
 		trace?: never;
 	};
 	'/api/sessions/{session_id}/side-chats/{thread_id}/stream': {
@@ -1873,6 +2094,59 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/accounts/codex': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Status */
+		get: operations['get_status_api_accounts_codex_get'];
+		put?: never;
+		post?: never;
+		/** Sign Out */
+		delete: operations['sign_out_api_accounts_codex_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/accounts/codex/sign-in': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Start Sign In */
+		post: operations['start_sign_in_api_accounts_codex_sign_in_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/accounts/codex/sign-in/{sign_in_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Sign In Status */
+		get: operations['sign_in_status_api_accounts_codex_sign_in__sign_in_id__get'];
+		put?: never;
+		post?: never;
+		/** Cancel Sign In */
+		delete: operations['cancel_sign_in_api_accounts_codex_sign_in__sign_in_id__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1892,7 +2166,7 @@ export interface components {
 			 * Kind
 			 * @enum {string}
 			 */
-			kind: 'fake' | 'claude_code' | 'chatgpt' | 'antigravity';
+			kind: 'fake' | 'claude_code' | 'chatgpt' | 'antigravity' | 'codex';
 			/** Label */
 			label: string;
 			/**
@@ -1925,6 +2199,11 @@ export interface components {
 			 * @default true
 			 */
 			graph_tools: boolean;
+			/**
+			 * Session Tools
+			 * @default true
+			 */
+			session_tools: boolean;
 		};
 		/** ApiError */
 		ApiError: {
@@ -2013,6 +2292,11 @@ export interface components {
 			 * @default true
 			 */
 			antigravity: boolean;
+			/**
+			 * Codex
+			 * @default true
+			 */
+			codex: boolean;
 		};
 		/** BinaryStatus */
 		BinaryStatus: {
@@ -2099,6 +2383,55 @@ export interface components {
 			 * @default []
 			 */
 			terminals: components['schemas']['RunningTerminal'][];
+		};
+		/**
+		 * CodexSignIn
+		 * @description A device-code sign-in: the learner enters `user_code` at `verification_url`.
+		 */
+		CodexSignIn: {
+			/** Sign In Id */
+			sign_in_id: string;
+			/** Verification Url */
+			verification_url: string;
+			/** User Code */
+			user_code: string;
+			/**
+			 * Status
+			 * @default pending
+			 * @enum {string}
+			 */
+			status: 'pending' | 'completed' | 'failed' | 'cancelled';
+			/** Error */
+			error?: string | null;
+		};
+		/** CodexStatus */
+		CodexStatus: {
+			/**
+			 * State
+			 * @enum {string}
+			 */
+			state: 'not_installed' | 'too_old' | 'untested' | 'tested';
+			/** Path */
+			path?: string | null;
+			/** Version */
+			version?: string | null;
+			/**
+			 * Minimum Version
+			 * @default 0.177.3
+			 */
+			minimum_version: string;
+			/**
+			 * Tested Version
+			 * @default 0.177.3
+			 */
+			tested_version: string;
+			/** Reason */
+			reason?: string | null;
+			/** Installed */
+			installed: boolean;
+			/** Signed In */
+			signed_in: boolean;
+			sign_in?: components['schemas']['CodexSignIn'] | null;
 		};
 		/** CostTotals */
 		CostTotals: {
@@ -2862,6 +3195,8 @@ export interface components {
 		};
 		/** NewNoteInFolder */
 		NewNoteInFolder: {
+			/** Session Id */
+			session_id: string;
 			/** Directory */
 			directory: string;
 			/** Name */
@@ -2922,6 +3257,71 @@ export interface components {
 			/** Version */
 			version: string;
 		};
+		/**
+		 * NoteEditEvent
+		 * @description `text` carries the whole result so far and replaces the previous one.
+		 */
+		NoteEditEvent: {
+			/**
+			 * Type
+			 * @enum {string}
+			 */
+			type: 'text' | 'done' | 'error';
+			/** Text */
+			text?: string | null;
+			/** Error */
+			error?: string | null;
+		};
+		/**
+		 * NoteEditInput
+		 * @description One edit of unsaved note text; `turns` are the earlier refinements of the same edit.
+		 */
+		NoteEditInput: {
+			/** Session Id */
+			session_id: string;
+			/** Instruction */
+			instruction: string;
+			/**
+			 * Before
+			 * @default
+			 */
+			before: string;
+			/**
+			 * Selection
+			 * @default
+			 */
+			selection: string;
+			/**
+			 * After
+			 * @default
+			 */
+			after: string;
+			/**
+			 * In Code
+			 * @default false
+			 */
+			in_code: boolean;
+			/** Turns */
+			turns?: components['schemas']['NoteEditTurn'][];
+			/**
+			 * Slot
+			 * @default cheap
+			 * @enum {string}
+			 */
+			slot: 'cheap' | 'main';
+			/**
+			 * Include Lesson
+			 * @default false
+			 */
+			include_lesson: boolean;
+		};
+		/** NoteEditTurn */
+		NoteEditTurn: {
+			/** Instruction */
+			instruction: string;
+			/** Result */
+			result: string;
+		};
 		/** NoteImage */
 		NoteImage: {
 			/** Src */
@@ -2954,6 +3354,15 @@ export interface components {
 			text: string;
 			/** Base Version */
 			base_version: string | null;
+		};
+		/** NotesCollectionInfo */
+		NotesCollectionInfo: {
+			/** Path */
+			path: string;
+			/** Is Default */
+			is_default: boolean;
+			/** Warning */
+			warning?: string | null;
 		};
 		/** Notification */
 		Notification: {
@@ -3333,6 +3742,8 @@ export interface components {
 		PullResponse: {
 			/** Changes */
 			changes: components['schemas']['SyncChange'][];
+			/** Accepted Changes */
+			accepted_changes: components['schemas']['AcceptedChange'][];
 			/** Latest Seq */
 			latest_seq: number;
 			/** Schema Version */
@@ -3346,6 +3757,11 @@ export interface components {
 			device_id: string;
 			/** Schema Version */
 			schema_version: number;
+			/**
+			 * Pulled Seq
+			 * @default 0
+			 */
+			pulled_seq: number;
 			/** Changes */
 			changes: components['schemas']['SyncChange'][];
 		};
@@ -3413,6 +3829,8 @@ export interface components {
 			references?: (
 				components['schemas']['FileReference'] | components['schemas']['LessonReference']
 			)[];
+			/** Images */
+			images?: components['schemas']['UserImage'][];
 			/** Answered At */
 			answered_at: string;
 		};
@@ -3472,6 +3890,104 @@ export interface components {
 			 * @default 24
 			 */
 			rows: number;
+		};
+		/**
+		 * RewindExtractionFailed
+		 * @description Extracting before the revert did not cover everything: nothing was deleted.
+		 */
+		RewindExtractionFailed: {
+			/** Error */
+			error: string;
+			/**
+			 * Code
+			 * @default extraction_failed
+			 * @constant
+			 */
+			code: 'extraction_failed';
+		};
+		/** RewindInput */
+		RewindInput: {
+			/** Request Id */
+			request_id: string;
+			target: components['schemas']['RewindTarget'];
+			/** Version */
+			version: string;
+			/** Extract Before Revert */
+			extract_before_revert?: boolean;
+		};
+		/**
+		 * RewindPreview
+		 * @description What reverting deletes; `version` names exactly that, so a changed history needs a new look.
+		 *     `unextracted_count` is outside it: extraction may lower the count without changing the history.
+		 */
+		RewindPreview: {
+			/** Version */
+			version: string;
+			/**
+			 * Messages
+			 * @default 0
+			 */
+			messages: number;
+			/**
+			 * Questions
+			 * @default 0
+			 */
+			questions: number;
+			/**
+			 * Side Threads
+			 * @default 0
+			 */
+			side_threads: number;
+			/**
+			 * Side Messages
+			 * @default 0
+			 */
+			side_messages: number;
+			/**
+			 * Jobs
+			 * @default 0
+			 */
+			jobs: number;
+			/**
+			 * Queued
+			 * @default 0
+			 */
+			queued: number;
+			/**
+			 * Stops Reply
+			 * @default false
+			 */
+			stops_reply: boolean;
+			/**
+			 * Unextracted Count
+			 * @default 0
+			 */
+			unextracted_count: number;
+		};
+		/**
+		 * RewindStale
+		 * @description The history changed since the preview: nothing was deleted, and this is what would be now.
+		 */
+		RewindStale: {
+			/** Error */
+			error: string;
+			/**
+			 * Code
+			 * @default rewind_stale
+			 * @constant
+			 */
+			code: 'rewind_stale';
+			preview: components['schemas']['RewindPreview'];
+		};
+		/**
+		 * RewindTarget
+		 * @description The learner action to undo: a lesson entry (or queued steer), or a side question.
+		 */
+		RewindTarget: {
+			/** Entry Id */
+			entry_id: string;
+			/** Thread Id */
+			thread_id?: string | null;
 		};
 		/** RunningExtraction */
 		RunningExtraction: {
@@ -3753,6 +4269,10 @@ export interface components {
 			};
 			/** Running Accepts Images */
 			running_accepts_images?: boolean | null;
+			/** Rewinds */
+			rewinds?: number;
+			/** Awaiting Learner */
+			awaiting_learner?: boolean;
 		};
 		/** SessionFilesState */
 		SessionFilesState: {
@@ -3761,6 +4281,8 @@ export interface components {
 			/** Inherited */
 			inherited: components['schemas']['InheritedItem'][];
 			viewer_state: components['schemas']['SessionViewerState'];
+			/** Notes Collection */
+			notes_collection?: string | null;
 		};
 		/** SessionInput */
 		SessionInput: {
@@ -3975,6 +4497,11 @@ export interface components {
 			/** Current */
 			current: string | null;
 		};
+		/** SideShareInput */
+		SideShareInput: {
+			/** Share With Tutor */
+			share_with_tutor: boolean;
+		};
 		/** SideStreamEvent */
 		SideStreamEvent: {
 			/**
@@ -4000,6 +4527,11 @@ export interface components {
 			created_at?: string;
 			/** Messages */
 			messages?: components['schemas']['SideExchange'][];
+			/**
+			 * Share With Tutor
+			 * @default true
+			 */
+			share_with_tutor: boolean;
 		};
 		/** SignInStarted */
 		SignInStarted: {
@@ -5702,6 +6234,351 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content?: never;
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_server_codex_api_server_accounts_codex_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CodexStatus'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	sign_out_server_codex_api_server_accounts_codex_delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	start_server_codex_sign_in_api_server_accounts_codex_sign_in_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CodexSignIn'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_server_codex_sign_in_status_api_server_accounts_codex_sign_in__sign_in_id__get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				sign_in_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CodexSignIn'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unauthorized */
+			401: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Bad Gateway */
+			502: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	cancel_server_codex_sign_in_api_server_accounts_codex_sign_in__sign_in_id__delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				sign_in_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CodexSignIn'];
+				};
 			};
 			/** @description Bad Request */
 			400: {
@@ -7588,6 +8465,133 @@ export interface operations {
 			};
 		};
 	};
+	preview_rewind_api_sessions__session_id__rewind_preview_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RewindTarget'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RewindPreview'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	rewind_session_api_sessions__session_id__rewind_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RewindInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json':
+						| components['schemas']['RewindStale']
+						| components['schemas']['RewindExtractionFailed']
+						| components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	stream_session_api_sessions__session_id__stream_get: {
 		parameters: {
 			query?: never;
@@ -8690,6 +9694,422 @@ export interface operations {
 			};
 		};
 	};
+	create_notes_folder_api_files_notes_folders_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewNoteInFolder'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['NotePath'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_notes_collection_info_api_files_notes_collection_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['NotesCollectionInfo'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	use_notes_folder_api_files_notes_collection_use_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NotePath'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['NotesCollectionInfo'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	move_notes_folder_api_files_notes_collection_move_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NotePath'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['NotesCollectionInfo'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	show_notes_folder_api_files_notes_collection_show_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	pick_note_api_files_notes_pick_open_post: {
 		parameters: {
 			query?: never;
@@ -9461,6 +10881,104 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	edit_note_api_files_notes_edit_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NoteEditInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'text/event-stream': components['schemas']['NoteEditEvent'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json':
+						| components['schemas']['ModelsNotConfigured']
+						| components['schemas']['ModelUnavailable'];
 				};
 			};
 		};
@@ -10528,6 +12046,11 @@ export interface operations {
 					request_id?: string | null;
 					/** Working */
 					working?: string | null;
+					/**
+					 * Share With Tutor
+					 * @default true
+					 */
+					share_with_tutor?: boolean;
 				};
 			};
 		};
@@ -10586,6 +12109,60 @@ export interface operations {
 					'application/json':
 						| components['schemas']['ModelsNotConfigured']
 						| components['schemas']['ModelUnavailable'];
+				};
+			};
+		};
+	};
+	share_side_chat_api_sessions__session_id__side_chats__thread_id__patch: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				thread_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SideShareInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SideThread'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};
@@ -11707,6 +13284,261 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_status_api_accounts_codex_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CodexStatus'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	sign_out_api_accounts_codex_delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	start_sign_in_api_accounts_codex_sign_in_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CodexSignIn'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	sign_in_status_api_accounts_codex_sign_in__sign_in_id__get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				sign_in_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CodexSignIn'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	cancel_sign_in_api_accounts_codex_sign_in__sign_in_id__delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				sign_in_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['CodexSignIn'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
 				};
 			};
 		};

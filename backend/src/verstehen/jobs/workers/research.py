@@ -13,6 +13,7 @@ from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models import Model
 from pydantic_ai.native_tools import WebSearchTool
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import UsageLimits
 
 from verstehen.jobs.contracts import (
@@ -216,6 +217,7 @@ async def run_researcher(
     resolve: Callable[[str, int], Awaitable[list[str]]] = resolve_addresses,
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
+    model_settings: ModelSettings | None = None,
     max_steps: int | None = None,
 ) -> ResearchResult:
     if not input.question.strip():
@@ -258,6 +260,7 @@ async def run_researcher(
                     capabilities=[NativeTool(WebSearchTool())]
                     if search == "native"
                     else [],
+                    model_settings=model_settings,
                     retries=max_steps if max_steps is not None else 12,
                 )
                 await note("researching")

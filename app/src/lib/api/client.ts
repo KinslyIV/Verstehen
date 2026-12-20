@@ -34,6 +34,8 @@ export type SettingsStatus = components['schemas']['SettingsStatus'];
 export type ModelSlots = components['schemas']['ModelSlots'];
 export type Account = components['schemas']['Account'];
 export type BinaryStatus = components['schemas']['BinaryStatus'];
+export type CodexStatus = components['schemas']['CodexStatus'];
+export type CodexSignIn = components['schemas']['CodexSignIn'];
 export type SignInStatus = components['schemas']['SignInStatus'];
 export type GraphSnapshot = components['schemas']['GraphSnapshot'];
 export type GraphTitles = components['schemas']['GraphTitles'];
@@ -91,11 +93,14 @@ export type OpenFileTab = components['schemas']['OpenFileTab'];
 export type SessionViewerState = components['schemas']['SessionViewerState'];
 export type SessionNotes = components['schemas']['SessionNotes'];
 export type NoteItem = components['schemas']['NoteItem'];
+export type NotesCollectionInfo = components['schemas']['NotesCollectionInfo'];
 export type NoteContent = components['schemas']['NoteContent'];
 export type FileReference = components['schemas']['FileReference'];
 export type LessonReference = components['schemas']['LessonReference'];
 export type Reference = FileReference | LessonReference;
 export type UserImage = components['schemas']['UserImage'];
+export type RewindTarget = components['schemas']['RewindTarget'];
+export type RewindPreview = components['schemas']['RewindPreview'];
 export type PreviewKind = NonNullable<TreeEntry['preview']>;
 export type DeleteMode = 'preserve-graph' | 'delete-nodes';
 export class ApiError extends Error {
@@ -104,7 +109,8 @@ export class ApiError extends Error {
 		public code: string | undefined,
 		message: string,
 		public reason?: string,
-		public missing?: string[]
+		public missing?: string[],
+		public preview?: RewindPreview
 	) {
 		super(message);
 	}
@@ -161,7 +167,8 @@ async function request(path: string, { json, ...init }: RequestOptions = {}): Pr
 			body.code,
 			body.error ?? `HTTP ${response.status}: ${response.statusText}`,
 			body.reason,
-			body.missing
+			body.missing,
+			body.preview
 		);
 	}
 	return response;
@@ -289,9 +296,10 @@ export async function saveSessionViewerState(
 ): Promise<SessionFilesState> {
 	return requestJson(`${filesPath(id)}/state`, { method: 'PUT', json: state });
 }
+export const sessionFileContentPrefix = (id: string) => `${filesPath(id)}/content?path=`;
 /** The same-origin URL the viewer's `<img>` loads an attached file from. */
 export const sessionFileContentUrl = (id: string, path: string, reloadToken = 0) =>
-	`${filesPath(id)}/content?path=${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
+	`${sessionFileContentPrefix(id)}${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
 export async function readSessionFileText(
 	id: string,
 	path: string,
@@ -311,14 +319,45 @@ export async function pickNewNote(): Promise<string | null> {
 	return (await requestJson<{ path: string | null }>(`${notesPath}/pick-new`, { method: 'POST' }))
 		.path;
 }
-/** Creates an empty Markdown note inside `directory` unless it already exists. */
-export async function createNoteInFolder(directory: string, name: string): Promise<string> {
+/** Creates an empty Markdown note in one of the session's folders or My notes unless it exists. */
+export async function createNoteInFolder(
+	sessionId: string,
+	directory: string,
+	name: string
+): Promise<string> {
 	return (
 		await requestJson<{ path: string }>(`${notesPath}/create`, {
 			method: 'POST',
-			json: { directory, name }
+			json: { session_id: sessionId, directory, name }
 		})
 	).path;
+}
+/** Creates an empty folder in one of the session's folders or My notes; an existing one is refused. */
+export async function createNotesFolder(
+	sessionId: string,
+	directory: string,
+	name: string
+): Promise<string> {
+	return (
+		await requestJson<{ path: string }>(`${notesPath}/folders`, {
+			method: 'POST',
+			json: { session_id: sessionId, directory, name }
+		})
+	).path;
+}
+export async function getNotesCollection(): Promise<NotesCollectionInfo> {
+	return requestJson(`${notesPath}/collection`);
+}
+/** Keeps notes in an existing folder; the previous collection stays where it is. */
+export async function useNotesFolder(path: string): Promise<NotesCollectionInfo> {
+	return requestJson(`${notesPath}/collection/use`, { method: 'POST', json: { path } });
+}
+/** Moves the collection into a new or empty folder and re-points open notes. */
+export async function moveNotesFolder(path: string): Promise<NotesCollectionInfo> {
+	return requestJson(`${notesPath}/collection/move`, { method: 'POST', json: { path } });
+}
+export async function showNotesFolder(): Promise<void> {
+	await requestSettled(`${notesPath}/collection/show`, { method: 'POST' });
 }
 export async function getSessionNotes(id: string, signal?: AbortSignal): Promise<SessionNotes> {
 	return requestJson(sessionNotesPath(id), { signal });
@@ -354,12 +393,24 @@ export async function saveNoteImage(note: string, file: File): Promise<string> {
 	});
 	return saved.src;
 }
+export const NOTE_IMAGE_PREFIX = `${notesPath}/image?note=`;
 /** The same-origin URL the editor's `<img>` loads a note's relative image link from. */
 export const noteImageUrl = (note: string, src: string) =>
-	`${notesPath}/image?note=${encodeURIComponent(note)}&src=${encodeURIComponent(src)}`;
+	`${NOTE_IMAGE_PREFIX}${encodeURIComponent(note)}&src=${encodeURIComponent(src)}`;
 /** Extracts the note as saved on disk into the knowledge graph. */
 export async function extractNote(path: string): Promise<ImportResult> {
 	return requestJson(`${notesPath}/extract`, { method: 'POST', json: { path } });
+}
+export type NoteEditInput = components['schemas']['NoteEditInput'];
+export type NoteEditEvent = components['schemas']['NoteEditEvent'];
+/** Streams an AI edit of unsaved note text; aborting `signal` stops the model. */
+export async function streamNoteEdit(
+	input: NoteEditInput,
+	receive: (event: NoteEditEvent) => void,
+	signal: AbortSignal
+): Promise<boolean> {
+	const response = await request(`${notesPath}/edit`, { method: 'POST', json: input, signal });
+	return readEvents(response, (_, data) => receive(JSON.parse(data)));
 }
 export async function getSession(id: string, signal?: AbortSignal): Promise<SessionDetail> {
 	return requestJson(sessionPath(id), { signal });
@@ -402,6 +453,31 @@ export async function dismissQuestion(
 		signal
 	});
 	return response.status === 202;
+}
+/** What reverting this learner action would delete now; nothing changes. */
+export async function previewRewind(id: string, target: RewindTarget): Promise<RewindPreview> {
+	return requestJson(`${sessionPath(id)}/rewind/preview`, { method: 'POST', json: target });
+}
+/** Deletes what `version` named, first extracting its teaching into the graph if `extract` is set.
+ * Returns a new preview, deleting nothing, if the history changed since. */
+export async function rewindSession(
+	id: string,
+	requestId: string,
+	target: RewindTarget,
+	version: string,
+	extract = false
+): Promise<RewindPreview | null> {
+	try {
+		await requestSettled(`${sessionPath(id)}/rewind`, {
+			method: 'POST',
+			json: { request_id: requestId, target, version, extract_before_revert: extract }
+		});
+		return null;
+	} catch (error) {
+		if (error instanceof ApiError && error.code === 'rewind_stale' && error.preview)
+			return error.preview;
+		throw error;
+	}
 }
 export async function abortSession(id: string): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/abort`, { method: 'POST' });
@@ -591,6 +667,24 @@ export async function getClaudeCode(): Promise<BinaryStatus> {
 	return requestJson('/api/accounts/claude-code');
 }
 export const CLAUDE_CODE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
+export async function getCodexStatus(): Promise<CodexStatus> {
+	return requestJson('/api/accounts/codex');
+}
+export async function startCodexSignIn(): Promise<CodexSignIn> {
+	return requestJson('/api/accounts/codex/sign-in', { method: 'POST' });
+}
+export async function getCodexSignInStatus(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/accounts/codex/sign-in/${encodeURIComponent(id)}`);
+}
+export async function cancelCodexSignIn(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/accounts/codex/sign-in/${encodeURIComponent(id)}`, {
+		method: 'DELETE'
+	});
+}
+export async function signOutCodex(): Promise<void> {
+	await requestSettled('/api/accounts/codex', { method: 'DELETE' });
+}
+export const CODEX_INSTALL_URL = 'https://developers.openai.com/codex/cli';
 export function openExternal(url: string): void {
 	window.open(url, '_blank', 'noopener,noreferrer');
 }
@@ -710,6 +804,16 @@ export async function streamSideChat(
 		signal
 	});
 	return readEvents(response, (_, data) => receive(JSON.parse(data)));
+}
+export async function setSideChatShare(
+	id: string,
+	threadId: string,
+	shareWithTutor: boolean
+): Promise<SideThread> {
+	return requestJson(`${sidePath(id)}/${encodeURIComponent(threadId)}`, {
+		method: 'PATCH',
+		json: { share_with_tutor: shareWithTutor }
+	});
 }
 export async function stopSideChat(id: string, threadId: string): Promise<void> {
 	await requestSettled(`${sidePath(id)}/${encodeURIComponent(threadId)}/stop`, { method: 'POST' });
@@ -834,6 +938,23 @@ export async function disconnectServer(): Promise<SyncStatusResponse> {
 }
 export async function getServerClaudeCode(): Promise<BinaryStatus> {
 	return requestJson('/api/server/accounts/claude-code');
+}
+export async function getServerCodexStatus(): Promise<CodexStatus> {
+	return requestJson('/api/server/accounts/codex');
+}
+export async function startServerCodexSignIn(): Promise<CodexSignIn> {
+	return requestJson('/api/server/accounts/codex/sign-in', { method: 'POST' });
+}
+export async function getServerCodexSignInStatus(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/server/accounts/codex/sign-in/${encodeURIComponent(id)}`);
+}
+export async function cancelServerCodexSignIn(id: string): Promise<CodexSignIn> {
+	return requestJson(`/api/server/accounts/codex/sign-in/${encodeURIComponent(id)}`, {
+		method: 'DELETE'
+	});
+}
+export async function signOutServerCodex(): Promise<void> {
+	await requestSettled('/api/server/accounts/codex', { method: 'DELETE' });
 }
 export async function listServerChatGPTAccounts(): Promise<Account[]> {
 	return requestJson('/api/server/accounts/chatgpt');

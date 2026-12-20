@@ -18,8 +18,7 @@
 	onclick={open}
 >
 	{@render children()}
-</a>
-{#if opened}
+</a>{#if opened}
 	<dialog
 		bind:this={dialog}
 		onclose={() => (opened = false)}

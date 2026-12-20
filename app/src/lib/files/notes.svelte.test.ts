@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as api from '#lib/api/client.js';
-import { SessionNotesController } from './notes.svelte.js';
+import {
+	NOTES_COLLECTION_CHANGED,
+	SessionNotesController,
+	refreshNotesFolders
+} from './notes.svelte.js';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
@@ -8,6 +12,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	saveSessionNotes: vi.fn(),
 	readNote: vi.fn(),
 	writeNote: vi.fn(),
+	saveNoteImage: vi.fn(),
 	extractNote: vi.fn(),
 	pickNote: vi.fn()
 }));
@@ -193,4 +198,74 @@ test('typing_while_a_note_refreshes_keeps_the_new_edits', async () => {
 	expect(draft.dirty).toBe(true);
 	await draft.save();
 	expect(disk.get('/n/a.md')).toBe('Typed while loading');
+});
+
+test('an_image_joins_the_active_note_even_before_the_notes_tab_was_opened', async () => {
+	const image = new File(['png'], 'drawing.png', { type: 'image/png' });
+	vi.mocked(api.saveNoteImage).mockResolvedValue('a.assets/drawing.png');
+	vi.mocked(api.getSessionNotes).mockResolvedValue({
+		notes: [note('/n/a.md')],
+		active_path: '/n/a.md'
+	});
+	const notes = new SessionNotesController('s1');
+	expect(await notes.insertImages([image])).toBe(true);
+	expect(api.saveNoteImage).toHaveBeenCalledWith('/n/a.md', image);
+	await vi.advanceTimersByTimeAsync(800);
+	expect(disk.get('/n/a.md')).toBe('A\n\n![](a.assets/drawing.png)\n');
+});
+
+test('an_image_is_refused_without_an_open_note', async () => {
+	const notes = new SessionNotesController('s1');
+	expect(await notes.insertImages([new File(['png'], 'drawing.png')])).toBe(false);
+	expect(api.saveNoteImage).not.toHaveBeenCalled();
+});
+
+test('closing_a_note_while_saving_an_image_skips_insertion_and_reports_false', async () => {
+	let finishUpload!: (src: string) => void;
+	vi.mocked(api.saveNoteImage).mockImplementation(
+		() => new Promise<string>((resolve) => (finishUpload = resolve))
+	);
+	vi.mocked(api.getSessionNotes).mockResolvedValue({
+		notes: [note('/n/a.md')],
+		active_path: '/n/a.md'
+	});
+	const notes = new SessionNotesController('s1');
+	const inserting = notes.insertImages([new File(['png'], 'drawing.png', { type: 'image/png' })]);
+	await vi.waitFor(() => expect(finishUpload).toBeDefined());
+	await notes.close('/n/a.md');
+	finishUpload('a.assets/drawing.png');
+	expect(await inserting).toBe(false);
+	await vi.advanceTimersByTimeAsync(800);
+	expect(disk.get('/n/a.md')).toBe('A');
+});
+
+test('switching_the_notes_folder_keeps_open_tabs_and_unsaved_or_failed_drafts', async () => {
+	const notes = await opened('/n/a.md', '/n/b.md');
+	const failed = notes.drafts.get('/n/b.md')!;
+	const write = vi.mocked(api.writeNote).getMockImplementation()!;
+	vi.mocked(api.writeNote).mockImplementation(async (path, text, base) => {
+		if (path === '/n/b.md') throw new Error('Disk full.');
+		return write(path, text, base);
+	});
+	failed.edit('B unsaved');
+	await vi.advanceTimersByTimeAsync(800);
+	expect(failed.error).toBe('Disk full.');
+	await notes.activate('/n/a.md');
+	const pending = notes.active!;
+	pending.edit('A typing');
+	const folderRefresh = vi.fn();
+	window.addEventListener(NOTES_COLLECTION_CHANGED, folderRefresh);
+
+	refreshNotesFolders();
+
+	window.removeEventListener(NOTES_COLLECTION_CHANGED, folderRefresh);
+	expect(folderRefresh).toHaveBeenCalledOnce();
+	expect(notes.notes.map((item) => item.path)).toEqual(['/n/a.md', '/n/b.md']);
+	expect(notes.drafts.get('/n/b.md')).toBe(failed);
+	expect(failed.text).toBe('B unsaved');
+	expect(failed.dirty).toBe(true);
+	expect(notes.active).toBe(pending);
+	expect(api.getSessionNotes).toHaveBeenCalledOnce();
+	await vi.advanceTimersByTimeAsync(800);
+	expect(disk.get('/n/a.md')).toBe('A typing');
 });

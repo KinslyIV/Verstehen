@@ -608,6 +608,11 @@ def test_missing_result_usage_does_not_use_partial_counts(tmp_path: Path, monkey
     asyncio.run(run())
 
 
+def test_lockdown_starts_claude_code_in_default_permission_mode(tmp_path: Path):
+    options = lockdown_options(tmp_path / "claude", str(tmp_path), "low")
+    assert options.permission_mode == "default"
+
+
 def test_unset_sdk_effort_matches_catalog_default(tmp_path: Path):
     assert lockdown_options(tmp_path / "claude", str(tmp_path), None).effort == "medium"
 
@@ -1009,3 +1014,28 @@ def test_refusal_takes_precedence_over_a_nonzero_exit_without_a_result(
             await Agent(model).run("Hello")
 
     asyncio.run(run())
+
+
+def test_a_run_can_enter_the_model_and_later_runs_still_work(
+    tmp_path: Path, monkeypatch
+):
+    async def info(_):
+        return {"account": {"apiProvider": "firstParty", "subscriptionType": "pro"}}
+
+    async def query(prompt, options):
+        async for _ in prompt:
+            pass
+        for event in sdk_events():
+            yield event
+
+    monkeypatch.setattr(_transport, "inspect_cli", info)
+    monkeypatch.setattr(_transport, "_query", query)
+
+    async def scenario():
+        options = lockdown_options(tmp_path / "claude", str(tmp_path), "low")
+        model = ClaudeCodeModel("haiku", sdk_options=options)
+        async with model:
+            assert (await Agent(model).run("Hello")).output == "Hello"
+        assert (await Agent(model).run("Hello")).output == "Hello"
+
+    asyncio.run(scenario())

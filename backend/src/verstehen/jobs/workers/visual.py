@@ -16,6 +16,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models import Model
+from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolReturn
 from pydantic_ai.usage import RunUsage, UsageLimits
 
@@ -328,6 +329,7 @@ async def run_visual_maker(
     pdf: "PdfFigureSource | None" = None,
     on_activity: ActivityCallback | None = None,
     on_usage: UsageCallback | None = None,
+    model_settings: ModelSettings | None = None,
     max_iterations: int | None = None,
 ) -> VisualResult:
     image = pdf.page_image if pdf else learner_image
@@ -499,6 +501,7 @@ async def run_visual_maker(
             worker_tool(render, "render_svg", RENDER_DESCRIPTION),
         ],
         capabilities=[ProcessHistory(show_only_last_crop)],
+        model_settings=model_settings,
         retries=max_iterations if max_iterations is not None else 8,
     )
     usage = RunUsage()

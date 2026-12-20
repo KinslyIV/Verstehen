@@ -404,7 +404,7 @@
 			<div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-4">
 				<div
 					data-testid="chain-selection-bar"
-					class="pointer-events-auto flex items-center gap-3 rounded-full border bg-card py-2 pr-2 pl-4 shadow-lg"
+					class="pointer-events-auto flex items-center gap-3 rounded-lg border bg-card py-2 pr-2 pl-4 shadow-lg"
 				>
 					<span data-testid="chain-selected-summary" class="text-xs font-medium">
 						{#if pickMode}
@@ -420,7 +420,7 @@
 					<button
 						type="button"
 						data-testid="chain-clear"
-						class="rounded-full px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						class="rounded-md px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 						onclick={clear}
 					>
 						Clear
@@ -432,7 +432,7 @@
 							aria-label="Done picking — {picks.items.length} {picks.items.length === 1
 								? 'proposition'
 								: 'propositions'} selected"
-							class="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/80"
+							class="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/80"
 							onclick={onclose}
 						>
 							Done
@@ -443,7 +443,7 @@
 							type="button"
 							data-testid="chain-delete"
 							aria-label="Delete selected sources and folders"
-							class="flex items-center gap-1.5 rounded-full border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
+							class="flex items-center gap-1.5 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
 							onclick={openDeletion}
 						>
 							<Trash2 aria-hidden="true" class="size-3.5" />

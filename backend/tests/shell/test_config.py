@@ -96,3 +96,11 @@ def test_non_loopback_host_refused_outside_server_mode(
     monkeypatch.setenv("VERSTEHEN_HOST", "100.64.0.1")
     with pytest.raises(ValueError, match="requires server mode"):
         load_settings()
+
+
+def test_the_codex_command_comes_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    assert load_settings().codex_command is None
+    monkeypatch.setenv("VERSTEHEN_CODEX_COMMAND", str(tmp_path / "codex"))
+    assert load_settings().codex_command == tmp_path / "codex"

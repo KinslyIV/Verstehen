@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import type { Element, Root } from 'hast';
-import { sessionFileContentUrl } from '#lib/api/client.js';
+import { sessionFileContentPrefix, sessionFileContentUrl } from '#lib/api/client.js';
 import { resolveRelativeImagePath } from '#lib/files/preview.js';
 import * as mathDelimiters from './math-delims.js';
 import { parseDocumentMarkdown, parseMarkdown } from './pipeline.js';
@@ -29,7 +29,7 @@ test('literal_session_file_urls_are_not_rendered_as_images', () => {
 	for (const session of ['other-session', 'this-session']) {
 		const tree = parseDocumentMarkdown(
 			`![x](/api/files/sessions/${session}/content?path=/x.png)`,
-			'this-session',
+			sessionFileContentPrefix('this-session'),
 			imageUrl
 		);
 		expect(images(tree).every((image) => !image.properties.src)).toBe(true);
@@ -37,7 +37,11 @@ test('literal_session_file_urls_are_not_rendered_as_images', () => {
 });
 
 test('parent_directory_images_render_with_the_current_session_url', () => {
-	const tree = parseDocumentMarkdown('![fig](../images/fig.png)', 'this-session', imageUrl);
+	const tree = parseDocumentMarkdown(
+		'![fig](../images/fig.png)',
+		sessionFileContentPrefix('this-session'),
+		imageUrl
+	);
 	expect(String(images(tree)[0].properties.src)).toBe(
 		sessionFileContentUrl('this-session', '/docs/images/fig.png')
 	);

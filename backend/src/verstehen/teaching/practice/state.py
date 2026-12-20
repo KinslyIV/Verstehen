@@ -11,7 +11,10 @@ from verstehen.store.entries import (
     Reference,
     ToolCallPart,
     ToolResultEntry,
+    UserImage,
     format_references,
+    image_count_note,
+    learner_images,
 )
 from verstehen.teaching.practice.schemas import (
     CONCLUDE_ACK_TEXT,
@@ -198,21 +201,29 @@ def notes_with_quotes(text: str, references: Sequence[Reference]) -> str:
 
 
 def thinking_notes(marker: MarkerEntry) -> str | None:
-    """A saved practice-thinking message's notes with its quotes above; None without notes."""
+    """A saved practice-thinking message's notes with quotes above and an image note below; None when empty."""
     details = marker.details if isinstance(marker.details, dict) else {}
     text = details.get("text")
-    if not isinstance(text, str) or not text.strip():
+    text = text.strip() if isinstance(text, str) else ""
+    images = image_count_note(len(learner_images(marker)))
+    if not text and not images:
         return None
     references = REFERENCES.validate_python(details.get("references") or [])
-    return notes_with_quotes(text.strip(), references)
+    notes = notes_with_quotes(text, references) if text else ""
+    return "\n\n".join(part for part in (notes, images) if part)
 
 
 def new_thinking_message(
-    problem_call_id: str, text: str, references: Sequence[Reference] = ()
+    problem_call_id: str,
+    text: str,
+    references: Sequence[Reference] = (),
+    images: Sequence[UserImage] = (),
 ) -> MarkerEntry:
     details: dict[str, JsonValue] = {"problem_call_id": problem_call_id, "text": text}
     if references:
         details["references"] = REFERENCES.dump_python(list(references), mode="json")
+    if images:
+        details["images"] = [image.model_dump(mode="json") for image in images]
     return MarkerEntry(
         marker_type="practice-thinking",
         content=f"{THINKING_LABEL}:\n{notes_with_quotes(text, references)}",

@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
+import { rewindPreview } from '#lib/session/revert-fixtures.js';
 import { SideChatFeed } from './feed.svelte.js';
 import SideChatPanel from './side-chat-panel.svelte';
 
@@ -10,8 +11,11 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	askSideChat: vi.fn(),
 	streamSideChat: vi.fn(),
 	stopSideChat: vi.fn(),
+	setSideChatShare: vi.fn(),
 	uploadImage: vi.fn(),
-	getImage: vi.fn()
+	getImage: vi.fn(),
+	previewRewind: vi.fn(),
+	rewindSession: vi.fn()
 }));
 const sent: api.UserImage = { sha256: 'e'.repeat(64), extension: 'png', width: 20, height: 10 };
 const png = () => new File([new Uint8Array(4)], 'a.png', { type: 'image/png' });
@@ -41,7 +45,8 @@ const helper = (text: string, extra = {}) => ({
 const thread = (segment: string, messages: api.SideExchange[] = []): api.SideThread => ({
 	id: `side_${segment}`,
 	anchor: { entry_id: segment, block_text: '' },
-	messages
+	messages,
+	share_with_tutor: true
 });
 
 let current = 'b';
@@ -59,6 +64,7 @@ beforeEach(() => {
 	current = 'b';
 	vi.mocked(api.askSideChat).mockReset();
 	vi.mocked(api.streamSideChat).mockReset().mockResolvedValue(true);
+	vi.mocked(api.setSideChatShare).mockReset().mockResolvedValue(thread('b'));
 	vi.mocked(api.stopSideChat).mockReset().mockResolvedValue();
 	vi.mocked(api.uploadImage).mockReset().mockResolvedValue(sent);
 	vi.mocked(api.getImage)
@@ -70,7 +76,7 @@ test('an_empty_thread_asks_for_a_first_side_question', async () => {
 	const screen = await render(SideChatPanel, { feed: feedFor() });
 	await expect
 		.element(screen.getByRole('textbox', { name: 'Side question' }))
-		.toHaveAttribute('placeholder', 'Ask a side question…');
+		.toHaveAttribute('aria-placeholder', 'Ask a side question…');
 	await expect.element(screen.getByRole('button', { name: 'Send side question' })).toBeDisabled();
 	await expect
 		.element(screen.getByRole('button', { name: 'Retry answer' }))
@@ -124,7 +130,7 @@ test('a_failed_ask_keeps_the_question_in_the_draft', async () => {
 	await input.fill('What is slope?');
 	await screen.getByRole('button', { name: 'Send side question' }).click();
 	await expect.element(screen.getByText('Still answering')).toBeVisible();
-	await expect.element(input).toHaveValue('What is slope?');
+	await expect.element(input).toHaveTextContent('What is slope?');
 });
 
 test('drafts_are_kept_per_thread', async () => {
@@ -133,12 +139,12 @@ test('drafts_are_kept_per_thread', async () => {
 	const input = screen.getByRole('textbox', { name: 'Side question' });
 	await input.fill('Draft for b');
 	feed.open('a');
-	await expect.element(input).toHaveValue('');
+	await expect.element(input).toHaveTextContent('');
 	await input.fill('Draft for a');
 	feed.goToCurrentStep();
-	await expect.element(input).toHaveValue('Draft for b');
+	await expect.element(input).toHaveTextContent('Draft for b');
 	feed.open('a');
-	await expect.element(input).toHaveValue('Draft for a');
+	await expect.element(input).toHaveTextContent('Draft for a');
 });
 
 test('go_to_current_step_appears_only_off_the_current_segment', async () => {
@@ -201,7 +207,9 @@ test('a_pasted_image_attaches_to_the_side_question', async () => {
 		bubbles: true,
 		cancelable: true
 	});
-	screen.getByRole('textbox', { name: 'Side question' }).element().dispatchEvent(paste);
+	const input = screen.getByRole('textbox', { name: 'Side question' });
+	await expect.element(input).toBeInTheDocument();
+	input.element().dispatchEvent(paste);
 	expect(paste.defaultPrevented).toBe(true);
 	await expect.element(screen.getByTestId('composer-image')).toBeVisible();
 });
@@ -255,4 +263,170 @@ test('attached_images_survive_remounting_the_panel_and_clear_when_the_feed_is_di
 	await expect.element(second.getByTestId('composer-image')).toBeVisible();
 	feed.dispose();
 	await expect.element(second.getByTestId('composer-image')).not.toBeInTheDocument();
+});
+
+test('send_to_main_is_on_by_default_and_turned_off_before_asking_creates_a_private_thread', async () => {
+	vi.mocked(api.askSideChat).mockResolvedValue({
+		...thread('b', [user('Why?')]),
+		share_with_tutor: false
+	});
+	const feed = feedFor();
+	const screen = await render(SideChatPanel, { feed });
+	const toggle = screen.getByRole('switch', { name: 'Send to main' });
+	await expect.element(toggle).toBeChecked();
+	await toggle.click();
+	await expect.element(toggle).not.toBeChecked();
+	expect(api.setSideChatShare).not.toHaveBeenCalled();
+	await screen.getByRole('textbox', { name: 'Side question' }).fill('Why?');
+	await screen.getByRole('button', { name: 'Send side question' }).click();
+	expect(api.askSideChat).toHaveBeenCalledWith(
+		'one',
+		expect.objectContaining({ anchor: { entry_id: 'b' }, share_with_tutor: false }),
+		expect.anything()
+	);
+	await expect.poll(() => feed.pendingShare).toEqual({});
+	await expect.element(toggle).not.toBeChecked();
+	expect(api.setSideChatShare).not.toHaveBeenCalled();
+});
+
+test('a_toggle_while_the_first_question_is_being_saved_is_kept', async () => {
+	let save: (saved: api.SideThread) => void = () => {};
+	vi.mocked(api.askSideChat).mockReturnValue(new Promise((resolve) => (save = resolve)));
+	const feed = feedFor();
+	const screen = await render(SideChatPanel, { feed });
+	await screen.getByRole('textbox', { name: 'Side question' }).fill('Why?');
+	await screen.getByRole('button', { name: 'Send side question' }).click();
+	const toggle = screen.getByRole('switch', { name: 'Send to main' });
+	await toggle.click();
+	save(thread('b', [user('Why?')]));
+	await expect
+		.poll(() => vi.mocked(api.setSideChatShare).mock.calls)
+		.toEqual([['one', 'side_b', false]]);
+	await expect.element(toggle).not.toBeChecked();
+});
+
+test('a_saved_thread_toggles_at_once_and_reverts_with_the_error_when_saving_fails', async () => {
+	const feed = feedFor([thread('b', [user('Why?')])]);
+	const screen = await render(SideChatPanel, { feed });
+	const toggle = screen.getByRole('switch', { name: 'Send to main' });
+	await toggle.click();
+	expect(api.setSideChatShare).toHaveBeenCalledWith('one', 'side_b', false);
+	await expect.element(toggle).not.toBeChecked();
+	vi.mocked(api.setSideChatShare).mockRejectedValue(new Error('offline'));
+	await toggle.click();
+	await expect.element(screen.getByText('offline')).toBeVisible();
+	await expect.element(toggle).not.toBeChecked();
+});
+
+test('overlapping_toggle_failures_roll_back_to_the_last_confirmed_state', async () => {
+	let failFirst: (error: Error) => void = () => {};
+	vi.mocked(api.setSideChatShare).mockReturnValueOnce(
+		new Promise((_resolve, reject) => (failFirst = reject))
+	);
+	const feed = feedFor([thread('b', [user('Why?')])]);
+	const screen = await render(SideChatPanel, { feed });
+	const toggle = screen.getByRole('switch', { name: 'Send to main' });
+	await expect.element(toggle).toBeChecked();
+
+	await toggle.click();
+	await expect.element(toggle).not.toBeChecked();
+	await toggle.click();
+	await expect.element(toggle).toBeChecked();
+
+	failFirst(new Error('offline'));
+	await expect.element(toggle).toBeChecked();
+	expect(api.setSideChatShare).toHaveBeenCalledTimes(1);
+});
+
+test('a_reverted_side_question_replaces_its_threads_unsent_draft_after_a_warning', async () => {
+	const question = { ...user('Why?'), quotes: ['The passage'], images: [sent] };
+	const feed = feedFor([thread('b', [user('Earlier'), question, helper('Because')])]);
+	vi.mocked(api.previewRewind).mockResolvedValue(rewindPreview({ side_messages: 2 }));
+	vi.mocked(api.rewindSession).mockResolvedValue(null);
+	vi.mocked(api.getSideChats).mockResolvedValue({
+		threads: [thread('b', [user('Earlier')])],
+		answering: {}
+	});
+	feed.pendingQuote = 'Unsent passage';
+	feed.setDraft('Unsent text');
+	feed.images.addUploaded([{ ...sent, sha256: 'f'.repeat(64) }]);
+	const screen = await render(SideChatPanel, { feed });
+	const revert = screen.getByRole('button', { name: 'Revert this side question' }).last();
+	(revert.element() as HTMLElement).focus();
+	await revert.click();
+	const losses = screen.getByTestId('revert-losses');
+	await expect.element(losses).toMatchTextContent(/2 side messages/);
+	await expect
+		.element(losses)
+		.toMatchTextContent(/Your unsent side question \(text, 1 quote, 1 image\)/);
+	await screen.getByRole('button', { name: 'Cancel' }).click();
+	expect([feed.draft, feed.pendingQuote]).toEqual(['Unsent text', 'Unsent passage']);
+	expect(feed.images.uploaded).toHaveLength(1);
+	await revert.click();
+	await expect.element(losses).toBeVisible();
+	await screen.getByRole('button', { name: 'Revert', exact: true }).click();
+	await expect.element(screen.getByText('Because')).not.toBeInTheDocument();
+	const field = screen.getByRole('textbox', { name: 'Side question' });
+	await expect.element(field).toHaveTextContent('Why?');
+	await expect.element(field).toHaveFocus();
+	await expect.element(screen.getByTestId('side-pending-quote')).toHaveTextContent('The passage');
+	expect(feed.images.uploaded).toEqual([sent]);
+	const target = { entry_id: 'Why?', thread_id: 'side_b' };
+	expect(api.rewindSession).toHaveBeenCalledWith('one', expect.any(String), target, 'v');
+});
+
+/** A side question whose revert the server commits while its reply is lost. */
+async function loseTheSideReply(prepare: (feed: SideChatFeed) => void) {
+	const question = { ...user('Why?'), quotes: ['The passage'], images: [sent] };
+	const feed = feedFor([thread('b', [user('Earlier'), question, helper('Because')])]);
+	prepare(feed);
+	vi.mocked(api.rewindSession).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+	await expect(feed.revert('side_b', 'Why?', 'v', 'r')).rejects.toThrow('Failed to fetch');
+	vi.mocked(api.getSideChats).mockResolvedValue({
+		threads: [thread('b', [user('Earlier')])],
+		answering: {}
+	});
+	return feed;
+}
+const other = { ...sent, sha256: 'f'.repeat(64) };
+
+test('side_work_added_after_a_lost_revert_reply_joins_the_restored_question', async () => {
+	const feed = await loseTheSideReply((feed) => feed.setDraft('Confirmed'));
+	feed.setDraft('Written since');
+	feed.pendingQuote = 'New passage';
+	feed.images.addUploaded([other]);
+	await feed.refresh();
+	expect(feed.draft).toBe('> The passage\n\nWhy?\n\nWritten since');
+	expect(feed.pendingQuote).toBe('New passage');
+	expect(feed.images.uploaded).toEqual([sent, other]);
+	await feed.refresh();
+	expect(feed.draft).toBe('> The passage\n\nWhy?\n\nWritten since');
+});
+
+test.each(['', 'New text'])('an_offscreen_revert_keeps_its_quote_with_draft_%s', async (added) => {
+	const feed = await loseTheSideReply((feed) => feed.setDraft(''));
+	feed.setDraft(added);
+	feed.open('a', 'Another passage');
+	await feed.refresh();
+	expect(feed.pendingQuote).toBe('Another passage');
+	feed.open('b');
+	expect(feed.draft).toBe(added ? '> The passage\n\nWhy?\n\nNew text' : '> The passage\n\nWhy?');
+	expect(feed.images.uploaded).toEqual([sent]);
+});
+
+test('a_confirmed_side_draft_is_still_replaced_after_a_lost_revert_reply', async () => {
+	const feed = await loseTheSideReply((feed) => {
+		feed.setDraft('Confirmed');
+		feed.pendingQuote = 'Confirmed passage';
+	});
+	await feed.refresh();
+	expect([feed.draft, feed.pendingQuote]).toEqual(['Why?', 'The passage']);
+	expect(feed.images.uploaded).toEqual([sent]);
+});
+
+test('a_side_revert_the_server_never_received_restores_nothing', async () => {
+	const feed = await loseTheSideReply((feed) => feed.setDraft('Mine'));
+	vi.mocked(api.getSideChats).mockResolvedValue({ threads: feed.threads, answering: {} });
+	await feed.refresh();
+	expect(feed.draft).toBe('Mine');
 });

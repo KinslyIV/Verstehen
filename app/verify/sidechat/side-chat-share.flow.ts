@@ -1,0 +1,60 @@
+import { test, expect } from '../fixtures';
+import { askSideQuestion, sideThread, startTaughtLesson } from '../side-chat';
+import { sendLessonMessage } from '../teaching';
+
+test.use({ script: 'verify/scripts/side-chat-share.json' });
+
+test('side-chat-share', async ({ page, request }, testInfo) => {
+	const toggle = page.getByTestId('side-share-toggle');
+	const openFirstThread = () => page.getByTestId('side-conversation-button').first().click();
+	const sessionUrl = () => `/api/sessions/${page.url().split('/').pop()}`;
+	const sideMarkers = async () => {
+		const { entries } = await (await request.get(sessionUrl())).json();
+		return entries
+			.filter((entry: { marker_type?: string }) => entry.marker_type === 'side-question')
+			.map((entry: { content: string }) => entry.content);
+	};
+
+	await startTaughtLesson(page, 'A derivative describes how quickly');
+	await openFirstThread();
+	await expect(toggle).toBeChecked();
+	await page.screenshot({ path: testInfo.outputPath('on-by-default.png') });
+	await page.getByText('Send to main').click();
+	await expect(toggle).not.toBeChecked();
+	await askSideQuestion(page, 'What is a tangent?');
+	await expect(sideThread(page).getByTestId('side-helper-message')).toContainText(
+		'touches the curve'
+	);
+	await expect(toggle).not.toBeChecked();
+	await page.screenshot({ path: testInfo.outputPath('off-answered.png') });
+
+	await sendLessonMessage(page, 'Ready to go on');
+	await expect(page.getByText('Let us compute one slope together.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+	expect(await sideMarkers()).toEqual([]);
+
+	await page.reload();
+	await openFirstThread();
+	await expect(sideThread(page).getByTestId('side-helper-message')).toBeVisible();
+	await expect(toggle).not.toBeChecked();
+	await toggle.click();
+	await expect(toggle).toBeChecked();
+	await expect
+		.poll(async () => {
+			const { threads } = await (await request.get(`${sessionUrl()}/side-chats`)).json();
+			return threads[0].share_with_tutor;
+		})
+		.toBe(true);
+	expect(await sideMarkers()).toEqual([]);
+
+	await sendLessonMessage(page, 'And then?');
+	await expect(page.getByText('Your tangent question fits right here.')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+	expect(await sideMarkers()).toEqual([
+		expect.stringContaining('Learner:\nWhat is a tangent?'),
+		expect.stringContaining('Helper:\nA **tangent** touches the curve')
+	]);
+	await page.reload();
+	await openFirstThread();
+	await expect(toggle).toBeChecked();
+});

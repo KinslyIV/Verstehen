@@ -13,6 +13,7 @@ test('code-session', async ({ page, projectFolder }) => {
 			terminalSockets.push(socket.url());
 	});
 	await page.goto('/');
+	await page.getByRole('button', { name: 'Choose session type' }).click();
 	await page.getByTestId('sidebar-new-code').click();
 	await expect(page.getByTestId('recent-code-folders')).toBeVisible();
 	await page.getByTestId('choose-code-folder').click();
@@ -21,7 +22,7 @@ test('code-session', async ({ page, projectFolder }) => {
 	await expect(page.getByTestId('code-folder-badge')).toHaveAttribute('title', projectFolder);
 	await expect(page.getByTestId('code-pane-close')).toHaveCount(0);
 	await expect(page.getByTestId('code-tab').first()).toHaveText('Shell');
-	await expect(page.getByPlaceholder('What do you want to learn?')).toHaveCount(0);
+	await expect(page.locator('[aria-placeholder="What do you want to learn?"]')).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
 		'aria-expanded',
 		'false'
@@ -54,6 +55,7 @@ test('code-session', async ({ page, projectFolder }) => {
 	const sessionUrl = page.url();
 	const sessionPath = new URL(sessionUrl).pathname;
 	expect(terminalSockets).toHaveLength(1);
+	await page.getByRole('button', { name: 'Choose session type' }).click();
 	await page.getByTestId('sidebar-new-code').click();
 	await page.getByTestId('choose-code-folder').click();
 	await expect(page).not.toHaveURL(sessionUrl);

@@ -92,9 +92,13 @@ class Recorder(WrapperModel):
     def __init__(self, wrapped):
         super().__init__(wrapped)
         self.calls: list[tuple[str, list[ModelMessage]]] = []
+        self.recorded_settings: list[tuple[str, dict | None]] = []
 
     async def request(self, messages, model_settings, model_request_parameters):
         self.calls.append((script_role.get(), list(messages)))
+        self.recorded_settings.append(
+            (script_role.get(), dict(model_settings) if model_settings else None)
+        )
         return await super().request(messages, model_settings, model_request_parameters)
 
     @asynccontextmanager
@@ -1100,5 +1104,76 @@ def test_pdf_and_visual_jobs_run_without_reading_full_settings(tmp_path: Path):
             assert VisualResult.model_validate(visual_done.result).notes == (
                 f"FAILED: the maker never wrote an SVG. ({BRIEF[:300]})"
             )
+
+    asyncio.run(scenario())
+
+
+def test_workers_receive_the_configured_thinking_level(tmp_path: Path):
+    import pymupdf
+
+    from verstehen.jobs.workers.headless import DemoRunResult
+
+    pdf_path = tmp_path / "notes.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Hello PDF")
+    doc.save(str(pdf_path))
+    doc.close()
+
+    async def fake_demo_runner(html: str, probe: str | None = None) -> DemoRunResult:
+        return DemoRunResult(ok=True)
+
+    async def scenario():
+        replies = [
+            worker("researcher"),
+            worker("demoBuilder"),
+            worker("visualMaker"),
+            worker("pdfReader"),
+            worker("pdfReader"),
+        ]
+        async with stack(tmp_path, replies) as s:
+            s.runner.demo_runner_provider = lambda configured: fake_demo_runner
+            await s.settings_store.write(
+                Settings.model_validate(
+                    {
+                        "models": {
+                            "strong": {"account": "fake", "model": "fake"},
+                            "cheap": {
+                                "account": "fake",
+                                "model": "fake",
+                                "thinking_level": "high",
+                            },
+                            "vision": {
+                                "account": "fake",
+                                "model": "fake",
+                                "thinking_level": "low",
+                            },
+                        },
+                        "file_access": {"restricted": True, "folders": [str(tmp_path)]},
+                    }
+                )
+            )
+            jobs = [
+                await s.jobs.create(
+                    s.session_id, "research", "r1", {"question": "Why?"}
+                ),
+                await s.jobs.create(
+                    s.session_id, "demo", "d1", {"title": "Orb", "brief": "Show orbit"}
+                ),
+                await s.jobs.create(
+                    s.session_id, "visual", "v1", {"brief": "Number line"}
+                ),
+                await s.jobs.create(
+                    s.session_id, "pdf", "p1", {"path": str(pdf_path), "question": "?"}
+                ),
+            ]
+            for job in jobs:
+                s.runner.start(job.id)
+                await s.runner.live[job.id]
+
+            by_role = dict(s.recorder.recorded_settings)
+            assert by_role["researcher"] == {"thinking": "high"}
+            assert by_role["demoBuilder"] == {"thinking": "high"}
+            assert by_role["visualMaker"] == {"thinking": "low"}
+            assert by_role["pdfReader"] == {"thinking": "low"}
 
     asyncio.run(scenario())

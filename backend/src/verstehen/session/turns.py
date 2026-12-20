@@ -73,6 +73,7 @@ from verstehen.store.entries import (
 )
 from verstehen.store.graph import GraphStore
 from verstehen.store.model_identity import ModelIdentity
+from verstehen.store.rewinds import RemovedContent, RewindsStore, unused_id
 from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.sessions import Session, SessionKind, SessionsStore
 from verstehen.store.settings import Settings, SettingsStore, ToolSettings
@@ -126,6 +127,10 @@ from verstehen.teaching.questions.pending import (
     needs_continuation,
 )
 from verstehen.teaching.questions.tools import ConversationAgentConfig, QuestionAgent
+from verstehen.teaching.session_evidence.tools import (
+    SessionEvidenceService,
+    session_evidence_tools,
+)
 from verstehen.teaching.teacher import build_teacher
 
 EMPTY_LENGTH_ERROR = (
@@ -173,6 +178,11 @@ class TurnInput(BaseModel):
     content_index: int | None = None
     problem_call_id: str | None = None
 
+    @property
+    def attached_images(self) -> list[UserImage]:
+        """Images on the input itself, or inside the answer it carries."""
+        return self.images or (self.answer.images if self.answer else [])
+
 
 @dataclass
 class ReplyProgress:
@@ -199,6 +209,7 @@ class TurnState:
     agy: AgyTurn | None = None
     response: AssistantEntry | None = None
     saved: list[Entry] = field(default_factory=list)
+    removed: RemovedContent = field(default_factory=RemovedContent)
     dropped: set[str] = field(default_factory=set)
     first_appended_id: str | None = None
     role: TurnRole = "prober"
@@ -253,6 +264,7 @@ class TurnService:
     plugin_service: PluginService | None = None
     build_chat_tools: Callable[[], Awaitable[tuple[Tool[None], ...]]] | None = None
     session_files_store: SessionFilesStore | None = None
+    session_evidence_service: SessionEvidenceService | None = None
     images_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     antigravity_service: AntigravityService | None = None
     delivery_service: DeliveryService = field(init=False)
@@ -260,6 +272,7 @@ class TurnService:
 
     def __post_init__(self) -> None:
         self.jobs_store = self.job_runner.jobs_store
+        self.rewinds_store = RewindsStore(self.entries_store.database)
         self.delivery_service = DeliveryService(
             self.sessions_store,
             self.entries_store,
@@ -288,8 +301,8 @@ class TurnService:
         input = state.input
         if input.references and input.type not in ("text", "thinking"):
             raise ValueError("references are only accepted on text and thinking input")
-        if input.images and input.type != "text":
-            raise ValueError("images are only accepted on text input")
+        if input.images and input.type not in ("text", "thinking"):
+            raise ValueError("images are only accepted on text and thinking input")
         if input.type == "text" and not (
             (input.text and input.text.strip()) or input.images
         ):
@@ -297,8 +310,8 @@ class TurnService:
         if input.type == "thinking":
             if not input.problem_call_id or not input.problem_call_id.strip():
                 raise ValueError("thinking input requires problemCallId")
-            if not input.text or not input.text.strip():
-                raise ValueError("thinking input requires non-empty text")
+            if not (input.text and input.text.strip()) and not input.images:
+                raise ValueError("thinking input requires non-empty text or images")
         return TurnService.history_appends(state)
 
     @staticmethod
@@ -323,14 +336,17 @@ class TurnService:
             case "continue":
                 return dismissal
             case "thinking":
-                assert input.problem_call_id is not None and input.text is not None
+                assert input.problem_call_id is not None
                 active = active_problem_of(state.entries)
                 if active is None or active.tool_call_id != input.problem_call_id:
                     raise ValueError("thinking input targets no active problem")
                 return [
                     *dismissal,
                     new_thinking_message(
-                        input.problem_call_id, input.text, input.references
+                        input.problem_call_id,
+                        input.text or "",
+                        input.references,
+                        input.images,
                     ),
                 ]
             case "next":
@@ -346,7 +362,9 @@ class TurnService:
                     raise ValueError("A question is still pending")
                 return [
                     MarkerEntry(
-                        entry_id=f"steer_probe_{state.session_id}",
+                        entry_id=unused_id(
+                            f"steer_probe_{state.session_id}", state.removed
+                        ),
                         marker_type="probe-handoff",
                         content=HANDOFF_TEXT,
                         details={"chatId": state.session_id},
@@ -420,7 +438,8 @@ class TurnService:
         self, state: TurnState, *, for_handoff: bool
     ) -> Refused | list[Entry] | None:
         """Return the input appends for preparation, or None when handled without a turn."""
-        async with state.runtime.lock, self.images_guard(state.input.images):
+        save_later = False
+        async with state.runtime.lock, self.images_guard(state.input.attached_images):
             session = await self.sessions_store.get(state.session_id)
             if session is None:
                 return Refused(404, {"error": "Unknown session"})
@@ -430,7 +449,12 @@ class TurnService:
                 return turn_busy()
             state.session = session
             await self.entries_store.list(state.session_id, reuse=state.transcript)
+            state.removed = await self.rewinds_store.removed(state.session_id)
             state.update_role()
+            if state.input.type == "continue" and (
+                (await self.rewinds_store.state(state.session_id)).awaiting_learner
+            ):
+                return None
             if (
                 state.input.type == "retry"
                 and state.runtime.failure
@@ -446,7 +470,7 @@ class TurnService:
                 return missing
             if (
                 state.runtime.run is not None
-                or state.runtime.applying_proposal
+                or state.runtime.reserved
                 or (
                     state.input.type == "steers"
                     and state.runtime.compaction is not None
@@ -456,11 +480,37 @@ class TurnService:
             if self.should_save_without_turn(state, appends):
                 if state.runtime.compaction is not None:
                     return turn_busy()
-                await self.save_without_turn(state, appends)
-                return None
+                if not state.input.attached_images:
+                    await self.save_without_turn(state, appends)
+                    return None
+                save_later = True
+        if save_later:
+            if refused := await self.resolve_model(state):
+                return refused
+            async with (
+                state.runtime.lock,
+                self.images_guard(state.input.attached_images),
+            ):
+                if (
+                    state.runtime.run is not None
+                    or state.runtime.reserved
+                    or state.runtime.compaction is not None
+                ):
+                    return turn_busy()
+                await self.entries_store.list(state.session_id, reuse=state.transcript)
+                try:
+                    appends = self.input_appends(state)
+                except ValueError as error:
+                    return Refused(400, {"error": str(error)})
+                if missing := self.missing_images(state):
+                    return missing
+                if self.should_save_without_turn(state, appends):
+                    await self.save_without_turn(state, appends)
+                    return None
         return appends
 
-    async def model_gate(self, state: TurnState) -> Refused | None:
+    async def resolve_model(self, state: TurnState) -> Refused | None:
+        """Resolve the role's model, refusing attached images it cannot read."""
         assert state.session is not None
         try:
             state.resolved = await self.resolver_service.resolve(
@@ -468,8 +518,14 @@ class TurnService:
             )
         except ResolutionError as error:
             return Refused(503, error.envelope())
-        if state.input.images and not state.resolved.accepts_images:
+        if state.input.attached_images and not state.resolved.accepts_images:
             return Refused(400, {"error": NO_IMAGES_ERROR})
+        return None
+
+    async def model_gate(self, state: TurnState) -> Refused | None:
+        if refused := await self.resolve_model(state):
+            return refused
+        assert state.resolved is not None
         purpose = (
             "background"
             if state.input.type in ("steers", "handoff")
@@ -506,7 +562,11 @@ class TurnService:
             if not appends:
                 return []
         updates = await self.side_updates([*state.entries, *appends], state)
-        if not updates and state.input.type != "steers" and not state.input.images:
+        if (
+            not updates
+            and state.input.type != "steers"
+            and not state.input.attached_images
+        ):
             return []
         return with_updates(state.input, appends, updates)
 
@@ -520,7 +580,8 @@ class TurnService:
             return []
         if threads is None:
             threads = await self.side_threads(state.session_id)
-        return side_conversation_entries(entries, threads)
+        removed = await self.rewinds_store.removed(state.session_id)
+        return side_conversation_entries(entries, threads, removed)
 
     async def fits_side_context(self, state: TurnState, entries: list[Entry]) -> bool:
         assert state.resolved is not None
@@ -552,7 +613,7 @@ class TurnService:
         self, state: TurnState, appends: list[Entry], *, for_handoff: bool
     ) -> Refused | None:
         """Take `images_lock` last so the blob check and write are atomic with image cleanup."""
-        async with self.images_guard(state.input.images):
+        async with self.images_guard(state.input.attached_images):
             if missing := self.missing_images(state):
                 return missing
             assert state.resolved is not None
@@ -572,16 +633,15 @@ class TurnService:
                 and not any(isinstance(entry, UserEntry) for entry in state.entries)
                 and linked_station(state.entries) is None
             ):
-                self.title_service.start(state.session_id, opening.text)
+                self.title_service.start(state.session_id, opening)
             state.entries.extend(appends)
             state.runtime.delivery.discard(entry.entry_id for entry in appends)
             self.notify_changed(state.session_id)
         return None
 
     def missing_images(self, state: TurnState) -> Refused | None:
-        if state.input.images and not image_blobs_exist(
-            state.input.images, self.data_dir
-        ):
+        images = state.input.attached_images
+        if images and not image_blobs_exist(images, self.data_dir):
             return Refused(400, {"error": "An attached image was not found"})
         return None
 
@@ -608,6 +668,7 @@ class TurnService:
                 changed = entries is not prepared_entries
                 if changed:
                     prepared_entries = entries
+                    state.removed = await self.rewinds_store.removed(state.session_id)
                     state.update_role()
                 if changed or state.input.type == "steers":
                     try:
@@ -740,7 +801,11 @@ class TurnService:
     async def turn_instructions(self, session_id: str, role: TurnRole) -> str:
         """The role's prompt, then the session's attached files and its folders' instructions."""
         instructions = await compose_instructions(
-            self.settings_store, self.data_dir, role, self.prompt_edit_lock
+            self.settings_store,
+            self.data_dir,
+            role,
+            self.prompt_edit_lock,
+            has_session_tools=self.session_evidence_service is not None,
         )
         pinned = self.runtimes.get(session_id).attached_files
         roots = (
@@ -827,6 +892,11 @@ class TurnService:
             and settings.agent.graph_tools
             else ()
         )
+        session_tools = (
+            session_evidence_tools(self.session_evidence_service)
+            if self.session_evidence_service and settings.agent.session_tools
+            else ()
+        )
         resolved = state.resolved
         if role == "prober":
 
@@ -844,7 +914,7 @@ class TurnService:
                 config,
                 quizzing=settings.quizzing,
                 question_pending=question_pending,
-                extra_tools=(*files, *graph_tools, *jobs),
+                extra_tools=(*files, *graph_tools, *session_tools, *jobs),
                 deliver_prose=needs_send_to_user(resolved.kind, resolved.pick.model),
             )
 
@@ -864,7 +934,7 @@ class TurnService:
                 config,
                 gate=create_practice_gate(state.entries),
                 graph_nodes=graph_nodes,
-                extra_tools=(*files, show_image, *graph_tools, *jobs),
+                extra_tools=(*files, show_image, *graph_tools, *session_tools, *jobs),
             )
 
         tree = current_plan(state.entries)
@@ -880,7 +950,13 @@ class TurnService:
             config,
             quizzing=settings.quizzing,
             plan_nodes=node_ids,
-            extra_tools=(*files, plan_tool(remember_plan), show_image, *jobs),
+            extra_tools=(
+                *files,
+                plan_tool(remember_plan),
+                show_image,
+                *session_tools,
+                *jobs,
+            ),
             deliver_prose=needs_send_to_user(resolved.kind, resolved.pick.model),
         )
 
@@ -976,7 +1052,9 @@ class TurnService:
             file_updates=file_updates,
         )
         async with state.agent.iter(
-            message_history=history, usage_limits=UsageLimits(request_limit=None)
+            message_history=history,
+            usage_limits=UsageLimits(request_limit=None),
+            conversation_id=state.session_id,
         ) as agent_run:
             async for node in agent_run:
                 if Agent.is_model_request_node(node):
@@ -1105,6 +1183,8 @@ class TurnService:
                 return Refused(404, {"error": "Unknown session"})
             try:
                 validate_dismissal(input)
+                if runtime.rewinding:
+                    return turn_busy()
                 if runtime.run is not None:
                     runtime.run.parked_dismissal = input
                     return True
@@ -1139,6 +1219,7 @@ class TurnService:
         history = [*state.entries, *entries]
         reserve_handoff = (
             not self.runtimes.closing
+            and not state.runtime.rewinding
             and state.session_kind == "teach"
             and handoff_owed(history)
             and not has_unresolved_question(history)
@@ -1148,7 +1229,7 @@ class TurnService:
             await self.start_reserved_handoff(state.session_id, state.run)
         await self.compaction_service.kick(state.session_id, state.role)
         await self.pump_deliveries(state.session_id)
-        if not self.runtimes.closing:
+        if not self.runtimes.closing and not state.runtime.rewinding:
             await self.extraction_service.trigger(state.session_id)
 
     async def start_reserved_handoff(
@@ -1216,7 +1297,11 @@ class TurnService:
     ) -> None:
         assert state.run is not None
         async with state.runtime.lock:
-            if apply_dismissal and state.run.parked_dismissal is not None:
+            if (
+                apply_dismissal
+                and state.run.parked_dismissal is not None
+                and not state.runtime.rewinding
+            ):
                 await self.save_dismissal(state.session_id, state.run.parked_dismissal)
             state.runtime.delivery.release(state.run)
             state.runtime.release_turn(state.run)
