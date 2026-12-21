@@ -92,6 +92,9 @@ def test_files_routes_exist_only_in_desktop_or_verify_windows(
         ("GET", "/api/files/folders/f1"),
         ("POST", "/api/files/folders/f1/attachments"),
         ("DELETE", "/api/files/folders/f1/attachments?path=/x"),
+        ("GET", "/api/files/folders/f1/tree?root=/x"),
+        ("GET", "/api/files/folders/f1/content?path=/x"),
+        ("POST", "/api/files/folders/f1/reveal"),
         ("GET", "/api/files/sessions/s1/content?path=/x"),
         ("POST", "/api/files/pasted-image"),
     )
@@ -1010,3 +1013,152 @@ def test_full_pdf_response_streams_in_bounded_chunks_and_closes_the_file(
     assert len(next(chunks)) == 64 * 1024
     chunks.close()
     assert stream.closed
+
+
+def test_folder_tree_and_content_browse_own_inherited_and_notes_with_guards(
+    client: TestClient, library: Path, tmp_path: Path
+):
+    top = make_folder(client, "Top")
+    low = make_folder(client, "Low", top)
+    extra = tmp_path / "extra.md"
+    extra.write_text("# Extra")
+    outside = tmp_path / "outside.md"
+    outside.write_text("secret")
+    (library / "escape.md").symlink_to(outside)
+    attach_folder(client, top, library)
+    attach_folder(client, low, extra)
+
+    state = client.get(f"/api/files/folders/{low}").json()
+    assert [item["name"] for item in state["attachments"]] == ["extra.md"]
+    assert [(item["name"], item["folder_name"]) for item in state["inherited"]] == [
+        ("library", "Top")
+    ]
+    collection = Path(state["notes_collection"])
+    (collection / "personal.md").write_text("# Personal")
+
+    top_tree = client.get(
+        f"/api/files/folders/{low}/tree", params={"root": str(library)}
+    )
+    assert top_tree.status_code == 200
+    assert "escape.md" not in [entry["name"] for entry in top_tree.json()]
+    notes_tree = client.get(
+        f"/api/files/folders/{low}/tree", params={"root": str(collection)}
+    )
+    assert [entry["name"] for entry in notes_tree.json()] == ["personal.md"]
+
+    assert (
+        client.get(
+            f"/api/files/folders/{low}/tree",
+            params={"root": str(library), "rel": "../outside"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            f"/api/files/folders/{top}/tree", params={"root": str(tmp_path)}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            "/api/files/folders/missing/tree", params={"root": str(library)}
+        ).status_code
+        == 404
+    )
+
+    own = client.get(f"/api/files/folders/{low}/content", params={"path": str(extra)})
+    assert own.status_code == 200 and own.content == b"# Extra"
+    assert own.headers["accept-ranges"] == "bytes"
+    for key, value in SECURITY_HEADERS.items():
+        assert own.headers[key] == value
+
+    inherited = client.get(
+        f"/api/files/folders/{low}/content",
+        params={"path": str(library / "paper.pdf")},
+        headers={"Range": "bytes=0-3"},
+    )
+    assert inherited.status_code == 206 and inherited.content == b"%PDF"
+    assert (
+        client.get(
+            f"/api/files/folders/{low}/content",
+            params={"path": str(library / "escape.md")},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            f"/api/files/folders/{low}/content", params={"path": str(outside)}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.get(
+            "/api/files/folders/missing/content", params={"path": str(extra)}
+        ).status_code
+        == 404
+    )
+
+
+def test_folder_reveal_validates_bounds_and_calls_native_picker(
+    client: TestClient, tmp_path: Path, library: Path, home: Path
+):
+    folder_id = make_folder(client, "Shelf")
+    attach_folder(client, folder_id, library)
+    assert (
+        client.post(
+            f"/api/files/folders/{folder_id}/reveal",
+            json={"path": str(library / "paper.pdf")},
+        ).status_code
+        == 503
+    )
+    (tmp_path / "reveal-app").mkdir()
+    with TestClient(
+        create_app(
+            Settings(
+                tmp_path / "reveal-app",
+                verify_token=VERIFY_TOKEN,
+                fake_note_picker="",
+            )
+        ),
+        base_url="http://localhost",
+        cookies={TOKEN_COOKIE: VERIFY_TOKEN},
+    ) as desktop:
+        desk_folder = make_folder(desktop, "Shelf")
+        attach_folder(desktop, desk_folder, library)
+        picker = desktop.app.state.note_picker  # type: ignore[attr-defined]
+        assert (
+            desktop.post(
+                f"/api/files/folders/{desk_folder}/reveal",
+                json={"path": str(library / "notes" / "ch1.md")},
+            ).status_code
+            == 204
+        )
+        assert (
+            desktop.post(
+                f"/api/files/folders/{desk_folder}/reveal",
+                json={"path": str(library)},
+            ).status_code
+            == 204
+        )
+        assert picker.shown_folders == [str(library / "notes"), str(library)]
+        assert (
+            desktop.post(
+                f"/api/files/folders/{desk_folder}/reveal",
+                json={"path": "relative.md"},
+            ).status_code
+            == 400
+        )
+        assert (
+            desktop.post(
+                f"/api/files/folders/{desk_folder}/reveal",
+                json={"path": str(tmp_path / "elsewhere.md")},
+            ).status_code
+            == 403
+        )
+        assert (
+            desktop.post(
+                "/api/files/folders/missing/reveal",
+                json={"path": str(library)},
+            ).status_code
+            == 404
+        )

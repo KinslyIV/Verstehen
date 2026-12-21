@@ -238,8 +238,11 @@ def create_app(
             state.session_notes_service = SessionNotesService(
                 sessions_store, session_notes_store, settings.data_dir
             )
+            folder_files_store = FolderFilesStore(database)
             state.folder_files_service = FolderFilesService(
-                FolderFilesStore(database), settings.data_dir
+                folder_files_store,
+                settings.data_dir,
+                notes_collection=notes_collection,
             )
             state.code_agent_conversations_store = code_agent_conversations_store = (
                 CodeAgentConversationsStore(database)
@@ -362,6 +365,7 @@ def create_app(
                 usage_store,
                 wait_for_compaction,
                 settings.provider_events,
+                folder_files_store=folder_files_store,
             )
 
             graph_store = GraphStore(

@@ -3,6 +3,7 @@
 	import { beforeNavigate } from '$app/navigation';
 	import {
 		CalendarDays,
+		ChevronDown,
 		List,
 		LoaderCircle,
 		Network,
@@ -11,9 +12,13 @@
 		Sparkles
 	} from '@lucide/svelte';
 	import type { SyllabusBlock } from '#lib/api/client.js';
+	import { clientMode } from '#lib/api/connection.js';
 	import SetupDialog from '#lib/components/setup-dialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { SessionNotesController } from '#lib/files/notes.svelte.js';
+	import { SessionFilesController } from '#lib/files/store.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { getPlanPanel } from '#lib/teaching/plan-panel.js';
 	import { cn } from '#lib/utils.js';
 	import BlockDetail from './block-detail.svelte';
 	import BlockEditorDialog from './block-editor-dialog.svelte';
@@ -28,16 +33,35 @@
 	let { folderId }: { folderId: string } = $props();
 
 	const syllabusState = new SyllabusState(untrack(() => folderId));
+	const planPanel = getPlanPanel();
 	let viewMode = $state<'graph' | 'list'>(layout.tier === 'phone' ? 'list' : 'graph');
 	let metaDialog = $state<'create' | 'edit' | null>(null);
 	let blockDialog = $state<'create' | 'edit' | null>(null);
 	let conceptPickerOpen = $state(false);
 	let sessionPickerOpen = $state(false);
+	let descriptionOpen = $state(false);
 	let navigations = 0;
 
 	beforeNavigate(() => void navigations++);
 	$effect(() => syllabusState.selectFolder(folderId));
-	onDestroy(() => syllabusState.dispose());
+	$effect(() => {
+		planPanel?.setFolderName?.(syllabusState.resolvedFolderName);
+	});
+	$effect(() => {
+		if (clientMode() === 'remote' || !folderId) return;
+		const files = new SessionFilesController(folderId, { kind: 'folder' });
+		const notes = new SessionNotesController(folderId, { kind: 'folder' });
+		const unwatch = planPanel?.watchFolder?.(files, notes);
+		return () => {
+			unwatch?.();
+			files.dispose();
+			notes.dispose();
+		};
+	});
+	onDestroy(() => {
+		planPanel?.setFolderName?.(undefined);
+		syllabusState.dispose();
+	});
 
 	const syllabus = $derived(syllabusState.syllabus);
 	const blocks = $derived(syllabus?.blocks ?? []);
@@ -148,12 +172,34 @@
 						</span>
 					{/if}
 				</div>
-				<p class="text-xs text-muted-foreground tabular-nums" data-testid="syllabus-progress">
-					{progress.done} of {progress.total} core blocks done
+				<div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground tabular-nums">
+					<span data-testid="syllabus-progress">
+						{progress.done} of {progress.total} core blocks done
+					</span>
 					{#if syllabus.description}
-						· {syllabus.description}
+						<button
+							type="button"
+							data-testid="syllabus-description-toggle"
+							aria-expanded={descriptionOpen}
+							onclick={() => (descriptionOpen = !descriptionOpen)}
+							class="inline-flex items-center gap-0.5 text-muted-foreground transition-colors hover:text-foreground"
+						>
+							Details
+							<ChevronDown
+								aria-hidden="true"
+								class={cn('size-3 transition-transform', descriptionOpen && 'rotate-180')}
+							/>
+						</button>
 					{/if}
-				</p>
+				</div>
+				{#if syllabus.description && descriptionOpen}
+					<p
+						class="max-w-3xl pt-1 text-xs leading-relaxed text-muted-foreground"
+						data-testid="syllabus-description"
+					>
+						{syllabus.description}
+					</p>
+				{/if}
 			</div>
 			<div class="flex flex-wrap items-center gap-1.5">
 				<div

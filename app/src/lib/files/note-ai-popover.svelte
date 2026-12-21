@@ -20,6 +20,7 @@
 
 	let {
 		sessionId,
+		ownerKind = 'session',
 		path,
 		source,
 		canIncludeLesson,
@@ -27,6 +28,7 @@
 		onclose
 	}: {
 		sessionId: string;
+		ownerKind?: 'session' | 'folder';
 		path: string;
 		source: NoteSelection;
 		canIncludeLesson: boolean;
@@ -74,7 +76,7 @@
 		try {
 			await streamNoteEdit(
 				{
-					session_id: sessionId,
+					...(ownerKind === 'folder' ? { folder_id: sessionId } : { session_id: sessionId }),
 					instruction: request,
 					before: source.before,
 					selection: source.selection,

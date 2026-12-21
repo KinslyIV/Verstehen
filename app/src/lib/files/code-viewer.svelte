@@ -7,12 +7,14 @@
 
 	let {
 		sessionId,
+		ownerKind = 'session',
 		path,
 		scrollTop,
 		onstatechange,
 		onclose
 	}: {
 		sessionId: string;
+		ownerKind?: 'session' | 'folder';
 		path: string;
 		scrollTop?: number | null;
 		onstatechange: (position: { scroll_top: number }) => void;
@@ -27,7 +29,7 @@
 		});
 </script>
 
-<FileText {sessionId} {path} {onclose}>
+<FileText {sessionId} {ownerKind} {path} {onclose}>
 	{#snippet children(text)}
 		<div class="relative h-full" data-testid="code-viewer">
 			<div class="absolute top-1 right-3 z-10">

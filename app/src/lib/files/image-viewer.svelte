@@ -1,15 +1,27 @@
 <script lang="ts">
-	import { sessionFileContentUrl } from '#lib/api/client.js';
+	import { folderFileContentUrl, sessionFileContentUrl } from '#lib/api/client.js';
 	import FileError from './file-error.svelte';
 	import { fileName } from './preview.js';
 
 	let {
 		sessionId,
+		ownerKind = 'session',
 		path,
 		reloadToken = 0,
 		onclose
-	}: { sessionId: string; path: string; reloadToken?: number; onclose: () => void } = $props();
+	}: {
+		sessionId: string;
+		ownerKind?: 'session' | 'folder';
+		path: string;
+		reloadToken?: number;
+		onclose: () => void;
+	} = $props();
 	let failed = $state(false);
+	const src = $derived(
+		ownerKind === 'folder'
+			? folderFileContentUrl(sessionId, path, reloadToken)
+			: sessionFileContentUrl(sessionId, path, reloadToken)
+	);
 </script>
 
 {#if failed}
@@ -21,7 +33,7 @@
 {:else}
 	<div class="flex h-full items-center justify-center overflow-auto p-4" data-testid="image-viewer">
 		<img
-			src={sessionFileContentUrl(sessionId, path, reloadToken)}
+			{src}
 			alt={fileName(path)}
 			class="max-h-full max-w-full rounded-md border bg-muted/30 object-contain"
 			onerror={() => (failed = true)}

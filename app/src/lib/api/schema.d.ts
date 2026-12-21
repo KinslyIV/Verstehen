@@ -1107,6 +1107,60 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/files/folders/{folder_id}/tree': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Folder File Tree */
+		get: operations['list_folder_file_tree_api_files_folders__folder_id__tree_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/folders/{folder_id}/content': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Folder File Content */
+		get: operations['get_folder_file_content_api_files_folders__folder_id__content_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/folders/{folder_id}/reveal': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Reveal Folder File
+		 * @description Open the file's directory or the folder itself in the system file manager.
+		 */
+		post: operations['reveal_folder_file_api_files_folders__folder_id__reveal_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/files/sessions/{session_id}': {
 		parameters: {
 			query?: never;
@@ -1221,7 +1275,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Create Note In Folder
-		 * @description Create an empty Markdown note in the session's folders or My notes unless it exists.
+		 * @description Create an empty Markdown note in the owner's folders or My notes unless it exists.
 		 */
 		post: operations['create_note_in_folder_api_files_notes_create_post'];
 		delete?: never;
@@ -1241,7 +1295,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Create Notes Folder
-		 * @description Create an empty folder named `name` in the session's folders or My notes.
+		 * @description Create an empty folder named `name` in the owner's folders or My notes.
 		 */
 		post: operations['create_notes_folder_api_files_notes_folders_post'];
 		delete?: never;
@@ -2705,6 +2759,13 @@ export interface components {
 			 */
 			reasoning_tokens: number;
 		};
+		/** ExtractNoteInput */
+		ExtractNoteInput: {
+			/** Path */
+			path: string;
+			/** Folder Id */
+			folder_id?: string | null;
+		};
 		/** ExtractionAborted */
 		ExtractionAborted: {
 			/** Aborted */
@@ -2758,6 +2819,10 @@ export interface components {
 		FolderFilesState: {
 			/** Attachments */
 			attachments: components['schemas']['AttachedItem'][];
+			/** Inherited */
+			inherited?: components['schemas']['InheritedItem'][];
+			/** Notes Collection */
+			notes_collection?: string | null;
 		};
 		/** FolderSyllabusView */
 		FolderSyllabusView: {
@@ -3365,7 +3430,9 @@ export interface components {
 		/** NewNoteInFolder */
 		NewNoteInFolder: {
 			/** Session Id */
-			session_id: string;
+			session_id?: string | null;
+			/** Folder Id */
+			folder_id?: string | null;
 			/** Directory */
 			directory: string;
 			/** Name */
@@ -3447,7 +3514,9 @@ export interface components {
 		 */
 		NoteEditInput: {
 			/** Session Id */
-			session_id: string;
+			session_id?: string | null;
+			/** Folder Id */
+			folder_id?: string | null;
 			/** Instruction */
 			instruction: string;
 			/**
@@ -4105,6 +4174,11 @@ export interface components {
 			 * @default 24
 			 */
 			rows: number;
+		};
+		/** RevealPathInput */
+		RevealPathInput: {
+			/** Path */
+			path: string;
 		};
 		/**
 		 * RewindExtractionFailed
@@ -9833,6 +9907,241 @@ export interface operations {
 			};
 		};
 	};
+	list_folder_file_tree_api_files_folders__folder_id__tree_get: {
+		parameters: {
+			query: {
+				root: string;
+				rel?: string;
+			};
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TreeEntry'][];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_folder_file_content_api_files_folders__folder_id__content_get: {
+		parameters: {
+			query: {
+				path: string;
+			};
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/octet-stream': unknown;
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	reveal_folder_file_api_files_folders__folder_id__reveal_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RevealPathInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
 	get_session_files_api_files_sessions__session_id__get: {
 		parameters: {
 			query?: never;
@@ -11555,7 +11864,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['NotePath'];
+				'application/json': components['schemas']['ExtractNoteInput'];
 			};
 		};
 		responses: {
