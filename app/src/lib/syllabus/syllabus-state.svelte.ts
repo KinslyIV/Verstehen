@@ -10,6 +10,7 @@ import {
 	getSourceDirectory,
 	launchSyllabusBlock,
 	listSessions,
+	organizeSources,
 	patchSyllabusBlock,
 	saveFolderSyllabus,
 	type FolderSyllabusView,
@@ -52,9 +53,15 @@ export class SyllabusState {
 	private readAbort: AbortController | undefined;
 	private requestSeq = 0;
 
+	readonly folder = $derived(
+		this.directory?.organization.folders?.find((item) => item.id === this.folderId)
+	);
+
+	readonly folderInstructions = $derived(this.folder?.instructions?.trim() || null);
+
 	readonly resolvedFolderName = $derived.by(() => {
 		if (this.syllabus?.folder_name) return this.syllabus.folder_name;
-		return this.directory?.organization.folders?.find((item) => item.id === this.folderId)?.name;
+		return this.folder?.name;
 	});
 
 	readonly folderName = $derived(this.resolvedFolderName ?? this.folderId);
@@ -182,6 +189,19 @@ export class SyllabusState {
 		if (signal.aborted) return;
 		this.graph = graph;
 		this.sessions = sessions;
+		this.directory = directory;
+	}
+
+	async saveFolderInstructions(instructions: string): Promise<void> {
+		const folderId = this.folderId;
+		const token = this.folderToken;
+		const directory = await organizeSources({
+			action: 'set-folder-instructions',
+			id: folderId,
+			instructions
+		});
+		window.dispatchEvent(new Event('verstehen:graph-changed'));
+		if (token !== this.folderToken) return;
 		this.directory = directory;
 	}
 
