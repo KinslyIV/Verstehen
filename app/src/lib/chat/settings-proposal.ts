@@ -98,7 +98,11 @@ export function proposalOutcomes(entries: Entry[]): Map<string, ProposalOutcome>
 		entries.flatMap((entry) => {
 			if (
 				entry.kind !== 'marker' ||
-				!['settings-proposal-outcome', 'graph-proposal-outcome'].includes(entry.marker_type)
+				![
+					'settings-proposal-outcome',
+					'graph-proposal-outcome',
+					'syllabus-proposal-outcome'
+				].includes(entry.marker_type)
 			)
 				return [];
 			const details = asObject(entry.details);

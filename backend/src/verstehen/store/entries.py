@@ -238,6 +238,7 @@ class MarkerEntry(EntryBase):
         "side-question-told",
         "settings-proposal-outcome",
         "graph-proposal-outcome",
+        "syllabus-proposal-outcome",
     ]
     content: str
     details: JsonValue = None

@@ -1,6 +1,6 @@
 import type { GraphContext } from '#lib/api/client.js';
 
-export type PickedNode = GraphContext['propositions'][number];
+export type PickedNode = NonNullable<GraphContext['propositions']>[number];
 
 /** The picks with `ids` added or removed, keeping earlier picks in place. */
 export function togglePicks(

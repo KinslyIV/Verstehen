@@ -146,6 +146,8 @@ def test_chat_agent_toolset_and_instructions(tmp_path: Path):
                 "prepare_session",
                 "propose_settings_change",
                 "propose_graph_changes",
+                "read_folder_syllabus",
+                "propose_syllabus",
                 "read",
                 "ls",
                 "find",

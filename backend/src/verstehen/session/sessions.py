@@ -205,7 +205,8 @@ class SessionService:
         title = title_from_prompt(title or "") or "Untitled session"
         context_marker = (
             await graph_context_message(graph_context, self.graph_store)
-            if graph_context is not None and graph_context.propositions
+            if graph_context is not None
+            and (graph_context.propositions or graph_context.syllabus_block is not None)
             else None
         )
         session = self.sessions_store.new_session(title, pick, kind)
@@ -390,15 +391,23 @@ class SessionService:
                     delete_sources_traces(ledger, {session_id}, mode)
                     ledger.organization.placements.pop(session_id, None)
 
+                pruned_syllabi: list[str] = []
                 async with self.images_lock:
                     orphaned = await self.sessions_store.delete_with_graph(
-                        session_id, self.graph_store, mutate_graph
+                        session_id,
+                        self.graph_store,
+                        mutate_graph,
+                        pruned_syllabi=pruned_syllabi,
                     )
                     orphaned -= self.runtimes.live_image_hashes()
                     if self.pinned_image_hashes is not None:
                         orphaned -= self.pinned_image_hashes()
                     await asyncio.to_thread(remove_images, self.data_dir, orphaned)
                 await self.release(session_id, session.kind)
+        for folder_id in pruned_syllabi:
+            self.notifications.publish(
+                Notification(type="syllabus-changed", folder_id=folder_id)
+            )
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session_id)
         )

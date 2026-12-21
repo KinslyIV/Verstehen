@@ -57,6 +57,7 @@
 	import PrepareSessionCard from '#lib/chat/prepare-session-card.svelte';
 	import GraphProposalCard from '#lib/chat/graph-proposal-card.svelte';
 	import SettingsProposalCard from '#lib/chat/settings-proposal-card.svelte';
+	import SyllabusProposalCard from '#lib/chat/syllabus-proposal-card.svelte';
 	import { proposalOutcomes } from '#lib/chat/settings-proposal.js';
 	import ToolCallCard from '#lib/teaching/tool-call-card.svelte';
 	import PlanDiagram from '#lib/teaching/plan-diagram.svelte';
@@ -763,6 +764,19 @@
 						sessionId={id}
 						saved={outcomes.get(item.result.tool_call_id)}
 					/>
+				{:else if item.kind === 'syllabus-proposal'}
+					<SyllabusProposalCard
+						result={item.result}
+						sessionId={id}
+						saved={outcomes.get(item.result.tool_call_id)}
+					/>
+				{:else if item.kind === 'syllabus-done'}
+					<p
+						data-testid="syllabus-block-done-chip"
+						class="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+					>
+						Marked syllabus block done
+					</p>
 				{:else if item.kind === 'tool'}
 					<ToolCallCard
 						name={item.name}

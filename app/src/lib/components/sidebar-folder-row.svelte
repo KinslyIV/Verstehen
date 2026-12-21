@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ChevronRight, FolderIcon, FolderOpenIcon } from '@lucide/svelte';
+	import { resolve } from '$app/paths';
+	import { ChevronRight, FolderIcon, FolderOpenIcon, ListTree } from '@lucide/svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 	import type { SourceFolder } from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
@@ -20,6 +21,7 @@
 		renaming,
 		draggable,
 		canDelete,
+		hasSyllabus = false,
 		ontoggle,
 		onrename,
 		onrenamed,
@@ -28,6 +30,7 @@
 		onnewsession,
 		onfiles,
 		oninstructions,
+		onsyllabus,
 		ondelete,
 		ondragitem,
 		...rest
@@ -40,6 +43,7 @@
 		draggable: boolean;
 		/** Only a folder with no session or notes source anywhere below it can be deleted. */
 		canDelete: boolean;
+		hasSyllabus?: boolean;
 		ontoggle: () => void;
 		onrename: (name: string) => Promise<unknown>;
 		onrenamed: () => void;
@@ -48,6 +52,7 @@
 		onnewsession: (mode: NewSessionMode) => void;
 		onfiles: () => void;
 		oninstructions: () => void;
+		onsyllabus: () => void;
 		ondelete: () => void;
 		ondragitem: (item: DraggedEntry | undefined) => void;
 	} = $props();
@@ -88,30 +93,46 @@
 					/>
 				</div>
 			{:else}
-				<button
-					type="button"
-					data-testid="sidebar-folder-{folder.id}"
-					aria-expanded={open}
-					class="flex w-full items-center gap-1.5 py-1.5 pr-2 text-left text-sm coarse:min-h-11"
-					style:padding-left={sidebarIndent(depth)}
-					onclick={ontoggle}
-				>
-					<ChevronRight
-						aria-hidden="true"
+				<div class="flex items-center">
+					<button
+						type="button"
+						data-testid="sidebar-folder-{folder.id}"
+						aria-expanded={open}
 						class={cn(
-							'size-3.5 shrink-0 text-muted-foreground/70 transition-transform',
-							open && 'rotate-90'
+							'flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left text-sm coarse:min-h-11',
+							hasSyllabus ? 'pr-1' : 'pr-2'
 						)}
-					/>
-					{#if open}<FolderOpenIcon
+						style:padding-left={sidebarIndent(depth)}
+						onclick={ontoggle}
+					>
+						<ChevronRight
 							aria-hidden="true"
-							class="size-3.5 shrink-0 text-muted-foreground"
-						/>{:else}<FolderIcon
-							aria-hidden="true"
-							class="size-3.5 shrink-0 text-muted-foreground"
-						/>{/if}
-					<span class="min-w-0 flex-1 truncate">{folder.name}</span>
-				</button>
+							class={cn(
+								'size-3.5 shrink-0 text-muted-foreground/70 transition-transform',
+								open && 'rotate-90'
+							)}
+						/>
+						{#if open}<FolderOpenIcon
+								aria-hidden="true"
+								class="size-3.5 shrink-0 text-muted-foreground"
+							/>{:else}<FolderIcon
+								aria-hidden="true"
+								class="size-3.5 shrink-0 text-muted-foreground"
+							/>{/if}
+						<span class="min-w-0 flex-1 truncate">{folder.name}</span>
+					</button>
+					{#if hasSyllabus}
+						<a
+							href={resolve('/(lesson)/folder/[id]/syllabus', { id: folder.id })}
+							data-testid="sidebar-folder-syllabus-{folder.id}"
+							aria-label="Open syllabus for {folder.name}"
+							title="Open syllabus"
+							class="mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground coarse:size-9"
+						>
+							<ListTree aria-hidden="true" class="size-3.5" />
+						</a>
+					{/if}
+				</div>
 			{/if}
 		</ContextMenu.Trigger>
 		<ContextMenu.Content data-testid="folder-context-menu">
@@ -130,6 +151,9 @@
 				</ContextMenu.SubContent>
 			</ContextMenu.Sub>
 			<ContextMenu.Item onclick={onnewsubfolder}>New subfolder</ContextMenu.Item>
+			<ContextMenu.Item data-testid="folder-menu-syllabus" onclick={onsyllabus}>
+				Syllabus
+			</ContextMenu.Item>
 			<ContextMenu.Item onclick={oninstructions}>Instructions…</ContextMenu.Item>
 			{#if clientMode() !== 'remote'}
 				<ContextMenu.Item onclick={onfiles}>Files…</ContextMenu.Item>

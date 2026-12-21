@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { Ellipsis, FolderPlus, ListFilter, LoaderCircle, Search, X } from '@lucide/svelte';
-	import type { SessionItem, SourceFolder } from '#lib/api/client.js';
+	import { listSyllabi, type SessionItem, type SourceFolder } from '#lib/api/client.js';
 	import { forgetCodeSession } from '#lib/code/live-terminals.svelte.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
@@ -56,6 +56,8 @@
 	const rows = new SessionRows();
 	const folders = new SourceDirectoryReader();
 	const openFolders = new SvelteSet<string>(readOpenFolders());
+	let syllabusFolderIds = $state<ReadonlySet<string>>(new Set());
+	let syllabusAbort: AbortController | undefined;
 	const filterKinds = creatableKinds();
 	const organization = $derived(folders.directory?.organization);
 	const drop = new SourceDrop(
@@ -89,17 +91,32 @@
 	let renamingFolder = $state<string | null>(null);
 	let creatingIn = $state<{ parentId: string | null } | null>(null);
 	let now = $state(new Date());
+	async function loadSyllabi() {
+		syllabusAbort?.abort();
+		const abort = (syllabusAbort = new AbortController());
+		try {
+			const ids = await listSyllabi(abort.signal);
+			if (!abort.signal.aborted) syllabusFolderIds = new Set(ids);
+		} catch {
+			// Keep the previous indicator state if a background refresh fails or aborts.
+		}
+	}
 	onMount(() => {
 		rows.reload();
+		void loadSyllabi();
 		const refreshList = (event: Event) => rows.changed((event as CustomEvent<string>).detail ?? '');
+		const refreshSyllabi = () => void loadSyllabi();
 		window.addEventListener('verstehen:session-list-changed', refreshList);
+		window.addEventListener('verstehen:syllabus-changed', refreshSyllabi);
 		const timer = setInterval(() => {
 			now = new Date();
 		}, 30_000);
 		return () => {
 			rows.dispose();
 			folders.dispose();
+			syllabusAbort?.abort();
 			window.removeEventListener('verstehen:session-list-changed', refreshList);
+			window.removeEventListener('verstehen:syllabus-changed', refreshSyllabi);
 			clearInterval(timer);
 		};
 	});
@@ -432,6 +449,7 @@
 				{draggable}
 				canDelete={folders.directory !== undefined &&
 					folderHoldsNoSources(folders.directory, row.folder.id)}
+				hasSyllabus={syllabusFolderIds.has(row.folder.id)}
 				ontoggle={() => toggleFolder(row.folder.id)}
 				onrename={(name) => folders.change({ action: 'rename-folder', id: row.folder.id, name })}
 				onrenamed={() => (renamingFolder = null)}
@@ -440,6 +458,8 @@
 				onnewsession={(mode) => startSessionIn(row.folder.id, mode)}
 				onfiles={() => (filesFolder = { id: row.folder.id, name: row.folder.name })}
 				oninstructions={() => (instructionsFolder = row.folder)}
+				onsyllabus={() =>
+					void goto(resolve('/(lesson)/folder/[id]/syllabus', { id: row.folder.id }))}
 				ondelete={() => deleteFolder(row.folder.id)}
 				ondragitem={(item) => drop.drag(item)}
 			/>

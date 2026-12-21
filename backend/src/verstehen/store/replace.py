@@ -111,6 +111,7 @@ async def replace_contents(database: Database, contents: StoreContents) -> None:
         await connection.execute("DELETE FROM sessions")
         await connection.execute("DELETE FROM usage")
         await connection.execute("DELETE FROM folder_files")
+        await connection.execute("DELETE FROM folder_syllabi")
         for table in GRAPH_TABLES:
             await connection.execute(f"DELETE FROM {table}")
         await connection.execute("UPDATE graph_revision SET revision = 0")

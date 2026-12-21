@@ -78,10 +78,14 @@ def selected_items(
 def outcome_marker(
     session_id: str,
     outcome: ProposalOutcome,
-    marker_type: Literal["settings-proposal-outcome", "graph-proposal-outcome"],
+    marker_type: Literal[
+        "settings-proposal-outcome",
+        "graph-proposal-outcome",
+        "syllabus-proposal-outcome",
+    ],
     content: str,
 ) -> MarkerEntry:
-    prefix = "settings" if marker_type == "settings-proposal-outcome" else "graph"
+    prefix = marker_type.split("-", 1)[0]
     return MarkerEntry(
         entry_id=f"{prefix}_outcome_{session_id}_{outcome.tool_call_id}",
         marker_type=marker_type,
