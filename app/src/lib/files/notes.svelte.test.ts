@@ -269,3 +269,35 @@ test('switching_the_notes_folder_keeps_open_tabs_and_unsaved_or_failed_drafts', 
 	await vi.advanceTimersByTimeAsync(800);
 	expect(disk.get('/n/a.md')).toBe('A typing');
 });
+
+test('folder_mode_persists_open_notes_locally_and_extracts_with_folder_id', async () => {
+	localStorage.removeItem('verstehen-folder-notes:f1');
+	vi.mocked(api.extractNote).mockResolvedValue({
+		request_index: 0,
+		file_path: '/n/a.md',
+		outcome: 'completed',
+		ok: true,
+		stats: { nodes: 2, chains: 0, dropped_chains: 0 }
+	});
+	const notes = new SessionNotesController('f1', { kind: 'folder' });
+	expect(notes.owner).toEqual({ kind: 'folder', id: 'f1' });
+	expect(notes.key).toBe('folder:f1');
+	await notes.open('/n/a.md');
+	expect(api.getSessionNotes).not.toHaveBeenCalled();
+	expect(api.saveSessionNotes).not.toHaveBeenCalled();
+	expect(JSON.parse(localStorage.getItem('verstehen-folder-notes:f1')!)).toEqual({
+		paths: ['/n/a.md'],
+		active_path: '/n/a.md'
+	});
+
+	await notes.extractActive();
+	expect(api.extractNote).toHaveBeenCalledWith('/n/a.md', { folderId: 'f1' });
+
+	const reopened = new SessionNotesController('f1', { kind: 'folder' });
+	await reopened.load();
+	expect(reopened.notes.map((item) => item.path)).toEqual(['/n/a.md']);
+	expect(reopened.activePath).toBe('/n/a.md');
+	notes.dispose();
+	reopened.dispose();
+	localStorage.removeItem('verstehen-folder-notes:f1');
+});

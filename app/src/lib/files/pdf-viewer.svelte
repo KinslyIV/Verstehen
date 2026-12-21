@@ -13,7 +13,7 @@
 	import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 	import { tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { sessionFileContentUrl } from '#lib/api/client.js';
+	import { folderFileContentUrl, sessionFileContentUrl } from '#lib/api/client.js';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FileError from './file-error.svelte';
@@ -38,6 +38,7 @@
 
 	let {
 		sessionId,
+		ownerKind = 'session',
 		path,
 		reloadToken = 0,
 		page = null,
@@ -49,6 +50,7 @@
 		onaskpage
 	}: {
 		sessionId: string;
+		ownerKind?: 'session' | 'folder';
 		path: string;
 		reloadToken?: number;
 		page?: number | null;
@@ -106,13 +108,16 @@
 	);
 
 	$effect(() => {
-		void [sessionId, path, attempt];
+		void [sessionId, ownerKind, path, attempt];
 		const controller = new AbortController();
 		let opened: PDFDocumentProxy | undefined;
 		status = 'loading';
 		void (async () => {
 			try {
-				const url = sessionFileContentUrl(sessionId, path, reloadToken);
+				const url =
+					ownerKind === 'folder'
+						? folderFileContentUrl(sessionId, path, reloadToken)
+						: sessionFileContentUrl(sessionId, path, reloadToken);
 				try {
 					opened = await openPdfDocument(url, controller.signal);
 				} catch (cause) {

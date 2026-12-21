@@ -71,11 +71,17 @@ class UploadTooLarge(MultiPartException):
 
 
 async def import_notes_result(
-    extraction_service: ExtractionService, index: int, path: str, notes: NotesFile
+    extraction_service: ExtractionService,
+    index: int,
+    path: str,
+    notes: NotesFile,
+    folder_id: str | None = None,
 ) -> ImportResult:
     """Extract one notes file into the graph and describe the outcome; never raises."""
     try:
-        stats = await extraction_service.import_notes(path, notes.text)
+        stats = await extraction_service.import_notes(
+            path, notes.text, folder_id=folder_id
+        )
         return ImportResult(
             request_index=index,
             file_path=path,

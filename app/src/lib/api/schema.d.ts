@@ -951,6 +951,93 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/syllabi': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Syllabi */
+		get: operations['list_syllabi_api_syllabi_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/folders/{folder_id}/syllabus': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Folder Syllabus */
+		get: operations['get_folder_syllabus_api_folders__folder_id__syllabus_get'];
+		/** Save Folder Syllabus */
+		put: operations['save_folder_syllabus_api_folders__folder_id__syllabus_put'];
+		post?: never;
+		/** Delete Folder Syllabus */
+		delete: operations['delete_folder_syllabus_api_folders__folder_id__syllabus_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/folders/{folder_id}/syllabus/blocks/{block_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/** Update Syllabus Block */
+		patch: operations['update_syllabus_block_api_folders__folder_id__syllabus_blocks__block_id__patch'];
+		trace?: never;
+	};
+	'/api/folders/{folder_id}/syllabus/blocks/{block_id}/launch': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Launch Syllabus Block */
+		post: operations['launch_syllabus_block_api_folders__folder_id__syllabus_blocks__block_id__launch_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/folders/{folder_id}/syllabus/coverage': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Check Syllabus Coverage */
+		post: operations['check_syllabus_coverage_api_folders__folder_id__syllabus_coverage_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/files/pick-folder': {
 		parameters: {
 			query?: never;
@@ -1015,6 +1102,60 @@ export interface paths {
 		post: operations['attach_folder_files_api_files_folders__folder_id__attachments_post'];
 		/** Detach Folder File */
 		delete: operations['detach_folder_file_api_files_folders__folder_id__attachments_delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/folders/{folder_id}/tree': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Folder File Tree */
+		get: operations['list_folder_file_tree_api_files_folders__folder_id__tree_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/folders/{folder_id}/content': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Get Folder File Content */
+		get: operations['get_folder_file_content_api_files_folders__folder_id__content_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/folders/{folder_id}/reveal': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Reveal Folder File
+		 * @description Open the file's directory or the folder itself in the system file manager.
+		 */
+		post: operations['reveal_folder_file_api_files_folders__folder_id__reveal_post'];
+		delete?: never;
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -1134,7 +1275,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Create Note In Folder
-		 * @description Create an empty Markdown note in the session's folders or My notes unless it exists.
+		 * @description Create an empty Markdown note in the owner's folders or My notes unless it exists.
 		 */
 		post: operations['create_note_in_folder_api_files_notes_create_post'];
 		delete?: never;
@@ -1154,7 +1295,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Create Notes Folder
-		 * @description Create an empty folder named `name` in the session's folders or My notes.
+		 * @description Create an empty folder named `name` in the owner's folders or My notes.
 		 */
 		post: operations['create_notes_folder_api_files_notes_folders_post'];
 		delete?: never;
@@ -1632,6 +1773,40 @@ export interface paths {
 		put?: never;
 		/** Dismiss Graph Proposal */
 		post: operations['dismiss_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__dismiss_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/sessions/{session_id}/syllabus-proposals/{tool_call_id}/apply': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Apply Syllabus Proposal */
+		post: operations['apply_syllabus_proposal_api_sessions__session_id__syllabus_proposals__tool_call_id__apply_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/sessions/{session_id}/syllabus-proposals/{tool_call_id}/dismiss': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Dismiss Syllabus Proposal */
+		post: operations['dismiss_syllabus_proposal_api_sessions__session_id__syllabus_proposals__tool_call_id__dismiss_post'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -2322,6 +2497,20 @@ export interface components {
 			/** Reason */
 			reason?: string | null;
 		};
+		/** BlockCoverage */
+		BlockCoverage: {
+			/** Block Id */
+			block_id: string;
+			/**
+			 * Status
+			 * @enum {string}
+			 */
+			status: 'covered' | 'partial' | 'missing';
+			/** Reason */
+			reason: string;
+			/** Objectives */
+			objectives?: components['schemas']['ObjectiveCoverage'][];
+		};
 		/** BrowserDownloadProgress */
 		BrowserDownloadProgress: {
 			/**
@@ -2464,6 +2653,15 @@ export interface components {
 				[key: string]: number;
 			};
 		};
+		/** CoverageReport */
+		CoverageReport: {
+			/** Checked At */
+			checked_at: string;
+			/** Fingerprint */
+			fingerprint: string;
+			/** Blocks */
+			blocks?: components['schemas']['BlockCoverage'][];
+		};
 		/** Created */
 		Created: {
 			/** Id */
@@ -2561,6 +2759,13 @@ export interface components {
 			 */
 			reasoning_tokens: number;
 		};
+		/** ExtractNoteInput */
+		ExtractNoteInput: {
+			/** Path */
+			path: string;
+			/** Folder Id */
+			folder_id?: string | null;
+		};
 		/** ExtractionAborted */
 		ExtractionAborted: {
 			/** Aborted */
@@ -2614,6 +2819,33 @@ export interface components {
 		FolderFilesState: {
 			/** Attachments */
 			attachments: components['schemas']['AttachedItem'][];
+			/** Inherited */
+			inherited?: components['schemas']['InheritedItem'][];
+			/** Notes Collection */
+			notes_collection?: string | null;
+		};
+		/** FolderSyllabusView */
+		FolderSyllabusView: {
+			/** Folder Id */
+			folder_id: string;
+			/** Folder Name */
+			folder_name: string;
+			/** Title */
+			title: string;
+			/** Description */
+			description?: string | null;
+			/** Exam Date */
+			exam_date?: string | null;
+			/** Blocks */
+			blocks?: components['schemas']['SyllabusBlockView'][];
+			coverage?: components['schemas']['CoverageReport'] | null;
+			/**
+			 * Coverage Stale
+			 * @default false
+			 */
+			coverage_stale: boolean;
+			/** Updated At */
+			updated_at: string;
 		};
 		/** GraphChain */
 		GraphChain: {
@@ -2631,10 +2863,11 @@ export interface components {
 		/** GraphContext */
 		GraphContext: {
 			/** Propositions */
-			propositions: components['schemas']['GraphContextPick'][];
+			propositions?: components['schemas']['GraphContextPick'][];
 			/** Chains */
 			chains?: string[];
 			station?: components['schemas']['StationLink'] | null;
+			syllabus_block?: components['schemas']['SyllabusBlockLink'] | null;
 		};
 		/** GraphContextPick */
 		GraphContextPick: {
@@ -3095,7 +3328,8 @@ export interface components {
 				| 'side-question'
 				| 'side-question-told'
 				| 'settings-proposal-outcome'
-				| 'graph-proposal-outcome';
+				| 'graph-proposal-outcome'
+				| 'syllabus-proposal-outcome';
 			/** Content */
 			content: string;
 			details?: components['schemas']['JsonValue'];
@@ -3196,7 +3430,9 @@ export interface components {
 		/** NewNoteInFolder */
 		NewNoteInFolder: {
 			/** Session Id */
-			session_id: string;
+			session_id?: string | null;
+			/** Folder Id */
+			folder_id?: string | null;
 			/** Directory */
 			directory: string;
 			/** Name */
@@ -3278,7 +3514,9 @@ export interface components {
 		 */
 		NoteEditInput: {
 			/** Session Id */
-			session_id: string;
+			session_id?: string | null;
+			/** Folder Id */
+			folder_id?: string | null;
 			/** Instruction */
 			instruction: string;
 			/**
@@ -3378,6 +3616,7 @@ export interface components {
 				| 'jobs-changed'
 				| 'side-chats-changed'
 				| 'graph-changed'
+				| 'syllabus-changed'
 				| 'extractions-changed'
 				| 'sync-changed'
 				| 'sync-status-changed'
@@ -3388,6 +3627,8 @@ export interface components {
 			 * @default
 			 */
 			session_id: string;
+			/** Folder Id */
+			folder_id?: string | null;
 			/** Kind */
 			kind?: ('teach' | 'practice' | 'chat' | 'code') | null;
 			/** Revision */
@@ -3399,6 +3640,18 @@ export interface components {
 			/** Topic */
 			topic?: string | null;
 			data?: components['schemas']['JsonValue'];
+		};
+		/** ObjectiveCoverage */
+		ObjectiveCoverage: {
+			/** Objective */
+			objective: string;
+			/**
+			 * Status
+			 * @enum {string}
+			 */
+			status: 'covered' | 'partial' | 'missing';
+			/** Reason */
+			reason: string;
 		};
 		/** Ok */
 		Ok: {
@@ -3878,6 +4131,37 @@ export interface components {
 			/** Title */
 			title: string;
 		};
+		/** ResolvedConcept */
+		ResolvedConcept: {
+			/** Id */
+			id: string;
+			/** Name */
+			name: string;
+			/** Statement */
+			statement: string;
+			/**
+			 * Source
+			 * @enum {string}
+			 */
+			source: 'manual' | 'session';
+		};
+		/** ResolvedSession */
+		ResolvedSession: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'teach' | 'practice' | 'chat' | 'code';
+			/**
+			 * Updated At
+			 * Format: date-time
+			 */
+			updated_at: string;
+		};
 		/** RestoreInput */
 		RestoreInput: {
 			/**
@@ -3890,6 +4174,11 @@ export interface components {
 			 * @default 24
 			 */
 			rows: number;
+		};
+		/** RevealPathInput */
+		RevealPathInput: {
+			/** Path */
+			path: string;
 		};
 		/**
 		 * RewindExtractionFailed
@@ -4713,6 +5002,162 @@ export interface components {
 			)[];
 			/** Images */
 			images?: components['schemas']['UserImage'][];
+		};
+		/** SyllabusBlock */
+		SyllabusBlock: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/** Sources */
+			sources?: string | null;
+			/** Priority */
+			priority?: ('high' | 'medium' | 'low') | null;
+			/** Target Date */
+			target_date?: string | null;
+			/** Notes */
+			notes?: string | null;
+			/** Objectives */
+			objectives?: string[];
+			/**
+			 * Optional
+			 * @default false
+			 */
+			optional: boolean;
+			/** Depends On */
+			depends_on?: string[];
+			/**
+			 * Status
+			 * @default not_started
+			 * @enum {string}
+			 */
+			status: 'not_started' | 'in_progress' | 'done' | 'skipped';
+			/** Session Ids */
+			session_ids?: string[];
+			/** Concept Ids */
+			concept_ids?: string[];
+		};
+		/** SyllabusBlockLink */
+		SyllabusBlockLink: {
+			/** Folder Id */
+			folder_id: string;
+			/** Block Id */
+			block_id: string;
+		};
+		/** SyllabusBlockPatch */
+		SyllabusBlockPatch: {
+			/** Title */
+			title?: string | null;
+			/** Sources */
+			sources?: string | null;
+			/** Priority */
+			priority?: ('high' | 'medium' | 'low') | null;
+			/** Target Date */
+			target_date?: string | null;
+			/** Notes */
+			notes?: string | null;
+			/** Objectives */
+			objectives?: string[] | null;
+			/** Optional */
+			optional?: boolean | null;
+			/** Depends On */
+			depends_on?: string[] | null;
+			/** Status */
+			status?: ('not_started' | 'in_progress' | 'done' | 'skipped') | null;
+			/** Session Ids */
+			session_ids?: string[] | null;
+			/** Concept Ids */
+			concept_ids?: string[] | null;
+			/** Link Session Id */
+			link_session_id?: string | null;
+			/** Unlink Session Id */
+			unlink_session_id?: string | null;
+			/** Link Concept Id */
+			link_concept_id?: string | null;
+			/** Unlink Concept Id */
+			unlink_concept_id?: string | null;
+		};
+		/** SyllabusBlockView */
+		SyllabusBlockView: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/** Sources */
+			sources?: string | null;
+			/** Priority */
+			priority?: ('high' | 'medium' | 'low') | null;
+			/** Target Date */
+			target_date?: string | null;
+			/** Notes */
+			notes?: string | null;
+			/** Objectives */
+			objectives?: string[];
+			/**
+			 * Optional
+			 * @default false
+			 */
+			optional: boolean;
+			/** Depends On */
+			depends_on?: string[];
+			/**
+			 * Status
+			 * @default not_started
+			 * @enum {string}
+			 */
+			status: 'not_started' | 'in_progress' | 'done' | 'skipped';
+			/** Session Ids */
+			session_ids?: string[];
+			/** Concept Ids */
+			concept_ids?: string[];
+			/** Derived Concept Ids */
+			derived_concept_ids?: string[];
+			/** Resolved Concepts */
+			resolved_concepts?: components['schemas']['ResolvedConcept'][];
+			/** Resolved Sessions */
+			resolved_sessions?: components['schemas']['ResolvedSession'][];
+		};
+		/** SyllabusLaunchInput */
+		SyllabusLaunchInput: {
+			/**
+			 * Kind
+			 * @default teach
+			 * @enum {string}
+			 */
+			kind: 'teach' | 'practice';
+			/** Objective */
+			objective?: string | null;
+		};
+		/** SyllabusLaunchResult */
+		SyllabusLaunchResult: {
+			/** Session Id */
+			session_id: string;
+			/** Title */
+			title: string;
+			/**
+			 * Kind
+			 * @enum {string}
+			 */
+			kind: 'teach' | 'practice';
+			/** Opening Prompt */
+			opening_prompt: string;
+			syllabus: components['schemas']['FolderSyllabusView'];
+		};
+		/** SyllabusList */
+		SyllabusList: {
+			/** Folder Ids */
+			folder_ids: string[];
+		};
+		/** SyllabusSaveInput */
+		SyllabusSaveInput: {
+			/** Title */
+			title?: string | null;
+			/** Description */
+			description?: string | null;
+			/** Exam Date */
+			exam_date?: string | null;
+			/** Blocks */
+			blocks?: components['schemas']['SyllabusBlock'][];
 		};
 		/** SyncChange */
 		SyncChange: {
@@ -8748,6 +9193,383 @@ export interface operations {
 			};
 		};
 	};
+	list_syllabi_api_syllabi_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SyllabusList'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	get_folder_syllabus_api_folders__folder_id__syllabus_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderSyllabusView'] | null;
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	save_folder_syllabus_api_folders__folder_id__syllabus_put: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SyllabusSaveInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderSyllabusView'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	delete_folder_syllabus_api_folders__folder_id__syllabus_delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	update_syllabus_block_api_folders__folder_id__syllabus_blocks__block_id__patch: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+				block_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SyllabusBlockPatch'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderSyllabusView'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	launch_syllabus_block_api_folders__folder_id__syllabus_blocks__block_id__launch_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+				block_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SyllabusLaunchInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SyllabusLaunchResult'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json':
+						| components['schemas']['ModelsNotConfigured']
+						| components['schemas']['ModelUnavailable'];
+				};
+			};
+		};
+	};
+	check_syllabus_coverage_api_folders__folder_id__syllabus_coverage_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderSyllabusView'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json':
+						| components['schemas']['ModelsNotConfigured']
+						| components['schemas']['ModelUnavailable'];
+				};
+			};
+		};
+	};
 	pick_attached_folder_api_files_pick_folder_post: {
 		parameters: {
 			query?: never;
@@ -9081,6 +9903,241 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_folder_file_tree_api_files_folders__folder_id__tree_get: {
+		parameters: {
+			query: {
+				root: string;
+				rel?: string;
+			};
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TreeEntry'][];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	get_folder_file_content_api_files_folders__folder_id__content_get: {
+		parameters: {
+			query: {
+				path: string;
+			};
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/octet-stream': unknown;
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Content Too Large */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Unsupported Media Type */
+			415: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	reveal_folder_file_api_files_folders__folder_id__reveal_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RevealPathInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Forbidden */
+			403: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+			/** @description Service Unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
 				};
 			};
 		};
@@ -10807,7 +11864,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['NotePath'];
+				'application/json': components['schemas']['ExtractNoteInput'];
 			};
 		};
 		responses: {
@@ -11738,6 +12795,124 @@ export interface operations {
 		};
 	};
 	dismiss_graph_proposal_api_sessions__session_id__graph_proposals__tool_call_id__dismiss_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				tool_call_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProposalOutcome'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	apply_syllabus_proposal_api_sessions__session_id__syllabus_proposals__tool_call_id__apply_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				session_id: string;
+				tool_call_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProposalOutcome'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	dismiss_syllabus_proposal_api_sessions__session_id__syllabus_proposals__tool_call_id__dismiss_post: {
 		parameters: {
 			query?: never;
 			header?: never;

@@ -195,6 +195,7 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
             elif entry.marker_type in (
                 "settings-proposal-outcome",
                 "graph-proposal-outcome",
+                "syllabus-proposal-outcome",
             ):
                 items.append(_strip_data_urls(entry.content.strip()))
             elif entry.marker_type == "graph-context":

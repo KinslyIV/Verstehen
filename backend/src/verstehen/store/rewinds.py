@@ -63,7 +63,11 @@ def decides_proposal(entry: Entry, kept: Sequence[Entry]) -> bool:
     if (
         not isinstance(entry, MarkerEntry)
         or entry.marker_type
-        not in ("settings-proposal-outcome", "graph-proposal-outcome")
+        not in (
+            "settings-proposal-outcome",
+            "graph-proposal-outcome",
+            "syllabus-proposal-outcome",
+        )
         or not isinstance(entry.details, dict)
     ):
         return False

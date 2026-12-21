@@ -51,6 +51,11 @@ from verstehen.store.side_chats import (
     insert_side_thread,
     update_side_thread_share,
 )
+from verstehen.store.syllabi import (
+    FolderSyllabus,
+    filter_sessions_from_payload,
+    prune_session_from_syllabi,
+)
 from verstehen.store.sync_log import (
     ACTIVE_SYNC_LOG_PREDICATE,
     GRAPH_LEDGER_TABLES,
@@ -114,6 +119,7 @@ class ApplySummary(BaseModel):
     jobs_changed: set[str] = Field(default_factory=set)
     side_chats_changed: set[str] = Field(default_factory=set)
     graph_revision: int | None = None
+    syllabi_changed: set[str] = Field(default_factory=set)
     folder_deleted: bool = False
     forked_sessions: list[str] = Field(default_factory=list)
     deferred_session_ids: list[str] = Field(default_factory=list)
@@ -236,6 +242,12 @@ class _PlacementRow(BaseModel):
 class _LedgerRow(BaseModel):
     sync_id: NonEmpty
     payload: Annotated[dict[str, Any], BeforeValidator(_decoded)]
+
+
+class _SyllabusRow(BaseModel):
+    folder_id: NonEmpty
+    payload: Annotated[FolderSyllabus, BeforeValidator(_decoded)]
+    updated_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -364,6 +376,14 @@ _TABLES = {
         _PositionRow,
         lww=True,
         query="SELECT id, x, y, updated_at FROM graph_positions",
+    ),
+    "folder_syllabus": _TableSpec(
+        "folder_syllabi",
+        "folder_id",
+        _SyllabusRow,
+        lww=True,
+        query="SELECT folder_id, payload, updated_at FROM folder_syllabi",
+        json_columns=("payload",),
     ),
 }
 
@@ -1111,6 +1131,10 @@ async def _apply_graph_ledger_row(
         isinstance(folder_id := payload.get("folder_id"), str) and folder_id
     ):
         await _tombstone(connection, change, "graph_source_folder_id", folder_id)
+        if await _changed(
+            connection, "DELETE FROM folder_syllabi WHERE folder_id = ?", (folder_id,)
+        ):
+            summary.syllabi_changed.add(folder_id)
         summary.folder_deleted = True
     return deleted
 
@@ -1147,6 +1171,8 @@ async def _apply_one(
                     connection, summary, "graph_source_placements", "id", key
                 )
             await connection.execute("DELETE FROM sessions WHERE id = ?", (key,))
+            pruned = await prune_session_from_syllabi(connection, key)
+            summary.syllabi_changed.update(pruned)
             summary.chats_changed.add(key)
             return True
         if await is_tombstoned(connection, entity, key):
@@ -1182,6 +1208,37 @@ async def _apply_one(
                 {**payload, "id": key, "updated_at": _updated_at(change)},
             )
             summary.graph_revision = 0
+        case "folder_syllabus":
+            if change.op == "delete":
+                deleted = await _changed(
+                    connection, "DELETE FROM folder_syllabi WHERE folder_id = ?", (key,)
+                )
+                if deleted:
+                    summary.syllabi_changed.add(key)
+                return deleted
+            if await is_tombstoned(connection, "graph_source_folder_id", key):
+                return False
+            async with connection.execute(
+                "SELECT entity_id FROM sync_tombstones WHERE entity = 'session'"
+            ) as cursor:
+                dead_sessions = {row[0] for row in await cursor.fetchall()}
+            raw_payload = payload.get("payload")
+            cleaned_payload = (
+                filter_sessions_from_payload(raw_payload, dead_sessions)
+                if isinstance(raw_payload, (str, dict)) and dead_sessions
+                else raw_payload
+            )
+            await _upsert_row(
+                connection,
+                entity,
+                {
+                    **payload,
+                    "payload": cleaned_payload,
+                    "folder_id": key,
+                    "updated_at": _updated_at(change),
+                },
+            )
+            summary.syllabi_changed.add(key)
     return True
 
 

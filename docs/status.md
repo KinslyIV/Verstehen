@@ -1,9 +1,21 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-18 (usability refresh).
+> PRs. Last update: 2026-12-21 (folder syllabus).
 
 ## Where we are
+
+- **[Folder Syllabus](plans/folder-syllabus.md):** any sidebar folder can open its Folder
+  View (`/folder/{id}/syllabus` via the folder's Syllabus button or context menu, while clicking
+  the folder name unfolds sessions as before) with a synced **Syllabus** (interactive Mermaid DAG with `PanZoom` + `ZoomControls` and List view, block status
+  `not_started` / `in_progress` / `done` / `skipped`, priority, target date, exam date countdown,
+  Markdown notes, linked sessions, auto-derived + manual Knowledge Graph concepts, on-demand AI
+  **Check coverage** on the Cheap slot with 1-click **Learn this** launches, Chat
+  `read_folder_syllabus` + `propose_syllabus` preview/Apply/Dismiss cards, and
+  `mark_syllabus_block_done` inside block-linked Teaching/Practice sessions) plus desktop
+  right-panel **Files** and **Notes** tabs scoped directly to that folder. Migration
+  `0030_folder_syllabi.sql` means a paired server must be updated before sync resumes. Verify flow:
+  `folder-syllabus`.
 
 - **[Usability refresh](plans/usability-refresh.md)** includes the compact sidebar (split **New session**, multi-type
   filter in search, one-line rows, subtle scrollbars), the searchable model menu grouped by

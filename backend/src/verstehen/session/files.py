@@ -286,6 +286,193 @@ def prune_viewer_state(
     )
 
 
+def _tree_entry(
+    access: SourceAccess,
+    root: Path,
+    parent: Path,
+    name: str,
+    ancestors: list[Path],
+) -> TreeEntry | None:
+    child = parent / name
+    real = real_path(child)
+    if (
+        name in SKIPPED_TREE_DIRECTORIES
+        or access.denied(child)
+        or access.denied(real)
+        or not real.is_relative_to(root)
+    ):
+        return None
+    if real.is_dir():
+        if any(ancestor.is_relative_to(real) for ancestor in ancestors):
+            return None
+        return TreeEntry(name=name, path=str(child), kind="folder")
+    if real.is_file():
+        return TreeEntry(
+            name=name,
+            path=str(child),
+            kind="file",
+            preview=preview_kind(child),
+            size=real.stat().st_size,
+        )
+    return None
+
+
+def list_attached_tree(
+    access: SourceAccess,
+    attachments: list[AttachedPath],
+    root: str,
+    rel: str,
+    not_attached_error: str,
+) -> list[TreeEntry] | Refused:
+    """List one directory level of an attached folder, hiding protected and escaping entries."""
+    if not any(item.kind == "folder" and item.path == root for item in attachments):
+        return Refused(403, {"error": not_attached_error})
+    relative = Path(rel)
+    if relative.is_absolute() or ".." in relative.parts:
+        return Refused(400, {"error": "The folder path must stay inside the root."})
+    root_path = Path(root)
+    logical = root_path / relative
+    if access.denied(root_path) or access.denied(logical):
+        return Refused(403, {"error": "That folder is not available."})
+    try:
+        ancestors = [readable_directory(unlinked(root_path))]
+        for count in range(1, len(relative.parts) + 1):
+            segment = real_path(root_path.joinpath(*relative.parts[:count]))
+            if not segment.is_relative_to(root_path) or any(
+                earlier.is_relative_to(segment) for earlier in ancestors
+            ):
+                return Refused(403, {"error": "That folder is not available."})
+            ancestors.append(segment)
+        target = ancestors[-1]
+        if access.denied(target):
+            return Refused(403, {"error": "That folder is not available."})
+        with os.scandir(target) as scanner:
+            names = [item.name for item in scanner]
+    except FileNotFoundError, NotADirectoryError:
+        return Refused(404, {"error": "That folder does not exist."})
+    except OSError, ValueError:
+        return Refused(403, {"error": "That folder cannot be read."})
+    entries = [
+        entry
+        for name in names
+        if (entry := _tree_entry(access, root_path, logical, name, ancestors))
+    ]
+    return sorted(
+        entries, key=lambda entry: (entry.kind != "folder", entry.name.lower())
+    )
+
+
+def read_attached_content(
+    access: SourceAccess,
+    attachments: list[AttachedPath],
+    path: str,
+    range_header: str | None,
+    not_attached_error: str,
+) -> FileContent | FileStream | Refused:
+    """Read an attached file or byte range, preserving access and preview restrictions."""
+    if not Path(path).is_absolute():
+        return Refused(400, {"error": "The file path must be absolute."})
+    real = real_path(path)
+    if access.denied(Path(path)) or access.denied(real):
+        return Refused(403, {"error": "That file is a protected location."})
+    if not is_inside_roots(real, attachments):
+        return Refused(403, {"error": not_attached_error})
+    kind = preview_kind(real)
+    if kind == "unsupported":
+        return Refused(415, {"error": "Preview not supported for this file type."})
+    limit = PREVIEW_SIZE_LIMITS[kind]
+    media_type = (
+        IMAGE_MEDIA_TYPES[real.suffix.lower()]
+        if kind == "image"
+        else DOCUMENT_MEDIA_TYPES[kind]
+    )
+    data: bytes | None = None
+    try:
+        check_preview_access(real, attachments)
+        with regular_file(real) as stream:
+            size = os.fstat(stream.fileno()).st_size
+            if size > limit:
+                return Refused(
+                    413,
+                    {"error": f"That file is larger than {limit // MEGABYTE} MiB."},
+                )
+            if kind in TEXT_KINDS:
+                data = stream.read(limit + 1)
+                if len(data) > limit:
+                    return Refused(
+                        413,
+                        {"error": f"That file is larger than {limit // MEGABYTE} MiB."},
+                    )
+                if b"\0" in data:
+                    return Refused(
+                        415, {"error": "Preview not supported for binary files."}
+                    )
+            if range_header is not None:
+                selected = byte_range(range_header, size)
+                if selected is None:
+                    return FileContent(
+                        data=b"",
+                        media_type=media_type,
+                        preview=kind,
+                        status=416,
+                        headers={"Content-Range": f"bytes */{size}"},
+                    )
+                start, end = selected
+                stream.seek(start)
+                return FileContent(
+                    data=stream.read(end - start + 1),
+                    media_type=media_type,
+                    preview=kind,
+                    status=206,
+                    headers={"Content-Range": f"bytes {start}-{end}/{size}"},
+                )
+            if kind == "pdf":
+                return FileStream(
+                    os.fdopen(os.dup(stream.fileno()), "rb"), size, media_type
+                )
+            if data is None:
+                data = stream.read(limit + 1)
+    except FileNotFoundError:
+        return Refused(404, {"error": "That file no longer exists."})
+    except OSError, ValueError:
+        return Refused(403, {"error": "That file cannot be read."})
+    if len(data) > limit:
+        return Refused(
+            413, {"error": f"That file is larger than {limit // MEGABYTE} MiB."}
+        )
+    return FileContent(data=data, media_type=media_type, preview=kind)
+
+
+def reveal_attached_folder(
+    access: SourceAccess,
+    attachments: list[AttachedPath],
+    path: str,
+    not_attached_error: str,
+) -> Path | Refused:
+    """The directory to open in the file manager for a path inside `attachments`."""
+    if not Path(path).is_absolute():
+        return Refused(400, {"error": "The path must be absolute."})
+    real = real_path(path)
+    if access.denied(Path(path)) or access.denied(real):
+        return Refused(403, {"error": "That path is in a protected location."})
+    if not is_inside_roots(real, attachments):
+        return Refused(403, {"error": not_attached_error})
+    is_folder_root = any(
+        item.kind == "folder" and real == Path(item.path) for item in attachments
+    )
+    try:
+        if not is_folder_root:
+            check_preview_access(real, attachments)
+        if real.is_dir():
+            return readable_directory(unlinked(real))
+        with regular_file(real):
+            return real.parent
+    except FileNotFoundError:
+        return Refused(404, {"error": "That path no longer exists."})
+    except OSError, ValueError:
+        return Refused(403, {"error": "That path cannot be opened."})
+
+
 class SessionFilesService:
     """Attach folders and files to a session and serve them, confined to the attached roots."""
 
@@ -423,153 +610,24 @@ class SessionFilesService:
     def _list_tree(
         self, attachments: list[AttachedPath], root: str, rel: str
     ) -> list[TreeEntry] | Refused:
-        if not any(item.kind == "folder" and item.path == root for item in attachments):
-            return Refused(
-                403, {"error": "That folder is not attached to this session."}
-            )
-        relative = Path(rel)
-        if relative.is_absolute() or ".." in relative.parts:
-            return Refused(400, {"error": "The folder path must stay inside the root."})
-        root_path = Path(root)
-        logical = root_path / relative
-        access = self._access()
-        if access.denied(root_path) or access.denied(logical):
-            return Refused(403, {"error": "That folder is not available."})
-        try:
-            ancestors = [readable_directory(unlinked(root_path))]
-            for count in range(1, len(relative.parts) + 1):
-                segment = real_path(root_path.joinpath(*relative.parts[:count]))
-                if not segment.is_relative_to(root_path) or any(
-                    earlier.is_relative_to(segment) for earlier in ancestors
-                ):
-                    return Refused(403, {"error": "That folder is not available."})
-                ancestors.append(segment)
-            target = ancestors[-1]
-            if access.denied(target):
-                return Refused(403, {"error": "That folder is not available."})
-            with os.scandir(target) as scanner:
-                names = [item.name for item in scanner]
-        except FileNotFoundError, NotADirectoryError:
-            return Refused(404, {"error": "That folder does not exist."})
-        except OSError, ValueError:
-            return Refused(403, {"error": "That folder cannot be read."})
-        entries = [
-            entry
-            for name in names
-            if (entry := self._tree_entry(access, root_path, logical, name, ancestors))
-        ]
-        return sorted(
-            entries, key=lambda entry: (entry.kind != "folder", entry.name.lower())
+        return list_attached_tree(
+            self._access(),
+            attachments,
+            root,
+            rel,
+            "That folder is not attached to this session.",
         )
-
-    def _tree_entry(
-        self,
-        access: SourceAccess,
-        root: Path,
-        parent: Path,
-        name: str,
-        ancestors: list[Path],
-    ) -> TreeEntry | None:
-        child = parent / name
-        real = real_path(child)
-        if (
-            name in SKIPPED_TREE_DIRECTORIES
-            or access.denied(child)
-            or access.denied(real)
-            or not real.is_relative_to(root)
-        ):
-            return None
-        if real.is_dir():
-            if any(ancestor.is_relative_to(real) for ancestor in ancestors):
-                return None
-            return TreeEntry(name=name, path=str(child), kind="folder")
-        if real.is_file():
-            return TreeEntry(
-                name=name,
-                path=str(child),
-                kind="file",
-                preview=preview_kind(child),
-                size=real.stat().st_size,
-            )
-        return None
 
     def _read_content(
         self, attachments: list[AttachedPath], path: str, range_header: str | None
     ) -> FileContent | FileStream | Refused:
-        if not Path(path).is_absolute():
-            return Refused(400, {"error": "The file path must be absolute."})
-        real = real_path(path)
-        access = self._access()
-        if access.denied(Path(path)) or access.denied(real):
-            return Refused(403, {"error": "That file is a protected location."})
-        if not is_inside_roots(real, attachments):
-            return Refused(403, {"error": "That file is not attached to this session."})
-        kind = preview_kind(real)
-        if kind == "unsupported":
-            return Refused(415, {"error": "Preview not supported for this file type."})
-        limit = PREVIEW_SIZE_LIMITS[kind]
-        media_type = (
-            IMAGE_MEDIA_TYPES[real.suffix.lower()]
-            if kind == "image"
-            else DOCUMENT_MEDIA_TYPES[kind]
+        return read_attached_content(
+            self._access(),
+            attachments,
+            path,
+            range_header,
+            "That file is not attached to this session.",
         )
-        data: bytes | None = None
-        try:
-            check_preview_access(real, attachments)
-            with regular_file(real) as stream:
-                size = os.fstat(stream.fileno()).st_size
-                if size > limit:
-                    return Refused(
-                        413,
-                        {"error": f"That file is larger than {limit // MEGABYTE} MiB."},
-                    )
-                if kind in TEXT_KINDS:
-                    data = stream.read(limit + 1)
-                    if len(data) > limit:
-                        return Refused(
-                            413,
-                            {
-                                "error": f"That file is larger than {limit // MEGABYTE} MiB."
-                            },
-                        )
-                    if b"\0" in data:
-                        return Refused(
-                            415, {"error": "Preview not supported for binary files."}
-                        )
-                if range_header is not None:
-                    selected = byte_range(range_header, size)
-                    if selected is None:
-                        return FileContent(
-                            data=b"",
-                            media_type=media_type,
-                            preview=kind,
-                            status=416,
-                            headers={"Content-Range": f"bytes */{size}"},
-                        )
-                    start, end = selected
-                    stream.seek(start)
-                    return FileContent(
-                        data=stream.read(end - start + 1),
-                        media_type=media_type,
-                        preview=kind,
-                        status=206,
-                        headers={"Content-Range": f"bytes {start}-{end}/{size}"},
-                    )
-                if kind == "pdf":
-                    return FileStream(
-                        os.fdopen(os.dup(stream.fileno()), "rb"), size, media_type
-                    )
-                if data is None:
-                    data = stream.read(limit + 1)
-        except FileNotFoundError:
-            return Refused(404, {"error": "That file no longer exists."})
-        except OSError, ValueError:
-            return Refused(403, {"error": "That file cannot be read."})
-        if len(data) > limit:
-            return Refused(
-                413, {"error": f"That file is larger than {limit // MEGABYTE} MiB."}
-            )
-        return FileContent(data=data, media_type=media_type, preview=kind)
 
     def _read_pasted_image(self, path: str) -> FileContent | Refused:
         if not Path(path).is_absolute():

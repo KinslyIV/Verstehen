@@ -12,6 +12,7 @@ from verstehen.session.rewind import RewindService
 from verstehen.session.sessions import SessionService
 from verstehen.session.stations import StationService
 from verstehen.session.stats import StatsService
+from verstehen.session.syllabi import SyllabusService
 from verstehen.session.turns import TurnService
 from verstehen.sidechat.service import SideChatService
 from verstehen.store.code_sessions import (
@@ -97,6 +98,10 @@ def get_station_service(request: Request) -> StationService:
 
 def get_stats_service(request: Request) -> StatsService:
     return request.app.state.stats_service
+
+
+def get_syllabus_service(request: Request) -> SyllabusService:
+    return request.app.state.syllabus_service
 
 
 def get_plugin_service(request: Request) -> PluginService:

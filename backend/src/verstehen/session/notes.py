@@ -36,7 +36,7 @@ NOTE_IMAGE_SUFFIXES = {
 }
 NOT_A_NOTE = "Notes must be Markdown files (.md or .markdown)."
 NOTE_CHANGED = "This note changed on disk since it was opened."
-OUTSIDE_ROOTS = "Notes can only be created in this session's folders or My notes."
+OUTSIDE_ROOTS = "Notes can only be created in attached folders or My notes."
 
 
 class NoteItem(BaseModel):

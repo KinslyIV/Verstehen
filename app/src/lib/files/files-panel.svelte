@@ -152,12 +152,14 @@
 			<p class="max-w-xs text-sm text-muted-foreground">
 				{emptyMessage}
 			</p>
-			<div class="flex gap-2">{@render attachButtons('outline', 'sm')}</div>
+			<div class="flex flex-wrap justify-center gap-2">
+				{@render attachButtons('outline', 'sm')}
+			</div>
 		</div>
 	{:else}
-		<div class="flex min-h-0 flex-1">
+		<div class="@container flex min-h-0 flex-1">
 			{#if files.treeOpen}
-				<aside class="w-48 shrink-0 overflow-y-auto border-r">
+				<aside class="w-36 shrink-0 overflow-y-auto border-r @sm:w-48">
 					<FileTree {files} {oneditnote} />
 				</aside>
 			{/if}
@@ -171,6 +173,7 @@
 							<MarkdownViewer
 								reloadToken={files.reloadToken}
 								sessionId={files.sessionId}
+								ownerKind={files.owner.kind}
 								path={active.path}
 								scrollTop={active.scroll_top}
 								onstatechange={update}
@@ -179,6 +182,7 @@
 						{:else if kind === 'code'}
 							<CodeViewer
 								sessionId={files.sessionId}
+								ownerKind={files.owner.kind}
 								path={active.path}
 								scrollTop={active.scroll_top}
 								onstatechange={update}
@@ -188,6 +192,7 @@
 							<ImageViewer
 								reloadToken={files.reloadToken}
 								sessionId={files.sessionId}
+								ownerKind={files.owner.kind}
 								path={active.path}
 								onclose={close}
 							/>
@@ -195,6 +200,7 @@
 							<PdfViewer
 								reloadToken={files.reloadToken}
 								sessionId={files.sessionId}
+								ownerKind={files.owner.kind}
 								path={active.path}
 								page={active.page}
 								zoom={active.zoom}

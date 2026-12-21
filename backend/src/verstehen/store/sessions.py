@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from verstehen.store.database import Database
 from verstehen.store.graph import GraphLedger, GraphStore, read_ledger, write_ledger
 from verstehen.store.settings import ModelPick, ThinkingLevel
+from verstehen.store.syllabi import prune_session_from_syllabi
 from verstehen.store.sync_log import (
     append_sync_log,
     record_tombstone,
@@ -207,6 +208,7 @@ class SessionsStore:
             ) as cursor:
                 deleted = cursor.rowcount > 0
             if deleted:
+                await prune_session_from_syllabi(connection, session_id, log_sync=True)
                 await record_tombstone(
                     connection, entity="session", entity_id=session_id
                 )
@@ -226,6 +228,8 @@ class SessionsStore:
         session_id: str,
         graph_store: GraphStore,
         mutate_graph: Callable[[GraphLedger], None],
+        *,
+        pruned_syllabi: List[str] | None = None,
     ) -> set[str]:
         """Delete a session and update the graph ledger in one SQLite transaction."""
         assert graph_store.database is self.database
@@ -248,6 +252,11 @@ class SessionsStore:
             ) as cursor:
                 deleted = cursor.rowcount > 0
             if deleted:
+                affected = await prune_session_from_syllabi(
+                    connection, session_id, log_sync=True
+                )
+                if pruned_syllabi is not None:
+                    pruned_syllabi.extend(sorted(affected))
                 await record_tombstone(
                     connection, entity="session", entity_id=session_id
                 )

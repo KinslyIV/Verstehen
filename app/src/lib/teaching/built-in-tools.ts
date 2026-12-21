@@ -34,7 +34,10 @@ const BUILT_IN_TOOLS = new Set([
 	'prepare_session',
 	'read_mcp_servers',
 	'propose_settings_change',
-	'propose_graph_changes'
+	'propose_graph_changes',
+	'read_folder_syllabus',
+	'propose_syllabus',
+	'mark_syllabus_block_done'
 ]);
 
 export function isBuiltInTool(name: string) {

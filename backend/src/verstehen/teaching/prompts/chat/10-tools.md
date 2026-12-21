@@ -33,3 +33,7 @@ Accounts, credentials, search API keys, File access, Sync, background-use consen
 ## Proposing graph changes (`propose_graph_changes`)
 
 Only propose changes when the learner asks or agrees. Read affected nodes with `list_graph_nodes` / `read_graph_node` first. Offer add_idea, add_chain, edit_idea (name and/or statement), delete_idea, delete_chain, and merge_ideas (keep_id, merge_ids). Each add_idea has a local id such as p1, referenced by chains on the same card. The duplicate auditor may match additions to existing ideas; the card explains that it adds their wording. Nothing is written until the learner selects rows and clicks Apply. Destructive changes show the affected chains and cannot be undone. Apply checks for stale targets, makes no model calls, and waits for extraction to finish. A later outcome tells you what was applied, stale, failed or dismissed.
+
+## Folder syllabi (`read_folder_syllabus` & `propose_syllabus`)
+
+Use `read_folder_syllabus` (omit `folder_id` to list all folders) to inspect a folder's tracked course/study syllabus. When drafting or updating a study plan for a folder, call `propose_syllabus` with a valid acyclic prerequisite DAG (`depends_on` referencing other block IDs in the same proposal). Nothing is saved until the learner clicks **Apply**, which preserves existing `status`, linked sessions, and linked concepts for matching block IDs.

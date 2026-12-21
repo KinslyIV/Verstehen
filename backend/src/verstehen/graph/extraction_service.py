@@ -655,7 +655,9 @@ class ExtractionService:
                 )
                 results.errors.append(format_error(error))
 
-    async def import_notes(self, file_path: str, text: str) -> EmissionStats:
+    async def import_notes(
+        self, file_path: str, text: str, folder_id: str | None = None
+    ) -> EmissionStats:
         source = "src_" + sha256(file_path.encode()).hexdigest()[:12]
         if self.running(source):
             raise NotesImportError(
@@ -664,10 +666,16 @@ class ExtractionService:
                 "This file is already being imported. Try again when it finishes.",
             )
         return await self.launch(
-            source, lambda: self.run_notes(source, file_path, text)
+            source, lambda: self.run_notes(source, file_path, text, folder_id)
         )
 
-    async def run_notes(self, source: str, file_path: str, text: str) -> EmissionStats:
+    async def run_notes(
+        self,
+        source: str,
+        file_path: str,
+        text: str,
+        folder_id: str | None = None,
+    ) -> EmissionStats:
         instructions = await extraction_instructions(
             self.settings_store,
             self.data_dir,
@@ -681,7 +689,7 @@ class ExtractionService:
             await self.ready("foreground")
             now = timestamp()
             async with self.graph_store.transaction() as ledger:
-                register_import(ledger, file_path)
+                register_import(ledger, file_path, folder_id)
                 ledger.sources = [s for s in ledger.sources if s.id != source]
                 ledger.sources.append(
                     NotesSource(id=source, file_path=file_path, imported_at=now)

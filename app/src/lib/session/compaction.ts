@@ -52,7 +52,8 @@ const skippedMarkers = [
 	'side-question',
 	'side-question-told',
 	'settings-proposal-outcome',
-	'graph-proposal-outcome'
+	'graph-proposal-outcome',
+	'syllabus-proposal-outcome'
 ];
 
 /** The failed reply at the end of the log, skipping tool results and display markers. */
