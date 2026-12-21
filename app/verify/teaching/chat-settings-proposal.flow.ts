@@ -7,7 +7,12 @@ test.use({
 	fakeNotePicker: 'temp'
 });
 
-test('chat-settings-proposal', async ({ page, request }) => {
+test('chat-settings-proposal', async ({ page, request, seedGraph }) => {
+	await seedGraph({
+		nodes: [],
+		chains: [],
+		folders: [{ id: 'f_physics', name: 'Physics' }]
+	});
 	const enabled = await request.put('/api/plugins/mcp-servers/enabled', {
 		data: { enabled: true }
 	});
@@ -169,4 +174,34 @@ test('chat-settings-proposal', async ({ page, request }) => {
 	await expect(
 		page.getByTestId('math-picker').getByRole('option', { selected: true })
 	).toContainText('\\models');
+
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await page
+		.getByRole('textbox', { name: 'What do you want to learn?' })
+		.fill('Set Physics folder instructions to use SI units.');
+	await page.keyboard.press('Enter');
+	await expect(
+		page.getByText('Apply this card to update the Physics folder instructions.')
+	).toBeVisible();
+	const fourth = page.getByTestId('settings-proposal-card').nth(3);
+	await expect(fourth.getByText('Set folder instructions: Physics')).toBeVisible();
+	await fourth.getByText('Changes to folder instructions (+2 −0 lines)').click();
+	await expect(
+		fourth.getByTestId('settings-proposal-diff').locator('[data-diff="added"]')
+	).toHaveCount(2);
+	await fourth.screenshot({
+		path: test.info().outputPath('folder-instructions-proposal.png'),
+		animations: 'disabled'
+	});
+	await fourth.getByRole('button', { name: 'Apply' }).click();
+	await expect(fourth.getByTestId('settings-proposal-outcome')).toHaveText(['Applied']);
+
+	await page.getByRole('button', { name: 'Physics', exact: true }).click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Instructions…' }).click();
+	const folderDialog = page.getByTestId('folder-instructions-dialog');
+	await expect(folderDialog.getByTestId('folder-instructions-text')).toHaveValue(
+		'Use SI units throughout.\nShow dimensional analysis.'
+	);
+	await folderDialog.getByRole('button', { name: 'Cancel' }).click();
 });

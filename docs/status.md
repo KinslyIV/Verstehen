@@ -105,7 +105,9 @@
 
 - **[Folder instructions and practice history](plans/folder-instructions-and-practice-history.md)**:
   a sidebar folder's **Instructions…** holds synced Markdown that Teaching, Practice and Chat
-  sessions in it and below follow from their next turn (nearer folder wins; Code excluded).
+  sessions in it and below follow from their next turn (nearer folder wins; Code excluded); Chat
+  can also read saved folder instructions via `list_sessions_and_folders` and propose setting,
+  updating, or clearing them via `propose_settings_change` (`folder_instructions`).
   Station Practice launches go to the lesson's folder and break ties by oldest practice, and the
   page shows problems, last practice, per-idea counts and an attempt history that opens each
   problem. An empty migration (0024) makes older peers refuse the sync handshake. Its decisions

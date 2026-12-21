@@ -10,6 +10,7 @@
 	import { clientMode } from '#lib/api/connection.js';
 	import ProposalShell from './proposal-shell.svelte';
 	import { ProposalDecision, type ProposalAction } from './proposal-decision.svelte.js';
+	import FolderInstructionsChange from './folder-instructions-change.svelte';
 	import MathSymbolChange from './math-symbol-change.svelte';
 	import McpCommandChange from './mcp-command-change.svelte';
 	import PromptChange from './prompt-change.svelte';
@@ -50,11 +51,11 @@
 		dismissed: { label: 'Dismissed', icon: CircleSlash, tone: 'text-muted-foreground' }
 	} as const;
 
-	function appliedLiveSettings(decided: ProposalOutcome): boolean {
+	function appliedKind(decided: ProposalOutcome, kinds: string[]): boolean {
 		return decided.items.some((item) => {
 			if (item.status !== 'applied') return false;
 			const kind = proposal?.items.find((candidate) => candidate.id === item.id)?.preview.kind;
-			return kind === 'terminal_appearance' || kind === 'math_symbol';
+			return kind !== undefined && kinds.includes(kind);
 		});
 	}
 
@@ -69,7 +70,10 @@
 				? applySettingsProposal(sessionId, callId, ticked)
 				: dismissSettingsProposal(sessionId, callId)
 		);
-		if (replied && appliedLiveSettings(replied)) void announceSavedSettings().catch(() => {});
+		if (replied && appliedKind(replied, ['terminal_appearance', 'math_symbol']))
+			void announceSavedSettings().catch(() => {});
+		if (replied && appliedKind(replied, ['folder_instructions']))
+			window.dispatchEvent(new Event('verstehen:graph-changed'));
 	}
 </script>
 
@@ -112,6 +116,8 @@
 							{@render change(modelText(preview.current), modelText(preview.proposed))}
 						{:else if preview.kind === 'prompt'}
 							<PromptChange {preview} />
+						{:else if preview.kind === 'folder_instructions'}
+							<FolderInstructionsChange {preview} />
 						{:else if preview.kind === 'mcp_command'}
 							<McpCommandChange {preview} decided={!!outcome} />
 						{:else if preview.kind === 'mcp_selection'}

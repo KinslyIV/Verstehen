@@ -20,6 +20,7 @@ from verstehen.plugins.core import CORE_PLUGINS
 from verstehen.plugins.service import PluginService
 from verstehen.session.turns import TurnInput
 from verstehen.store.entries import ToolResultEntry
+from verstehen.store.graph import MAX_FOLDER_INSTRUCTIONS, SourceFolder
 from verstehen.store.plugins import PluginsStore
 from verstehen.store.settings import ModelPick
 from verstehen.teaching.chat import ChatAccountCatalog, ChatCatalogModel
@@ -1048,3 +1049,198 @@ def test_math_symbol_proposals_normalize_validate_and_reject_conflicts_and_no_op
     refused(missing_remove, "No custom math symbol")
     refused(duplicate_target, "another item already changes this")
     assert blank_name.is_error
+
+
+def test_list_sessions_and_folders_includes_folder_instructions_when_set(
+    tmp_path: Path,
+):
+    async def scenario() -> dict:
+        model, _ = scripted_stream(
+            calls(("list_sessions_and_folders", {}, "ls")), "Listed."
+        )
+        async with proposal_context(tmp_path, model) as service:
+            async with service.graph_store.transaction() as ledger:
+                ledger.organization.folders.extend(
+                    [
+                        SourceFolder(
+                            id="f_phys",
+                            name="Physics",
+                            parent_id=None,
+                            created_at="2026-01-01T00:00:00Z",
+                            instructions="Use SI units.",
+                        ),
+                        SourceFolder(
+                            id="f_plain",
+                            name="Plain",
+                            parent_id=None,
+                            created_at="2026-01-01T00:00:00Z",
+                        ),
+                    ]
+                )
+            session_id = await chat_session(service)
+            await run_turn(service, session_id, TurnInput(type="text", text="List"))
+            entries = await service.entries_store.list(session_id)
+            (result,) = [e for e in entries if isinstance(e, ToolResultEntry)]
+            assert not result.is_error, result.text
+            return json.loads(result.text)
+
+    data = asyncio.run(scenario())
+    by_id = {folder["id"]: folder for folder in data["folders"]}
+    assert by_id["f_phys"]["instructions"] == "Use SI units."
+    assert "instructions" not in by_id["f_plain"]
+
+
+def test_folder_instructions_proposals_validate_normalize_and_reject_conflicts(
+    tmp_path: Path,
+):
+    async def scenario() -> list[ToolResultEntry]:
+        tool_calls = (
+            proposal(
+                {
+                    "type": "folder_instructions",
+                    "folder_id": " f_empty ",
+                    "instructions": "Use SI units.",
+                }
+            ),
+            proposal(
+                {
+                    "type": "folder_instructions",
+                    "folder_id": "f_set",
+                    "instructions": "Answer in German.",
+                }
+            ),
+            proposal(
+                {
+                    "type": "folder_instructions",
+                    "folder_id": "f_set",
+                    "instructions": "   \n  ",
+                }
+            ),
+            proposal(
+                {
+                    "type": "folder_instructions",
+                    "folder_id": "f_missing",
+                    "instructions": "Hello",
+                }
+            ),
+            proposal(
+                {
+                    "type": "folder_instructions",
+                    "folder_id": "f_set",
+                    "instructions": "Be brief.",
+                }
+            ),
+            proposal(
+                {
+                    "type": "folder_instructions",
+                    "folder_id": "f_empty",
+                    "instructions": "   ",
+                }
+            ),
+            proposal(
+                {
+                    "type": "folder_instructions",
+                    "folder_id": "f_empty",
+                    "instructions": "x" * (MAX_FOLDER_INSTRUCTIONS + 1),
+                }
+            ),
+            proposal(
+                {
+                    "type": "folder_instructions",
+                    "folder_id": "f_empty",
+                    "instructions": "First",
+                },
+                {
+                    "type": "folder_instructions",
+                    "folder_id": "f_empty",
+                    "instructions": "Second",
+                },
+            ),
+        )
+        model, _ = scripted_stream(
+            calls(
+                *((name, args, f"c{i}") for i, (name, args) in enumerate(tool_calls))
+            ),
+            "Done.",
+        )
+        async with proposal_context(tmp_path, model) as service:
+            async with service.graph_store.transaction() as ledger:
+                ledger.organization.folders.extend(
+                    [
+                        SourceFolder(
+                            id="f_empty",
+                            name="Physics",
+                            parent_id=None,
+                            created_at="2026-01-01T00:00:00Z",
+                        ),
+                        SourceFolder(
+                            id="f_set",
+                            name="Mechanics",
+                            parent_id="f_empty",
+                            created_at="2026-01-01T00:00:00Z",
+                            instructions="Be brief.",
+                        ),
+                    ]
+                )
+            session_id = await chat_session(service)
+            await run_turn(service, session_id, TurnInput(type="text", text="Propose"))
+            return [
+                e
+                for e in await service.entries_store.list(session_id)
+                if isinstance(e, ToolResultEntry)
+            ]
+
+    (
+        set_new,
+        update_existing,
+        clear_existing,
+        unknown_folder,
+        same_text,
+        clear_empty,
+        too_long,
+        duplicate,
+    ) = asyncio.run(scenario())
+
+    (new_item,) = items_of(set_new)
+    assert new_item["change"] == {
+        "type": "folder_instructions",
+        "folder_id": "f_empty",
+        "instructions": "Use SI units.",
+    }
+    assert new_item["snapshot"] == {
+        "kind": "folder_instructions",
+        "instructions_sha256": None,
+    }
+    assert new_item["preview"] == {
+        "kind": "folder_instructions",
+        "folder_path": "Physics",
+        "current": None,
+        "proposed": "Use SI units.",
+    }
+
+    (upd_item,) = items_of(update_existing)
+    assert upd_item["snapshot"] == {
+        "kind": "folder_instructions",
+        "instructions_sha256": sha256(b"Be brief.").hexdigest(),
+    }
+    assert upd_item["preview"] == {
+        "kind": "folder_instructions",
+        "folder_path": "Physics/Mechanics",
+        "current": "Be brief.",
+        "proposed": "Answer in German.",
+    }
+
+    (clr_item,) = items_of(clear_existing)
+    assert clr_item["change"]["instructions"] == ""
+    assert clr_item["preview"] == {
+        "kind": "folder_instructions",
+        "folder_path": "Physics/Mechanics",
+        "current": "Be brief.",
+        "proposed": None,
+    }
+
+    refused(unknown_folder, "Unknown folder_id")
+    refused(same_text, "already has these instructions")
+    refused(clear_empty, "already has no instructions")
+    refused(too_long, f"at most {MAX_FOLDER_INSTRUCTIONS:,} characters")
+    refused(duplicate, "another item already changes this")

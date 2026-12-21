@@ -6,6 +6,8 @@ from pydantic import JsonValue
 from verstehen.teaching.chat.hidden_args import hide_args
 from verstehen.teaching.chat.proposals import (
     Executable,
+    FolderInstructionsChange,
+    FolderInstructionsSnapshot,
     LiveState,
     MathSymbolRemoveChange,
     MathSymbolSetChange,
@@ -30,6 +32,7 @@ from verstehen.teaching.chat.proposals import (
     require_mcp,
     setting_value,
     terminal_look,
+    text_hash,
 )
 from verstehen.teaching.chat.schemas import McpServer
 
@@ -55,6 +58,8 @@ def find_stale(item: ProposalItem, live: LiveState) -> StaleItem | None:
             return stale_terminal(item, change, live)
         case MathSymbolSetChange() | MathSymbolRemoveChange():
             return stale_math_symbol(item, change, live)
+        case FolderInstructionsChange():
+            return stale_folder_instructions(item, change, live)
     match snapshot:
         case SettingSnapshot():
             assert change.type in ("lesson_setting", "tool_setting")
@@ -106,6 +111,25 @@ def stale_math_symbol(
     if current == snapshot.symbol:
         return None
     return StaleItem(None if current is None else current.model_dump(mode="json"))
+
+
+def stale_folder_instructions(
+    item: ProposalItem, change: FolderInstructionsChange, live: LiveState
+) -> StaleItem | None:
+    """Compare the folder's current instructions hash with the snapshot."""
+    snapshot = item.snapshot
+    assert isinstance(snapshot, FolderInstructionsSnapshot)
+    folder = next(
+        (f for f in live.organization.folders if f.id == change.folder_id), None
+    )
+    if folder is None:
+        return StaleItem({"deleted": True})
+    current_hash = (
+        None if folder.instructions is None else text_hash(folder.instructions)
+    )
+    if current_hash == snapshot.instructions_sha256:
+        return None
+    return StaleItem({"deleted": False, "instructions": folder.instructions})
 
 
 def stale_add(

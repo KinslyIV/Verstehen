@@ -63,6 +63,9 @@ class NotesSource(BaseModel):
     imported_at: str
 
 
+MAX_FOLDER_INSTRUCTIONS = 10_000
+
+
 class SourceFolder(BaseModel):
     id: str
     name: str

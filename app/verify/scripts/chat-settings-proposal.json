@@ -73,5 +73,25 @@
 	},
 	{
 		"text": "Apply this card to add entails to your math symbols."
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "propose_settings_change",
+				"arguments": {
+					"summary": "Set Physics folder instructions to use SI units and show dimensional analysis.",
+					"items": [
+						{
+							"type": "folder_instructions",
+							"folder_id": "f_physics",
+							"instructions": "Use SI units throughout.\nShow dimensional analysis."
+						}
+					]
+				}
+			}
+		]
+	},
+	{
+		"text": "Apply this card to update the Physics folder instructions."
 	}
 ]
