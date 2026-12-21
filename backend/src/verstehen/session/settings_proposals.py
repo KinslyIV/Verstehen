@@ -7,6 +7,10 @@ from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
 
+from verstehen.graph.organization import (
+    apply_organization_action,
+    parse_organization_action,
+)
 from verstehen.plugins.mcp_servers import (
     discover_mcp_tools,
     read_mcp_access,
@@ -27,6 +31,7 @@ from verstehen.session.proposals import (
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, SessionRuntime
 from verstehen.store.entries import EntriesStore
+from verstehen.store.graph import GraphStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import ModelPick, Settings, SettingsStore
 from verstehen.teaching.chat import (
@@ -40,6 +45,9 @@ from verstehen.teaching.chat import (
 )
 from verstehen.teaching.chat.proposals import (
     TERMINAL_UNAVAILABLE,
+    FolderInstructionsChange,
+    FolderInstructionsPreview,
+    FolderInstructionsSnapshot,
     LessonSettingChange,
     MathSymbolRemoveChange,
     MathSymbolSetChange,
@@ -54,6 +62,7 @@ from verstehen.teaching.chat.proposals import (
     edited_args,
     edited_env,
     require_mcp,
+    text_hash,
     updated_math_symbols,
     updated_terminal,
 )
@@ -86,6 +95,7 @@ class SettingsProposalService:
         sessions_store: SessionsStore,
         entries_store: EntriesStore,
         settings_store: SettingsStore,
+        graph_store: GraphStore,
         runtimes: RuntimeRegistry,
         notifications: Notifications,
         provider_service: ProviderService,
@@ -100,6 +110,7 @@ class SettingsProposalService:
         self.sessions_store = sessions_store
         self.entries_store = entries_store
         self.settings_store = settings_store
+        self.graph_store = graph_store
         self.runtimes = runtimes
         self.notifications = notifications
         self.provider_service = provider_service
@@ -137,6 +148,12 @@ class SettingsProposalService:
         finally:
             runtime.applying_proposal = False
         self.notify_changed(session_id)
+        if any(
+            result.status == "applied"
+            and isinstance(item.change, FolderInstructionsChange)
+            for item, result in zip(proposal.items, results)
+        ):
+            self.notifications.publish(Notification(type="graph-changed"))
         if any(
             result.status == "applied"
             and isinstance(
@@ -230,6 +247,7 @@ class SettingsProposalService:
     async def check(self, item: ProposalItem) -> tuple[LiveState, StaleItem | None]:
         settings = await self.settings_store.read()
         mcp = await read_mcp_access(self.plugin_service)
+        ledger = await self.graph_store.read()
         async with self.prompt_edit_lock:
             switches = await self.settings_store.get("agent.prompts")
             live = LiveState(
@@ -239,6 +257,7 @@ class SettingsProposalService:
                 catalog=(),
                 mcp=mcp,
                 terminal_available=self.terminal_available,
+                organization=ledger.organization,
             )
             return live, await asyncio.to_thread(find_stale, item, live)
 
@@ -262,6 +281,8 @@ class SettingsProposalService:
                 await self.prompt_overrides_service.set_enabled(
                     change.path, change.enabled
                 )
+            case FolderInstructionsChange():
+                return await self.write_folder_instructions(item, change)
             case McpAddServerChange():
                 draft = McpDraft(
                     name=change.name,
@@ -311,6 +332,35 @@ class SettingsProposalService:
                     ),
                     server.id,
                 )
+        return None
+
+    async def write_folder_instructions(
+        self, item: ProposalItem, change: FolderInstructionsChange
+    ) -> StaleItem | None:
+        """Re-check and save inside one graph transaction so concurrent edits cannot be clobbered."""
+        action = parse_organization_action(
+            {
+                "action": "set-folder-instructions",
+                "id": change.folder_id,
+                "instructions": change.instructions,
+            }
+        )
+        assert isinstance(item.snapshot, FolderInstructionsSnapshot)
+        async with self.graph_store.transaction() as ledger:
+            folder = next(
+                (f for f in ledger.organization.folders if f.id == change.folder_id),
+                None,
+            )
+            if folder is None:
+                return StaleItem({"deleted": True})
+            current_hash = (
+                None if folder.instructions is None else text_hash(folder.instructions)
+            )
+            if current_hash != item.snapshot.instructions_sha256:
+                return StaleItem(
+                    {"deleted": False, "instructions": folder.instructions}
+                )
+            apply_organization_action(ledger.organization, action, set())
         return None
 
     async def write_model_slot(self, change: ModelSlotChange) -> None:
@@ -381,6 +431,10 @@ def describe(item: ProposalItem) -> str:
         case PromptSwitchChange():
             position = "on" if change.enabled else "off"
             return f"switch the override of {change.path} {position}"
+        case FolderInstructionsChange():
+            assert isinstance(item.preview, FolderInstructionsPreview)
+            action = "clear" if not change.instructions.strip() else "set"
+            return f"{action} folder instructions for {item.preview.folder_path!r}"
         case McpAddServerChange():
             return f"add the MCP server {change.name!r}"
         case McpEditServerChange():
@@ -406,6 +460,17 @@ def describe_result(item: ProposalItem, result: OutcomeItem) -> str:
             current = result.current
             if item.snapshot.kind == "prompt" and isinstance(current, dict):
                 current = {key: v for key, v in current.items() if key != "text"}
+            elif item.snapshot.kind == "folder_instructions" and isinstance(
+                current, dict
+            ):
+                current = (
+                    {"deleted": True}
+                    if current.get("deleted")
+                    else {
+                        "deleted": False,
+                        "has_instructions": current.get("instructions") is not None,
+                    }
+                )
             return (
                 "not applied, because its target changed since you proposed it. "
                 f"Now: {json.dumps(current, ensure_ascii=False)}"

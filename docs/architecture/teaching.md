@@ -39,7 +39,7 @@ Frontend, `app/src/lib/`:
 
 | Folder | What it holds |
 |---|---|
-| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
+| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `folder-instructions-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
 | `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING `markdown-input.svelte` field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte` (thinking as rendered Markdown), `conclude-card.svelte` with `metadata-popover.svelte` |
 | `questions/` | `question-dock.svelte` (replaces the composer while a question is pending; its fields are `markdown-input.svelte`), `answered-card.svelte` (answers and thinking render through `learner-markdown.svelte`), `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte`; adaptive layout in `question-layout.svelte.ts` (shared by pending and answered cards), `dock-switch.ts` (reading position and focus), `dock-height.ts` (the dock's height budget: caps the areas to the transcript's height, else scrolls the whole card) |
 | `stations/` | the Station Practice page: `stations-page.svelte` (lessons list, plan, states), `station-card.svelte`, `stations.svelte.ts` (`StationsState`: reads, refetch on `verstehen:graph-changed` and `verstehen:sessions-changed`, a slower older response never wins), `practice-launch.svelte.ts` (`PracticeLaunch`: models, setup dialog, one request id per attempt, `stashOpening`, navigate), `stations.ts` (labels and the launch payload) |
@@ -140,9 +140,12 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   both numbered `chat/*.md` fragments and `guide.md`.
 - **Settings proposals**: `propose_settings_change`
   writes nothing. It refuses changes outside the allowlist in code, validates the rest against the
-  live settings, saved catalog, prompt fragments, and MCP servers, and returns `{summary, items}`
+  live settings, saved catalog, prompt fragments, folder organization, and MCP servers, and returns `{summary, items}`
   as the tool result's metadata (streamed live), each item with its `change`, a `snapshot` of what
-  it replaces, and a card `preview`. `read_mcp_servers` returns environment variable names only,
+  it replaces, and a card `preview`. `folder_instructions` proposes setting, updating, or clearing a
+  sidebar folder's Markdown instructions (read via `list_sessions_and_folders`, which includes saved
+  `instructions` when set), re-checks the folder hash inside a `GraphStore` transaction on apply,
+  and publishes `graph-changed`. `read_mcp_servers` returns environment variable names only,
   and describes only tools that some agent has selected. `chat/hidden_args.py` shows secret MCP
   argument values (`--token x`, `--api-key=x`, and so on) as `<hidden>` in that listing, in
   proposals, and in stale outcomes; an edit must keep each placeholder, and apply restores it.

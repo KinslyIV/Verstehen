@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from verstehen.graph.snapshot import notes_label
 from verstehen.store.graph import (
+    MAX_FOLDER_INSTRUCTIONS,
     GraphLedger,
     SourceFolder,
     SourceOrganization,
@@ -76,9 +77,6 @@ def source_directory(ledger: GraphLedger, sessions: list[Session]) -> SourceDire
         sources=list(entries.values()),
         revision=ledger.revision,
     )
-
-
-MAX_FOLDER_INSTRUCTIONS = 10_000
 
 
 class OrganizationAction(BaseModel):

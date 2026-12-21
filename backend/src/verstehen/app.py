@@ -628,6 +628,7 @@ def create_app(
                 sessions_store,
                 entries_store,
                 settings_store,
+                graph_store,
                 runtimes,
                 notifications,
                 provider_service,

@@ -401,3 +401,69 @@ test('a_stale_math_symbol_item_reports_its_current_value', async () => {
 	await expect.element(screen.getByText('Now: models (\\models) (satisfies)')).toBeVisible();
 	expect(api.announceSavedSettings).not.toHaveBeenCalled();
 });
+
+const folderInstructions = item(
+	'item-1',
+	{ type: 'folder_instructions', folder_id: 'f_phys', instructions: 'Use SI units.\nBe concise.' },
+	{
+		kind: 'folder_instructions',
+		folder_path: 'Physics',
+		current: null,
+		proposed: 'Use SI units.\nBe concise.'
+	}
+);
+
+test('a_folder_instructions_item_shows_diff_and_announces_graph_changed_on_apply', async () => {
+	vi.mocked(api.applySettingsProposal).mockResolvedValueOnce(
+		outcome([{ id: 'item-1', status: 'applied' }])
+	);
+	const onGraphChanged = vi.fn();
+	window.addEventListener('verstehen:graph-changed', onGraphChanged);
+	try {
+		const screen = await render(SettingsProposalCard, {
+			result: proposal([folderInstructions]),
+			sessionId: 's1'
+		});
+		await expect.element(screen.getByText('Set folder instructions: Physics')).toBeVisible();
+		await screen.getByText('Changes to folder instructions (+2 −0 lines)').click();
+		const diff = screen.getByTestId('settings-proposal-diff');
+		await expect.element(diff).toBeVisible();
+		expect(diff.element().querySelectorAll('[data-diff="added"]').length).toBe(2);
+		expect(diff.element().querySelectorAll('[data-diff="removed"]').length).toBe(0);
+
+		await screen.getByRole('button', { name: 'Apply' }).click();
+		await vi.waitFor(() => expect(onGraphChanged).toHaveBeenCalledTimes(1));
+	} finally {
+		window.removeEventListener('verstehen:graph-changed', onGraphChanged);
+	}
+});
+
+test('a_stale_folder_instructions_item_reports_edited_or_deleted_folder', async () => {
+	vi.mocked(api.applySettingsProposal).mockResolvedValueOnce(
+		outcome([
+			{
+				id: 'item-1',
+				status: 'stale',
+				current: { deleted: false, instructions: 'Edited manually.' }
+			}
+		])
+	);
+	const edited = await render(SettingsProposalCard, {
+		result: proposal([folderInstructions]),
+		sessionId: 's1'
+	});
+	await edited.getByRole('button', { name: 'Apply' }).click();
+	await expect.element(edited.getByText('Now: custom instructions')).toBeVisible();
+	await edited.getByText('Text now in use').click();
+	await expect.element(edited.getByText('Edited manually.')).toBeVisible();
+
+	vi.mocked(api.applySettingsProposal).mockResolvedValueOnce(
+		outcome([{ id: 'item-1', status: 'stale', current: { deleted: true } }])
+	);
+	const deleted = await render(SettingsProposalCard, {
+		result: proposal([folderInstructions]),
+		sessionId: 's1'
+	});
+	await deleted.getByRole('button', { name: 'Apply' }).click();
+	await expect.element(deleted.getByText('Now: the folder no longer exists')).toBeVisible();
+});

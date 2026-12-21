@@ -20,8 +20,9 @@ from verstehen.teaching.practice.healing import resolve_target_id
 from verstehen.teaching.tool_schema import TeachingToolSchema
 
 LIST_SESSIONS_AND_FOLDERS_DESCRIPTION = (
-    "List the folder hierarchy and sessions, optionally filtered by session kind "
-    "('teach', 'practice', 'chat', 'code') or folder_id (includes sessions in that folder subtree)."
+    "List the folder hierarchy (including each folder's saved instructions when set) and sessions, "
+    "optionally filtered by session kind ('teach', 'practice', 'chat', 'code') or folder_id "
+    "(includes sessions in that folder subtree)."
 )
 LIST_GRAPH_NODES_DESCRIPTION = (
     "Search and list propositions in the learner's knowledge graph, optionally filtered by "
@@ -110,6 +111,11 @@ def knowledge_tools(
                 "name": f.name,
                 "parent_id": f.parent_id,
                 "path": paths.get(f.id, f.name),
+                **(
+                    {"instructions": f.instructions}
+                    if f.instructions is not None
+                    else {}
+                ),
             }
             for f in org.folders
             if subtree is None or f.id in subtree

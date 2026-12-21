@@ -217,7 +217,7 @@ import json
 import sys
 from pathlib import Path
 from verstehen.store.database import open_database
-from verstehen.store.graph import GraphChain, GraphNode, GraphStore, NotesSource, ProvenancePoint, timestamp
+from verstehen.store.graph import GraphChain, GraphNode, GraphStore, NotesSource, ProvenancePoint, SourceFolder, timestamp
 
 async def main():
     spec = json.loads(Path(sys.argv[2]).read_text())
@@ -229,6 +229,8 @@ async def main():
                 ledger.chains.append(GraphChain(id=chain["id"], premises=chain["premises"], conclusion=chain["conclusion"], provenance=[ProvenancePoint(session_id=chain["session"])]))
             for source in spec.get("sources", []):
                 ledger.sources.append(NotesSource(id=source["id"], file_path=source["file_path"], imported_at=timestamp()))
+            for folder in spec.get("folders", []):
+                ledger.organization.folders.append(SourceFolder(id=folder["id"], name=folder["name"], parent_id=folder.get("parent_id"), created_at=timestamp(), instructions=folder.get("instructions")))
 
 asyncio.run(main())
 `;
@@ -286,6 +288,7 @@ export interface GraphSeed {
 	}[];
 	chains: { id: string; premises: string[]; conclusion: string; session: string }[];
 	sources?: { id: string; file_path: string }[];
+	folders?: { id: string; name: string; parent_id?: string | null; instructions?: string | null }[];
 }
 
 interface SharedPreview {

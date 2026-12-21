@@ -74,7 +74,9 @@ PROPOSE_SETTINGS_DESCRIPTION = (
     "Propose changes to Verstehen settings. Writes nothing: the learner gets a card with one "
     "checkbox per change and applies or dismisses it, and you learn the outcome from a later "
     "message. Only these can be proposed: lesson behavior and tools settings, the strong, "
-    "cheap, and vision model slots, prompt override text or its switch, custom Notes math symbols "
+    "cheap, and vision model slots, prompt override text or its switch, folder instructions "
+    "(folder_instructions to set, update, or clear a sidebar folder's Markdown instructions), "
+    "custom Notes math symbols "
     "(math_symbol_set to add or update {name, latex, aliases}, math_symbol_remove to remove a "
     "custom {latex}), and (desktop app "
     "only) adding an MCP server, editing its command, arguments, or environment, and "
@@ -407,6 +409,7 @@ async def chat_tools(
         settings = await settings_store.read()
         catalog = await read_catalog()
         mcp = await read_mcp_access()
+        ledger = await read_ledger()
         async with prompt_edit_lock:
             switches = await settings_store.get("agent.prompts")
             live = LiveState(
@@ -416,6 +419,7 @@ async def chat_tools(
                 catalog=catalog,
                 mcp=mcp,
                 terminal_available=terminal_available,
+                organization=ledger.organization,
             )
             try:
                 proposal = await asyncio.to_thread(
