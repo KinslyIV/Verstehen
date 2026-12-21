@@ -298,6 +298,8 @@ def test_every_built_in_tool_name_is_reserved():
     files = file_tools(settings, Path("."), accepts_images=True)
     graph = prober_graph_tools(Mock(), Mock())
     jobs = job_tools(dispatcher, ToolSettings())
+    from verstehen.session.syllabi import mark_syllabus_block_done_tool
+
     extra = (
         *files,
         *graph,
@@ -306,6 +308,7 @@ def test_every_built_in_tool_name_is_reserved():
         plan_tool(lambda tree: None),
         show_image_tool(settings, Path(".")),
         graph_proposal_tool(Mock(), "s1"),
+        mark_syllabus_block_done_tool(AsyncMock()),
     )
     from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
 

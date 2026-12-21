@@ -84,6 +84,20 @@ export type TerminalAgent = components['schemas']['TerminalAgent'];
 export type PaneKind = TerminalAgent['kind'];
 export type ReconciledLayout = components['schemas']['ReconciledLayout'];
 export type ProposalOutcome = components['schemas']['ProposalOutcome'];
+export type SyllabusList = components['schemas']['SyllabusList'];
+export type FolderSyllabusView = components['schemas']['FolderSyllabusView'];
+export type SyllabusBlockView = components['schemas']['SyllabusBlockView'];
+export type SyllabusBlock = components['schemas']['SyllabusBlock'];
+export type SyllabusBlockPatch = components['schemas']['SyllabusBlockPatch'];
+export type SyllabusSaveInput = components['schemas']['SyllabusSaveInput'];
+export type SyllabusLaunchInput = components['schemas']['SyllabusLaunchInput'];
+export type SyllabusLaunchResult = components['schemas']['SyllabusLaunchResult'];
+export type CoverageReport = components['schemas']['CoverageReport'];
+export type BlockCoverage = components['schemas']['BlockCoverage'];
+export type ObjectiveCoverage = components['schemas']['ObjectiveCoverage'];
+export type ResolvedConcept = components['schemas']['ResolvedConcept'];
+export type ResolvedSession = components['schemas']['ResolvedSession'];
+export type SyllabusBlockLink = components['schemas']['SyllabusBlockLink'];
 export type SessionFilesState = components['schemas']['SessionFilesState'];
 export type AttachedItem = components['schemas']['AttachedItem'];
 export type InheritedItem = components['schemas']['InheritedItem'];
@@ -483,7 +497,7 @@ export async function abortSession(id: string): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/abort`, { method: 'POST' });
 }
 
-const proposalPath = (id: string, kind: 'settings' | 'graph', toolCallId: string) =>
+const proposalPath = (id: string, kind: 'settings' | 'graph' | 'syllabus', toolCallId: string) =>
 	`${sessionPath(id)}/${kind}-proposals/${encodeURIComponent(toolCallId)}`;
 export async function applySettingsProposal(
 	id: string,
@@ -517,6 +531,62 @@ export async function dismissGraphProposal(
 	toolCallId: string
 ): Promise<ProposalOutcome> {
 	return requestJson(`${proposalPath(id, 'graph', toolCallId)}/dismiss`, { method: 'POST' });
+}
+
+export async function applySyllabusProposal(
+	id: string,
+	toolCallId: string
+): Promise<ProposalOutcome> {
+	return requestJson(`${proposalPath(id, 'syllabus', toolCallId)}/apply`, { method: 'POST' });
+}
+export async function dismissSyllabusProposal(
+	id: string,
+	toolCallId: string
+): Promise<ProposalOutcome> {
+	return requestJson(`${proposalPath(id, 'syllabus', toolCallId)}/dismiss`, { method: 'POST' });
+}
+
+const syllabusPath = (folderId: string) => `/api/folders/${encodeURIComponent(folderId)}/syllabus`;
+export async function listSyllabi(signal?: AbortSignal): Promise<string[]> {
+	return (await requestJson<SyllabusList>('/api/syllabi', { signal })).folder_ids;
+}
+export async function getFolderSyllabus(
+	folderId: string,
+	signal?: AbortSignal
+): Promise<FolderSyllabusView | null> {
+	return requestJson(syllabusPath(folderId), { signal });
+}
+export async function saveFolderSyllabus(
+	folderId: string,
+	input: SyllabusSaveInput
+): Promise<FolderSyllabusView> {
+	return requestJson(syllabusPath(folderId), { method: 'PUT', json: input });
+}
+export async function deleteFolderSyllabus(folderId: string): Promise<void> {
+	await requestSettled(syllabusPath(folderId), { method: 'DELETE' });
+}
+export async function patchSyllabusBlock(
+	folderId: string,
+	blockId: string,
+	patch: SyllabusBlockPatch
+): Promise<FolderSyllabusView> {
+	return requestJson(`${syllabusPath(folderId)}/blocks/${encodeURIComponent(blockId)}`, {
+		method: 'PATCH',
+		json: patch
+	});
+}
+export async function launchSyllabusBlock(
+	folderId: string,
+	blockId: string,
+	input: SyllabusLaunchInput
+): Promise<SyllabusLaunchResult> {
+	return requestJson(`${syllabusPath(folderId)}/blocks/${encodeURIComponent(blockId)}/launch`, {
+		method: 'POST',
+		json: input
+	});
+}
+export async function checkSyllabusCoverage(folderId: string): Promise<FolderSyllabusView> {
+	return requestJson(`${syllabusPath(folderId)}/coverage`, { method: 'POST' });
 }
 
 /** Decode complete SSE frames across arbitrary UTF-8 and network boundaries. */

@@ -6,7 +6,6 @@
 	import { onDestroy, onMount, type Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import type { PathnameWithSearchOrHash } from '$app/types';
 	import { page } from '$app/state';
 	import {
 		Activity,
@@ -81,6 +80,7 @@
 	let codeFilesAvailable = $state(false);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
 	const onStations = $derived(page.route.id === '/(lesson)/stations');
+	const onSyllabus = $derived(page.route.id === '/(lesson)/folder/[id]/syllabus');
 	const newSessionHref = (mode: NewSessionMode) =>
 		`${resolve('/(lesson)/session/new')}${newSessionQuery(mode)}`;
 	const libraryLinks = $derived([
@@ -101,7 +101,9 @@
 	]);
 	const onPluginView = $derived(page.route.id === '/(lesson)/plugin/[id]/[view]');
 	const onSession = $derived(page.route.id === '/(lesson)/session/[id]');
-	const inSession = $derived(onSession || (!onGraph && !onStations && !onPluginView && !!watched));
+	const inSession = $derived(
+		onSession || (!onGraph && !onStations && !onSyllabus && !onPluginView && !!watched)
+	);
 	const isCodeSession = $derived(watched?.isCode ?? false);
 	const codePanelAllowed = $derived(desktopClient && codeFilesAvailable);
 	const sessionFiles = $derived(
@@ -127,7 +129,7 @@
 		tabs.some((tab) => tab.value === activeTab) ? activeTab : (tabs[0]?.value ?? 'plan')
 	);
 	const noPanel = $derived(
-		onGraph || onStations || onPluginView || (isCodeSession && !codePanelAllowed)
+		onGraph || onStations || onSyllabus || onPluginView || (isCodeSession && !codePanelAllowed)
 	);
 	const shownPhoneTab = $derived(
 		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
@@ -142,11 +144,13 @@
 			? 'Knowledge graph'
 			: onStations
 				? 'Station Practice'
-				: onPluginView
-					? (pluginViewName ?? '')
-					: page.params.id
-						? (watched?.record?.title ?? '')
-						: 'New session'
+				: onSyllabus
+					? 'Syllabus'
+					: onPluginView
+						? (pluginViewName ?? '')
+						: page.params.id
+							? (watched?.record?.title ?? '')
+							: 'New session'
 	);
 	const topBarSurface = $derived<ActionSurface | undefined>(
 		onPluginView
@@ -273,9 +277,8 @@
 		if (!willUnload && to) {
 			void saveBeforeLeaving().then((saved) => {
 				if (saved)
-					void goto(
-						resolve((to.url.pathname + to.url.search + to.url.hash) as PathnameWithSearchOrHash)
-					);
+					// eslint-disable-next-line svelte/no-navigation-without-resolve
+					void goto(to.url.pathname + to.url.search + to.url.hash);
 			});
 		}
 	});
@@ -586,9 +589,13 @@
 								</div>
 							{/if}
 						{:else}
-							{#if onPluginView || onStations}<span
+							{#if onPluginView || onStations || onSyllabus}<span
 									class="px-2 text-sm font-medium"
-									data-testid={onStations ? 'stations-title' : 'plugin-view-title'}
+									data-testid={onStations
+										? 'stations-title'
+										: onSyllabus
+											? 'syllabus-route-title'
+											: 'plugin-view-title'}
 								>
 									{heading}
 								</span>{/if}

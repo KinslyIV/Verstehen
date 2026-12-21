@@ -14,6 +14,22 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Folder Syllabus ([plan](plans/folder-syllabus.md)):**
+
+- **Built into Verstehen and attached to sidebar folders** (`folder_syllabi` table, migration
+  `0030_folder_syllabi.sql`, synced across paired devices). LearnHarness has no built-in syllabus
+  feature (community plugins Roadmap and ExamHarness use separate views). Consequence: paired
+  servers must update before sync resumes; syllabi share each folder's existing files, instructions,
+  and graph filter.
+- **Proposal cards detect staleness by structural fingerprint**: `propose_syllabus` hashes the
+  folder's current syllabus structure and returns a `stale` outcome if it changed before Apply,
+  instead of silently overwriting newer blocks.
+- **On-demand coverage check uses the `cheap` model slot** (`syllabusCoverage`) and invalidates
+  when blocks, objectives, manually linked concepts, or graph revision change.
+- **No exam mode, marking engine, exam generator, or mastery/recency/retention math.** Teaching and
+  Practice sessions launched from a block receive the block brief and only `mark_syllabus_block_done`
+  (no note-appending tool); unlinking a session revokes its brief and completion permission.
+
 **Permanent rewind ([plan](plans/revert-chat-answers.md)):**
 
 - **A rewind syncs as one change that lists the deleted ids** (entity `rewind`, table

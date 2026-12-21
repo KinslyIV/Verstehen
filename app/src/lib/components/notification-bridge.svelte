@@ -14,6 +14,8 @@
 		if (event.type === 'jobs-changed') announce('verstehen:jobs-changed', event.session_id);
 		else if (event.type === 'graph-changed') announce('verstehen:graph-changed', event.revision);
 		else if (event.type === 'extractions-changed') announce('verstehen:extractions-changed');
+		else if (event.type === 'syllabus-changed')
+			announce('verstehen:syllabus-changed', event.folder_id);
 		else if (event.type === 'side-chats-changed')
 			announce('verstehen:side-chats-changed', event.session_id);
 		else if (
@@ -34,6 +36,7 @@
 		announce('verstehen:side-chats-changed', '');
 		announce('verstehen:graph-changed');
 		announce('verstehen:extractions-changed');
+		announce('verstehen:syllabus-changed', '');
 		plugins.resync();
 	}
 
