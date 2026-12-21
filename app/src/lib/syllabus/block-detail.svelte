@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import {
 		BookOpen,
+		ChevronDown,
 		Dumbbell,
 		Link2,
 		LoaderCircle,
@@ -14,6 +15,7 @@
 	} from '@lucide/svelte';
 	import type { BlockCoverage, SyllabusBlockView } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { BlockSplitter } from '#lib/markdown/blocks.js';
 	import MarkdownBlock from '#lib/markdown/markdown-block.svelte';
 	import { transformSettledMathDelimiters } from '#lib/markdown/math-delims.js';
@@ -65,12 +67,13 @@
 	);
 	const targetDate = $derived(formatShortDate(block.target_date));
 	const priority = $derived(block.priority ? PRIORITY_META[block.priority] : undefined);
+	const currentStatus = $derived(STATUS_META[block.status]);
 	const launchKey = (kind: 'teach' | 'practice', objective?: string) =>
 		`${block.id}:${kind}:${objective ?? ''}`;
 </script>
 
 <div class="flex flex-col gap-5 p-4 md:p-5" data-testid="syllabus-block-detail">
-	<div class="space-y-2">
+	<div class="space-y-2.5">
 		<div class="flex items-start justify-between gap-2">
 			<div class="min-w-0 space-y-1">
 				<h2
@@ -79,33 +82,9 @@
 				>
 					{block.title}
 				</h2>
-				<div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-					{#if block.sources}
-						<span class="rounded border bg-muted/30 px-1.5 py-0.5 text-foreground/80">
-							{block.sources}
-						</span>
-					{/if}
-					{#if block.optional}
-						<span
-							class="rounded border border-dashed px-1.5 py-0.5 text-[10px] font-medium uppercase"
-						>
-							Optional
-						</span>
-					{/if}
-					{#if priority}
-						<span
-							class={cn(
-								'rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase',
-								priority.badgeClass
-							)}
-						>
-							{priority.label}
-						</span>
-					{/if}
-					{#if targetDate}
-						<span class="tabular-nums">Target: {targetDate}</span>
-					{/if}
-				</div>
+				{#if block.sources}
+					<p class="text-xs leading-relaxed text-muted-foreground">{block.sources}</p>
+				{/if}
 			</div>
 			<div class="flex shrink-0 items-center gap-1">
 				<Button
@@ -146,25 +125,63 @@
 			</div>
 		</div>
 
-		<div class="flex flex-wrap gap-1.5" role="group" aria-label="Block status">
-			{#each BLOCK_STATUSES as status (status)}
-				{@const meta = STATUS_META[status]}
-				<button
-					type="button"
-					data-testid="block-status-{status}"
-					aria-pressed={block.status === status}
-					onclick={() => void onstatus(status)}
+		<div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<button
+							{...props}
+							type="button"
+							data-testid="block-status-trigger"
+							data-status={block.status}
+							aria-label="Block status: {currentStatus.label}"
+							class={cn(
+								'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition-colors',
+								currentStatus.badgeClass
+							)}
+						>
+							<span aria-hidden="true">{currentStatus.glyph}</span>
+							{currentStatus.label}
+							<ChevronDown class="size-3 opacity-70" aria-hidden="true" />
+						</button>
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="start">
+					{#each BLOCK_STATUSES as status (status)}
+						{@const meta = STATUS_META[status]}
+						<DropdownMenu.Item
+							data-testid="block-status-{status}"
+							onclick={() => void onstatus(status)}
+						>
+							<span class="w-3.5 text-center text-muted-foreground" aria-hidden="true">
+								{meta.glyph}
+							</span>
+							<span class="flex-1">{meta.label}</span>
+							{#if block.status === status}
+								<span class="text-[10px] text-muted-foreground">Current</span>
+							{/if}
+						</DropdownMenu.Item>
+					{/each}
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+			{#if block.optional}
+				<span class="rounded border border-dashed px-1.5 py-0.5 text-[10px] font-medium uppercase">
+					Optional
+				</span>
+			{/if}
+			{#if priority}
+				<span
 					class={cn(
-						'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors',
-						block.status === status
-							? meta.badgeClass
-							: 'border-border bg-background text-muted-foreground hover:bg-accent/40 hover:text-foreground'
+						'rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase',
+						priority.badgeClass
 					)}
 				>
-					<span aria-hidden="true">{meta.glyph}</span>
-					{meta.label}
-				</button>
-			{/each}
+					{priority.label}
+				</span>
+			{/if}
+			{#if targetDate}
+				<span class="tabular-nums">Target: {targetDate}</span>
+			{/if}
 		</div>
 
 		<div class="flex flex-wrap gap-2 pt-1">
@@ -224,45 +241,48 @@
 	{#if (block.objectives ?? []).length > 0}
 		<section class="space-y-2" aria-label="Learning objectives">
 			<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Objectives</h3>
-			<ul class="space-y-1.5">
+			<ul class="space-y-2">
 				{#each block.objectives ?? [] as objective (objective)}
 					{@const objCov = findObjectiveCoverage(blockCoverage, objective)}
-					<li
-						class="space-y-1.5 rounded-lg border bg-card/60 px-3 py-2 text-xs"
-						data-testid="block-objective"
-					>
-						<div class="flex items-start justify-between gap-2">
-							<span class="min-w-0 flex-1 text-foreground">{objective}</span>
-							{#if objCov}
-								<span
-									class={cn(
-										'shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase',
-										COVERAGE_META[objCov.status].badgeClass
-									)}
+					<li class="flex items-start gap-2 text-xs leading-relaxed" data-testid="block-objective">
+						<span
+							aria-hidden="true"
+							class="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground/50"
+						></span>
+						<div class="min-w-0 flex-1 space-y-1">
+							<div class="flex items-start justify-between gap-2">
+								<span class="min-w-0 flex-1 text-foreground">{objective}</span>
+								{#if objCov}
+									<span
+										class={cn(
+											'shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase',
+											COVERAGE_META[objCov.status].badgeClass
+										)}
+									>
+										{COVERAGE_META[objCov.status].label}
+									</span>
+								{/if}
+							</div>
+							{#if objCov?.reason}
+								<p class="text-muted-foreground">{objCov.reason}</p>
+							{/if}
+							{#if objCov && (objCov.status === 'partial' || objCov.status === 'missing')}
+								<Button
+									variant="outline"
+									size="xs"
+									disabled={busy}
+									data-testid="objective-learn-this"
+									onclick={() => onlaunch('teach', objective)}
 								>
-									{COVERAGE_META[objCov.status].label}
-								</span>
+									{#if launching === launchKey('teach', objective)}
+										<LoaderCircle class="size-3 animate-spin" aria-hidden="true" />
+									{:else}
+										<Sparkles class="size-3" aria-hidden="true" />
+									{/if}
+									Learn this
+								</Button>
 							{/if}
 						</div>
-						{#if objCov?.reason}
-							<p class="text-muted-foreground">{objCov.reason}</p>
-						{/if}
-						{#if objCov && (objCov.status === 'partial' || objCov.status === 'missing')}
-							<Button
-								variant="outline"
-								size="xs"
-								disabled={busy}
-								data-testid="objective-learn-this"
-								onclick={() => onlaunch('teach', objective)}
-							>
-								{#if launching === launchKey('teach', objective)}
-									<LoaderCircle class="size-3 animate-spin" aria-hidden="true" />
-								{:else}
-									<Sparkles class="size-3" aria-hidden="true" />
-								{/if}
-								Learn this
-							</Button>
-						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -272,7 +292,9 @@
 	{#if noteBlocks.length > 0}
 		<section class="space-y-1.5" aria-label="Notes">
 			<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Notes</h3>
-			<div class="markdown rounded-lg border bg-card/40 px-3 py-2 text-sm leading-6">
+			<div
+				class="markdown border-l-2 border-border pl-3 text-xs leading-relaxed text-foreground/90"
+			>
 				{#each noteBlocks as source, index (index)}
 					<MarkdownBlock {source} mathTransformed streaming={false} />
 				{/each}

@@ -133,7 +133,7 @@ export function formatShortDate(isoDate: string | null | undefined): string | nu
 
 function escapeMermaidLabel(raw: string): string {
 	const cleaned = raw.replace(/\s+/g, ' ').replaceAll('"', "'").replaceAll('`', "'").trim();
-	const capped = cleaned.length > 42 ? `${cleaned.slice(0, 39)}…` : cleaned;
+	const capped = cleaned.length > 56 ? `${cleaned.slice(0, 53)}…` : cleaned;
 	return capped;
 }
 

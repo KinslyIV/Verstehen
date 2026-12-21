@@ -13,6 +13,7 @@
 	import {
 		refreshNotesFolders,
 		reloadOpenNotes,
+		remapFolderNotePaths,
 		settleOpenNotes
 	} from '#lib/files/notes.svelte.js';
 
@@ -72,8 +73,11 @@
 				error = 'Save or resolve your open notes before moving them.';
 				return;
 			}
+			const previousPath = collection?.path;
 			moveTarget = null;
-			adopt(await moveNotesFolder(target), `Your notes were moved to ${target}.`, reloadOpenNotes);
+			const moved = await moveNotesFolder(target);
+			if (previousPath) remapFolderNotePaths(previousPath, moved.path);
+			adopt(moved, `Your notes were moved to ${target}.`, reloadOpenNotes);
 		});
 </script>
 

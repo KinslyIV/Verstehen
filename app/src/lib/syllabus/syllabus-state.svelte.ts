@@ -52,11 +52,12 @@ export class SyllabusState {
 	private readAbort: AbortController | undefined;
 	private requestSeq = 0;
 
-	readonly folderName = $derived.by(() => {
+	readonly resolvedFolderName = $derived.by(() => {
 		if (this.syllabus?.folder_name) return this.syllabus.folder_name;
-		const folder = this.directory?.organization.folders?.find((item) => item.id === this.folderId);
-		return folder?.name ?? this.folderId;
+		return this.directory?.organization.folders?.find((item) => item.id === this.folderId)?.name;
 	});
+
+	readonly folderName = $derived(this.resolvedFolderName ?? this.folderId);
 
 	readonly selectedBlock = $derived.by(() => {
 		const blocks = this.syllabus?.blocks ?? [];

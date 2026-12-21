@@ -9,13 +9,15 @@ from pydantic import BaseModel
 from verstehen.api.deps import (
     get_extraction_service,
     get_note_edit_service,
-    get_note_picker,
     get_notes_collection,
     get_session_notes_service,
 )
 from verstehen.api.graph import ImportResult, import_notes_result
 from verstehen.api.session_files import (
     CONTENT_HEADERS,
+    PICKER_UNAVAILABLE,
+    FolderFilesServiceDependency,
+    NotePickerDependency,
     PickedFolderPath,
     SessionFilesServiceDependency,
 )
@@ -41,20 +43,18 @@ from verstehen.session.notes import (
     SessionNotesService,
 )
 from verstehen.session.notes_collection import NotesCollection, NotesCollectionInfo
+from verstehen.session.results import Refused
 from verstehen.store.session_notes import SessionNotesState
 from verstehen.teaching.images import MAX_IMAGE_BYTES
-from verstehen.terminal.folder_picker import NotePicker
 
 SessionNotesServiceDependency = Annotated[
     SessionNotesService, Depends(get_session_notes_service)
 ]
 NotesCollectionDependency = Annotated[NotesCollection, Depends(get_notes_collection)]
-NotePickerDependency = Annotated[NotePicker | None, Depends(get_note_picker)]
 NoteEditServiceDependency = Annotated[NoteEditService, Depends(get_note_edit_service)]
 ExtractionServiceDependency = Annotated[
     ExtractionService, Depends(get_extraction_service)
 ]
-PICKER_UNAVAILABLE = "Native note dialogs are only available in the desktop app."
 
 router = APIRouter(
     prefix="/api/files/notes",
@@ -79,10 +79,34 @@ class NotePath(BaseModel):
     path: str
 
 
+class ExtractNoteInput(NotePath):
+    folder_id: str | None = None
+
+
 class NewNoteInFolder(BaseModel):
-    session_id: str
+    session_id: str | None = None
+    folder_id: str | None = None
     directory: str
     name: str
+
+
+async def _note_folder_roots(
+    body: NewNoteInFolder,
+    session_files_service: SessionFilesServiceDependency,
+    folder_files_service: FolderFilesServiceDependency,
+):
+    if (body.session_id is None) == (body.folder_id is None):
+        require_accepted(
+            Refused(400, {"error": "Provide either session_id or folder_id."})
+        )
+    if body.folder_id is not None:
+        return require_accepted(
+            await folder_files_service.note_folder_roots(body.folder_id)
+        )
+    assert body.session_id is not None
+    return require_accepted(
+        await session_files_service.note_folder_roots(body.session_id)
+    )
 
 
 @router.post("/create", response_model=NotePath)
@@ -90,11 +114,10 @@ async def create_note_in_folder(
     body: NewNoteInFolder,
     notes_service: SessionNotesServiceDependency,
     session_files_service: SessionFilesServiceDependency,
+    folder_files_service: FolderFilesServiceDependency,
 ):
-    """Create an empty Markdown note in the session's folders or My notes unless it exists."""
-    roots = require_accepted(
-        await session_files_service.note_folder_roots(body.session_id)
-    )
+    """Create an empty Markdown note in the owner's folders or My notes unless it exists."""
+    roots = await _note_folder_roots(body, session_files_service, folder_files_service)
     return NotePath(
         path=require_accepted(
             await notes_service.create_in_folder(body.directory, body.name, roots)
@@ -107,11 +130,10 @@ async def create_notes_folder(
     body: NewNoteInFolder,
     notes_service: SessionNotesServiceDependency,
     session_files_service: SessionFilesServiceDependency,
+    folder_files_service: FolderFilesServiceDependency,
 ):
-    """Create an empty folder named `name` in the session's folders or My notes."""
-    roots = require_accepted(
-        await session_files_service.note_folder_roots(body.session_id)
-    )
+    """Create an empty folder named `name` in the owner's folders or My notes."""
+    roots = await _note_folder_roots(body, session_files_service, folder_files_service)
     return NotePath(
         path=require_accepted(
             await notes_service.create_folder(body.directory, body.name, roots)
@@ -246,14 +268,21 @@ async def save_note_image(
 
 @router.post("/extract", response_model=ImportResult)
 async def extract_note(
-    body: NotePath,
+    body: ExtractNoteInput,
     notes_service: SessionNotesServiceDependency,
     extraction_service: ExtractionServiceDependency,
+    folder_files_service: FolderFilesServiceDependency,
 ):
     """Send the note as saved on disk to the notes importer; nothing else extracts notes."""
+    if body.folder_id is not None:
+        require_accepted(await folder_files_service.check_folder(body.folder_id))
     source = require_accepted(await notes_service.extraction_source(body.path))
     return await import_notes_result(
-        extraction_service, 0, source.name, NotesFile(text=source.text)
+        extraction_service,
+        0,
+        source.name,
+        NotesFile(text=source.text),
+        folder_id=body.folder_id,
     )
 
 

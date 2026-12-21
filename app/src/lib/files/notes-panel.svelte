@@ -80,8 +80,15 @@
 		void notes.load();
 		void files?.refresh();
 		const refresh = () => void files?.refresh();
-		window.addEventListener(NOTES_COLLECTION_CHANGED, refresh);
-		return () => window.removeEventListener(NOTES_COLLECTION_CHANGED, refresh);
+		const events = [
+			NOTES_COLLECTION_CHANGED,
+			'verstehen:folder-files-changed',
+			'verstehen:graph-changed'
+		];
+		for (const event of events) window.addEventListener(event, refresh);
+		return () => {
+			for (const event of events) window.removeEventListener(event, refresh);
+		};
 	});
 
 	$effect(() => {
@@ -205,9 +212,9 @@
 			<Button variant="ghost" size="xs" onclick={() => notes.dismissExtract()}>Dismiss</Button>
 		</div>
 	{/if}
-	<div class="flex min-h-0 flex-1">
+	<div class="@container flex min-h-0 flex-1">
 		{#if files && notes.treeOpen}
-			<aside class="w-48 shrink-0 overflow-y-auto border-r">
+			<aside class="w-36 shrink-0 overflow-y-auto border-r @sm:w-48">
 				<NotesTree {files} {notes} />
 			</aside>
 		{/if}
@@ -260,7 +267,9 @@
 						Write notes in Markdown files on this computer. Your tutor doesn't read them; use
 						Extract to add a note to your knowledge graph.
 					</p>
-					<div class="flex gap-2">{@render pickButtons('outline', 'sm')}</div>
+					<div class="flex flex-wrap justify-center gap-2">
+						{@render pickButtons('outline', 'sm')}
+					</div>
 				</div>
 			{:else if draft}
 				<section class="relative min-h-0 flex-1" aria-label="Note">
@@ -306,6 +315,7 @@
 							{#key aiTarget}
 								<NoteAiPopover
 									sessionId={notes.sessionId}
+									ownerKind={notes.owner.kind}
 									path={draft.path}
 									source={aiTarget}
 									{canIncludeLesson}

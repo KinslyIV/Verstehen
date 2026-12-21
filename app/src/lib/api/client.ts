@@ -295,6 +295,30 @@ export async function detachFolderFile(id: string, path: string): Promise<Folder
 		method: 'DELETE'
 	});
 }
+export async function listFolderTree(
+	folderId: string,
+	root: string,
+	rel = '',
+	signal?: AbortSignal
+): Promise<TreeEntry[]> {
+	const query = `root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`;
+	return requestJson(`${folderFilesPath(folderId)}/tree?${query}`, { signal });
+}
+export const folderFileContentPrefix = (folderId: string) =>
+	`${folderFilesPath(folderId)}/content?path=`;
+/** The same-origin URL the viewer's `<img>` loads a folder file from. */
+export const folderFileContentUrl = (folderId: string, path: string, reloadToken = 0) =>
+	`${folderFileContentPrefix(folderId)}${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
+export async function readFolderFileText(
+	folderId: string,
+	path: string,
+	signal?: AbortSignal
+): Promise<string> {
+	return (await request(folderFileContentUrl(folderId, path), { signal })).text();
+}
+export async function revealFolderFile(folderId: string, path: string): Promise<void> {
+	await requestSettled(`${folderFilesPath(folderId)}/reveal`, { method: 'POST', json: { path } });
+}
 export async function listSessionFileTree(
 	id: string,
 	root: string,
@@ -333,29 +357,37 @@ export async function pickNewNote(): Promise<string | null> {
 	return (await requestJson<{ path: string | null }>(`${notesPath}/pick-new`, { method: 'POST' }))
 		.path;
 }
-/** Creates an empty Markdown note in one of the session's folders or My notes unless it exists. */
+export type NoteOwner = string | { sessionId?: string; folderId?: string };
+function ownerBody(owner: NoteOwner): { session_id?: string; folder_id?: string } {
+	if (typeof owner === 'string') return { session_id: owner };
+	return {
+		...(owner.sessionId ? { session_id: owner.sessionId } : {}),
+		...(owner.folderId ? { folder_id: owner.folderId } : {})
+	};
+}
+/** Creates an empty Markdown note in one of the owner's folders or My notes unless it exists. */
 export async function createNoteInFolder(
-	sessionId: string,
+	owner: NoteOwner,
 	directory: string,
 	name: string
 ): Promise<string> {
 	return (
 		await requestJson<{ path: string }>(`${notesPath}/create`, {
 			method: 'POST',
-			json: { session_id: sessionId, directory, name }
+			json: { ...ownerBody(owner), directory, name }
 		})
 	).path;
 }
-/** Creates an empty folder in one of the session's folders or My notes; an existing one is refused. */
+/** Creates an empty folder in one of the owner's folders or My notes; an existing one is refused. */
 export async function createNotesFolder(
-	sessionId: string,
+	owner: NoteOwner,
 	directory: string,
 	name: string
 ): Promise<string> {
 	return (
 		await requestJson<{ path: string }>(`${notesPath}/folders`, {
 			method: 'POST',
-			json: { session_id: sessionId, directory, name }
+			json: { ...ownerBody(owner), directory, name }
 		})
 	).path;
 }
@@ -412,8 +444,14 @@ export const NOTE_IMAGE_PREFIX = `${notesPath}/image?note=`;
 export const noteImageUrl = (note: string, src: string) =>
 	`${NOTE_IMAGE_PREFIX}${encodeURIComponent(note)}&src=${encodeURIComponent(src)}`;
 /** Extracts the note as saved on disk into the knowledge graph. */
-export async function extractNote(path: string): Promise<ImportResult> {
-	return requestJson(`${notesPath}/extract`, { method: 'POST', json: { path } });
+export async function extractNote(
+	path: string,
+	owner?: { sessionId?: string; folderId?: string }
+): Promise<ImportResult> {
+	return requestJson(`${notesPath}/extract`, {
+		method: 'POST',
+		json: { path, ...(owner?.folderId ? { folder_id: owner.folderId } : {}) }
+	});
 }
 export type NoteEditInput = components['schemas']['NoteEditInput'];
 export type NoteEditEvent = components['schemas']['NoteEditEvent'];

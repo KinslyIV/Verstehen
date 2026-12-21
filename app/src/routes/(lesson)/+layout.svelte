@@ -36,6 +36,8 @@
 	import { Tabs } from 'bits-ui';
 	import FilesPanel from '#lib/files/files-panel.svelte';
 	import NotesPanel from '#lib/files/notes-panel.svelte';
+	import type { SessionNotesController } from '#lib/files/notes.svelte.js';
+	import type { SessionFilesController } from '#lib/files/store.svelte.js';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -74,6 +76,9 @@
 	const tablet = $derived(layout.tier === 'tablet');
 	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
+	let folderFiles = $state.raw<SessionFilesController>();
+	let folderNotes = $state.raw<SessionNotesController>();
+	let folderHeading = $state<string>();
 	const renameHandler = (controller: SessionController) => (title: string) =>
 		controller.patchRecord({ title });
 	let codeControls = $state.raw<Snippet | null>(null);
@@ -116,20 +121,33 @@
 				: null
 	);
 	const sessionNotes = $derived(sessionFiles ? watched?.notes : null);
+	const activeFiles = $derived(
+		onSyllabus ? (desktopClient ? (folderFiles ?? null) : null) : sessionFiles
+	);
+	const activeNotes = $derived(
+		onSyllabus ? (desktopClient ? (folderNotes ?? null) : null) : sessionNotes
+	);
 	const tabs = $derived(
-		isCodeSession
-			? sessionFiles
+		onSyllabus
+			? activeFiles
 				? [filesTab, notesTab]
 				: []
-			: sessionFiles
-				? [...baseTabs, filesTab, notesTab]
-				: baseTabs
+			: isCodeSession
+				? sessionFiles
+					? [filesTab, notesTab]
+					: []
+				: sessionFiles
+					? [...baseTabs, filesTab, notesTab]
+					: baseTabs
 	);
 	const shownTab = $derived(
 		tabs.some((tab) => tab.value === activeTab) ? activeTab : (tabs[0]?.value ?? 'plan')
 	);
 	const noPanel = $derived(
-		onGraph || onStations || onSyllabus || onPluginView || (isCodeSession && !codePanelAllowed)
+		onGraph ||
+			onStations ||
+			onPluginView ||
+			(onSyllabus ? !activeFiles : isCodeSession && !codePanelAllowed)
 	);
 	const shownPhoneTab = $derived(
 		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
@@ -145,7 +163,7 @@
 			: onStations
 				? 'Station Practice'
 				: onSyllabus
-					? 'Syllabus'
+					? folderHeading || 'Syllabus'
 					: onPluginView
 						? (pluginViewName ?? '')
 						: page.params.id
@@ -191,10 +209,10 @@
 		else panelOpen = true;
 	}
 
-	function editInNotes(path: string) {
-		if (!sessionNotes) return;
+	function editInNotes(path: string, owner = activeNotes) {
+		if (!owner || owner !== activeNotes) return;
 		openTab('notes');
-		void sessionNotes.open(path);
+		void owner.open(path);
 	}
 
 	function openSideChatWithQuote(quote: string) {
@@ -209,16 +227,18 @@
 		files: File[],
 		target: AttachDestination
 	): Promise<AttachImagesResult> {
+		if (target === 'notes') {
+			if (!activeNotes)
+				return { ok: false, reason: 'Open a session or folder in Verstehen to attach a drawing.' };
+			if (!(await activeNotes.insertImages(files)))
+				return { ok: false, reason: 'Open a note in Verstehen first.' };
+			openTab('notes');
+			return { ok: true, target: 'notes' };
+		}
 		if (!watched) return { ok: false, reason: 'Open a session in Verstehen to attach a drawing.' };
 		if (target === 'lesson') return watched.attachToActiveInput(files);
-		if (target === 'side-chat') {
-			if (!isCodeSession) openTab('side-chat');
-			return watched.attachToSideChat(files);
-		}
-		if (!(await sessionNotes?.insertImages(files)))
-			return { ok: false, reason: 'Open a note in Verstehen first.' };
-		openTab('notes');
-		return { ok: true, target: 'notes' };
+		if (!isCodeSession) openTab('side-chat');
+		return watched.attachToSideChat(files);
 	}
 
 	onMount(() => plugins.registerSessionImageAttacher(attachImages));
@@ -236,21 +256,34 @@
 				}
 			};
 		},
+		watchFolder(files, notes) {
+			folderFiles = files;
+			folderNotes = notes;
+			return () => {
+				if (folderFiles === files) {
+					folderFiles = undefined;
+					folderNotes = undefined;
+				}
+			};
+		},
+		setFolderName(name) {
+			folderHeading = name;
+		},
 		open: openTab,
 		openFile(path, page) {
-			if (!sessionFiles) return;
+			if (!activeFiles) return;
 			openTab('files');
-			void sessionFiles.openCitation(path, page);
+			void activeFiles.openCitation(path, page);
 		},
 		attachFiles() {
-			if (!sessionFiles) return;
+			if (!activeFiles) return;
 			openTab('files');
-			void sessionFiles.attachFiles();
+			void activeFiles.attachFiles();
 		},
 		attachFolder() {
-			if (!sessionFiles) return;
+			if (!activeFiles) return;
 			openTab('files');
-			void sessionFiles.attachFolder();
+			void activeFiles.attachFolder();
 		},
 		setCodeControls(controls) {
 			codeControls = controls;
@@ -266,13 +299,14 @@
 	}
 
 	async function saveBeforeLeaving() {
-		if (!watched?.notes || (await watched.notes.prepareToLeave())) return true;
+		const notes = activeNotes;
+		if (!notes || (await notes.prepareToLeave())) return true;
 		openTab('notes');
 		return false;
 	}
 
 	beforeNavigate(({ cancel, to, willUnload }) => {
-		if (!watched?.notes?.pendingDraft) return;
+		if (!activeNotes?.pendingDraft) return;
 		cancel();
 		if (!willUnload && to) {
 			void saveBeforeLeaving().then((saved) => {
@@ -294,7 +328,7 @@
 				blocked = false;
 				return 'blocked';
 			}
-			if (!watched?.notes?.pendingDraft) return 'ready';
+			if (!activeNotes?.pendingDraft) return 'ready';
 			closing = true;
 			void saveBeforeLeaving().then((saved) => {
 				blocked = !saved;
@@ -371,26 +405,33 @@
 				<JobsPanel feed={watched.jobs} title={watched.record?.title ?? ''} />
 			{/if}
 		{:else if value === 'files'}
-			{#if sessionFiles}
-				{#key sessionFiles.sessionId}<FilesPanel
-						files={sessionFiles}
-						emptyMessage={isCodeSession
-							? 'Attach a folder or file to read it here beside your terminals.'
-							: undefined}
-						canAsk={!isCodeSession && (watched?.canAddReference ?? false)}
+			{#if activeFiles}
+				{@const notesOwner = activeNotes}
+				{#key activeFiles.key}<FilesPanel
+						files={activeFiles}
+						emptyMessage={onSyllabus
+							? 'Attach a folder or file to read it here beside your syllabus.'
+							: isCodeSession
+								? 'Attach a folder or file to read it here beside your terminals.'
+								: undefined}
+						canAsk={!onSyllabus && !isCodeSession && (watched?.canAddReference ?? false)}
 						askDisabledReason="Max 5 quotes"
-						canSideChat={!isCodeSession && Boolean(watched?.record?.side_segments.current)}
-						onask={isCodeSession ? undefined : (reference) => watched?.addReference(reference)}
-						onsidechat={isCodeSession ? undefined : openSideChatWithQuote}
-						oneditnote={editInNotes}
+						canSideChat={!onSyllabus &&
+							!isCodeSession &&
+							Boolean(watched?.record?.side_segments.current)}
+						onask={onSyllabus || isCodeSession
+							? undefined
+							: (reference) => watched?.addReference(reference)}
+						onsidechat={onSyllabus || isCodeSession ? undefined : openSideChatWithQuote}
+						oneditnote={(path) => editInNotes(path, notesOwner)}
 					/>{/key}
 			{/if}
 		{:else if value === 'notes'}
-			{#if sessionNotes}
-				{#key sessionNotes.sessionId}<NotesPanel
-						notes={sessionNotes}
-						files={sessionFiles ?? undefined}
-						canIncludeLesson={!isCodeSession}
+			{#if activeNotes}
+				{#key activeNotes.key}<NotesPanel
+						notes={activeNotes}
+						files={activeFiles ?? undefined}
+						canIncludeLesson={!onSyllabus && !isCodeSession}
 					/>{/key}
 			{/if}
 		{:else if value === 'side-chat' && watched}
@@ -648,7 +689,7 @@
 				>
 					<aside
 						class="h-full bg-sidebar/30"
-						aria-label={isCodeSession ? 'Files' : 'Plan and activity'}
+						aria-label={onSyllabus || isCodeSession ? 'Files' : 'Plan and activity'}
 					>
 						<Tabs.Root
 							value={shownTab}

@@ -138,6 +138,7 @@ test('block_detail_handles_status_notes_concepts_and_coverage_learn_this', async
 	await expect
 		.element(screen.getByTestId('block-coverage-summary').getByText('Missing star schema details.'))
 		.toBeVisible();
+	await screen.getByTestId('block-status-trigger').click();
 	await screen.getByTestId('block-status-done').click();
 	expect(onstatus).toHaveBeenCalledWith('done');
 	await screen.getByTestId('objective-learn-this').click();

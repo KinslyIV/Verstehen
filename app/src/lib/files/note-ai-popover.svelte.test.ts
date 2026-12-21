@@ -222,3 +222,11 @@ test('a_math_block_edit_previews_as_math', async () => {
 	finish(call, 'x^2');
 	await expect.poll(() => result.element().querySelector('.katex-display, .katex')).not.toBeNull();
 });
+
+test('folder_mode_sends_folder_id_without_session_id', async () => {
+	await open({ sessionId: 'f1', ownerKind: 'folder', canIncludeLesson: false });
+	const call = await ask('Clarify');
+	expect(call.input.folder_id).toBe('f1');
+	expect(call.input.session_id).toBeUndefined();
+	expect(call.input.include_lesson).toBe(false);
+});

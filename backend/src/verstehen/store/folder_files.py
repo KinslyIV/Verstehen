@@ -3,7 +3,42 @@ from datetime import UTC, datetime
 from aiosqlite import Connection
 
 from verstehen.store.database import Database
-from verstehen.store.session_files import ATTACHMENTS, AttachedPath
+from verstehen.store.session_files import ATTACHMENTS, AttachedPath, InheritedPath
+
+
+async def inherited_folder_paths(
+    connection: Connection, start_folder_id: str | None
+) -> list[InheritedPath]:
+    """Attachments on `start_folder_id` and its ancestors, nearest first."""
+    if start_folder_id is None:
+        return []
+    async with connection.execute(
+        "SELECT json_extract(payload, '$.id'), json_extract(payload, '$.name'), "
+        "json_extract(payload, '$.parent_id') FROM graph_source_folders"
+    ) as cursor:
+        folders = {row[0]: (row[1], row[2]) for row in await cursor.fetchall()}
+    chain: list[str] = []
+    folder_id: str | None = start_folder_id
+    while folder_id in folders and folder_id not in chain:
+        chain.append(folder_id)
+        folder_id = folders[folder_id][1]
+    inherited: list[InheritedPath] = []
+    for folder_id in chain:
+        async with connection.execute(
+            "SELECT attachments FROM folder_files WHERE folder_id = ?",
+            (folder_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        inherited += [
+            InheritedPath(
+                path=item.path,
+                kind=item.kind,
+                folder_id=folder_id,
+                folder_name=folders[folder_id][0],
+            )
+            for item in (ATTACHMENTS.validate_json(row[0]) if row else [])
+        ]
+    return inherited
 
 
 async def delete_folder_files(connection: Connection, folder_ids: set[str]) -> None:
@@ -28,6 +63,26 @@ class FolderFilesStore:
             ) as cursor:
                 row = await cursor.fetchone()
         return ATTACHMENTS.validate_json(row[0]) if row else []
+
+    async def inherited(self, folder_id: str) -> list[InheritedPath]:
+        """Roots attached to this folder's ancestors, nearest first."""
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT json_extract(payload, '$.parent_id') FROM graph_source_folders "
+                "WHERE json_extract(payload, '$.id') = ?",
+                (folder_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+            if row is None or row[0] is None:
+                return []
+            return await inherited_folder_paths(connection, row[0])
+
+    async def roots(self, folder_id: str) -> list[AttachedPath]:
+        """Every root the folder can read: its own, then its ancestors' nearest first, by path."""
+        roots: dict[str, AttachedPath] = {}
+        for item in [*await self.get(folder_id), *await self.inherited(folder_id)]:
+            roots.setdefault(item.path, AttachedPath(path=item.path, kind=item.kind))
+        return list(roots.values())
 
     async def folder_name(self, folder_id: str) -> str | None:
         """The folder's name, or None when it is not in the source organization."""

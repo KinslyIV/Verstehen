@@ -1,9 +1,16 @@
+import { writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { test, expect } from '../fixtures';
 import type { Entry } from '../../src/lib/api/client';
+import { fileTreeRow } from '../files';
 
-test.use({ script: 'verify/scripts/folder-syllabus.json' });
+test.use({
+	script: 'verify/scripts/folder-syllabus.json',
+	fakeFolderPicker: 'temp',
+	viewport: { width: 1600, height: 900 }
+});
 
-test('folder-syllabus', async ({ page, request, appendEntries, seedGraph }) => {
+test('folder-syllabus', async ({ page, request, appendEntries, seedGraph, projectFolder }) => {
 	// Point the cheap slot at `fake` so the coverage check uses this flow's scripted reply.
 	const modelRes = await request.put('/api/settings/models/cheap', {
 		data: { account: 'fake', model: 'fake' }
@@ -126,12 +133,21 @@ test('folder-syllabus', async ({ page, request, appendEntries, seedGraph }) => {
 	await expect(card).toHaveAttribute('data-state', 'decided');
 	await expect(card.getByTestId('syllabus-proposal-outcome')).toHaveText('Applied');
 
-	// Sidebar shows the syllabus icon button once applied.
-	await expect(page.getByTestId(`sidebar-folder-syllabus-${folder.id}`)).toBeVisible();
+	// Prepare a folder with a markdown file to attach from the Folder View right panel.
+	await writeFile(
+		resolve(projectFolder, 'syllabus-notes.md'),
+		'# DWH Notes\n\nStar schema basics.\n'
+	);
 
-	// Open the Syllabus page and inspect the DAG + block detail panel.
-	await card.getByTestId('syllabus-proposal-open').click();
+	// Sidebar shows the syllabus button once applied; clicking it opens Folder View.
+	await expect(page.getByTestId(`sidebar-folder-syllabus-${folder.id}`)).toBeVisible();
+	await page.getByTestId(`sidebar-folder-syllabus-${folder.id}`).click();
 	await expect(page).toHaveURL(new RegExp(`/folder/${folder.id}/syllabus$`));
+	await expect(page.getByTestId('syllabus-route-title')).toHaveText('Data Warehousing');
+	await expect(page.getByTestId(`sidebar-folder-syllabus-${folder.id}`)).toHaveAttribute(
+		'aria-current',
+		'page'
+	);
 	await expect(page.getByTestId('syllabus-title')).toHaveText('Data Warehousing Exam Prep');
 	await expect(page.getByTestId('syllabus-progress')).toContainText('0 of 1 core blocks done');
 	await expect(page.getByTestId('syllabus-dag-node-b1')).toBeVisible();
@@ -155,6 +171,29 @@ test('folder-syllabus', async ({ page, request, appendEntries, seedGraph }) => {
 	await expect(page.getByTestId('objective-learn-this')).toBeVisible();
 	await page.screenshot({ path: test.info().outputPath('desktop.png'), animations: 'disabled' });
 
+	// Open the right panel on desktop: Files and Notes tabs are scoped to the folder.
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const rightPanel = page.getByRole('tablist', { name: 'Right panel' });
+	await expect(rightPanel.getByRole('tab', { name: 'Files', exact: true })).toBeVisible();
+	await expect(rightPanel.getByRole('tab', { name: 'Notes', exact: true })).toBeVisible();
+	await expect(rightPanel.getByRole('tab', { name: 'Plan', exact: true })).toHaveCount(0);
+	await expect(page.getByTestId('files-empty')).toContainText('beside your syllabus');
+	await page.getByTestId('files-empty').getByRole('button', { name: 'Attach folder' }).click();
+	await fileTreeRow(page, 'syllabus-notes.md').click();
+	await expect(page.getByTestId('markdown-viewer')).toContainText('Star schema basics.');
+	await page.screenshot({
+		path: test.info().outputPath('folder-files.png'),
+		animations: 'disabled'
+	});
+	await rightPanel.getByRole('tab', { name: 'Notes', exact: true }).click();
+	await expect(page.getByTestId('notes-panel')).toBeVisible();
+	await expect(page.getByTestId('notes-tree')).toContainText('Folder files');
+	await page.screenshot({
+		path: test.info().outputPath('folder-notes.png'),
+		animations: 'disabled'
+	});
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+
 	// Launch a targeted lesson from the missing objective and confirm status flips to in_progress.
 	await page.getByTestId('objective-learn-this').click();
 	await expect(page).toHaveURL(/\/session\/(?!new)[^/]+$/);
@@ -164,9 +203,9 @@ test('folder-syllabus', async ({ page, request, appendEntries, seedGraph }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto(`/folder/${folder.id}/syllabus`);
 	await expect(page.getByTestId('syllabus-list')).toBeVisible();
-	await expect(page.getByTestId('block-status-in_progress')).toHaveAttribute(
-		'aria-pressed',
-		'true'
+	await expect(page.getByTestId('block-status-trigger')).toHaveAttribute(
+		'data-status',
+		'in_progress'
 	);
 	await page.screenshot({ path: test.info().outputPath('phone.png'), animations: 'disabled' });
 });
