@@ -4,6 +4,7 @@
 	import {
 		CalendarDays,
 		ChevronDown,
+		FileText,
 		List,
 		LoaderCircle,
 		Network,
@@ -13,6 +14,7 @@
 	} from '@lucide/svelte';
 	import type { SyllabusBlock } from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
+	import FolderInstructionsDialog from '#lib/components/folder-instructions-dialog.svelte';
 	import SetupDialog from '#lib/components/setup-dialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { SessionNotesController } from '#lib/files/notes.svelte.js';
@@ -39,6 +41,7 @@
 	let blockDialog = $state<'create' | 'edit' | null>(null);
 	let conceptPickerOpen = $state(false);
 	let sessionPickerOpen = $state(false);
+	let instructionsDialogOpen = $state(false);
 	let descriptionOpen = $state(false);
 	let navigations = 0;
 
@@ -176,7 +179,7 @@
 					<span data-testid="syllabus-progress">
 						{progress.done} of {progress.total} core blocks done
 					</span>
-					{#if syllabus.description}
+					{#if syllabus.description || syllabusState.folderInstructions}
 						<button
 							type="button"
 							data-testid="syllabus-description-toggle"
@@ -192,13 +195,34 @@
 						</button>
 					{/if}
 				</div>
-				{#if syllabus.description && descriptionOpen}
-					<p
-						class="max-w-3xl pt-1 text-xs leading-relaxed text-muted-foreground"
-						data-testid="syllabus-description"
-					>
-						{syllabus.description}
-					</p>
+				{#if descriptionOpen && (syllabus.description || syllabusState.folderInstructions)}
+					<div class="max-w-3xl space-y-2 pt-1.5 text-xs leading-relaxed text-muted-foreground">
+						{#if syllabus.description}
+							<p data-testid="syllabus-description">{syllabus.description}</p>
+						{/if}
+						{#if syllabusState.folderInstructions}
+							<div
+								class="border-l-2 border-border pl-2.5"
+								data-testid="syllabus-folder-instructions"
+							>
+								<div class="flex items-center gap-2">
+									<span class="text-[10px] font-medium tracking-wide uppercase">
+										Folder instructions
+									</span>
+									<button
+										type="button"
+										class="text-[10px] underline-offset-2 hover:text-foreground hover:underline"
+										onclick={() => (instructionsDialogOpen = true)}
+									>
+										Edit
+									</button>
+								</div>
+								<p class="mt-0.5 whitespace-pre-wrap text-foreground/85">
+									{syllabusState.folderInstructions}
+								</p>
+							</div>
+						{/if}
+					</div>
 				{/if}
 			</div>
 			<div class="flex flex-wrap items-center gap-1.5">
@@ -256,6 +280,19 @@
 					onclick={() => (blockDialog = 'create')}
 				>
 					<Plus class="size-3.5" aria-hidden="true" /> Add block
+				</Button>
+				<Button
+					variant="ghost"
+					size="sm"
+					data-testid="syllabus-instructions-button"
+					title="Folder instructions"
+					onclick={() => (instructionsDialogOpen = true)}
+				>
+					<FileText class="size-3.5" aria-hidden="true" />
+					Instructions
+					{#if syllabusState.folderInstructions}
+						<span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+					{/if}
 				</Button>
 				<Button
 					variant="ghost"
@@ -386,6 +423,17 @@
 			await syllabusState.updateBlock(selectedBlock.id, { link_session_id: sessionId });
 		}}
 		onclose={() => (sessionPickerOpen = false)}
+	/>
+{/if}
+
+{#if instructionsDialogOpen}
+	<FolderInstructionsDialog
+		folder={{
+			name: syllabusState.folderName,
+			instructions: syllabusState.folderInstructions
+		}}
+		onsave={(instructions) => syllabusState.saveFolderInstructions(instructions)}
+		onclose={() => (instructionsDialogOpen = false)}
 	/>
 {/if}
 

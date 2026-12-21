@@ -839,7 +839,11 @@ class TurnService:
         instructions += folder_instructions_block(
             await self.graph_store.folder_instructions(session_id)
         )
-        if self.syllabus_service is not None and role in ("teacher", "practice"):
+        if self.syllabus_service is not None and role in (
+            "prober",
+            "teacher",
+            "practice",
+        ):
             history = (
                 entries
                 if entries is not None
@@ -849,7 +853,9 @@ class TurnService:
                 brief = await self.syllabus_service.block_brief(
                     link.folder_id, link.block_id, session_id=session_id
                 )
-                instructions += syllabus_block_instructions(brief)
+                instructions += syllabus_block_instructions(
+                    brief, can_mark_done=role != "prober"
+                )
         return instructions
 
     async def attached_files_block(

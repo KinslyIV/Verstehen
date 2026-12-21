@@ -170,7 +170,9 @@ def linked_syllabus_block(entries: Sequence[Entry]) -> SyllabusBlockLink | None:
     return None
 
 
-def syllabus_block_instructions(brief: SyllabusBlockBrief | None) -> str:
+def syllabus_block_instructions(
+    brief: SyllabusBlockBrief | None, *, can_mark_done: bool = True
+) -> str:
     """Compact prompt section describing the syllabus block this session teaches or practices."""
     if brief is None:
         return ""
@@ -185,10 +187,11 @@ def syllabus_block_instructions(brief: SyllabusBlockBrief | None) -> str:
         lines.extend(f"- {obj}" for obj in brief.objectives)
     if brief.notes:
         lines.append(f"Notes: {brief.notes}")
-    lines.append(
-        "When the learner has clearly completed this block's objectives, call "
-        f"`{MARK_SYLLABUS_BLOCK_DONE_TOOL}` once to mark the block done."
-    )
+    if can_mark_done:
+        lines.append(
+            "When the learner has clearly completed this block's objectives, call "
+            f"`{MARK_SYLLABUS_BLOCK_DONE_TOOL}` once to mark the block done."
+        )
     return "\n".join(lines)
 
 
