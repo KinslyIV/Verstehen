@@ -197,7 +197,7 @@ test('chat-settings-proposal', async ({ page, request, seedGraph }) => {
 	await fourth.getByRole('button', { name: 'Apply' }).click();
 	await expect(fourth.getByTestId('settings-proposal-outcome')).toHaveText(['Applied']);
 
-	await page.getByRole('button', { name: 'Physics', exact: true }).click({ button: 'right' });
+	await page.getByTestId('sidebar-folder-f_physics').click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'Instructions…' }).click();
 	const folderDialog = page.getByTestId('folder-instructions-dialog');
 	await expect(folderDialog.getByTestId('folder-instructions-text')).toHaveValue(
