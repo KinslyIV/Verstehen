@@ -150,7 +150,7 @@ test('extract_saves_first_and_reports_the_result_only_when_asked', async () => {
 	notes.active!.edit('A more ideas');
 	await notes.extractActive();
 	expect(disk.get('/n/a.md')).toBe('A more ideas');
-	expect(api.extractNote).toHaveBeenCalledWith('/n/a.md');
+	expect(api.extractNote).toHaveBeenCalledWith('/n/a.md', { sessionId: 's1' });
 	expect(notes.extract).toEqual({
 		status: 'done',
 		message: 'Extracted 2 ideas into the knowledge graph.'

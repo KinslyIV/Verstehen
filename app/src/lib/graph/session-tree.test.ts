@@ -5,6 +5,7 @@ import {
 	buildSessionTree,
 	dropMove,
 	flattenSessionTree,
+	folderDeletionScope,
 	folderHoldsNoSources,
 	parseDragPayload,
 	type SessionTreeNode,
@@ -271,5 +272,35 @@ describe('deleting a folder from the sidebar', () => {
 			organization: organization([folder('outer', null), folder('inner', 'outer')])
 		};
 		expect(folderHoldsNoSources(nested, 'outer')).toBe(true);
+	});
+});
+
+describe('folderDeletionScope', () => {
+	it('collects subtree folders, sessions, and imported notes sorted by id', () => {
+		const directory: SourceDirectory = {
+			organization: organization(
+				[folder('root', null), folder('sub', 'root'), folder('leaf', 'sub'), folder('other', null)],
+				{
+					chat2: 'leaf',
+					chat1: 'sub',
+					note1: 'leaf',
+					outside: 'other'
+				}
+			),
+			sources: [
+				{ id: 'chat2', kind: 'chat', label: 'Two', created_at: 'now' },
+				{ id: 'chat1', kind: 'chat', label: 'One', created_at: 'now' },
+				{ id: 'note1', kind: 'notes', label: 'Draft', created_at: 'now' },
+				{ id: 'outside', kind: 'chat', label: 'Other', created_at: 'now' }
+			],
+			revision: 0
+		};
+		expect(folderDeletionScope(directory, 'sub')).toEqual({
+			parent_id: 'root',
+			folder_ids: ['leaf', 'sub'],
+			chat_ids: ['chat1', 'chat2'],
+			note_ids: ['note1']
+		});
+		expect(folderDeletionScope(directory, 'missing')).toBeUndefined();
 	});
 });

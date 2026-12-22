@@ -66,9 +66,13 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   snapshot; a failed read keeps the last directory, and with none the list is flat and offers no
   folder controls. Folder rows (`sidebar-folder-row.svelte`) only open or close on click; the open
   set is saved in `localStorage` (`verstehen-sidebar-open-folders`). The ellipsis, right-click or long press opens
-  Rename, New subfolder, **Files…** (hidden on remote clients: `folder-files-dialog.svelte` lists, attaches, and detaches the folder's roots, then fires `verstehen:folder-files-changed`), **Instructions…** (on every client: `folder-instructions-dialog.svelte` edits the folder's Markdown instructions, at most 10,000 characters, and saves them with `set-folder-instructions`; blank clears), **New session here** (a submenu of the creatable kinds), and Delete, which is enabled only when `folderHoldsNoSources` and then
-  sends `delete-folder-tree` for that folder; the server recomputes the subtree in its transaction
-  and removes all of it or answers 409. Drag payload and drop
+  Rename, New subfolder, **Files…** (hidden on remote clients: `folder-files-dialog.svelte` lists, attaches, and detaches the folder's roots, then fires `verstehen:folder-files-changed`), **Instructions…** (on every client: `folder-instructions-dialog.svelte` edits the folder's Markdown instructions, at most 10,000 characters, and saves them with `set-folder-instructions`; blank clears), **New session here** (a submenu of the creatable kinds), and **Delete** (always enabled once the directory loads): completely empty folders delete
+  immediately via `DELETE /api/graph/sources/folders/{id}?mode=preserve-graph`, while any folder
+  with sessions, subfolders, imported notes, a syllabus, folder instructions, or attached files opens
+  `delete-folder-dialog.svelte` showing the reviewed scope (`folderDeletionScope`) and graph-traces
+  choice when sessions are present. On confirm, the server verifies the scope (`409
+  folder_scope_changed` if stale), deletes subtree sessions and folders (cleaning up `folder_files`
+  and `folder_syllabi`), and moves any imported notes inside up to the deleted folder's parent. Drag payload and drop
   rules are Chains' (`SourceDrop`, shared with the chains table); `layout.coarse` turns `draggable`
   off on touch-primary layouts and `SourceDragRow` cancels touch-origin drags on hybrid devices.
 - **Session menu and folder starts:** a session's context menu has **Move to folder** (a submenu of

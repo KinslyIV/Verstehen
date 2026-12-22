@@ -15,7 +15,15 @@
 		Search,
 		X
 	} from '@lucide/svelte';
-	import { listSyllabi, type SessionItem, type SourceFolder } from '#lib/api/client.js';
+	import {
+		getFolderFiles,
+		listSyllabi,
+		type DeleteMode,
+		type FolderDeletionScope,
+		type SessionItem,
+		type SourceFolder
+	} from '#lib/api/client.js';
+	import { clientMode } from '#lib/api/connection.js';
 	import { forgetCodeSession } from '#lib/code/live-terminals.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
@@ -24,6 +32,7 @@
 	import CoverageMenuBlock from '#lib/graph/coverage-menu-block.svelte';
 	import { extractsToGraph } from '#lib/graph/session-kinds.js';
 	import FolderFilesDialog from '#lib/files/folder-files-dialog.svelte';
+	import DeleteFolderDialog from '#lib/graph/delete-folder-dialog.svelte';
 	import DeleteSessionDialog from '#lib/graph/delete-session-dialog.svelte';
 	import { SourceDirectoryReader } from '#lib/graph/source-directory.svelte.js';
 	import SourceDragRow from '#lib/graph/source-drag-row.svelte';
@@ -32,7 +41,7 @@
 		buildSessionTree,
 		flattenSessionTree,
 		folderChoices,
-		folderHoldsNoSources,
+		folderDeletionScope,
 		placedFolderId
 	} from '#lib/graph/source-organization.js';
 	import {
@@ -137,6 +146,14 @@
 	]);
 	const walkedKey = $derived(walked === null ? null : (walkRows[walked]?.key ?? null));
 	let deleting = $state<SessionItem | null>(null);
+	let deletingFolder = $state<{
+		folder: SourceFolder;
+		scope: FolderDeletionScope;
+		parentName: string | null;
+		hasSyllabus: boolean;
+		hasInstructions: boolean;
+		hasAttachedFiles: boolean;
+	} | null>(null);
 	let filesFolder = $state<{ id: string; name: string } | null>(null);
 	let instructionsFolder = $state<SourceFolder | null>(null);
 	let menuRow = $state<string>();
@@ -280,10 +297,82 @@
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		void goto(resolve('/(lesson)/session/new') + newSessionQuery(mode, folderId));
 	}
-	function deleteFolder(id: string) {
+	async function finishFolderDelete(
+		id: string,
+		mode: DeleteMode,
+		scope: FolderDeletionScope,
+		hasSyllabus: boolean
+	) {
+		const result = await folders.removeFolder(id, mode, scope);
+		const deletedIds = new Set(result.deleted_chat_ids);
+		for (const chatId of deletedIds) {
+			forgetCodeSession(chatId);
+			markLeaving(chatId);
+			rows.removed(chatId);
+		}
+		if (deletedIds.size > 0) {
+			if (pinnedIds.some((item) => deletedIds.has(item))) {
+				pinnedIds = pinnedIds.filter((item) => !deletedIds.has(item));
+				saveSidebarIds('pinned', pinnedIds);
+			}
+			if (archivedIds.some((item) => deletedIds.has(item))) {
+				archivedIds = archivedIds.filter((item) => !deletedIds.has(item));
+				saveSidebarIds('archived', archivedIds);
+			}
+		}
+		if (hasSyllabus) void loadSyllabi();
+		deletingFolder = null;
+		if (
+			page.params.id &&
+			(deletedIds.has(page.params.id) || scope.folder_ids.includes(page.params.id))
+		) {
+			await goto(resolve('/(lesson)/session/new'));
+		}
+	}
+	async function deleteFolder(id: string) {
 		const directory = folders.directory;
-		if (!directory || !folderHoldsNoSources(directory, id)) return;
-		folders.removeFolderTree(id).catch(() => {});
+		if (!directory) return;
+		const folder = (directory.organization.folders ?? []).find((f) => f.id === id);
+		const scope = folderDeletionScope(directory, id);
+		if (!folder || !scope) return;
+		folders.clearFailure();
+		const byId = new Map((directory.organization.folders ?? []).map((f) => [f.id, f]));
+		const hasSubfolders = scope.folder_ids.length > 1;
+		const hasSessions = scope.chat_ids.length > 0;
+		const hasNotes = scope.note_ids.length > 0;
+		const hasSyllabus = scope.folder_ids.some((fid) => syllabusFolderIds.has(fid));
+		const hasInstructions = scope.folder_ids.some((fid) =>
+			Boolean(byId.get(fid)?.instructions?.trim())
+		);
+		let hasAttachedFiles = false;
+		if (clientMode() !== 'remote') {
+			const files = await Promise.all(
+				scope.folder_ids.map((fid) =>
+					getFolderFiles(fid).catch(() => ({ attachments: [] as unknown[] }))
+				)
+			);
+			hasAttachedFiles = files.some((entry) => entry.attachments.length > 0);
+		}
+		if (
+			!hasSubfolders &&
+			!hasSessions &&
+			!hasNotes &&
+			!hasSyllabus &&
+			!hasInstructions &&
+			!hasAttachedFiles
+		) {
+			await finishFolderDelete(id, 'preserve-graph', scope, false).catch(() => {});
+			return;
+		}
+		for (const chatId of scope.chat_ids) markLeaving(chatId);
+		deletingFolder = {
+			folder,
+			scope,
+			parentName: scope.parent_id ? (byId.get(scope.parent_id)?.name ?? null) : null,
+			hasSyllabus,
+			hasInstructions,
+			hasAttachedFiles
+		};
 	}
 </script>
 
@@ -782,8 +871,7 @@
 				dropActive={drop.target === row.folder.id}
 				renaming={renamingFolder === row.folder.id}
 				{draggable}
-				canDelete={folders.directory !== undefined &&
-					folderHoldsNoSources(folders.directory, row.folder.id)}
+				canDelete={folders.directory !== undefined}
 				hasSyllabus={syllabusFolderIds.has(row.folder.id)}
 				ontoggle={() => toggleFolder(row.folder.id)}
 				onrename={(name) => folders.change({ action: 'rename-folder', id: row.folder.id, name })}
@@ -870,6 +958,23 @@
 			deleting = null;
 		}}
 		ondeleted={(id) => void removed(id)}
+	/>
+{/if}
+{#if deletingFolder}
+	{@const target = deletingFolder}
+	<DeleteFolderDialog
+		folder={target.folder}
+		scope={target.scope}
+		parentName={target.parentName}
+		hasSyllabus={target.hasSyllabus}
+		hasInstructions={target.hasInstructions}
+		hasAttachedFiles={target.hasAttachedFiles}
+		onconfirm={(mode) =>
+			finishFolderDelete(target.folder.id, mode, target.scope, target.hasSyllabus)}
+		onclose={() => {
+			for (const chatId of target.scope.chat_ids) unmarkLeaving(chatId);
+			deletingFolder = null;
+		}}
 	/>
 {/if}
 {#if filesFolder}

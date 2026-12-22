@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from verstehen.graph.costs import GraphCostSummary, graph_cost_summary
 from verstehen.graph.deletion import (
+    DeleteMode,
     NodeDeletionStats,
     delete_node_traces,
     delete_sources_traces,
@@ -12,9 +13,11 @@ from verstehen.graph.deletion import (
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.organization import (
+    FolderDeletionScope,
     FolderHoldsSources,
     SourceDirectory,
     apply_organization_action,
+    folder_deletion_scope,
     folder_is_empty,
     known_source_ids,
     parse_organization_action,
@@ -50,6 +53,10 @@ class PositionsSaved(BaseModel):
     revision: int | None
 
 
+class FolderDeleted(SourceDirectory):
+    deleted_chat_ids: list[str]
+
+
 class GraphService:
     """Coordinate graph reads and writes with the app-wide extraction service.
     Session deletion remains session-owned through injected callbacks.
@@ -62,7 +69,7 @@ class GraphService:
         settings_store: SettingsStore,
         usage_store: UsageStore,
         extraction_service: ExtractionService,
-        delete_session: Callable[[str], Awaitable[None]],
+        delete_session: Callable[[str, DeleteMode], Awaitable[None]],
         check_session: Callable[[str], Awaitable[None]],
     ):
         self.graph_store = graph_store
@@ -80,6 +87,15 @@ class GraphService:
 
     async def titles(self) -> GraphTitles:
         return graph_titles(await self.sessions_store.list())
+
+    async def session_folder_id(self, session_id: str) -> str | None:
+        ledger = await self.graph_store.read()
+        placement = ledger.organization.placements.get(session_id)
+        if placement is None or placement.folder_id is None:
+            return None
+        if any(f.id == placement.folder_id for f in ledger.organization.folders):
+            return placement.folder_id
+        return None
 
     async def directory(self) -> SourceDirectory:
         ledger = await self.graph_store.read()
@@ -172,7 +188,7 @@ class GraphService:
                 for entry in chats:
                     await self.check_session(entry.id)
                 for entry in chats:
-                    await self.delete_session(entry.id)
+                    await self.delete_session(entry.id, "delete-nodes")
             async with self.graph_store.transaction_with_session_ids() as (
                 ledger,
                 session_ids,
@@ -214,6 +230,40 @@ class GraphService:
                             }
                             changed = True
         return source_directory(ledger, await self.sessions_store.list())
+
+    async def delete_folder(
+        self, folder_id: str, mode: DeleteMode, raw_scope: object
+    ) -> FolderDeleted:
+        """Delete a folder subtree and its sessions; move imported notes up to the parent."""
+        expected = parse_folder_deletion_scope(raw_scope)
+        directory = await self.directory()
+        targets = require_folder_deletion_scope(directory, folder_id, expected)
+        for chat_id in targets.chat_ids:
+            await self.check_session(chat_id)
+        for chat_id in targets.chat_ids:
+            await self.delete_session(chat_id, mode)
+        folder_ids = set(targets.folder_ids)
+        chat_ids = set(targets.chat_ids)
+        async with self.graph_store.transaction() as ledger:
+            validate_organization(ledger.organization)
+            ledger.organization.folders = [
+                f for f in ledger.organization.folders if f.id not in folder_ids
+            ]
+            next_placements: dict[str, SourcePlacement] = {}
+            for key, placement in ledger.organization.placements.items():
+                if key in chat_ids:
+                    continue
+                if placement.folder_id in folder_ids:
+                    next_placements[key] = SourcePlacement(
+                        folder_id=targets.parent_id, name=placement.name
+                    )
+                else:
+                    next_placements[key] = placement
+            ledger.organization.placements = next_placements
+        result = source_directory(ledger, await self.sessions_store.list())
+        return FolderDeleted(
+            **result.model_dump(), deleted_chat_ids=list(targets.chat_ids)
+        )
 
     async def costs(self) -> GraphCostSummary:
         sessions = await self.sessions_store.list()
@@ -262,3 +312,49 @@ def parse_source_deletion(raw: object) -> SourceDeletionRequest:
         folder_ids=list(dict.fromkeys(raw["folder_ids"])),
         delete_sessions=raw["delete_sessions"],
     )
+
+
+def parse_folder_deletion_scope(raw: object) -> FolderDeletionScope:
+    if not isinstance(raw, dict):
+        raise GraphRefused(
+            "A folder deletion must include the reviewed scope.",
+            code="bad_folder_scope",
+        )
+    parent_id = raw.get("parent_id")
+    if parent_id is not None and (not isinstance(parent_id, str) or not parent_id):
+        raise GraphRefused(
+            "A folder deletion must include the reviewed scope.",
+            code="bad_folder_scope",
+        )
+    parsed: dict[str, list[str]] = {}
+    for key in ("folder_ids", "chat_ids", "note_ids"):
+        value = raw.get(key)
+        if not isinstance(value, list) or any(
+            not isinstance(item, str) or not item for item in value
+        ):
+            raise GraphRefused(
+                "A folder deletion must include the reviewed scope.",
+                code="bad_folder_scope",
+            )
+        parsed[key] = sorted(set(value))
+    return FolderDeletionScope(
+        parent_id=parent_id,
+        folder_ids=parsed["folder_ids"],
+        chat_ids=parsed["chat_ids"],
+        note_ids=parsed["note_ids"],
+    )
+
+
+def require_folder_deletion_scope(
+    directory: SourceDirectory, folder_id: str, expected: FolderDeletionScope
+) -> FolderDeletionScope:
+    actual = folder_deletion_scope(directory, folder_id)
+    if actual is None:
+        raise GraphRefused("This folder no longer exists.", 404, "not_found")
+    if actual != expected:
+        raise GraphRefused(
+            "The folder changed. Nothing was deleted. Open Delete again to review its current contents.",
+            409,
+            "folder_scope_changed",
+        )
+    return actual

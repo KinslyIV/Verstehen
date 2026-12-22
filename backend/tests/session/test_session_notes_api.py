@@ -1023,3 +1023,66 @@ def test_extract_note_places_source_into_requested_folder(tmp_path: Path, home: 
             directory["organization"]["placements"][source["id"]]["folder_id"]
             == folder_id
         )
+
+
+def test_extract_note_from_foldered_session_places_source_in_session_folder(
+    tmp_path: Path, home: Path
+):
+    note_dir = home / "uni" / "vault" / "WBS"
+    note_dir.mkdir(parents=True)
+    note_path = note_dir / "draft.md"
+    note_path.write_text("# Logic\n\nImplication equals disjunction.\n")
+    with notes_client(
+        tmp_path, fake_model_script=extraction_script(tmp_path)
+    ) as client:
+        client.put(
+            "/api/settings",
+            json={"models": {"cheap": {"account": "fake", "model": "fake"}}},
+        )
+        folder_id = client.post(
+            "/api/graph/sources",
+            json={"action": "create-folder", "name": "WBS", "parent_id": None},
+        ).json()["created_folder_id"]
+        session_id = client.post("/api/sessions", json={"folder_id": folder_id}).json()[
+            "id"
+        ]
+        result = client.post(
+            "/api/files/notes/extract",
+            json={"path": str(note_path), "session_id": session_id},
+        )
+        assert result.status_code == 200 and result.json()["ok"] is True
+        directory = client.get("/api/graph/sources").json()
+        source = next(s for s in directory["sources"] if s["kind"] == "notes")
+        assert (
+            directory["organization"]["placements"][source["id"]]["folder_id"]
+            == folder_id
+        )
+        assert [f["name"] for f in directory["organization"]["folders"]] == ["WBS"]
+
+
+def test_extract_note_from_unfiled_session_lands_unfiled_without_creating_path_folders(
+    tmp_path: Path, home: Path
+):
+    note_dir = home / "uni" / "vault" / "WBS"
+    note_dir.mkdir(parents=True)
+    note_path = note_dir / "draft.md"
+    note_path.write_text("# Logic\n\nImplication equals disjunction.\n")
+    with notes_client(
+        tmp_path, fake_model_script=extraction_script(tmp_path)
+    ) as client:
+        client.put(
+            "/api/settings",
+            json={"models": {"cheap": {"account": "fake", "model": "fake"}}},
+        )
+        session_id = client.post("/api/sessions", json={}).json()["id"]
+        result = client.post(
+            "/api/files/notes/extract",
+            json={"path": str(note_path), "session_id": session_id},
+        )
+        assert result.status_code == 200 and result.json()["ok"] is True
+        directory = client.get("/api/graph/sources").json()
+        source = next(s for s in directory["sources"] if s["kind"] == "notes")
+        assert (
+            directory["organization"]["placements"][source["id"]]["folder_id"] is None
+        )
+        assert directory["organization"]["folders"] == []
