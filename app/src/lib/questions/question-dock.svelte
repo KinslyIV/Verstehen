@@ -8,7 +8,7 @@
 	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import Nodes from '#lib/markdown/nodes.svelte';
 	import { cn } from '#lib/utils.js';
-	import { hasOpenOverlay, isTypingSurface, questionShortcut } from './keyboard.js';
+	import { hasOpenOverlay, isInert, isTypingSurface, questionShortcut } from './keyboard.js';
 	import { revealArrival } from './question-input.js';
 	import { questionPreview } from './question-preview.js';
 	import {
@@ -358,7 +358,7 @@
 	}
 
 	function keyboard(event: KeyboardEvent) {
-		if (busy || modelMenuOpen || hasOpenOverlay()) return;
+		if (busy || modelMenuOpen || hasOpenOverlay() || isInert(root)) return;
 		const target = event.target as HTMLElement | null;
 		if (!expanded) {
 			if (

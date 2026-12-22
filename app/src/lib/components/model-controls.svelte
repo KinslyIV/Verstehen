@@ -4,22 +4,15 @@
 	import { ChevronDown } from '@lucide/svelte';
 	import {
 		setModelSlot,
-		setDefaultModel,
 		setSessionModel,
 		type ModelPick,
 		type SessionKind
 	} from '#lib/api/client.js';
 	import { models } from '#lib/models/catalog.svelte.js';
-	import {
-		canBeDefault,
-		modelFor,
-		modelLabel,
-		cycleLevel,
-		samePick,
-		type ModelTab
-	} from '#lib/models/picks.js';
+	import { modelFor, modelLabel, cycleLevel, type ModelTab } from '#lib/models/picks.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
+	import { isInert } from '#lib/questions/keyboard.js';
 	import ModelMenu from './model-menu.svelte';
 	let {
 		pick,
@@ -53,6 +46,7 @@
 	} = $props();
 	let catalog = $derived(models.catalog);
 	let tab = $state<ModelTab>('strong');
+	let root = $state<HTMLElement | null>(null);
 	let content = $state<HTMLElement | null>(null);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -95,22 +89,8 @@
 			busy = false;
 		}
 	}
-	async function makeDefault() {
-		if (!main || busy) return;
-		busy = true;
-		error = null;
-		try {
-			await setDefaultModel(main);
-			await models.load();
-			onchanged?.();
-		} catch (cause) {
-			error = (cause as Error).message;
-		} finally {
-			busy = false;
-		}
-	}
 	function keyboard(event: KeyboardEvent) {
-		if (!shortcuts) return;
+		if (!shortcuts || isInert(root)) return;
 		if (document.querySelector('[data-slot="dialog-content"]')) return;
 		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
 			event.preventDefault();
@@ -137,7 +117,7 @@
 	});
 </script>
 
-<div class="max-w-80 min-w-0" class:mr-auto={shortcuts}>
+<div bind:this={root} class="max-w-80 min-w-0" class:mr-auto={shortcuts}>
 	<Popover.Root {open} onOpenChange={(value) => void opened(value)}>
 		<Popover.Trigger>
 			{#snippet child({ props })}<Button
@@ -176,11 +156,7 @@
 						{kind}
 						ontab={(value) => (tab = value)}
 						onpick={(value) => void apply(value)}
-						ondefault={!saveMain && tab === 'strong' && canBeDefault(catalog, main)
-							? () => void makeDefault()
-							: undefined}
 						{scope}
-						defaultSaved={samePick(main, catalog.slots.strong)}
 						{busy}
 						notice={notice ?? error ?? models.error}
 						showTabs={tabs}
