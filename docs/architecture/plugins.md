@@ -255,6 +255,15 @@ locked, Mermaid as editable shapes, or as a locked picture for math or types Exc
 `drawingPad` is separate from `PluginHost` because the host's Markdown widget renders Mermaid blocks;
 importing the host from a block would be a cycle.
 
+The pad also persists preferences, Excalidraw's built-in Library, and named saved canvases on the
+desktop under the plugin's `data/` directory (`storage.py`: `prefs.json`, `library.json`, and
+`drawings/<id>.json`) via token-protected routes (`GET /api/state`, `PUT /api/prefs`,
+`PUT /api/library`, and `/api/drawings`). The webpage restores saved settings and library items on
+load, debounces preference updates, offers a **Saved** slide-over drawer (**Save**, **Save as**,
+**Open**, **Template** as a detached copy, and **Delete**), and includes an immersive **Fullscreen**
+mode that hides the top bar (and requests browser fullscreen when supported) while leaving a
+bottom-center floating **Send** / **Exit fullscreen** pill.
+
 ## Tests
 
 `backend/tests/plugins/` (`test_discovery.py`, `test_lifecycle.py`, `test_bridge.py`,

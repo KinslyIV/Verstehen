@@ -23,6 +23,13 @@ from starlette.responses import (
 )
 from starlette.routing import Route
 
+from .storage import (
+    MAX_DRAWING_BYTES,
+    MAX_LIBRARY_BYTES,
+    MAX_PREFS_BYTES,
+    PadContentStore,
+)
+
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
 ACK_TIMEOUT_SECONDS = 15.0
@@ -53,10 +60,12 @@ class DrawingPadServer:
     def __init__(
         self,
         pad_dir: Path,
+        content_store: PadContentStore,
         emit: Callable[[str, Any], None],
         bind_host: str = "0.0.0.0",
     ) -> None:
         self.pad_dir = pad_dir
+        self.content_store = content_store
         self.emit = emit
         self.bind_host = bind_host
         self.token = secrets.token_urlsafe(24)
@@ -88,6 +97,14 @@ class DrawingPadServer:
                 Route("/api/health", self._health, methods=["GET"]),
                 Route("/api/events", self._stream_items, methods=["GET"]),
                 Route("/api/send", self._receive_drawing, methods=["POST"]),
+                Route("/api/state", self._get_state, methods=["GET"]),
+                Route("/api/prefs", self._save_prefs, methods=["PUT"]),
+                Route("/api/library", self._save_library, methods=["PUT"]),
+                Route("/api/drawings", self._list_drawings, methods=["GET"]),
+                Route("/api/drawings", self._create_drawing, methods=["POST"]),
+                Route("/api/drawings/{drawing_id}", self._get_saved_drawing, methods=["GET"]),
+                Route("/api/drawings/{drawing_id}", self._update_saved_drawing, methods=["PUT"]),
+                Route("/api/drawings/{drawing_id}", self._delete_saved_drawing, methods=["DELETE"]),
                 Route("/{path:path}", self._serve_asset, methods=["GET"]),
             ]
         )
@@ -119,6 +136,151 @@ class DrawingPadServer:
     async def _health(self, request: Request) -> Response:
         if not self._valid_token(request):
             return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        return JSONResponse({"ok": True})
+
+    async def _read_json_body(
+        self, request: Request, max_bytes: int
+    ) -> tuple[dict[str, Any] | None, Response | None]:
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in request.stream():
+            total += len(chunk)
+            if total > max_bytes:
+                return None, JSONResponse(
+                    {"ok": False, "error": "Payload is too large."}, status_code=413
+                )
+            chunks.append(chunk)
+        try:
+            parsed = json.loads(b"".join(chunks).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None, JSONResponse(
+                {"ok": False, "error": "Expected a JSON object."}, status_code=400
+            )
+        if not isinstance(parsed, dict):
+            return None, JSONResponse(
+                {"ok": False, "error": "Expected a JSON object."}, status_code=400
+            )
+        return parsed, None
+
+    async def _get_state(self, request: Request) -> Response:
+        if not self._valid_token(request):
+            return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        prefs, library_items, drawings = await asyncio.to_thread(
+            lambda: (
+                self.content_store.get_prefs(),
+                self.content_store.get_library(),
+                self.content_store.list_drawings(),
+            )
+        )
+        return JSONResponse(
+            {
+                "ok": True,
+                "prefs": prefs,
+                "libraryItems": library_items,
+                "drawings": drawings,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def _save_prefs(self, request: Request) -> Response:
+        if not self._valid_token(request):
+            return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        body, error = await self._read_json_body(request, MAX_PREFS_BYTES)
+        if error is not None or body is None:
+            return error or JSONResponse({"ok": False, "error": "Invalid payload."}, status_code=400)
+        saved = await asyncio.to_thread(self.content_store.save_prefs, body)
+        return JSONResponse({"ok": True, "prefs": saved})
+
+    async def _save_library(self, request: Request) -> Response:
+        if not self._valid_token(request):
+            return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        body, error = await self._read_json_body(request, MAX_LIBRARY_BYTES)
+        if error is not None or body is None:
+            return error or JSONResponse({"ok": False, "error": "Invalid payload."}, status_code=400)
+        items = body.get("libraryItems")
+        if not isinstance(items, list):
+            return JSONResponse(
+                {"ok": False, "error": "Expected a libraryItems array."}, status_code=400
+            )
+        await asyncio.to_thread(self.content_store.save_library, items)
+        return JSONResponse({"ok": True})
+
+    async def _list_drawings(self, request: Request) -> Response:
+        if not self._valid_token(request):
+            return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        drawings = await asyncio.to_thread(self.content_store.list_drawings)
+        return JSONResponse(
+            {"ok": True, "drawings": drawings},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def _create_drawing(self, request: Request) -> Response:
+        if not self._valid_token(request):
+            return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        body, error = await self._read_json_body(request, MAX_DRAWING_BYTES)
+        if error is not None or body is None:
+            return error or JSONResponse({"ok": False, "error": "Invalid payload."}, status_code=400)
+        elements = body.get("elements")
+        if not isinstance(elements, list):
+            return JSONResponse(
+                {"ok": False, "error": "Expected an elements array."}, status_code=400
+            )
+        app_state = body.get("appState")
+        files = body.get("files")
+        summary = await asyncio.to_thread(
+            self.content_store.create_drawing,
+            body.get("name"),
+            elements,
+            app_state if isinstance(app_state, dict) else {},
+            files if isinstance(files, dict) else {},
+        )
+        return JSONResponse({"ok": True, "drawing": summary}, status_code=201)
+
+    async def _get_saved_drawing(self, request: Request) -> Response:
+        if not self._valid_token(request):
+            return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        drawing_id = request.path_params.get("drawing_id", "")
+        drawing = await asyncio.to_thread(self.content_store.get_drawing, drawing_id)
+        if drawing is None:
+            return JSONResponse({"ok": False, "error": "Drawing not found."}, status_code=404)
+        return JSONResponse(
+            {"ok": True, "drawing": drawing},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def _update_saved_drawing(self, request: Request) -> Response:
+        if not self._valid_token(request):
+            return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        drawing_id = request.path_params.get("drawing_id", "")
+        body, error = await self._read_json_body(request, MAX_DRAWING_BYTES)
+        if error is not None or body is None:
+            return error or JSONResponse({"ok": False, "error": "Invalid payload."}, status_code=400)
+        elements = body.get("elements")
+        if elements is not None and not isinstance(elements, list):
+            return JSONResponse(
+                {"ok": False, "error": "Expected an elements array."}, status_code=400
+            )
+        app_state = body.get("appState")
+        files = body.get("files")
+        summary = await asyncio.to_thread(
+            self.content_store.update_drawing,
+            drawing_id,
+            name=body.get("name") if "name" in body else None,
+            elements=elements,
+            app_state=app_state if isinstance(app_state, dict) else None,
+            files=files if isinstance(files, dict) else None,
+        )
+        if summary is None:
+            return JSONResponse({"ok": False, "error": "Drawing not found."}, status_code=404)
+        return JSONResponse({"ok": True, "drawing": summary})
+
+    async def _delete_saved_drawing(self, request: Request) -> Response:
+        if not self._valid_token(request):
+            return JSONResponse({"ok": False, "error": "Invalid token."}, status_code=403)
+        drawing_id = request.path_params.get("drawing_id", "")
+        deleted = await asyncio.to_thread(self.content_store.delete_drawing, drawing_id)
+        if not deleted:
+            return JSONResponse({"ok": False, "error": "Drawing not found."}, status_code=404)
         return JSONResponse({"ok": True})
 
     async def _stream_items(self, request: Request) -> Response:
