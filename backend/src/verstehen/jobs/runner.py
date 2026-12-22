@@ -17,7 +17,7 @@ from verstehen.jobs.contracts import (
     is_failure,
 )
 from verstehen.jobs.workers.admission import AdmittedModel, WorkerAdmission
-from verstehen.jobs.workers.common import RequestUsage, add_usage
+from verstehen.jobs.workers.common import RequestUsage, add_usage, run_cpu
 from verstehen.jobs.workers.demo import run_demo_builder
 from verstehen.jobs.workers.headless import DemoRunnerProvider
 from verstehen.jobs.workers.pdf import run_pdf_reader
@@ -25,6 +25,7 @@ from verstehen.jobs.workers.pdf_figure import PdfFigureSource
 from verstehen.jobs.workers.research import run_researcher
 from verstehen.jobs.workers.search import choose_search
 from verstehen.jobs.workers.visual import run_visual_maker
+from verstehen.memory import reclaim_pdf_memory
 from verstehen.providers.credentials import CredentialsStore
 from verstehen.providers.policy import ProviderPolicy
 from verstehen.providers.resolve import (
@@ -218,6 +219,8 @@ class JobRunner:
                 )
         finally:
             self.figures.pop(job_id, None)
+            if job is not None and job.kind in ("pdf", "visual") and not self.closing:
+                await run_cpu(reclaim_pdf_memory)
 
     async def work(self, job: JobRecord) -> JobResult | None:
         role = KIND_ROLE[job.kind]

@@ -3,7 +3,7 @@ from typing import get_args
 from pydantic import BaseModel, ValidationError
 
 from .settings import AgentName, Command, ServerDraft, ServerSettings
-from .toolsets import AgentServers, discover_tools
+from .toolsets import AgentServers, ServerPool, command_key, discover_tools
 
 
 class SaveServer(BaseModel):
@@ -13,8 +13,10 @@ class SaveServer(BaseModel):
 
 def activate(ctx):
     settings = ServerSettings(ctx.data_directory / "servers.json")
+    pool = ServerPool()
+    ctx.cleanup(pool.close)
     for agent in get_args(AgentName):
-        ctx.register_toolset([agent], AgentServers(settings, agent))
+        ctx.register_toolset([agent], AgentServers(settings, agent, pool))
 
     @ctx.expose
     async def get_servers():
@@ -32,9 +34,16 @@ def activate(ctx):
     async def save_server(data):
         try:
             request = SaveServer.model_validate(data)
+            previous = (
+                settings.current.servers.get(request.id)
+                if request.id is not None
+                else None
+            )
             server = settings.save(request.server, request.id)
         except (ValidationError, ValueError) as error:
             return {"error": error_message(error)}
+        if previous is not None and command_key(previous) != command_key(server):
+            await pool.evict(server.id)
         return {"server": server.model_dump(mode="json")}
 
     @ctx.expose
@@ -42,6 +51,7 @@ def activate(ctx):
         if not isinstance(server_id, str):
             return {"error": "Invalid server ID."}
         settings.remove(server_id)
+        await pool.evict(server_id)
         return {}
 
 
