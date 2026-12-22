@@ -7,7 +7,14 @@ from os.path import expanduser
 from pathlib import Path
 from typing import Annotated, Literal, NamedTuple, Self, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    TypeAdapter,
+    model_validator,
+)
 
 from verstehen.store.graph import MAX_FOLDER_INSTRUCTIONS, SourceOrganization
 from verstehen.store.settings import (
@@ -263,6 +270,21 @@ SettingsChange = Annotated[
     | MathSymbolRemoveChange,
     Field(discriminator="type"),
 ]
+SETTINGS_CHANGES: TypeAdapter[list[SettingsChange]] = TypeAdapter(list[SettingsChange])
+SETTINGS_CHANGE_TYPES: tuple[str, ...] = (
+    "lesson_setting",
+    "tool_setting",
+    "model_slot",
+    "prompt_text",
+    "prompt_switch",
+    "folder_instructions",
+    "mcp_add_server",
+    "mcp_edit_server",
+    "mcp_tool_selection",
+    "terminal_appearance",
+    "math_symbol_set",
+    "math_symbol_remove",
+)
 
 
 class SettingSnapshot(BaseModel):
