@@ -5,9 +5,10 @@ import tempfile
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    import mcp_types as types
     from acp import RequestError
     from acp.connection import Connection, StreamEvent
 
@@ -16,6 +17,7 @@ LINE_LIMIT = 16 * 1024 * 1024
 AGENT_NAME = "verstehen"
 SERVER_NAME = "verstehen"
 TOOL_PREFIX = f"mcp_{SERVER_NAME}_"
+ALWAYS_LOAD = {"antigravity/alwaysLoad": True}
 SIGN_IN_HINTS = ("auth", "sign in", "sign-in", "log in", "login", "credential")
 TURN_MARKER = "turn-ending"
 INVOCATIONS = "invocations"
@@ -71,6 +73,24 @@ class PromptResult:
 class McpServer:
     url: str
     token: str
+
+
+class McpTools(Protocol):
+    """The tools one running Antigravity turn or model run offers and runs."""
+
+    def mcp_tools(self) -> list[types.Tool]: ...
+
+    async def mcp_call(
+        self, name: str, arguments: dict[str, Any]
+    ) -> types.CallToolResult: ...
+
+
+class McpHost(Protocol):
+    """Register temporary MCP tool handlers on the app's Antigravity MCP endpoint."""
+
+    def register_mcp(self, tools: McpTools) -> McpServer: ...
+
+    def unregister_mcp(self, token: str) -> None: ...
 
 
 @dataclass

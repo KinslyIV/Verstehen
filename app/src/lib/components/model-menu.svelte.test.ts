@@ -20,7 +20,7 @@ const catalog: ModelCatalog = {
 				kind: 'antigravity',
 				label: 'Google Antigravity',
 				state: 'ready',
-				session_kinds: ['chat', 'teach', 'practice']
+				session_kinds: null
 			},
 			models: [
 				{
@@ -58,7 +58,7 @@ test('lessons_and_the_settings_menu_list_antigravity', async () => {
 	}
 });
 
-test('the_cheap_and_vision_tabs_never_list_antigravity', async () => {
+test('the_cheap_and_vision_tabs_list_antigravity', async () => {
 	for (const tab of ['cheap', 'vision'] as const) {
 		const screen = await render(ModelMenu, {
 			catalog,
@@ -67,7 +67,7 @@ test('the_cheap_and_vision_tabs_never_list_antigravity', async () => {
 			ontab: vi.fn(),
 			onpick: vi.fn()
 		});
-		await expect.element(account('Google Antigravity')).not.toBeInTheDocument();
+		await expect.element(account('Google Antigravity')).toBeVisible();
 		screen.unmount();
 	}
 });

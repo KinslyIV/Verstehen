@@ -13,7 +13,7 @@ from verstehen.store.settings import ModelPick
 from . import binary
 
 if TYPE_CHECKING:
-    from .client import AvailableModel
+    from .client import AvailableModel, McpHost
     from .model import AntigravityModel
 
 ACCOUNT_ID = "antigravity"
@@ -57,8 +57,9 @@ class AntigravityAccountAdapter:
     A handshake makes the account ready, or needs sign-in; refreshing models forgets both.
     """
 
-    def __init__(self, command: Path | None = None):
+    def __init__(self, command: Path | None = None, mcp_host: McpHost | None = None):
         self.command = command
+        self.mcp_host = mcp_host
         self.models_lock = asyncio.Lock()
         self.catalog: list[CatalogModel] | None = None
         self.sign_in_reason: str | None = None
@@ -83,7 +84,6 @@ class AntigravityAccountAdapter:
                 label="Google Antigravity",
                 state=state,
                 reason=reason,
-                session_kinds=["chat", "teach", "practice"],
             )
         ]
 
@@ -129,6 +129,7 @@ class AntigravityAccountAdapter:
             pick.model,
             pick.thinking_level,
             context_limit=known[pick.model].context_limit,
+            mcp_host=self.mcp_host,
         )
 
     def forget_models(self) -> None:

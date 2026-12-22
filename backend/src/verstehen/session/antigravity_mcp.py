@@ -1,22 +1,20 @@
 from contextvars import ContextVar
-from typing import Any, Protocol
+from typing import Any
 
 import mcp_types as types
 from mcp.server.lowlevel import Server
 from starlette.applications import Starlette
 
+from verstehen.providers.antigravity.client import ALWAYS_LOAD, McpTools
+
 ANTIGRAVITY_MCP_PATH = "/api/antigravity/mcp"
-ALWAYS_LOAD = {"antigravity/alwaysLoad": True}
-
-
-class McpTools(Protocol):
-    """The tools one running Antigravity turn offers and runs."""
-
-    def mcp_tools(self) -> list[types.Tool]: ...
-
-    async def mcp_call(
-        self, name: str, arguments: dict[str, Any]
-    ) -> types.CallToolResult: ...
+__all__ = [
+    "ALWAYS_LOAD",
+    "ANTIGRAVITY_MCP_PATH",
+    "McpTools",
+    "antigravity_mcp_app",
+    "current_tools",
+]
 
 
 current_tools: ContextVar[McpTools] = ContextVar("antigravity_mcp_tools")

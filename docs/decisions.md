@@ -721,10 +721,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **ChatGPT sticky prompt-cache routing:** ChatGPT session turns and side-chat answers send HTTP
   header `session_id` and `openai_prompt_cache_key` set to the session ID (`prompt_cache_retention`
   is rejected by the ChatGPT plan endpoint). LH relies on the underlying client's defaults.
-- **Google Antigravity** runs Teaching, Practice, and Chat through unmodified `agy acp` over ACP;
-  LH has no Antigravity account. `agy` runs its own loop and calls our tools over MCP. Main can
-  default to it; Cheap and Vision require another account. A private hook stops at questions and
-  problems; answers continue the same process, and the teacher handoff restarts with history.
+- **Google Antigravity** serves Main, Cheap, and Vision (`session_kinds = None`) through unmodified
+  `agy acp` over ACP; LH has no Antigravity account. Session turns run `agy`'s own loop and call
+  our tools over MCP, while Cheap and Vision roles run through `AntigravityModel` by registering
+  ephemeral MCP tools and holding `tools/call` open across Pydantic AI's tool loop. A private hook
+  stops session turns at questions and problems; answers continue the same process, and the teacher
+  handoff restarts with history.
 - **Codex (`codex app-server`)** runs alongside ChatGPT across Main, Cheap, and Vision
   (`session_kinds = None`) on one shared multiplexed `codex app-server` process with a private
   `<data dir>/codex/` (`CODEX_HOME`, protected from learner file tools) and `chatgptDeviceCode`

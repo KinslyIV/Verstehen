@@ -8,18 +8,32 @@ test('antigravity-lessons', async ({ page, request }) => {
 	await page.getByRole('link', { name: 'Settings', exact: true }).click();
 	const dialog = page.getByTestId('settings-dialog');
 	await dialog.getByRole('button', { name: 'Models', exact: true }).click();
-	await dialog.getByRole('button', { name: 'Choose Main model' }).click();
-	const menu = page.getByLabel('Model menu');
-	await menu.getByRole('searchbox', { name: 'Search models' }).fill('gemini');
-	await menu.getByRole('button', { name: 'Gemini 4 Neon', exact: true }).click();
-	await expect
-		.poll(async () => (await (await request.get('/api/settings')).json()).models.strong.account)
-		.toBe('antigravity');
-	await page.screenshot({
-		path: test.info().outputPath('default-main.png'),
-		animations: 'disabled'
-	});
-	await page.keyboard.press('Escape');
+	for (const [label, slot] of [
+		['Choose Main model', 'strong'],
+		['Choose Cheap model', 'cheap'],
+		['Choose Vision model', 'vision']
+	] as const) {
+		await dialog.getByRole('button', { name: label }).click();
+		const menu = page.getByLabel('Model menu');
+		await menu.getByRole('searchbox', { name: 'Search models' }).fill('gemini');
+		const saved = page.waitForResponse(
+			(response) =>
+				response.url().endsWith(`/api/settings/models/${slot}`) &&
+				response.request().method() === 'PUT'
+		);
+		await menu.getByRole('button', { name: 'Gemini 4 Neon', exact: true }).click();
+		expect((await saved).ok()).toBe(true);
+		await expect
+			.poll(async () => (await (await request.get('/api/settings')).json()).models[slot].account)
+			.toBe('antigravity');
+		if (slot === 'strong') {
+			await page.screenshot({
+				path: test.info().outputPath('default-main.png'),
+				animations: 'disabled'
+			});
+		}
+		await page.keyboard.press('Escape');
+	}
 	await page.keyboard.press('Escape');
 	await page.goto('/session/new?mode=teach');
 	await expect(page.getByRole('button', { name: 'Choose model', exact: true })).toHaveText(

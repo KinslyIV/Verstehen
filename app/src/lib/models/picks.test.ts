@@ -9,7 +9,7 @@ const antigravity = {
 		kind: 'antigravity',
 		label: 'Google Antigravity',
 		state: 'ready',
-		session_kinds: ['chat', 'teach', 'practice']
+		session_kinds: null
 	},
 	models: [
 		{
@@ -22,6 +22,15 @@ const antigravity = {
 		}
 	]
 } satisfies ModelCatalog['accounts'][number];
+const restricted = {
+	...antigravity,
+	account: {
+		...antigravity.account,
+		id: 'restricted',
+		label: 'Restricted',
+		session_kinds: ['chat', 'teach', 'practice']
+	}
+} satisfies ModelCatalog['accounts'][number];
 const catalog: ModelCatalog = {
 	...testCatalog,
 	accounts: [...testCatalog.accounts, antigravity]
@@ -30,13 +39,13 @@ const agy: ModelPick = { account: 'antigravity', model: 'gemini-4-neon', thinkin
 const fake: ModelPick = { account: 'fake', model: 'fake', thinking_level: 'low' };
 const ids = (accounts: { account: { id: string } }[]) => accounts.map((item) => item.account.id);
 
-test('antigravity_is_listed_for_main_in_lessons_chat_and_settings', () => {
+test('antigravity_is_listed_for_main_cheap_and_vision_in_lessons_chat_and_settings', () => {
 	expect(ids(tabAccounts(catalog, 'strong', 'chat'))).toEqual(['fake', 'antigravity']);
 	expect(ids(tabAccounts(catalog, 'strong', 'teach'))).toEqual(['fake', 'antigravity']);
 	expect(ids(tabAccounts(catalog, 'strong', 'practice'))).toEqual(['fake', 'antigravity']);
 	expect(ids(tabAccounts(catalog, 'strong'))).toEqual(['fake', 'antigravity']);
-	expect(ids(tabAccounts(catalog, 'cheap', 'chat'))).toEqual(['fake']);
-	expect(ids(tabAccounts(catalog, 'vision', 'chat'))).toEqual(['fake']);
+	expect(ids(tabAccounts(catalog, 'cheap', 'chat'))).toEqual(['fake', 'antigravity']);
+	expect(ids(tabAccounts(catalog, 'vision', 'chat'))).toEqual(['fake', 'antigravity']);
 });
 
 test('an_antigravity_pick_serves_lessons_and_chat_and_can_be_the_default', () => {
@@ -49,11 +58,12 @@ test('an_antigravity_pick_serves_lessons_and_chat_and_can_be_the_default', () =>
 	expect(canBeDefault(catalog, fake)).toBe(true);
 });
 
-test('antigravity_alone_does_not_finish_model_setup', () => {
+test('antigravity_alone_finishes_model_setup_while_restricted_accounts_do_not', () => {
 	expect(setupStage(catalog)).toBe('models');
-	expect(setupStage({ slots: {}, accounts: [antigravity] })).toBe('connect');
+	expect(setupStage({ slots: {}, accounts: [antigravity] })).toBe('models');
+	expect(setupStage({ slots: {}, accounts: [restricted] })).toBe('connect');
 	expect(
-		setupStage({ slots: {}, accounts: [{ ...antigravity, refresh_error: 'unreachable' }] })
+		setupStage({ slots: {}, accounts: [{ ...restricted, refresh_error: 'unreachable' }] })
 	).toBe('failed');
 });
 

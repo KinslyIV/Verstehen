@@ -122,27 +122,26 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   replaced. `ResolvedModel.session_settings(session_id)` attaches HTTP header `session_id` and
   `openai_prompt_cache_key` on ChatGPT session turns and Side Chat answers for sticky prompt-cache
   routing.
-- **Google Antigravity serves Teaching, Practice, and Chat.** The account (id `antigravity`)
-  runs the installed `agy acp`; `Account.session_kinds = ["chat", "teach", "practice"]` records its
-  session scope. Main and Use for new sessions accept it; Cheap and Vision refuse it with a 400 before
-  catalog discovery, including Chat settings proposals. Resolution checks the slot on dispatch too.
-  The strong slot serves session roles and side questions only; workers, extraction, and titles
-  use Cheap or Vision. States: `not_installed`, `untested` until the first model listing, then
+- **Google Antigravity serves Main, Cheap, and Vision (`session_kinds = None`).** The account
+  (id `antigravity`) runs the installed `agy acp`; Main, Cheap, and Vision all accept it,
+  including Chat settings proposals, and Antigravity alone can complete model setup.
+  States: `not_installed`, `untested` until the first model listing, then
   `ready`, or `needs_sign_in` when `agy` refuses `session/new` for authentication; no process runs
   at app start. The catalog groups `agy`'s `<model>-<level>` ids into one model with thinking levels;
   models are not priced and accept images. Target admission checks account metadata before
   fetching models, including unavailable accounts; Chat settings proposals carry the same metadata.
-  Startup has a 30-second deadline; requests without tools have a 10-minute total deadline.
+  Startup has a 30-second deadline; requests have a 10-minute total deadline.
   The ACP write observer tells steering when a prompt has been sent, even while the reply is pending.
   An ACP initialization error becomes an account refresh error, so other accounts still refresh.
   A successful refresh saves the post-handshake account state with its models.
   Verstehen never reads `agy`'s login files: it only runs
-  the unmodified harness and speaks ACP to it. A turn is run by `agy` itself (see
-  [session](session.md)); `AntigravityModel` only answers requests without tools (compaction, side
-  questions) with a fresh process per request, and refuses function or output tools. The model
-  menu lists it for Main in all three session modes and Settings → Models. A new session keeps
-  its pick between these modes. Antigravity alone does not complete setup: Cheap and Vision
-  still require another account. Fake-script mode
+  the unmodified harness and speaks ACP to it. Session turns are run by `agy` itself (see
+  [session](session.md)); `AntigravityModel` answers requests without tools (compaction, side
+  questions, titles, note edits) one-shot in a fresh process, and answers requests with function or
+  output tools (workers, extraction, auditing, syllabus coverage) by registering ephemeral MCP tools
+  on `/api/antigravity/mcp` and holding MCP `tools/call` open across Pydantic AI's tool loop until
+  `async with model:` exits. The model menu lists it for Main, Cheap, and Vision in all session
+  modes and Settings → Models. Fake-script mode
   adds it only when `VERSTEHEN_AGY_COMMAND` names a (fake) `agy`. Offline pytest blocks host `agy`
   and Claude discovery; fake-Antigravity UI flows also prepend a private, version-only fake Claude
   so opening Accounts cannot probe the installed CLI.

@@ -283,7 +283,7 @@
 					<span>{stateLabels[antigravity.state] ?? antigravity.state}</span><span
 						class="text-muted-foreground"
 					>
-						Teaching, Practice, and Chat sessions
+						Main, Cheap, and Vision
 					</span>
 				</div>
 				{#if antigravity.reason}<p class="mt-2 text-xs leading-5 text-muted-foreground">
