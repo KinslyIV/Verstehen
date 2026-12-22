@@ -5,6 +5,12 @@
 
 ## Where we are
 
+- **Sidebar folder Delete & Notes extraction placement:** sidebar folder **Delete** now ports
+  LearnHarness `069a6a11`'s `DELETE /api/graph/sources/folders/{id}` with a confirmation dialog for
+  non-empty folders (moving imported notes up to the parent instead of blocking deletion), and
+  extracting a note from a session's Notes tab places the source into that session's folder (or
+  unfiled at top level) instead of creating disk-path folders in the sidebar.
+
 - **[Workspace UX](plans/workspace-ux.md)** brings session setup into one place, adds device-local
   pins and a searchable archive, clearable filters, panel shortcuts, and one menu per file or folder.
   Files and Notes share document tabs and let the reader or editor use the full width in narrow

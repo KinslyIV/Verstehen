@@ -81,18 +81,21 @@ test('sidebar-folders', async ({ page, request }) => {
 	await expect(folderRow(linear.id)).toContainText('Linear');
 	await page.screenshot({ path: test.info().outputPath('subfolder.png'), animations: 'disabled' });
 
-	// Delete is refused while a session sits below the folder.
+	// Delete asks for confirmation while a session sits below the folder; Cancel keeps it.
 	await dragRow(geometry).dragTo(folderRow(linear.id));
 	await expect
 		.poll(async () => (await organization()).placements[geometry]?.folder_id)
 		.toBe(linear.id);
 	await folderMenu('Mathematics');
-	await expect(page.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('data-disabled', '');
+	await page.getByRole('menuitem', { name: 'Delete' }).click();
+	await expect(page.getByTestId('delete-folder-dialog')).toBeVisible();
+	await expect(page.getByTestId('delete-traces-checkbox')).toBeVisible();
 	await page.screenshot({
-		path: test.info().outputPath('delete-disabled.png'),
+		path: test.info().outputPath('delete-confirm-cancel.png'),
 		animations: 'disabled'
 	});
-	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await expect(page.getByTestId('delete-folder-dialog')).toHaveCount(0);
 
 	// A folder cannot drop into its own descendant; it can move out and back in.
 	await dragRow(mathsId).dragTo(folderRow(linear.id));
@@ -140,6 +143,12 @@ test('sidebar-folders', async ({ page, request }) => {
 	await expect(folderRow((await folderNamed('Pair')).id)).toBeVisible();
 	await folderMenu('Mathematics');
 	await page.getByRole('menuitem', { name: 'Delete' }).click();
+	await expect(page.getByTestId('delete-folder-dialog')).toBeVisible();
+	await page.screenshot({
+		path: test.info().outputPath('delete-folder-dialog.png'),
+		animations: 'disabled'
+	});
+	await page.getByRole('button', { name: 'Delete', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Mathematics', exact: true })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Pair', exact: true })).toHaveCount(0);
 	await expect.poll(async () => (await organization()).folders).toEqual([]);
@@ -193,4 +202,18 @@ test('sidebar-folders', async ({ page, request }) => {
 		.poll(async () => (await organization()).placements[freshId]?.folder_id)
 		.toBe(inboxId);
 	await page.screenshot({ path: test.info().outputPath('new-here.png'), animations: 'disabled' });
+
+	// Deleting a folder that holds a session asks for confirmation and removes both.
+	await folderMenu('Inbox');
+	await page.getByRole('menuitem', { name: 'Delete' }).click();
+	await expect(page.getByTestId('delete-folder-dialog')).toBeVisible();
+	await expect(page.getByTestId('delete-traces-checkbox')).toBeVisible();
+	await page.screenshot({
+		path: test.info().outputPath('delete-folder-with-session.png'),
+		animations: 'disabled'
+	});
+	await page.getByRole('button', { name: 'Delete', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Inbox', exact: true })).toHaveCount(0);
+	await expect.poll(async () => (await organization()).folders).toEqual([]);
+	expect((await request.get(`/api/sessions/${freshId}`)).status()).toBe(404);
 });

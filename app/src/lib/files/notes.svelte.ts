@@ -389,7 +389,7 @@ export class SessionNotesController {
 			const result =
 				this.owner.kind === 'folder'
 					? await extractNote(draft.path, { folderId: this.owner.id })
-					: await extractNote(draft.path);
+					: await extractNote(draft.path, { sessionId: this.owner.id });
 			const ideas = result.stats?.nodes ?? 0;
 			this.extract = result.ok
 				? {

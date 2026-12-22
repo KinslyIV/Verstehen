@@ -202,12 +202,7 @@
 				<ContextMenu.Item onclick={onfiles}>Files…</ContextMenu.Item>
 			{/if}
 			<ContextMenu.Separator />
-			<ContextMenu.Item
-				variant="destructive"
-				disabled={!canDelete}
-				title={canDelete ? undefined : 'Move its sessions and notes out first'}
-				onclick={ondelete}
-			>
+			<ContextMenu.Item variant="destructive" disabled={!canDelete} onclick={ondelete}>
 				Delete
 			</ContextMenu.Item>
 		</ContextMenu.Content>
