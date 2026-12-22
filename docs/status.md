@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-22 (workspace UX).
+> PRs. Last update: 2026-12-22 (Drawing Pad fullscreen, prefs, library & saved drawings).
 
 ## Where we are
 
@@ -10,6 +10,14 @@
   supports function tools, image tool returns, and structured output tools by registering ephemeral
   MCP tools on `/api/antigravity/mcp` and holding `tools/call` open across Pydantic AI's tool loop.
   See [providers](architecture/providers.md) and [decisions](decisions.md).
+
+- **Drawing Pad fullscreen, persistent settings, Excalidraw library, and saved drawings:** the
+  built-in `drawing-pad` web app now stores last drawing preferences, Excalidraw's built-in Library
+  items, and named saved drawings/templates in the plugin's desktop data directory (`prefs.json`,
+  `library.json`, `drawings/<id>.json`), adds a **Saved** drawer (**Save**, **Save as**, **Open**,
+  **Template**, **Delete**), and adds an immersive **Fullscreen** mode (hiding the top bar and
+  requesting browser fullscreen when supported, with a floating **Send** / **Exit fullscreen**
+  pill). See [plugins](architecture/plugins.md).
 
 - **Adaptive quizzing (`Both` mode):** **Settings → Lesson → Quizzing** now offers **Both**
   (`quizzing: "both"`, alongside **Multiple choice** and **Free recall**, keeping **Multiple

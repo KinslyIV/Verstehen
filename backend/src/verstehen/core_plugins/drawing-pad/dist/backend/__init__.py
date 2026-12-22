@@ -7,6 +7,7 @@ from pydantic.alias_generators import to_camel
 from .network import detect_lan_hosts, pad_url, render_qr_svg
 from .server import DrawingPadServer
 from .settings import PadSettings, PadSettingsStore
+from .storage import PadContentStore
 
 
 class AckDrawing(BaseModel):
@@ -55,7 +56,8 @@ def _error_message(error: ValueError) -> str:
 async def activate(ctx: Any) -> Any:
     """Start the local Excalidraw LAN server and expose QR/settings helpers."""
     store = PadSettingsStore(ctx.data_directory / "settings.json")
-    server = DrawingPadServer(ctx.directory / "pad", ctx.emit)
+    content_store = PadContentStore(ctx.data_directory)
+    server = DrawingPadServer(ctx.directory / "pad", content_store, ctx.emit)
     port_warning: str | None = None
     try:
         await server.start(store.current.port)
