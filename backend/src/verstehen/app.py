@@ -54,6 +54,7 @@ from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
 from verstehen.config import Settings, code_token
 from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
+from verstehen.graph.deletion import DeleteMode
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.model import nodes_and_chains
@@ -466,7 +467,18 @@ def create_app(
             )
 
             async def check_graph_session(session_id: str) -> None:
-                if runtimes.get(session_id).run is not None:
+                runtime = runtimes.get(session_id)
+                if runtime.applying_proposal:
+                    raise GraphRefused(
+                        "Settings changes are being applied in this session — try again when they finish",
+                        409,
+                        "turn_in_flight",
+                    )
+                if (
+                    runtime.run is not None
+                    or runtime.turn_in_flight
+                    or runtime.rewinding
+                ):
                     raise GraphRefused(
                         "A turn is running in this session — try again when it finishes",
                         409,
@@ -479,8 +491,10 @@ def create_app(
                         "jobs_running",
                     )
 
-            async def delete_graph_session(session_id: str) -> None:
-                result = await session_service.delete(session_id, "delete-nodes")
+            async def delete_graph_session(
+                session_id: str, mode: DeleteMode = "delete-nodes"
+            ) -> None:
+                result = await session_service.delete(session_id, mode)
                 if result is not None:
                     code = result.reason.get("code")
                     raise GraphRefused(

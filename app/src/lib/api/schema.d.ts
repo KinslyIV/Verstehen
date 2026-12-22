@@ -469,6 +469,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/graph/sources/folders/{folder_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Delete Folder */
+		delete: operations['delete_folder_api_graph_sources_folders__folder_id__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/graph/positions': {
 		parameters: {
 			query?: never;
@@ -2763,6 +2780,8 @@ export interface components {
 		ExtractNoteInput: {
 			/** Path */
 			path: string;
+			/** Session Id */
+			session_id?: string | null;
 			/** Folder Id */
 			folder_id?: string | null;
 		};
@@ -2814,6 +2833,21 @@ export interface components {
 			page?: number | null;
 			/** Quote */
 			quote?: string | null;
+		};
+		/** FolderDeleted */
+		FolderDeleted: {
+			organization: components['schemas']['SourceOrganization'];
+			/** Sources */
+			sources: components['schemas']['SourceEntry'][];
+			/** Created Folder Id */
+			created_folder_id?: string | null;
+			/**
+			 * Revision
+			 * @default 0
+			 */
+			revision: number;
+			/** Deleted Chat Ids */
+			deleted_chat_ids: string[];
 		};
 		/** FolderFilesState */
 		FolderFilesState: {
@@ -7576,6 +7610,66 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	delete_folder_api_graph_sources_folders__folder_id__delete: {
+		parameters: {
+			query?: {
+				mode?: string;
+			};
+			header?: never;
+			path: {
+				folder_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderDeleted'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

@@ -250,6 +250,7 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 		{ timeout: 30_000 }
 	);
 	expect((await (await request.get('/api/graph')).json()).propositions).toHaveLength(1);
+	expect((await (await request.get('/api/graph/sources')).json()).organization.folders).toEqual([]);
 	expect(await readFile(resolve(projectFolder, 'rich.md'), 'utf8')).toContain('$E = mc^2$');
 	await page.screenshot({ path: testInfo.outputPath('notes-extract.png'), animations: 'disabled' });
 	await page.getByRole('tab', { name: 'Files' }).click();

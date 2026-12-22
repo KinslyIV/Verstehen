@@ -12,7 +12,11 @@ from verstehen.api.deps import (
     get_notes_collection,
     get_session_notes_service,
 )
-from verstehen.api.graph import ImportResult, import_notes_result
+from verstehen.api.graph import (
+    GraphServiceDependency,
+    ImportResult,
+    import_notes_result,
+)
 from verstehen.api.session_files import (
     CONTENT_HEADERS,
     PICKER_UNAVAILABLE,
@@ -80,6 +84,7 @@ class NotePath(BaseModel):
 
 
 class ExtractNoteInput(NotePath):
+    session_id: str | None = None
     folder_id: str | None = None
 
 
@@ -272,17 +277,22 @@ async def extract_note(
     notes_service: SessionNotesServiceDependency,
     extraction_service: ExtractionServiceDependency,
     folder_files_service: FolderFilesServiceDependency,
+    graph_service: GraphServiceDependency,
 ):
     """Send the note as saved on disk to the notes importer; nothing else extracts notes."""
-    if body.folder_id is not None:
-        require_accepted(await folder_files_service.check_folder(body.folder_id))
+    target_folder_id = body.folder_id
+    if target_folder_id is not None:
+        require_accepted(await folder_files_service.check_folder(target_folder_id))
+    elif body.session_id is not None:
+        target_folder_id = await graph_service.session_folder_id(body.session_id)
     source = require_accepted(await notes_service.extraction_source(body.path))
     return await import_notes_result(
         extraction_service,
         0,
         source.name,
         NotesFile(text=source.text),
-        folder_id=body.folder_id,
+        folder_id=target_folder_id,
+        create_folders=False,
     )
 
 

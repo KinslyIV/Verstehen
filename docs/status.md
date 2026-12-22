@@ -13,6 +13,12 @@
   sync-guard migration `0031_quizzing_both.sql` requires paired servers to update before sync
   resumes. See [teaching](architecture/teaching.md) and [decisions](decisions.md).
 
+- **Sidebar folder Delete & Notes extraction placement:** sidebar folder **Delete** now ports
+  LearnHarness `069a6a11`'s `DELETE /api/graph/sources/folders/{id}` with a confirmation dialog for
+  non-empty folders (moving imported notes up to the parent instead of blocking deletion), and
+  extracting a note from a session's Notes tab places the source into that session's folder (or
+  unfiled at top level) instead of creating disk-path folders in the sidebar.
+
 - **Move right-panel tools to main pane & model picker favorites:** on desktop and tablet, any
   right-panel tab (Files, Notes, Side chat, Plan, Jobs) can move into the main pane via the right
   panel header's **Move to main** button while the right panel switches to a companion tab (swapping

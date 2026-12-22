@@ -450,7 +450,11 @@ export async function extractNote(
 ): Promise<ImportResult> {
 	return requestJson(`${notesPath}/extract`, {
 		method: 'POST',
-		json: { path, ...(owner?.folderId ? { folder_id: owner.folderId } : {}) }
+		json: {
+			path,
+			...(owner?.folderId ? { folder_id: owner.folderId } : {}),
+			...(owner?.sessionId ? { session_id: owner.sessionId } : {})
+		}
 	});
 }
 export type NoteEditInput = components['schemas']['NoteEditInput'];
@@ -987,6 +991,23 @@ export async function getSourceDirectory(signal?: AbortSignal): Promise<SourceDi
 }
 export async function organizeSources(action: OrganizationAction): Promise<SourceDirectory> {
 	return requestJson('/api/graph/sources', { method: 'POST', json: action });
+}
+export type FolderDeletionScope = {
+	parent_id: string | null;
+	folder_ids: string[];
+	chat_ids: string[];
+	note_ids: string[];
+};
+export type FolderDeleted = components['schemas']['FolderDeleted'];
+export async function deleteFolder(
+	folderId: string,
+	mode: DeleteMode,
+	scope: FolderDeletionScope
+): Promise<FolderDeleted> {
+	return requestJson(
+		`/api/graph/sources/folders/${encodeURIComponent(folderId)}?mode=${encodeURIComponent(mode)}`,
+		{ method: 'DELETE', json: scope }
+	);
 }
 export async function deleteSources(body: {
 	source_ids: string[];

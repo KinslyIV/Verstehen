@@ -60,6 +60,7 @@ from verstehen.store.graph import (
     ProvenancePoint,
     SourceCheckpoint,
     SourceOrganization,
+    SourcePlacement,
 )
 from verstehen.store.migrate import migrate
 from verstehen.store.sessions import Session, SessionsStore
@@ -1072,3 +1073,148 @@ def test_a_session_created_and_placed_while_delete_waits_for_the_lock_refuses_th
             assert directory.organization.placements[created_id].folder_id == child
 
         client.portal.call(scenario)
+
+
+def test_delete_folder_removes_subtree_and_sessions_and_moves_notes_to_parent(
+    tmp_path: Path,
+):
+    with folder_client(tmp_path) as client:
+        root = new_folder(client, "Root")
+        sub = new_folder(client, "Sub", root)
+        leaf = new_folder(client, "Leaf", sub)
+        session_id = client.post("/api/sessions", json={"folder_id": leaf}).json()["id"]
+        store = getattr(client.app, "state").graph_service.graph_store
+
+        async def seed_note() -> str:
+            async with store.transaction() as ledger:
+                ledger.sources.append(
+                    NotesSource(
+                        id="src_note1",
+                        file_path="uni/draft.md",
+                        imported_at="2026-12-15T00:00:00Z",
+                    )
+                )
+                ledger.organization.placements["src_note1"] = SourcePlacement(
+                    folder_id=leaf
+                )
+                ledger.nodes.append(
+                    GraphNode(
+                        id="n_note",
+                        name="Note idea",
+                        statement="From note.",
+                        provenance=[
+                            ProvenancePoint(session_id="src_note1", entry_id="")
+                        ],
+                    )
+                )
+            return "src_note1"
+
+        assert client.portal is not None
+        note_id = client.portal.call(seed_note)
+        scope = {
+            "parent_id": root,
+            "folder_ids": sorted([sub, leaf]),
+            "chat_ids": [session_id],
+            "note_ids": [note_id],
+        }
+        response = client.request(
+            "DELETE",
+            f"/api/graph/sources/folders/{sub}?mode=preserve-graph",
+            json=scope,
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["deleted_chat_ids"] == [session_id]
+        assert folder_names(client) == {"Root"}
+        assert client.get(f"/api/sessions/{session_id}").status_code == 404
+        placements = body["organization"]["placements"]
+        assert placements[note_id]["folder_id"] == root
+        assert any(
+            n["id"] == "n_note" for n in client.get("/api/graph").json()["nodes"]
+        )
+
+
+def test_delete_folder_with_delete_nodes_removes_session_graph_traces(tmp_path: Path):
+    with folder_client(tmp_path) as client:
+        folder = new_folder(client, "Course")
+        session_id = client.post("/api/sessions", json={"folder_id": folder}).json()[
+            "id"
+        ]
+        store = getattr(client.app, "state").graph_service.graph_store
+
+        async def seed_node() -> None:
+            async with store.transaction() as ledger:
+                ledger.nodes.append(
+                    GraphNode(
+                        id="n_chat",
+                        name="Session idea",
+                        statement="From session.",
+                        provenance=[
+                            ProvenancePoint(session_id=session_id, entry_id="e1")
+                        ],
+                    )
+                )
+
+        assert client.portal is not None
+        client.portal.call(seed_node)
+        scope = {
+            "parent_id": None,
+            "folder_ids": [folder],
+            "chat_ids": [session_id],
+            "note_ids": [],
+        }
+        response = client.request(
+            "DELETE",
+            f"/api/graph/sources/folders/{folder}?mode=delete-nodes",
+            json=scope,
+        )
+        assert response.status_code == 200
+        assert folder_names(client) == set()
+        assert client.get("/api/graph").json()["nodes"] == []
+
+
+def test_delete_folder_refuses_stale_scope_without_deleting_anything(tmp_path: Path):
+    with folder_client(tmp_path) as client:
+        folder = new_folder(client, "Course")
+        stale_scope = {
+            "parent_id": None,
+            "folder_ids": [folder],
+            "chat_ids": [],
+            "note_ids": [],
+        }
+        session_id = client.post("/api/sessions", json={"folder_id": folder}).json()[
+            "id"
+        ]
+        response = client.request(
+            "DELETE",
+            f"/api/graph/sources/folders/{folder}?mode=preserve-graph",
+            json=stale_scope,
+        )
+        assert response.status_code == 409
+        assert response.json()["code"] == "folder_scope_changed"
+        assert folder_names(client) == {"Course"}
+        assert client.get(f"/api/sessions/{session_id}").status_code == 200
+
+
+def test_delete_folder_rejects_bad_mode_and_missing_folder(tmp_path: Path):
+    with folder_client(tmp_path) as client:
+        folder = new_folder(client, "Course")
+        scope = {
+            "parent_id": None,
+            "folder_ids": [folder],
+            "chat_ids": [],
+            "note_ids": [],
+        }
+        bad = client.request(
+            "DELETE", f"/api/graph/sources/folders/{folder}?mode=nope", json=scope
+        )
+        assert bad.status_code == 400
+        assert bad.json()["code"] == "bad_mode"
+
+        missing = client.request(
+            "DELETE",
+            "/api/graph/sources/folders/missing?mode=preserve-graph",
+            json=scope,
+        )
+        assert missing.status_code == 404
+        assert missing.json()["code"] == "not_found"

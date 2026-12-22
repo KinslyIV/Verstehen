@@ -459,9 +459,16 @@ alternative, and the consequence, until the user reviews them at the end of the 
   LH only cuts the first message.
 - **Legacy probe closings.** A trailing closing reply after the old `probe_done` acknowledgment
   can still owe a handoff. Earlier Verstehen releases saved that reply before starting the Teacher.
-- **Desktop Markdown notes.** LH has no note editor. A session's Notes tab edits local Markdown
-  files with Milkdown Crepe; a note grants no tutor access and is never an attachment, and only
-  **Extract** sends its saved text to LH's notes import (`importNotes`).
+- **Desktop Markdown notes.** A session's Notes tab edits local Markdown files with Milkdown Crepe;
+  a note grants no tutor access and is never an attachment, and only **Extract** sends its saved
+  text to LH's notes import (`importNotes`, `create_folders=False`). Extracted notes land in the
+  active Folder View folder or the session's folder (or unfiled at top level), never mirroring disk
+  paths into sidebar folders.
+- **Sidebar folder Delete confirmation.** Like LH `069a6a11`, deleting a sidebar folder deletes its
+  subfolders and sessions (`preserve-graph` or `delete-nodes`) and moves imported notes up to the
+  parent. Unlike LH (which deletes immediately whenever no sessions are inside), Verstehen also
+  confirms when a sessionless folder holds subfolders, imported notes, a syllabus, folder
+  instructions, or attached files, so those are never lost to a single misclick.
 - **Inline Notes AI.** LH has nothing like it. A one-shot, tool-less model call rewrites or inserts
   note text after the learner accepts a preview. It is not part of the lesson, Side Chat or the
   graph, and is saved only as `noteEdit` usage.

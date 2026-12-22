@@ -427,8 +427,10 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   that edits Markdown files on disk, opened with native dialogs (`DesktopNotePicker`),
   **Edit in Notes**, or **New note** on a folder in the Notes or Files tree. **New note** and **New folder** send the session id and are confined to that session's own and inherited folder roots plus My notes (`SessionFilesService.note_folder_roots`), checked on canonical paths, refusing protected paths and roots that a link now redirects; the native **New** / **Open** dialogs still reach any unprotected Markdown file. Notes also lists the personal **My notes** folder (`notes_collection.py`). A note is not an attachment and grants the tutor nothing. Saves send
   the `version` last read; a mismatch is a conflict the learner settles. **Extract** reads the saved
-  file and runs the graph's notes import (`import_notes_result`) under a name relative to home (or
-  to `/` outside it), so its folders show in the sources sidebar; it never attaches the file.
+  file and runs the graph's notes import (`import_notes_result`, `create_folders=False`) under a
+  name relative to home (or to `/` outside it); it places the extracted source into the active
+  Folder View folder or the session's current folder (or unfiled at top level when unfoldered)
+  without creating disk-path folders in the sidebar, and never attaches the file.
   **Symbol** (or Ctrl+Shift+M in the editor) opens an offline math symbol picker that searches
   names, LaTeX commands and ML terms (`math-symbols.ts`) and inserts inline math at the cursor.
 - **Inline Notes AI:** `captureNoteSelection` sends the Markdown before, inside and after the
