@@ -28,7 +28,7 @@ const antigravity = (state: string, reason?: string): api.ModelCatalog['accounts
 		label: 'Google Antigravity',
 		state,
 		reason,
-		session_kinds: ['chat', 'teach', 'practice']
+		session_kinds: null
 	},
 	models: []
 });
@@ -80,7 +80,7 @@ test('the_antigravity_account_shows_its_state_and_why_it_cannot_be_used', async 
 	await render(SettingsAccounts);
 	const section = page.getByRole('region', { name: 'Antigravity account' });
 	await expect.element(section.getByText('Not installed')).toBeVisible();
-	await expect.element(section.getByText('Teaching, Practice, and Chat sessions')).toBeVisible();
+	await expect.element(section.getByText('Main, Cheap, and Vision')).toBeVisible();
 	await expect.element(section.getByText('Install Google Antigravity (agy).')).toBeVisible();
 });
 

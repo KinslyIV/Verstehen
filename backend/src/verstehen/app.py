@@ -268,8 +268,10 @@ def create_app(
             )
             state.claude_code_adapter = claude_code_adapter
             state.chatgpt_sign_in_service = chatgpt_sign_in_service
-            antigravity_adapter = AntigravityAccountAdapter(settings.agy_command)
             state.antigravity_service = antigravity_service = AntigravityService()
+            antigravity_adapter = AntigravityAccountAdapter(
+                settings.agy_command, mcp_host=antigravity_service
+            )
             codex_adapter = CodexAccountAdapter(
                 settings.data_dir,
                 settings.codex_command,

@@ -99,7 +99,7 @@ def test_catalog_has_no_fake_account_without_script_and_settings_have_defaults(
                         "label": "Google Antigravity",
                         "state": "not_installed",
                         "reason": "Install Google Antigravity (agy), then sign in by running agy.",
-                        "session_kinds": ["chat", "teach", "practice"],
+                        "session_kinds": None,
                     },
                     "models": [],
                     "refresh_error": None,

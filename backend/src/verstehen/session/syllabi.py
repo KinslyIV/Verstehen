@@ -897,13 +897,14 @@ class SyllabusService:
         )
         prompt = _coverage_prompt(syllabus, concepts)
         try:
-            result = await Agent(
-                model,
-                instructions=COVERAGE_SYSTEM_PROMPT,
-                output_type=_CoverageDraft,
-                model_settings=resolved.settings,
-                retries=1,
-            ).run(prompt)
+            async with model:
+                result = await Agent(
+                    model,
+                    instructions=COVERAGE_SYSTEM_PROMPT,
+                    output_type=_CoverageDraft,
+                    model_settings=resolved.settings,
+                    retries=1,
+                ).run(prompt)
         except Exception as error:
             return Refused(503, {"error": str(error)})
         fingerprint = coverage_fingerprint(syllabus, ledger.revision)

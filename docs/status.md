@@ -5,6 +5,12 @@
 
 ## Where we are
 
+- **Antigravity for Cheap and Vision (v0.3.12):** Google Antigravity (`agy`) now serves Main,
+  Cheap, and Vision (`session_kinds = None`) and can complete model setup alone. `AntigravityModel`
+  supports function tools, image tool returns, and structured output tools by registering ephemeral
+  MCP tools on `/api/antigravity/mcp` and holding `tools/call` open across Pydantic AI's tool loop.
+  See [providers](architecture/providers.md) and [decisions](decisions.md).
+
 - **Drawing Pad fullscreen, persistent settings, Excalidraw library, and saved drawings:** the
   built-in `drawing-pad` web app now stores last drawing preferences, Excalidraw's built-in Library
   items, and named saved drawings/templates in the plugin's desktop data directory (`prefs.json`,

@@ -137,53 +137,54 @@ async def run_submit_agent(
     ]
     token = script_role.set(role)
     try:
-        turns = 0
-        while max_turns is None or turns < max_turns:
-            turns += 1
-            async with admission():
-                async with model.request_stream(
-                    messages, resolved.settings, params
-                ) as stream:
-                    async for _ in stream:
-                        pass
-                    response = stream.get()
-            if on_usage:
-                on_usage(response_usage(response))
-            messages.append(response)
-            results: list[ToolReturnPart] = []
-            submitted = None
-            for call in response.parts:
-                if not isinstance(call, ToolCallPart):
-                    continue
-                try:
-                    tool = tools.get(call.tool_name)
-                    if tool is None:
-                        raise ValueError(f"Unknown tool: {call.tool_name}")
-                    value = tool.schema.model_validate(
-                        heal_stringified_arrays(call.args_as_dict()),
-                        by_alias=True,
-                        by_name=False,
-                    )
-                    result = await tool.execute(value)
-                    if tool is submit:
-                        submitted = result
-                    results.append(
-                        ToolReturnPart(call.tool_name, result, call.tool_call_id)
-                    )
-                except (ValidationError, ValueError) as error:
-                    results.append(
-                        ToolReturnPart(
-                            content=str(error),
-                            outcome="failed",
-                            tool_name=call.tool_name,
-                            tool_call_id=call.tool_call_id,
+        async with model:
+            turns = 0
+            while max_turns is None or turns < max_turns:
+                turns += 1
+                async with admission():
+                    async with model.request_stream(
+                        messages, resolved.settings, params
+                    ) as stream:
+                        async for _ in stream:
+                            pass
+                        response = stream.get()
+                if on_usage:
+                    on_usage(response_usage(response))
+                messages.append(response)
+                results: list[ToolReturnPart] = []
+                submitted = None
+                for call in response.parts:
+                    if not isinstance(call, ToolCallPart):
+                        continue
+                    try:
+                        tool = tools.get(call.tool_name)
+                        if tool is None:
+                            raise ValueError(f"Unknown tool: {call.tool_name}")
+                        value = tool.schema.model_validate(
+                            heal_stringified_arrays(call.args_as_dict()),
+                            by_alias=True,
+                            by_name=False,
                         )
-                    )
-            if submitted is not None:
-                return submitted
-            if not results:
-                break
-            messages.append(ModelRequest(parts=results))
+                        result = await tool.execute(value)
+                        if tool is submit:
+                            submitted = result
+                        results.append(
+                            ToolReturnPart(call.tool_name, result, call.tool_call_id)
+                        )
+                    except (ValidationError, ValueError) as error:
+                        results.append(
+                            ToolReturnPart(
+                                content=str(error),
+                                outcome="failed",
+                                tool_name=call.tool_name,
+                                tool_call_id=call.tool_call_id,
+                            )
+                        )
+                if submitted is not None:
+                    return submitted
+                if not results:
+                    break
+                messages.append(ModelRequest(parts=results))
     finally:
         script_role.reset(token)
     raise RuntimeError(

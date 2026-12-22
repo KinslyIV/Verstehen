@@ -101,7 +101,7 @@ test('antigravity-chat', async ({ page, request }) => {
 	const dialog = page.getByTestId('settings-dialog');
 	await dialog.getByRole('button', { name: 'Accounts', exact: true }).click();
 	const account = dialog.getByRole('region', { name: 'Antigravity account' });
-	await expect(account.getByText('Teaching, Practice, and Chat sessions')).toBeVisible();
+	await expect(account.getByText('Main, Cheap, and Vision')).toBeVisible();
 	await expect(account.getByText('Connected')).toBeVisible();
 	await expect(account.getByRole('switch', { name: 'Allow background use' })).toBeChecked();
 	await account.scrollIntoViewIfNeeded();
