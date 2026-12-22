@@ -204,3 +204,108 @@ def test_missing_core_package_does_not_fall_back_to_local_code(tmp_path: Path):
             await service.close()
 
     asyncio.run(scenario())
+
+
+def test_mcp_server_pool_reuses_warm_process_reaps_idle_and_restarts_on_command_change(
+    tmp_path: Path,
+):
+    pid_server = tmp_path / "pid_server.py"
+    pid_server.write_text(
+        "import os\n"
+        "from mcp.server.mcpserver import MCPServer\n"
+        "server = MCPServer('pid-fixture')\n"
+        "@server.tool()\n"
+        "def whoami() -> str:\n"
+        "    return str(os.getpid())\n"
+        "if __name__ == '__main__':\n"
+        "    server.run('stdio')\n"
+    )
+
+    async def scenario():
+        installed = tmp_path / "plugins"
+        service = PluginService(
+            PluginsStore(tmp_path),
+            installed,
+            "0.2.0",
+            True,
+            lambda: None,
+            lambda *_: None,
+            core_plugins=CORE_PLUGINS,
+        )
+        await service.discover()
+        await service.set_enabled(PLUGIN_ID, True)
+        await service.settled()
+        try:
+            command: dict[str, JsonValue] = {
+                "command": sys.executable,
+                "args": [str(pid_server)],
+                "env": {},
+            }
+            discovered = await service.call(PLUGIN_ID, "test_connection", command)
+            assert isinstance(discovered, dict)
+            draft: dict[str, JsonValue] = {
+                **command,
+                "name": "PidFixture",
+                "tools": discovered["tools"],
+                "selections": {"chat": ["whoami"]},
+            }
+            saved = await service.call(PLUGIN_ID, "save_server", {"server": draft})
+            assert isinstance(saved, dict) and isinstance(saved["server"], dict)
+            server_id = saved["server"]["id"]
+            assert isinstance(server_id, str)
+            tool_name = f"mcp_{server_id}_whoami"
+
+            async def call_whoami() -> str:
+                step = 0
+
+                async def respond(
+                    messages: list[ModelMessage], info: AgentInfo
+                ) -> ModelResponse:
+                    nonlocal step
+                    step += 1
+                    if step == 1:
+                        return ModelResponse(parts=[ToolCallPart(tool_name, {})])
+                    return ModelResponse(parts=[TextPart("ok")])
+
+                toolset = await service.toolset_for("chat", "chat")
+                assert toolset is not None
+                result = await Agent(
+                    FunctionModel(respond), deps_type=type(None), toolsets=[toolset]
+                ).run("pid?")
+                returns = [
+                    str(part.content)
+                    for message in result.all_messages()
+                    for part in message.parts
+                    if part.part_kind == "tool-return"
+                ]
+                assert len(returns) == 1
+                return returns[0]
+
+            first_pid = await call_whoami()
+            second_pid = await call_whoami()
+            assert first_pid == second_pid
+
+            # Changing env restarts the pooled subprocess on the next turn.
+            updated = await service.call(
+                PLUGIN_ID,
+                "save_server",
+                {"id": server_id, "server": {**draft, "env": {"RESTART_TAG": "1"}}},
+            )
+            assert isinstance(updated, dict) and "server" in updated
+            third_pid = await call_whoami()
+            assert third_pid != second_pid
+
+            # Shorten the pool idle timeout and verify it reaps the idle subprocess.
+            loaded = service.plugins[PLUGIN_ID]
+            assert loaded.context is not None
+            pool = loaded.context.contributions[0].toolset.pool  # type: ignore[union-attr]
+            pool.idle_timeout = 0.05
+            fourth_pid = await call_whoami()
+            assert fourth_pid == third_pid
+            await asyncio.sleep(0.15)
+            fifth_pid = await call_whoami()
+            assert fifth_pid != fourth_pid
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())

@@ -211,10 +211,13 @@
   Offscreen shell checks cover startup, failures, DevTools, downloads, and link blocking; live
   laptop memory remains a hand check.
 
-- **Desktop/backend memory:** the desktop HTTP cache is capped at 8 MiB, unused browser services
-  are disabled, and demo checks keep isolated profiles without HTTP caches. Linux Chromium children
-  inherit bounded glibc heap defaults; backend Python/SQLite/native cleanup runs every five minutes.
-  Live desktop memory savings remain to be measured.
+- **Desktop/backend memory & turn latency:** the desktop HTTP cache is capped at 8 MiB, unused
+  browser services are disabled, and demo checks keep isolated profiles without HTTP caches. Linux
+  Chromium children inherit bounded glibc heap defaults; backend Python/SQLite/MuPDF/native cleanup
+  runs every five minutes and right after `pdf`/`visual` jobs finish. The `mcp-servers` core plugin
+  keeps stdio MCP server connections and discovered tool schemas warm across turns with a 15-minute
+  idle timeout (reaping idle subprocesses and restarting on command/arg/env changes or plugin
+  shutdown).
 
 ## Next
 
