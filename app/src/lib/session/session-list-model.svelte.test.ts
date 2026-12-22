@@ -3,11 +3,14 @@ import type { SessionItem } from '#lib/api/client.js';
 import {
 	filterAfterCreating,
 	isSearchFolded,
+	isWaitingForInput,
 	kindIncludes,
 	noSearchFolds,
 	pinnedSessions,
 	readKindFilter,
+	readWaitingFilter,
 	saveKindFilter,
+	saveWaitingFilter,
 	readOpenFolders,
 	saveOpenFolders,
 	readSidebarIds,
@@ -177,4 +180,18 @@ test('pinned_shortcuts_honor_the_kind_filter_and_skip_missing_sessions', () => {
 	expect(pinnedSessions(sessions, ['c', 'a'], kindIncludes([], true)).map((s) => s.id)).toEqual([
 		'a'
 	]);
+});
+
+test('waiting_for_input_matches_idle_pending_questions_and_practice_problems_and_persists', () => {
+	expect(isWaitingForInput(session())).toBe(false);
+	expect(isWaitingForInput(session({ pending_question: true }))).toBe(true);
+	expect(isWaitingForInput(session({ pending_question: true, busy: true }))).toBe(false);
+	expect(isWaitingForInput(session({ pending_question: true, compacting: true }))).toBe(false);
+	expect(isWaitingForInput(session({ kind: 'practice', pending_problem: true }))).toBe(true);
+	expect(isWaitingForInput(session({ kind: 'teach', pending_problem: true }))).toBe(false);
+	expect(readWaitingFilter()).toBe(false);
+	saveWaitingFilter(true);
+	expect(readWaitingFilter()).toBe(true);
+	saveWaitingFilter(false);
+	expect(readWaitingFilter()).toBe(false);
 });

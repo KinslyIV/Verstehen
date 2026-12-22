@@ -47,7 +47,7 @@ beforeEach(() => {
 	localStorage.clear();
 	mockGoto.mockClear();
 	mockPage.params = { id: 's1' };
-	sessionKindFilter.set([]);
+	sessionKindFilter.clear();
 	mockApi.sessions = [
 		makeSession({ id: 's1', title: 'Linear Algebra', kind: 'teach', pending_question: true }),
 		makeSession({ id: 's2', title: 'Practice Proofs', kind: 'practice' }),
@@ -204,4 +204,25 @@ test('archive_changes_from_another_window_are_kept_and_exact_matches_rank_first'
 	await expect
 		.element(page.getByTestId('sidebar-row-archive:s4'))
 		.toHaveAttribute('data-walked', 'true');
+});
+
+test('waiting_for_input_filter_narrows_to_pending_sessions_and_clears_via_chip', async () => {
+	await render(SessionList);
+	await expect.element(page.getByTestId('sidebar-row-tree:s1')).toBeVisible();
+	await expect.element(page.getByTestId('sidebar-row-tree:s2')).toBeVisible();
+	await expect.element(page.getByTestId('sidebar-row-tree:s3')).toBeVisible();
+
+	await page.getByTestId('session-kind-filter').click();
+	await page.getByTestId('status-filter-waiting').click();
+	await userEvent.keyboard('{Escape}');
+
+	await expect.element(page.getByTestId('status-chip-waiting')).toBeVisible();
+	await expect.element(page.getByTestId('sidebar-row-tree:s1')).toBeVisible();
+	await expect.element(page.getByTestId('sidebar-row-tree:s2')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('sidebar-row-tree:s3')).not.toBeInTheDocument();
+
+	await page.getByTestId('status-chip-waiting').click();
+	await expect.element(page.getByTestId('status-chip-waiting')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('sidebar-row-tree:s2')).toBeVisible();
+	await expect.element(page.getByTestId('sidebar-row-tree:s3')).toBeVisible();
 });

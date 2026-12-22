@@ -51,6 +51,7 @@
 	import { SessionRows } from '#lib/session/session-rows.svelte.js';
 	import {
 		isSearchFolded,
+		isWaitingForInput,
 		kindIncludes,
 		noSearchFolds,
 		pinnedSessions,
@@ -96,14 +97,22 @@
 	const searching = $derived(query.trim() !== '');
 	const searchActive = $derived(searchFocused || query.length > 0);
 	const hasKindFilter = $derived(sessionKindFilter.kinds.length > 0);
+	const hasWaitingFilter = $derived(sessionKindFilter.waitingOnly);
+	const hasFilter = $derived(hasKindFilter || hasWaitingFilter);
 	const kindMatches = $derived(kindIncludes(sessionKindFilter.kinds));
+	const sessionMatches = $derived(
+		(session: SessionItem) =>
+			kindMatches(session) && (!hasWaitingFilter || isWaitingForInput(session))
+	);
 	const isOpen = (id: string) =>
 		searching ? !isSearchFolded(searchFolds, query, id) : openFolders.has(id);
-	const pinnedRows = $derived(searching ? [] : pinnedSessions(activeRows, pinnedIds, kindMatches));
+	const pinnedRows = $derived(
+		searching ? [] : pinnedSessions(activeRows, pinnedIds, sessionMatches)
+	);
 	const archiveRows = $derived(
 		buildSessionTree(rows.rows, undefined, {
 			query,
-			include: (session) => archivedSet.has(session.id) && kindMatches(session)
+			include: (session) => archivedSet.has(session.id) && sessionMatches(session)
 		}).flatMap((row) => (row.type === 'session' ? [row.session] : []))
 	);
 	let archiveOpen = $state(false);
@@ -112,7 +121,7 @@
 		flattenSessionTree(
 			buildSessionTree(activeRows, organization, {
 				query,
-				include: kindMatches
+				include: sessionMatches
 			}),
 			isOpen
 		)
@@ -206,7 +215,7 @@
 		(link || archiveButton || search)?.focus();
 	}
 	function clearFilters() {
-		sessionKindFilter.set([]);
+		sessionKindFilter.clear();
 		walked = null;
 	}
 	function setFolderOpen(id: string, open: boolean) {
@@ -329,9 +338,7 @@
 				{@const choice = kindChoice(session.kind)}
 				{@const meta = sessionMeta(session, now)}
 				{@const busy = Boolean(session.busy || session.compacting)}
-				{@const waiting = Boolean(
-					session.pending_question || (session.kind === 'practice' && session.pending_problem)
-				)}
+				{@const waiting = isWaitingForInput(session)}
 				<div class="flex min-h-8 items-center coarse:min-h-11">
 					<a
 						href={resolve('/(lesson)/session/[id]', { id: session.id })}
@@ -596,17 +603,33 @@
 		{/if}
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger
-				aria-label="Filter by session type"
-				title={hasKindFilter ? 'Filter by session type (active)' : 'Filter by session type'}
+				aria-label="Filter sessions"
+				title={hasFilter ? 'Filter sessions (active)' : 'Filter sessions'}
 				data-testid="session-kind-filter"
 				class={cn(
 					'flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground aria-expanded:bg-sidebar-accent aria-expanded:text-foreground coarse:size-10',
-					hasKindFilter && 'bg-sidebar-accent text-foreground'
+					hasFilter && 'bg-sidebar-accent text-foreground'
 				)}
 			>
 				<ListFilter class="size-3.5" />
 			</DropdownMenu.Trigger>
-			<DropdownMenu.Content align="end" class="min-w-40">
+			<DropdownMenu.Content align="end" class="min-w-44">
+				<DropdownMenu.Label>Status</DropdownMenu.Label>
+				<DropdownMenu.CheckboxItem
+					checked={hasWaitingFilter}
+					onCheckedChange={() => {
+						sessionKindFilter.toggleWaitingOnly();
+						walked = null;
+					}}
+					data-testid="status-filter-waiting"
+				>
+					<span
+						aria-hidden="true"
+						class="size-2 shrink-0 rounded-full bg-warning ring-2 ring-warning/15"
+					></span>
+					Waiting for input
+				</DropdownMenu.CheckboxItem>
+				<DropdownMenu.Separator />
 				<DropdownMenu.Label>Show types</DropdownMenu.Label>
 				{#each filterKinds as choice (choice.mode)}
 					<DropdownMenu.CheckboxItem
@@ -621,7 +644,7 @@
 						{choice.label}
 					</DropdownMenu.CheckboxItem>
 				{/each}
-				{#if hasKindFilter}
+				{#if hasFilter}
 					<DropdownMenu.Separator />
 					<DropdownMenu.Item data-testid="session-kind-filter-clear" onclick={clearFilters}>
 						Clear filters
@@ -630,13 +653,29 @@
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 	</div>
-	{#if hasKindFilter}
+	{#if hasFilter}
 		<div
 			role="group"
-			aria-label="Session type filter"
+			aria-label="Session filters"
 			data-testid="session-kind-chips"
 			class="mb-1 flex flex-wrap items-center gap-1 px-1"
 		>
+			{#if hasWaitingFilter}
+				<button
+					type="button"
+					aria-label="Remove Waiting for input filter"
+					data-testid="status-chip-waiting"
+					class="flex items-center gap-1 rounded-md border bg-background py-0.5 pr-1 pl-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground coarse:min-h-9"
+					onclick={() => {
+						sessionKindFilter.setWaitingOnly(false);
+						walked = null;
+					}}
+				>
+					<span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-warning"></span>
+					Waiting for input
+					<X aria-hidden="true" class="size-3" />
+				</button>
+			{/if}
 			{#each sessionKindFilter.kinds as kind (kind)}
 				{@const choice = kindChoice(kind)}
 				<button
@@ -678,17 +717,21 @@
 			class="flex flex-col items-start gap-1.5 px-2.5 py-3 text-xs text-muted-foreground"
 		>
 			<p>
-				{searching && hasKindFilter
+				{searching && hasFilter
 					? 'No matching sessions for these filters'
 					: searching
 						? 'No sessions match'
 						: rows.rows.length
-							? 'No sessions of these types'
+							? hasWaitingFilter && !hasKindFilter
+								? 'No sessions waiting for input'
+								: hasWaitingFilter
+									? 'No matching sessions for these filters'
+									: 'No sessions of these types'
 							: 'No sessions yet'}
 			</p>
-			{#if searching || hasKindFilter}
+			{#if searching || hasFilter}
 				<div class="flex flex-wrap items-center gap-1">
-					{#if searching && hasKindFilter}
+					{#if searching && hasFilter}
 						<Button
 							variant="ghost"
 							size="xs"
@@ -714,7 +757,7 @@
 						>
 							Clear search
 						</Button>
-					{:else if hasKindFilter}
+					{:else if hasFilter}
 						<Button
 							variant="ghost"
 							size="xs"
