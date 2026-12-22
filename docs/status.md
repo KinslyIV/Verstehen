@@ -5,6 +5,17 @@
 
 ## Where we are
 
+- **Move right-panel tools to main pane & model picker favorites:** on desktop and tablet, any
+  right-panel tab (Files, Notes, Side chat, Plan, Jobs) can move into the main pane via the right
+  panel header's **Move to main** button while the right panel switches to a companion tab (swapping
+  when another tool is already in main), letting you pair **Files + Notes** or **Files + Side chat**
+  side-by-side while the Lesson/Syllabus/Code view stays mounted underneath (and inert so hidden
+  lesson shortcuts stay suspended). In the model picker, each model can be starred into a
+  device-local **Favorites** group at the top (`verstehen-favorite-models`), and the **Use for new
+  sessions** button is removed from the popover (**Settings → Models** still sets defaults). See
+  [frontend shell](architecture/frontend-shell.md), [providers](architecture/providers.md), and
+  [decisions](decisions.md).
+
 - **[Workspace UX](plans/workspace-ux.md)** brings session setup into one place, adds device-local
   pins and a searchable archive, clearable filters, panel shortcuts, and one menu per file or folder.
   Files and Notes share document tabs and let the reader or editor use the full width in narrow

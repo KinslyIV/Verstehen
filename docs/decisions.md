@@ -685,10 +685,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
   and a model. LH has one active ChatGPT account.
-- **One composer model menu** with Main, Cheap, and Vision, each labelled with its scope. In the
-  composer Main changes only the session or draft, and **Use for new sessions** writes the strong
-  slot; Settings → Models writes Main (and every thinking level) on pick. LH writes it when you pick
-  on the new-session screen.
+- **One composer model menu** with Main, Cheap, and Vision, each labelled with its scope, plus
+  device-local starred **Favorites** (`verstehen-favorite-models` in `localStorage`) pinned first.
+  In the composer Main changes only the session or draft (with no "Use for new sessions" button in
+  the popover); **Settings → Models** writes Main (and every thinking level) on pick. LH writes it
+  when you pick on the new-session screen and has no model favorites.
 - **Background use is one switch per provider, Claude Code included.**
 - **The user never enters a model's context limit.**
 - **ChatGPT model lists are cached** per account for the process's lifetime; LH refreshes every turn.
@@ -858,6 +859,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
   a markdown Copy button, timestamp, and right-aligned `SideEntryButton` (always visible on the
   latest reply or side-chat threads, muted hover/focus reveal on older desktop replies, always
   visible on touch), and `LearnerMessage` renders a hover/focus/touch timestamp + Copy footer.
+- **Move right-panel tools to the main pane:** on desktop and tablet, any right-panel tab (Files,
+  Notes, Side chat, Plan, Jobs) can move into the main pane while the Lesson/Syllabus/Code view
+  stays mounted underneath and the right panel pairs a companion tab beside it (swapping if another
+  tool was already in main). LearnHarness has no Files/Notes editor and uses a floating draggable
+  window for Side chat instead.
 
 ### Editable extraction prompts
 

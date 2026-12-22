@@ -9,6 +9,7 @@
 	import { page } from '$app/state';
 	import {
 		ArrowLeft,
+		ArrowLeftToLine,
 		ChevronDown,
 		ClipboardCheck,
 		Cpu,
@@ -68,6 +69,8 @@
 	const filesTab = { value: 'files', label: 'Files', icon: FolderOpen };
 	const notesTab = { value: 'notes', label: 'Notes', icon: NotebookPen };
 	let activeTab = $state('plan');
+	/** Tool currently shown in the main pane on desktop/tablet (`null` shows the page). */
+	let mainTab = $state<string | null>(null);
 	/** On the phone the right panel is a screen: `null` is the lesson, else the tab shown full screen. */
 	let phoneTab = $state<string | null>(null);
 	const phone = $derived(layout.tier === 'phone');
@@ -138,12 +141,21 @@
 					? [...baseTabs, filesTab, notesTab]
 					: baseTabs
 	);
-	const shownTab = $derived(
-		tabs.some((tab) => tab.value === activeTab) ? activeTab : (tabs[0]?.value ?? 'plan')
-	);
 	const noPanel = $derived(
 		onSyllabus ? !activeFiles : !inSession || (isCodeSession && !codePanelAllowed)
 	);
+	const shownMainTab = $derived(
+		!phone && !noPanel && mainTab && tabs.some((tab) => tab.value === mainTab) ? mainTab : null
+	);
+	const shownMainMeta = $derived(tabs.find((tab) => tab.value === shownMainTab));
+	const mainReturnLabel = $derived(onSyllabus ? 'Syllabus' : isCodeSession ? 'Code' : 'Lesson');
+	const panelTabs = $derived(
+		shownMainTab ? tabs.filter((tab) => tab.value !== shownMainTab) : tabs
+	);
+	const shownTab = $derived(
+		panelTabs.some((tab) => tab.value === activeTab) ? activeTab : (panelTabs[0]?.value ?? 'plan')
+	);
+	const shownPanelMeta = $derived(panelTabs.find((tab) => tab.value === shownTab));
 	const shownPhoneTab = $derived(
 		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
 	);
@@ -191,14 +203,46 @@
 	);
 	const linkedNodes = $derived(new Set(teachingSteps.keys()));
 
+	const companionOrder: Record<string, string[]> = {
+		files: ['notes', 'side-chat'],
+		notes: ['files', 'side-chat'],
+		'side-chat': ['files', 'notes'],
+		plan: ['files', 'notes', 'side-chat'],
+		jobs: ['files', 'notes', 'side-chat']
+	};
+
+	function companionTab(moved: string, previousMain: string | null) {
+		if (previousMain && previousMain !== moved && tabs.some((tab) => tab.value === previousMain))
+			return previousMain;
+		const remaining = tabs.filter((tab) => tab.value !== moved);
+		for (const candidate of companionOrder[moved] ?? []) {
+			if (remaining.some((tab) => tab.value === candidate)) return candidate;
+		}
+		return remaining[0]?.value ?? activeTab;
+	}
+
+	function moveToMain(tab: string) {
+		if (phone || noPanel || !tabs.some((item) => item.value === tab)) return;
+		const previousMain = shownMainTab;
+		mainTab = tab;
+		activeTab = companionTab(tab, previousMain);
+	}
+
+	function returnToLesson() {
+		if (!shownMainTab) return;
+		mainTab = null;
+	}
+
 	function followPlanNode(nodeId: string) {
 		const step = teachingSteps.get(nodeId);
 		if (!step || !jumpToStep) return;
 		if (phone) showPhoneTab(null);
+		else if (shownMainTab) mainTab = null;
 		jumpToStep(step);
 	}
 
 	function openTab(tab = 'plan') {
+		if (!phone && shownMainTab === tab) return;
 		activeTab = tab;
 		if (phone) phoneTab = tab;
 		else panelOpen = true;
@@ -362,6 +406,7 @@
 	afterNavigate(({ from, to }) => {
 		if (place(from?.url) !== place(to?.url)) {
 			phoneTab = null;
+			mainTab = null;
 			settingsOverlay.close();
 		}
 	});
@@ -392,7 +437,11 @@
 			if (phoneTab) watched.side.openCurrent();
 			return;
 		}
-		if (panelOpen && activeTab === 'side-chat') {
+		if (shownMainTab === 'side-chat') {
+			mainTab = null;
+			return;
+		}
+		if (panelOpen && shownTab === 'side-chat') {
 			togglePanel();
 			return;
 		}
@@ -467,7 +516,7 @@
 		aria-label="Toggle right panel"
 		title={panelOpen
 			? 'Close right panel'
-			: `Open right panel · ${tabs.find((tab) => tab.value === shownTab)?.label}`}
+			: `Open right panel · ${panelTabs.find((tab) => tab.value === shownTab)?.label}`}
 		aria-expanded={panelOpen}
 		data-panel-toggle
 		class="text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"
@@ -682,6 +731,25 @@
 								</div>
 							{/if}
 						{:else}
+							{#if shownMainTab && shownMainMeta}
+								<Button
+									variant="ghost"
+									size="sm"
+									class="shrink-0 gap-1.5 px-2"
+									data-testid="main-return-lesson"
+									onclick={returnToLesson}
+								>
+									<ArrowLeft class="size-4" />
+									{mainReturnLabel}
+								</Button>
+								<span
+									class="flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-2 py-1 text-[13px] font-medium text-foreground"
+									data-testid="main-tab-badge"
+								>
+									<shownMainMeta.icon class="size-3.5" aria-hidden="true" />
+									{shownMainMeta.label}
+								</span>
+							{/if}
 							{#if onPluginView || onStations || onSyllabus}<span
 									class="min-w-0 truncate px-2 text-sm font-medium"
 									data-testid={onStations
@@ -716,7 +784,7 @@
 									aria-label="Session tools"
 									class="hidden items-center gap-0.5 @xl:flex"
 								>
-									{#each tabs as { value, label, icon: Icon } (value)}
+									{#each panelTabs as { value, label, icon: Icon } (value)}
 										<Button
 											variant="ghost"
 											size="sm"
@@ -738,7 +806,10 @@
 					</header>
 					{@render topNotices()}
 					<div class="relative min-h-0 flex-1">
-						<div class="h-full" inert={shownPhoneTab ? true : undefined}>
+						<div
+							class={cn('h-full', shownMainTab && 'hidden')}
+							inert={shownPhoneTab || shownMainTab ? true : undefined}
+						>
 							{@render children()}
 						</div>
 						{#if shownPhoneTab}
@@ -749,11 +820,19 @@
 							>
 								{@render tabBody(shownPhoneTab)}
 							</section>
+						{:else if shownMainTab}
+							<section
+								class="flex h-full flex-col bg-background"
+								aria-label={shownMainMeta?.label}
+								data-testid="main-tab-screen"
+							>
+								{@render tabBody(shownMainTab)}
+							</section>
 						{/if}
 					</div>
 				</div>
 			</Resizable.Pane>
-			{#if panelOpen && !noPanel && !phone}
+			{#if panelOpen && !noPanel && !phone && panelTabs.length > 0}
 				<Resizable.Handle
 					aria-label="Resize right panel"
 					class="z-10 after:w-2 hover:bg-ring focus-visible:bg-ring"
@@ -782,7 +861,7 @@
 									aria-label="Right panel"
 									class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
 								>
-									{#each tabs as { value, label, icon: Icon } (value)}
+									{#each panelTabs as { value, label, icon: Icon } (value)}
 										<Tabs.Trigger
 											data-panel-tab
 											{value}
@@ -793,14 +872,14 @@
 											<Icon
 												class={cn(
 													'size-4 shrink-0',
-													tabs.length > 3 && '@[350px]/panel:hidden @lg/panel:block'
+													panelTabs.length > 3 && '@[350px]/panel:hidden @lg/panel:block'
 												)}
 												aria-hidden="true"
 											/>
 											<span
 												class={cn(
 													'sr-only',
-													tabs.length > 3
+													panelTabs.length > 3
 														? '@[350px]/panel:not-sr-only'
 														: '@[235px]/panel:not-sr-only'
 												)}
@@ -810,9 +889,21 @@
 										</Tabs.Trigger>
 									{/each}
 								</Tabs.List>
+								{#if shownPanelMeta}
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label={`Move ${shownPanelMeta.label} to main pane`}
+										title={`Move ${shownPanelMeta.label} to main pane`}
+										data-testid="move-to-main"
+										onclick={() => moveToMain(shownPanelMeta.value)}
+									>
+										<ArrowLeftToLine class="size-4" />
+									</Button>
+								{/if}
 								{@render panelToggle()}
 							</div>
-							{#each tabs as { value } (value)}
+							{#each panelTabs as { value } (value)}
 								<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
 									{@render tabBody(value)}
 								</Tabs.Content>

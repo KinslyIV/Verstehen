@@ -9,6 +9,7 @@ import './layout.css';
 import type { Notification } from '#lib/api/client.js';
 import { returnPath } from '#lib/layout/return-path.svelte.js';
 import { settingsOverlay } from '#lib/layout/settings-overlay.svelte.js';
+import { questionBatch } from '#lib/questions/question-fixtures.js';
 import appHtml from '../app.html?raw';
 
 const {
@@ -63,14 +64,16 @@ vi.mock('#lib/api/client.js', async (original) => {
 				: { by_entry: { a: 'a' }, entry_points: { a: 'a' }, current: 'a' },
 			entries: id.startsWith('code-')
 				? []
-				: [
-						{
-							kind: 'assistant',
-							entry_id: 'a',
-							stop_reason: 'stop',
-							parts: [{ type: 'text', text: 'Slope is rise over run.' }]
-						}
-					]
+				: id === 'with-question'
+					? [questionBatch('q1')]
+					: [
+							{
+								kind: 'assistant',
+								entry_id: 'a',
+								stop_reason: 'stop',
+								parts: [{ type: 'text', text: 'Slope is rise over run.' }]
+							}
+						]
 		}),
 		getCodeSession: async (id: string) => {
 			if (id === 'code-remote')
@@ -535,4 +538,103 @@ test('non_local_code_session_hides_the_files_panel_and_toggle', async () => {
 		.element(page.getByRole('button', { name: 'Toggle right panel' }))
 		.not.toBeInTheDocument();
 	await expect.element(page.getByRole('complementary')).not.toBeInTheDocument();
+});
+
+test('moving_a_right_panel_tab_to_main_pairs_it_with_a_companion_and_swaps_cleanly', async () => {
+	await render(Lesson, { page: SessionThreadPage });
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Open Files', exact: true }).click();
+	const panel = page.getByRole('complementary', { name: 'Session tools' });
+	await expect
+		.element(panel.getByRole('tab', { name: 'Files' }))
+		.toHaveAttribute('aria-selected', 'true');
+
+	await panel.getByTestId('move-to-main').click();
+	const mainScreen = page.getByTestId('main-tab-screen');
+	await expect.element(mainScreen).toBeVisible();
+	await expect.element(page.getByTestId('main-tab-badge')).toHaveTextContent('Files');
+	await expect.element(page.getByTestId('main-return-lesson')).toHaveTextContent('Lesson');
+	await expect.element(mainScreen.getByTestId('files-empty')).toBeVisible();
+	await expect.element(panel.getByRole('tab', { name: 'Files' })).not.toBeInTheDocument();
+	await expect
+		.element(panel.getByRole('tab', { name: 'Notes' }))
+		.toHaveAttribute('aria-selected', 'true');
+
+	// Swapping Side chat into main returns Files to the right panel.
+	await panel.getByRole('tab', { name: 'Side chat' }).click();
+	await panel.getByTestId('move-to-main').click();
+	await expect.element(page.getByTestId('main-tab-badge')).toHaveTextContent('Side chat');
+	await expect
+		.element(panel.getByRole('tab', { name: 'Files' }))
+		.toHaveAttribute('aria-selected', 'true');
+	await expect.element(panel.getByRole('tab', { name: 'Side chat' })).not.toBeInTheDocument();
+
+	// Ctrl+J when Side chat is in main returns to the lesson.
+	await userEvent.keyboard('{Control>}j{/Control}');
+	await expect.element(page.getByTestId('main-tab-screen')).not.toBeInTheDocument();
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+	await expect.element(panel.getByRole('tab', { name: 'Side chat' })).toBeVisible();
+});
+
+test('returning_to_lesson_or_navigating_resets_main_tab_and_keeps_full_width_when_panel_closes', async () => {
+	await render(Lesson, { page: SessionThreadPage });
+
+	await page.getByRole('button', { name: 'Open Files', exact: true }).click();
+	const panel = page.getByRole('complementary', { name: 'Session tools' });
+	await panel.getByTestId('move-to-main').click();
+
+	// Closing the right panel leaves Files full-width in the main pane and hides Open Files from header shortcuts.
+	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	await expect.element(panel).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('main-tab-screen')).toBeVisible();
+	await expect
+		.element(page.getByRole('button', { name: 'Open Files', exact: true }))
+		.not.toBeInTheDocument();
+	await expect.element(page.getByRole('button', { name: 'Open Notes', exact: true })).toBeVisible();
+
+	// Ctrl+J opens Side chat in the right panel beside Files in main.
+	await userEvent.keyboard('{Control>}j{/Control}');
+	await expect.element(panel).toBeVisible();
+	await expect
+		.element(panel.getByRole('tab', { name: 'Side chat' }))
+		.toHaveAttribute('aria-selected', 'true');
+	await expect.element(page.getByTestId('main-tab-badge')).toHaveTextContent('Files');
+
+	// Navigating to another session returns the main pane to the lesson.
+	for (const callback of navigated)
+		callback({
+			from: { url: new URL('http://localhost/session/one') },
+			to: { url: new URL('http://localhost/session/two') }
+		});
+	await tick();
+	await expect.element(page.getByTestId('main-tab-screen')).not.toBeInTheDocument();
+	await expect.element(page.getByText('Slope is rise over run.')).toBeVisible();
+});
+
+test('hidden_lesson_does_not_intercept_question_shortcuts_or_escape_while_tool_is_in_main', async () => {
+	await render(Lesson, { page: SessionThreadPage, sessionId: 'with-question' });
+	const optionTwo = page.getByRole('radio', { name: /^[A-Z]\. Two$/ });
+	const optionThree = page.getByRole('radio', { name: /^[A-Z]\. Three$/ });
+	await expect.element(optionTwo).toBeVisible();
+	await expect.element(optionTwo).toHaveAttribute('aria-checked', 'false');
+	await expect.element(optionThree).toHaveAttribute('aria-checked', 'false');
+
+	await page.getByRole('button', { name: 'Open Files', exact: true }).click();
+	const panel = page.getByRole('complementary', { name: 'Session tools' });
+	await panel.getByTestId('move-to-main').click();
+	await expect.element(page.getByTestId('main-tab-screen')).toBeVisible();
+
+	// Tab, ArrowDown, Space, Enter, Ctrl+K, and Escape must not affect the hidden question or open menus/dialogs.
+	await userEvent.keyboard('{Tab}{ArrowDown} {Enter}{Control>}k{/Control}{Escape}');
+	await expect.element(page.getByText('Dismiss this question?')).not.toBeInTheDocument();
+	await expect.element(page.getByRole('group', { name: 'Model menu' })).not.toBeInTheDocument();
+
+	// Returning to Lesson leaves the question untouched and restores shortcuts.
+	await page.getByTestId('main-return-lesson').click();
+	await expect.element(optionTwo).toBeVisible();
+	await expect.element(optionTwo).toHaveAttribute('aria-checked', 'false');
+	await expect.element(optionThree).toHaveAttribute('aria-checked', 'false');
+	await userEvent.keyboard('{Escape}');
+	await expect.element(page.getByText('Dismiss this question?')).toBeVisible();
 });
