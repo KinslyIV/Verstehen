@@ -14,8 +14,8 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | Path | What it holds |
 |---|---|
 | `src/app.html`, `src/routes/+layout.svelte` | the page shell, theme, and initial saved model catalog. In remote mode the catalog starts after pairing and is reset on return to the pairing screen. |
-| `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (the split **New session** control, whose main click opens the Chat form and whose arrow menu lists `sessionKindChoices` from `new-session-query.ts` (Code only on the desktop), the compact Knowledge graph and Station Practice rows, session list, and optional live sync badge from `sync-badge.svelte`), top bar (`session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and local desktop Code sessions keep only the `Files` and `Notes` tabs in the right panel (no Plan, Jobs, Side chat, or Activity tabs; hidden on remote clients and `code_session_not_local` stubs); the resizable full-height right panel (up to 80% wide on desktop, 65% on tablet, with its tabs and panel toggle in the top bar) with Plan, Jobs, Activity (placeholder until M11), Side chat, and desktop Files and Notes, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
-| `src/lib/components/session-list.svelte`, `sidebar-folder-row.svelte`, `new-folder-row.svelte`, `sidebar-guides.svelte`, `lib/graph/source-directory.svelte.ts`, `source-drop.svelte.ts` | the sidebar folder tree: one-line rows with nesting guides, the type filter inside Search, folder menu, drag and drop, and the shared directory reader |
+| `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (brand header with collapse trigger beside **Verstehen**, borderless continuous **New session** row whose main click opens the Chat form and whose arrow menu lists `sessionKindChoices` from `new-session-query.ts` (Code only on the desktop), session list, and footer holding the optional live sync badge from `sync-badge.svelte`, sidebar plugin actions, **Knowledge graph**, **Station Practice**, and **Settings**), top bar (collapse trigger when the sidebar is closed or on phone, `session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and local desktop Code sessions keep only the `Files` and `Notes` tabs in the right panel (no Plan, Jobs, Side chat, or Activity tabs; hidden on remote clients and `code_session_not_local` stubs); the resizable full-height right panel (up to 80% wide on desktop, 65% on tablet, with its tabs and panel toggle in the top bar) with Plan, Jobs, Side chat, and desktop Files and Notes, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
+| `src/lib/components/session-list.svelte`, `sidebar-folder-row.svelte`, `new-folder-row.svelte`, `sidebar-guides.svelte`, `lib/graph/source-directory.svelte.ts`, `source-drop.svelte.ts` | the sidebar folder tree: sticky lightweight **Search sessions** row that expands on focus/input, **Pinned** shortcuts, **Sessions** header with New folder and filter menu (Waiting for input + session types), one-line rows with nesting guides, folder menu, collapsible **Archived** section, drag and drop, and the shared directory reader |
 | `src/lib/session/session-list-model.ts`, `session-kind-filter.svelte.ts` | the list's pure rules (type filter, open folders, search folds, row time) and the shared type-filter state that a successful create clears |
 | `src/routes/(lesson)/+page.svelte`, `session/new/`, `session/[id]/`, `graph/`, `stations/` | the new-session screen (`/` and `/session/new`), a lesson (`?problem={entry id}` scrolls to that problem card and rings it), the knowledge graph, Station Practice ([teaching](teaching.md#station-practice)); the sidebar's **Station Practice** button sits under **Knowledge graph**, and like the graph the page has no right panel and its own heading |
 | `src/routes/settings/+page.svelte`, `lib/components/settings*.svelte`, `lib/layout/settings-overlay.svelte.ts`, `lib/layout/return-path.svelte.ts` | Settings on desktop/tablet and phone: `Settings` supports `mode="page"` (at `/settings`, section synced with `page.url` query parameters and Back using `returnPath.path` persisted in `sessionStorage`) and `mode="dialog"` (mounted in `SettingsDialog` via `settingsOverlay` with nested-overlay Escape/outside guards so active lesson/graph views and drafts stay mounted). Covers Appearance, Models, Accounts, Lesson, Prompts (owned by [teaching](teaching.md)), Graph, Tools, Plugins, and Sync on desktop/tablet or Connection in remote mode (`settings-sync.svelte` keeps one in-memory attempt through TOFU and SSH-password prompts, loads the three server cards independently, discards stale responses, and warns when the server cannot identify this laptop) |
@@ -23,7 +23,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | `src/lib/api/connection.ts` | `ServerConnection`, the storage behind it (Capacitor Preferences on Android, `localStorage` for headless flows), the client mode, and server-address rules |
 | `src/routes/lesson-test-harness.svelte`, `session-thread-test-page.svelte` | wrappers for component tests |
 | `src/lib/code/`, `lib/components/settings-terminal.svelte` | Code sessions: the page (with its `CoverageRing`), xterm.js panes, tabs and split, the Settings → Terminal section ([terminal](terminal.md)). A remote client lists no Code sessions and, opening one by link, sees *Open on the laptop* instead of the page. |
-| `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps, manual refresh of expanded directories in parent-first order), `files-panel.svelte` (omits selection Ask/Side chat and PDF `Ask p. N` when callbacks aren't passed, as in Code sessions), `file-tree.svelte` (own roots, then **From {folder}** groups of inherited roots without detach; the panel refetches on `folder-files-changed`, `graph-changed`, and `sessions-changed`) and `notes-tree.svelte` (**My notes** from `SessionFilesController.collection`, then attached roots, Markdown only) share `folder-row.svelte`, `file-row.svelte` and the recursive `folder-entries.svelte`; Markdown file rows in Files offer **Edit in Notes**, and folder rows offer **New note** and **New folder** as hover buttons and a context menu, through one `FolderCreation` per tree (an inline name row calling `/api/files/notes/create` or `/api/files/notes/folders`, then refreshing the folder and opening a new note in Notes); `notes.svelte.ts` (`SessionNotesController` on the session controller and one `NoteDraft` per open note: 0.8 s autosave chained one save at a time, conflict state, flush on switch, close, dispose and `pagehide`; `settleOpenNotes` and `reloadOpenNotes` save and reload every live controller around a collection move; `refreshNotesFolders` only re-reads the folder trees after **Use existing folder**, keeping tabs and drafts), `settings-notes.svelte` (**Settings → Notes**), `notes-panel.svelte` (toolbar, conflict and extract banners, tabs) and `note-editor.svelte` (Milkdown Crepe with `preserveSource`, TopBar and AI off, image uploads and `proxyDomURL` through `/api/files/notes/image`, themed through `--crepe-*` and `--pele-*` variables, live Mermaid code-block previews via `markdown/mermaid-render.ts` (saved valid Mermaid and display-math blocks collapse to preview-only with Crepe's Edit toggle shown on hover, focus and touch, and fold again when focus moves elsewhere in the note; new and corrected previews fold once valid on leaving the block, while invalid and ordinary code stays open) plus `/mermaid` slash menu and `mermaid` language picker entry, `insertMath` at the kept cursor: `$…$` in text, the raw command in code and math blocks), `math-picker.svelte` (the **Symbol** / Ctrl+Shift+M combobox with KaTeX previews through `graph/latex-glyph.svelte`) over `math-symbols.ts` (the offline symbol list and ranked search by name, command or alias) and `custom-math-symbols.svelte.ts` (custom symbols from `Settings.math_symbols`, refreshed on `verstehen:settings-changed`), `copy-path-button.svelte` (copies any root, subfolder, or file path in `file-tree.svelte` and `folder-files-dialog.svelte`), `folder-files-dialog.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, and `file-selection-ask.svelte` (finds the file selection for the shared `lib/components/selection-toolbar.svelte`, whose **Ask** and **Side chat** buttons also serve lesson text). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily from the same origin. Each open PDF owns a worker destroyed on close/abort, loads by URL with HTTP ranges and streaming, estimates page dimensions from page 1, and updates them lazily. Rendering keeps a two-page buffer and unloads beyond three pages, caps pixel density at 2×, clears canvas backing stores, and cleans PDF.js pages on unload; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
+| `src/lib/files/` | the `Files` tab: `store.svelte.ts` (`SessionFilesController` on the session controller: attachments, lazy directory cache, tabs capped at 12, debounced viewer-state saves, citation jumps, manual refresh of expanded directories in parent-first order), `files-panel.svelte` (omits selection Ask/Side chat and PDF `Ask p. N` when callbacks aren't passed, as in Code sessions), `file-tree.svelte` (own roots, then **From {folder}** groups of inherited roots without detach; the panel refetches on `folder-files-changed`, `graph-changed`, and `sessions-changed`) and `notes-tree.svelte` (**My notes** from `SessionFilesController.collection`, then attached roots, Markdown only) share `folder-row.svelte`, `file-row.svelte` and the recursive `folder-entries.svelte`; Markdown file rows in Files offer **Edit in Notes**, and folder rows offer **New note** and **New folder** in the row menu (ellipsis or context menu), through one `FolderCreation` per tree (an inline name row calling `/api/files/notes/create` or `/api/files/notes/folders`, then refreshing the folder and opening a new note in Notes); `notes.svelte.ts` (`SessionNotesController` on the session controller and one `NoteDraft` per open note: 0.8 s autosave chained one save at a time, conflict state, flush on switch, close, dispose and `pagehide`; `settleOpenNotes` and `reloadOpenNotes` save and reload every live controller around a collection move; `refreshNotesFolders` only re-reads the folder trees after **Use existing folder**, keeping tabs and drafts), `settings-notes.svelte` (**Settings → Notes**), `notes-panel.svelte` (toolbar, conflict and extract banners, tabs) and `note-editor.svelte` (Milkdown Crepe with `preserveSource`, TopBar and AI off, image uploads and `proxyDomURL` through `/api/files/notes/image`, themed through `--crepe-*` and `--pele-*` variables, live Mermaid code-block previews via `markdown/mermaid-render.ts` (saved valid Mermaid and display-math blocks collapse to preview-only with Crepe's Edit toggle shown on hover, focus and touch, and fold again when focus moves elsewhere in the note; new and corrected previews fold once valid on leaving the block, while invalid and ordinary code stays open) plus `/mermaid` slash menu and `mermaid` language picker entry, `insertMath` at the kept cursor: `$…$` in text, the raw command in code and math blocks), `math-picker.svelte` (the **Symbol** / Ctrl+Shift+M combobox with KaTeX previews through `graph/latex-glyph.svelte`) over `math-symbols.ts` (the offline symbol list and ranked search by name, command or alias) and `custom-math-symbols.svelte.ts` (custom symbols from `Settings.math_symbols`, refreshed on `verstehen:settings-changed`), `tree-row-menu.svelte` (the row actions including Copy path) and `copy-path-button.svelte` (the folder attachment dialog), `folder-files-dialog.svelte`, `markdown-viewer.svelte` (viewer-only relative images through `/api/files/sessions/{id}/content`), `code-viewer.svelte` (Shiki), `image-viewer.svelte`, `pdf-viewer.svelte` with `pdf-loader.ts`, `pdf-search.ts`, `pdf-outline.svelte`, and `file-selection-ask.svelte` (finds the file selection for the shared `lib/components/selection-toolbar.svelte`, whose **Ask** and **Side chat** buttons also serve lesson text). PDF.js is the **legacy build** (QtWebEngine 140 lacks `Map.prototype.getOrInsertComputed`), loaded lazily from the same origin. Each open PDF owns a worker destroyed on close/abort, loads by URL with HTTP ranges and streaming, estimates page dimensions from page 1, and updates them lazily. Rendering keeps a two-page buffer and unloads beyond three pages, caps pixel density at 2×, clears canvas backing stores, and cleans PDF.js pages on unload; the `pdfjsAssets` plugin in `vite.config.ts` serves and emits cmaps, standard fonts, ICC profiles, and the no-wasm decoders at `/pdfjs/`, so it works offline under the unchanged `DESKTOP_CSP`. |
 | `src/lib/markdown/` | LH's unified/remark stack parses and sanitizes Streamdown-style blocks of assistant Markdown. Supports math, Shiki code, and Mermaid diagrams rendered by Pele. Learner text stays plain. |
 | `src/lib/components/ui/` | shadcn-svelte components, generated with its CLI (excluded from the comment check) |
 | `src/lib/components/reasoning.svelte` | the thinking row |
@@ -65,16 +65,20 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   Writes are queued operations (`/api/graph/sources`) that each end in a fresh read, never the POST
   snapshot; a failed read keeps the last directory, and with none the list is flat and offers no
   folder controls. Folder rows (`sidebar-folder-row.svelte`) only open or close on click; the open
-  set is saved in `localStorage` (`verstehen-sidebar-open-folders`). Right-click or long-press opens
-  Rename, New subfolder, **Files…** (hidden on remote clients: `folder-files-dialog.svelte` lists, attaches, and detaches the folder's roots, then fires `verstehen:folder-files-changed`), **Instructions…** (on every client: `folder-instructions-dialog.svelte` edits the folder's Markdown instructions, at most 10,000 characters, and saves them with `set-folder-instructions`; blank clears), **New session here** (a submenu of the creatable kinds), and Delete, which is enabled only when `folderHoldsNoSources` and then
-  sends `delete-folder-tree` for that folder; the server recomputes the subtree in its transaction
-  and removes all of it or answers 409. Drag payload and drop
+  set is saved in `localStorage` (`verstehen-sidebar-open-folders`). The ellipsis, right-click or long press opens
+  Rename, New subfolder, **Files…** (hidden on remote clients: `folder-files-dialog.svelte` lists, attaches, and detaches the folder's roots, then fires `verstehen:folder-files-changed`), **Instructions…** (on every client: `folder-instructions-dialog.svelte` edits the folder's Markdown instructions, at most 10,000 characters, and saves them with `set-folder-instructions`; blank clears), **New session here** (a submenu of the creatable kinds), and **Delete** (always enabled once the directory loads): completely empty folders delete
+  immediately via `DELETE /api/graph/sources/folders/{id}?mode=preserve-graph`, while any folder
+  with sessions, subfolders, imported notes, a syllabus, folder instructions, or attached files opens
+  `delete-folder-dialog.svelte` showing the reviewed scope (`folderDeletionScope`) and graph-traces
+  choice when sessions are present. On confirm, the server verifies the scope (`409
+  folder_scope_changed` if stale), deletes subtree sessions and folders (cleaning up `folder_files`
+  and `folder_syllabi`), and moves any imported notes inside up to the deleted folder's parent. Drag payload and drop
   rules are Chains' (`SourceDrop`, shared with the chains table); `layout.coarse` turns `draggable`
   off on touch-primary layouts and `SourceDragRow` cancels touch-origin drags on hybrid devices.
 - **Session menu and folder starts:** a session's context menu has **Move to folder** (a submenu of
   `folderChoices`: No folder, then the tree indented; the current parent is disabled), which sends
   the same `move` operation as a drop, so touch can move sessions too. A row's **⋯** button (shown on
-  hover or keyboard focus, hidden on touch where long press opens the menu) opens the same context
+  hover, keyboard focus and touch) opens the same context
   menu under itself. **New session here** items open `/session/new?folder=<id>` (`newSessionQuery`); `new-session.svelte`
   sends it as `folder_id` on `POST /api/sessions` ([session](session.md#how-it-works)).
 - **Transcript width:** Settings → Appearance → **Transcript width** is a slider from 46 to 120 rem
@@ -87,7 +91,7 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   open question widens (see Adapt question layout below). A missing or invalid stored value means Full.
 - **Settings controls.** The page and dialog share section buttons in `settings.svelte`. The
   phone list has its own back navigation. `SettingsSwitch` shares the standard appearance and
-  forwards each setting's accessible name, state and change handler. File access has its own style.
+  forwards each setting's accessible name, state and change handler. File access uses the same switch. Workspace, Tutor and System group the section buttons.
 - **Adapt question layout:** Settings → Appearance → **Adapt question layout** (after Transcript width)
   is a switch, on by default. `AdaptiveQuestionLayout` (`layout/adaptive-question-layout.svelte.ts`)
   keeps it per device in `localStorage` (`verstehen-adaptive-question-layout`, `off` when disabled).
@@ -110,8 +114,8 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   follows the live overlay height. A wheel over the overlay scrolls the transcript unless something
   inside it can scroll (`session/dock-wheel.ts`).
 - **Stats bar:** `stats-bar.svelte` sits under the composer or dock on `/session/{id}` once stats
-  load (`41k / 200k · CLI`, `? · —` before a completed reply, absent on `/` or `/session/new`):
-  `—` for an unpriced model, never a dollar zero. Its popover is Session stats (see [session](session.md#session-stats)); outside
+  load (`Context 41k / 200k · CLI`, `Session stats` before a completed reply, absent on `/` or `/session/new`):
+  Unpriced turns have no plan label in the summary and show `—` in the details. Its popover is Session stats (see [session](session.md#session-stats)); outside
   press or Esc closes it. On touch the button is 44 px tall and the popover stays inside the screen.
 - **Sidebar search:** the field holding the type filter (also on the phone drawer) scores titles with
   `fuzzyScore` through `buildSessionTree`: the kind filter narrows first, folders lead, each level
@@ -126,9 +130,9 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   subfolder made during a search changes only the search state, never the saved open set.
 - **Layout state:** the sidebar collapses with Ctrl+B and remembers its state; it opens and closes
   at once with no slide, so a PDF or terminal beside it resizes once, not on every frame; the right panel
-  starts closed; toggling it remembers its visibility, and it remembers its width (default 25%,
-  20–40%). Opening it from code (a new plan, a plan block, Ctrl+J) changes only the live state.
-  The right panel is hidden on `/graph`.
+  starts closed; toggling it remembers its visibility, and it remembers its width (desktop default 34%,
+  20–80%, tablet default 45%, 35–65%). Opening it from code (a new plan, a plan block, Ctrl+J) changes only the live state.
+  The panel is hidden on new sessions, the graph, Station Practice and plugin pages.
 - **Markdown streaming:** `StreamBuffer` reveals streamed text in whole words about 30 times a
   second (starting at the current text on mount, keeping the shared prefix when the text is
   rewritten, snapping when the stream ends or reduced motion is set); `BlockSplitter` re-lexes only
@@ -201,6 +205,46 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   `desktop: true`, because the desktop checks demos in its own engine ([jobs](jobs.md)).
 - **Settings → Models:** the slot pickers, then a refresh button with a status line (updated, which
   accounts could not be reached, or the request failure); see [providers](providers.md).
+
+## Workspace controls
+
+- The sidebar session menu has **Pin** and **Unpin**. `session-list-model.ts` stores ordered
+  ids in `verstehen-sidebar-pinned-sessions` on this device. Shortcuts refer to existing rows,
+  retain their parent for Move, and have separate keyboard and rename identities. A title search
+  hides shortcuts. Kind filters apply to both lists. Sessions and folders use `row-menu.ts`
+  to open the existing context menu from a keyboard-accessible button.
+- **Archive on this device** stores ids in `verstehen-sidebar-archived-sessions` alongside the
+  pin preference. Archived sessions appear in one collapsed section after the active tree.
+  Search opens matching archived results, type filters apply, and keyboard navigation includes
+  expanded results. Archive changes only visibility. Folder placements, linked sources, pins,
+  drafts, foreground work and waiting questions stay intact. **Restore to sidebar** removes
+  the id. Deleting a session locally clears both preferences for it.
+- The start screen joins the mode switch, explanation, graph picks and composer. The session
+  header offers direct entry to available tools when wide enough, with a separate panel toggle.
+  Opening from the header focuses the active tab and closing restores the originating control.
+  Shift+Tab cycles thinking levels when typing in the lesson composer or dock editor.
+  The panel's tabs collapse to named icons at narrow widths. The Activity placeholder is gone.
+- **Move to main:** on desktop and tablet, the right panel header has a **Move to main** button
+  next to the panel toggle that moves the active right-panel tab (Files, Notes, Side chat, Plan,
+  or Jobs) into the main pane and switches the right panel to a companion tab (swapping if another
+  tool was already in main), so two tools such as Files + Notes or Files + Side chat can sit
+  side-by-side without overlap or duplicate mounts. The underlying Lesson, Syllabus, or Code view
+  stays mounted (`hidden` and `inert`) to keep scroll position, drafts, and live streams; a
+  **← Lesson** (or **← Syllabus** / **← Code**) button in the main header returns to it, and
+  navigating to another route, clicking a Plan node, or pressing `Ctrl+J` while Side chat is in
+  main also returns. Closing the right panel leaves the moved tool full-width in the main pane.
+- Files and Notes share `document-tabs.svelte`, with active tab reveal, full path on hover
+  and separate close buttons. At widths below 560 px a temporary tree sits above the document.
+  The controller keeps that tree open across panel switches until a document is selected.
+  The selected tab takes focus when its tree row disappears. **My notes** opens on first
+  visit and respects later collapses. Creating a note from the native dialog refreshes its
+  cached parent folder and leaves collapsed folders closed. Wide panels keep the tree alongside and retain their own
+  visibility setting. Files offers **Attach file** and **Attach folder** when empty, then an
+  **Attach** menu. Markdown has **Edit in Notes** in the toolbar and the row menu.
+- PDF page entry, outline when available, search and Ask (when allowed) stay on the reader.
+  The percentage opens zoom controls, reset to 100%, fit width and invert. Under 520 px the
+  outline stacks above the pages. A small image keeps room for its caption and a single-line
+  path with the full path available on hover.
 
 ## Files refresh
 

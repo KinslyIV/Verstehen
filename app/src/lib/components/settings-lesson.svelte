@@ -16,7 +16,8 @@
 
 	const options = [
 		{ value: 'choice', label: 'Multiple choice' },
-		{ value: 'free', label: 'Free recall' }
+		{ value: 'free', label: 'Free recall' },
+		{ value: 'both', label: 'Both' }
 	] as const;
 	let current = $state<SettingsStatus>();
 	const quizzing = $derived(current?.quizzing);

@@ -904,3 +904,185 @@ def test_moving_refuses_a_collection_that_now_leads_somewhere_else(
     assert (redirected / "theirs.md").read_text() == "theirs\n"
     assert source.is_symlink()
     assert not (home / "Notes").exists()
+
+
+def test_folder_scoped_note_create_read_save_and_validation(
+    client: TestClient, home: Path
+):
+    top_dir = home / "top"
+    sub_dir = home / "sub"
+    outside = home / "outside"
+    for path in (top_dir, sub_dir, outside):
+        path.mkdir()
+    top = client.post(
+        "/api/graph/sources",
+        json={"action": "create-folder", "name": "Top", "parent_id": None},
+    ).json()["created_folder_id"]
+    low = client.post(
+        "/api/graph/sources",
+        json={"action": "create-folder", "name": "Low", "parent_id": top},
+    ).json()["created_folder_id"]
+    client.post(f"/api/files/folders/{top}/attachments", json={"paths": [str(top_dir)]})
+    client.post(f"/api/files/folders/{low}/attachments", json={"paths": [str(sub_dir)]})
+
+    # Validation: require exactly one owner
+    assert (
+        client.post(
+            "/api/files/notes/create",
+            json={"directory": str(sub_dir), "name": "bad"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/files/notes/create",
+            json={
+                "session_id": "s1",
+                "folder_id": low,
+                "directory": str(sub_dir),
+                "name": "bad",
+            },
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/files/notes/create",
+            json={"folder_id": "missing", "directory": str(sub_dir), "name": "bad"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            "/api/files/notes/create",
+            json={"folder_id": low, "directory": str(outside), "name": "bad"},
+        ).status_code
+        == 403
+    )
+
+    created_folder = client.post(
+        "/api/files/notes/folders",
+        json={"folder_id": low, "directory": str(top_dir), "name": "week1"},
+    )
+    assert created_folder.status_code == 200
+    created_note = client.post(
+        "/api/files/notes/create",
+        json={
+            "folder_id": low,
+            "directory": created_folder.json()["path"],
+            "name": "lec",
+        },
+    )
+    assert created_note.status_code == 200
+    note_path = Path(created_note.json()["path"])
+    assert note_path == top_dir / "week1" / "lec.md"
+
+    version = read(client, note_path).json()["version"]
+    saved = write(client, note_path, "# Week 1\n\nGroups have inverses.\n", version)
+    assert saved.status_code == 200
+    assert (
+        read(client, note_path).json()["text"] == "# Week 1\n\nGroups have inverses.\n"
+    )
+
+    in_collection = client.post(
+        "/api/files/notes/create",
+        json={"folder_id": low, "directory": str(collection(client)), "name": "mine"},
+    )
+    assert in_collection.status_code == 200
+
+
+def test_extract_note_places_source_into_requested_folder(tmp_path: Path, home: Path):
+    note_path = home / "notes" / "course.md"
+    note_path.write_text("# Course\n\nGroups have inverses.\n")
+    with notes_client(
+        tmp_path, fake_model_script=extraction_script(tmp_path)
+    ) as client:
+        client.put(
+            "/api/settings",
+            json={"models": {"cheap": {"account": "fake", "model": "fake"}}},
+        )
+        folder_id = client.post(
+            "/api/graph/sources",
+            json={"action": "create-folder", "name": "Course", "parent_id": None},
+        ).json()["created_folder_id"]
+        assert (
+            client.post(
+                "/api/files/notes/extract",
+                json={"path": str(note_path), "folder_id": "missing"},
+            ).status_code
+            == 404
+        )
+        result = client.post(
+            "/api/files/notes/extract",
+            json={"path": str(note_path), "folder_id": folder_id},
+        )
+        assert result.status_code == 200 and result.json()["ok"] is True
+        directory = client.get("/api/graph/sources").json()
+        source = next(s for s in directory["sources"] if s["kind"] == "notes")
+        assert (
+            directory["organization"]["placements"][source["id"]]["folder_id"]
+            == folder_id
+        )
+
+
+def test_extract_note_from_foldered_session_places_source_in_session_folder(
+    tmp_path: Path, home: Path
+):
+    note_dir = home / "uni" / "vault" / "WBS"
+    note_dir.mkdir(parents=True)
+    note_path = note_dir / "draft.md"
+    note_path.write_text("# Logic\n\nImplication equals disjunction.\n")
+    with notes_client(
+        tmp_path, fake_model_script=extraction_script(tmp_path)
+    ) as client:
+        client.put(
+            "/api/settings",
+            json={"models": {"cheap": {"account": "fake", "model": "fake"}}},
+        )
+        folder_id = client.post(
+            "/api/graph/sources",
+            json={"action": "create-folder", "name": "WBS", "parent_id": None},
+        ).json()["created_folder_id"]
+        session_id = client.post("/api/sessions", json={"folder_id": folder_id}).json()[
+            "id"
+        ]
+        result = client.post(
+            "/api/files/notes/extract",
+            json={"path": str(note_path), "session_id": session_id},
+        )
+        assert result.status_code == 200 and result.json()["ok"] is True
+        directory = client.get("/api/graph/sources").json()
+        source = next(s for s in directory["sources"] if s["kind"] == "notes")
+        assert (
+            directory["organization"]["placements"][source["id"]]["folder_id"]
+            == folder_id
+        )
+        assert [f["name"] for f in directory["organization"]["folders"]] == ["WBS"]
+
+
+def test_extract_note_from_unfiled_session_lands_unfiled_without_creating_path_folders(
+    tmp_path: Path, home: Path
+):
+    note_dir = home / "uni" / "vault" / "WBS"
+    note_dir.mkdir(parents=True)
+    note_path = note_dir / "draft.md"
+    note_path.write_text("# Logic\n\nImplication equals disjunction.\n")
+    with notes_client(
+        tmp_path, fake_model_script=extraction_script(tmp_path)
+    ) as client:
+        client.put(
+            "/api/settings",
+            json={"models": {"cheap": {"account": "fake", "model": "fake"}}},
+        )
+        session_id = client.post("/api/sessions", json={}).json()["id"]
+        result = client.post(
+            "/api/files/notes/extract",
+            json={"path": str(note_path), "session_id": session_id},
+        )
+        assert result.status_code == 200 and result.json()["ok"] is True
+        directory = client.get("/api/graph/sources").json()
+        source = next(s for s in directory["sources"] if s["kind"] == "notes")
+        assert (
+            directory["organization"]["placements"][source["id"]]["folder_id"] is None
+        )
+        assert directory["organization"]["folders"] == []

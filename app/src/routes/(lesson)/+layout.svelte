@@ -3,14 +3,13 @@
 	import SyncBadge from '#lib/components/sync-badge.svelte';
 	import RenameSession from '#lib/components/rename-session.svelte';
 	import SettingsDialog from '#lib/components/settings-dialog.svelte';
-	import { onDestroy, onMount, type Snippet } from 'svelte';
+	import { onDestroy, onMount, tick, type Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import type { PathnameWithSearchOrHash } from '$app/types';
 	import { page } from '$app/state';
 	import {
-		Activity,
 		ArrowLeft,
+		ArrowLeftToLine,
 		ChevronDown,
 		ClipboardCheck,
 		Cpu,
@@ -37,6 +36,8 @@
 	import { Tabs } from 'bits-ui';
 	import FilesPanel from '#lib/files/files-panel.svelte';
 	import NotesPanel from '#lib/files/notes-panel.svelte';
+	import type { SessionNotesController } from '#lib/files/notes.svelte.js';
+	import type { SessionFilesController } from '#lib/files/store.svelte.js';
 	import JobsPanel from '#lib/jobs/jobs-panel.svelte';
 	import SideChatPanel from '#lib/sidechat/side-chat-panel.svelte';
 	import { hasOpenOverlay } from '#lib/questions/keyboard.js';
@@ -63,24 +64,29 @@
 	const baseTabs = [
 		{ value: 'plan', label: 'Plan', icon: ListChecks },
 		{ value: 'jobs', label: 'Jobs', icon: Cpu },
-		{ value: 'side-chat', label: 'Side chat', icon: MessageCircleQuestion },
-		{ value: 'activity', label: 'Activity', icon: Activity }
+		{ value: 'side-chat', label: 'Side chat', icon: MessageCircleQuestion }
 	];
 	const filesTab = { value: 'files', label: 'Files', icon: FolderOpen };
 	const notesTab = { value: 'notes', label: 'Notes', icon: NotebookPen };
 	let activeTab = $state('plan');
+	/** Tool currently shown in the main pane on desktop/tablet (`null` shows the page). */
+	let mainTab = $state<string | null>(null);
 	/** On the phone the right panel is a screen: `null` is the lesson, else the tab shown full screen. */
 	let phoneTab = $state<string | null>(null);
 	const phone = $derived(layout.tier === 'phone');
 	const tablet = $derived(layout.tier === 'tablet');
 	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
+	let folderFiles = $state.raw<SessionFilesController>();
+	let folderNotes = $state.raw<SessionNotesController>();
+	let folderHeading = $state<string>();
 	const renameHandler = (controller: SessionController) => (title: string) =>
 		controller.patchRecord({ title });
 	let codeControls = $state.raw<Snippet | null>(null);
 	let codeFilesAvailable = $state(false);
 	const onGraph = $derived(page.route.id === '/(lesson)/graph');
 	const onStations = $derived(page.route.id === '/(lesson)/stations');
+	const onSyllabus = $derived(page.route.id === '/(lesson)/folder/[id]/syllabus');
 	const newSessionHref = (mode: NewSessionMode) =>
 		`${resolve('/(lesson)/session/new')}${newSessionQuery(mode)}`;
 	const libraryLinks = $derived([
@@ -101,7 +107,9 @@
 	]);
 	const onPluginView = $derived(page.route.id === '/(lesson)/plugin/[id]/[view]');
 	const onSession = $derived(page.route.id === '/(lesson)/session/[id]');
-	const inSession = $derived(onSession || (!onGraph && !onStations && !onPluginView && !!watched));
+	const inSession = $derived(
+		onSession || (!onGraph && !onStations && !onSyllabus && !onPluginView && !!watched)
+	);
 	const isCodeSession = $derived(watched?.isCode ?? false);
 	const codePanelAllowed = $derived(desktopClient && codeFilesAvailable);
 	const sessionFiles = $derived(
@@ -114,21 +122,40 @@
 				: null
 	);
 	const sessionNotes = $derived(sessionFiles ? watched?.notes : null);
+	const activeFiles = $derived(
+		onSyllabus ? (desktopClient ? (folderFiles ?? null) : null) : sessionFiles
+	);
+	const activeNotes = $derived(
+		onSyllabus ? (desktopClient ? (folderNotes ?? null) : null) : sessionNotes
+	);
 	const tabs = $derived(
-		isCodeSession
-			? sessionFiles
+		onSyllabus
+			? activeFiles
 				? [filesTab, notesTab]
 				: []
-			: sessionFiles
-				? [...baseTabs, filesTab, notesTab]
-				: baseTabs
-	);
-	const shownTab = $derived(
-		tabs.some((tab) => tab.value === activeTab) ? activeTab : (tabs[0]?.value ?? 'plan')
+			: isCodeSession
+				? sessionFiles
+					? [filesTab, notesTab]
+					: []
+				: sessionFiles
+					? [...baseTabs, filesTab, notesTab]
+					: baseTabs
 	);
 	const noPanel = $derived(
-		onGraph || onStations || onPluginView || (isCodeSession && !codePanelAllowed)
+		onSyllabus ? !activeFiles : !inSession || (isCodeSession && !codePanelAllowed)
 	);
+	const shownMainTab = $derived(
+		!phone && !noPanel && mainTab && tabs.some((tab) => tab.value === mainTab) ? mainTab : null
+	);
+	const shownMainMeta = $derived(tabs.find((tab) => tab.value === shownMainTab));
+	const mainReturnLabel = $derived(onSyllabus ? 'Syllabus' : isCodeSession ? 'Code' : 'Lesson');
+	const panelTabs = $derived(
+		shownMainTab ? tabs.filter((tab) => tab.value !== shownMainTab) : tabs
+	);
+	const shownTab = $derived(
+		panelTabs.some((tab) => tab.value === activeTab) ? activeTab : (panelTabs[0]?.value ?? 'plan')
+	);
+	const shownPanelMeta = $derived(panelTabs.find((tab) => tab.value === shownTab));
 	const shownPhoneTab = $derived(
 		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
 	);
@@ -142,11 +169,13 @@
 			? 'Knowledge graph'
 			: onStations
 				? 'Station Practice'
-				: onPluginView
-					? (pluginViewName ?? '')
-					: page.params.id
-						? (watched?.record?.title ?? '')
-						: 'New session'
+				: onSyllabus
+					? folderHeading || 'Syllabus'
+					: onPluginView
+						? (pluginViewName ?? '')
+						: page.params.id
+							? (watched?.record?.title ?? '')
+							: 'New session'
 	);
 	const topBarSurface = $derived<ActionSurface | undefined>(
 		onPluginView
@@ -174,23 +203,55 @@
 	);
 	const linkedNodes = $derived(new Set(teachingSteps.keys()));
 
+	const companionOrder: Record<string, string[]> = {
+		files: ['notes', 'side-chat'],
+		notes: ['files', 'side-chat'],
+		'side-chat': ['files', 'notes'],
+		plan: ['files', 'notes', 'side-chat'],
+		jobs: ['files', 'notes', 'side-chat']
+	};
+
+	function companionTab(moved: string, previousMain: string | null) {
+		if (previousMain && previousMain !== moved && tabs.some((tab) => tab.value === previousMain))
+			return previousMain;
+		const remaining = tabs.filter((tab) => tab.value !== moved);
+		for (const candidate of companionOrder[moved] ?? []) {
+			if (remaining.some((tab) => tab.value === candidate)) return candidate;
+		}
+		return remaining[0]?.value ?? activeTab;
+	}
+
+	function moveToMain(tab: string) {
+		if (phone || noPanel || !tabs.some((item) => item.value === tab)) return;
+		const previousMain = shownMainTab;
+		mainTab = tab;
+		activeTab = companionTab(tab, previousMain);
+	}
+
+	function returnToLesson() {
+		if (!shownMainTab) return;
+		mainTab = null;
+	}
+
 	function followPlanNode(nodeId: string) {
 		const step = teachingSteps.get(nodeId);
 		if (!step || !jumpToStep) return;
 		if (phone) showPhoneTab(null);
+		else if (shownMainTab) mainTab = null;
 		jumpToStep(step);
 	}
 
 	function openTab(tab = 'plan') {
+		if (!phone && shownMainTab === tab) return;
 		activeTab = tab;
 		if (phone) phoneTab = tab;
 		else panelOpen = true;
 	}
 
-	function editInNotes(path: string) {
-		if (!sessionNotes) return;
+	function editInNotes(path: string, owner = activeNotes) {
+		if (!owner || owner !== activeNotes) return;
 		openTab('notes');
-		void sessionNotes.open(path);
+		void owner.open(path);
 	}
 
 	function openSideChatWithQuote(quote: string) {
@@ -205,16 +266,18 @@
 		files: File[],
 		target: AttachDestination
 	): Promise<AttachImagesResult> {
+		if (target === 'notes') {
+			if (!activeNotes)
+				return { ok: false, reason: 'Open a session or folder in Verstehen to attach a drawing.' };
+			if (!(await activeNotes.insertImages(files)))
+				return { ok: false, reason: 'Open a note in Verstehen first.' };
+			openTab('notes');
+			return { ok: true, target: 'notes' };
+		}
 		if (!watched) return { ok: false, reason: 'Open a session in Verstehen to attach a drawing.' };
 		if (target === 'lesson') return watched.attachToActiveInput(files);
-		if (target === 'side-chat') {
-			if (!isCodeSession) openTab('side-chat');
-			return watched.attachToSideChat(files);
-		}
-		if (!(await sessionNotes?.insertImages(files)))
-			return { ok: false, reason: 'Open a note in Verstehen first.' };
-		openTab('notes');
-		return { ok: true, target: 'notes' };
+		if (!isCodeSession) openTab('side-chat');
+		return watched.attachToSideChat(files);
 	}
 
 	onMount(() => plugins.registerSessionImageAttacher(attachImages));
@@ -232,21 +295,34 @@
 				}
 			};
 		},
+		watchFolder(files, notes) {
+			folderFiles = files;
+			folderNotes = notes;
+			return () => {
+				if (folderFiles === files) {
+					folderFiles = undefined;
+					folderNotes = undefined;
+				}
+			};
+		},
+		setFolderName(name) {
+			folderHeading = name;
+		},
 		open: openTab,
 		openFile(path, page) {
-			if (!sessionFiles) return;
+			if (!activeFiles) return;
 			openTab('files');
-			void sessionFiles.openCitation(path, page);
+			void activeFiles.openCitation(path, page);
 		},
 		attachFiles() {
-			if (!sessionFiles) return;
+			if (!activeFiles) return;
 			openTab('files');
-			void sessionFiles.attachFiles();
+			void activeFiles.attachFiles();
 		},
 		attachFolder() {
-			if (!sessionFiles) return;
+			if (!activeFiles) return;
 			openTab('files');
-			void sessionFiles.attachFolder();
+			void activeFiles.attachFolder();
 		},
 		setCodeControls(controls) {
 			codeControls = controls;
@@ -256,26 +332,48 @@
 		}
 	});
 
+	let workspace: HTMLElement;
+	let opener: string | undefined;
+	function restoreSidebarTriggerFocus(event: MouseEvent) {
+		if (event.detail !== 0) return;
+		void tick().then(() => {
+			document.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')?.focus();
+		});
+	}
+	async function toggleFromHeader(tab?: string) {
+		if (!panelOpen) opener = tab;
+		if (tab) activeTab = tab;
+		togglePanel();
+		await tick();
+		if (panelOpen) {
+			workspace.querySelector<HTMLElement>('[data-panel-tab][aria-selected="true"]')?.focus();
+		} else {
+			const shortcut = workspace.querySelector<HTMLElement>(`[data-open-tab="${opener}"]`);
+			const toggle = workspace.querySelector<HTMLElement>('[data-panel-toggle]');
+			(shortcut?.offsetWidth ? shortcut : toggle)?.focus();
+		}
+	}
+
 	function togglePanel() {
 		panelOpen = !panelOpen;
 		localStorage.setItem('verstehen-right-panel-open', String(panelOpen));
 	}
 
 	async function saveBeforeLeaving() {
-		if (!watched?.notes || (await watched.notes.prepareToLeave())) return true;
+		const notes = activeNotes;
+		if (!notes || (await notes.prepareToLeave())) return true;
 		openTab('notes');
 		return false;
 	}
 
 	beforeNavigate(({ cancel, to, willUnload }) => {
-		if (!watched?.notes?.pendingDraft) return;
+		if (!activeNotes?.pendingDraft) return;
 		cancel();
 		if (!willUnload && to) {
 			void saveBeforeLeaving().then((saved) => {
 				if (saved)
-					void goto(
-						resolve((to.url.pathname + to.url.search + to.url.hash) as PathnameWithSearchOrHash)
-					);
+					// eslint-disable-next-line svelte/no-navigation-without-resolve
+					void goto(to.url.pathname + to.url.search + to.url.hash);
 			});
 		}
 	});
@@ -291,7 +389,7 @@
 				blocked = false;
 				return 'blocked';
 			}
-			if (!watched?.notes?.pendingDraft) return 'ready';
+			if (!activeNotes?.pendingDraft) return 'ready';
 			closing = true;
 			void saveBeforeLeaving().then((saved) => {
 				blocked = !saved;
@@ -308,6 +406,7 @@
 	afterNavigate(({ from, to }) => {
 		if (place(from?.url) !== place(to?.url)) {
 			phoneTab = null;
+			mainTab = null;
 			settingsOverlay.close();
 		}
 	});
@@ -338,7 +437,11 @@
 			if (phoneTab) watched.side.openCurrent();
 			return;
 		}
-		if (panelOpen && activeTab === 'side-chat') {
+		if (shownMainTab === 'side-chat') {
+			mainTab = null;
+			return;
+		}
+		if (panelOpen && shownTab === 'side-chat') {
 			togglePanel();
 			return;
 		}
@@ -361,39 +464,48 @@
 						onfollow={followPlanNode}
 					/>{/key}
 			{:else}
-				<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
+				<p class="p-5 text-xs text-muted-foreground">
+					{watched?.isChat || watched?.isPractice
+						? 'Lesson plans are available in teaching sessions.'
+						: 'Your lesson plan will appear here after the opening questions.'}
+				</p>
 			{/if}
 		{:else if value === 'jobs'}
 			{#if watched}
 				<JobsPanel feed={watched.jobs} title={watched.record?.title ?? ''} />
 			{/if}
 		{:else if value === 'files'}
-			{#if sessionFiles}
-				{#key sessionFiles.sessionId}<FilesPanel
-						files={sessionFiles}
-						emptyMessage={isCodeSession
-							? 'Attach a folder or file to read it here beside your terminals.'
-							: undefined}
-						canAsk={!isCodeSession && (watched?.canAddReference ?? false)}
+			{#if activeFiles}
+				{@const notesOwner = activeNotes}
+				{#key activeFiles.key}<FilesPanel
+						files={activeFiles}
+						emptyMessage={onSyllabus
+							? 'Attach a folder or file to read it here beside your syllabus.'
+							: isCodeSession
+								? 'Attach a folder or file to read it here beside your terminals.'
+								: undefined}
+						canAsk={!onSyllabus && !isCodeSession && (watched?.canAddReference ?? false)}
 						askDisabledReason="Max 5 quotes"
-						canSideChat={!isCodeSession && Boolean(watched?.record?.side_segments.current)}
-						onask={isCodeSession ? undefined : (reference) => watched?.addReference(reference)}
-						onsidechat={isCodeSession ? undefined : openSideChatWithQuote}
-						oneditnote={editInNotes}
+						canSideChat={!onSyllabus &&
+							!isCodeSession &&
+							Boolean(watched?.record?.side_segments.current)}
+						onask={onSyllabus || isCodeSession
+							? undefined
+							: (reference) => watched?.addReference(reference)}
+						onsidechat={onSyllabus || isCodeSession ? undefined : openSideChatWithQuote}
+						oneditnote={(path) => editInNotes(path, notesOwner)}
 					/>{/key}
 			{/if}
 		{:else if value === 'notes'}
-			{#if sessionNotes}
-				{#key sessionNotes.sessionId}<NotesPanel
-						notes={sessionNotes}
-						files={sessionFiles ?? undefined}
-						canIncludeLesson={!isCodeSession}
+			{#if activeNotes}
+				{#key activeNotes.key}<NotesPanel
+						notes={activeNotes}
+						files={activeFiles ?? undefined}
+						canIncludeLesson={!onSyllabus && !isCodeSession}
 					/>{/key}
 			{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
-		{:else}
-			<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
 		{/if}
 	</div>
 {/snippet}
@@ -402,8 +514,13 @@
 		variant="ghost"
 		size="icon-sm"
 		aria-label="Toggle right panel"
+		title={panelOpen
+			? 'Close right panel'
+			: `Open right panel · ${panelTabs.find((tab) => tab.value === shownTab)?.label}`}
 		aria-expanded={panelOpen}
-		onclick={togglePanel}
+		data-panel-toggle
+		class="text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"
+		onclick={() => void toggleFromHeader()}
 	>
 		<PanelRight class="size-4" />
 	</Button>
@@ -439,27 +556,44 @@
 <Sidebar.Provider bind:open={sidebarOpen} class="h-svh overflow-hidden">
 	<SidebarBehavior />
 	<Sidebar.Root collapsible="offcanvas">
-		<Sidebar.Header class="gap-4 p-3 pt-4">
-			<span class="px-2 text-sm font-semibold tracking-tight">Verstehen</span>
-			<div class="flex" data-testid="sidebar-new-session">
-				<Button
-					href={`${resolve('/(lesson)/session/new')}?mode=chat`}
-					variant="outline"
-					class="min-w-0 flex-1 justify-start gap-2 rounded-r-none"
+		<Sidebar.Header class="gap-0.5 px-2.5 pt-[calc(var(--safe-top)+0.5rem)] pb-0.5">
+			<div class="mb-1 flex h-8 items-center justify-between gap-2 pr-0.5 pl-2">
+				<span class="truncate text-sm font-semibold tracking-tight text-foreground">Verstehen</span>
+				{#if phone || sidebarOpen}
+					<Sidebar.Trigger
+						title="Toggle sidebar (Ctrl+B)"
+						aria-expanded={phone ? undefined : true}
+						class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-expanded:bg-transparent"
+						onclick={restoreSidebarTriggerFocus}
+					/>
+				{/if}
+			</div>
+			<div
+				class="group/new flex h-8 items-center rounded-md transition-colors hover:bg-sidebar-accent coarse:min-h-11"
+				data-testid="sidebar-new-session"
+			>
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<a
+					href={newSessionHref('chat')}
+					class="flex h-full min-w-0 flex-1 items-center gap-2 rounded-l-md pr-1 pl-2 text-[13px] font-medium text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
 				>
-					<SquarePen class="size-4" /> New session
-				</Button>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					<SquarePen
+						class="size-4 shrink-0 text-muted-foreground transition-colors group-hover/new:text-foreground"
+					/>
+					<span class="truncate">New session</span>
+				</a>
 				<DropdownMenu.Root>
 					<DropdownMenu.Trigger>
-						{#snippet child({ props })}<Button
+						{#snippet child({ props })}<button
 								{...props}
-								variant="outline"
-								size="icon"
+								type="button"
 								aria-label="Choose session type"
-								class="-ml-px rounded-l-none"
+								title="Choose session type"
+								class="flex size-8 shrink-0 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none aria-expanded:bg-foreground/5 aria-expanded:text-foreground coarse:size-11"
 							>
-								<ChevronDown class="size-4" />
-							</Button>{/snippet}
+								<ChevronDown class="size-3.5" />
+							</button>{/snippet}
 					</DropdownMenu.Trigger>
 					<DropdownMenu.Content align="end" class="min-w-44">
 						{#each creatableKinds(!desktopClient) as choice (choice.mode)}
@@ -476,52 +610,57 @@
 					</DropdownMenu.Content>
 				</DropdownMenu.Root>
 			</div>
-			<nav aria-label="Library" class="flex flex-col gap-px">
+		</Sidebar.Header>
+		<Sidebar.Content class="gap-1 px-2.5 pb-3">
+			<SessionList />
+		</Sidebar.Content>
+		<Sidebar.Footer
+			class="gap-0.5 border-t border-sidebar-border/80 px-2.5 pt-2 pb-[calc(var(--safe-bottom)+0.5rem)]"
+		>
+			<SyncBadge />
+			<PluginActions surface={{ kind: 'sidebar' }} />
+			<nav aria-label="Library" class="flex flex-col gap-0.5">
 				{#each libraryLinks as item (item.testid)}
 					<a
 						href={item.href}
 						aria-current={item.active ? 'page' : undefined}
 						data-testid={item.testid}
 						class={cn(
-							'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11',
+							'flex h-8 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11',
 							item.active && 'bg-sidebar-accent font-medium text-foreground'
 						)}
 					>
-						<item.icon class="size-4" />
-						{item.label}
+						<item.icon class="size-4 shrink-0" />
+						<span class="truncate">{item.label}</span>
 					</a>
 				{/each}
+				<a
+					href={resolve('/settings')}
+					class={cn(
+						'flex h-8 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11',
+						settingsOverlay.open && 'bg-sidebar-accent font-medium text-foreground'
+					)}
+					onclick={(event: MouseEvent) => {
+						if (
+							phone ||
+							event.metaKey ||
+							event.ctrlKey ||
+							event.shiftKey ||
+							event.altKey ||
+							event.button !== 0
+						)
+							return;
+						event.preventDefault();
+						settingsOverlay.show();
+					}}
+				>
+					<Settings class="size-4 shrink-0" />
+					<span class="truncate">Settings</span>
+				</a>
 			</nav>
-			<PluginActions surface={{ kind: 'sidebar' }} />
-		</Sidebar.Header>
-		<Sidebar.Content class="gap-1 p-3">
-			<SessionList />
-		</Sidebar.Content>
-		<Sidebar.Footer class="border-t p-3">
-			<SyncBadge />
-			<Button
-				href={resolve('/settings')}
-				variant="ghost"
-				class="justify-start gap-2 text-muted-foreground"
-				onclick={(event: MouseEvent) => {
-					if (
-						phone ||
-						event.metaKey ||
-						event.ctrlKey ||
-						event.shiftKey ||
-						event.altKey ||
-						event.button !== 0
-					)
-						return;
-					event.preventDefault();
-					settingsOverlay.show();
-				}}
-			>
-				<Settings class="size-4" /> Settings
-			</Button>
 		</Sidebar.Footer>
 	</Sidebar.Root>
-	<main class="flex min-w-0 flex-1 flex-col">
+	<main bind:this={workspace} class="flex min-w-0 flex-1 flex-col">
 		<Resizable.PaneGroup
 			direction="horizontal"
 			autoSaveId={tablet ? 'verstehen-lesson-tablet' : 'verstehen-lesson'}
@@ -530,17 +669,23 @@
 			<Resizable.Pane
 				id="lesson"
 				order={1}
-				defaultSize={tablet ? 55 : 75}
+				defaultSize={tablet ? 55 : 66}
 				minSize={tablet ? 35 : 20}
 			>
 				<div class="flex h-full min-w-0 flex-col">
 					<header
 						class={cn(
-							'flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b pt-(--safe-top)',
+							'@container flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b pt-(--safe-top)',
 							phone ? 'px-2' : 'px-3'
 						)}
 					>
-						<Sidebar.Trigger />
+						{#if phone || !sidebarOpen}
+							<Sidebar.Trigger
+								title="Toggle sidebar (Ctrl+B)"
+								aria-expanded={phone ? undefined : false}
+								onclick={restoreSidebarTriggerFocus}
+							/>
+						{/if}
 						{#if phone}
 							{#if shownPhoneTab}
 								<Button
@@ -586,15 +731,38 @@
 								</div>
 							{/if}
 						{:else}
-							{#if onPluginView || onStations}<span
-									class="px-2 text-sm font-medium"
-									data-testid={onStations ? 'stations-title' : 'plugin-view-title'}
+							{#if shownMainTab && shownMainMeta}
+								<Button
+									variant="ghost"
+									size="sm"
+									class="shrink-0 gap-1.5 px-2"
+									data-testid="main-return-lesson"
+									onclick={returnToLesson}
+								>
+									<ArrowLeft class="size-4" />
+									{mainReturnLabel}
+								</Button>
+								<span
+									class="flex shrink-0 items-center gap-1.5 rounded-md bg-accent px-2 py-1 text-[13px] font-medium text-foreground"
+									data-testid="main-tab-badge"
+								>
+									<shownMainMeta.icon class="size-3.5" aria-hidden="true" />
+									{shownMainMeta.label}
+								</span>
+							{/if}
+							{#if onPluginView || onStations || onSyllabus}<span
+									class="min-w-0 truncate px-2 text-sm font-medium"
+									data-testid={onStations
+										? 'stations-title'
+										: onSyllabus
+											? 'syllabus-route-title'
+											: 'plugin-view-title'}
 								>
 									{heading}
 								</span>{/if}
 							{#if inSession && watched?.record}
 								<div
-									class="flex min-w-0 flex-1 items-center gap-3 px-2"
+									class="flex min-w-0 flex-1 items-center gap-1.5 px-1"
 									data-testid="session-header"
 								>
 									<div class={cn('min-w-0', isCodeSession ? 'max-w-48 shrink-0' : 'max-w-md')}>
@@ -610,12 +778,38 @@
 								<span class="flex-1"></span>
 							{/if}
 							{#if topBarSurface}<PluginActions surface={topBarSurface} />{/if}
-							{#if !noPanel && !panelOpen}{@render panelToggle()}{/if}
+							{#if !noPanel && !panelOpen}
+								<div
+									role="group"
+									aria-label="Session tools"
+									class="hidden items-center gap-0.5 @xl:flex"
+								>
+									{#each panelTabs as { value, label, icon: Icon } (value)}
+										<Button
+											variant="ghost"
+											size="sm"
+											aria-label={`Open ${label}`}
+											title={value === 'side-chat' ? 'Side chat (Ctrl+J)' : label}
+											class="gap-1.5 px-2 text-[13px] text-muted-foreground"
+											data-open-tab={value}
+											onclick={() => void toggleFromHeader(value)}
+										>
+											<Icon class="size-4" aria-hidden="true" /><span class="@max-3xl:sr-only">
+												{label}
+											</span>
+										</Button>
+									{/each}
+								</div>
+								{@render panelToggle()}
+							{/if}
 						{/if}
 					</header>
 					{@render topNotices()}
 					<div class="relative min-h-0 flex-1">
-						<div class="h-full" inert={shownPhoneTab ? true : undefined}>
+						<div
+							class={cn('h-full', shownMainTab && 'hidden')}
+							inert={shownPhoneTab || shownMainTab ? true : undefined}
+						>
 							{@render children()}
 						</div>
 						{#if shownPhoneTab}
@@ -626,22 +820,34 @@
 							>
 								{@render tabBody(shownPhoneTab)}
 							</section>
+						{:else if shownMainTab}
+							<section
+								class="flex h-full flex-col bg-background"
+								aria-label={shownMainMeta?.label}
+								data-testid="main-tab-screen"
+							>
+								{@render tabBody(shownMainTab)}
+							</section>
 						{/if}
 					</div>
 				</div>
 			</Resizable.Pane>
-			{#if panelOpen && !noPanel && !phone}
-				<Resizable.Handle aria-label="Resize right panel" />
+			{#if panelOpen && !noPanel && !phone && panelTabs.length > 0}
+				<Resizable.Handle
+					aria-label="Resize right panel"
+					class="z-10 after:w-2 hover:bg-ring focus-visible:bg-ring"
+					withHandle
+				/>
 				<Resizable.Pane
 					id="right-panel"
 					order={2}
-					defaultSize={tablet ? 45 : 25}
+					defaultSize={tablet ? 45 : 34}
 					minSize={tablet ? 35 : 20}
 					maxSize={tablet ? 65 : 80}
 				>
 					<aside
-						class="h-full bg-sidebar/30"
-						aria-label={isCodeSession ? 'Files' : 'Plan and activity'}
+						class="@container/panel h-full bg-background"
+						aria-label={onSyllabus || isCodeSession ? 'Files' : 'Session tools'}
 					>
 						<Tabs.Root
 							value={shownTab}
@@ -649,24 +855,55 @@
 							class="flex h-full flex-col"
 						>
 							<div
-								class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-2 pt-(--safe-top)"
+								class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-1.5 pt-(--safe-top)"
 							>
 								<Tabs.List
 									aria-label="Right panel"
-									class="flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto"
+									class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
 								>
-									{#each tabs as { value, label } (value)}
+									{#each panelTabs as { value, label, icon: Icon } (value)}
 										<Tabs.Trigger
+											data-panel-tab
 											{value}
-											class="flex items-center border-b-2 border-transparent px-2 text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:border-primary data-[state=active]:text-foreground"
+											title={label}
+											aria-label={label}
+											class="flex h-8 min-w-7 flex-auto items-center justify-center gap-1.5 rounded-md px-1 text-[13px] font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:bg-accent data-[state=active]:text-foreground @lg/panel:flex-none @lg/panel:px-2.5 coarse:h-11 coarse:min-w-10"
 										>
-											{label}
+											<Icon
+												class={cn(
+													'size-4 shrink-0',
+													panelTabs.length > 3 && '@[350px]/panel:hidden @lg/panel:block'
+												)}
+												aria-hidden="true"
+											/>
+											<span
+												class={cn(
+													'sr-only',
+													panelTabs.length > 3
+														? '@[350px]/panel:not-sr-only'
+														: '@[235px]/panel:not-sr-only'
+												)}
+											>
+												{label}
+											</span>
 										</Tabs.Trigger>
 									{/each}
 								</Tabs.List>
+								{#if shownPanelMeta}
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label={`Move ${shownPanelMeta.label} to main pane`}
+										title={`Move ${shownPanelMeta.label} to main pane`}
+										data-testid="move-to-main"
+										onclick={() => moveToMain(shownPanelMeta.value)}
+									>
+										<ArrowLeftToLine class="size-4" />
+									</Button>
+								{/if}
 								{@render panelToggle()}
 							</div>
-							{#each tabs as { value } (value)}
+							{#each panelTabs as { value } (value)}
 								<Tabs.Content {value} class="flex min-h-0 flex-1 flex-col">
 									{@render tabBody(value)}
 								</Tabs.Content>

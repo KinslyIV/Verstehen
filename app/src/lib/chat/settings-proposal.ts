@@ -39,6 +39,12 @@ export type Preview =
 			proposed_enabled: boolean;
 	  }
 	| {
+			kind: 'folder_instructions';
+			folder_path: string;
+			current: string | null;
+			proposed: string | null;
+	  }
+	| {
 			kind: 'mcp_command';
 			server_name: string;
 			current: CommandLine | null;
@@ -59,7 +65,7 @@ export type Preview =
 	| { kind: 'math_symbol'; current: MathSymbolEntry | null; proposed: MathSymbolEntry | null };
 export interface ProposalItem {
 	id: string;
-	change: { type: string; setting?: string; slot?: string; path?: string };
+	change: { type: string; setting?: string; slot?: string; path?: string; folder_id?: string };
 	preview: Preview;
 }
 export interface Proposal {
@@ -72,6 +78,7 @@ const previewKinds = [
 	'setting',
 	'model_slot',
 	'prompt',
+	'folder_instructions',
 	'mcp_command',
 	'mcp_selection',
 	'terminal_appearance',
@@ -98,7 +105,11 @@ export function proposalOutcomes(entries: Entry[]): Map<string, ProposalOutcome>
 		entries.flatMap((entry) => {
 			if (
 				entry.kind !== 'marker' ||
-				!['settings-proposal-outcome', 'graph-proposal-outcome'].includes(entry.marker_type)
+				![
+					'settings-proposal-outcome',
+					'graph-proposal-outcome',
+					'syllabus-proposal-outcome'
+				].includes(entry.marker_type)
 			)
 				return [];
 			const details = asObject(entry.details);
@@ -123,7 +134,7 @@ const settingLabels: Record<string, string> = {
 	worker_request_concurrency: 'Concurrent worker requests'
 };
 const valueLabels: Record<string, Record<string, string>> = {
-	quizzing: { choice: 'Multiple choice', free: 'Free recall' },
+	quizzing: { choice: 'Multiple choice', free: 'Free recall', both: 'Both' },
 	search_engine: { native: 'Native', tavily: 'Tavily', brave: 'Brave Search' }
 };
 
@@ -153,6 +164,11 @@ export function itemTitle({ change, preview }: ProposalItem): string {
 			return change.type === 'prompt_switch'
 				? `Prompt override ${preview.proposed_enabled ? 'on' : 'off'}: ${change.path}`
 				: `New prompt text: ${change.path}`;
+		case 'folder_instructions':
+			if (preview.current && preview.proposed)
+				return `Update folder instructions: ${preview.folder_path}`;
+			if (preview.proposed) return `Set folder instructions: ${preview.folder_path}`;
+			return `Clear folder instructions: ${preview.folder_path}`;
 		case 'mcp_command':
 			return `${preview.current ? 'Edit' : 'Add'} MCP server: ${preview.server_name}`;
 		case 'mcp_selection':
@@ -206,6 +222,14 @@ export function staleText(
 			return {
 				lines: [`Now: override ${value?.enabled ? 'on' : 'off'}, ${override}`],
 				text: typeof value?.text === 'string' ? value.text : undefined
+			};
+		}
+		case 'folder_instructions': {
+			if (value?.deleted) return { lines: ['Now: the folder no longer exists'] };
+			const text = typeof value?.instructions === 'string' ? value.instructions : undefined;
+			return {
+				lines: [text !== undefined ? 'Now: custom instructions' : 'Now: no instructions'],
+				text
 			};
 		}
 		case 'terminal_appearance':

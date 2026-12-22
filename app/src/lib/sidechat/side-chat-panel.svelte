@@ -17,6 +17,11 @@
 
 	let { feed, acceptsImages = true }: { feed: SideChatFeed; acceptsImages?: boolean } = $props();
 	const images = $derived(feed.images);
+	const deliveryHint = $derived(
+		feed.shareWithTutor
+			? 'Your tutor will receive this exchange on its next eligible request.'
+			: 'New exchanges stay here unless you turn sharing back on. Earlier deliveries stay with your tutor.'
+	);
 	let reverting = $state<{ threadId: string; exchangeId: string }>();
 	let input = $state<MarkdownInput | null>(null);
 	let imageInput = $state<HTMLInputElement | null>(null);
@@ -62,15 +67,15 @@
 	data-testid="side-thread"
 	class="flex h-full min-h-0 flex-col gap-3 p-4"
 >
-	<div class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-		<span class="min-w-0 flex-1 truncate">Side question</span>
+	<div class="flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+		<span class="min-w-0 flex-1 truncate font-medium text-foreground">Side question</span>
 		{#if feed.segmentId}<label
 				class="flex cursor-pointer items-center gap-1.5"
-				title="On: the main tutor sees this side chat with its next request. Off: new side questions and answers stay here; anything already sent stays with the tutor."
+				title={deliveryHint}
 			>
 				Send to main
 				<Switch
-					size="sm"
+					size="default"
 					data-testid="side-share-toggle"
 					bind:checked={() => feed.shareWithTutor, (value) => feed.setShareWithTutor(value)}
 				/>
@@ -87,8 +92,13 @@
 			</Button>{/if}
 	</div>
 	{#if !feed.segmentId}
-		<p class="text-xs text-muted-foreground">Nothing yet</p>
+		<p class="text-sm leading-6 text-muted-foreground">
+			Start the conversation to ask a side question here.
+		</p>
 	{:else}
+		<p class="text-xs leading-5 text-muted-foreground" data-testid="side-share-hint">
+			{deliveryHint}
+		</p>
 		<div bind:this={scroller} class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
 			{#each feed.messages as message (message.id)}
 				{#if message.role === 'user'}
@@ -144,7 +154,7 @@
 			{#if feed.canRetryAnswer}
 				<button
 					type="button"
-					class="self-start text-xs text-muted-foreground hover:text-foreground"
+					class="min-h-8 self-start rounded-md px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
 					onclick={() => void feed.retry()}
 				>
 					Retry answer
@@ -156,7 +166,7 @@
 				<button
 					type="button"
 					data-testid="side-current-step"
-					class="flex items-center gap-1.5 self-start text-xs text-muted-foreground hover:text-foreground"
+					class="flex min-h-8 items-center gap-1.5 self-start rounded-md px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
 					onclick={() => feed.goToCurrentStep()}
 				>
 					Go to current step <ArrowRight aria-hidden="true" class="size-3.5" />
@@ -169,7 +179,7 @@
 					{feed.pendingQuote}
 				</blockquote>{/if}
 			<InputGroup.Root
-				class="rounded-xl border-border bg-card p-2 shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+				class="rounded-xl border-input bg-card p-2 shadow-none focus-within:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
 				onpaste={(event) => pasteImages(event, attach, (message) => (images.notice = message))}
 				ondragover={dragOverFiles}
 				ondrop={(event) => dropFiles(event, attach)}

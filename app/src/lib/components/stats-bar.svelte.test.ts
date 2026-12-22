@@ -56,11 +56,21 @@ beforeEach(() => {
 	vi.mocked(api.getSessionStats).mockReset();
 });
 
+test('the_summary_has_a_name_even_before_the_first_reply', async () => {
+	const stats = baseStats({ context_tokens: null });
+	vi.mocked(api.getSessionStats).mockResolvedValue({
+		...stats,
+		totals: { ...stats.totals, plan_cost_label: null }
+	});
+	const screen = await render(StatsBar, { sessionId: 's1', busy: false, pick: null });
+	await expect.element(screen.getByTestId('stats-summary')).toHaveTextContent('Session stats');
+});
+
 test('popover_shows_session_and_per_turn_cache_hit_rates', async () => {
 	vi.mocked(api.getSessionStats).mockResolvedValue(baseStats());
 	const screen = await render(StatsBar, { sessionId: 's1', busy: false, pick: null });
 	const summary = screen.getByTestId('stats-summary');
-	await expect.element(summary).toHaveTextContent('2.9k · ChatGPT');
+	await expect.element(summary).toHaveTextContent('Context 2.9k · ChatGPT');
 	await summary.click();
 	const detail = screen.getByTestId('stats-detail');
 	await expect
@@ -106,7 +116,7 @@ test('codex_turns_show_their_plan_and_link_to_the_chatgpt_usage_page', async () 
 	});
 	const screen = await render(StatsBar, { sessionId: 's1', busy: false, pick: null });
 	const summary = screen.getByTestId('stats-summary');
-	await expect.element(summary).toHaveTextContent('2.9k · Codex');
+	await expect.element(summary).toHaveTextContent('Context 2.9k · Codex');
 	await summary.click();
 	await expect.element(screen.getByRole('link', { name: 'Manage ChatGPT usage' })).toBeVisible();
 });
@@ -115,12 +125,12 @@ test('a_finished_note_edit_refreshes_its_own_session', async () => {
 	vi.mocked(api.getSessionStats).mockResolvedValue(baseStats());
 	const screen = await render(StatsBar, { sessionId: 's1', busy: false, pick: null });
 	const summary = screen.getByTestId('stats-summary');
-	await expect.element(summary).toHaveTextContent('2.9k · ChatGPT');
+	await expect.element(summary).toHaveTextContent('Context 2.9k · ChatGPT');
 	const finished = (detail: string) =>
 		window.dispatchEvent(new CustomEvent('verstehen:note-edit-finished', { detail }));
 	finished('other');
 	expect(api.getSessionStats).toHaveBeenCalledTimes(1);
 	vi.mocked(api.getSessionStats).mockResolvedValue(baseStats({ context_tokens: 3100 }));
 	finished('s1');
-	await expect.element(summary).toHaveTextContent('3.1k · ChatGPT');
+	await expect.element(summary).toHaveTextContent('Context 3.1k · ChatGPT');
 });

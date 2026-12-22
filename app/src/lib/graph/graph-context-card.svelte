@@ -5,6 +5,7 @@
 
 	let { selection }: { selection: GraphContext } = $props();
 	let open = $state(false);
+	const propositions = $derived(selection.propositions ?? []);
 	const chains = $derived(selection.chains ?? []);
 	const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 </script>
@@ -20,7 +21,7 @@
 		<ChevronRight class={cn('size-3.5 shrink-0 transition-transform', open && 'rotate-90')} />
 		<span class="font-medium">Graph context</span>
 		<span class="min-w-0 flex-1 truncate">
-			{count(selection.propositions.length, 'proposition', 'propositions')}{chains.length
+			{count(propositions.length, 'proposition', 'propositions')}{chains.length
 				? ` · ${count(chains.length, 'chain', 'chains')}`
 				: ''}
 		</span>
@@ -30,7 +31,7 @@
 			data-testid="graph-context-body"
 			class="mt-1 space-y-1 rounded-lg border border-dashed px-4 py-3 text-xs"
 		>
-			{#each selection.propositions as proposition (proposition.id)}
+			{#each propositions as proposition (proposition.id)}
 				<div class="leading-relaxed">
 					<span class="font-medium text-foreground/80">{proposition.name}</span>
 					<span class="text-muted-foreground"> — {proposition.statement}</span>

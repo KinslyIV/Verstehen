@@ -8,7 +8,7 @@
 	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import Nodes from '#lib/markdown/nodes.svelte';
 	import { cn } from '#lib/utils.js';
-	import { hasOpenOverlay, isTypingSurface, questionShortcut } from './keyboard.js';
+	import { hasOpenOverlay, isInert, isTypingSurface, questionShortcut } from './keyboard.js';
 	import { revealArrival } from './question-input.js';
 	import { questionPreview } from './question-preview.js';
 	import {
@@ -358,7 +358,7 @@
 	}
 
 	function keyboard(event: KeyboardEvent) {
-		if (busy || modelMenuOpen || hasOpenOverlay()) return;
+		if (busy || modelMenuOpen || hasOpenOverlay() || isInert(root)) return;
 		const target = event.target as HTMLElement | null;
 		if (!expanded) {
 			if (
@@ -441,7 +441,7 @@
 		return cn(
 			rowClass,
 			dashed && 'border-dashed',
-			selected && 'border-primary bg-accent',
+			selected && 'border-foreground/60 bg-accent',
 			!selected && row === index && 'bg-accent/40 ring-1 ring-border'
 		);
 	}
@@ -455,15 +455,15 @@
 		aria-hidden="true"
 		data-option-mark=""
 		class={cn(
-			'flex size-4 shrink-0 items-center justify-center border select-none',
+			'flex size-5 shrink-0 items-center justify-center border select-none',
 			square ? 'rounded-sm' : 'rounded-full',
-			selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40'
+			selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/60'
 		)}
 	>
 		{#if letter}
 			<span
 				data-option-letter={letter}
-				class={cn('text-[0.625rem] leading-none font-medium', !selected && 'text-muted-foreground')}
+				class={cn('text-xs leading-none font-medium', !selected && 'text-muted-foreground')}
 			>
 				{letter}
 			</span>
@@ -487,6 +487,7 @@
 <div
 	class="mx-auto w-full max-w-[var(--verstehen-dock-max,48rem)] shrink-0 px-6 pt-2 pb-0 transition-[max-width] duration-120 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none max-md:px-3"
 	bind:this={root}
+	data-model-shortcuts
 >
 	<div bind:this={viewport} data-dock-viewport="" class="overscroll-contain">
 		<div bind:this={body}>
@@ -495,7 +496,7 @@
 					class="pointer-events-auto mb-2 bg-card shadow-sm"
 					data-testid="reading-thinking-field"
 				>
-					<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
+					<InputGroup.Addon align="block-start" class="text-xs font-medium">
 						Thinking while reading
 					</InputGroup.Addon>
 					{#if revealPending}<ReferenceChips
@@ -562,12 +563,10 @@
 				bind:this={card}
 				data-testid="question-dock"
 				data-question-layout={arrangement}
-				class="pointer-events-auto relative rounded-xl border bg-card shadow-md"
+				class="pointer-events-auto relative rounded-xl border bg-card shadow-sm"
 			>
 				<div class="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
-					<div
-						class="text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
-					>
+					<div class="text-xs font-medium text-muted-foreground select-none">
 						{label}{mode === 'multi-select' ? ' · select all that apply' : ''}
 					</div>
 					{#if oncollapse}
@@ -736,7 +735,7 @@
 								);
 						}}
 					>
-						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
+						<InputGroup.Addon align="block-start" class="text-xs font-medium">
 							{isText ? 'Your answer' : 'Your thinking'}
 						</InputGroup.Addon>
 						{#if !revealPending}<ReferenceChips

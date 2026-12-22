@@ -3,17 +3,34 @@ import { sessionKindChoices } from '#lib/components/new-session-query.js';
 import {
 	filterAfterCreating,
 	readKindFilter,
+	readWaitingFilter,
 	saveKindFilter,
+	saveWaitingFilter,
 	type KindFilter
 } from './session-list-model.js';
 
-/** The sidebar's saved session-kind filter, shared so creating a session can clear it. */
+/** The sidebar's saved session filters, shared so creating a session can clear filters that hide it. */
 class SessionKindFilter {
 	kinds = $state<KindFilter>(readKindFilter());
+	waitingOnly = $state(readWaitingFilter());
 
 	set(kinds: KindFilter) {
 		this.kinds = kinds;
 		saveKindFilter(kinds);
+	}
+
+	setWaitingOnly(waiting: boolean) {
+		this.waitingOnly = waiting;
+		saveWaitingFilter(waiting);
+	}
+
+	toggleWaitingOnly() {
+		this.setWaitingOnly(!this.waitingOnly);
+	}
+
+	clear() {
+		this.set([]);
+		this.setWaitingOnly(false);
 	}
 
 	toggle(kind: SessionKind) {
@@ -26,6 +43,7 @@ class SessionKindFilter {
 	created(kind: SessionKind) {
 		const next = filterAfterCreating(this.kinds, kind);
 		if (next !== this.kinds) this.set(next);
+		if (this.waitingOnly) this.setWaitingOnly(false);
 	}
 }
 

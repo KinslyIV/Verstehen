@@ -49,22 +49,25 @@
 </script>
 
 <section data-testid="jobs-section" aria-label="Background agents" class="flex h-full flex-col">
-	<div
-		class="flex shrink-0 items-center gap-2 px-5 pt-4 pb-2 text-xs tracking-widest text-muted-foreground/70 uppercase"
-	>
+	<div class="flex shrink-0 items-center gap-2 px-5 pt-4 pb-2 text-sm font-medium text-foreground">
 		Background agents
 		{#if feed.running.length}<span class="ml-auto tabular-nums" data-testid="jobs-total-cost">
 				{totalCostLabel(feed.running)}
 			</span>{/if}
 	</div>
 	<div class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 pb-3">
+		{#if !feed.extractions.length && !jobs.length}
+			<p class="px-2 text-sm leading-6 text-muted-foreground">
+				Research, figures, demos and other background work will appear here.
+			</p>
+		{/if}
 		{#each feed.extractions as run (run.id)}
 			{@const abort = extractionAborts[run.id]}
 			<div
 				data-testid="extraction-row"
-				class="relative rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent"
+				class="relative rounded-lg px-2 py-2 text-[13px] transition-colors hover:bg-accent"
 			>
-				<div class="flex w-full items-center gap-2 pr-7">
+				<div class="flex w-full items-center gap-2 pr-9">
 					<Waypoints class="size-3.5 shrink-0 text-muted-foreground" />
 					<span class="min-w-0 flex-1">
 						<span class="block truncate font-medium text-card-foreground">{run.title}</span>
@@ -85,7 +88,7 @@
 					disabled={abort === 'pending'}
 					title={abort === 'failed' ? 'Abort failed — try again' : 'End this extraction'}
 					aria-label="End extraction in {run.title}"
-					class="absolute top-1/2 right-1 -translate-y-1/2 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+					class="absolute top-2 right-1 grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
 					onclick={() => void endExtraction(run.id, run.session_id)}
 				>
 					<Square class="size-3" />
@@ -106,13 +109,13 @@
 						: 'Failed'}
 			<div
 				data-testid="job-row"
-				class="relative rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent"
+				class="relative rounded-lg px-2 py-2 text-[13px] transition-colors hover:bg-accent"
 			>
 				<button
 					type="button"
 					aria-expanded={openJob === job.id}
 					class="flex w-full items-center gap-2 text-left"
-					class:pr-7={running}
+					class:pr-9={running}
 					onclick={() => (openJob = openJob === job.id ? undefined : job.id)}
 				>
 					<Icon class="size-3.5 shrink-0 text-muted-foreground" />
@@ -138,10 +141,10 @@
 					<button
 						type="button"
 						data-testid="job-end"
-						disabled={state !== undefined}
+						disabled={state === 'pending'}
 						title={state === 'failed' ? 'Abort failed — try again' : 'End this background process'}
 						aria-label={`End ${label} in ${title}`}
-						class="absolute top-1/2 right-1 -translate-y-1/2 rounded-md p-1 text-muted-foreground/70 transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+						class="absolute top-2 right-1 grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
 						onclick={() => void end(job.id!)}
 					>
 						<Square class="size-3" />
@@ -167,9 +170,7 @@
 								{jobCostLabel(job)}
 							</span>
 						</div>
-						<div class="flex justify-between gap-2">
-							<span>Context</span><span class="text-card-foreground tabular-nums">—</span>
-						</div>
+
 						{#if job.usage}
 							<div class="flex justify-between gap-2">
 								<span>Model</span><span class="truncate text-card-foreground">
@@ -182,11 +183,11 @@
 								</span>
 							</div>
 						{/if}
-						<div class="mt-1 text-muted-foreground/80">
-							{#if state === 'failed'}Abort failed — try again{:else if state === 'pending'}Stopping…{/if}
-						</div>
 					</div>
 				{/if}
+				{#if state}<p role="status" class="mt-1 text-muted-foreground">
+						{state === 'failed' ? 'Abort failed — try again' : 'Stopping…'}
+					</p>{/if}
 			</div>
 		{/each}
 	</div>

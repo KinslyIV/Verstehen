@@ -21,14 +21,14 @@
 	}
 </script>
 
-<ul class="text-xs">
+<ul class="text-[13px]">
 	{#each items as item, index (index)}
 		<li>
 			<div class="flex items-start gap-0.5">
 				{#if item.items.length}
 					<button
 						type="button"
-						class="mt-0.5 rounded-sm p-0.5 hover:bg-accent"
+						class="grid size-7 shrink-0 place-items-center rounded-md hover:bg-accent"
 						aria-label={collapsed[index] ? 'Expand' : 'Collapse'}
 						aria-expanded={!collapsed[index]}
 						onclick={() => (collapsed[index] = !collapsed[index])}
@@ -39,11 +39,11 @@
 						/>
 					</button>
 				{:else}
-					<span class="w-4 shrink-0"></span>
+					<span class="w-1 shrink-0"></span>
 				{/if}
 				<button
 					type="button"
-					class="min-w-0 flex-1 rounded-sm px-1 py-0.5 text-left hover:bg-accent"
+					class="min-h-8 min-w-0 flex-1 rounded-md px-2 py-1 text-left wrap-anywhere hover:bg-accent coarse:min-h-11"
 					onclick={() => void select(item.dest)}
 				>
 					{item.title}

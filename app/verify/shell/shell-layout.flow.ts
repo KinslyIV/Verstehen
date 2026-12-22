@@ -11,15 +11,14 @@ test('shell-layout', async ({ page, request }) => {
 	await expect(page.locator('html')).toHaveClass(/dark/);
 	await expect(page.getByRole('heading', { name: 'New session' })).toBeVisible();
 	await expect(
-		page.getByText('The teacher will open by probing what you already know.')
+		page.getByText(
+			'Start with a topic. Your tutor will ask what you already know, then build a lesson.'
+		)
 	).toBeVisible();
 	await expect(page.locator('[aria-placeholder="What do you want to learn?"]')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
 	await expect(page.getByText('No sessions yet')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
-		'aria-expanded',
-		'false'
-	);
+	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveCount(0);
 	await page.screenshot({
 		path: test.info().outputPath('lesson-dark.png'),
 		animations: 'disabled'
@@ -48,22 +47,34 @@ test('shell-layout', async ({ page, request }) => {
 	await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
 	await expect(page.locator('[data-slot="sidebar"]')).toHaveAttribute('data-state', 'expanded');
 
-	await page.getByRole('button', { name: 'Toggle right panel' }).click();
+	const id = await createSession(request, 'First lesson');
+	await page.goto(`/session/${id}`);
+	const shortcut = page.getByRole('button', { name: 'Open Files', exact: true });
+	await shortcut.press('Enter');
+	const panel = page.getByRole('complementary', { name: 'Session tools' });
+	await expect(panel.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
+	await expect(panel.getByRole('tab', { name: 'Files' })).toBeFocused();
+	await expect(panel.getByRole('tab', { name: 'Activity' })).toHaveCount(0);
+	await expect(panel.getByTestId('files-empty')).toBeVisible();
+	await panel.getByTestId('move-to-main').click();
+	await expect(page.getByTestId('main-tab-screen').getByTestId('files-empty')).toBeVisible();
+	await expect(page.getByTestId('main-tab-badge')).toHaveText('Files');
+	await expect(panel.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
+	await page.screenshot({
+		path: test.info().outputPath('files-in-main-notes-right.png'),
+		animations: 'disabled'
+	});
+	await page.getByTestId('main-return-lesson').click();
+	await expect(page.getByTestId('main-tab-screen')).toHaveCount(0);
+	await panel.getByRole('tab', { name: 'Plan' }).click();
+	await expect(panel.getByRole('tabpanel', { name: 'Plan' })).toContainText('opening questions');
+	await page.getByRole('button', { name: 'Toggle right panel' }).press('Enter');
+	await expect(shortcut).toBeFocused();
 	await expect(page.getByRole('button', { name: 'Toggle right panel' })).toHaveAttribute(
 		'aria-expanded',
-		'true'
+		'false'
 	);
-	const panel = page.getByRole('complementary', { name: 'Plan and activity' });
-	await expect(panel.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute(
-		'aria-selected',
-		'true'
-	);
-	await expect(panel.getByRole('tabpanel', { name: 'Plan' })).toHaveText('Nothing yet');
-	await panel.getByRole('tab', { name: 'Activity' }).click();
-	await expect(panel.getByRole('tabpanel', { name: 'Activity' })).toHaveText('Nothing yet');
-	await panel.getByRole('tab', { name: 'Plan' }).click();
-	await expect(page.getByRole('heading', { name: 'New session' })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+	await page.goto('/');
 	// A long session list scrolls inside the sidebar with one compact line per session.
 	const longTitle = 'A very long session title about derivatives, limits, and the geometry';
 	for (let index = 0; index < 30; index++)
@@ -94,7 +105,13 @@ test('shell-layout', async ({ page, request }) => {
 	expect(scrollbarWidth).toBe('6px');
 	await page.getByTestId('session-search').focus();
 	await page.keyboard.press('Tab');
+	await expect(page.getByTestId('sidebar-add-folder')).toBeFocused();
+	await page.keyboard.press('Tab');
 	await expect(page.getByTestId('session-kind-filter')).toBeFocused();
+	await page.keyboard.press('Shift+Tab');
+	await expect(page.getByTestId('sidebar-add-folder')).toBeFocused();
+	await page.keyboard.press('Shift+Tab');
+	await expect(page.getByTestId('session-search')).toBeFocused();
 	await page.screenshot({
 		path: test.info().outputPath('session-list-long.png'),
 		animations: 'disabled'

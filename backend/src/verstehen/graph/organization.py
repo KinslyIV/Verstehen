@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from verstehen.graph.snapshot import notes_label
 from verstehen.store.graph import (
+    MAX_FOLDER_INSTRUCTIONS,
     GraphLedger,
     SourceFolder,
     SourceOrganization,
@@ -76,9 +77,6 @@ def source_directory(ledger: GraphLedger, sessions: list[Session]) -> SourceDire
         sources=list(entries.values()),
         revision=ledger.revision,
     )
-
-
-MAX_FOLDER_INSTRUCTIONS = 10_000
 
 
 class OrganizationAction(BaseModel):
@@ -289,12 +287,67 @@ def place_imported_source(
     state.placements[source_id] = SourcePlacement(folder_id=parent_id)
 
 
-def register_import(ledger: GraphLedger, file_path: str) -> str:
+def register_import(
+    ledger: GraphLedger,
+    file_path: str,
+    folder_id: str | None = None,
+    *,
+    create_folders: bool = True,
+) -> str:
     id = "src_" + sha256(file_path.encode()).hexdigest()[:12]
+    target = (
+        folder_id
+        if folder_id is not None
+        and any(folder.id == folder_id for folder in ledger.organization.folders)
+        else None
+    )
     if id not in ledger.organization.placements and any(
         s.id == id for s in ledger.sources
     ):
-        ledger.organization.placements[id] = SourcePlacement()
+        ledger.organization.placements[id] = SourcePlacement(folder_id=target)
+    elif target is not None or not create_folders:
+        ledger.organization.placements.setdefault(id, SourcePlacement(folder_id=target))
     else:
         place_imported_source(ledger.organization, id, file_path)
     return id
+
+
+class FolderDeletionScope(BaseModel):
+    parent_id: str | None
+    folder_ids: list[str]
+    chat_ids: list[str]
+    note_ids: list[str]
+
+
+def folder_deletion_scope(
+    directory: SourceDirectory, folder_id: str
+) -> FolderDeletionScope | None:
+    """Subtree folders, sessions, and imported notes reviewed before deleting a folder."""
+    folder = next(
+        (f for f in directory.organization.folders if f.id == folder_id), None
+    )
+    if folder is None:
+        return None
+    subtree = folder_subtree(directory.organization, folder_id)
+    folder_ids = sorted(subtree)
+    placements = directory.organization.placements
+    chat_ids = sorted(
+        source.id
+        for source in directory.sources
+        if source.kind == "chat"
+        and (p := placements.get(source.id)) is not None
+        and p.folder_id in subtree
+    )
+    note_ids = sorted(
+        source.id
+        for source in directory.sources
+        if source.kind == "notes"
+        and (p := placements.get(source.id)) is not None
+        and p.folder_id in subtree
+    )
+    return FolderDeletionScope(
+        parent_id=folder.parent_id,
+        folder_ids=folder_ids,
+        chat_ids=chat_ids,
+        note_ids=note_ids,
+    )

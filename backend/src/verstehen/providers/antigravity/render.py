@@ -9,6 +9,7 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    RetryPromptPart,
     TextPart,
     ToolCallPart,
     ToolReturnPart,
@@ -67,6 +68,8 @@ def render_messages(
                     add_text(blocks, f"Result of {part.tool_name} ({part.outcome}):\n")
                     add_content(blocks, part.content)
                     add_text(blocks, "\n\n")
+                elif isinstance(part, RetryPromptPart):
+                    add_text(blocks, f"{part.model_response()}\n\n")
         elif isinstance(message, ModelResponse):
             for part in message.parts:
                 if isinstance(part, TextPart):

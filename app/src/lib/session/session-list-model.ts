@@ -6,6 +6,33 @@ import { timeAgo } from './time-ago.js';
 /** The session kinds the list shows; empty shows every kind. */
 export type KindFilter = readonly SessionKind[];
 const storageKey = 'verstehen-session-kind-filter';
+const waitingStorageKey = 'verstehen-session-waiting-filter';
+
+export function readWaitingFilter(): boolean {
+	try {
+		return localStorage.getItem(waitingStorageKey) === 'true';
+	} catch {
+		return false;
+	}
+}
+
+export function saveWaitingFilter(waiting: boolean): void {
+	try {
+		if (waiting) localStorage.setItem(waitingStorageKey, 'true');
+		else localStorage.removeItem(waitingStorageKey);
+	} catch {
+		/* The filter still applies for this visit. */
+	}
+}
+
+/** Whether the session is idle and waiting for the learner to answer a question or problem. */
+export function isWaitingForInput(session: SessionItem): boolean {
+	return Boolean(
+		!session.busy &&
+		!session.compacting &&
+		(session.pending_question || (session.kind === 'practice' && session.pending_problem))
+	);
+}
 
 /** The saved filter; an older single kind or `all` reads as that one kind or none. */
 export function readKindFilter(remote = clientMode() === 'remote'): KindFilter {
@@ -55,6 +82,53 @@ export function saveOpenFolders(ids: ReadonlySet<string>): void {
 	} catch {
 		/* The folders stay open for this visit. */
 	}
+}
+
+type SidebarList = 'pinned' | 'archived';
+export const sidebarStorageKey = (list: SidebarList) => `verstehen-sidebar-${list}-sessions`;
+
+/** Ordered, device-local shortcuts and archive membership. */
+export function readSidebarIds(list: SidebarList): string[] {
+	try {
+		const stored: unknown = JSON.parse(localStorage.getItem(sidebarStorageKey(list)) ?? '[]');
+		return Array.isArray(stored)
+			? [...new Set(stored.filter((id): id is string => typeof id === 'string'))]
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+export function saveSidebarIds(list: SidebarList, ids: readonly string[]): void {
+	try {
+		localStorage.setItem(sidebarStorageKey(list), JSON.stringify(ids));
+	} catch {
+		/* The list still applies for this visit. */
+	}
+}
+
+/** Newest first, preserving the order of the other entries. */
+export function toggleSidebarId(ids: readonly string[], id: string): string[] {
+	return ids.includes(id) ? ids.filter((item) => item !== id) : [id, ...ids];
+}
+
+/** Visible pinned shortcuts in pin order, honoring the active kind filter. */
+export function pinnedSessions<T extends SessionItem>(
+	sessions: readonly T[],
+	pinnedIds: readonly string[],
+	include: (session: T) => boolean
+): T[] {
+	if (pinnedIds.length === 0) return [];
+	const byId = new Map<string, T>();
+	for (const session of sessions) {
+		if (include(session)) byId.set(session.id, session);
+	}
+	const result: T[] = [];
+	for (const id of pinnedIds) {
+		const session = byId.get(id);
+		if (session) result.push(session);
+	}
+	return result;
 }
 
 /** What the session waits on or is doing, else how long ago: the row's full status. */

@@ -18,14 +18,7 @@
 		)
 	);
 
-	let openedCollection: string | null = null;
-
-	$effect(() => {
-		const root = files.collection;
-		if (!root || root === openedCollection) return;
-		openedCollection = root;
-		if (!files.expanded.has(directoryKey(root, root))) void files.toggleDir(root, root);
-	});
+	$effect(() => files.openCollectionOnce());
 </script>
 
 {#snippet folderRoot(root: string, name: string, exists: boolean)}
@@ -55,6 +48,7 @@
 			depth={0}
 			active={notes.activePath === item.path}
 			disabled={!item.exists}
+			missing={!item.exists}
 			isRoot
 			onopen={open}
 		/>
@@ -66,7 +60,9 @@
 		{@render folderRoot(files.collection, 'My notes', true)}
 	{/if}
 	{#if attached.length}
-		<p class="truncate px-1.5 pt-2 text-[11px] font-medium text-muted-foreground">Session files</p>
+		<p class="truncate px-2 pt-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground">
+			{files.owner.kind === 'folder' ? 'Folder files' : 'Session files'}
+		</p>
 		{#each attached as item (item.path)}
 			{@render attachedRoot(item)}
 		{/each}

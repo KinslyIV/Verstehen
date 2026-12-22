@@ -18,9 +18,20 @@ test('antigravity-chat', async ({ page, request }) => {
 		.click();
 	await expect(menuButton).toHaveText(/Gemini 4 Neon/);
 	await expect(menu.getByTestId('model-scope')).toHaveText('This new session only');
-	await expect(menu.getByRole('button', { name: 'Use for new sessions' })).toBeVisible();
-	await expect(menu.getByRole('status')).toHaveText('');
+	await expect(menu.getByRole('button', { name: /for new sessions/ })).toHaveCount(0);
+	await menu
+		.getByRole('button', { name: 'Add Gemini 4 Neon (Google Antigravity) to favorites' })
+		.click();
+	await expect(
+		menu.getByRole('group', { name: 'Favorites', exact: true }).getByRole('button', {
+			name: /^Gemini 4 Neon/
+		})
+	).toBeVisible();
 	await page.screenshot({ path: test.info().outputPath('chat-menu.png'), animations: 'disabled' });
+	await menu
+		.getByRole('button', { name: 'Remove Gemini 4 Neon (Google Antigravity) from favorites' })
+		.click();
+	await expect(menu.getByRole('group', { name: 'Favorites', exact: true })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 
 	// The new session keeps its model when changing between lesson modes.
@@ -90,7 +101,7 @@ test('antigravity-chat', async ({ page, request }) => {
 	const dialog = page.getByTestId('settings-dialog');
 	await dialog.getByRole('button', { name: 'Accounts', exact: true }).click();
 	const account = dialog.getByRole('region', { name: 'Antigravity account' });
-	await expect(account.getByText('Teaching, Practice, and Chat sessions')).toBeVisible();
+	await expect(account.getByText('Main, Cheap, and Vision')).toBeVisible();
 	await expect(account.getByText('Connected')).toBeVisible();
 	await expect(account.getByRole('switch', { name: 'Allow background use' })).toBeChecked();
 	await account.scrollIntoViewIfNeeded();

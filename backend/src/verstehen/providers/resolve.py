@@ -29,6 +29,7 @@ ModelRole = Literal[
     "pdfReader",
     "title",
     "noteEdit",
+    "syllabusCoverage",
 ]
 ROLE_SLOT: dict[ModelRole, SlotName] = {
     "prober": "strong",
@@ -44,6 +45,7 @@ ROLE_SLOT: dict[ModelRole, SlotName] = {
     "pdfReader": "vision",
     "title": "cheap",
     "noteEdit": "cheap",
+    "syllabusCoverage": "cheap",
 }
 
 

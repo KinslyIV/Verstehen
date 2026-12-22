@@ -17,12 +17,12 @@
 
 <div
 	data-testid="sidebar-new-folder-row"
-	class="relative flex items-center gap-1.5 py-1.5 pr-2"
+	class="relative flex min-h-8 items-center gap-1.5 py-1 pr-2 text-[13px] leading-5 coarse:min-h-11"
 	style:padding-left={sidebarIndent(depth)}
 >
 	<SidebarGuides {depth} />
 	<span aria-hidden="true" class="size-3.5 shrink-0"></span>
-	<FolderIcon aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground" />
+	<FolderIcon aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground/75" />
 	<EditableName
 		initiallyEditing
 		name=""

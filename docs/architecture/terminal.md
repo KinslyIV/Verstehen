@@ -164,9 +164,9 @@ All under `/api/code`, `/api/terminal`, `/api/terminals`:
 - **One top bar.** `code-page.svelte` hands its controls to the app's top bar (`setCodeControls` on
   the plan-panel context): folder badge (full path as tooltip), tabs, **+** (Shell, Claude Code, Codex, Pi
   from `/api/terminal/agents`), and split buttons. A Code session has no composer, model controls, or
-  stats bar; on local desktop sessions, the top-bar right-panel toggle opens a **Files**-only right panel
+  stats bar; on local desktop sessions, the top bar opens **Files** and **Notes**
   (explicit attachments plus inherited sidebar-folder roots, viewer-only with no Plan, Jobs, Side chat,
-  Activity, Ask/quote actions, or Code agent prompt/MCP injection; hidden for remote clients and
+  Ask/quote actions, or Code agent prompt/MCP injection; hidden for remote clients and
   `code_session_not_local` stubs). The sidebar has **Code** in the header, the filter, and a folder menu
   entry; all hidden for remote clients.
 - **Coverage.** Code snapshots omit coverage. The session controller keeps the last dedicated

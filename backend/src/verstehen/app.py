@@ -47,12 +47,14 @@ from verstehen.api.sessions import ApiRefusal
 from verstehen.api.sessions import router as sessions_router
 from verstehen.api.side_chats import router as side_chats_router
 from verstehen.api.stations import router as stations_router
+from verstehen.api.syllabi import router as syllabi_router
 from verstehen.api.sync import router as sync_router
 from verstehen.api.sync import status_router as sync_status_router
 from verstehen.api.terminal_ws import router as terminal_ws_router
 from verstehen.api.tools import router as tools_router
 from verstehen.config import Settings, code_token
 from verstehen.graph.context import MAX_GRAPH_CONTEXT_PICKS
+from verstehen.graph.deletion import DeleteMode
 from verstehen.graph.errors import GraphRefused
 from verstehen.graph.extraction_service import ExtractionService
 from verstehen.graph.model import nodes_and_chains
@@ -99,6 +101,8 @@ from verstehen.session.sessions import SessionService, prune_stale_unreferenced_
 from verstehen.session.settings_proposals import SettingsProposalService
 from verstehen.session.stations import StationService
 from verstehen.session.stats import StatsService
+from verstehen.session.syllabi import SyllabusService
+from verstehen.session.syllabus_proposals import SyllabusProposalService
 from verstehen.session.titles import TitleService
 from verstehen.session.turns import TurnService
 from verstehen.session.upload_pins import UploadPins
@@ -122,6 +126,7 @@ from verstehen.store.session_notes import SessionNotesStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import SideChatsStore
+from verstehen.store.syllabi import SyllabiStore
 from verstehen.store.sync import SyncStore
 from verstehen.store.usage import UsageStore
 from verstehen.sync.prompt_overrides import PromptOverridesService
@@ -234,8 +239,11 @@ def create_app(
             state.session_notes_service = SessionNotesService(
                 sessions_store, session_notes_store, settings.data_dir
             )
+            folder_files_store = FolderFilesStore(database)
             state.folder_files_service = FolderFilesService(
-                FolderFilesStore(database), settings.data_dir
+                folder_files_store,
+                settings.data_dir,
+                notes_collection=notes_collection,
             )
             state.code_agent_conversations_store = code_agent_conversations_store = (
                 CodeAgentConversationsStore(database)
@@ -260,8 +268,10 @@ def create_app(
             )
             state.claude_code_adapter = claude_code_adapter
             state.chatgpt_sign_in_service = chatgpt_sign_in_service
-            antigravity_adapter = AntigravityAccountAdapter(settings.agy_command)
             state.antigravity_service = antigravity_service = AntigravityService()
+            antigravity_adapter = AntigravityAccountAdapter(
+                settings.agy_command, mcp_host=antigravity_service
+            )
             codex_adapter = CodexAccountAdapter(
                 settings.data_dir,
                 settings.codex_command,
@@ -358,6 +368,7 @@ def create_app(
                 usage_store,
                 wait_for_compaction,
                 settings.provider_events,
+                folder_files_store=folder_files_store,
             )
 
             graph_store = GraphStore(
@@ -438,6 +449,18 @@ def create_app(
             state.station_service = StationService(
                 sessions_store, entries_store, graph_store
             )
+            syllabi_store = SyllabiStore(database)
+            state.syllabus_service = syllabus_service = SyllabusService(
+                syllabi_store,
+                graph_store,
+                sessions_store,
+                session_service,
+                resolver_service,
+                provider_policy,
+                usage_store,
+                notifications,
+                settings.provider_events,
+            )
             state.stats_service = StatsService(
                 sessions_store,
                 entries_store,
@@ -446,7 +469,18 @@ def create_app(
             )
 
             async def check_graph_session(session_id: str) -> None:
-                if runtimes.get(session_id).run is not None:
+                runtime = runtimes.get(session_id)
+                if runtime.applying_proposal:
+                    raise GraphRefused(
+                        "Settings changes are being applied in this session — try again when they finish",
+                        409,
+                        "turn_in_flight",
+                    )
+                if (
+                    runtime.run is not None
+                    or runtime.turn_in_flight
+                    or runtime.rewinding
+                ):
                     raise GraphRefused(
                         "A turn is running in this session — try again when it finishes",
                         409,
@@ -459,8 +493,10 @@ def create_app(
                         "jobs_running",
                     )
 
-            async def delete_graph_session(session_id: str) -> None:
-                result = await session_service.delete(session_id, "delete-nodes")
+            async def delete_graph_session(
+                session_id: str, mode: DeleteMode = "delete-nodes"
+            ) -> None:
+                result = await session_service.delete(session_id, mode)
                 if result is not None:
                     code = result.reason.get("code")
                     raise GraphRefused(
@@ -557,6 +593,8 @@ def create_app(
                     read_search_keys_status=read_search_keys_status,
                     read_catalog=read_saved_catalog,
                     read_mcp_access=partial(read_mcp_access, plugin_service),
+                    read_syllabus=syllabi_store.get,
+                    list_syllabus_folder_ids=syllabi_store.list_folder_ids,
                     max_proposition_picks=MAX_GRAPH_CONTEXT_PICKS,
                     terminal_available=code_available,
                 ),
@@ -566,6 +604,7 @@ def create_app(
                 ),
                 images_lock=images_lock,
                 antigravity_service=antigravity_service,
+                syllabus_service=syllabus_service,
             )
 
             delivery_service = turn_service.delivery_service
@@ -594,10 +633,18 @@ def create_app(
                 notifications,
                 extraction_service,
             )
+            state.syllabus_proposal_service = SyllabusProposalService(
+                sessions_store,
+                entries_store,
+                syllabus_service,
+                runtimes,
+                notifications,
+            )
             state.settings_proposal_service = SettingsProposalService(
                 sessions_store,
                 entries_store,
                 settings_store,
+                graph_store,
                 runtimes,
                 notifications,
                 provider_service,
@@ -811,6 +858,7 @@ def create_app(
     app.include_router(router)
     app.include_router(sessions_router)
     app.include_router(stations_router)
+    app.include_router(syllabi_router)
     app.include_router(session_files_router)
     app.include_router(session_notes_router)
     app.include_router(code_router)

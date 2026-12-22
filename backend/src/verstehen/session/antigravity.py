@@ -50,7 +50,18 @@ class AntigravityService:
         self.base_url: str | None = None
         self.conversations: dict[str, Conversation] = {}
         self.starting: dict[str, McpTools] = {}
+        self.ephemeral: dict[str, McpTools] = {}
         self.closing_tasks: set[asyncio.Task[None]] = set()
+
+    def register_mcp(self, tools: McpTools) -> McpServer:
+        if self.base_url is None:
+            raise AgyError("The app's local address isn't known yet.")
+        token = secrets.token_urlsafe(32)
+        self.ephemeral[token] = tools
+        return McpServer(f"{self.base_url}{ANTIGRAVITY_MCP_PATH}", token)
+
+    def unregister_mcp(self, token: str) -> None:
+        self.ephemeral.pop(token, None)
 
     def set_api_port(self, port: int, host: str = "127.0.0.1") -> None:
         try:
@@ -66,7 +77,7 @@ class AntigravityService:
         self.base_url = f"http://{callback_host}:{port}"
 
     def tools_for_token(self, token: str) -> McpTools | None:
-        for candidate, tools in self.starting.items():
+        for candidate, tools in (*self.starting.items(), *self.ephemeral.items()):
             if hmac.compare_digest(candidate.encode(), token.encode()):
                 return tools
         for conversation in self.conversations.values():

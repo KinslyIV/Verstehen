@@ -45,10 +45,12 @@ Credential temporary files keep the protected `.credentials-` prefix so the tuto
 them even after an interrupted write. Sync uses the same helper for prompt and image files.
 
 The app lifespan starts a five-minute memory cleanup task (`memory.py`): `Database.shrink_memory()`
-executes `PRAGMA shrink_memory` under the connection lock, then Python GC runs and glibc's
-`malloc_trim(0)` returns free native heap pages on Linux. Missing glibc is a no-op. Shutdown
-cancels and awaits the task before closing the database. This is periodic cleanup, including during
-active sessions; it does not evict live application state.
+executes `PRAGMA shrink_memory` under the connection lock, `shrink_pdf_cache()` evicts MuPDF's
+global cache when `pymupdf` is already loaded (without lazy-importing it), then Python GC runs and
+glibc's `malloc_trim(0)` returns free native heap pages on Linux. `JobRunner` also runs
+`reclaim_pdf_memory()` right after `pdf` and `visual` jobs finish. Missing glibc is a no-op.
+Shutdown cancels and awaits the task before closing the database. This is periodic cleanup,
+including during active sessions; it does not evict live application state.
 
 ## Tables
 

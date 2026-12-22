@@ -18,7 +18,7 @@
 		revealFocused,
 		visibleFocused
 	} from '#lib/questions/dock-switch.js';
-	import { isPlainEnterOutsideFields } from '#lib/questions/keyboard.js';
+	import { isInert, isPlainEnterOutsideFields } from '#lib/questions/keyboard.js';
 	import { questionPreview } from '#lib/questions/question-preview.js';
 	import ToolContent from '#lib/questions/tool-content.svelte';
 	import type { Reference } from '#lib/api/client.js';
@@ -157,7 +157,7 @@
 	}
 
 	function windowKey(event: KeyboardEvent) {
-		if (modelMenuOpen || !isPlainEnterOutsideFields(event)) return;
+		if (modelMenuOpen || isInert(root) || !isPlainEnterOutsideFields(event)) return;
 		event.preventDefault();
 		if (hasWork) submit();
 		else if (expanded) field?.focus();
@@ -196,14 +196,11 @@
 				bind:this={card}
 				hidden={!expanded}
 				data-testid="practice-dock"
-				class="pointer-events-auto rounded-xl border bg-card shadow-md"
+				data-model-shortcuts
+				class="pointer-events-auto rounded-xl border bg-card shadow-sm"
 			>
 				<div class="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
-					<div
-						class="text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
-					>
-						Problem
-					</div>
+					<div class="text-xs font-medium text-muted-foreground select-none">Problem</div>
 					{#if oncollapse}
 						<Button
 							type="button"
@@ -245,7 +242,7 @@
 								);
 						}}
 					>
-						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
+						<InputGroup.Addon align="block-start" class="text-xs font-medium">
 							Your thinking
 						</InputGroup.Addon>
 						<ReferenceChips

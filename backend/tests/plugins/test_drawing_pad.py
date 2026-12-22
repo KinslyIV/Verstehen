@@ -364,3 +364,175 @@ def test_a_figure_that_is_not_an_image_is_refused(tmp_path: Path):
                 assert isinstance(result, dict) and "error" in result
 
     asyncio.run(asyncio.wait_for(scenario(), 20))
+
+
+def test_pad_prefs_and_library_persist_across_restarts(tmp_path: Path):
+    async def scenario():
+        async with _running_pad(tmp_path, []) as (_service, client, token):
+            headers = {"X-Drawing-Pad-Token": token}
+            assert (await client.get("/api/state")).status_code == 403
+            assert (
+                await client.put("/api/prefs", json={"target": "notes"})
+            ).status_code == 403
+            assert (
+                await client.put("/api/library", json={"libraryItems": []})
+            ).status_code == 403
+
+            initial = await client.get("/api/state", headers=headers)
+            assert initial.status_code == 200
+            assert initial.json() == {
+                "ok": True,
+                "prefs": {"target": "lesson", "appState": {}},
+                "libraryItems": [],
+                "drawings": [],
+            }
+
+            saved_prefs = await client.put(
+                "/api/prefs",
+                headers=headers,
+                json={
+                    "target": "notes",
+                    "appState": {
+                        "theme": "dark",
+                        "currentItemStrokeColor": "#e03131",
+                        "currentItemStrokeWidth": 4,
+                    },
+                },
+            )
+            assert saved_prefs.status_code == 200
+            assert saved_prefs.json()["prefs"]["target"] == "notes"
+
+            bad_lib = await client.put(
+                "/api/library", headers=headers, json={"libraryItems": "not-a-list"}
+            )
+            assert bad_lib.status_code == 400
+
+            library_items = [
+                {
+                    "id": "lib-axes",
+                    "status": "unpublished",
+                    "created": 1,
+                    "elements": [],
+                }
+            ]
+            saved_lib = await client.put(
+                "/api/library", headers=headers, json={"libraryItems": library_items}
+            )
+            assert saved_lib.status_code == 200
+
+        async with _running_pad(tmp_path, []) as (_service, client, token):
+            restored = await client.get(
+                "/api/state", headers={"X-Drawing-Pad-Token": token}
+            )
+            assert restored.status_code == 200
+            body = restored.json()
+            assert body["prefs"] == {
+                "target": "notes",
+                "appState": {
+                    "theme": "dark",
+                    "currentItemStrokeColor": "#e03131",
+                    "currentItemStrokeWidth": 4,
+                },
+            }
+            assert body["libraryItems"] == [
+                {
+                    "id": "lib-axes",
+                    "status": "unpublished",
+                    "created": 1,
+                    "elements": [],
+                }
+            ]
+
+    asyncio.run(asyncio.wait_for(scenario(), 20))
+
+
+def test_saved_drawings_crud_and_validation(tmp_path: Path):
+    async def scenario():
+        async with _running_pad(tmp_path, []) as (_service, client, token):
+            headers = {"X-Drawing-Pad-Token": token}
+            assert (await client.get("/api/drawings")).status_code == 403
+            assert (
+                await client.post(
+                    "/api/drawings", headers=headers, json={"elements": "bad"}
+                )
+            ).status_code == 400
+            assert (
+                await client.get("/api/drawings/..%2Fsecret", headers=headers)
+            ).status_code == 404
+
+            created = await client.post(
+                "/api/drawings",
+                headers=headers,
+                json={
+                    "name": "  Axes   template  ",
+                    "elements": [
+                        {"id": "e1", "type": "line", "isDeleted": False},
+                        {"id": "e2", "type": "line", "isDeleted": True},
+                    ],
+                    "appState": {
+                        "viewBackgroundColor": "#f8f9fa",
+                        "gridModeEnabled": True,
+                    },
+                    "files": {
+                        "f1": {
+                            "id": "f1",
+                            "mimeType": "image/png",
+                            "dataURL": "data:image/png;base64,AA==",
+                        }
+                    },
+                },
+            )
+            assert created.status_code == 201
+            summary = created.json()["drawing"]
+            drawing_id = summary["id"]
+            assert summary["name"] == "Axes template"
+            assert summary["elementCount"] == 1
+
+            listed = await client.get("/api/drawings", headers=headers)
+            assert listed.status_code == 200
+            assert [item["id"] for item in listed.json()["drawings"]] == [drawing_id]
+
+            loaded = await client.get(f"/api/drawings/{drawing_id}", headers=headers)
+            assert loaded.status_code == 200
+            drawing = loaded.json()["drawing"]
+            assert drawing["name"] == "Axes template"
+            assert len(drawing["elements"]) == 2
+            assert drawing["appState"] == {
+                "viewBackgroundColor": "#f8f9fa",
+                "gridModeEnabled": True,
+            }
+            assert "f1" in drawing["files"]
+
+            updated = await client.put(
+                f"/api/drawings/{drawing_id}",
+                headers=headers,
+                json={
+                    "name": "Updated axes",
+                    "elements": [
+                        {"id": "e1", "type": "line", "isDeleted": False},
+                        {"id": "e3", "type": "freedraw", "isDeleted": False},
+                    ],
+                },
+            )
+            assert updated.status_code == 200
+            assert updated.json()["drawing"]["name"] == "Updated axes"
+            assert updated.json()["drawing"]["elementCount"] == 2
+
+        async with _running_pad(tmp_path, []) as (_service, client, token):
+            headers = {"X-Drawing-Pad-Token": token}
+            reloaded = await client.get(f"/api/drawings/{drawing_id}", headers=headers)
+            assert reloaded.status_code == 200
+            assert reloaded.json()["drawing"]["name"] == "Updated axes"
+
+            deleted = await client.delete(
+                f"/api/drawings/{drawing_id}", headers=headers
+            )
+            assert deleted.status_code == 200
+            assert (
+                await client.get(f"/api/drawings/{drawing_id}", headers=headers)
+            ).status_code == 404
+            assert (
+                await client.delete(f"/api/drawings/{drawing_id}", headers=headers)
+            ).status_code == 404
+
+    asyncio.run(asyncio.wait_for(scenario(), 20))

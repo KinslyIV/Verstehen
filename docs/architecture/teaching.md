@@ -39,7 +39,7 @@ Frontend, `app/src/lib/`:
 
 | Folder | What it holds |
 |---|---|
-| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
+| `chat/` | `prepare-session-card.svelte`: inline 1-click Launch Card for `prepare_session` tool calls (kind badge, title, folder chip, picked node chips, opening prompt preview, deleted-folder fallback, and idempotent launch request IDs persisted in `sessionStorage` until navigation); `settings-proposal-card.svelte` (the `propose_settings_change` card) with `prompt-change.svelte`, `folder-instructions-change.svelte`, `mcp-command-change.svelte`, `terminal-change.svelte`, `settings-proposal.ts` (saved shapes, labels, outcome markers), and `line-diff.ts` |
 | `practice/` | `state.ts` (mirrors `practice/state.py`), `practice-dock.svelte` (statement and YOUR THINKING `markdown-input.svelte` field, replaces the composer while a problem is active), `problem-card.svelte`, `thinking-card.svelte` (thinking as rendered Markdown), `conclude-card.svelte` with `metadata-popover.svelte` |
 | `questions/` | `question-dock.svelte` (replaces the composer while a question is pending; its fields are `markdown-input.svelte`), `answered-card.svelte` (answers and thinking render through `learner-markdown.svelte`), `question-core.ts` (LH's `buildAnswer`, grading, shuffle, pending detection), keyboard rules, confidence inputs, the Esc dialogs, `tool-content.svelte`; adaptive layout in `question-layout.svelte.ts` (shared by pending and answered cards), `dock-switch.ts` (reading position and focus), `dock-height.ts` (the dock's height budget: caps the areas to the transcript's height, else scrolls the whole card) |
 | `stations/` | the Station Practice page: `stations-page.svelte` (lessons list, plan, states), `station-card.svelte`, `stations.svelte.ts` (`StationsState`: reads, refetch on `verstehen:graph-changed` and `verstehen:sessions-changed`, a slower older response never wins), `practice-launch.svelte.ts` (`PracticeLaunch`: models, setup dialog, one request id per attempt, `stashOpening`, navigate), `stations.ts` (labels and the launch payload) |
@@ -84,8 +84,10 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   `TurnState.role` reads `has_probe_done(entries)`.
 - **Prompts** are composed fresh each turn: `system-prompt.md`, then the role's folder, then
   `shared/`. An override in `<data dir>/prompts/<segment>.md` applies only while its switch
-  `agent.prompts[<segment>]` is on and the file is readable. The only deliberate prompt change
-  from LH is the 5–15 node plan size in `teacher/10-planning.md`. `shared/18-saved-session-evidence.md`
+  `agent.prompts[<segment>]` is on and the file is readable. Deliberate prompt changes from LH are
+  the 5–15 node plan size in `teacher/10-planning.md` and the `Both` quizzing selection guidance
+  in `shared/20-question-tools.md` (with matching wording in `teacher/10-planning.md` and
+  `prober/10-probe-doctrine.md`). `shared/18-saved-session-evidence.md`
   composes only while `agent.session_tools` is on.
 - **Saved session evidence.** While `agent.session_tools` is on (default), the prober, teacher,
   and practitioner get `query_sessions` (one read-only SQL `SELECT` over LH's `sessions`, `events`
@@ -140,9 +142,12 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   both numbered `chat/*.md` fragments and `guide.md`.
 - **Settings proposals**: `propose_settings_change`
   writes nothing. It refuses changes outside the allowlist in code, validates the rest against the
-  live settings, saved catalog, prompt fragments, and MCP servers, and returns `{summary, items}`
+  live settings, saved catalog, prompt fragments, folder organization, and MCP servers, and returns `{summary, items}`
   as the tool result's metadata (streamed live), each item with its `change`, a `snapshot` of what
-  it replaces, and a card `preview`. `read_mcp_servers` returns environment variable names only,
+  it replaces, and a card `preview`. `folder_instructions` proposes setting, updating, or clearing a
+  sidebar folder's Markdown instructions (read via `list_sessions_and_folders`, which includes saved
+  `instructions` when set), re-checks the folder hash inside a `GraphStore` transaction on apply,
+  and publishes `graph-changed`. `read_mcp_servers` returns environment variable names only,
   and describes only tools that some agent has selected. `chat/hidden_args.py` shows secret MCP
   argument values (`--token x`, `--api-key=x`, and so on) as `<hidden>` in that listing, in
   proposals, and in stale outcomes; an edit must keep each placeholder, and apply restores it.
@@ -185,8 +190,8 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   (`QUESTION_RETRY_LIMIT`). Other calls in the same response still run first (mixed batches).
 - **Truncated output** makes the prober, teacher, and practitioner return tool errors before any
   tool in the response executes.
-- **Quizzing** (`settings.quizzing`: `choice` or `free`) picks `probe` or `recall` and the teach
-  tool variants, read fresh every turn.
+- **Quizzing** (`settings.quizzing`: `choice`, `free`, or `both`) picks `probe`, `recall`, or both
+  for the Prober and `quiz`, `explain`, or both for the Teacher, read fresh every turn.
 - **The handoff.** A clean `probe_done` saves the assessment and ends the Prober turn immediately.
   The server saves one `probe-handoff` marker (`steer_probe_<session id>`) as it begins planning.
   A trailing clean conclusion owes a handoff, including saved conclusions followed by the old
@@ -267,6 +272,9 @@ no such page; it follows the community plugin of the same name (behavior reimple
 - **The practice dock replaces the composer** the same way, and between problems the composer
   morphs into **Next problem →** (empty Enter sends `next`). Nothing may offer extraction for a
   practice session; the API answers 400.
+- **Lesson controls.** Practice and question docks share the footer and stop/attachment controls.
+  Grading uses semantic status colours, labels and marks. Next problem uses the normal action
+  button. The confidence input has a larger hit area around the same rail and stops.
 - **The question dock replaces the composer.** Anything the composer offers while a question
   waits (the model pill, the keyboard hint) has to be added to the dock explicitly.
 - **Question actions come from the saved record**, not the live stream: the stream shows a

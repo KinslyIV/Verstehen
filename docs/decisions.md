@@ -14,6 +14,35 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Workspace UX ([walkthrough](plans/workspace-ux.md))**
+
+- The user delegated the interaction design. The new session screen groups the mode and input
+  and waits for a session before offering tools. Removing the empty Activity placeholder makes
+  room for the working tools. The desktop panel starts at 34% when there is no saved width.
+- Each Files or Notes row has one menu, also available on right-click. This costs a click for a
+  mouse user copying a path or creating a folder, and leaves room to identify the target first.
+  Below 560 px, opening a document gives it the whole panel width. Browse brings the tree back
+  without changing the saved wide layout. PDF zoom, fit and inversion share a popover.
+- One shared density with larger buttons, a quieter sidebar and less saturated status colours
+  keeps both themes consistent without another setting. Choosing a wrong answer still has a
+  visible label and icon. The learning loop, model permissions and stored session data are unchanged.
+
+**Folder Syllabus ([plan](plans/folder-syllabus.md)):**
+
+- **Built into Verstehen and attached to sidebar folders** (`folder_syllabi` table, migration
+  `0030_folder_syllabi.sql`, synced across paired devices). LearnHarness has no built-in syllabus
+  feature (community plugins Roadmap and ExamHarness use separate views). Consequence: paired
+  servers must update before sync resumes; syllabi share each folder's existing files, instructions,
+  and graph filter.
+- **Proposal cards detect staleness by structural fingerprint**: `propose_syllabus` hashes the
+  folder's current syllabus structure and returns a `stale` outcome if it changed before Apply,
+  instead of silently overwriting newer blocks.
+- **On-demand coverage check uses the `cheap` model slot** (`syllabusCoverage`) and invalidates
+  when blocks, objectives, manually linked concepts, or graph revision change.
+- **No exam mode, marking engine, exam generator, or mastery/recency/retention math.** Teaching and
+  Practice sessions launched from a block receive the block brief and only `mark_syllabus_block_done`
+  (no note-appending tool); unlinking a session revokes its brief and completion permission.
+
 **Permanent rewind ([plan](plans/revert-chat-answers.md)):**
 
 - **A rewind syncs as one change that lists the deleted ids** (entity `rewind`, table
@@ -430,9 +459,16 @@ alternative, and the consequence, until the user reviews them at the end of the 
   LH only cuts the first message.
 - **Legacy probe closings.** A trailing closing reply after the old `probe_done` acknowledgment
   can still owe a handoff. Earlier Verstehen releases saved that reply before starting the Teacher.
-- **Desktop Markdown notes.** LH has no note editor. A session's Notes tab edits local Markdown
-  files with Milkdown Crepe; a note grants no tutor access and is never an attachment, and only
-  **Extract** sends its saved text to LH's notes import (`importNotes`).
+- **Desktop Markdown notes.** A session's Notes tab edits local Markdown files with Milkdown Crepe;
+  a note grants no tutor access and is never an attachment, and only **Extract** sends its saved
+  text to LH's notes import (`importNotes`, `create_folders=False`). Extracted notes land in the
+  active Folder View folder or the session's folder (or unfiled at top level), never mirroring disk
+  paths into sidebar folders.
+- **Sidebar folder Delete confirmation.** Like LH `069a6a11`, deleting a sidebar folder deletes its
+  subfolders and sessions (`preserve-graph` or `delete-nodes`) and moves imported notes up to the
+  parent. Unlike LH (which deletes immediately whenever no sessions are inside), Verstehen also
+  confirms when a sessionless folder holds subfolders, imported notes, a syllabus, folder
+  instructions, or attached files, so those are never lost to a single misclick.
 - **Inline Notes AI.** LH has nothing like it. A one-shot, tool-less model call rewrites or inserts
   note text after the learner accepts a preview. It is not part of the lesson, Side Chat or the
   graph, and is saved only as `noteEdit` usage.
@@ -451,7 +487,14 @@ alternative, and the consequence, until the user reviews them at the end of the 
 ### Teaching and questions
 
 - **Plans have 5–15 nodes.** The planning prompt (`teacher/10-planning.md`) is changed to match
-  `plan_init`'s bound; it is the one deliberate prompt change.
+  `plan_init`'s bound.
+- **Quizzing offers `Both` (`choice`, `free`, or `both`, defaulting to `choice`).** LearnHarness
+  arms only one quizzing tool at a time (multiple choice or free recall). Choosing **Both** in
+  Settings → Lesson → Quizzing arms both `probe` + `recall` for the Prober and `quiz` + `explain`
+  for the Teacher so the model picks the format per question. Selection guidance lives in
+  `shared/20-question-tools.md` (editable in Settings → Prompts, with matching wording updates in
+  `teacher/10-planning.md` and `prober/10-probe-doctrine.md`). Empty sync-guard migration
+  `0031_quizzing_both.sql` requires paired servers to update before syncing.
 - **Invalid question arguments go back to the model at most 10 times per tool per turn**, then the
   turn fails with Retry. LH has no limit.
 - **The question dock keeps the model menu** beside Submit; LH's dock has none.
@@ -629,7 +672,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **In-app document tree & viewer (Step 1, implemented, PR #64; extended to Code sessions & Copy path):**
   Verstehen-only (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with
   no attached file tree or in-app document viewer). Teaching, Practice, Chat, and local desktop Code
-  sessions gain a desktop-only `Files` tab in the right panel (widened to max 65%), live
+  sessions gain a desktop-only `Files` tab in the right panel (up to 80% on desktop), live
   laptop-only attached folders and individual files stored in local SQLite (`session_files`, never
   synced) with persisted open tabs and reading position, embedded PDF.js / Markdown / code / image
   viewers, and **Copy path** on every attached, inherited, subfolder, and file row (plus the folder
@@ -656,10 +699,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Accounts are first class:** any number of ChatGPT accounts at once; every pick names an account
   and a model. LH has one active ChatGPT account.
-- **One composer model menu** with Main, Cheap, and Vision, each labelled with its scope. In the
-  composer Main changes only the session or draft, and **Use for new sessions** writes the strong
-  slot; Settings → Models writes Main (and every thinking level) on pick. LH writes it when you pick
-  on the new-session screen.
+- **One composer model menu** with Main, Cheap, and Vision, each labelled with its scope, plus
+  device-local starred **Favorites** (`verstehen-favorite-models` in `localStorage`) pinned first.
+  In the composer Main changes only the session or draft (with no "Use for new sessions" button in
+  the popover); **Settings → Models** writes Main (and every thinking level) on pick. LH writes it
+  when you pick on the new-session screen and has no model favorites.
 - **Background use is one switch per provider, Claude Code included.**
 - **The user never enters a model's context limit.**
 - **ChatGPT model lists are cached** per account for the process's lifetime; LH refreshes every turn.
@@ -677,10 +721,12 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **ChatGPT sticky prompt-cache routing:** ChatGPT session turns and side-chat answers send HTTP
   header `session_id` and `openai_prompt_cache_key` set to the session ID (`prompt_cache_retention`
   is rejected by the ChatGPT plan endpoint). LH relies on the underlying client's defaults.
-- **Google Antigravity** runs Teaching, Practice, and Chat through unmodified `agy acp` over ACP;
-  LH has no Antigravity account. `agy` runs its own loop and calls our tools over MCP. Main can
-  default to it; Cheap and Vision require another account. A private hook stops at questions and
-  problems; answers continue the same process, and the teacher handoff restarts with history.
+- **Google Antigravity** serves Main, Cheap, and Vision (`session_kinds = None`) through unmodified
+  `agy acp` over ACP; LH has no Antigravity account. Session turns run `agy`'s own loop and call
+  our tools over MCP, while Cheap and Vision roles run through `AntigravityModel` by registering
+  ephemeral MCP tools and holding `tools/call` open across Pydantic AI's tool loop. A private hook
+  stops session turns at questions and problems; answers continue the same process, and the teacher
+  handoff restarts with history.
 - **Codex (`codex app-server`)** runs alongside ChatGPT across Main, Cheap, and Vision
   (`session_kinds = None`) on one shared multiplexed `codex app-server` process with a private
   `<data dir>/codex/` (`CODEX_HOME`, protected from learner file tools) and `chatgptDeviceCode`
@@ -728,6 +774,19 @@ alternative, and the consequence, until the user reviews them at the end of the 
   session. LH's protected locations cover none of these.
 
 ### Frontend
+
+- **Archive on this device** removes a session from the regular list and hides its pin.
+  LearnHarness has no equivalent sidebar archive. A manual, reversible local action keeps
+  the learner in control and avoids a sync protocol change. Search includes archived matches.
+  Restore brings back the folder placement and any pin. Archive never cancels a turn, closes
+  a terminal, dismisses a question, or removes session, syllabus or graph data.
+- **Shift+Tab** cycles thinking levels in the lesson composer and in question and practice
+  editors. LearnHarness handles it from any focus. Restricting the shortcut lets people
+  move backwards through sidebar and panel controls without changing the model setting.
+- **Pinned session shortcuts** are device-local. LearnHarness orders by activity and search score.
+  A pin keeps the original row, folder context and activity order intact. A move or a synced pin
+  would change shared organisation or require a new protocol. Search hides shortcuts, type
+  filters apply to them, and unpinning or deleting a session locally removes its shortcut.
 
 - **Pele renders Mermaid fences.** LH uses Mermaid.js. Verstehen keeps the same fence syntax and
   uses Pele's layout and CSS theming. Layout and handling of some Mermaid syntax can differ.
@@ -816,6 +875,11 @@ alternative, and the consequence, until the user reviews them at the end of the 
   a markdown Copy button, timestamp, and right-aligned `SideEntryButton` (always visible on the
   latest reply or side-chat threads, muted hover/focus reveal on older desktop replies, always
   visible on touch), and `LearnerMessage` renders a hover/focus/touch timestamp + Copy footer.
+- **Move right-panel tools to the main pane:** on desktop and tablet, any right-panel tab (Files,
+  Notes, Side chat, Plan, Jobs) can move into the main pane while the Lesson/Syllabus/Code view
+  stays mounted underneath and the right panel pairs a companion tab beside it (swapping if another
+  tool was already in main). LearnHarness has no Files/Notes editor and uses a floating draggable
+  window for Side chat instead.
 
 ### Editable extraction prompts
 

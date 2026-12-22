@@ -79,7 +79,7 @@ test('settings', async ({ page, request }) => {
 	await expect(page.getByText('Models are up to date.')).toBeVisible();
 	await page.getByRole('button', { name: 'Choose Cheap model' }).click();
 	await expect(page.getByRole('tab')).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'gpt-6.3-astra' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'gpt-6.3-astra', exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Scripted teacher', exact: true }).click();
 	await expect.poll(async () => (await saved()).models?.cheap?.model).toBe('fake');
 	await page.getByRole('button', { name: 'Scripted title', exact: true }).click();
@@ -105,6 +105,20 @@ test('settings', async ({ page, request }) => {
 	await expect(page.getByRole('button', { name: 'Choose Main model' })).toContainText('High');
 
 	await page.getByRole('button', { name: 'Lesson', exact: true }).click();
+	const quizzingGroup = page.getByRole('group', { name: 'Quizzing' });
+	await expect(
+		quizzingGroup.getByRole('button', { name: 'Multiple choice', exact: true })
+	).toHaveAttribute('aria-pressed', 'true');
+	await quizzingGroup.getByRole('button', { name: 'Both', exact: true }).click();
+	await expect(quizzingGroup.getByRole('button', { name: 'Both', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await expect.poll(async () => (await saved()).quizzing).toBe('both');
+	await page.screenshot({
+		path: test.info().outputPath('settings-lesson-quizzing.png'),
+		animations: 'disabled'
+	});
 	const limit = page.getByRole('spinbutton', { name: 'Compaction limit' });
 	await limit.fill('64000');
 	await limit.press('Enter');
@@ -118,6 +132,10 @@ test('settings', async ({ page, request }) => {
 	await expect(row.getByText('Only listed folders and subfolders.')).toBeVisible();
 	await page.reload();
 	await page.getByRole('button', { name: 'Lesson', exact: true }).click();
+	await expect(quizzingGroup.getByRole('button', { name: 'Both', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
 	await expect(limit).toHaveValue('64000');
 	await expect(restrict).toHaveAttribute('aria-checked', 'true');
 	await expect(row.getByText('~/Notes', { exact: true })).toBeVisible();

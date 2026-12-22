@@ -3,9 +3,9 @@ import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 from pydantic_ai import Tool
 from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.tools import ToolReturn
@@ -14,13 +14,15 @@ from verstehen.store.entries import Entry
 from verstehen.store.graph import GraphChain, GraphLedger, GraphNode
 from verstehen.store.sessions import Session
 from verstehen.store.settings import SettingsStore
+from verstehen.store.syllabi import FolderSyllabus
 from verstehen.teaching.chat.hidden_args import HIDDEN, hide_args
 from verstehen.teaching.chat.knowledge_tools import folder_paths, knowledge_tools
 from verstehen.teaching.chat.proposals import (
     MCP_UNAVAILABLE,
+    SETTINGS_CHANGE_TYPES,
+    SETTINGS_CHANGES,
     LiveState,
     ProposalRefused,
-    SettingsChange,
     build_proposal,
 )
 from verstehen.teaching.chat.schemas import (
@@ -34,6 +36,7 @@ from verstehen.teaching.chat.schemas import (
     PreparedProposition,
     PrepareSessionPayload,
 )
+from verstehen.teaching.chat.syllabus_tools import syllabus_chat_tools
 from verstehen.teaching.prompts import (
     PROMPTS_DIR,
     all_segment_agents,
@@ -69,19 +72,11 @@ PREPARE_SESSION_DESCRIPTION = (
     "card to create the clean session and start the Prober or Practitioner with opening_prompt."
 )
 PROPOSE_SETTINGS_DESCRIPTION = (
-    "Propose changes to Verstehen settings. Writes nothing: the learner gets a card with one "
-    "checkbox per change and applies or dismisses it, and you learn the outcome from a later "
-    "message. Only these can be proposed: lesson behavior and tools settings, the strong, "
-    "cheap, and vision model slots, prompt override text or its switch, custom Notes math symbols "
-    "(math_symbol_set to add or update {name, latex, aliases}, math_symbol_remove to remove a "
-    "custom {latex}), and (desktop app "
-    "only) adding an MCP server, editing its command, arguments, or environment, and "
-    "choosing its tools per agent. Also desktop app only: terminal_appearance (the Code "
-    "terminals' font, size, ligatures, and full color scheme). To port a theme from another "
-    "terminal app, read its config (kitty.conf and its includes, alacritty.toml, wezterm, "
-    "ghostty, ...); colors the config does not set take that app's own built-in defaults; "
-    "font sizes in points become px by multiplying by 4/3 and rounding. One invalid item "
-    "refuses the whole call."
+    "Propose Verstehen settings changes on an Apply/Dismiss card; writes nothing now. "
+    "Each item requires `type` (lesson_setting, tool_setting, model_slot, prompt_text, "
+    "prompt_switch, folder_instructions, mcp_add_server, mcp_edit_server, "
+    "mcp_tool_selection, terminal_appearance, math_symbol_set, math_symbol_remove) plus "
+    "that type's fields from the instructions. One invalid item refuses the whole call."
 )
 READ_MCP_SERVERS_DESCRIPTION = (
     "Read the saved MCP servers (desktop app only): id, name, command, arguments "
@@ -114,6 +109,14 @@ async def no_mcp_access() -> None:
     return None
 
 
+async def no_syllabus(_folder_id: str) -> FolderSyllabus | None:
+    return None
+
+
+async def no_syllabus_ids() -> list[str]:
+    return []
+
+
 async def chat_tools(
     *,
     settings_store: SettingsStore,
@@ -129,6 +132,8 @@ async def chat_tools(
     read_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]],
     max_proposition_picks: int,
     read_mcp_access: Callable[[], Awaitable[McpAccess | None]] = no_mcp_access,
+    read_syllabus: Callable[[str], Awaitable[FolderSyllabus | None]] = no_syllabus,
+    list_syllabus_folder_ids: Callable[[], Awaitable[list[str]]] = no_syllabus_ids,
     terminal_available: bool = False,
 ) -> tuple[Tool[None], ...]:
     """Build the Chat agent's inspection, session-preparation, and proposal tools; none writes."""
@@ -379,8 +384,23 @@ async def chat_tools(
 
     async def propose_settings_change(
         items: Annotated[
-            list[SettingsChange],
-            Field(min_length=1, description="The changes to put on one proposal card."),
+            list[dict[str, Any]],
+            Field(
+                min_length=1,
+                description="Change objects for one card; each requires `type` plus that type's fields.",
+                json_schema_extra={
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "type": {
+                                "type": "string",
+                                "enum": list(SETTINGS_CHANGE_TYPES),
+                            }
+                        },
+                        "required": ["type"],
+                    }
+                },
+            ),
         ],
         summary: Annotated[
             str,
@@ -392,9 +412,14 @@ async def chat_tools(
     ) -> ToolReturn[str]:
         if not summary.strip():
             raise ToolFailed("summary must be a non-empty string.")
+        try:
+            parsed_items = SETTINGS_CHANGES.validate_python(items)
+        except ValidationError as error:
+            raise ToolFailed(f"Invalid proposal items: {error}") from error
         settings = await settings_store.read()
         catalog = await read_catalog()
         mcp = await read_mcp_access()
+        ledger = await read_ledger()
         async with prompt_edit_lock:
             switches = await settings_store.get("agent.prompts")
             live = LiveState(
@@ -404,10 +429,11 @@ async def chat_tools(
                 catalog=catalog,
                 mcp=mcp,
                 terminal_available=terminal_available,
+                organization=ledger.organization,
             )
             try:
                 proposal = await asyncio.to_thread(
-                    build_proposal, items, summary.strip(), live
+                    build_proposal, parsed_items, summary.strip(), live
                 )
             except ProposalRefused as error:
                 raise ToolFailed(str(error)) from error
@@ -446,6 +472,11 @@ async def chat_tools(
             read_entries=read_entries,
             read_ledger=read_ledger,
             derive_graph=derive_graph,
+        ),
+        *syllabus_chat_tools(
+            read_ledger=read_ledger,
+            read_syllabus=read_syllabus,
+            list_syllabus_folder_ids=list_syllabus_folder_ids,
         ),
         Tool(
             read_app_guide,

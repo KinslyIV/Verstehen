@@ -76,11 +76,15 @@
 							{...props}
 							type="button"
 							data-testid="stats-summary"
-							class="flex min-w-0 items-center gap-1.5 tabular-nums transition-colors hover:text-foreground coarse:min-h-11"
+							title="Session stats"
+							class="-my-1 flex min-h-6 min-w-0 items-center gap-1.5 rounded px-1 tabular-nums transition-colors hover:bg-accent hover:text-foreground coarse:min-h-11"
 						>
-							<span data-testid="stats-context">{context}</span>
-							<span aria-hidden="true">·</span>
-							<span data-testid="stats-cost" class="truncate">{cost}</span>
+							<span data-testid="stats-context">
+								{stats.context_tokens === null ? 'Session stats' : `Context ${context}`}
+							</span>
+							{#if stats.totals.plan_cost_label}
+								<span aria-hidden="true">·</span>
+								<span data-testid="stats-cost" class="truncate">{cost}</span>{/if}
 						</button>
 					{/snippet}
 				</Popover.Trigger>

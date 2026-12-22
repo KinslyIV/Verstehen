@@ -15,6 +15,8 @@ export type ResponseItem =
 	| { kind: 'prepared-session'; result: ToolResult }
 	| { kind: 'settings-proposal'; result: ToolResult }
 	| { kind: 'graph-proposal'; result: ToolResult }
+	| { kind: 'syllabus-proposal'; result: ToolResult }
+	| { kind: 'syllabus-done'; result?: ToolResult }
 	| { kind: 'tool-retry' }
 	| { kind: 'image'; result?: ToolResult }
 	| { kind: 'job'; jobKind: JobKind; toolCallId: string }
@@ -73,6 +75,12 @@ export function responseProse(
 		} else if (result && part.tool_name === 'propose_settings_change') {
 			flushText();
 			items.push({ kind: 'settings-proposal', result });
+		} else if (result && part.tool_name === 'propose_syllabus') {
+			flushText();
+			items.push({ kind: 'syllabus-proposal', result });
+		} else if (result && part.tool_name === 'mark_syllabus_block_done') {
+			flushText();
+			items.push({ kind: 'syllabus-done', result });
 		} else if (
 			part.tool_name === 'send_to_user' &&
 			entry.stop_reason !== 'aborted' &&

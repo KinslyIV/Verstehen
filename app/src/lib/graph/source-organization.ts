@@ -1,4 +1,5 @@
 import type {
+	FolderDeletionScope,
 	OrganizationAction,
 	SourceDirectory,
 	SourceFolder,
@@ -187,6 +188,30 @@ export function dropMove(
 /** True when no session or notes source sits in the folder or any folder below it. */
 export const folderHoldsNoSources = (directory: SourceDirectory, id: string) =>
 	folderEntries(directory, id).sources.length === 0;
+
+/** Subtree folders, sessions, and imported notes reviewed before deleting a folder. */
+export function folderDeletionScope(
+	directory: SourceDirectory,
+	id: string
+): FolderDeletionScope | undefined {
+	const folder = foldersOf(directory.organization).find((f) => f.id === id);
+	if (!folder) return undefined;
+	const { folders: subtree, sources } = folderEntries(directory, id);
+	const sourceSet = new Set(sources);
+	const chat_ids: string[] = [];
+	const note_ids: string[] = [];
+	for (const source of directory.sources) {
+		if (!sourceSet.has(source.id)) continue;
+		if (source.kind === 'chat') chat_ids.push(source.id);
+		else if (source.kind === 'notes') note_ids.push(source.id);
+	}
+	return {
+		parent_id: folder.parent_id ?? null,
+		folder_ids: [...subtree].sort(),
+		chat_ids: chat_ids.sort(),
+		note_ids: note_ids.sort()
+	};
+}
 
 export interface SidebarSession {
 	id: string;

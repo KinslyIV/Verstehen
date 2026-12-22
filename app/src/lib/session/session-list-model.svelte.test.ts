@@ -3,14 +3,21 @@ import type { SessionItem } from '#lib/api/client.js';
 import {
 	filterAfterCreating,
 	isSearchFolded,
+	isWaitingForInput,
 	kindIncludes,
 	noSearchFolds,
+	pinnedSessions,
 	readKindFilter,
+	readWaitingFilter,
 	saveKindFilter,
+	saveWaitingFilter,
 	readOpenFolders,
 	saveOpenFolders,
+	readSidebarIds,
+	saveSidebarIds,
 	sessionMeta,
 	shortTime,
+	toggleSidebarId,
 	toggleSearchFold,
 	unfoldSearchFold,
 	walkIndex,
@@ -134,4 +141,57 @@ test('a_new_subfolder_unfolds_its_parent_in_the_search_state_and_leaves_open_par
 	const open = noSearchFolds;
 	expect(unfoldSearchFold(open, 'calc', 'f1')).toBe(open);
 	expect(readOpenFolders().size).toBe(0);
+});
+
+test('pinned_sessions_survive_reloads_deduplicate_and_ignore_corrupt_storage', () => {
+	expect(readSidebarIds('pinned')).toEqual([]);
+	saveSidebarIds('pinned', ['s2', 's1']);
+	expect(readSidebarIds('pinned')).toEqual(['s2', 's1']);
+	localStorage.setItem('verstehen-sidebar-pinned-sessions', '["s1", 42, "s1", "s2"]');
+	expect(readSidebarIds('pinned')).toEqual(['s1', 's2']);
+	localStorage.setItem('verstehen-sidebar-pinned-sessions', '{broken');
+	expect(readSidebarIds('pinned')).toEqual([]);
+});
+
+test('toggling_and_unpinning_sessions_keeps_pin_order', () => {
+	const first = toggleSidebarId([], 's1');
+	expect(first).toEqual(['s1']);
+	const second = toggleSidebarId(first, 's2');
+	expect(second).toEqual(['s2', 's1']);
+	expect(toggleSidebarId(second, 's1')).toEqual(['s2']);
+	saveSidebarIds('pinned', second);
+	saveSidebarIds('archived', ['s2']);
+	expect(readSidebarIds('archived')).toEqual(['s2']);
+	expect(readSidebarIds('pinned')).toEqual(['s2', 's1']);
+});
+
+test('pinned_shortcuts_honor_the_kind_filter_and_skip_missing_sessions', () => {
+	const sessions = [
+		session({ id: 'a', kind: 'teach' }),
+		session({ id: 'b', kind: 'practice' }),
+		session({ id: 'c', kind: 'code' })
+	];
+	expect(
+		pinnedSessions(sessions, ['b', 'missing', 'a'], kindIncludes([], false)).map((s) => s.id)
+	).toEqual(['b', 'a']);
+	expect(
+		pinnedSessions(sessions, ['b', 'a'], kindIncludes(['teach'], false)).map((s) => s.id)
+	).toEqual(['a']);
+	expect(pinnedSessions(sessions, ['c', 'a'], kindIncludes([], true)).map((s) => s.id)).toEqual([
+		'a'
+	]);
+});
+
+test('waiting_for_input_matches_idle_pending_questions_and_practice_problems_and_persists', () => {
+	expect(isWaitingForInput(session())).toBe(false);
+	expect(isWaitingForInput(session({ pending_question: true }))).toBe(true);
+	expect(isWaitingForInput(session({ pending_question: true, busy: true }))).toBe(false);
+	expect(isWaitingForInput(session({ pending_question: true, compacting: true }))).toBe(false);
+	expect(isWaitingForInput(session({ kind: 'practice', pending_problem: true }))).toBe(true);
+	expect(isWaitingForInput(session({ kind: 'teach', pending_problem: true }))).toBe(false);
+	expect(readWaitingFilter()).toBe(false);
+	saveWaitingFilter(true);
+	expect(readWaitingFilter()).toBe(true);
+	saveWaitingFilter(false);
+	expect(readWaitingFilter()).toBe(false);
 });

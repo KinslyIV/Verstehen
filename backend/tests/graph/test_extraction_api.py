@@ -440,8 +440,10 @@ def test_chains_table_delete_blocks_concurrent_extraction_after_session_delete(
 
             original_delete = app.state.graph_service.delete_session
 
-            async def delete_then_try_launch(session_id: str) -> None:
-                await original_delete(session_id)
+            async def delete_then_try_launch(
+                session_id: str, mode="delete-nodes"
+            ) -> None:
+                await original_delete(session_id, mode)
 
                 async def noop() -> EmissionStats:
                     return EmissionStats()

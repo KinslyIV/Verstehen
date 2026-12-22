@@ -1,6 +1,10 @@
 import {
+	deleteFolder,
 	getSourceDirectory,
 	organizeSources,
+	type DeleteMode,
+	type FolderDeleted,
+	type FolderDeletionScope,
 	type OrganizationAction,
 	type SourceDirectory
 } from '#lib/api/client.js';
@@ -39,6 +43,17 @@ export class SourceDirectoryReader {
 	/** Removes a folder with everything below it, or none of it if a source sits anywhere inside. */
 	removeFolderTree(id: string): Promise<void> {
 		return this.change({ action: 'delete-folder-tree', id }).then(() => {});
+	}
+
+	/** Deletes a folder subtree and its sessions, moving any imported notes up to the parent. */
+	removeFolder(id: string, mode: DeleteMode, scope: FolderDeletionScope): Promise<FolderDeleted> {
+		return this.queue(async () => {
+			try {
+				return await deleteFolder(id, mode, scope);
+			} finally {
+				await this.read();
+			}
+		});
 	}
 
 	clearFailure(): void {

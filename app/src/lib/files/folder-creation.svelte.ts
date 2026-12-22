@@ -48,7 +48,11 @@ export class FolderCreation {
 		this.error = '';
 		try {
 			const create = target.kind === 'note' ? createNoteInFolder : createNotesFolder;
-			const path = await create(this.files.sessionId, target.directory, name);
+			const owner =
+				this.files.owner.kind === 'folder'
+					? { folderId: this.files.owner.id }
+					: this.files.owner.id;
+			const path = await create(owner, target.directory, name);
 			this.target = null;
 			this.name = '';
 			void this.files.expandDir(target.root, target.directory, true);

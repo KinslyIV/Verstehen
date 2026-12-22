@@ -23,7 +23,7 @@
 	import MalformedQuestion from '#lib/questions/malformed-question.svelte';
 	import AbortTurnDialog from '#lib/questions/abort-turn-dialog.svelte';
 	import { answeredQuestions } from '#lib/questions/answer-presentation.js';
-	import { escAbortTarget, hasOpenOverlay } from '#lib/questions/keyboard.js';
+	import { escAbortTarget, hasOpenOverlay, isInert } from '#lib/questions/keyboard.js';
 	import { forwardDockWheel } from '#lib/session/dock-wheel.js';
 	import { onAndroidBack } from '#lib/session/android-back.js';
 	import TurnMinimap from '#lib/session/turn-minimap.svelte';
@@ -57,6 +57,7 @@
 	import PrepareSessionCard from '#lib/chat/prepare-session-card.svelte';
 	import GraphProposalCard from '#lib/chat/graph-proposal-card.svelte';
 	import SettingsProposalCard from '#lib/chat/settings-proposal-card.svelte';
+	import SyllabusProposalCard from '#lib/chat/syllabus-proposal-card.svelte';
 	import { proposalOutcomes } from '#lib/chat/settings-proposal.js';
 	import ToolCallCard from '#lib/teaching/tool-call-card.svelte';
 	import PlanDiagram from '#lib/teaching/plan-diagram.svelte';
@@ -285,6 +286,7 @@
 			event.isComposing ||
 			event.repeat ||
 			controller.isCode ||
+			isInert(lesson) ||
 			isTerminalFocused(event.target)
 		)
 			return;
@@ -312,7 +314,7 @@
 
 	/** Android Back folds an open dock first so the learner can read the lesson, then asks to abort. */
 	function handleAndroidBack(): boolean {
-		if (controller.isCode) return false;
+		if (controller.isCode || isInert(lesson)) return false;
 		if (
 			dockCardOpen &&
 			!abortTarget &&
@@ -763,6 +765,19 @@
 						sessionId={id}
 						saved={outcomes.get(item.result.tool_call_id)}
 					/>
+				{:else if item.kind === 'syllabus-proposal'}
+					<SyllabusProposalCard
+						result={item.result}
+						sessionId={id}
+						saved={outcomes.get(item.result.tool_call_id)}
+					/>
+				{:else if item.kind === 'syllabus-done'}
+					<p
+						data-testid="syllabus-block-done-chip"
+						class="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+					>
+						Marked syllabus block done
+					</p>
 				{:else if item.kind === 'tool'}
 					<ToolCallCard
 						name={item.name}

@@ -64,7 +64,7 @@ def test_account_is_not_installed_without_the_executable(tmp_path: Path):
     adapter = AntigravityAccountAdapter(tmp_path / "missing")
     [account] = asyncio.run(adapter.accounts())
     assert (account.id, account.state) == (ACCOUNT_ID, "not_installed")
-    assert account.session_kinds == ["chat", "teach", "practice"]
+    assert account.session_kinds is None
     with pytest.raises(AccountUnavailable) as error:
         asyncio.run(adapter.models(account))
     assert error.value.state == "not_installed"
@@ -159,7 +159,7 @@ def test_the_executable_is_found_on_path_or_in_local_bin(tmp_path: Path):
     assert real_resolve_binary({"PATH": "/nonexistent"}, tmp_path / "x") is None
 
 
-def test_a_model_answers_a_plain_request_and_refuses_tools(fake_agy):
+def test_a_model_answers_a_plain_request_and_requires_mcp_host_for_tools(fake_agy):
     adapter = AntigravityAccountAdapter(fake_agy())
 
     async def scenario():
@@ -182,10 +182,76 @@ def test_a_model_answers_a_plain_request_and_refuses_tools(fake_agy):
         def lookup() -> str:
             return "x"
 
-        with pytest.raises(UserError):
+        with pytest.raises(UserError, match="MCP server"):
             await agent.run("hi")
 
     asyncio.run(scenario())
+
+
+def test_a_model_runs_tools_images_and_structured_output_over_mcp(
+    tmp_path: Path, fake_agy
+):
+    from pydantic import BaseModel
+    from pydantic_ai.tools import ToolReturn
+
+    from backend.tests.session.test_antigravity_turn import running_app
+
+    class Answer(BaseModel):
+        value: str
+
+    async def scenario():
+        async with running_app(tmp_path, fake_agy()) as app:
+            service = app.state.antigravity_service
+            adapter = AntigravityAccountAdapter(fake_agy(), mcp_host=service)
+            [account] = await adapter.accounts()
+            await adapter.models(account)
+            model = await adapter.build_model(account, ModelPick.model_validate(PICK))
+
+            called: list[str] = []
+
+            async def render_chart(topic: str) -> ToolReturn[str]:
+                called.append(f"chart:{topic}")
+                return ToolReturn(
+                    return_value=f"Rendered {topic}",
+                    content=[
+                        "Look at this chart.",
+                        BinaryContent(data=b"\x89PNG", media_type="image/png"),
+                    ],
+                )
+
+            async def fetch_note(name: str) -> str:
+                called.append(f"note:{name}")
+                return f"Note {name}"
+
+            agent = Agent(
+                model,
+                system_prompt="You are a helper.",
+                tools=[render_chart, fetch_note],
+            )
+            async with model:
+                result = await agent.run(
+                    'PCALL render_chart {"topic": "waves"}\n'
+                    'PCALL fetch_note {"name": "a"}\n'
+                    "SAY Finished."
+                )
+            assert "Finished." in result.output
+            assert sorted(called) == ["chart:waves", "note:a"]
+            assert service.ephemeral == {}
+
+            structured = Agent(model, instructions="Return JSON.", output_type=Answer)
+            async with model:
+                out = await structured.run('CALL final_result {"value": "42"}')
+            assert out.output == Answer(value="42")
+            assert service.ephemeral == {}
+
+    asyncio.run(scenario())
+    log = [
+        json.loads(line) for line in (tmp_path / "agy.jsonl").read_text().splitlines()
+    ]
+    new_sessions = [entry for entry in log if entry["event"] == "new_session"]
+    assert any(
+        "You are a helper." in (entry.get("agent") or "") for entry in new_sessions
+    )
 
 
 def test_each_request_starts_its_own_process_with_the_instructions(
@@ -246,9 +312,7 @@ def test_message_keys_differ_by_content_and_ignore_nothing_visible():
     assert render_messages([one], labelled=False)[0]["text"].startswith("a")
 
 
-def test_sessions_and_main_default_accept_antigravity_but_other_slots_refuse_it(
-    tmp_path: Path, fake_agy
-):
+def test_sessions_and_all_slots_accept_antigravity(tmp_path: Path, fake_agy):
     script = tmp_path / "script.json"
     script.write_text("[]")
     app = create_app(
@@ -265,17 +329,20 @@ def test_sessions_and_main_default_accept_antigravity_but_other_slots_refuse_it(
                 ).status_code
                 == 200
             )
-        for slot in ("cheap", "vision"):
-            response = client.put(f"/api/settings/models/{slot}", json=PICK)
-            assert response.status_code == 400
-            assert "Main slot only" in response.json()["error"]
-        assert client.put("/api/settings/models/strong", json=PICK).status_code == 200
+        for slot in ("strong", "cheap", "vision"):
+            assert (
+                client.put(f"/api/settings/models/{slot}", json=PICK).status_code == 200
+            )
         assert client.post("/api/settings/default-model", json=PICK).status_code == 200
         assert (
-            client.put("/api/settings", json={"models": {"strong": PICK}}).status_code
+            client.put(
+                "/api/settings",
+                json={"models": {"strong": PICK, "cheap": PICK, "vision": PICK}},
+            ).status_code
             == 200
         )
-        assert client.get("/api/settings").json()["models"]["strong"] == PICK
+        models = client.get("/api/settings").json()["models"]
+        assert models == {"strong": PICK, "cheap": PICK, "vision": PICK}
 
 
 def test_background_use_follows_the_antigravity_switch(tmp_path: Path):
@@ -442,7 +509,7 @@ def test_forbidden_targets_are_refused_before_any_model_listing(
             assert "Main slot only" in response.json()["error"]
 
 
-def test_a_settings_proposal_accepts_antigravity_only_for_main(
+def test_a_settings_proposal_accepts_antigravity_for_all_slots_and_blocks_restricted(
     tmp_path: Path,
 ):
     from verstehen.teaching.chat import ChatAccountCatalog, ChatCatalogModel
@@ -453,34 +520,52 @@ def test_a_settings_proposal_accepts_antigravity_only_for_main(
         check_model_slot,
     )
 
-    account = ChatAccountCatalog(
+    antigravity = ChatAccountCatalog(
         account_id="antigravity",
         label="Antigravity",
         usable=True,
-        models=[ChatCatalogModel(id="gemini-4-neon", name="Neon")],
+        models=[ChatCatalogModel(id="gemini-4-neon", name="Neon", accepts_images=True)],
+        session_kinds=None,
+    )
+    restricted = ChatAccountCatalog(
+        account_id="restricted",
+        label="Restricted",
+        usable=True,
+        models=[ChatCatalogModel(id="m1", name="M1")],
         session_kinds=["chat", "teach", "practice"],
     )
     live = LiveState(
         settings=StoredSettings(),
         prompt_switches={},
         data_dir=tmp_path,
-        catalog=[account],
+        catalog=[antigravity, restricted],
         mcp=None,
     )
     for slot in ("strong", "cheap", "vision"):
-        change = ModelSlotChange.model_validate(
+        check_model_slot(
+            ModelSlotChange.model_validate(
+                {
+                    "type": "model_slot",
+                    "slot": slot,
+                    "account": "antigravity",
+                    "model": "gemini-4-neon",
+                }
+            ),
+            live,
+        )
+        restricted_change = ModelSlotChange.model_validate(
             {
                 "type": "model_slot",
                 "slot": slot,
-                "account": "antigravity",
-                "model": "gemini-4-neon",
+                "account": "restricted",
+                "model": "m1",
             }
         )
         if slot == "strong":
-            check_model_slot(change, live)
+            check_model_slot(restricted_change, live)
         else:
             with pytest.raises(ProposalRefused, match="Main slot only"):
-                check_model_slot(change, live)
+                check_model_slot(restricted_change, live)
 
 
 def test_antigravity_add_content_separates_adjacent_text_items():

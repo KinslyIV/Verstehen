@@ -3,13 +3,19 @@
 	import '#lib/markdown/markdown.css';
 	import Nodes from '#lib/markdown/nodes.svelte';
 	import { parseDocumentMarkdown } from '#lib/markdown/pipeline.js';
-	import { sessionFileContentPrefix, sessionFileContentUrl } from '#lib/api/client.js';
+	import {
+		folderFileContentPrefix,
+		folderFileContentUrl,
+		sessionFileContentPrefix,
+		sessionFileContentUrl
+	} from '#lib/api/client.js';
 	import FileText from './file-text.svelte';
 	import { resolveRelativeImagePath } from './preview.js';
 	import { scrollState } from './scroll-state.js';
 
 	let {
 		sessionId,
+		ownerKind = 'session',
 		path,
 		reloadToken = 0,
 		scrollTop,
@@ -17,6 +23,7 @@
 		onclose
 	}: {
 		sessionId: string;
+		ownerKind?: 'session' | 'folder';
 		path: string;
 		reloadToken?: number;
 		scrollTop?: number | null;
@@ -24,15 +31,24 @@
 		onclose: () => void;
 	} = $props();
 
+	const prefix = $derived(
+		ownerKind === 'folder'
+			? folderFileContentPrefix(sessionId)
+			: sessionFileContentPrefix(sessionId)
+	);
+
 	function imageUrl(src: string): string | null {
 		const resolved = resolveRelativeImagePath(path, src);
-		return resolved && sessionFileContentUrl(sessionId, resolved, reloadToken);
+		if (!resolved) return null;
+		return ownerKind === 'folder'
+			? folderFileContentUrl(sessionId, resolved, reloadToken)
+			: sessionFileContentUrl(sessionId, resolved, reloadToken);
 	}
 </script>
 
-<FileText {sessionId} {path} {onclose}>
+<FileText {sessionId} {ownerKind} {path} {onclose}>
 	{#snippet children(text)}
-		{@const tree = parseDocumentMarkdown(text, sessionFileContentPrefix(sessionId), imageUrl)}
+		{@const tree = parseDocumentMarkdown(text, prefix, imageUrl)}
 		<div
 			class="h-full overflow-y-auto px-5 py-4"
 			data-testid="markdown-viewer"

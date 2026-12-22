@@ -65,9 +65,10 @@ test('code-session-files', async ({
 		'Attach a folder or file to read it here beside your terminals.'
 	);
 
-	await page.getByRole('button', { name: 'Folder', exact: true }).click();
+	await page.getByRole('button', { name: 'Attach folder', exact: true }).click();
 	await expect(page.getByTestId('attached-item')).toHaveCount(1);
-	await page.getByRole('button', { name: 'File', exact: true }).click();
+	await page.getByRole('button', { name: 'Attach to Files' }).click();
+	await page.getByRole('menuitem', { name: 'Attach file…' }).click();
 	await expect(page.getByTestId('attached-item')).toHaveCount(2);
 
 	await fileTreeRow(page, 'notes.md').click();
@@ -92,11 +93,13 @@ test('code-session-files', async ({
 
 	await fileTreeRow(page, 'sub').click();
 	await expect(fileTreeRow(page, 'extra.txt')).toBeVisible();
-	await page.getByRole('button', { name: `Copy path of ${basename(projectFolder)}` }).click({
-		force: true
-	});
+	await fileTreeRow(page, basename(projectFolder)).hover();
+	await page.getByRole('button', { name: `More actions for ${basename(projectFolder)}` }).click();
+	await page.getByRole('menuitem', { name: 'Copy path' }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(projectFolder);
-	await page.getByRole('button', { name: 'Copy path of extra.txt' }).click({ force: true });
+	await fileTreeRow(page, 'extra.txt').hover();
+	await page.getByRole('button', { name: 'More actions for extra.txt' }).click();
+	await page.getByRole('menuitem', { name: 'Copy path' }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
 		resolve(projectFolder, 'sub', 'extra.txt')
 	);
@@ -113,7 +116,7 @@ test('code-session-files', async ({
 	});
 
 	await page.reload();
-	await expectPrompt(panes.first(), /workspace|verstehen-verify-/);
+	await expectPrompt(panes.first(), /workspace|\/tmp\/versteh/);
 	await expect(page.getByTestId('files-panel')).toBeVisible();
 	await expect(page.getByTestId('file-tabs').getByRole('tab')).toHaveText([
 		'notes.md',
@@ -121,10 +124,9 @@ test('code-session-files', async ({
 	]);
 	await expect(page.getByTestId('inherited-group')).toHaveText('From Shelf');
 	await expect(fileTreeRow(page, basename(shelfDocs))).toBeVisible();
-	await expect(page.getByRole('button', { name: `Detach ${basename(shelfDocs)}` })).toHaveCount(0);
-
-	await page.getByRole('button', { name: `Copy path of ${basename(shelfDocs)}` }).click({
-		force: true
-	});
+	await fileTreeRow(page, basename(shelfDocs)).hover();
+	await page.getByRole('button', { name: `More actions for ${basename(shelfDocs)}` }).click();
+	await expect(page.getByRole('menuitem', { name: 'Detach' })).toHaveCount(0);
+	await page.getByRole('menuitem', { name: 'Copy path' }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(shelfDocs);
 });

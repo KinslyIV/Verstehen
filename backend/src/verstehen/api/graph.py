@@ -29,6 +29,7 @@ from verstehen.graph.notes import (
 from verstehen.graph.organization import SourceDirectory
 from verstehen.graph.render_settings import GraphRenderSettings
 from verstehen.graph.service import (
+    FolderDeleted,
     GraphService,
     NodeDeleted,
     PositionsSaved,
@@ -71,11 +72,19 @@ class UploadTooLarge(MultiPartException):
 
 
 async def import_notes_result(
-    extraction_service: ExtractionService, index: int, path: str, notes: NotesFile
+    extraction_service: ExtractionService,
+    index: int,
+    path: str,
+    notes: NotesFile,
+    folder_id: str | None = None,
+    *,
+    create_folders: bool = True,
 ) -> ImportResult:
     """Extract one notes file into the graph and describe the outcome; never raises."""
     try:
-        stats = await extraction_service.import_notes(path, notes.text)
+        stats = await extraction_service.import_notes(
+            path, notes.text, folder_id=folder_id, create_folders=create_folders
+        )
         return ImportResult(
             request_index=index,
             file_path=path,
@@ -196,6 +205,37 @@ async def delete_sources(request: Request, graph_service: GraphServiceDependency
         return JSONResponse(
             {
                 "error": "Could not finish source deletion. Some entries may already have been removed; refresh or retry."
+            },
+            status_code=500,
+        )
+
+
+@router.delete("/sources/folders/{folder_id}", response_model=FolderDeleted)
+async def delete_folder(
+    folder_id: str,
+    request: Request,
+    graph_service: GraphServiceDependency,
+    mode: str = "",
+):
+    if mode not in ("preserve-graph", "delete-nodes"):
+        return JSONResponse(
+            {
+                "error": 'mode must be "preserve-graph" or "delete-nodes"',
+                "code": "bad_mode",
+            },
+            status_code=400,
+        )
+    try:
+        return await graph_service.delete_folder(
+            folder_id, mode, await json_body(request, organization=True)
+        )
+    except GraphRefused:
+        raise
+    except Exception:
+        return JSONResponse(
+            {
+                "error": "Could not finish deleting the folder. Some sessions may already have been removed; refresh or retry.",
+                "code": "error",
             },
             status_code=500,
         )

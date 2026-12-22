@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Folder, LoaderCircle, TriangleAlert, X } from '@lucide/svelte';
+	import { Folder, LoaderCircle, TriangleAlert, Unlink } from '@lucide/svelte';
 	import {
 		attachFolderFiles,
 		detachFolderFile,
@@ -70,63 +70,67 @@
 		data-testid="folder-files-dialog"
 	>
 		<Dialog.Header>
-			<Dialog.Title class="truncate text-sm">{folder.name}</Dialog.Title>
+			<Dialog.Title class="truncate text-base font-medium">{folder.name}</Dialog.Title>
 			<Dialog.Description>
 				Sessions in this folder and its subfolders can read these.
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if error}
-			<p role="alert" class="rounded-sm bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+			<p role="alert" class="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
 				{error}
 			</p>
 		{/if}
-		<ul class="flex max-h-72 flex-col gap-0.5 overflow-y-auto" data-testid="folder-files-list">
+		<ul class="flex max-h-72 flex-col gap-1 overflow-y-auto" data-testid="folder-files-list">
 			{#if items === undefined && loadFailed}
 				<li class="py-1">
 					<Button variant="outline" size="sm" onclick={load}>Retry</Button>
 				</li>
 			{:else if items === undefined}
-				<li class="flex items-center gap-1.5 py-1 text-xs text-muted-foreground">
-					<LoaderCircle class="size-3 animate-spin" aria-hidden="true" /> Loading…
+				<li class="flex items-center gap-1.5 py-2 text-xs text-muted-foreground">
+					<LoaderCircle class="size-3.5 animate-spin" aria-hidden="true" /> Loading…
 				</li>
 			{:else}
 				{#each items as item (item.path)}
 					<li
-						class="group flex items-center gap-2 rounded-sm px-1.5 py-1 hover:bg-accent"
+						class="group flex min-h-11 items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors hover:bg-accent/70"
 						data-testid="folder-file-item"
 					>
 						{#if item.kind === 'folder'}
-							<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+							<Folder class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 						{:else}
 							<FileIcon kind={item.preview} />
 						{/if}
 						<span class="min-w-0 flex-1">
-							<span class="block truncate text-sm font-medium">{item.name}</span>
+							<span class="block truncate text-[13px] leading-5 font-medium">{item.name}</span>
 							<span class="block truncate text-xs text-muted-foreground" title={item.path}>
 								{item.path}
 							</span>
 						</span>
 						{#if !item.exists}
 							<span
-								class="flex shrink-0 items-center gap-1 text-xs text-destructive"
+								class="flex shrink-0 items-center gap-1 px-1 text-xs text-destructive"
 								title="Missing on disk"
 							>
-								<TriangleAlert class="size-3" aria-hidden="true" /> Missing
+								<TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+								<span>Missing</span>
 							</span>
 						{/if}
-						<CopyPathButton path={item.path} name={item.name} class="hover:bg-background" />
-						<button
-							type="button"
-							class="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-40 coarse:size-11"
-							aria-label="Detach {item.name}"
-							disabled={busy}
-							onclick={() => void change(() => detachFolderFile(folder.id, item.path))}
-						>
-							<X class="size-3" aria-hidden="true" />
-						</button>
+						<div class="flex shrink-0 items-center gap-0.5">
+							<CopyPathButton path={item.path} name={item.name} class="hover:bg-background/80" />
+							<button
+								type="button"
+								class="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 coarse:size-11"
+								aria-label="Detach {item.name}"
+								title="Detach"
+								disabled={busy}
+								onclick={() => void change(() => detachFolderFile(folder.id, item.path))}
+							>
+								<Unlink class="size-4" aria-hidden="true" />
+							</button>
+						</div>
 					</li>
 				{:else}
-					<li class="py-2 text-xs text-muted-foreground">Nothing attached yet.</li>
+					<li class="py-3 text-[13px] text-muted-foreground">Nothing attached yet.</li>
 				{/each}
 			{/if}
 		</ul>

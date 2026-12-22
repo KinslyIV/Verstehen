@@ -28,6 +28,7 @@ from verstehen.sidechat.helper import CoalescedText
 from verstehen.sidechat.lesson import side_chat_lesson_document
 from verstehen.sidechat.turns import side_chat_lesson_instructions
 from verstehen.store.entries import EntriesStore
+from verstehen.store.folder_files import FolderFilesStore
 from verstehen.store.sessions import Session, SessionsStore
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.compaction import COMPACTION_RESERVE_TOKENS, text_chars
@@ -56,7 +57,8 @@ class NoteEditTurn(BaseModel):
 class NoteEditInput(BaseModel):
     """One edit of unsaved note text; `turns` are the earlier refinements of the same edit."""
 
-    session_id: str
+    session_id: str | None = None
+    folder_id: str | None = None
     instruction: str
     before: str = ""
     selection: str = ""
@@ -152,6 +154,7 @@ class NoteEditService:
         usage_store: UsageStore,
         before_lesson_read: Callable[[str], Awaitable[None]],
         provider_events: bool = False,
+        folder_files_store: FolderFilesStore | None = None,
     ):
         self.sessions_store = sessions_store
         self.entries_store = entries_store
@@ -160,6 +163,7 @@ class NoteEditService:
         self.usage_store = usage_store
         self.before_lesson_read = before_lesson_read
         self.provider_events = provider_events
+        self.folder_files_store = folder_files_store
         self.tasks: set[asyncio.Task[None]] = set()
 
     async def edit(
@@ -168,9 +172,22 @@ class NoteEditService:
         """Check everything that can refuse the edit, then return its unstarted stream."""
         if error := input_error(input):
             return Refused(400, {"error": error})
-        session = await self.sessions_store.get(input.session_id)
-        if session is None:
-            return Refused(404, {"error": "Session not found."})
+        if (input.session_id is None) == (input.folder_id is None):
+            return Refused(400, {"error": "Provide either session_id or folder_id."})
+        session: Session | None = None
+        if input.session_id is not None:
+            session = await self.sessions_store.get(input.session_id)
+            if session is None:
+                return Refused(404, {"error": "Session not found."})
+            usage_owner = session.id
+        else:
+            folder_id = input.folder_id or ""
+            if (
+                self.folder_files_store is None
+                or await self.folder_files_store.folder_name(folder_id) is None
+            ):
+                return Refused(404, {"error": "Folder not found."})
+            usage_owner = folder_id
         try:
             resolved = await self.resolve(input, session)
         except ResolutionError as error:
@@ -180,7 +197,7 @@ class NoteEditService:
         instructions = (
             f"{BASE_PROMPT}\n\n{CODE_PROMPT if input.in_code else MARKDOWN_PROMPT}"
         )
-        if input.include_lesson and session.kind != "code":
+        if input.include_lesson and session is not None and session.kind != "code":
             await self.before_lesson_read(session.id)
             instructions = side_chat_lesson_instructions(
                 instructions,
@@ -191,14 +208,16 @@ class NoteEditService:
             instructions, messages
         ) > max(1, resolved.context_limit - COMPACTION_RESERVE_TOKENS):
             return Refused(400, {"error": CONTEXT_ERROR})
-        return self.stream(session.id, resolved, instructions, messages)
+        return self.stream(usage_owner, resolved, instructions, messages)
 
-    async def resolve(self, input: NoteEditInput, session: Session) -> ResolvedModel:
-        """Main is the session's own model; Code sessions have none, so they use the slot."""
+    async def resolve(
+        self, input: NoteEditInput, session: Session | None
+    ) -> ResolvedModel:
+        """Main is the session's own model; Code sessions and folders use the slot."""
         if input.slot == "cheap":
             return await self.resolver_service.resolve("noteEdit")
         return await self.resolver_service.resolve_slot(
-            "strong", None if session.kind == "code" else session
+            "strong", None if session is None or session.kind == "code" else session
         )
 
     async def stream(

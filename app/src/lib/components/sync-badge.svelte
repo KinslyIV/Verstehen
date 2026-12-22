@@ -49,7 +49,7 @@
 	<Button
 		href={`${resolve('/settings')}?section=sync`}
 		variant="ghost"
-		class="justify-start gap-2 text-muted-foreground"
+		class="h-8 justify-start gap-2 px-2 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11"
 		data-testid="sync-badge"
 		onclick={(event: MouseEvent) => {
 			if (

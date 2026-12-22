@@ -12,8 +12,10 @@ from verstehen.store.database import open_database
 def test_periodic_trim_releases_sqlite_python_and_native_memory(tmp_path, monkeypatch):
     collected = Mock()
     trimmed = Mock()
+    shrunk_pdf = Mock()
     monkeypatch.setattr(memory.gc, "collect", collected)
     monkeypatch.setattr(memory, "trim_heap", trimmed)
+    monkeypatch.setattr(memory, "shrink_pdf_cache", shrunk_pdf)
 
     async def run():
         async with open_database(tmp_path / "test.db") as database:
@@ -33,12 +35,34 @@ def test_periodic_trim_releases_sqlite_python_and_native_memory(tmp_path, monkey
                 with pytest.raises(asyncio.CancelledError):
                     await task
             assert "PRAGMA shrink_memory" in calls
+            assert shrunk_pdf.called
             assert collected.called
             async with database.read() as connection:
                 async with connection.execute("SELECT value FROM example") as cursor:
                     assert await cursor.fetchall() == [("kept",)]
 
     asyncio.run(run())
+
+
+def test_pdf_cache_shrink_only_runs_when_pymupdf_is_already_loaded(monkeypatch):
+    monkeypatch.delitem(memory.sys.modules, "pymupdf", raising=False)
+    memory.shrink_pdf_cache()
+    assert "pymupdf" not in memory.sys.modules
+
+    shrink = Mock()
+    fake_pymupdf = Mock(TOOLS=Mock(store_shrink=shrink))
+    monkeypatch.setitem(memory.sys.modules, "pymupdf", fake_pymupdf)
+    memory.shrink_pdf_cache()
+    shrink.assert_called_once_with(100)
+
+
+def test_reclaim_pdf_memory_shrinks_cache_collects_and_trims(monkeypatch):
+    events: list[str] = []
+    monkeypatch.setattr(memory, "shrink_pdf_cache", lambda: events.append("pdf"))
+    monkeypatch.setattr(memory.gc, "collect", lambda: events.append("gc"))
+    monkeypatch.setattr(memory, "trim_heap", lambda: events.append("trim"))
+    memory.reclaim_pdf_memory()
+    assert events == ["pdf", "gc", "trim"]
 
 
 @pytest.mark.parametrize("platform", ["linux", "darwin"])

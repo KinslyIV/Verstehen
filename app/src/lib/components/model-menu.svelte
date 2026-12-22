@@ -1,6 +1,14 @@
 <script lang="ts">
-	import { Check, Sparkles, Bot, Orbit, Search, SquareTerminal } from '@lucide/svelte';
-	import type { ModelCatalog, ModelPick, SessionKind } from '#lib/api/client.js';
+	import { tick } from 'svelte';
+	import { Check, Sparkles, Bot, Orbit, Search, SquareTerminal, Star } from '@lucide/svelte';
+	import type {
+		Account,
+		CatalogModel,
+		ModelCatalog,
+		ModelPick,
+		SessionKind
+	} from '#lib/api/client.js';
+	import { favoriteModels } from '#lib/models/favorites.svelte.js';
 	import {
 		accountName,
 		modelTabs,
@@ -20,13 +28,11 @@
 		kind,
 		ontab,
 		onpick,
-		ondefault,
 		busy = false,
 		notice = null,
 		showTabs = true,
 		refreshing = false,
-		scope,
-		defaultSaved = false
+		scope
 	}: {
 		catalog: ModelCatalog;
 		pick?: ModelPick | null;
@@ -34,24 +40,48 @@
 		kind?: SessionKind;
 		ontab: (tab: ModelTab) => void;
 		onpick: (pick: ModelPick) => void;
-		/** Saves the Main pick for new sessions; absent where Main already saves globally. */
-		ondefault?: () => void;
 		busy?: boolean;
 		notice?: string | null;
 		showTabs?: boolean;
 		refreshing?: boolean;
 		/** Says where the current tab's choice applies, e.g. "This session". */
 		scope?: string;
-		/** The Main pick is already the one new sessions use. */
-		defaultSaved?: boolean;
 	} = $props();
 	let query = $state('');
 	let list = $state<HTMLDivElement>();
 	let groups = $derived(matchingModels(tabAccounts(catalog, tab, kind), tab, query));
+	let favorites = $derived.by(() => {
+		const result: { account: Account; model: CatalogModel }[] = [];
+		for (const fav of favoriteModels.items) {
+			const group = groups.find((item) => item.account.id === fav.account);
+			const found = group?.models.find((item) => item.id === fav.model);
+			if (group && found) result.push({ account: group.account, model: found });
+		}
+		return result;
+	});
+	let remainingGroups = $derived(
+		groups.flatMap((group) => {
+			const models = group.models.filter((item) => !favoriteModels.has(group.account.id, item.id));
+			return models.length || group.note ? [{ ...group, models }] : [];
+		})
+	);
 	let model = $derived(modelFor(catalog, pick));
 	let levels = $derived(model?.thinking_levels ?? []);
 	let status = $derived(notice ?? (refreshing ? 'Refreshing models…' : null));
 	const chosen = (account: string, id: string) => pick?.account === account && pick?.model === id;
+
+	async function toggleFavorite(accountId: string, modelId: string) {
+		favoriteModels.toggle(accountId, modelId);
+		await tick();
+		const key = `${accountId}\0${modelId}`;
+		const buttons = list?.querySelectorAll<HTMLButtonElement>('[data-favorite-toggle]') ?? [];
+		for (const button of buttons) {
+			if (button.dataset.favoriteKey === key) {
+				button.focus();
+				break;
+			}
+		}
+	}
 
 	/** Up and Down walk the search field and the model buttons; Enter in the field picks the first. */
 	function walk(event: KeyboardEvent) {
@@ -82,6 +112,60 @@
 		/>{/if}
 {/snippet}
 
+{#snippet modelRow(account: Account, item: CatalogModel, showAccount: boolean)}
+	{@const selected = chosen(account.id, item.id)}
+	{@const starred = favoriteModels.has(account.id, item.id)}
+	<div
+		class={cn(
+			'group/row flex items-center gap-0.5 rounded-md hover:bg-muted',
+			selected && 'bg-secondary'
+		)}
+	>
+		<button
+			type="button"
+			data-model-option
+			onkeydown={walk}
+			aria-pressed={selected}
+			disabled={busy}
+			class={cn(
+				'flex min-h-8 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 coarse:min-h-11',
+				selected && 'font-medium'
+			)}
+			onclick={() => onpick(pickModel(account.id, item, pick))}
+		>
+			<span class="flex min-w-0 flex-1 items-center gap-1.5">
+				{#if showAccount}<span class="text-muted-foreground">
+						{@render accountIcon(account.kind)}
+					</span>{/if}
+				<span class="min-w-0 wrap-anywhere">{item.name}</span>
+				{#if showAccount}<span class="shrink-0 truncate text-xs font-normal text-muted-foreground">
+						· {accountName(account)}
+					</span>{/if}
+			</span>
+			{#if selected}<Check aria-hidden="true" class="size-3.5 shrink-0" />{/if}
+		</button>
+		<button
+			type="button"
+			data-favorite-toggle
+			data-favorite-key={`${account.id}\0${item.id}`}
+			aria-pressed={starred}
+			aria-label={starred
+				? `Remove ${item.name} (${accountName(account)}) from favorites`
+				: `Add ${item.name} (${accountName(account)}) to favorites`}
+			title={starred ? 'Remove from favorites' : 'Add to favorites'}
+			class={cn(
+				'flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-opacity outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 coarse:size-10 coarse:opacity-100',
+				starred
+					? 'text-amber-500 opacity-100 hover:text-amber-500 dark:text-amber-400 dark:hover:text-amber-400'
+					: 'opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100'
+			)}
+			onclick={() => void toggleFavorite(account.id, item.id)}
+		>
+			<Star aria-hidden="true" class={cn('size-3.5', starred && 'fill-current')} />
+		</button>
+	</div>
+{/snippet}
+
 <div class="w-[min(24rem,calc(100vw-3rem))] text-sm" aria-label="Model menu" role="group">
 	{#if showTabs}<div
 			class="flex items-center gap-1 border-b p-2"
@@ -105,7 +189,7 @@
 		</div>{/if}
 	{#if scope}<p
 			data-testid="model-scope"
-			class="px-3 pt-2.5 text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase"
+			class="px-3 pt-2.5 text-xs font-medium text-muted-foreground"
 		>
 			{scope}
 		</p>{/if}
@@ -122,44 +206,42 @@
 			placeholder="Search models…"
 			spellcheck={false}
 			autocomplete="off"
-			class="h-8 w-full rounded-md border bg-transparent pr-2 pl-8 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 coarse:h-11 coarse:text-base"
+			class="h-9 w-full rounded-md border border-input bg-background pr-2 pl-8 text-[13px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 coarse:h-11 coarse:text-base"
 		/>
 	</div>
-	<div bind:this={list} class="h-[min(17rem,42vh)] overflow-y-auto p-2" aria-label="Models">
-		{#each groups as group (group.account.id)}
+	<div bind:this={list} class="h-[min(17rem,40vh)] overflow-y-auto p-2" aria-label="Models">
+		{#if favorites.length}
+			<div role="group" aria-label="Favorites" class="mb-2 last:mb-0">
+				<p
+					class="flex items-center gap-1.5 px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground"
+				>
+					<Star class="size-3.5 shrink-0" aria-hidden="true" />
+					<span class="min-w-0 truncate">Favorites</span>
+				</p>
+				{#each favorites as item (`${item.account.id}\0${item.model.id}`)}
+					{@render modelRow(item.account, item.model, true)}
+				{/each}
+			</div>
+		{/if}
+		{#each remainingGroups as group (group.account.id)}
 			<div role="group" aria-label={accountName(group.account)} class="mb-2 last:mb-0">
 				<p
-					class="flex items-center gap-1.5 px-2 pt-1 pb-1 text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase"
+					class="flex items-center gap-1.5 px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground"
 				>
 					{@render accountIcon(group.account.kind)}
 					<span class="min-w-0 truncate">{accountName(group.account)}</span>
 				</p>
 				{#each group.models as item (item.id)}
-					<button
-						type="button"
-						data-model-option
-						onkeydown={walk}
-						aria-pressed={chosen(group.account.id, item.id)}
-						disabled={busy}
-						class={cn(
-							'flex min-h-8 w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 coarse:min-h-11',
-							chosen(group.account.id, item.id) && 'bg-secondary font-medium'
-						)}
-						onclick={() => onpick(pickModel(group.account.id, item, pick))}
-					>
-						<span class="min-w-0 wrap-anywhere">{item.name}</span>
-						{#if chosen(group.account.id, item.id)}<Check
-								aria-hidden="true"
-								class="size-3.5 shrink-0"
-							/>{/if}
-					</button>
+					{@render modelRow(group.account, item, false)}
 				{/each}
 				{#if group.note}<p class="px-2 py-1 text-xs leading-5 text-muted-foreground">
 						{group.note}
 					</p>{/if}
 			</div>
 		{/each}
-		{#if !groups.length}<p class="p-2 text-xs leading-5 text-muted-foreground">
+		{#if !favorites.length && !remainingGroups.length}<p
+				class="p-2 text-xs leading-5 text-muted-foreground"
+			>
 				{query.trim()
 					? 'No models match.'
 					: tab === 'vision'
@@ -169,9 +251,7 @@
 	</div>
 	{#if levels.length}
 		<div class="border-t px-3 py-2.5" role="group" aria-label="Thinking levels">
-			<p class="mb-1.5 text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase">
-				Thinking
-			</p>
+			<p class="mb-1.5 text-xs font-medium text-muted-foreground">Thinking</p>
 			<div class="flex flex-wrap gap-1">
 				{#each levels as level (level)}
 					<Button
@@ -191,21 +271,11 @@
 			</div>
 		</div>
 	{/if}
-	{#if status || ondefault}
-		<div class="flex min-h-12 items-center justify-between gap-3 border-t px-3 py-2">
+	{#if status}
+		<div class="flex min-h-10 items-center border-t px-3 py-2">
 			<p role="status" class="line-clamp-2 min-w-0 text-xs text-muted-foreground" title={status}>
-				{status ?? ''}
+				{status}
 			</p>
-			{#if ondefault}<Button
-					variant="outline"
-					size="sm"
-					class="shrink-0"
-					disabled={busy || !pick || tab !== 'strong' || defaultSaved}
-					onclick={ondefault}
-				>
-					{#if defaultSaved}<Check aria-hidden="true" class="size-3.5" /> Used for new sessions{:else}Use
-						for new sessions{/if}
-				</Button>{/if}
 		</div>
 	{/if}
 </div>

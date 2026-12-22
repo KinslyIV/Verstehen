@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Switch } from 'bits-ui';
+	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import type { FileAccess } from '#lib/api/client.js';
@@ -60,18 +60,13 @@
 		</div>
 		<label class="flex items-center gap-2 text-sm">
 			Restrict to listed folders
-			<Switch.Root
+			<SettingsSwitch
 				checked={policy.restricted}
 				disabled={saving || !fileAccess}
 				aria-describedby="file-access-hint"
 				onCheckedChange={(checked) =>
 					void onsave((current) => composeFileRestriction(current, checked))}
-				class="inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent bg-input outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 data-[state=checked]:bg-primary"
-			>
-				<Switch.Thumb
-					class="block size-4 rounded-full bg-background shadow-sm transition-transform data-[state=checked]:translate-x-4"
-				/>
-			</Switch.Root>
+			/>
 		</label>
 	</div>
 	{#if configError}<p role="alert" class="text-sm text-destructive">{configError}</p>{/if}

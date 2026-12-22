@@ -129,6 +129,49 @@ export function refreshNotesFolders(): void {
 	window.dispatchEvent(new Event(NOTES_COLLECTION_CHANGED));
 }
 
+const FOLDER_NOTES_PREFIX = 'verstehen-folder-notes:';
+
+function remapPrefix(path: string, oldRoot: string, newRoot: string): string {
+	const cleanOld = oldRoot.replace(/[\\/]+$/, '');
+	const cleanNew = newRoot.replace(/[\\/]+$/, '');
+	if (!cleanOld || cleanOld === cleanNew) return path;
+	if (path === cleanOld) return cleanNew;
+	if (path.startsWith(`${cleanOld}/`) || path.startsWith(`${cleanOld}\\`)) {
+		return cleanNew + path.slice(cleanOld.length);
+	}
+	return path;
+}
+
+/** Rewrites persisted folder note tabs after moving the My notes directory. */
+export function remapFolderNotePaths(oldRoot: string, newRoot: string): void {
+	if (!oldRoot || oldRoot === newRoot) return;
+	try {
+		for (let i = 0; i < localStorage.length; i++) {
+			const key = localStorage.key(i);
+			if (!key?.startsWith(FOLDER_NOTES_PREFIX)) continue;
+			const raw = localStorage.getItem(key);
+			if (!raw) continue;
+			const parsed = JSON.parse(raw) as { paths?: unknown; active_path?: unknown };
+			if (!Array.isArray(parsed.paths)) continue;
+			let changed = false;
+			const paths = parsed.paths.map((item) => {
+				if (typeof item !== 'string') return item;
+				const mapped = remapPrefix(item, oldRoot, newRoot);
+				if (mapped !== item) changed = true;
+				return mapped;
+			});
+			const active =
+				typeof parsed.active_path === 'string'
+					? remapPrefix(parsed.active_path, oldRoot, newRoot)
+					: parsed.active_path;
+			if (active !== parsed.active_path) changed = true;
+			if (changed) localStorage.setItem(key, JSON.stringify({ paths, active_path: active }));
+		}
+	} catch {
+		// Ignore storage errors when remapping folder note paths.
+	}
+}
+
 /** Re-reads every session's open notes and folders after a move re-pointed the open notes. */
 export function reloadOpenNotes(): void {
 	for (const notes of liveNotes) void notes.reload();
@@ -140,10 +183,13 @@ export type ExtractState =
 	| { status: 'done'; message: string }
 	| { status: 'failed'; message: string };
 
-/** One session's open notes and active note; drafts outlive tab switches on the session controller.
- * Note text lives on disk and is shared by every session that opens the same path.
+export type NoteControllerOwner = { kind: 'session' | 'folder'; id: string };
+
+/** One session's or folder's open notes and active note; drafts outlive tab switches.
+ * Note text lives on disk and is shared by every owner that opens the same path.
  */
 export class SessionNotesController {
+	readonly owner: NoteControllerOwner;
 	notes = $state.raw<NoteItem[]>([]);
 	activePath = $state<string | null>(null);
 	loaded = $state(false);
@@ -151,6 +197,7 @@ export class SessionNotesController {
 	error = $state<string | null>(null);
 	extract = $state<ExtractState | null>(null);
 	treeOpen = $state(true);
+	narrowTreeOpen = $state<boolean>();
 	readonly drafts = new SvelteMap<string, NoteDraft>();
 	private loading: Promise<void> | undefined;
 	private stateChain: Promise<void> = Promise.resolve();
@@ -158,9 +205,51 @@ export class SessionNotesController {
 
 	private readonly flushOnHide = () => void this.flush();
 
-	constructor(readonly sessionId: string) {
+	constructor(
+		readonly sessionId: string,
+		options: { kind?: 'session' | 'folder' } = {}
+	) {
+		this.owner = { kind: options.kind ?? 'session', id: sessionId };
 		window.addEventListener('pagehide', this.flushOnHide);
 		liveNotes.add(this);
+	}
+
+	get key(): string {
+		return `${this.owner.kind}:${this.owner.id}`;
+	}
+
+	private get storageKey(): string {
+		return `${FOLDER_NOTES_PREFIX}${this.owner.id}`;
+	}
+
+	private toNoteItem(path: string): NoteItem {
+		return { path, name: path.split(/[\\/]/).at(-1) || path, exists: true };
+	}
+
+	private readLocalState(): { paths: string[]; active_path: string | null } {
+		try {
+			const raw = localStorage.getItem(this.storageKey);
+			if (!raw) return { paths: [], active_path: null };
+			const parsed = JSON.parse(raw) as { paths?: unknown; active_path?: unknown };
+			const paths = Array.isArray(parsed.paths)
+				? parsed.paths.filter((item): item is string => typeof item === 'string')
+				: [];
+			const active_path =
+				typeof parsed.active_path === 'string' && paths.includes(parsed.active_path)
+					? parsed.active_path
+					: (paths[0] ?? null);
+			return { paths, active_path };
+		} catch {
+			return { paths: [], active_path: null };
+		}
+	}
+
+	private writeLocalState(paths: string[], active_path: string | null): void {
+		try {
+			localStorage.setItem(this.storageKey, JSON.stringify({ paths, active_path }));
+		} catch {
+			// Ignore storage errors in folder mode.
+		}
 	}
 
 	get active(): NoteDraft | undefined {
@@ -170,7 +259,15 @@ export class SessionNotesController {
 	load(): Promise<void> {
 		this.loading ??= (async () => {
 			try {
-				const state = await getSessionNotes(this.sessionId, this.lifetime.signal);
+				if (this.owner.kind === 'folder') {
+					const local = this.readLocalState();
+					this.notes = local.paths.map((path) => this.toNoteItem(path));
+					this.activePath = local.active_path;
+					this.loaded = true;
+					this.showActive();
+					return;
+				}
+				const state = await getSessionNotes(this.owner.id, this.lifetime.signal);
 				this.notes = state.notes;
 				this.activePath = state.active_path ?? null;
 				this.loaded = true;
@@ -191,17 +288,22 @@ export class SessionNotesController {
 		});
 	}
 
-	newNote(): Promise<void> {
+	newNote(oncreated: (path: string) => void): Promise<void> {
 		return this.guarded(async () => {
 			const path = await pickNewNote();
-			if (path) await this.open(path);
+			if (!path) return;
+			oncreated(path);
+			await this.open(path);
 		});
 	}
 
 	/** Opens a note path (from a dialog or **Edit in Notes**) and makes it active. */
 	async open(path: string): Promise<void> {
+		if (this.lifetime.signal.aborted) return;
 		await this.load();
+		if (this.lifetime.signal.aborted) return;
 		await this.active?.save();
+		if (this.lifetime.signal.aborted) return;
 		let paths = this.notes.map((note) => note.path);
 		if (!paths.includes(path)) {
 			if (paths.length >= MAX_OPEN_NOTES) {
@@ -217,10 +319,12 @@ export class SessionNotesController {
 			paths = [...paths, path];
 		}
 		await this.saveState(paths, path);
+		this.narrowTreeOpen = false;
 		this.showActive();
 	}
 
 	async activate(path: string): Promise<void> {
+		this.narrowTreeOpen = false;
 		if (path === this.activePath) return;
 		await this.active?.save();
 		this.activePath = path;
@@ -246,6 +350,7 @@ export class SessionNotesController {
 		const remaining = paths.filter((candidate) => candidate !== path);
 		const active =
 			this.activePath === path ? (remaining[index] ?? remaining.at(-1) ?? null) : this.activePath;
+		if (!remaining.length) this.narrowTreeOpen = undefined;
 		await this.saveState(remaining, active);
 		this.showActive();
 	}
@@ -281,7 +386,10 @@ export class SessionNotesController {
 		}
 		this.extract = { status: 'running' };
 		try {
-			const result = await extractNote(draft.path);
+			const result =
+				this.owner.kind === 'folder'
+					? await extractNote(draft.path, { folderId: this.owner.id })
+					: await extractNote(draft.path, { sessionId: this.owner.id });
 			const ideas = result.stats?.nodes ?? 0;
 			this.extract = result.ok
 				? {
@@ -348,7 +456,13 @@ export class SessionNotesController {
 	private saveState(paths: string[], activePath: string | null): Promise<void> {
 		this.stateChain = this.stateChain.then(async () => {
 			try {
-				const saved = await saveSessionNotes(this.sessionId, {
+				if (this.owner.kind === 'folder') {
+					this.writeLocalState(paths, activePath);
+					this.notes = paths.map((path) => this.toNoteItem(path));
+					this.activePath = activePath;
+					return;
+				}
+				const saved = await saveSessionNotes(this.owner.id, {
 					paths,
 					active_path: activePath
 				});

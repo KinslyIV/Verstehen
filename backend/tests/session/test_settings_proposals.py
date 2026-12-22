@@ -38,6 +38,7 @@ from verstehen.session.settings_proposals import (
 )
 from verstehen.session.turns import TurnInput, TurnService
 from verstehen.store.entries import MarkerEntry, ToolResultEntry
+from verstehen.store.graph import SourceFolder
 from verstehen.store.settings import ModelPick, Settings
 from verstehen.store.sync import SyncStore
 from verstehen.sync.prompt_overrides import PromptOverridesService
@@ -86,6 +87,7 @@ async def proposed(
     mcp: bool = True,
     server: dict = SERVER,
     terminal: bool = True,
+    folders: list[SourceFolder] | None = None,
 ):
     model, requests = scripted_stream(
         calls((*proposal(*items), "p")), "Proposed.", "Noted."
@@ -93,6 +95,9 @@ async def proposed(
     async with proposal_context(
         tmp_path, model, mcp=mcp, server=server, terminal=terminal
     ) as turns:
+        if folders:
+            async with turns.graph_store.transaction() as ledger:
+                ledger.organization.folders.extend(folders)
         session_id = await chat_session(turns)
         await run_turn(turns, session_id, TurnInput(type="text", text="Change"))
         entries = await turns.entries_store.list(session_id)
@@ -110,6 +115,7 @@ async def proposed(
             turns.sessions_store,
             turns.entries_store,
             turns.settings_store,
+            turns.graph_store,
             turns.runtimes,
             turns.notifications,
             ProviderService(
@@ -1007,3 +1013,104 @@ def test_applying_and_removing_math_symbols_with_stale_check(tmp_path: Path):
         ],
         check_stale_and_remove,
     )
+
+
+def test_applying_and_clearing_folder_instructions_with_stale_and_deleted_checks(
+    tmp_path: Path,
+):
+    def make_folder(instructions: str | None = None) -> SourceFolder:
+        return SourceFolder(
+            id="f_phys",
+            name="Physics",
+            parent_id=None,
+            created_at="2026-01-01T00:00:00Z",
+            instructions=instructions,
+        )
+
+    async def apply_set():
+        async with proposed(
+            tmp_path / "set",
+            {
+                "type": "folder_instructions",
+                "folder_id": "f_phys",
+                "instructions": "Use SI units.",
+            },
+            folders=[make_folder()],
+        ) as lesson:
+            queue: asyncio.Queue = asyncio.Queue()
+            lesson.turns.notifications.subscribers.add(queue)
+            try:
+                assert await lesson.statuses("item-1") == ["applied"]
+            finally:
+                lesson.turns.notifications.subscribers.discard(queue)
+            events: list[str] = []
+            while not queue.empty():
+                events.append(queue.get_nowait().type)
+            assert "graph-changed" in events
+            ledger = await lesson.turns.graph_store.read()
+            assert ledger.organization.folders[0].instructions == "Use SI units."
+            (marker,) = await lesson.markers()
+            assert "set folder instructions for 'Physics'" in marker.content
+
+    async def apply_clear():
+        async with proposed(
+            tmp_path / "clear",
+            {
+                "type": "folder_instructions",
+                "folder_id": "f_phys",
+                "instructions": "",
+            },
+            folders=[make_folder("Use SI units.")],
+        ) as lesson:
+            assert await lesson.statuses("item-1") == ["applied"]
+            ledger = await lesson.turns.graph_store.read()
+            assert ledger.organization.folders[0].instructions is None
+            (marker,) = await lesson.markers()
+            assert "clear folder instructions for 'Physics'" in marker.content
+
+    async def stale_edited():
+        async with proposed(
+            tmp_path / "stale_edited",
+            {
+                "type": "folder_instructions",
+                "folder_id": "f_phys",
+                "instructions": "Answer in German.",
+            },
+            folders=[make_folder("Use SI units.")],
+        ) as lesson:
+            async with lesson.turns.graph_store.transaction() as ledger:
+                ledger.organization.folders[0].instructions = "Edited elsewhere."
+            outcome = await lesson.apply("item-1")
+            assert isinstance(outcome, ProposalOutcome)
+            (item,) = outcome.items
+            assert item.status == "stale"
+            assert item.current == {
+                "deleted": False,
+                "instructions": "Edited elsewhere.",
+            }
+            (marker,) = await lesson.markers()
+            assert "Edited elsewhere." not in marker.content
+            assert '"has_instructions": true' in marker.content
+
+    async def stale_deleted():
+        async with proposed(
+            tmp_path / "stale_deleted",
+            {
+                "type": "folder_instructions",
+                "folder_id": "f_phys",
+                "instructions": "Answer in German.",
+            },
+            folders=[make_folder("Use SI units.")],
+        ) as lesson:
+            async with lesson.turns.graph_store.transaction() as ledger:
+                ledger.organization.folders.clear()
+            outcome = await lesson.apply("item-1")
+            assert isinstance(outcome, ProposalOutcome)
+            (item,) = outcome.items
+            assert item.status == "stale"
+            assert item.current == {"deleted": True}
+
+    asyncio.run(apply_set())
+    asyncio.run(apply_clear())
+    asyncio.run(stale_edited())
+    asyncio.run(stale_deleted())

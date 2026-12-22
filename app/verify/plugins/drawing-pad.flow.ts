@@ -47,15 +47,52 @@ test('drawing-pad', async ({ page, context, request }) => {
 	await sendButton.click();
 	await expect(tablet.getByRole('status')).toHaveText('Attached to question answer!');
 
+	// Save the current canvas as a reusable drawing/template and verify drawer flows.
+	await tablet.getByRole('button', { name: /^Saved/ }).click();
+	const drawer = tablet.getByRole('dialog', { name: 'Saved drawings' });
+	await expect(drawer).toBeVisible();
+	await drawer.getByLabel('Drawing or template name').fill('Axes template');
+	await drawer.getByRole('button', { name: 'Save as' }).click();
+	await expect(drawer.getByText('Axes template', { exact: true })).toBeVisible();
+	await expect(drawer.getByText('Open: Axes template')).toBeVisible();
+	await tablet.screenshot({
+		path: test.info().outputPath('drawing-pad-saved-drawer.png'),
+		animations: 'disabled'
+	});
+	await drawer.getByRole('button', { name: 'Close saved drawings' }).click();
+	await expect(drawer).toBeHidden();
+
+	// Persist send target preference across a full page reload.
+	const targetSelect = tablet.getByLabel('Send to');
+	await targetSelect.selectOption('notes');
+	await tablet.waitForTimeout(600);
+	await tablet.reload();
+	await expect(tablet.getByLabel('Send to')).toHaveValue('notes');
+	await tablet.getByLabel('Send to').selectOption('lesson');
+	await expect(tablet.getByRole('button', { name: 'Saved (1)' })).toBeVisible();
+
+	// Load saved drawing as a detached template, then enter immersive fullscreen and send.
+	await tablet.getByRole('button', { name: 'Saved (1)' }).click();
+	await expect(drawer).toBeVisible();
+	await drawer.getByRole('button', { name: 'Template' }).click();
+	await expect(drawer).toBeHidden();
+	await expect(tablet.getByRole('status')).toHaveText('Loaded "Axes template" as template.');
+
+	await tablet.getByRole('button', { name: 'Fullscreen', exact: true }).click();
+	await expect(tablet.locator('header.pad-bar')).toHaveCount(0);
+	const floatingControls = tablet.getByRole('region', { name: 'Fullscreen controls' });
+	await expect(floatingControls).toBeVisible();
+	await tablet.screenshot({
+		path: test.info().outputPath('drawing-pad-fullscreen.png'),
+		animations: 'disabled'
+	});
+	await floatingControls.getByRole('button', { name: 'Send', exact: true }).click();
+	await expect(floatingControls.getByRole('status')).toHaveText('Attached to question answer!');
+	await floatingControls.getByRole('button', { name: 'Exit fullscreen', exact: true }).click();
+	await expect(tablet.locator('header.pad-bar')).toBeVisible();
+
 	await clearButton.click();
 	await expect(tablet.getByRole('status')).toHaveText('Canvas cleared.');
-	await tablet.mouse.move(box!.x + box!.width * 0.35, box!.y + box!.height * 0.6);
-	await tablet.mouse.down();
-	await tablet.mouse.move(box!.x + box!.width * 0.6, box!.y + box!.height * 0.35, { steps: 10 });
-	await tablet.mouse.up();
-	await sendButton.click();
-	await expect(tablet.getByRole('status')).toHaveText('Attached to question answer!');
-
 	await tablet.screenshot({
 		path: test.info().outputPath('drawing-pad-tablet.png'),
 		animations: 'disabled'

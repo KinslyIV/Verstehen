@@ -36,9 +36,14 @@ def build_prober(
     extra_tools: tuple[Tool[None], ...] = (),
     deliver_prose: bool = False,
 ) -> QuestionAgent:
+    question_tools = (
+        ("probe", "recall", "ask_user_question")
+        if quizzing == "both"
+        else ("recall" if quizzing == "free" else "probe", "ask_user_question")
+    )
     return build_question_agent(
         config,
-        ("recall" if quizzing == "free" else "probe", "ask_user_question"),
+        question_tools,
         extra_tools=(*extra_tools, probe_done_tool(question_pending)),
         deliver_prose=deliver_prose,
     )

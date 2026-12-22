@@ -1,9 +1,67 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-18 (usability refresh).
+> PRs. Last update: 2026-12-22 (Drawing Pad fullscreen, prefs, library & saved drawings).
 
 ## Where we are
+
+- **Antigravity for Cheap and Vision (v0.3.12):** Google Antigravity (`agy`) now serves Main,
+  Cheap, and Vision (`session_kinds = None`) and can complete model setup alone. `AntigravityModel`
+  supports function tools, image tool returns, and structured output tools by registering ephemeral
+  MCP tools on `/api/antigravity/mcp` and holding `tools/call` open across Pydantic AI's tool loop.
+  See [providers](architecture/providers.md) and [decisions](decisions.md).
+
+- **Drawing Pad fullscreen, persistent settings, Excalidraw library, and saved drawings:** the
+  built-in `drawing-pad` web app now stores last drawing preferences, Excalidraw's built-in Library
+  items, and named saved drawings/templates in the plugin's desktop data directory (`prefs.json`,
+  `library.json`, `drawings/<id>.json`), adds a **Saved** drawer (**Save**, **Save as**, **Open**,
+  **Template**, **Delete**), and adds an immersive **Fullscreen** mode (hiding the top bar and
+  requesting browser fullscreen when supported, with a floating **Send** / **Exit fullscreen**
+  pill). See [plugins](architecture/plugins.md).
+
+- **Adaptive quizzing (`Both` mode):** **Settings → Lesson → Quizzing** now offers **Both**
+  (`quizzing: "both"`, alongside **Multiple choice** and **Free recall**, keeping **Multiple
+  choice** as the default), arming both `probe` + `recall` for the Prober and `quiz` + `explain`
+  for the Teacher so the model picks the format per question using editable guidance in
+  `shared/20-question-tools.md`. Chat's `propose_settings_change` accepts `"both"`, and empty
+  sync-guard migration `0031_quizzing_both.sql` requires paired servers to update before sync
+  resumes. See [teaching](architecture/teaching.md) and [decisions](decisions.md).
+
+- **Sidebar folder Delete & Notes extraction placement:** sidebar folder **Delete** now ports
+  LearnHarness `069a6a11`'s `DELETE /api/graph/sources/folders/{id}` with a confirmation dialog for
+  non-empty folders (moving imported notes up to the parent instead of blocking deletion), and
+  extracting a note from a session's Notes tab places the source into that session's folder (or
+  unfiled at top level) instead of creating disk-path folders in the sidebar.
+
+- **Move right-panel tools to main pane & model picker favorites:** on desktop and tablet, any
+  right-panel tab (Files, Notes, Side chat, Plan, Jobs) can move into the main pane via the right
+  panel header's **Move to main** button while the right panel switches to a companion tab (swapping
+  when another tool is already in main), letting you pair **Files + Notes** or **Files + Side chat**
+  side-by-side while the Lesson/Syllabus/Code view stays mounted underneath (and inert so hidden
+  lesson shortcuts stay suspended). In the model picker, each model can be starred into a
+  device-local **Favorites** group at the top (`verstehen-favorite-models`), and the **Use for new
+  sessions** button is removed from the popover (**Settings → Models** still sets defaults). See
+  [frontend shell](architecture/frontend-shell.md), [providers](architecture/providers.md), and
+  [decisions](decisions.md).
+
+- **[Workspace UX](plans/workspace-ux.md)** brings session setup into one place, adds device-local
+  pins and a searchable archive, clearable filters, panel shortcuts, and one menu per file or folder.
+  Files and Notes share document tabs and let the reader or editor use the full width in narrow
+  panels. PDF display settings live under the zoom percentage. Both themes, lesson controls and
+  Settings use the revised sizing and contrast. Failed job stop requests can be retried.
+  No migration. See [frontend shell](architecture/frontend-shell.md) and [decisions](decisions.md).
+
+- **[Folder Syllabus](plans/folder-syllabus.md):** any sidebar folder can open its Folder
+  View (`/folder/{id}/syllabus` via the folder's Syllabus button or context menu, while clicking
+  the folder name unfolds sessions as before) with a synced **Syllabus** (interactive Mermaid DAG with `PanZoom` + `ZoomControls` and List view, block status
+  `not_started` / `in_progress` / `done` / `skipped`, priority, target date, exam date countdown,
+  Markdown notes, linked sessions, auto-derived + manual Knowledge Graph concepts, on-demand AI
+  **Check coverage** on the Cheap slot with 1-click **Learn this** launches, Chat
+  `read_folder_syllabus` + `propose_syllabus` preview/Apply/Dismiss cards, and
+  `mark_syllabus_block_done` inside block-linked Teaching/Practice sessions) plus desktop
+  right-panel **Files** and **Notes** tabs scoped directly to that folder. Migration
+  `0030_folder_syllabi.sql` means a paired server must be updated before sync resumes. Verify flow:
+  `folder-syllabus`.
 
 - **[Usability refresh](plans/usability-refresh.md)** includes the compact sidebar (split **New session**, multi-type
   filter in search, one-line rows, subtle scrollbars), the searchable model menu grouped by
@@ -105,7 +163,9 @@
 
 - **[Folder instructions and practice history](plans/folder-instructions-and-practice-history.md)**:
   a sidebar folder's **Instructions…** holds synced Markdown that Teaching, Practice and Chat
-  sessions in it and below follow from their next turn (nearer folder wins; Code excluded).
+  sessions in it and below follow from their next turn (nearer folder wins; Code excluded); Chat
+  can also read saved folder instructions via `list_sessions_and_folders` and propose setting,
+  updating, or clearing them via `propose_settings_change` (`folder_instructions`).
   Station Practice launches go to the lesson's folder and break ties by oldest practice, and the
   page shows problems, last practice, per-idea counts and an attempt history that opens each
   problem. An empty migration (0024) makes older peers refuse the sync handshake. Its decisions
@@ -211,10 +271,13 @@
   Offscreen shell checks cover startup, failures, DevTools, downloads, and link blocking; live
   laptop memory remains a hand check.
 
-- **Desktop/backend memory:** the desktop HTTP cache is capped at 8 MiB, unused browser services
-  are disabled, and demo checks keep isolated profiles without HTTP caches. Linux Chromium children
-  inherit bounded glibc heap defaults; backend Python/SQLite/native cleanup runs every five minutes.
-  Live desktop memory savings remain to be measured.
+- **Desktop/backend memory & turn latency:** the desktop HTTP cache is capped at 8 MiB, unused
+  browser services are disabled, and demo checks keep isolated profiles without HTTP caches. Linux
+  Chromium children inherit bounded glibc heap defaults; backend Python/SQLite/MuPDF/native cleanup
+  runs every five minutes and right after `pdf`/`visual` jobs finish. The `mcp-servers` core plugin
+  keeps stdio MCP server connections and discovered tool schemas warm across turns with a 15-minute
+  idle timeout (reaping idle subprocesses and restarting on command/arg/env changes or plugin
+  shutdown).
 
 ## Next
 

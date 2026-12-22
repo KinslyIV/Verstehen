@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from verstehen.store.database import Database
 from verstehen.store.folder_files import delete_folder_files
+from verstehen.store.syllabi import delete_folder_syllabi
 from verstehen.store.sync_log import (
     append_sync_log,
     is_code_session,
@@ -61,6 +62,9 @@ class NotesSource(BaseModel):
     id: str
     file_path: str
     imported_at: str
+
+
+MAX_FOLDER_INSTRUCTIONS = 10_000
 
 
 class SourceFolder(BaseModel):
@@ -265,6 +269,7 @@ async def write_ledger(
             folder.id for folder in ledger.organization.folders
         }
         await delete_folder_files(connection, removed_folders)
+        await delete_folder_syllabi(connection, removed_folders, log_sync=log_sync)
         payloads = [folder.model_dump_json() for folder in ledger.organization.folders]
         await _replace_ledger_table(
             connection,
