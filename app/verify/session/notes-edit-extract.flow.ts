@@ -90,6 +90,7 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 
 	await page.getByRole('button', { name: 'New', exact: true }).click();
 	await expect(page.getByRole('tab', { name: 'lecture-notes.md' })).toBeVisible();
+	await expect(page.getByTestId('notes-tree')).toContainText('lecture-notes.md');
 	await editorText(page).click();
 	await page.keyboard.type('# Lecture notes');
 	await page.keyboard.press('Enter');
@@ -173,7 +174,7 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 		3
 	);
 	await page.getByRole('tab', { name: 'Files' }).click();
-	await page.getByRole('button', { name: 'Folder', exact: true }).click();
+	await page.getByRole('button', { name: 'Attach folder', exact: true }).click();
 	await page
 		.getByTestId('attached-item')
 		.first()

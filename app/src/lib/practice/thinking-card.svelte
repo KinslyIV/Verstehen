@@ -15,7 +15,7 @@
 	data-testid="thinking-card"
 	class="border-l-2 border-muted-foreground/30 bg-card/50 py-1 pl-3 text-sm"
 >
-	<div class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Your thinking</div>
+	<div class="text-xs font-medium text-muted-foreground">Your thinking</div>
 	{#if references.length}<div class="mt-1 flex flex-col items-start gap-1">
 			{#each references as reference, index (index)}<ReferenceCard {reference} />{/each}
 		</div>{/if}

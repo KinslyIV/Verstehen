@@ -109,7 +109,17 @@ test('graph-canvas', async ({ page, request, seedGraph }) => {
 		reads
 	);
 	await page.screenshot({ path: test.info().outputPath('dragged.png'), animations: 'disabled' });
+});
 
+test('graph search filters nodes and display settings survive reload', async ({
+	page,
+	request,
+	seedGraph
+}) => {
+	await seedGraph(await demoGraph(request));
+	await page.goto('/graph');
+	await expect(page.getByTestId('graph-canvas')).toBeVisible();
+	await waitForLayout(request, 22);
 	const search = page.getByRole('textbox', { name: 'Search nodes' });
 	await search.fill('derivative');
 	await page.waitForTimeout(500);

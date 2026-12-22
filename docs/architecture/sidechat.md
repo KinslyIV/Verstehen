@@ -77,8 +77,10 @@ table cell).
   model requests. Delivery is withheld while a question is pending and never wakes the teacher by
   itself.
 - **Send to main** (`side_threads.share_with_tutor`, on by default) is a switch in the panel header.
+  The visible hint and tooltip explain delivery throughout the conversation. While sharing is off, the hint explains what stays local
+  to the thread and what the tutor has already received.
   `side_conversation_entries` skips a thread that is off, so its ledger stays behind and turning it
-  on delivers the rest with the next request. The choice for a thread that is not saved yet lives in
+  on delivers the rest with the next eligible request. The choice for a thread that is not saved yet lives in
   the feed (`pendingShare`) and goes with the first ask; later changes use
   `PATCH …/side-chats/{thread}`, and follow-up asks never change it. The saved-evidence tools also
   leave out threads that are off.

@@ -50,7 +50,7 @@ test('notes-ai-edit', async ({ page, request, projectFolder }, testInfo) => {
 
 	await page.goto(`/session/${session}`);
 	await openFilesTab(page);
-	await page.getByRole('button', { name: 'Folder', exact: true }).click();
+	await page.getByRole('button', { name: 'Attach folder', exact: true }).click();
 	await fileTreeRow(page, 'derivatives.md').click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'Edit in Notes' }).click();
 	await expect(editorText(page)).toContainText('how fast things go');

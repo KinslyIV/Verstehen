@@ -12,7 +12,7 @@
 	<span
 		data-testid="phase-chip"
 		data-phase={controller.isPractice ? 'practice' : controller.isChat ? 'chat' : controller.phase}
-		class="flex shrink-0 items-center gap-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+		class="flex shrink-0 items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs font-medium text-muted-foreground"
 	>
 		{#if controller.isPractice}
 			<Dumbbell class="size-3" aria-hidden="true" /> Practice

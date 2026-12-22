@@ -38,7 +38,10 @@ test('folder-files-attach', async ({ page, context, request, projectFolder }, te
 
 	await openFilesTab(page);
 	await expect(page.getByTestId('inherited-group')).toHaveText('From Shelf');
-	await expect(page.getByRole('button', { name: /Detach/ })).toHaveCount(0);
+	await fileTreeRow(page, basename(projectFolder)).hover();
+	await page.getByRole('button', { name: `More actions for ${basename(projectFolder)}` }).click();
+	await expect(page.getByRole('menuitem', { name: 'Detach' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
 	await fileTreeRow(page, basename(projectFolder)).click();
 	await fileTreeRow(page, 'notes.md').click();
 	await expect(page.getByTestId('markdown-viewer')).toContainText('Shared by the folder.');

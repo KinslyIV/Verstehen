@@ -21,6 +21,7 @@ test('side-chat-share', async ({ page, request }, testInfo) => {
 	await page.screenshot({ path: testInfo.outputPath('on-by-default.png') });
 	await page.getByText('Send to main').click();
 	await expect(toggle).not.toBeChecked();
+	await expect(page.getByTestId('side-share-hint')).toContainText('stay here');
 	await askSideQuestion(page, 'What is a tangent?');
 	await expect(sideThread(page).getByTestId('side-helper-message')).toContainText(
 		'touches the curve'
@@ -39,6 +40,7 @@ test('side-chat-share', async ({ page, request }, testInfo) => {
 	await expect(toggle).not.toBeChecked();
 	await toggle.click();
 	await expect(toggle).toBeChecked();
+	await expect(page.getByTestId('side-share-hint')).toContainText('next eligible request');
 	await expect
 		.poll(async () => {
 			const { threads } = await (await request.get(`${sessionUrl()}/side-chats`)).json();

@@ -105,7 +105,7 @@
 		</div>{/if}
 	{#if scope}<p
 			data-testid="model-scope"
-			class="px-3 pt-2.5 text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase"
+			class="px-3 pt-2.5 text-xs font-medium text-muted-foreground"
 		>
 			{scope}
 		</p>{/if}
@@ -122,14 +122,14 @@
 			placeholder="Search models…"
 			spellcheck={false}
 			autocomplete="off"
-			class="h-8 w-full rounded-md border bg-transparent pr-2 pl-8 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 coarse:h-11 coarse:text-base"
+			class="h-9 w-full rounded-md border border-input bg-background pr-2 pl-8 text-[13px] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 coarse:h-11 coarse:text-base"
 		/>
 	</div>
-	<div bind:this={list} class="h-[min(17rem,42vh)] overflow-y-auto p-2" aria-label="Models">
+	<div bind:this={list} class="h-[min(17rem,40vh)] overflow-y-auto p-2" aria-label="Models">
 		{#each groups as group (group.account.id)}
 			<div role="group" aria-label={accountName(group.account)} class="mb-2 last:mb-0">
 				<p
-					class="flex items-center gap-1.5 px-2 pt-1 pb-1 text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase"
+					class="flex items-center gap-1.5 px-2 pt-1 pb-1 text-xs font-medium text-muted-foreground"
 				>
 					{@render accountIcon(group.account.kind)}
 					<span class="min-w-0 truncate">{accountName(group.account)}</span>
@@ -169,9 +169,7 @@
 	</div>
 	{#if levels.length}
 		<div class="border-t px-3 py-2.5" role="group" aria-label="Thinking levels">
-			<p class="mb-1.5 text-[0.6875rem] font-medium tracking-wide text-muted-foreground uppercase">
-				Thinking
-			</p>
+			<p class="mb-1.5 text-xs font-medium text-muted-foreground">Thinking</p>
 			<div class="flex flex-wrap gap-1">
 				{#each levels as level (level)}
 					<Button

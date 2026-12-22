@@ -1,11 +1,9 @@
 <script lang="ts">
-	import { ChevronDown, ChevronRight, FilePlus, Folder, FolderPlus } from '@lucide/svelte';
-	import type { Snippet } from 'svelte';
-	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
+	import { ChevronRight, Folder, FolderOpen, TriangleAlert } from '@lucide/svelte';
 	import { cn } from '#lib/utils.js';
-	import CopyPathButton from './copy-path-button.svelte';
 	import type { FolderCreation, NewEntryKind } from './folder-creation.svelte.js';
 	import { directoryKey, type SessionFilesController } from './store.svelte.js';
+	import TreeRowMenu from './tree-row-menu.svelte';
 
 	let {
 		files,
@@ -16,7 +14,7 @@
 		depth,
 		exists = true,
 		isRoot = false,
-		trailing
+		ondetach
 	}: {
 		files: SessionFilesController;
 		/** Offers **New note** and **New folder** inside this folder when set. */
@@ -27,75 +25,54 @@
 		depth: number;
 		exists?: boolean;
 		isRoot?: boolean;
-		trailing?: Snippet;
+		/** Adds destructive **Detach** to own attached root folders. */
+		ondetach?: () => void;
 	} = $props();
 	const expanded = $derived(files.expanded.has(directoryKey(root, directory)));
 	const canCreate = $derived(!!creation && exists);
-	const hoverAction =
-		'inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 coarse:size-11 coarse:opacity-100';
 
 	function create(kind: NewEntryKind) {
 		creation?.start(root, directory, kind);
 	}
 </script>
 
-{#snippet row()}
+<TreeRowMenu
+	path={directory}
+	{name}
+	testId="folder-row"
+	oncreate={canCreate ? create : undefined}
+	{ondetach}
+	keepFocusOnClose={Boolean(creation?.target)}
+>
 	<button
 		type="button"
-		class="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-accent"
+		class="flex min-h-8 min-w-0 flex-1 items-center gap-1 rounded-md py-1.5 pr-1.5 text-left text-[13px] leading-5 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-60 coarse:min-h-11"
 		style:padding-left="{depth * 12 + 6}px"
 		disabled={!exists}
 		aria-expanded={expanded}
 		onclick={() => void files.toggleDir(root, directory)}
 	>
-		{#if expanded}<ChevronDown class="size-3 shrink-0" aria-hidden="true" />{:else}<ChevronRight
-				class="size-3 shrink-0"
-				aria-hidden="true"
-			/>{/if}
-		<Folder class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+		<ChevronRight
+			class={cn(
+				'size-3.5 shrink-0 text-muted-foreground/80 transition-transform',
+				expanded && 'rotate-90'
+			)}
+			aria-hidden="true"
+		/>
+		{#if expanded}
+			<FolderOpen class="mr-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+		{:else}
+			<Folder class="mr-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+		{/if}
 		<span class={cn('truncate', isRoot && 'font-medium')}>{name}</span>
 	</button>
-{/snippet}
-
-<div class="group flex items-center" title={directory} data-testid="folder-row">
-	{#if canCreate}
-		<ContextMenu.Root>
-			<ContextMenu.Trigger class="flex min-w-0 flex-1">{@render row()}</ContextMenu.Trigger>
-			<ContextMenu.Content
-				data-testid="file-context-menu"
-				onCloseAutoFocus={(event) => {
-					if (creation?.target) event.preventDefault();
-				}}
-			>
-				<ContextMenu.Item onclick={() => create('note')}>New note here</ContextMenu.Item>
-				<ContextMenu.Item onclick={() => create('folder')}>New folder here</ContextMenu.Item>
-			</ContextMenu.Content>
-		</ContextMenu.Root>
-		<button
-			type="button"
-			class={hoverAction}
-			aria-label="New note in {name}"
-			title="New note"
-			onclick={() => create('note')}
+	{#if !exists}
+		<span
+			class="flex shrink-0 items-center gap-1 px-1 text-xs font-normal text-destructive"
+			title="Missing on disk"
 		>
-			<FilePlus class="size-3" aria-hidden="true" />
-		</button>
-		<button
-			type="button"
-			class={hoverAction}
-			aria-label="New folder in {name}"
-			title="New folder"
-			onclick={() => create('folder')}
-		>
-			<FolderPlus class="size-3" aria-hidden="true" />
-		</button>
-	{:else}
-		{@render row()}
+			<TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+			<span>Missing</span>
+		</span>
 	{/if}
-	<CopyPathButton
-		path={directory}
-		{name}
-		class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 coarse:opacity-100"
-	/>
-	{@render trailing?.()}
-</div>
+</TreeRowMenu>

@@ -197,6 +197,7 @@ export class SessionNotesController {
 	error = $state<string | null>(null);
 	extract = $state<ExtractState | null>(null);
 	treeOpen = $state(true);
+	narrowTreeOpen = $state<boolean>();
 	readonly drafts = new SvelteMap<string, NoteDraft>();
 	private loading: Promise<void> | undefined;
 	private stateChain: Promise<void> = Promise.resolve();
@@ -287,10 +288,12 @@ export class SessionNotesController {
 		});
 	}
 
-	newNote(): Promise<void> {
+	newNote(oncreated: (path: string) => void): Promise<void> {
 		return this.guarded(async () => {
 			const path = await pickNewNote();
-			if (path) await this.open(path);
+			if (!path) return;
+			oncreated(path);
+			await this.open(path);
 		});
 	}
 
@@ -316,10 +319,12 @@ export class SessionNotesController {
 			paths = [...paths, path];
 		}
 		await this.saveState(paths, path);
+		this.narrowTreeOpen = false;
 		this.showActive();
 	}
 
 	async activate(path: string): Promise<void> {
+		this.narrowTreeOpen = false;
 		if (path === this.activePath) return;
 		await this.active?.save();
 		this.activePath = path;
@@ -345,6 +350,7 @@ export class SessionNotesController {
 		const remaining = paths.filter((candidate) => candidate !== path);
 		const active =
 			this.activePath === path ? (remaining[index] ?? remaining.at(-1) ?? null) : this.activePath;
+		if (!remaining.length) this.narrowTreeOpen = undefined;
 		await this.saveState(remaining, active);
 		this.showActive();
 	}

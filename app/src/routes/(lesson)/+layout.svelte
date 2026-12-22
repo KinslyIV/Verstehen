@@ -3,12 +3,11 @@
 	import SyncBadge from '#lib/components/sync-badge.svelte';
 	import RenameSession from '#lib/components/rename-session.svelte';
 	import SettingsDialog from '#lib/components/settings-dialog.svelte';
-	import { onDestroy, onMount, type Snippet } from 'svelte';
+	import { onDestroy, onMount, tick, type Snippet } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
-		Activity,
 		ArrowLeft,
 		ChevronDown,
 		ClipboardCheck,
@@ -64,8 +63,7 @@
 	const baseTabs = [
 		{ value: 'plan', label: 'Plan', icon: ListChecks },
 		{ value: 'jobs', label: 'Jobs', icon: Cpu },
-		{ value: 'side-chat', label: 'Side chat', icon: MessageCircleQuestion },
-		{ value: 'activity', label: 'Activity', icon: Activity }
+		{ value: 'side-chat', label: 'Side chat', icon: MessageCircleQuestion }
 	];
 	const filesTab = { value: 'files', label: 'Files', icon: FolderOpen };
 	const notesTab = { value: 'notes', label: 'Notes', icon: NotebookPen };
@@ -144,10 +142,7 @@
 		tabs.some((tab) => tab.value === activeTab) ? activeTab : (tabs[0]?.value ?? 'plan')
 	);
 	const noPanel = $derived(
-		onGraph ||
-			onStations ||
-			onPluginView ||
-			(onSyllabus ? !activeFiles : isCodeSession && !codePanelAllowed)
+		onSyllabus ? !activeFiles : !inSession || (isCodeSession && !codePanelAllowed)
 	);
 	const shownPhoneTab = $derived(
 		phone && !noPanel && phoneTab && tabs.some((tab) => tab.value === phoneTab) ? phoneTab : null
@@ -293,6 +288,22 @@
 		}
 	});
 
+	let workspace: HTMLElement;
+	let opener: string | undefined;
+	async function toggleFromHeader(tab?: string) {
+		if (!panelOpen) opener = tab;
+		if (tab) activeTab = tab;
+		togglePanel();
+		await tick();
+		if (panelOpen) {
+			workspace.querySelector<HTMLElement>('[data-panel-tab][aria-selected="true"]')?.focus();
+		} else {
+			const shortcut = workspace.querySelector<HTMLElement>(`[data-open-tab="${opener}"]`);
+			const toggle = workspace.querySelector<HTMLElement>('[data-panel-toggle]');
+			(shortcut?.offsetWidth ? shortcut : toggle)?.focus();
+		}
+	}
+
 	function togglePanel() {
 		panelOpen = !panelOpen;
 		localStorage.setItem('verstehen-right-panel-open', String(panelOpen));
@@ -398,7 +409,11 @@
 						onfollow={followPlanNode}
 					/>{/key}
 			{:else}
-				<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
+				<p class="p-5 text-xs text-muted-foreground">
+					{watched?.isChat || watched?.isPractice
+						? 'Lesson plans are available in teaching sessions.'
+						: 'Your lesson plan will appear here after the opening questions.'}
+				</p>
 			{/if}
 		{:else if value === 'jobs'}
 			{#if watched}
@@ -436,8 +451,6 @@
 			{/if}
 		{:else if value === 'side-chat' && watched}
 			<SideChatPanel feed={watched.side} acceptsImages={watched.acceptsImages} />
-		{:else}
-			<p class="p-5 text-xs text-muted-foreground">Nothing yet</p>
 		{/if}
 	</div>
 {/snippet}
@@ -446,8 +459,12 @@
 		variant="ghost"
 		size="icon-sm"
 		aria-label="Toggle right panel"
+		title={panelOpen
+			? 'Close right panel'
+			: `Open right panel · ${tabs.find((tab) => tab.value === shownTab)?.label}`}
 		aria-expanded={panelOpen}
-		onclick={togglePanel}
+		data-panel-toggle
+		onclick={() => void toggleFromHeader()}
 	>
 		<PanelRight class="size-4" />
 	</Button>
@@ -483,8 +500,12 @@
 <Sidebar.Provider bind:open={sidebarOpen} class="h-svh overflow-hidden">
 	<SidebarBehavior />
 	<Sidebar.Root collapsible="offcanvas">
-		<Sidebar.Header class="gap-4 p-3 pt-4">
-			<span class="px-2 text-sm font-semibold tracking-tight">Verstehen</span>
+		<Sidebar.Header class="gap-2.5 px-3 pt-3 pb-2">
+			<span
+				class="flex h-7 items-center px-2 text-[15px] font-semibold tracking-tight text-foreground"
+			>
+				Verstehen
+			</span>
 			<div class="flex" data-testid="sidebar-new-session">
 				<Button
 					href={`${resolve('/(lesson)/session/new')}?mode=chat`}
@@ -538,10 +559,10 @@
 			</nav>
 			<PluginActions surface={{ kind: 'sidebar' }} />
 		</Sidebar.Header>
-		<Sidebar.Content class="gap-1 p-3">
+		<Sidebar.Content class="gap-1 px-3 pb-3">
 			<SessionList />
 		</Sidebar.Content>
-		<Sidebar.Footer class="border-t p-3">
+		<Sidebar.Footer class="border-t p-2.5">
 			<SyncBadge />
 			<Button
 				href={resolve('/settings')}
@@ -565,7 +586,7 @@
 			</Button>
 		</Sidebar.Footer>
 	</Sidebar.Root>
-	<main class="flex min-w-0 flex-1 flex-col">
+	<main bind:this={workspace} class="flex min-w-0 flex-1 flex-col">
 		<Resizable.PaneGroup
 			direction="horizontal"
 			autoSaveId={tablet ? 'verstehen-lesson-tablet' : 'verstehen-lesson'}
@@ -574,17 +595,20 @@
 			<Resizable.Pane
 				id="lesson"
 				order={1}
-				defaultSize={tablet ? 55 : 75}
+				defaultSize={tablet ? 55 : 66}
 				minSize={tablet ? 35 : 20}
 			>
 				<div class="flex h-full min-w-0 flex-col">
 					<header
 						class={cn(
-							'flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b pt-(--safe-top)',
+							'@container flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b pt-(--safe-top)',
 							phone ? 'px-2' : 'px-3'
 						)}
 					>
-						<Sidebar.Trigger />
+						<Sidebar.Trigger
+							title="Toggle sidebar (Ctrl+B)"
+							aria-expanded={phone ? undefined : sidebarOpen}
+						/>
 						{#if phone}
 							{#if shownPhoneTab}
 								<Button
@@ -631,7 +655,7 @@
 							{/if}
 						{:else}
 							{#if onPluginView || onStations || onSyllabus}<span
-									class="px-2 text-sm font-medium"
+									class="min-w-0 truncate px-2 text-sm font-medium"
 									data-testid={onStations
 										? 'stations-title'
 										: onSyllabus
@@ -642,7 +666,7 @@
 								</span>{/if}
 							{#if inSession && watched?.record}
 								<div
-									class="flex min-w-0 flex-1 items-center gap-3 px-2"
+									class="flex min-w-0 flex-1 items-center gap-1.5 px-1"
 									data-testid="session-header"
 								>
 									<div class={cn('min-w-0', isCodeSession ? 'max-w-48 shrink-0' : 'max-w-md')}>
@@ -658,7 +682,30 @@
 								<span class="flex-1"></span>
 							{/if}
 							{#if topBarSurface}<PluginActions surface={topBarSurface} />{/if}
-							{#if !noPanel && !panelOpen}{@render panelToggle()}{/if}
+							{#if !noPanel && !panelOpen}
+								<div
+									role="group"
+									aria-label="Session tools"
+									class="hidden items-center gap-0.5 @xl:flex"
+								>
+									{#each tabs as { value, label, icon: Icon } (value)}
+										<Button
+											variant="ghost"
+											size="sm"
+											aria-label={`Open ${label}`}
+											title={value === 'side-chat' ? 'Side chat (Ctrl+J)' : label}
+											class="gap-1.5 px-2 text-[13px] text-muted-foreground"
+											data-open-tab={value}
+											onclick={() => void toggleFromHeader(value)}
+										>
+											<Icon class="size-4" aria-hidden="true" /><span class="@max-3xl:sr-only">
+												{label}
+											</span>
+										</Button>
+									{/each}
+								</div>
+								{@render panelToggle()}
+							{/if}
 						{/if}
 					</header>
 					{@render topNotices()}
@@ -679,17 +726,21 @@
 				</div>
 			</Resizable.Pane>
 			{#if panelOpen && !noPanel && !phone}
-				<Resizable.Handle aria-label="Resize right panel" />
+				<Resizable.Handle
+					aria-label="Resize right panel"
+					class="z-10 after:w-2 hover:bg-ring focus-visible:bg-ring"
+					withHandle
+				/>
 				<Resizable.Pane
 					id="right-panel"
 					order={2}
-					defaultSize={tablet ? 45 : 25}
+					defaultSize={tablet ? 45 : 34}
 					minSize={tablet ? 35 : 20}
 					maxSize={tablet ? 65 : 80}
 				>
 					<aside
-						class="h-full bg-sidebar/30"
-						aria-label={onSyllabus || isCodeSession ? 'Files' : 'Plan and activity'}
+						class="@container/panel h-full bg-background"
+						aria-label={onSyllabus || isCodeSession ? 'Files' : 'Session tools'}
 					>
 						<Tabs.Root
 							value={shownTab}
@@ -697,18 +748,37 @@
 							class="flex h-full flex-col"
 						>
 							<div
-								class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-2 pt-(--safe-top)"
+								class="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 border-b px-1.5 pt-(--safe-top)"
 							>
 								<Tabs.List
 									aria-label="Right panel"
-									class="flex h-full min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto"
+									class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
 								>
-									{#each tabs as { value, label } (value)}
+									{#each tabs as { value, label, icon: Icon } (value)}
 										<Tabs.Trigger
+											data-panel-tab
 											{value}
-											class="flex items-center border-b-2 border-transparent px-2 text-xs font-medium whitespace-nowrap text-muted-foreground data-[state=active]:border-primary data-[state=active]:text-foreground"
+											title={label}
+											aria-label={label}
+											class="flex h-8 min-w-7 flex-auto items-center justify-center gap-1.5 rounded-md px-1 text-[13px] font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-[state=active]:bg-accent data-[state=active]:text-foreground @lg/panel:flex-none @lg/panel:px-2.5 coarse:h-11 coarse:min-w-10"
 										>
-											{label}
+											<Icon
+												class={cn(
+													'size-4 shrink-0',
+													tabs.length > 3 && '@[350px]/panel:hidden @lg/panel:block'
+												)}
+												aria-hidden="true"
+											/>
+											<span
+												class={cn(
+													'sr-only',
+													tabs.length > 3
+														? '@[350px]/panel:not-sr-only'
+														: '@[235px]/panel:not-sr-only'
+												)}
+											>
+												{label}
+											</span>
 										</Tabs.Trigger>
 									{/each}
 								</Tabs.List>

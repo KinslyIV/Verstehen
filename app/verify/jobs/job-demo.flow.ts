@@ -2,6 +2,7 @@ import { test, expect } from '../fixtures';
 import { seedTeaching, useDemoBrowser } from '../jobs';
 import { filler } from '../compaction';
 import { sendLessonMessage } from '../teaching';
+import script from '../scripts/job-demo.json' with { type: 'json' };
 
 test.use({ script: 'verify/scripts/job-demo.json' });
 
@@ -69,11 +70,40 @@ test('job-demo', async ({ page, request, appendEntries }, testInfo) => {
 	const reloaded = page.getByTestId('demo-card');
 	await expect(reloaded.getByRole('switch', { name: 'Invert demo brightness' })).toBeChecked();
 	await expect(reloaded.getByTestId('demo-iframe')).toHaveCSS('filter', /invert/);
+});
 
+function scriptedDemo() {
+	for (const step of script) {
+		if (!('tool_calls' in step)) continue;
+		for (const call of step.tool_calls ?? []) {
+			if (call.name === 'write_demo' && 'html' in call.arguments) return call.arguments.html;
+		}
+	}
+	throw new Error('Add a write_demo call to the job-demo script.');
+}
+
+test('demo frames follow the viewport and stay live while zoomed', async ({
+	page,
+	request,
+	appendEntries
+}) => {
 	// A demo far from the viewport is not loaded; it loads when near and unloads when far again.
-	await appendEntries(id, filler(30, 600));
-	await page.reload();
+	const id = await seedTeaching(request, appendEntries, 'Secant slopes');
+	await appendEntries(id, [
+		{
+			kind: 'marker',
+			entry_id: 'steer_demo',
+			marker_type: 'subagent-steer',
+			content: 'Secant slope demo',
+			display: true,
+			details: { kind: 'demo', result: { title: 'Secant slope', html: scriptedDemo() } }
+		},
+		...filler(30, 600)
+	]);
+	await page.goto(`/session/${id}`);
 	const farCard = page.getByTestId('demo-card');
+	const iframe = farCard.getByTestId('demo-iframe');
+	const demo = page.frameLocator('[data-testid="demo-iframe"]');
 	const viewport = page.locator('[data-slot="message-scroller-viewport"]');
 	const box = (await viewport.boundingBox())!;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

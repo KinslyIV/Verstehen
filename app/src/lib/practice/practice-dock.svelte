@@ -196,14 +196,11 @@
 				bind:this={card}
 				hidden={!expanded}
 				data-testid="practice-dock"
-				class="pointer-events-auto rounded-xl border bg-card shadow-md"
+				data-model-shortcuts
+				class="pointer-events-auto rounded-xl border bg-card shadow-sm"
 			>
 				<div class="flex items-center justify-between gap-2 px-4 pt-2.5 pb-1">
-					<div
-						class="text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
-					>
-						Problem
-					</div>
+					<div class="text-xs font-medium text-muted-foreground select-none">Problem</div>
 					{#if oncollapse}
 						<Button
 							type="button"
@@ -245,7 +242,7 @@
 								);
 						}}
 					>
-						<InputGroup.Addon align="block-start" class="text-xs font-medium uppercase">
+						<InputGroup.Addon align="block-start" class="text-xs font-medium">
 							Your thinking
 						</InputGroup.Addon>
 						<ReferenceChips

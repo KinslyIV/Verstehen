@@ -158,24 +158,19 @@
 							</span>
 							<span class="flex-1">{meta.label}</span>
 							{#if block.status === status}
-								<span class="text-[10px] text-muted-foreground">Current</span>
+								<span class="text-xs text-muted-foreground">Current</span>
 							{/if}
 						</DropdownMenu.Item>
 					{/each}
 				</DropdownMenu.Content>
 			</DropdownMenu.Root>
 			{#if block.optional}
-				<span class="rounded border border-dashed px-1.5 py-0.5 text-[10px] font-medium uppercase">
+				<span class="rounded border border-dashed px-1.5 py-0.5 text-xs font-medium">
 					Optional
 				</span>
 			{/if}
 			{#if priority}
-				<span
-					class={cn(
-						'rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase',
-						priority.badgeClass
-					)}
-				>
+				<span class={cn('rounded border px-1.5 py-0.5 text-xs font-medium', priority.badgeClass)}>
 					{priority.label}
 				</span>
 			{/if}
@@ -225,7 +220,7 @@
 				<span class="text-xs font-medium text-muted-foreground uppercase">Coverage</span>
 				<span
 					class={cn(
-						'rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase',
+						'rounded border px-1.5 py-0.5 text-xs font-medium',
 						COVERAGE_META[blockCoverage.status].badgeClass
 					)}
 				>
@@ -240,7 +235,7 @@
 
 	{#if (block.objectives ?? []).length > 0}
 		<section class="space-y-2" aria-label="Learning objectives">
-			<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Objectives</h3>
+			<h3 class="text-xs font-medium text-muted-foreground">Objectives</h3>
 			<ul class="space-y-2">
 				{#each block.objectives ?? [] as objective (objective)}
 					{@const objCov = findObjectiveCoverage(blockCoverage, objective)}
@@ -255,7 +250,7 @@
 								{#if objCov}
 									<span
 										class={cn(
-											'shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase',
+											'shrink-0 rounded border px-1.5 py-0.5 text-xs font-medium',
 											COVERAGE_META[objCov.status].badgeClass
 										)}
 									>
@@ -291,7 +286,7 @@
 
 	{#if noteBlocks.length > 0}
 		<section class="space-y-1.5" aria-label="Notes">
-			<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Notes</h3>
+			<h3 class="text-xs font-medium text-muted-foreground">Notes</h3>
 			<div
 				class="markdown border-l-2 border-border pl-3 text-xs leading-relaxed text-foreground/90"
 			>
@@ -304,7 +299,7 @@
 
 	<section class="space-y-2" aria-label="Linked sessions">
 		<div class="flex items-center justify-between gap-2">
-			<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+			<h3 class="text-xs font-medium text-muted-foreground">
 				Sessions ({(block.resolved_sessions ?? []).length})
 			</h3>
 			<Button
@@ -329,13 +324,13 @@
 						>
 							{session.title}
 						</a>
-						<span class="shrink-0 text-[10px] text-muted-foreground capitalize">
+						<span class="shrink-0 text-xs text-muted-foreground capitalize">
 							{session.kind}
 						</span>
 						<Button
 							variant="ghost"
 							size="icon-sm"
-							class="size-6 shrink-0"
+							class="size-7 shrink-0"
 							aria-label="Unlink {session.title}"
 							data-testid="block-unlink-session-{session.id}"
 							onclick={() => void onunlinksession(session.id)}
@@ -350,7 +345,7 @@
 
 	<section class="space-y-2" aria-label="Knowledge concepts">
 		<div class="flex items-center justify-between gap-2">
-			<h3 class="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+			<h3 class="text-xs font-medium text-muted-foreground">
 				Knowledge concepts ({(block.resolved_concepts ?? []).length})
 			</h3>
 			<Button
@@ -383,7 +378,7 @@
 									{concept.name}
 								</a>
 								<span
-									class="rounded border px-1 py-0 text-[10px] text-muted-foreground"
+									class="rounded border px-1 py-0 text-xs text-muted-foreground"
 									data-testid="block-concept-source-{concept.id}"
 								>
 									{concept.source === 'manual' ? 'Manual' : 'From session'}
@@ -397,7 +392,7 @@
 							<Button
 								variant="ghost"
 								size="icon-sm"
-								class="size-6 shrink-0"
+								class="size-7 shrink-0"
 								aria-label="Unlink {concept.name}"
 								data-testid="block-unlink-concept-{concept.id}"
 								onclick={() => void onunlinkconcept(concept.id)}

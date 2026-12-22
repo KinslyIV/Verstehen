@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { TriangleAlert, X } from '@lucide/svelte';
 	import type { AttachedItem, InheritedItem } from '#lib/api/client.js';
 	import FileRow from './file-row.svelte';
 	import FolderEntries from './folder-entries.svelte';
@@ -23,31 +22,8 @@
 			[]
 		)
 	);
-	const hoverAction =
-		'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 coarse:opacity-100';
 	const open = (path: string) => files.openTab(path);
 </script>
-
-{#snippet rootStatus(item: AttachedItem, detachable: boolean)}
-	{#if !item.exists}
-		<span
-			class="flex shrink-0 items-center gap-1 px-1 text-xs text-destructive"
-			title="Missing on disk"
-		>
-			<TriangleAlert class="size-3" aria-hidden="true" /> Missing
-		</span>
-	{/if}
-	{#if detachable}
-		<button
-			type="button"
-			class="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground {hoverAction} hover:bg-accent hover:text-foreground coarse:size-11"
-			aria-label="Detach {item.name}"
-			onclick={() => void files.detach(item.path)}
-		>
-			<X class="size-3" aria-hidden="true" />
-		</button>
-	{/if}
-{/snippet}
 
 {#snippet attachedRow(item: AttachedItem, detachable: boolean)}
 	<div data-testid="attached-item" title={item.path}>
@@ -61,9 +37,8 @@
 				depth={0}
 				exists={item.exists}
 				isRoot
-			>
-				{#snippet trailing()}{@render rootStatus(item, detachable)}{/snippet}
-			</FolderRow>
+				ondetach={detachable ? () => void files.detach(item.path) : undefined}
+			/>
 		{:else}
 			<FileRow
 				path={item.path}
@@ -72,12 +47,12 @@
 				depth={0}
 				active={files.activePath === item.path}
 				disabled={!item.exists}
+				missing={!item.exists}
 				isRoot
 				onopen={open}
 				{oneditnote}
-			>
-				{#snippet trailing()}{@render rootStatus(item, detachable)}{/snippet}
-			</FileRow>
+				ondetach={detachable ? () => void files.detach(item.path) : undefined}
+			/>
 		{/if}
 	</div>
 	{#if item.kind === 'folder' && files.expanded.has(directoryKey(item.path, item.path))}
@@ -100,7 +75,7 @@
 	{/each}
 	{#each groups as group (group.folderId)}
 		<p
-			class="truncate px-1.5 pt-2 text-[11px] font-medium text-muted-foreground"
+			class="truncate px-2 pt-3 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground"
 			data-testid="inherited-group"
 		>
 			From {group.name}

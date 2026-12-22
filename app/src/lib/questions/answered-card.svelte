@@ -78,7 +78,7 @@
 		data-testid="reading-thinking-block"
 		class="mb-3 border-l pl-3 text-sm text-muted-foreground"
 	>
-		<summary class="cursor-pointer text-xs font-medium">YOUR THINKING</summary>
+		<summary class="cursor-pointer text-xs font-medium">Your thinking</summary>
 		<LearnerMarkdown content={answer.reading_thinking} class="mt-2" />
 	</details>
 {/if}
@@ -105,17 +105,15 @@
 				data-source-entry-id={entryId}
 				class={columns ? 'flex min-w-0 flex-col gap-3' : 'contents'}
 			>
-				<div
-					class="flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
-				>
+				<div class="flex items-center gap-2 text-xs font-medium text-muted-foreground select-none">
 					{label}
 					{#if quiz}
 						<span
 							class={cn(
-								'rounded-md border px-1.5 py-0.5 text-[0.65rem]',
+								'rounded-md border px-1.5 py-0.5 text-xs',
 								!answer.dont_know &&
 									(answer.correct
-										? 'border-green-600/40 text-green-700 dark:text-green-400'
+										? 'border-success/35 text-success'
 										: 'border-destructive/40 text-destructive')
 							)}
 						>
@@ -146,7 +144,7 @@
 								class={cn(
 									'flex items-center gap-2 rounded-lg border px-3 py-1.5',
 									key
-										? 'border-green-600/40 bg-green-500/5'
+										? 'border-success/35 bg-success/5'
 										: picked &&
 												(quiz
 													? 'border-destructive/40 bg-destructive/5'
@@ -165,7 +163,7 @@
 									</span>{/if}
 								{#if key}<Check
 										aria-label="Correct option"
-										class="size-3.5 shrink-0 text-green-700 dark:text-green-400"
+										class="size-3.5 shrink-0 text-success"
 									/>
 								{:else if picked && quiz}<X
 										aria-label="Incorrect selection"
@@ -180,12 +178,8 @@
 								</div>
 								{#if picked || key}<span
 										class={cn(
-											'shrink-0 text-[0.65rem] font-medium tracking-wide uppercase select-none',
-											key
-												? 'text-green-700 dark:text-green-400'
-												: quiz
-													? 'text-destructive'
-													: 'text-muted-foreground'
+											'shrink-0 text-xs font-medium tracking-wide uppercase select-none',
+											key ? 'text-success' : quiz ? 'text-destructive' : 'text-muted-foreground'
 										)}
 										data-testid="answered-option-tag"
 									>
@@ -211,9 +205,7 @@
 					/>{/if}
 				{#if quiz && answer.confidence != null}
 					<div class="flex items-center gap-3" data-testid="answered-confidence">
-						<span
-							class="shrink-0 text-xs font-medium tracking-wide text-muted-foreground uppercase select-none"
-						>
+						<span class="shrink-0 text-xs font-medium text-muted-foreground select-none">
 							Your confidence
 						</span>
 						<ConfidenceRail value={answer.confidence} class="min-w-0 flex-1" />
@@ -229,7 +221,7 @@
 		</div>
 		{#if thinking}
 			<details class="border-l pl-3 text-muted-foreground">
-				<summary class="cursor-pointer text-xs font-medium uppercase">Your thinking</summary>
+				<summary class="cursor-pointer text-xs font-medium">Your thinking</summary>
 				<LearnerMarkdown content={thinking} class="mt-2" />
 			</details>
 		{/if}
@@ -245,7 +237,7 @@
 				<button
 					type="button"
 					aria-expanded={whyOpen}
-					class="flex w-full items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase hover:text-foreground"
+					class="flex w-full items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground"
 					onclick={() => (whyOpen = !whyOpen)}
 				>
 					<ChevronRight

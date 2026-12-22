@@ -70,7 +70,8 @@
 		}}
 	/>
 {:else}<button
-		class="max-w-full truncate text-left text-sm font-medium hover:text-foreground"
+		class="block max-w-full truncate rounded-md px-1.5 py-1 text-left text-sm font-medium hover:bg-accent"
+		title={`Rename “${title}”`}
 		onclick={edit}
 	>
 		{title}

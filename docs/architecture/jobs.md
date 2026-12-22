@@ -60,7 +60,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   available for `NATIVE_SEARCH_KINDS` (`chatgpt` and `codex`).
 - **No turn cap**, as in LH: workers run with `UsageLimits(request_limit=None)` (Pydantic AI would
   otherwise stop at 50 requests); `max_steps` / `max_iterations` remain as an optional cap for tests.
-- **Jobs tab.** Running session jobs come first with elapsed time and End. Finished, failed
+- **Jobs tab.** Running session jobs come first with elapsed time and End. End stays disabled
+  while the request is pending. A failure shows a retry message even in a collapsed row and
+  re-enables End. Finished, failed
   and cancelled attempts follow, newest start first. Expand a row for details or the failure
   message. The session feed already includes these jobs. Graph extractions remain live only.
 - **Failure display.** A failed worker row expands to its error and the recorded model when

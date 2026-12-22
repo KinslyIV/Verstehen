@@ -50,7 +50,7 @@ Frontend, `app/src/`:
 | `lib/components/session-list.svelte`, `new-session.svelte`, `rename-session.svelte` | sidebar rows, the new-session screen, rename |
 | `lib/session/session-rows.svelte.ts` | `SessionRows`: the sidebar's rows; one full read to start or recover, then one row read per changed session, one round at a time |
 | `lib/files/note-edits.ts`, `note-ai-popover.svelte` | Inline Notes AI: capturing the selection as Markdown and applying a reply in one transaction; the prompt, preview and refine popover |
-| `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`copy-path-button.svelte`), tabs, PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); quote chips and cards live in `lib/references/` (`reference-chips.svelte` in the composer and both docks; `reference-card.svelte` in learner messages, answered cards and thinking cards; read-only everywhere, they do not open the file), and `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` use them |
+| `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`tree-row-menu.svelte`), shared document tabs (`document-tabs.svelte`), PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); quote chips and cards live in `lib/references/` (`reference-chips.svelte` in the composer and both docks; `reference-card.svelte` in learner messages, answered cards and thinking cards; read-only everywhere, they do not open the file), and `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` use them |
 | `lib/session/revertible.svelte`, `revert-button.svelte`, `revert-dialog.svelte`, `revert-losses.ts`, `restored-input.ts` | Revert on a learner action, its confirmation, and reading the reverted input back as a draft |
 | `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
 
@@ -254,7 +254,7 @@ fine pointer at 768 px and wider, once there is at least one tick.
   a probe). It belongs to the server process, not to the session, and is empty until a Claude Code
   turn has run; without a limit the UI shows the numerator only.
 - **The row** (`stats-bar.svelte`) appears under the composer or dock on `/session/{id}` once its
-  stats load (showing `? · —` before a completed reply; absent on `/` and `/session/new`). It reads at mount, when the lesson stops being busy or
+  stats load (showing `Session stats` before a completed reply; absent on `/` and `/session/new`). It reads at mount, when the lesson stops being busy or
   compacting, on `sessions-changed` for this session (or after a reconnect) while idle, and on
   `side-chats-changed`. The window comes from the catalog for the session's model (or the default
   slot), or from `claude_code_limits` for Claude Code.
