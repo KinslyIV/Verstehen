@@ -1244,3 +1244,22 @@ def test_folder_instructions_proposals_validate_normalize_and_reject_conflicts(
     refused(clear_empty, "already has no instructions")
     refused(too_long, f"at most {MAX_FOLDER_INSTRUCTIONS:,} characters")
     refused(duplicate, "another item already changes this")
+
+
+def test_propose_settings_change_tool_definition_stays_compact(tmp_path: Path):
+    async def scenario() -> tuple[int, int, dict]:
+        model, _ = scripted_stream("Done.")
+        async with proposal_context(tmp_path, model) as service:
+            assert service.build_chat_tools is not None
+            tools = await service.build_chat_tools()
+            tool = next(t for t in tools if t.name == "propose_settings_change")
+            desc = tool.tool_def.description or ""
+            schema = tool.tool_def.parameters_json_schema
+            return len(desc), len(json.dumps(schema)), schema
+
+    desc_len, schema_len, schema = asyncio.run(scenario())
+    assert desc_len + schema_len < 1_500
+    assert (
+        "folder_instructions"
+        in schema["properties"]["items"]["items"]["properties"]["type"]["enum"]
+    )
