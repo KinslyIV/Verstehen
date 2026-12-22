@@ -270,6 +270,9 @@ no such page; it follows the community plugin of the same name (behavior reimple
 - **The practice dock replaces the composer** the same way, and between problems the composer
   morphs into **Next problem →** (empty Enter sends `next`). Nothing may offer extraction for a
   practice session; the API answers 400.
+- **Lesson controls.** Practice and question docks share the footer and stop/attachment controls.
+  Grading uses semantic status colours, labels and marks. Next problem uses the normal action
+  button. The confidence input has a larger hit area around the same rail and stops.
 - **The question dock replaces the composer.** Anything the composer offers while a question
   waits (the model pill, the keyboard hint) has to be added to the dock explicitly.
 - **Question actions come from the saved record**, not the live stream: the stream shows a

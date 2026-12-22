@@ -99,6 +99,26 @@ test('a_refused_attach_shows_the_error_and_keeps_the_attachments', async () => {
 	expect(files.attachments).toEqual([folder]);
 });
 
+test('creating_a_note_updates_its_parent_without_reopening_a_collapsed_folder', async () => {
+	const files = await loaded();
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);
+	await files.toggleDir('/notes', '/notes');
+	await files.toggleDir('/notes', '/notes/sub');
+	await files.toggleDir('/notes', '/notes/sub');
+	const entry = { name: 'a.md', path: '/notes/a.md', kind: 'file', preview: 'markdown' } as const;
+	vi.mocked(api.listSessionFileTree).mockResolvedValue([entry]);
+	files.refreshParent(entry.path);
+	files.refreshParent('/notes/sub/b.md');
+	await vi.waitFor(() =>
+		expect(files.directories.get(directoryKey('/notes', '/notes'))).toMatchObject({
+			entries: [entry]
+		})
+	);
+	expect(files.directories.has(directoryKey('/notes', '/notes/sub'))).toBe(false);
+	expect(files.expanded.has(directoryKey('/notes', '/notes/sub'))).toBe(false);
+	expect(api.listSessionFileTree).toHaveBeenCalledTimes(3);
+});
+
 test('directories_are_listed_once_and_cached_until_the_root_is_detached', async () => {
 	const files = await loaded();
 	vi.mocked(api.listSessionFileTree).mockResolvedValue([]);

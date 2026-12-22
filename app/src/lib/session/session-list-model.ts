@@ -57,6 +57,53 @@ export function saveOpenFolders(ids: ReadonlySet<string>): void {
 	}
 }
 
+type SidebarList = 'pinned' | 'archived';
+export const sidebarStorageKey = (list: SidebarList) => `verstehen-sidebar-${list}-sessions`;
+
+/** Ordered, device-local shortcuts and archive membership. */
+export function readSidebarIds(list: SidebarList): string[] {
+	try {
+		const stored: unknown = JSON.parse(localStorage.getItem(sidebarStorageKey(list)) ?? '[]');
+		return Array.isArray(stored)
+			? [...new Set(stored.filter((id): id is string => typeof id === 'string'))]
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+export function saveSidebarIds(list: SidebarList, ids: readonly string[]): void {
+	try {
+		localStorage.setItem(sidebarStorageKey(list), JSON.stringify(ids));
+	} catch {
+		/* The list still applies for this visit. */
+	}
+}
+
+/** Newest first, preserving the order of the other entries. */
+export function toggleSidebarId(ids: readonly string[], id: string): string[] {
+	return ids.includes(id) ? ids.filter((item) => item !== id) : [id, ...ids];
+}
+
+/** Visible pinned shortcuts in pin order, honoring the active kind filter. */
+export function pinnedSessions<T extends SessionItem>(
+	sessions: readonly T[],
+	pinnedIds: readonly string[],
+	include: (session: T) => boolean
+): T[] {
+	if (pinnedIds.length === 0) return [];
+	const byId = new Map<string, T>();
+	for (const session of sessions) {
+		if (include(session)) byId.set(session.id, session);
+	}
+	const result: T[] = [];
+	for (const id of pinnedIds) {
+		const session = byId.get(id);
+		if (session) result.push(session);
+	}
+	return result;
+}
+
 /** What the session waits on or is doing, else how long ago: the row's full status. */
 export function sessionMeta(session: SessionItem, now: Date): string {
 	const ago = timeAgo(session.updated_at, now);

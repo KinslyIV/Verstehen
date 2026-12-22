@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { ArrowLeft, ChevronRight, Monitor, Moon, Sun } from '@lucide/svelte';
+	import { ArrowLeft, Check, ChevronRight, Monitor, Moon, Sun } from '@lucide/svelte';
 	import { setMode, userPrefersMode } from 'mode-watcher';
 	import SettingsSwitch from './settings-switch.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -42,17 +42,16 @@
 		initialPlugin?: string | null;
 	} = $props();
 
-	const sections = [
-		'Appearance',
-		'Models',
-		'Accounts',
-		'Lesson',
-		'Prompts',
-		'Graph',
-		'Tools',
-		...(clientMode() === 'remote' ? [] : (['Notes', 'Terminal', 'Plugins'] as const)),
-		clientMode() === 'remote' ? 'Connection' : 'Sync'
+	const remote = clientMode() === 'remote';
+	const groups = [
+		{
+			label: 'Workspace',
+			items: ['Appearance', 'Lesson', 'Graph', ...(remote ? [] : (['Notes', 'Terminal'] as const))]
+		},
+		{ label: 'Tutor', items: ['Models', 'Accounts', 'Prompts', 'Tools'] },
+		{ label: 'System', items: remote ? ['Connection'] : ['Plugins', 'Sync'] }
 	] as const;
+	const sections = groups.flatMap((group) => [...group.items]);
 	type Section = (typeof sections)[number];
 	function sectionByName(name: string | null | undefined): Section | null {
 		const query = name?.toLowerCase();
@@ -98,15 +97,24 @@
 
 {#snippet sectionContent(active: Section | null)}
 	{#if active === 'Appearance'}
-		<div class="mt-6 flex flex-wrap gap-3" role="group" aria-label="Theme">
+		<div
+			class="mt-6 flex w-fit flex-wrap gap-1 rounded-xl bg-muted p-1"
+			role="group"
+			aria-label="Theme"
+		>
 			{#each themes as theme (theme.value)}
 				<Button
-					variant={userPrefersMode.current === theme.value ? 'secondary' : 'outline'}
+					variant="ghost"
+					class="gap-2 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
 					aria-pressed={userPrefersMode.current === theme.value}
 					onclick={() => setMode(theme.value)}
 				>
 					<theme.icon class="size-4" />
 					{theme.label}
+					{#if userPrefersMode.current === theme.value}<Check
+							class="size-3.5"
+							aria-hidden="true"
+						/>{/if}
 				</Button>
 			{/each}
 		</div>
@@ -191,16 +199,21 @@
 {#snippet sectionNav(navClass: string, headingClass: string)}
 	<nav aria-label="Settings sections" class={navClass}>
 		<h1 class={headingClass}>Settings</h1>
-		{#each sections as item (item)}
-			<Button
-				variant={section === item ? 'secondary' : 'ghost'}
-				class="justify-start"
-				aria-current={section === item ? 'page' : undefined}
-				onclick={() => void selectSection(item)}
-			>
-				{item}
-			</Button>
-		{/each}
+		{#each groups as group (group.label)}
+			<span class="mt-3 px-3 py-1 text-xs font-medium text-muted-foreground max-sm:hidden">
+				{group.label}
+			</span>
+			{#each group.items as item (item)}
+				<Button
+					variant={section === item ? 'secondary' : 'ghost'}
+					class="justify-start px-3 font-normal aria-current:font-medium aria-current:text-foreground"
+					size="sm"
+					aria-current={section === item ? 'page' : undefined}
+					onclick={() => void selectSection(item)}
+				>
+					{item}
+				</Button>
+			{/each}{/each}
 	</nav>
 {/snippet}
 
@@ -209,10 +222,10 @@
 		<ReconnectingLine />
 		<div class="flex min-h-0 flex-1 max-sm:flex-col">
 			{@render sectionNav(
-				'flex w-44 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-muted/20 p-4 max-sm:w-full max-sm:flex-row max-sm:border-r-0 max-sm:border-b',
-				'mb-4 px-3 text-lg font-semibold tracking-tight max-sm:hidden'
+				'flex w-48 shrink-0 flex-col gap-0.5 overflow-y-auto border-r bg-sidebar p-3 max-sm:w-full max-sm:flex-row max-sm:border-r-0 max-sm:border-b',
+				'mt-2 px-3 text-base font-semibold tracking-tight max-sm:hidden'
 			)}
-			<div class="min-w-0 flex-1 overflow-y-auto px-8 py-6 max-sm:px-4">
+			<div class="min-w-0 flex-1 overflow-y-auto bg-background px-8 py-6 max-sm:px-4">
 				<h2 class="pr-10 text-lg font-medium">{section}</h2>
 				{@render sectionContent(section)}
 			</div>
@@ -238,22 +251,26 @@
 			{#if phone && !section}
 				<nav aria-label="Settings sections" class="flex w-full flex-col">
 					<h1 class="mb-4 px-1 text-lg font-semibold tracking-tight">Settings</h1>
-					{#each sections as item (item)}
-						<Button
-							variant="ghost"
-							class="justify-between rounded-none border-b"
-							onclick={() => void selectSection(item)}
-						>
-							{item}
-							<ChevronRight class="size-4 text-muted-foreground" aria-hidden="true" />
-						</Button>
-					{/each}
+					{#each groups as group (group.label)}
+						<span class="mt-3 px-2.5 py-1 text-xs font-medium text-muted-foreground">
+							{group.label}
+						</span>
+						{#each group.items as item (item)}
+							<Button
+								variant="ghost"
+								class="justify-between rounded-none border-b"
+								onclick={() => void selectSection(item)}
+							>
+								{item}
+								<ChevronRight class="size-4 text-muted-foreground" aria-hidden="true" />
+							</Button>
+						{/each}{/each}
 				</nav>
 			{:else}
 				{#if !phone}
 					{@render sectionNav(
-						'flex w-44 shrink-0 flex-col gap-1',
-						'mb-6 px-3 text-lg font-semibold tracking-tight'
+						'flex w-48 shrink-0 flex-col gap-0.5',
+						'px-3 text-lg font-semibold tracking-tight'
 					)}
 				{/if}
 				<main class="min-w-0 flex-1 pt-1">

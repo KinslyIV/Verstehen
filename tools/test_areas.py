@@ -64,6 +64,7 @@ VITEST_GLOBS: dict[str, tuple[str, ...]] = {
     "shell": (
         "src/lib/api/*.test.ts",
         "src/lib/components/sidebar-folder-row.svelte.test.ts",
+        "src/lib/components/session-list.svelte.test.ts",
         "src/lib/layout/*.test.ts",
         "src/lib/markdown/*.test.ts",
         "src/routes/*.test.ts",

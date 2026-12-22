@@ -41,6 +41,9 @@ test('practice-session', async ({ page, request }) => {
 	await expect(page.getByRole('link', { name: /Problem waiting/ })).toBeVisible();
 	const image = page.getByRole('img', { name: 'Practice reference image' });
 	await expect(image).toBeVisible();
+	const caption = page.getByTestId('image-card').locator('figcaption');
+	await expect(caption).toContainText('ic_launcher.png');
+	expect((await caption.boundingBox())!.height).toBeLessThan(75);
 	await page.screenshot({ path: test.info().outputPath('posed.png'), animations: 'disabled' });
 
 	// The problem has a tick on the turn rail that jumps to its card.
@@ -63,6 +66,8 @@ test('practice-session', async ({ page, request }) => {
 
 	// Scrolling up collapses the dock to its bar and keeps the draft.
 	const field = dock.getByRole('textbox', { name: 'Your thinking' });
+	const desktop = page.viewportSize()!;
+	await page.setViewportSize({ width: desktop.width, height: 500 });
 	const viewport = page.getByLabel('Conversation');
 	const bar = page.getByTestId('practice-dock-bar');
 	await expect(async () => {
@@ -70,7 +75,7 @@ test('practice-session', async ({ page, request }) => {
 		await expect(dock).toBeVisible({ timeout: 500 });
 	}).toPass();
 	await field.fill('Bring down the exponent');
-	await viewport.hover();
+	await viewport.hover({ position: { x: 50, y: 45 } });
 	await page.mouse.wheel(0, -900);
 	await expect(bar).toBeVisible();
 	await expect(dock).toBeHidden();
@@ -78,7 +83,6 @@ test('practice-session', async ({ page, request }) => {
 	await bar.click();
 	await expect(field).toHaveText('Bring down the exponent');
 
-	const desktop = page.viewportSize()!;
 	await page.setViewportSize({ width: 360, height: 780 });
 	await expect(page.getByTestId('phone-heading')).toBeVisible();
 	await expect(field).toBeInViewport({ ratio: 1 });

@@ -114,12 +114,12 @@
 									<span class="text-sm font-medium text-foreground">{node.name}</span>
 									{#if isManual}
 										<span
-											class="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+											class="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-xs text-muted-foreground"
 										>
 											<Check class="size-2.5" aria-hidden="true" /> Linked
 										</span>
 									{:else if isDerived}
-										<span class="rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+										<span class="rounded border px-1.5 py-0.5 text-xs text-muted-foreground">
 											From session
 										</span>
 									{/if}

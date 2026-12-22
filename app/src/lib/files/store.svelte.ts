@@ -50,6 +50,7 @@ export class SessionFilesController {
 	tabs = $state.raw<OpenFileTab[]>([]);
 	activePath = $state<string | null>(null);
 	treeOpen = $state(true);
+	narrowTreeOpen = $state(false);
 	loaded = $state(false);
 	busy = $state(false);
 	refreshing = $state(false);
@@ -61,6 +62,7 @@ export class SessionFilesController {
 	jump = $state.raw<{ path: string; page: number; token: number } | null>(null);
 	readonly directories = new SvelteMap<string, DirectoryState>();
 	readonly expanded = new SvelteSet<string>();
+	private openedCollection: string | null = null;
 	private loading: Promise<void> | undefined;
 	/** Counts root reads, so a slower, older read is discarded. */
 	private rootRequests = 0;
@@ -288,6 +290,7 @@ export class SessionFilesController {
 			this.owner.kind === 'folder'
 				? await attachFolderFiles(this.owner.id, paths)
 				: await attachSessionFiles(this.owner.id, paths);
+		if (state.attachments.length > this.attachments.length) this.narrowTreeOpen = true;
 		this.attachments = state.attachments;
 		if (this.owner.kind === 'folder') {
 			window.dispatchEvent(
@@ -379,6 +382,25 @@ export class SessionFilesController {
 		}
 	}
 
+	/** A native dialog can create a note under any cached root without opening its tree. */
+	refreshParent(path: string): void {
+		const parent = path.slice(0, path.lastIndexOf('/')) || '/';
+		for (const key of this.directories.keys()) {
+			const [root, directory] = key.split('\0');
+			if (directory !== parent) continue;
+			if (this.expanded.has(key)) void this.expandDir(root, directory, true);
+			else this.directories.delete(key);
+		}
+	}
+
+	/** Expand My notes on first visit, respecting a later collapse across panel switches. */
+	openCollectionOnce() {
+		const root = this.collection;
+		if (!root || root === this.openedCollection) return;
+		this.openedCollection = root;
+		if (!this.expanded.has(directoryKey(root, root))) void this.toggleDir(root, root);
+	}
+
 	async toggleDir(root: string, directory: string): Promise<void> {
 		if (this.expanded.delete(directoryKey(root, directory))) return;
 		this.expanded.add(directoryKey(root, directory));
@@ -387,6 +409,7 @@ export class SessionFilesController {
 
 	/** Opens or activates a file's tab, closing the oldest inactive tab at the cap. */
 	openTab(path: string, options: { page?: number } = {}): void {
+		this.narrowTreeOpen = false;
 		const existing = this.tabs.find((tab) => tab.path === path);
 		if (existing) {
 			if (options.page !== undefined) existing.page = options.page;
@@ -412,6 +435,7 @@ export class SessionFilesController {
 	}
 
 	setActiveTab(path: string): void {
+		this.narrowTreeOpen = false;
 		if (this.activePath === path || !this.tabs.some((tab) => tab.path === path)) return;
 		this.activePath = path;
 		this.saveSoon(0);

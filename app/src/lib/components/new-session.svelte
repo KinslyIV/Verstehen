@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { Dumbbell, Folder, MessageSquare, Terminal, X } from '@lucide/svelte';
+	import { Folder, X } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
 	import {
@@ -28,18 +28,13 @@
 		needsModelSetup,
 		stashOpening
 	} from '#lib/session/opening.js';
-	import { newSessionQuery, type NewSessionMode } from './new-session-query.js';
+	import { creatableKinds, newSessionQuery, type NewSessionMode } from './new-session-query.js';
 	import Composer from './composer.svelte';
 	import ModelControls from './model-controls.svelte';
 	import SetupDialog from './setup-dialog.svelte';
 	import { acceptsImages as modelAcceptsImages, pickServes } from '#lib/models/picks.js';
 	import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 	import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
-	const toggleClass = (active: boolean) =>
-		cn(
-			'rounded-sm px-3',
-			active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground'
-		);
 	const desktopClient = clientMode() !== 'remote';
 	const modeParam = $derived(page.url.searchParams.get('mode'));
 	const kind = $derived<NewSessionMode>(
@@ -212,79 +207,51 @@
 	}
 </script>
 
-<section class="relative flex h-full min-w-0 flex-col" aria-label="Lesson">
-	<div
-		class="flex min-h-0 flex-1 flex-col items-center justify-center-safe overflow-y-auto px-6 pb-10 text-center max-md:px-4 max-md:pb-4"
-	>
+<section
+	class="relative flex h-full min-w-0 flex-col justify-center-safe overflow-y-auto py-6"
+	aria-label="Lesson"
+>
+	<div class="mx-auto flex w-full max-w-3xl shrink-0 flex-col items-start px-6 max-md:px-3">
 		<h1 class="text-2xl font-semibold tracking-tight">New session</h1>
-		<p class="mt-3 max-w-lg text-sm leading-6 text-muted-foreground">
-			{kind === 'practice'
-				? 'The practitioner will pose problems on what you want to practice.'
-				: kind === 'chat'
-					? 'Ask anything, explore how Verstehen works, or prepare a lesson or practice session.'
-					: kind === 'code'
-						? 'Pick a project folder to open terminals and coding agents.'
-						: 'The teacher will open by probing what you already know.'}
-		</p>
 		<div
 			role="group"
 			aria-label="Session kind"
 			data-testid="session-kind-toggle"
-			class="mt-5 flex items-center gap-0.5 rounded-md border bg-background p-0.5"
+			class="mt-5 flex max-w-full flex-wrap gap-1 rounded-xl bg-muted p-1"
 		>
-			<Button
-				href={sessionPath('teach')}
-				onclick={() => changeMode('teach')}
-				variant="ghost"
-				size="xs"
-				data-sveltekit-replacestate
-				aria-current={kind === 'teach' ? 'page' : undefined}
-				data-testid="kind-teach"
-				class={toggleClass(kind === 'teach')}
-			>
-				Teach
-			</Button>
-			<Button
-				href={sessionPath('practice')}
-				onclick={() => changeMode('practice')}
-				variant="ghost"
-				size="xs"
-				data-sveltekit-replacestate
-				aria-current={kind === 'practice' ? 'page' : undefined}
-				data-testid="kind-practice"
-				class={toggleClass(kind === 'practice')}
-			>
-				<Dumbbell class="size-3" aria-hidden="true" /> Practice
-			</Button>
-			<Button
-				href={sessionPath('chat')}
-				onclick={() => changeMode('chat')}
-				variant="ghost"
-				size="xs"
-				data-sveltekit-replacestate
-				aria-current={kind === 'chat' ? 'page' : undefined}
-				data-testid="kind-chat"
-				class={toggleClass(kind === 'chat')}
-			>
-				<MessageSquare class="size-3" aria-hidden="true" /> Chat
-			</Button>
-			{#if desktopClient}
+			{#each creatableKinds(!desktopClient) as choice (choice.mode)}
+				{@const active = kind === choice.mode}
 				<Button
-					href={sessionPath('code')}
-					onclick={() => changeMode('code')}
+					href={sessionPath(choice.mode)}
+					onclick={() => changeMode(choice.mode)}
 					variant="ghost"
-					size="xs"
+					size="sm"
 					data-sveltekit-replacestate
-					aria-current={kind === 'code' ? 'page' : undefined}
-					data-testid="kind-code"
-					class={toggleClass(kind === 'code')}
+					aria-current={active ? 'page' : undefined}
+					data-testid={`kind-${choice.mode}`}
+					class={cn(
+						'gap-2 px-3 max-md:px-2',
+						active
+							? 'bg-background text-foreground shadow-sm hover:bg-background'
+							: 'text-muted-foreground'
+					)}
 				>
-					<Terminal class="size-3" aria-hidden="true" /> Code
+					<choice.icon class="size-4 max-sm:hidden" aria-hidden="true" />
+					{choice.mode === 'teach' ? 'Teach' : choice.label}
 				</Button>
-			{/if}
+			{/each}
 		</div>
+		<p class="mt-4 mb-2 text-sm leading-6 text-muted-foreground">
+			{kind === 'practice'
+				? 'Work through problems one at a time, with hints when you need them.'
+				: kind === 'chat'
+					? 'Ask anything, explore how Verstehen works, or prepare a lesson or practice session.'
+					: kind === 'code'
+						? 'Pick a project folder to open terminals and coding agents.'
+						: 'Start with a topic. Your tutor will ask what you already know, then build a lesson.'}
+		</p>
 		{#if kind === 'code'}
-			<div class="mt-6 flex w-full max-w-md flex-col items-center gap-5">
+			<div class="mt-3 flex w-full flex-col items-start gap-5">
 				<Button
 					type="button"
 					data-testid="choose-code-folder"
@@ -336,7 +303,7 @@
 				{error}
 			</p>{/if}
 		{#if kind !== 'chat'}
-			<div class="mx-auto w-full max-w-3xl px-6 max-md:px-4">
+			<div class="mx-auto w-full max-w-3xl px-6 max-md:px-3">
 				<NodePicker
 					count={picks.items.length}
 					onopen={() => (picking = true)}
@@ -349,19 +316,19 @@
 		{/if}
 		{#if desktopClient && attachedPaths.length}
 			<div
-				class="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-6 pb-1 max-md:px-4"
+				class="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-6 pb-1 max-md:px-3"
 				data-testid="new-session-attachments"
 			>
 				{#each attachedPaths as path (path)}
 					<span
-						class="flex items-center gap-1 rounded-md border bg-card py-0.5 pr-1 pl-2.5 text-xs"
+						class="flex min-w-0 items-center gap-1 rounded-md border bg-card py-0.5 pr-1 pl-2.5 text-xs"
 						title={path}
 						data-testid="attached-chip"
 					>
-						{fileName(path)}
+						<span class="truncate">{fileName(path)}</span>
 						<button
 							type="button"
-							class="rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+							class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
 							aria-label="Remove {fileName(path)}"
 							disabled={busy}
 							onclick={() => detach(path)}

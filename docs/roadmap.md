@@ -78,8 +78,8 @@ All of this is merged into `main` (`v0.3.7`), except where marked.
 
 1. **Release `dev` → `main`** with green CI, then tag the next version.
 2. **M11b Smaller features and later providers.** Remaining items from the
-   [LH catch-up list](#lh-catch-up); the activity dock (the right panel's Activity tab is a
-   placeholder until then); themes as shadcn theme variables; API keys, a custom endpoint, Copilot
+   [LH catch-up list](#lh-catch-up); the activity dock, including a working Activity tab,
+   themes as shadcn theme variables, API keys, a custom endpoint, Copilot
    (Pydantic AI has a device-code flow), and Grok (Pydantic AI's `xai` is API-key only, so a
    subscription login would be our own code).
 3. **Session terminal** ([plan](plans/session-terminal.md), approved): a shell tab in Teaching,
@@ -255,6 +255,15 @@ merges.
   under a 6-process CPU load, and in the full backend suite alone (1827 passed). Pixal showed kernel
   `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
   probe now waits for the text each test expects, and the next full `make check` passed (1829).
+- **Graph and demo timing on Pixal (2026-12-22).** During parallel backend tests the graph
+  flow reached the 30 s limit after saving the drag and the demo flow while scrolling a long
+  transcript. Graph search and display preferences now have their own case. The demo scrolling
+  case uses the same scripted HTML in a saved result, separate from dispatch, zoom and inversion.
+  Both files retain their original assertions and time limits.
+- **Sidebar timing under load (2026-12-22).** Extending `sidebar-folders` to cover archiving
+  reached the 30 s limit during concurrent backend tests on Pixal. Pin, archive, reload, search
+  and restore now run in an independent `sidebar-archive` flow. The browser component test
+  also separates pin and rename from search recovery. The original timeouts are unchanged.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,

@@ -1,19 +1,20 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import {
 		Check,
 		FilePlus,
 		FolderOpen,
 		LoaderCircle,
 		NotebookPen,
-		PanelLeft,
+		FolderTree,
 		Sigma,
 		Sparkles,
 		TriangleAlert,
-		Waypoints,
-		X
+		Waypoints
 	} from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { cn } from '#lib/utils.js';
+	import DocumentTabs from './document-tabs.svelte';
 	import MathPicker from './math-picker.svelte';
 	import NoteAiPopover from './note-ai-popover.svelte';
 	import type { NoteSelection } from './note-edits.js';
@@ -33,6 +34,16 @@
 		/** Whether AI edits may read the lesson; Code sessions have none. */
 		canIncludeLesson: boolean;
 	} = $props();
+	let panelWidth = $state(0);
+	const narrow = $derived(panelWidth < 560);
+
+	const showTree = $derived(narrow ? (notes.narrowTreeOpen ?? !notes.activePath) : notes.treeOpen);
+	let tree = $state<HTMLElement>();
+	let documents = $state<DocumentTabs>();
+	$effect.pre(() => {
+		if (!showTree && tree?.contains(document.activeElement))
+			void tick().then(() => documents?.focusActive());
+	});
 	const draft = $derived(notes.loaded ? notes.active : undefined);
 	const activeNote = $derived(notes.notes.find((note) => note.path === notes.activePath));
 	const saveLabel = $derived(
@@ -99,39 +110,57 @@
 	});
 </script>
 
-{#snippet pickButtons(variant: 'ghost' | 'outline', size: 'xs' | 'sm')}
-	<Button {variant} {size} disabled={notes.busy} onclick={() => void notes.newNote()}>
-		<FilePlus aria-hidden="true" />{variant === 'ghost' ? 'New' : 'New note'}
-	</Button>
-	<Button {variant} {size} disabled={notes.busy} onclick={() => void notes.openNote()}>
-		<FolderOpen aria-hidden="true" />{variant === 'ghost' ? 'Open' : 'Open note'}
-	</Button>
-{/snippet}
-
-<div class="flex h-full min-h-0 flex-col" data-testid="notes-panel">
-	<div class="@container flex shrink-0 items-center gap-1 border-b px-2 py-1">
+<div
+	bind:clientWidth={panelWidth}
+	class="@container flex h-full min-h-0 flex-col"
+	data-testid="notes-panel"
+>
+	<div
+		class="flex shrink-0 flex-wrap items-center gap-0.5 border-b px-2 py-1.5 text-muted-foreground"
+	>
 		{#if files}
 			<Button
-				variant="ghost"
-				size="icon-xs"
+				variant={showTree ? 'secondary' : 'ghost'}
+				size="icon-sm"
 				aria-label="Toggle notes folders"
-				aria-pressed={notes.treeOpen}
-				onclick={() => (notes.treeOpen = !notes.treeOpen)}
+				title={showTree ? 'Hide note folders' : 'Browse note folders'}
+				aria-pressed={showTree}
+				onclick={() => {
+					if (narrow) notes.narrowTreeOpen = !showTree;
+					else notes.treeOpen = !notes.treeOpen;
+				}}
 			>
-				<PanelLeft aria-hidden="true" />
+				<FolderTree aria-hidden="true" />
 			</Button>
 		{/if}
-		{@render pickButtons('ghost', 'xs')}
-		<span
-			class="ml-auto truncate px-1 text-xs text-muted-foreground"
-			data-testid="note-save-status"
+		<Button
+			variant="ghost"
+			size="sm"
+			title="New note"
+			class="px-2 text-[13px]"
+			disabled={notes.busy}
+			onclick={() => void notes.newNote((path) => files?.refreshParent(path))}
 		>
+			<FilePlus aria-hidden="true" /><span class={draft && '@max-sm:sr-only'}>New</span>
+		</Button>
+		<Button
+			variant="ghost"
+			size="sm"
+			title="Open note"
+			class="px-2 text-[13px]"
+			disabled={notes.busy}
+			onclick={() => void notes.openNote()}
+		>
+			<FolderOpen aria-hidden="true" /><span class={draft && '@max-sm:sr-only'}>Open</span>
+		</Button>
+		<span class="ml-auto px-1 text-xs text-muted-foreground" data-testid="note-save-status">
 			{saveLabel}
 		</span>
 		{#if draft?.status === 'ready'}
 			<Button
 				variant="ghost"
-				size="xs"
+				size="sm"
+				class="px-2 text-[13px]"
 				title="Insert a math symbol (Ctrl+Shift+M)"
 				aria-keyshortcuts="Control+Shift+M"
 				onclick={openMathPicker}
@@ -140,7 +169,8 @@
 			</Button>
 			<Button
 				variant="ghost"
-				size="xs"
+				size="sm"
+				class="px-2 text-[13px]"
 				title="Write or edit with AI (Ctrl+Shift+K)"
 				aria-keyshortcuts="Control+Shift+K"
 				onclick={openAi}
@@ -149,7 +179,8 @@
 			</Button>
 			<Button
 				variant="ghost"
-				size="xs"
+				size="sm"
+				class="px-2 text-[13px]"
 				title="Extract this note's saved text into the knowledge graph"
 				disabled={notes.extract?.status === 'running' || draft.conflict}
 				onclick={() => void notes.extractActive()}
@@ -212,64 +243,36 @@
 			<Button variant="ghost" size="xs" onclick={() => notes.dismissExtract()}>Dismiss</Button>
 		</div>
 	{/if}
-	<div class="@container flex min-h-0 flex-1">
-		{#if files && notes.treeOpen}
-			<aside class="w-36 shrink-0 overflow-y-auto border-r @sm:w-48">
+	<div class="flex min-h-0 flex-1 @max-[560px]:flex-col">
+		{#if files && showTree}
+			<aside
+				bind:this={tree}
+				class="shrink-0 overflow-auto bg-sidebar/60 @max-[560px]:max-h-[45%] @max-[560px]:border-b @min-[560px]:w-[clamp(12rem,26%,17rem)] @min-[560px]:border-r"
+			>
 				<NotesTree {files} {notes} />
 			</aside>
 		{/if}
-		<div class="flex min-w-0 flex-1 flex-col">
+		<div class="flex min-h-0 min-w-0 flex-1 flex-col">
 			{#if notes.notes.length}
-				<div
-					role="tablist"
-					aria-label="Open notes"
-					class="flex shrink-0 overflow-x-auto border-b"
-					data-testid="note-tabs"
-				>
-					{#each notes.notes as note (note.path)}
-						<div
-							class={cn(
-								'flex shrink-0 items-center border-r text-xs',
-								note.path === notes.activePath
-									? 'bg-background'
-									: 'bg-muted/30 text-muted-foreground'
-							)}
-						>
-							<button
-								type="button"
-								role="tab"
-								aria-selected={note.path === notes.activePath}
-								title={note.path}
-								class={cn('max-w-48 truncate py-1 pr-1 pl-2.5', !note.exists && 'line-through')}
-								onclick={() => void notes.activate(note.path)}
-							>
-								{note.name}
-							</button>
-							<button
-								type="button"
-								class="mr-1 rounded-sm p-1 hover:bg-accent"
-								aria-label="Close {note.name}"
-								onclick={() => void notes.close(note.path)}
-							>
-								<X class="size-3" aria-hidden="true" />
-							</button>
-						</div>
-					{/each}
-				</div>
+				<DocumentTabs
+					bind:this={documents}
+					kind="note"
+					tabs={notes.notes}
+					activePath={notes.activePath}
+					onactivate={(path) => void notes.activate(path)}
+					onclose={(path) => void notes.close(path)}
+				/>
 			{/if}
 			{#if notes.loaded && !notes.notes.length}
 				<div
-					class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+					class="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-3 overflow-auto p-5 text-center"
 					data-testid="notes-empty"
 				>
 					<NotebookPen class="size-6 text-muted-foreground" aria-hidden="true" />
 					<p class="max-w-xs text-sm text-muted-foreground">
-						Write notes in Markdown files on this computer. Your tutor doesn't read them; use
-						Extract to add a note to your knowledge graph.
+						Write notes in Markdown files on this computer. Use Extract to add a note to your
+						knowledge graph.
 					</p>
-					<div class="flex flex-wrap justify-center gap-2">
-						{@render pickButtons('outline', 'sm')}
-					</div>
 				</div>
 			{:else if draft}
 				<section class="relative min-h-0 flex-1" aria-label="Note">

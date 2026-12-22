@@ -24,7 +24,7 @@ export function togglePicks(
 	return [...current, ...added];
 }
 
-/** The chip's text: "Pick nodes" when empty, otherwise the node count. */
+/** The chip's text: "Choose from graph" when empty, otherwise the node count. */
 export function pickChipLabel(count: number): string {
-	return count > 0 ? `${count} ${count === 1 ? 'node' : 'nodes'} selected` : 'Pick nodes';
+	return count > 0 ? `${count} ${count === 1 ? 'node' : 'nodes'} selected` : 'Choose from graph';
 }

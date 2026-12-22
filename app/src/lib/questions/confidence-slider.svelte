@@ -43,7 +43,7 @@
 			aria-valuetext={`${value} percent`}
 			data-testid="confidence-slider"
 			onchange={snap}
-			class="absolute inset-0 h-4 w-full cursor-pointer appearance-none bg-transparent text-foreground outline-none disabled:cursor-default"
+			class="absolute inset-x-0 top-1/2 h-7 w-full -translate-y-1/2 cursor-pointer appearance-none bg-transparent text-foreground outline-none disabled:cursor-default"
 		/>
 	</div>
 	<span

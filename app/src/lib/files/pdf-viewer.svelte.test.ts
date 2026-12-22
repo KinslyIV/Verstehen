@@ -1,6 +1,6 @@
 import '../../routes/layout.css';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { server, userEvent } from 'vitest/browser';
+import { page, server, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
 import PdfViewer from './pdf-viewer.svelte';
@@ -133,11 +133,18 @@ test('jumping_to_a_page_and_asking_about_it_use_the_current_page', async () => {
 test('zoom_and_invert_update_the_view_and_invert_persists', async () => {
 	const screen = await mount({ zoom: 1 });
 	await expect.element(screen.getByTestId('pdf-zoom')).toHaveTextContent('100%');
-	await screen.getByRole('button', { name: 'Zoom in' }).click();
+	await screen.getByTestId('pdf-zoom').click();
+	await page.getByRole('button', { name: 'Zoom in' }).click();
 	await expect.element(screen.getByTestId('pdf-zoom')).toHaveTextContent('125%');
-	await screen.getByTestId('pdf-invert').click();
-	await expect.element(screen.getByTestId('pdf-invert')).toHaveAttribute('aria-pressed', 'true');
+	await page.getByTestId('pdf-invert').click();
+	await expect.element(page.getByTestId('pdf-invert')).toHaveAttribute('aria-pressed', 'true');
 	expect(localStorage.getItem('verstehen-pdf-invert')).toBe('1');
+	await page.getByRole('button', { name: 'Reset zoom' }).click();
+	await expect.element(screen.getByTestId('pdf-zoom')).toHaveTextContent('100%');
+	await page.getByTestId('pdf-fit-width').click();
+	await expect.element(page.getByTestId('pdf-fit-width')).toHaveAttribute('aria-pressed', 'true');
+	await userEvent.keyboard('{Escape}');
+	await expect.element(screen.getByTestId('pdf-zoom')).toHaveFocus();
 });
 
 test('text_layer_geometry_scales_with_zoom', async () => {
@@ -148,7 +155,8 @@ test('text_layer_geometry_scales_with_zoom', async () => {
 			?.getBoundingClientRect().width ?? 0;
 	await expect.poll(width, { timeout: 10_000 }).toBeGreaterThan(0);
 	const before = width();
-	await screen.getByRole('button', { name: 'Zoom in' }).click();
+	await screen.getByTestId('pdf-zoom').click();
+	await page.getByRole('button', { name: 'Zoom in' }).click();
 	await expect.element(screen.getByTestId('pdf-zoom')).toHaveTextContent('125%');
 	await expect.poll(() => width() / before, { timeout: 10_000 }).toBeCloseTo(1.25, 1);
 });

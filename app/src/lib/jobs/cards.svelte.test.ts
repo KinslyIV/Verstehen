@@ -228,7 +228,10 @@ test.each([undefined, 404, 409, 500])('jobs_panel_end_states_%s', async (status)
 		finish();
 		if (status === 500) {
 			await expect.element(screen.getByText('Abort failed — try again')).toBeVisible();
-			await expect.element(screen.getByTestId('job-end')).toBeDisabled();
+			await expect.element(screen.getByTestId('job-end')).toBeEnabled();
+			vi.mocked(api.abortJob).mockResolvedValueOnce(undefined);
+			await screen.getByTestId('job-end').click();
+			await expect.element(screen.getByTestId('job-row')).not.toBeInTheDocument();
 		} else {
 			await expect.element(screen.getByTestId('job-row')).not.toBeInTheDocument();
 		}

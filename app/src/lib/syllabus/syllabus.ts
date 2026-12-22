@@ -35,7 +35,7 @@ export const STATUS_META: Record<
 	done: {
 		label: 'Done',
 		glyph: '✓',
-		badgeClass: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+		badgeClass: 'border-success/35 bg-success/10 text-success'
 	},
 	skipped: {
 		label: 'Skipped',
@@ -47,11 +47,11 @@ export const STATUS_META: Record<
 export const PRIORITY_META: Record<BlockPriority, { label: string; badgeClass: string }> = {
 	high: {
 		label: 'High',
-		badgeClass: 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+		badgeClass: 'border-destructive/35 bg-destructive/10 text-destructive'
 	},
 	medium: {
 		label: 'Medium',
-		badgeClass: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+		badgeClass: 'border-warning/35 bg-warning/10 text-warning'
 	},
 	low: {
 		label: 'Low',
@@ -62,15 +62,15 @@ export const PRIORITY_META: Record<BlockPriority, { label: string; badgeClass: s
 export const COVERAGE_META: Record<CoverageStatus, { label: string; badgeClass: string }> = {
 	covered: {
 		label: 'Covered',
-		badgeClass: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+		badgeClass: 'border-success/35 bg-success/10 text-success'
 	},
 	partial: {
 		label: 'Partial',
-		badgeClass: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+		badgeClass: 'border-warning/35 bg-warning/10 text-warning'
 	},
 	missing: {
 		label: 'Missing',
-		badgeClass: 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+		badgeClass: 'border-destructive/35 bg-destructive/10 text-destructive'
 	}
 };
 

@@ -1,10 +1,9 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { TriangleAlert } from '@lucide/svelte';
 	import type { PreviewKind } from '#lib/api/client.js';
-	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { cn } from '#lib/utils.js';
-	import CopyPathButton from './copy-path-button.svelte';
 	import FileIcon from './file-icon.svelte';
+	import TreeRowMenu from './tree-row-menu.svelte';
 
 	let {
 		path,
@@ -13,10 +12,11 @@
 		depth,
 		active,
 		disabled = false,
+		missing = false,
 		isRoot = false,
 		onopen,
 		oneditnote,
-		trailing
+		ondetach
 	}: {
 		path: string;
 		name: string;
@@ -24,47 +24,42 @@
 		depth: number;
 		active: boolean;
 		disabled?: boolean;
+		missing?: boolean;
 		isRoot?: boolean;
 		onopen: (path: string) => void;
 		/** Adds **Edit in Notes** to Markdown files shown in the Files viewer. */
 		oneditnote?: (path: string) => void;
-		trailing?: Snippet;
+		/** Adds destructive **Detach** to own attached root files. */
+		ondetach?: () => void;
 	} = $props();
 </script>
 
-{#snippet row()}
+<TreeRowMenu
+	{path}
+	{name}
+	{active}
+	testId="file-row"
+	oneditnote={oneditnote && kind === 'markdown' && !disabled ? () => oneditnote(path) : undefined}
+	{ondetach}
+>
 	<button
 		type="button"
-		class={cn(
-			'flex min-w-0 flex-1 items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-accent',
-			active && 'bg-accent text-foreground'
-		)}
-		style:padding-left="{depth * 12 + 6}px"
-		title={path}
+		class="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md py-1.5 pr-1.5 text-left text-[13px] leading-5 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-60 coarse:min-h-11"
+		style:padding-left="{depth * 12 + 24}px"
 		{disabled}
 		aria-current={active ? 'true' : undefined}
 		onclick={() => onopen(path)}
 	>
-		<FileIcon {kind} />
+		<FileIcon {kind} class={active ? 'text-foreground' : undefined} />
 		<span class={cn('truncate', isRoot && 'font-medium')}>{name}</span>
 	</button>
-{/snippet}
-
-<div class="group flex items-center" data-testid="file-row">
-	{#if oneditnote && kind === 'markdown'}
-		<ContextMenu.Root>
-			<ContextMenu.Trigger class="flex min-w-0 flex-1">{@render row()}</ContextMenu.Trigger>
-			<ContextMenu.Content data-testid="file-context-menu">
-				<ContextMenu.Item onclick={() => oneditnote(path)}>Edit in Notes</ContextMenu.Item>
-			</ContextMenu.Content>
-		</ContextMenu.Root>
-	{:else}
-		{@render row()}
+	{#if missing}
+		<span
+			class="flex shrink-0 items-center gap-1 px-1 text-xs font-normal text-destructive"
+			title="Missing on disk"
+		>
+			<TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+			<span>Missing</span>
+		</span>
 	{/if}
-	<CopyPathButton
-		{path}
-		{name}
-		class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 coarse:opacity-100"
-	/>
-	{@render trailing?.()}
-</div>
+</TreeRowMenu>

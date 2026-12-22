@@ -1,5 +1,6 @@
 <script lang="ts">
 	import {
+		ChevronDown,
 		ArrowDown,
 		ArrowUp,
 		ListTree,
@@ -10,6 +11,7 @@
 		Search,
 		X
 	} from '@lucide/svelte';
+	import { Popover } from 'bits-ui';
 	import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 	import { tick, untrack } from 'svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -474,7 +476,7 @@
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
 		bind:this={root}
-		class="flex h-full min-h-0 flex-col outline-none"
+		class="@container/pdf flex h-full min-h-0 flex-col outline-none"
 		role="region"
 		aria-label="PDF viewer"
 		tabindex="-1"
@@ -482,86 +484,134 @@
 		data-page={currentPage}
 		{onkeydown}
 	>
-		<div class="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1 text-xs">
-			<input
-				class="h-6 w-10 rounded-sm border bg-transparent px-1 text-center"
-				aria-label="Page number"
-				data-testid="pdf-page-input"
-				inputmode="numeric"
-				value={currentPage}
-				onchange={commitPageInput}
-			/>
-			<span class="text-muted-foreground">/ {numPages}</span>
-			<span class="mx-1 h-4 w-px bg-border"></span>
-			<Button
-				variant={fitting ? 'secondary' : 'ghost'}
-				size="xs"
-				data-testid="pdf-fit-width"
-				onclick={() => void setScale(fitScale(), true)}
-			>
-				Fit width
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-xs"
-				aria-label="Zoom out"
-				onclick={() => void setScale(zoomOut(scale), false)}
-			>
-				<Minus aria-hidden="true" />
-			</Button>
-			<span class="w-10 text-center tabular-nums" data-testid="pdf-zoom">
-				{Math.round(scale * 100)}%
-			</span>
-			<Button
-				variant="ghost"
-				size="icon-xs"
-				aria-label="Zoom in"
-				onclick={() => void setScale(zoomIn(scale), false)}
-			>
-				<Plus aria-hidden="true" />
-			</Button>
-			<span class="mx-1 h-4 w-px bg-border"></span>
-			<Button
-				variant={outlineOpen ? 'secondary' : 'ghost'}
-				size="icon-xs"
-				aria-label="Outline"
-				aria-pressed={outlineOpen}
-				disabled={!outline.length}
-				data-testid="pdf-outline-toggle"
-				onclick={() => (outlineOpen = !outlineOpen)}
-			>
-				<ListTree aria-hidden="true" />
-			</Button>
+		<div
+			class="flex shrink-0 flex-wrap items-center gap-1 border-b p-1.5 text-[13px] text-muted-foreground"
+			data-testid="pdf-toolbar"
+		>
+			<div class="flex items-center gap-1.5">
+				{#if outline.length}
+					<Button
+						variant={outlineOpen ? 'secondary' : 'ghost'}
+						size="icon-sm"
+						aria-label="Outline"
+						title="Document outline"
+						aria-pressed={outlineOpen}
+						data-testid="pdf-outline-toggle"
+						onclick={() => (outlineOpen = !outlineOpen)}
+					>
+						<ListTree aria-hidden="true" />
+					</Button>
+				{/if}
+				<input
+					class="h-8 w-11 rounded-md border border-input bg-background px-1 text-center text-foreground tabular-nums coarse:h-11"
+					aria-label="Page number"
+					title="Go to page"
+					data-testid="pdf-page-input"
+					inputmode="numeric"
+					value={currentPage}
+					onchange={commitPageInput}
+				/>
+				<span class="mr-1 whitespace-nowrap tabular-nums">/ {numPages}</span>
+			</div>
+			<Popover.Root>
+				<Popover.Trigger>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							variant="ghost"
+							size="sm"
+							class="gap-1 px-2 text-[13px] tabular-nums"
+							title="Zoom and display"
+							aria-label="Zoom and display"
+							data-testid="pdf-zoom"
+						>
+							{Math.round(scale * 100)}%<ChevronDown class="size-3.5" />
+						</Button>
+					{/snippet}
+				</Popover.Trigger>
+				<Popover.Portal>
+					<Popover.Content
+						sideOffset={6}
+						collisionPadding={8}
+						aria-label="PDF display"
+						class="z-50 w-48 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg outline-none"
+					>
+						<div class="mb-1 flex items-center justify-between border-b pb-1.5">
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								aria-label="Zoom out"
+								title="Zoom out"
+								onclick={() => void setScale(zoomOut(scale), false)}
+							>
+								<Minus aria-hidden="true" />
+							</Button>
+							<Button
+								variant="ghost"
+								size="sm"
+								title="Reset zoom to 100%"
+								aria-label="Reset zoom"
+								onclick={() => void setScale(1, false)}
+							>
+								{Math.round(scale * 100)}%
+							</Button>
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								aria-label="Zoom in"
+								title="Zoom in"
+								onclick={() => void setScale(zoomIn(scale), false)}
+							>
+								<Plus aria-hidden="true" />
+							</Button>
+						</div>
+						<Button
+							class="w-full justify-start"
+							variant={fitting ? 'secondary' : 'ghost'}
+							size="sm"
+							aria-pressed={fitting}
+							data-testid="pdf-fit-width"
+							onclick={() => void setScale(fitScale(), true)}
+						>
+							Fit width
+						</Button>
+						<Button
+							class="mt-1 w-full justify-start"
+							variant={invert ? 'secondary' : 'ghost'}
+							size="sm"
+							aria-pressed={invert}
+							data-testid="pdf-invert"
+							onclick={toggleInvert}
+						>
+							<Moon aria-hidden="true" />Invert colors
+						</Button>
+					</Popover.Content>
+				</Popover.Portal>
+			</Popover.Root>
 			<Button
 				variant={searchOpen ? 'secondary' : 'ghost'}
-				size="icon-xs"
+				size="icon-sm"
 				aria-label="Search"
+				title="Find in PDF (Ctrl+F)"
 				aria-pressed={searchOpen}
 				data-testid="pdf-search-toggle"
 				onclick={() => (searchOpen ? closeSearch() : void openSearch())}
 			>
 				<Search aria-hidden="true" />
 			</Button>
-			<Button
-				variant={invert ? 'secondary' : 'ghost'}
-				size="icon-xs"
-				aria-label="Invert colors"
-				aria-pressed={invert}
-				data-testid="pdf-invert"
-				onclick={toggleInvert}
-			>
-				<Moon aria-hidden="true" />
-			</Button>
 			{#if onaskpage}
 				<Button
-					class="ml-auto"
-					variant="outline"
-					size="xs"
+					class="ml-auto gap-1.5 px-2 text-[13px]"
+					variant="secondary"
+					size="sm"
+					title="Ask about page {currentPage}"
 					data-testid="pdf-ask-page"
 					disabled={!canAskPage}
 					onclick={() => onaskpage(currentPage)}
 				>
-					<MessageSquarePlus aria-hidden="true" />Ask p. {currentPage}
+					<MessageSquarePlus aria-hidden="true" /><span class="@max-xs/pdf:sr-only">
+						Ask p. {currentPage}
+					</span>
 				</Button>
 			{/if}
 		</div>
@@ -570,7 +620,7 @@
 				<input
 					bind:this={searchInput}
 					bind:value={query}
-					class="h-6 min-w-0 flex-1 rounded-sm border bg-transparent px-2"
+					class="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-[13px] coarse:h-11"
 					aria-label="Search in PDF"
 					placeholder="Search in PDF"
 					data-testid="pdf-search-input"
@@ -585,6 +635,7 @@
 				<Button
 					variant="ghost"
 					size="icon-xs"
+					title="Previous match"
 					aria-label="Previous match"
 					onclick={() => stepSearch(-1)}
 				>
@@ -593,20 +644,27 @@
 				<Button
 					variant="ghost"
 					size="icon-xs"
+					title="Next match"
 					aria-label="Next match"
 					onclick={() => stepSearch(1)}
 				>
 					<ArrowDown aria-hidden="true" />
 				</Button>
-				<Button variant="ghost" size="icon-xs" aria-label="Close search" onclick={closeSearch}>
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					title="Close search"
+					aria-label="Close search"
+					onclick={closeSearch}
+				>
 					<X aria-hidden="true" />
 				</Button>
 			</div>
 		{/if}
-		<div class="flex min-h-0 flex-1">
+		<div class="flex min-h-0 flex-1 @max-[520px]/pdf:flex-col">
 			{#if outlineOpen}
 				<aside
-					class="w-52 shrink-0 overflow-y-auto border-r p-2"
+					class="shrink-0 overflow-auto bg-sidebar/60 p-2 @max-[520px]/pdf:max-h-[35%] @max-[520px]/pdf:border-b @min-[520px]/pdf:w-48 @min-[520px]/pdf:border-r"
 					aria-label="Outline"
 					data-testid="pdf-outline"
 				>

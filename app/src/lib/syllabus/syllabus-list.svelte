@@ -57,7 +57,7 @@
 							<span class="text-sm font-medium text-foreground">{block.title}</span>
 							{#if block.optional}
 								<span
-									class="rounded border border-dashed px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground uppercase"
+									class="rounded border border-dashed px-1.5 py-0.5 text-xs font-medium text-muted-foreground uppercase"
 								>
 									Optional
 								</span>
@@ -65,7 +65,7 @@
 							{#if priority}
 								<span
 									class={cn(
-										'rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase',
+										'rounded border px-1.5 py-0.5 text-xs font-medium',
 										priority.badgeClass
 									)}
 								>
@@ -75,7 +75,7 @@
 							{#if coverage}
 								<span
 									class={cn(
-										'rounded border px-1.5 py-0.5 text-[10px] font-medium',
+										'rounded border px-1.5 py-0.5 text-xs font-medium',
 										COVERAGE_META[coverage.status].badgeClass
 									)}
 								>

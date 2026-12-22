@@ -25,6 +25,6 @@
 		focused && 'ring-2 ring-primary/60'
 	)}
 >
-	<div class="mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">Problem</div>
+	<div class="mb-1 text-xs font-medium text-muted-foreground">Problem</div>
 	<div data-source-entry-id={entryId}><ToolContent content={statement} /></div>
 </div>
