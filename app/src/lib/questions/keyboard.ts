@@ -106,3 +106,8 @@ const DRAWER = '[data-slot="sidebar"][data-mobile="true"]:not([data-state="close
 export function hasOpenOverlay({ ignoreDrawer = false } = {}): boolean {
 	return !!document.querySelector((ignoreDrawer ? OVERLAYS : [...OVERLAYS, DRAWER]).join(', '));
 }
+
+/** True when `element` sits inside an `inert` subtree, such as a hidden lesson behind a tool. */
+export function isInert(element: Element | null | undefined): boolean {
+	return !!element?.closest('[inert]');
+}

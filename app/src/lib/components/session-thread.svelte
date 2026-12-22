@@ -23,7 +23,7 @@
 	import MalformedQuestion from '#lib/questions/malformed-question.svelte';
 	import AbortTurnDialog from '#lib/questions/abort-turn-dialog.svelte';
 	import { answeredQuestions } from '#lib/questions/answer-presentation.js';
-	import { escAbortTarget, hasOpenOverlay } from '#lib/questions/keyboard.js';
+	import { escAbortTarget, hasOpenOverlay, isInert } from '#lib/questions/keyboard.js';
 	import { forwardDockWheel } from '#lib/session/dock-wheel.js';
 	import { onAndroidBack } from '#lib/session/android-back.js';
 	import TurnMinimap from '#lib/session/turn-minimap.svelte';
@@ -286,6 +286,7 @@
 			event.isComposing ||
 			event.repeat ||
 			controller.isCode ||
+			isInert(lesson) ||
 			isTerminalFocused(event.target)
 		)
 			return;
@@ -313,7 +314,7 @@
 
 	/** Android Back folds an open dock first so the learner can read the lesson, then asks to abort. */
 	function handleAndroidBack(): boolean {
-		if (controller.isCode) return false;
+		if (controller.isCode || isInert(lesson)) return false;
 		if (
 			dockCardOpen &&
 			!abortTarget &&

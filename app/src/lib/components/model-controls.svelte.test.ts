@@ -34,31 +34,19 @@ beforeEach(() => {
 const menu = () => page.getByRole('group', { name: 'Model menu' });
 const scope = () => page.getByTestId('model-scope');
 
-test('main_in_a_session_changes_only_that_session_until_used_for_new_sessions', async () => {
+test('main_in_a_session_changes_only_that_session_with_no_default_button', async () => {
 	const onpick = vi.fn();
 	await render(ModelControls, { pick: mainPick, sessionId: 's1', onpick });
 	await page.getByRole('button', { name: 'Choose model' }).click();
 	await expect.element(scope()).toHaveTextContent('This session only');
 	await expect
-		.element(menu().getByRole('button', { name: 'Used for new sessions' }))
-		.toBeDisabled();
+		.element(menu().getByRole('button', { name: /for new sessions/ }))
+		.not.toBeInTheDocument();
 	await menu().getByRole('button', { name: 'High', exact: true }).click();
 	const high = { ...mainPick, thinking_level: 'high' as const };
 	expect(api.setSessionModel).toHaveBeenCalledWith('s1', high);
 	expect(onpick).toHaveBeenCalledWith(high);
 	expect(api.setDefaultModel).not.toHaveBeenCalled();
-});
-
-test('use_for_new_sessions_saves_the_main_pick_as_the_default', async () => {
-	const pick = { ...mainPick, thinking_level: 'high' as const };
-	await render(ModelControls, { pick, onpick: vi.fn() });
-	await page.getByRole('button', { name: 'Choose model' }).click();
-	await expect.element(scope()).toHaveTextContent('This new session only');
-	await menu().getByRole('button', { name: 'Use for new sessions' }).click();
-	expect(api.setDefaultModel).toHaveBeenCalledWith(pick);
-	await expect
-		.element(menu().getByRole('button', { name: 'Used for new sessions' }))
-		.toBeDisabled();
 });
 
 test('cheap_and_vision_in_the_composer_save_for_every_session', async () => {

@@ -16,7 +16,7 @@
 	import RevertButton from '#lib/session/revert-button.svelte';
 	import ReferenceChips from '#lib/references/reference-chips.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import { isPlainEnterOutsideFields } from '#lib/questions/keyboard.js';
+	import { isInert, isPlainEnterOutsideFields } from '#lib/questions/keyboard.js';
 	import {
 		ComposerImages,
 		dragOverFiles,
@@ -97,8 +97,10 @@
 		if (focusToken > 0) input?.focus({ preventScroll: true });
 	});
 
+	let root: HTMLElement | undefined;
+
 	function windowEnter(event: KeyboardEvent) {
-		if (!offersNext || !isPlainEnterOutsideFields(event)) return;
+		if (!offersNext || isInert(root) || !isPlainEnterOutsideFields(event)) return;
 		event.preventDefault();
 		onnext?.();
 	}
@@ -124,7 +126,7 @@
 	</button>
 {/snippet}
 
-<div class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-0 max-md:px-3">
+<div bind:this={root} class="mx-auto w-full max-w-3xl shrink-0 px-6 pt-2 pb-0 max-md:px-3">
 	{#if queuedSteers.length}<div
 			data-testid="queued-steers"
 			class="flex flex-col items-end gap-0.5 pr-4 pb-1"

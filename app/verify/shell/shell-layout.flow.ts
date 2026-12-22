@@ -56,6 +56,16 @@ test('shell-layout', async ({ page, request }) => {
 	await expect(panel.getByRole('tab', { name: 'Files' })).toBeFocused();
 	await expect(panel.getByRole('tab', { name: 'Activity' })).toHaveCount(0);
 	await expect(panel.getByTestId('files-empty')).toBeVisible();
+	await panel.getByTestId('move-to-main').click();
+	await expect(page.getByTestId('main-tab-screen').getByTestId('files-empty')).toBeVisible();
+	await expect(page.getByTestId('main-tab-badge')).toHaveText('Files');
+	await expect(panel.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
+	await page.screenshot({
+		path: test.info().outputPath('files-in-main-notes-right.png'),
+		animations: 'disabled'
+	});
+	await page.getByTestId('main-return-lesson').click();
+	await expect(page.getByTestId('main-tab-screen')).toHaveCount(0);
 	await panel.getByRole('tab', { name: 'Plan' }).click();
 	await expect(panel.getByRole('tabpanel', { name: 'Plan' })).toContainText('opening questions');
 	await page.getByRole('button', { name: 'Toggle right panel' }).press('Enter');
@@ -95,7 +105,11 @@ test('shell-layout', async ({ page, request }) => {
 	expect(scrollbarWidth).toBe('6px');
 	await page.getByTestId('session-search').focus();
 	await page.keyboard.press('Tab');
+	await expect(page.getByTestId('sidebar-add-folder')).toBeFocused();
+	await page.keyboard.press('Tab');
 	await expect(page.getByTestId('session-kind-filter')).toBeFocused();
+	await page.keyboard.press('Shift+Tab');
+	await expect(page.getByTestId('sidebar-add-folder')).toBeFocused();
 	await page.keyboard.press('Shift+Tab');
 	await expect(page.getByTestId('session-search')).toBeFocused();
 	await page.screenshot({

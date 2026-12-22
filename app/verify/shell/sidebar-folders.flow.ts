@@ -153,6 +153,16 @@ test('sidebar-folders', async ({ page, request }) => {
 	await expect(page.getByRole('button', { name: 'Pair', exact: true })).toHaveCount(0);
 	await expect.poll(async () => (await organization()).folders).toEqual([]);
 	await expect(geometryLink).toBeVisible();
+});
+
+test('sidebar folder menus move and start sessions', async ({ page, request }) => {
+	const geometry = await createSession(request, 'Geometry proofs');
+	const organization = async () =>
+		(await (await request.get('/api/graph/sources')).json()).organization;
+	const folderRow = (id: string) => page.getByTestId(`sidebar-folder-row-${id}`);
+	const folderButton = (name: string) => page.getByRole('button', { name, exact: true });
+	const folderMenu = (name: string) => folderButton(name).click({ button: 'right' });
+	const geometryLink = page.getByRole('link', { name: /Geometry proofs/ });
 
 	// Move to folder works from the session menu, with No folder to move back out.
 	const inboxId = (
@@ -162,7 +172,7 @@ test('sidebar-folders', async ({ page, request }) => {
 			})
 		).json()
 	).created_folder_id;
-	await page.reload();
+	await page.goto('/session/new');
 	await expect(folderRow(inboxId)).toBeVisible();
 	await geometryLink.click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'Move to folder' }).click();
