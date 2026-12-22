@@ -58,11 +58,11 @@
 			data-fill={fill.toFixed(2)}
 			aria-label="Extraction coverage"
 			title="How much of this session isn't mapped yet"
-			class="relative flex size-5 shrink-0 cursor-pointer items-center justify-center transition-opacity hover:opacity-80"
+			class="relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-accent coarse:size-11"
 		>
 			<svg
 				viewBox="0 0 16 16"
-				class="size-full {coverage.running ? 'animate-pulse' : ''}"
+				class="size-5 {coverage.running ? 'animate-pulse' : ''}"
 				aria-hidden="true"
 			>
 				<circle cx="8" cy="8" r="6" fill="none" stroke-width="2.5" class="stroke-border" />

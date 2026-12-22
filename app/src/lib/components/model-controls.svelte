@@ -116,6 +116,13 @@
 			event.preventDefault();
 			void opened(true);
 		} else if (event.shiftKey && event.key === 'Tab') {
+			const target = event.target;
+			if (
+				!(target instanceof HTMLElement) ||
+				!target.isContentEditable ||
+				!target.closest('[data-model-shortcuts]')
+			)
+				return;
 			const model = modelFor(catalog, main);
 			if (!main || !model?.thinking_levels?.length || busy) return;
 			event.preventDefault();
@@ -138,7 +145,8 @@
 					aria-label={label ?? 'Choose model'}
 					variant="ghost"
 					size="sm"
-					class="max-w-full rounded-md text-xs text-muted-foreground"
+					title={shortcuts ? 'Choose model (Ctrl+K)' : undefined}
+					class="max-w-full rounded-md px-2 text-[13px] text-muted-foreground"
 				>
 					<span class="truncate">
 						{modelLabel(catalog, initialTab === 'strong' ? main : catalog?.slots[initialTab])}

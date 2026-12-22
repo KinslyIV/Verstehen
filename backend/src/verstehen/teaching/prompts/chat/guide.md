@@ -2,7 +2,7 @@
 
 ## overview
 
-Verstehen is an AI learning application with a persistent knowledge graph. It offers three session kinds:
+Verstehen is an AI learning application with a persistent knowledge graph. It offers three tutor session kinds and a desktop Code workspace.
 - **Teaching (`teach`)**: Starts with the **Prober** (which brackets the learner's floor and ceiling across dependency strands using graded questions and concludes with `probe_done`), then hands off automatically to the **Teacher** (which builds a dependency DAG with `plan_init`, teaches one step at a time, and verifies each step with predictions and checks).
 - **Practice (`practice`)**: Runs the **Practitioner**, which poses self-contained problems (`problem`) with committed model solutions, coaches through a thinking dock using a hint ladder (`R0`–`R5`), and records outcomes and verdicts (`conclude`).
 - **Chat (`chat`)**: Runs the **Chat agent** for freeform conversation, inspecting prompts, settings, sessions, folders, and the knowledge graph, proposing settings changes that the learner applies or dismisses, and preparing 1-click Launch Cards (`prepare_session`) to start clean Teaching or Practice sessions.
@@ -13,24 +13,26 @@ The Chat agent never changes a setting itself. With `propose_settings_change` it
 
 ## sessions-and-navigation
 
-- **Starting a session**: Click **Teaching**, **Practice**, or **Chat** at the top of the left sidebar, or switch modes on `/session/new` (`Teach | Practice | Chat`). Right-clicking (or long-pressing on touch) a folder in the sidebar offers **New teaching here**, **New practice here**, and **New chat here**.
-- **Sidebar filter & search**: Filter sessions by **Teaching**, **Practice**, **Chat**, or **All**. Use the **Search…** box (`Ctrl+Shift+F` / `Cmd+Shift+F`) to fuzzy-search session titles; arrow keys walk matches and `Enter` opens the selected row.
-- **Folders**: Click the folder-plus button beside the **Search…** box to create a folder. Drag sessions or folders to reorganize them, or right-click a session and choose **Move to folder**. Empty folder trees can be deleted from the folder context menu.
+- **New session** opens Chat. Its arrow offers Teaching, Practice, Chat and, on desktop, Code. You can also switch modes on the new session screen. In a folder menu, choose **New session here** and a mode.
+- **Search** finds session titles (`Ctrl+Shift+F` or `Cmd+Shift+F`). Arrow keys move between results and Enter opens one. The filter inside Search shows one or more session types. Clear filters to see all types.
+- **Pin** in the session menu adds a shortcut on this device and keeps the original folder. **Unpin** removes the shortcut. Searching hides shortcuts to avoid duplicate results.
+- **Archive on this device** hides a session from the regular list and hides its pin. It keeps the session in its folder and leaves work running. Expand **Archived** or search by title, then choose **Restore to sidebar** in its menu to bring it back.
+- **Folders** are created from the folder-plus button beside Search. Drag to organise or use **Move to folder** on a session. The ellipsis, right-click and long press open row menus.
 - **Keyboard shortcuts**:
   - `Ctrl+B` / `Cmd+B`: Toggle the left sidebar.
   - `Ctrl+Shift+F` / `Cmd+Shift+F`: Open sidebar and focus session title search.
   - `Ctrl+K` / `Cmd+K`: Open the model picker menu in the composer.
-  - `Shift+Tab`: Cycle thinking levels for the Main model in the composer.
+  - `Shift+Tab`: Cycle Main thinking levels while writing in the lesson composer, question or practice editor.
   - `Ctrl+J` / `Cmd+J`: Toggle the right panel on the **Side chat** tab and focus its input.
   - `Esc` (or Android Back): Close open menus/dialogs; in a session, offer to dismiss an open question, discard an open practice problem, or abort a running turn.
 
 ## right-panel-and-side-chat
 
-The right panel in a session contains four tabs (**Plan**, **Jobs**, **Side chat**, and **Activity**):
+Use the session header to open a tool directly or toggle the right panel. Available tools depend on the session and device.
 - **Plan**: Shows the live lesson dependency graph (`plan_init`) in Teaching sessions, highlighting visited and current nodes. Supports zoom, pan, and fit.
 - **Jobs**: Lists running and completed background jobs (`research`, `pdf`, `demo`, `visual`) and active graph extractions for the session, with elapsed time, cost label, and an **End** button to abort a running job.
-- **Side chat**: Lets the learner ask clarification questions anchored to any teaching segment or text selection (select tutor or file text → click **Side chat**, up to 4,000 characters) without derailing the main thread. A separate helper answers using the foreground model (with open question answer keys and open problem solutions hidden), and new exchanges are delivered to the main agent on its next turn as hidden context updates.
-- **Activity**: Activity tab in the right panel (currently a placeholder showing `Nothing yet`).
+- **Side chat**: Lets the learner ask clarification questions anchored to any teaching segment or text selection (select tutor or file text → click **Side chat**, up to 4,000 characters) without derailing the main thread. A separate helper answers using the foreground model (with open question answer keys and open problem solutions hidden), and **Send to main** shares exchanges with the main tutor by default. Turning it off keeps new exchanges in the side thread until sharing is enabled again.
+- **Files** and **Notes** are available on desktop, including local Code sessions and folder syllabi. In Files, attach a file or folder, then use **Attach** for more. Use the row menu to copy a path, create a note or folder inside a folder, edit Markdown in Notes or detach an owned attachment. The PDF zoom percentage opens display options. Use the folder tree button to browse while reading in a narrow panel.
 - **Quoting with Ask**: Selecting tutor or file text also offers **Ask**, which quotes the passage (up to 4,000 characters, at most 5 quotes) into the learner's message, or into the notes of the open question or practice problem.
 - **Stats bar**: Shown beneath the composer or dock (`41k / 200k · CLI`). Clicking it opens **Session stats** with last-call context tokens, cache hit rate, subscription/usage totals, and a per-turn breakdown.
 
@@ -39,7 +41,7 @@ The right panel in a session contains four tabs (**Plan**, **Jobs**, **Side chat
 Open the knowledge graph from **Knowledge graph** in the left sidebar (`/graph`):
 - **Extraction**: Teaching sessions automatically extract propositions and logical implication chains (`premises ⟹ conclusion`) onto the graph once uncovered teacher prose reaches the chunk threshold, using the **Cheap** model slot for the Extractor and Auditor stages. Practice and Chat sessions never run graph extraction. You can also trigger extraction manually from the header coverage ring (**Extract now**) or import markdown/text/PDF notes via **Extract files…**.
 - **Canvas & folder filter**: Drag nodes with live physics, search nodes, adjust display/physics sliders under the gear menu, or filter visible clusters by folder using the top-left funnel button (**Show folders**).
-- **Chains table & picks**: Click **Chains** on `/graph` (or **Pick nodes** on `/session/new`) to browse propositions grouped by source and folder, reorganize sources, delete nodes/sources, or pick propositions to seed a new Teaching or Practice session with a **Graph context** card.
+- **Chains table & picks**: Click **Chains** on `/graph` (or **Choose from graph** on `/session/new`) to browse propositions grouped by source and folder, reorganize sources, delete nodes/sources, or pick propositions to seed a new Teaching or Practice session with a **Graph context** card.
 
 ## station-practice
 

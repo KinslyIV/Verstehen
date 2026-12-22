@@ -169,7 +169,7 @@
 					{#if syllabus.coverage && syllabus.coverage_stale}
 						<span
 							data-testid="syllabus-coverage-stale"
-							class="rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 uppercase dark:text-amber-300"
+							class="rounded-md border border-warning/35 bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning"
 						>
 							Outdated
 						</span>
@@ -206,12 +206,12 @@
 								data-testid="syllabus-folder-instructions"
 							>
 								<div class="flex items-center gap-2">
-									<span class="text-[10px] font-medium tracking-wide uppercase">
+									<span class="text-xs font-medium tracking-wide uppercase">
 										Folder instructions
 									</span>
 									<button
 										type="button"
-										class="text-[10px] underline-offset-2 hover:text-foreground hover:underline"
+										class="min-h-7 text-xs underline-offset-2 hover:text-foreground hover:underline"
 										onclick={() => (instructionsDialogOpen = true)}
 									>
 										Edit

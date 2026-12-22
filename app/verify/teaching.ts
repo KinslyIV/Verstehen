@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect } from './fixtures';
 
 export function planPanel(page: Page) {
-	return page.getByRole('complementary', { name: 'Plan and activity' });
+	return page.getByRole('complementary', { name: 'Session tools' });
 }
 
 export async function waitForPlan(page: Page) {

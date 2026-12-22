@@ -14,6 +14,19 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Workspace UX ([walkthrough](plans/workspace-ux.md))**
+
+- The user delegated the interaction design. The new session screen groups the mode and input
+  and waits for a session before offering tools. Removing the empty Activity placeholder makes
+  room for the working tools. The desktop panel starts at 34% when there is no saved width.
+- Each Files or Notes row has one menu, also available on right-click. This costs a click for a
+  mouse user copying a path or creating a folder, and leaves room to identify the target first.
+  Below 560 px, opening a document gives it the whole panel width. Browse brings the tree back
+  without changing the saved wide layout. PDF zoom, fit and inversion share a popover.
+- One shared density with larger buttons, a quieter sidebar and less saturated status colours
+  keeps both themes consistent without another setting. Choosing a wrong answer still has a
+  visible label and icon. The learning loop, model permissions and stored session data are unchanged.
+
 **Folder Syllabus ([plan](plans/folder-syllabus.md)):**
 
 - **Built into Verstehen and attached to sidebar folders** (`folder_syllabi` table, migration
@@ -645,7 +658,7 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **In-app document tree & viewer (Step 1, implemented, PR #64; extended to Code sessions & Copy path):**
   Verstehen-only (LearnHarness has only composer path chips/paperclip and agent file/PDF tools, with
   no attached file tree or in-app document viewer). Teaching, Practice, Chat, and local desktop Code
-  sessions gain a desktop-only `Files` tab in the right panel (widened to max 65%), live
+  sessions gain a desktop-only `Files` tab in the right panel (up to 80% on desktop), live
   laptop-only attached folders and individual files stored in local SQLite (`session_files`, never
   synced) with persisted open tabs and reading position, embedded PDF.js / Markdown / code / image
   viewers, and **Copy path** on every attached, inherited, subfolder, and file row (plus the folder
@@ -744,6 +757,19 @@ alternative, and the consequence, until the user reviews them at the end of the 
   session. LH's protected locations cover none of these.
 
 ### Frontend
+
+- **Archive on this device** removes a session from the regular list and hides its pin.
+  LearnHarness has no equivalent sidebar archive. A manual, reversible local action keeps
+  the learner in control and avoids a sync protocol change. Search includes archived matches.
+  Restore brings back the folder placement and any pin. Archive never cancels a turn, closes
+  a terminal, dismisses a question, or removes session, syllabus or graph data.
+- **Shift+Tab** cycles thinking levels in the lesson composer and in question and practice
+  editors. LearnHarness handles it from any focus. Restricting the shortcut lets people
+  move backwards through sidebar and panel controls without changing the model setting.
+- **Pinned session shortcuts** are device-local. LearnHarness orders by activity and search score.
+  A pin keeps the original row, folder context and activity order intact. A move or a synced pin
+  would change shared organisation or require a new protocol. Search hides shortcuts, type
+  filters apply to them, and unpinning or deleting a session locally removes its shortcut.
 
 - **Pele renders Mermaid fences.** LH uses Mermaid.js. Verstehen keeps the same fence syntax and
   uses Pele's layout and CSS theming. Layout and handling of some Mermaid syntax can differ.

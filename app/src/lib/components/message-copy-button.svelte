@@ -34,7 +34,7 @@
 	onclick={() => void copy()}
 >
 	{#if copied}
-		<Check class="size-3.5 text-emerald-500" aria-hidden="true" />
+		<Check class="size-3.5 text-success" aria-hidden="true" />
 	{:else}
 		<Copy class="size-3.5" aria-hidden="true" />
 	{/if}

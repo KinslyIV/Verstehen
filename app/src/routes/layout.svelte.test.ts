@@ -227,12 +227,16 @@ test('root_shows_new_session_screen', async () => {
 	const screen = await render(Lesson, { page: Root });
 	await expect.element(screen.getByRole('heading', { name: 'New session' })).toBeVisible();
 	await expect
-		.element(screen.getByText('The teacher will open by probing what you already know.'))
+		.element(
+			screen.getByText(
+				'Start with a topic. Your tutor will ask what you already know, then build a lesson.'
+			)
+		)
 		.toBeVisible();
 });
 
 test('right_panel_starts_closed', async () => {
-	const screen = await render(Lesson);
+	const screen = await render(Lesson, { page: SessionThreadPage });
 	await expect
 		.element(screen.getByRole('button', { name: 'Toggle right panel' }))
 		.toHaveAttribute('aria-expanded', 'false');
@@ -250,7 +254,7 @@ function savedLayoutMatchesPanel(panel: HTMLElement): boolean {
 }
 
 test('right_panel_open_state_and_width_are_remembered', async () => {
-	let screen = await render(Lesson);
+	let screen = await render(Lesson, { page: SessionThreadPage });
 	await screen.getByRole('button', { name: 'Toggle right panel' }).click();
 	await expect.element(screen.getByRole('tab', { name: 'Plan' })).toBeVisible();
 	const panel = () => document.querySelector<HTMLElement>('[data-pane-id="right-panel"]')!;
@@ -262,7 +266,14 @@ test('right_panel_open_state_and_width_are_remembered', async () => {
 	const resizedWidth = panel().getBoundingClientRect().width;
 	await expect.poll(() => savedLayoutMatchesPanel(panel())).toBe(true);
 	await screen.unmount();
-	screen = await render(Lesson);
+	screen = await render(Lesson, { page: Root });
+	await expect.element(screen.getByRole('heading', { name: 'New session' })).toBeVisible();
+	await expect
+		.element(screen.getByRole('button', { name: 'Toggle right panel' }))
+		.not.toBeInTheDocument();
+	await expect.element(screen.getByRole('complementary')).not.toBeInTheDocument();
+	await screen.unmount();
+	screen = await render(Lesson, { page: SessionThreadPage });
 	await expect
 		.element(screen.getByRole('button', { name: 'Toggle right panel' }))
 		.toHaveAttribute('aria-expanded', 'true');
@@ -271,7 +282,7 @@ test('right_panel_open_state_and_width_are_remembered', async () => {
 		.toBeLessThan(2);
 	await screen.getByRole('button', { name: 'Toggle right panel' }).click();
 	await screen.unmount();
-	screen = await render(Lesson);
+	screen = await render(Lesson, { page: SessionThreadPage });
 	await expect
 		.element(screen.getByRole('button', { name: 'Toggle right panel' }))
 		.toHaveAttribute('aria-expanded', 'false');

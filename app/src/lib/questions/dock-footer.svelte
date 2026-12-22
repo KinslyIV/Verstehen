@@ -59,6 +59,7 @@
 			<InputGroup.Button
 				data-testid="dock-attach"
 				aria-label="Attach image"
+				title="Attach image"
 				size="icon-sm"
 				onclick={pickImages}
 			>
@@ -72,6 +73,7 @@
 				variant="ghost"
 				class="text-destructive hover:text-destructive"
 				aria-label="Stop"
+				title="Stop response"
 				onclick={onstop}
 			>
 				<Square class="size-4" />

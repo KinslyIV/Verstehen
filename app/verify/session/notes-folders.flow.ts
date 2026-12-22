@@ -43,11 +43,17 @@ test('notes-folders', async ({ page, request, dataDirectory, projectFolder }, te
 	await treeRow(page, 'groups.md').click();
 	await expect(page.getByRole('tab', { name: 'groups.md', selected: true })).toBeVisible();
 
-	await notesTree(page).getByRole('button', { name: 'New folder in algebra' }).click();
+	await treeRow(page, 'algebra').hover();
+	await notesTree(page).getByRole('button', { name: 'More actions for algebra' }).click();
+	await page.getByRole('menuitem', { name: 'New folder here' }).click();
+	await expect(page.getByTestId('new-entry-input')).toBeFocused();
 	await page.keyboard.type('rings');
 	await page.keyboard.press('Enter');
 	await expect(treeRow(page, 'rings')).toBeVisible();
-	await notesTree(page).getByRole('button', { name: 'New note in rings' }).click();
+	await treeRow(page, 'rings').hover();
+	await notesTree(page).getByRole('button', { name: 'More actions for rings' }).click();
+	await page.getByRole('menuitem', { name: 'New note here' }).click();
+	await expect(page.getByTestId('new-entry-input')).toBeFocused();
 	await page.keyboard.type('ideals');
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('tab', { name: 'ideals.md', selected: true })).toBeVisible();

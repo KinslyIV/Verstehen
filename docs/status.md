@@ -1,9 +1,16 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-21 (folder syllabus).
+> PRs. Last update: 2026-12-22 (workspace UX).
 
 ## Where we are
+
+- **[Workspace UX](plans/workspace-ux.md)** brings session setup into one place, adds device-local
+  pins and a searchable archive, clearable filters, panel shortcuts, and one menu per file or folder.
+  Files and Notes share document tabs and let the reader or editor use the full width in narrow
+  panels. PDF display settings live under the zoom percentage. Both themes, lesson controls and
+  Settings use the revised sizing and contrast. Failed job stop requests can be retried.
+  No migration. See [frontend shell](architecture/frontend-shell.md) and [decisions](decisions.md).
 
 - **[Folder Syllabus](plans/folder-syllabus.md):** any sidebar folder can open its Folder
   View (`/folder/{id}/syllabus` via the folder's Syllabus button or context menu, while clicking

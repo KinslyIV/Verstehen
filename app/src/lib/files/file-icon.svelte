@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { File, FileCode, FileText, FileType, Image } from '@lucide/svelte';
 	import type { PreviewKind } from '#lib/api/client.js';
+	import { cn } from '#lib/utils.js';
 
-	let { kind }: { kind: PreviewKind | null | undefined } = $props();
+	let { kind, class: className }: { kind: PreviewKind | null | undefined; class?: string } =
+		$props();
 	const Icon = $derived(
 		kind === 'pdf'
 			? FileType
@@ -16,4 +18,4 @@
 	);
 </script>
 
-<Icon class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+<Icon class={cn('size-4 shrink-0 text-muted-foreground', className)} aria-hidden="true" />

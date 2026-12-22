@@ -17,8 +17,8 @@
 		surrendered: 'Surrendered'
 	};
 	const tones: Record<string, string> = {
-		solved: 'border-green-600/40 text-green-700 dark:text-green-400',
-		solvedWithHints: 'border-amber-600/40 text-amber-700 dark:text-amber-400',
+		solved: 'border-success/35 text-success',
+		solvedWithHints: 'border-warning/35 text-warning',
 		surrendered: 'border-destructive/40 text-destructive'
 	};
 	const conclusion = $derived(asObject(parseJson(args)) ?? {});
@@ -46,14 +46,12 @@
 		data-testid="conclude-card"
 		class="rounded-xl border bg-card p-4 text-sm text-card-foreground"
 	>
-		<div
-			class="flex items-center gap-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"
-		>
+		<div class="flex items-center gap-2 text-xs font-medium text-muted-foreground">
 			Concluded
 			{#if outcome && labels[outcome]}<span
 					data-testid="conclude-outcome"
 					class={cn(
-						'rounded-md border px-1.5 py-0.5 text-[0.65rem]',
+						'rounded-md border px-1.5 py-0.5 text-xs',
 						tones[outcome] ?? 'text-muted-foreground'
 					)}
 				>
@@ -64,9 +62,7 @@
 		{#if solution}
 			<div class="my-3 border-t"></div>
 			<div data-testid="model-solution">
-				<div class="mb-0.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-					Model solution
-				</div>
+				<div class="mb-0.5 text-xs font-medium text-muted-foreground">Model solution</div>
 				<ToolContent content={solution} />
 			</div>
 		{/if}

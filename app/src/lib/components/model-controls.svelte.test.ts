@@ -100,3 +100,26 @@ test('a_failed_settings_save_is_shown_and_keeps_the_last_saved_model', async () 
 		.element(page.getByRole('button', { name: 'Choose Cheap model' }))
 		.toHaveTextContent('Scripted title · Low');
 });
+
+test('shift_tab_only_changes_thinking_while_writing_in_the_lesson', async () => {
+	const onpick = vi.fn();
+	await render(ModelControls, { pick: mainPick, sessionId: 's1', onpick });
+	const trigger = page.getByRole('button', { name: 'Choose model' });
+	await expect.element(trigger).toHaveTextContent('Scripted teacher · Medium');
+	trigger.element().focus();
+	await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+	const editor = document.createElement('div');
+	editor.contentEditable = 'true';
+	document.body.append(editor);
+	try {
+		editor.focus();
+		await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+		expect(api.setSessionModel).not.toHaveBeenCalled();
+		editor.dataset.modelShortcuts = '';
+		editor.focus();
+		await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+		expect(api.setSessionModel).toHaveBeenCalledWith('s1', { ...mainPick, thinking_level: 'high' });
+	} finally {
+		editor.remove();
+	}
+});

@@ -73,3 +73,15 @@ test('syllabus_button_opens_folder_view_and_marks_active_when_open', async () =>
 	await expect.element(link).toHaveAttribute('href', '/folder/f1/syllabus');
 	await expect.element(link).toHaveAttribute('aria-current', 'page');
 });
+
+test('folder_ellipsis_opens_context_menu_alongside_syllabus_with_delete_last', async () => {
+	mount({ open: false, hasSyllabus: true });
+
+	await expect.element(page.getByTestId('sidebar-folder-syllabus-f1')).toBeVisible();
+	await page.getByTestId('sidebar-folder-menu-f1').click();
+
+	const menu = page.getByTestId('folder-context-menu');
+	await expect.element(menu).toBeVisible();
+	const items = menu.getByRole('menuitem').all();
+	await expect.element(items.at(-1)!).toHaveTextContent('Delete');
+});

@@ -122,6 +122,7 @@ export default defineConfig(
 			'src/lib/files/pdf-viewer.svelte.test.ts',
 			'src/lib/questions/dock-height.svelte.test.ts',
 			'src/lib/questions/question-layout.svelte.test.ts',
+			'src/lib/components/session-list.svelte.test.ts',
 			'src/lib/components/session-thread.svelte.test.ts'
 		],
 		rules: { 'boundaries/dependencies': 'off' }

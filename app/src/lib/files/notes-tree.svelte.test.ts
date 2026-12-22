@@ -61,6 +61,17 @@ test('notes_tree_lists_my_notes_with_folders_and_markdown_only_and_opens_notes',
 	await expect.poll(() => notes.activePath).toBe('/notes/algebra/groups.md');
 });
 
+test('returning_to_notes_keeps_a_collapsed_collection_closed', async () => {
+	const controllersForSession = await controllers();
+	const screen = await render(NotesTree, controllersForSession);
+	const root = page.getByRole('button', { name: 'My notes', exact: true });
+	await expect.element(root).toHaveAttribute('aria-expanded', 'true');
+	await root.click();
+	await screen.unmount();
+	await render(NotesTree, controllersForSession);
+	await expect.element(root).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('new_folder_and_new_note_are_created_inline_and_the_files_tree_shares_the_folder', async () => {
 	const { files, notes } = await controllers();
 	render(NotesTree, { files, notes });
@@ -73,13 +84,19 @@ test('new_folder_and_new_note_are_created_inline_and_the_files_tree_shares_the_f
 		];
 		return '/notes/algebra/rings';
 	});
-	await page.getByRole('button', { name: 'New folder in algebra' }).click({ force: true });
+	await page.getByRole('button', { name: 'More actions for algebra' }).click();
+	const menu = page.getByTestId('file-context-menu');
+	await expect.element(menu.getByRole('menuitem', { name: 'Detach' })).not.toBeInTheDocument();
+	await menu.getByRole('menuitem', { name: 'New folder here' }).click();
+	await expect.element(page.getByRole('textbox', { name: 'New folder name' })).toHaveFocus();
 	await userEvent.keyboard('rings{Enter}');
 	expect(api.createNotesFolder).toHaveBeenCalledWith('s1', '/notes/algebra', 'rings');
 	await expect.element(page.getByRole('button', { name: 'rings', exact: true })).toBeVisible();
 
 	vi.mocked(api.createNoteInFolder).mockRejectedValueOnce(new Error('Enter a valid name.'));
-	await page.getByRole('button', { name: 'New note in rings' }).click({ force: true });
+	await page.getByRole('button', { name: 'More actions for rings' }).click();
+	await page.getByRole('menuitem', { name: 'New note here' }).click();
+	await expect.element(page.getByRole('textbox', { name: 'New note name' })).toHaveFocus();
 	await userEvent.keyboard('bad{Enter}');
 	await expect.element(page.getByRole('alert')).toHaveTextContent('Enter a valid name.');
 	await expect.element(page.getByRole('textbox', { name: 'New note name' })).toHaveFocus();

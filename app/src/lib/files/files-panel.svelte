@@ -1,7 +1,17 @@
 <script lang="ts">
-	import { FilePlus, FolderOpen, FolderPlus, PanelLeft, RefreshCw, X } from '@lucide/svelte';
+	import { tick } from 'svelte';
+	import {
+		FilePlus,
+		FolderOpen,
+		FolderPlus,
+		FolderTree,
+		RefreshCw,
+		Plus,
+		FilePenLine
+	} from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { cn } from '#lib/utils.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import DocumentTabs from './document-tabs.svelte';
 	import CodeViewer from './code-viewer.svelte';
 	import FileTree from './file-tree.svelte';
 	import ImageViewer from './image-viewer.svelte';
@@ -42,6 +52,26 @@
 	let documentEl = $state<HTMLElement | null>(null);
 	const active = $derived(files.tabs.find((tab) => tab.path === files.activePath));
 	const activeKind = $derived(active ? previewKindFromPath(active.path) : undefined);
+	let panelWidth = $state(0);
+	const narrow = $derived(panelWidth < 560);
+
+	const showTree = $derived(!active || (narrow ? files.narrowTreeOpen : files.treeOpen));
+	let tree = $state<HTMLElement>();
+	let documents = $state<DocumentTabs>();
+	$effect.pre(() => {
+		if (!showTree && tree?.contains(document.activeElement))
+			void tick().then(() => documents?.focusActive());
+	});
+	async function attach(kind: 'folder' | 'file') {
+		const count = files.attachments.length;
+		if (kind === 'folder') await files.attachFolder();
+		else await files.attachFiles();
+		if (files.attachments.length > count && !showTree) toggleTree();
+	}
+	function toggleTree() {
+		if (narrow) files.narrowTreeOpen = !showTree;
+		else files.setTreeOpen(!files.treeOpen);
+	}
 	const empty = $derived(
 		files.loaded && !files.attachments.length && !files.inherited.length && !files.tabs.length
 	);
@@ -56,39 +86,77 @@
 	});
 </script>
 
-{#snippet attachButtons(variant: 'ghost' | 'outline', size: 'xs' | 'sm')}
-	<Button {variant} {size} disabled={files.busy} onclick={() => void files.attachFolder()}>
-		<FolderPlus aria-hidden="true" />{variant === 'ghost' ? 'Folder' : 'Attach folder'}
-	</Button>
-	<Button {variant} {size} disabled={files.busy} onclick={() => void files.attachFiles()}>
-		<FilePlus aria-hidden="true" />{variant === 'ghost' ? 'File' : 'Attach file'}
-	</Button>
-{/snippet}
-
-<div class="flex h-full min-h-0 flex-col" data-testid="files-panel">
-	<div class="flex shrink-0 items-center gap-1 border-b px-2 py-1">
-		<Button
-			variant="ghost"
-			size="icon-xs"
-			aria-label="Toggle file tree"
-			aria-pressed={files.treeOpen}
-			onclick={() => files.setTreeOpen(!files.treeOpen)}
+<div
+	bind:clientWidth={panelWidth}
+	class="@container flex h-full min-h-0 flex-col"
+	data-testid="files-panel"
+>
+	{#if !empty}
+		<div
+			class="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1.5 text-muted-foreground"
 		>
-			<PanelLeft aria-hidden="true" />
-		</Button>
-		{@render attachButtons('ghost', 'xs')}
-		<Button
-			class="ml-auto"
-			variant="ghost"
-			size="icon-xs"
-			aria-label="Refresh files"
-			title="Refresh files"
-			disabled={files.busy || files.refreshing}
-			onclick={() => void files.refreshAll()}
-		>
-			<RefreshCw class={files.refreshing ? 'animate-spin' : ''} aria-hidden="true" />
-		</Button>
-	</div>
+			{#if active}
+				<Button
+					variant={showTree ? 'secondary' : 'ghost'}
+					size="sm"
+					class="px-2 text-[13px]"
+					aria-label="Toggle file tree"
+					title={showTree ? 'Hide file tree' : 'Browse files'}
+					aria-pressed={showTree}
+					onclick={toggleTree}
+				>
+					<FolderTree aria-hidden="true" /><span class="@max-xs:sr-only">Browse</span>
+				</Button>
+			{/if}
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							variant="ghost"
+							size="sm"
+							class="gap-1 px-2 text-[13px]"
+							disabled={files.busy}
+							aria-label="Attach to Files"
+							title="Attach a file or folder"
+						>
+							<Plus aria-hidden="true" />Attach
+						</Button>
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="start">
+					<DropdownMenu.Item onclick={() => void attach('file')}>
+						<FilePlus />Attach file…
+					</DropdownMenu.Item>
+					<DropdownMenu.Item onclick={() => void attach('folder')}>
+						<FolderPlus />Attach folder…
+					</DropdownMenu.Item>
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+			{#if active && activeKind === 'markdown' && oneditnote}
+				<Button
+					variant="ghost"
+					size="sm"
+					title="Edit in Notes"
+					class="px-2 text-[13px]"
+					onclick={() => oneditnote?.(active!.path)}
+				>
+					<FilePenLine aria-hidden="true" /><span class="@max-md:sr-only">Edit in Notes</span>
+				</Button>
+			{/if}
+			<Button
+				class="ml-auto"
+				variant="ghost"
+				size="icon-sm"
+				aria-label="Refresh files"
+				title="Refresh files from disk"
+				disabled={files.busy || files.refreshing}
+				onclick={() => void files.refreshAll()}
+			>
+				<RefreshCw class={files.refreshing ? 'animate-spin' : ''} aria-hidden="true" />
+			</Button>
+		</div>
+	{/if}
 	{#if files.error}
 		<p
 			role="alert"
@@ -108,40 +176,14 @@
 		</div>
 	{/if}
 	{#if files.tabs.length}
-		<div
-			role="tablist"
-			aria-label="Open files"
-			class="flex shrink-0 overflow-x-auto border-b"
-			data-testid="file-tabs"
-		>
-			{#each files.tabs as tab (tab.path)}
-				<div
-					class={cn(
-						'flex shrink-0 items-center border-r text-xs',
-						tab.path === files.activePath ? 'bg-background' : 'bg-muted/30 text-muted-foreground'
-					)}
-				>
-					<button
-						type="button"
-						role="tab"
-						aria-selected={tab.path === files.activePath}
-						title={tab.path}
-						class="max-w-48 truncate py-1 pr-1 pl-2.5"
-						onclick={() => files.setActiveTab(tab.path)}
-					>
-						{fileName(tab.path)}
-					</button>
-					<button
-						type="button"
-						class="mr-1 rounded-sm p-1 hover:bg-accent"
-						aria-label="Close {fileName(tab.path)}"
-						onclick={() => files.closeTab(tab.path)}
-					>
-						<X class="size-3" aria-hidden="true" />
-					</button>
-				</div>
-			{/each}
-		</div>
+		<DocumentTabs
+			bind:this={documents}
+			kind="file"
+			tabs={files.tabs}
+			activePath={files.activePath}
+			onactivate={(path) => files.setActiveTab(path)}
+			onclose={(path) => files.closeTab(path)}
+		/>
 	{/if}
 	{#if empty}
 		<div
@@ -153,17 +195,42 @@
 				{emptyMessage}
 			</p>
 			<div class="flex flex-wrap justify-center gap-2">
-				{@render attachButtons('outline', 'sm')}
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={files.busy}
+					onclick={() => void attach('file')}
+				>
+					<FilePlus aria-hidden="true" />Attach file
+				</Button>
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={files.busy}
+					onclick={() => void attach('folder')}
+				>
+					<FolderPlus aria-hidden="true" />Attach folder
+				</Button>
 			</div>
 		</div>
 	{:else}
-		<div class="@container flex min-h-0 flex-1">
-			{#if files.treeOpen}
-				<aside class="w-36 shrink-0 overflow-y-auto border-r @sm:w-48">
+		<div class="flex min-h-0 flex-1 @max-[560px]:flex-col">
+			{#if showTree}
+				<aside
+					bind:this={tree}
+					class="shrink-0 overflow-auto bg-sidebar/60 @max-[560px]:border-b @min-[560px]:w-[clamp(12rem,26%,17rem)] @min-[560px]:border-r"
+					style:max-height={narrow && active ? '45%' : undefined}
+					style:flex-grow={narrow && !active ? 1 : undefined}
+				>
 					<FileTree {files} {oneditnote} />
 				</aside>
 			{/if}
-			<section bind:this={documentEl} class="min-w-0 flex-1" aria-label="Document">
+			<section
+				bind:this={documentEl}
+				class="min-h-0 min-w-0 flex-1"
+				class:hidden={narrow && !active}
+				aria-label="Document"
+			>
 				{#if active}
 					{#key `${active.path}\0${files.reloadToken}`}
 						{@const kind = previewKindFromPath(active.path)}
@@ -224,7 +291,7 @@
 					{/key}
 				{:else}
 					<p class="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
-						Open a file from the tree.
+						Select a file to preview it here.
 					</p>
 				{/if}
 			</section>

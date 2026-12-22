@@ -113,13 +113,13 @@
 	<button
 		type="button"
 		data-testid={testid}
-		class="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-xs hover:bg-accent"
+		class="flex min-h-9 w-full items-center gap-2 rounded px-2.5 py-2 text-left text-sm hover:bg-accent coarse:min-h-11"
 		onclick={() => {
 			attachMenuOpen = false;
 			if (!disabled) run();
 		}}
 	>
-		<Icon class="size-3.5 text-muted-foreground" aria-hidden="true" />
+		<Icon class="size-4 text-muted-foreground" aria-hidden="true" />
 		{label}
 	</button>
 {/snippet}
@@ -143,7 +143,8 @@
 				</div>{/each}
 		</div>{/if}
 	<InputGroup.Root
-		class="pointer-events-auto rounded-xl border-border bg-card p-2 shadow-md has-[[data-slot=input-group-control]:focus-visible]:border-foreground/20 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+		data-model-shortcuts
+		class="pointer-events-auto rounded-2xl border-input bg-card p-2 shadow-sm focus-within:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
 		onpaste={(event) => pasteImages(event, attach, (message) => (images.notice = message))}
 		ondragover={dragOverFiles}
 		ondrop={(event) => {
@@ -198,6 +199,7 @@
 								{...props}
 								data-testid="composer-attach"
 								aria-label="Attach"
+								title="Attach an image, file or folder"
 								size="icon-sm"
 								{disabled}
 							>
@@ -210,6 +212,7 @@
 							align="start"
 							sideOffset={8}
 							aria-label="Attach"
+							title="Attach an image, file or folder"
 							class="z-50 min-w-40 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
 						>
 							{@render attachItem('composer-attach-image', 'Attach image…', ImagePlus, pickImages)}
@@ -231,6 +234,7 @@
 				<InputGroup.Button
 					data-testid="composer-attach"
 					aria-label="Attach image"
+					title="Attach image"
 					size="icon-sm"
 					{disabled}
 					onclick={pickImages}
@@ -241,6 +245,7 @@
 			{@render models?.()}
 			{#if busy && empty}<InputGroup.Button
 					aria-label="Stop"
+					title="Stop response"
 					size="icon-sm"
 					class="text-destructive hover:text-destructive"
 					onclick={onstop}
@@ -251,13 +256,14 @@
 					data-testid="next-problem"
 					variant="default"
 					size="sm"
-					class="bg-green-600 text-white hover:bg-green-600/90"
+					class="gap-1.5"
 					onclick={onnext}
 				>
 					Next problem <ArrowRight class="size-4" />
 				</InputGroup.Button>
 			{:else}<InputGroup.Button
 					aria-label="Send"
+					title="Send (Enter)"
 					variant="default"
 					size="icon-sm"
 					disabled={!canSend}
