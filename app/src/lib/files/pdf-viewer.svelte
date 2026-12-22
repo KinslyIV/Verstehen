@@ -485,10 +485,10 @@
 		{onkeydown}
 	>
 		<div
-			class="flex shrink-0 flex-wrap items-center gap-1 border-b p-1.5 text-[13px] text-muted-foreground"
+			class="flex shrink-0 flex-wrap items-center gap-1 border-b px-1.5 py-1 text-xs text-muted-foreground"
 			data-testid="pdf-toolbar"
 		>
-			<div class="flex items-center gap-1.5">
+			<div class="flex items-center gap-1">
 				{#if outline.length}
 					<Button
 						variant={outlineOpen ? 'secondary' : 'ghost'}
@@ -503,7 +503,7 @@
 					</Button>
 				{/if}
 				<input
-					class="h-8 w-11 rounded-md border border-input bg-background px-1 text-center text-foreground tabular-nums coarse:h-11"
+					class="h-7 w-10 rounded-md border border-input bg-background px-1 text-center text-foreground tabular-nums coarse:h-10"
 					aria-label="Page number"
 					title="Go to page"
 					data-testid="pdf-page-input"
@@ -519,8 +519,8 @@
 						<Button
 							{...props}
 							variant="ghost"
-							size="sm"
-							class="gap-1 px-2 text-[13px] tabular-nums"
+							size="xs"
+							class="h-7 gap-1 px-2 text-xs tabular-nums coarse:h-10"
 							title="Zoom and display"
 							aria-label="Zoom and display"
 							data-testid="pdf-zoom"
@@ -601,9 +601,9 @@
 			</Button>
 			{#if onaskpage}
 				<Button
-					class="ml-auto gap-1.5 px-2 text-[13px]"
+					class="ml-auto h-7 gap-1.5 px-2 text-xs coarse:h-10"
 					variant="secondary"
-					size="sm"
+					size="xs"
 					title="Ask about page {currentPage}"
 					data-testid="pdf-ask-page"
 					disabled={!canAskPage}

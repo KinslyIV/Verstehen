@@ -116,7 +116,7 @@
 	data-testid="notes-panel"
 >
 	<div
-		class="flex shrink-0 flex-wrap items-center gap-0.5 border-b px-2 py-1.5 text-muted-foreground"
+		class="flex shrink-0 flex-wrap items-center gap-0.5 border-b px-1.5 py-1 text-muted-foreground"
 	>
 		{#if files}
 			<Button

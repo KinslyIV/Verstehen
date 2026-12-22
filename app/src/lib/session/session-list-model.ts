@@ -6,6 +6,33 @@ import { timeAgo } from './time-ago.js';
 /** The session kinds the list shows; empty shows every kind. */
 export type KindFilter = readonly SessionKind[];
 const storageKey = 'verstehen-session-kind-filter';
+const waitingStorageKey = 'verstehen-session-waiting-filter';
+
+export function readWaitingFilter(): boolean {
+	try {
+		return localStorage.getItem(waitingStorageKey) === 'true';
+	} catch {
+		return false;
+	}
+}
+
+export function saveWaitingFilter(waiting: boolean): void {
+	try {
+		if (waiting) localStorage.setItem(waitingStorageKey, 'true');
+		else localStorage.removeItem(waitingStorageKey);
+	} catch {
+		/* The filter still applies for this visit. */
+	}
+}
+
+/** Whether the session is idle and waiting for the learner to answer a question or problem. */
+export function isWaitingForInput(session: SessionItem): boolean {
+	return Boolean(
+		!session.busy &&
+		!session.compacting &&
+		(session.pending_question || (session.kind === 'practice' && session.pending_problem))
+	);
+}
 
 /** The saved filter; an older single kind or `all` reads as that one kind or none. */
 export function readKindFilter(remote = clientMode() === 'remote'): KindFilter {

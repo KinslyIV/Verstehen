@@ -7,12 +7,14 @@
 		kind,
 		tabs,
 		activePath,
+		inline = false,
 		onactivate,
 		onclose
 	}: {
 		kind: 'file' | 'note';
 		tabs: readonly { path: string; exists?: boolean }[];
 		activePath: string | null | undefined;
+		inline?: boolean;
 		onactivate: (path: string) => void;
 		onclose: (path: string) => void;
 	} = $props();
@@ -36,7 +38,10 @@
 	bind:clientWidth={width}
 	role="tablist"
 	aria-label="Open {kind}s"
-	class="flex shrink-0 gap-1 overflow-x-auto border-b bg-sidebar/60 px-1.5 pt-1"
+	class={cn(
+		'flex gap-1 overflow-x-auto',
+		inline ? 'min-w-0 flex-1 items-center' : 'shrink-0 border-b bg-sidebar/60 px-1.5 pt-0.5'
+	)}
 	data-testid="{kind}-tabs"
 >
 	{#each tabs as tab (tab.path)}
@@ -44,10 +49,20 @@
 		{@const name = fileName(tab.path)}
 		<div
 			class={cn(
-				'flex max-w-full shrink-0 items-center rounded-t-md border-b-2 pr-0.5 text-[13px]',
-				active
-					? 'border-foreground/70 bg-background font-medium'
-					: 'border-transparent text-muted-foreground hover:bg-accent/70'
+				'flex max-w-full shrink-0 items-center pr-0.5 text-[13px]',
+				inline
+					? cn(
+							'rounded-md',
+							active
+								? 'bg-accent font-medium text-foreground'
+								: 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+						)
+					: cn(
+							'rounded-t-md border-b-2',
+							active
+								? 'border-foreground/70 bg-background font-medium'
+								: 'border-transparent text-muted-foreground hover:bg-accent/70'
+						)
 			)}
 		>
 			<button
@@ -55,7 +70,7 @@
 				role="tab"
 				aria-selected={active}
 				title={tab.path}
-				class="h-9 max-w-48 min-w-0 truncate px-2.5 coarse:h-11"
+				class={cn('max-w-48 min-w-0 truncate px-2', inline ? 'h-7 coarse:h-10' : 'h-8 coarse:h-11')}
 				class:line-through={tab.exists === false}
 				onclick={() => onactivate(tab.path)}
 			>
@@ -63,7 +78,10 @@
 			</button>
 			<button
 				type="button"
-				class="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground coarse:size-10"
+				class={cn(
+					'grid shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-background/60 hover:text-foreground',
+					inline ? 'size-6 coarse:size-9' : 'size-7 coarse:size-10'
+				)}
 				aria-label="Close {name}"
 				title="Close {name}"
 				onclick={() => onclose(tab.path)}

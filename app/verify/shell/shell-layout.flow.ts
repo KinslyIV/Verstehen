@@ -105,7 +105,11 @@ test('shell-layout', async ({ page, request }) => {
 	expect(scrollbarWidth).toBe('6px');
 	await page.getByTestId('session-search').focus();
 	await page.keyboard.press('Tab');
+	await expect(page.getByTestId('sidebar-add-folder')).toBeFocused();
+	await page.keyboard.press('Tab');
 	await expect(page.getByTestId('session-kind-filter')).toBeFocused();
+	await page.keyboard.press('Shift+Tab');
+	await expect(page.getByTestId('sidebar-add-folder')).toBeFocused();
 	await page.keyboard.press('Shift+Tab');
 	await expect(page.getByTestId('session-search')).toBeFocused();
 	await page.screenshot({
