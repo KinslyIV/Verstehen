@@ -290,6 +290,12 @@
 
 	let workspace: HTMLElement;
 	let opener: string | undefined;
+	function restoreSidebarTriggerFocus(event: MouseEvent) {
+		if (event.detail !== 0) return;
+		void tick().then(() => {
+			document.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')?.focus();
+		});
+	}
 	async function toggleFromHeader(tab?: string) {
 		if (!panelOpen) opener = tab;
 		if (tab) activeTab = tab;
@@ -464,6 +470,7 @@
 			: `Open right panel · ${tabs.find((tab) => tab.value === shownTab)?.label}`}
 		aria-expanded={panelOpen}
 		data-panel-toggle
+		class="text-muted-foreground hover:text-foreground aria-expanded:bg-transparent"
 		onclick={() => void toggleFromHeader()}
 	>
 		<PanelRight class="size-4" />
@@ -500,31 +507,44 @@
 <Sidebar.Provider bind:open={sidebarOpen} class="h-svh overflow-hidden">
 	<SidebarBehavior />
 	<Sidebar.Root collapsible="offcanvas">
-		<Sidebar.Header class="gap-2.5 px-3 pt-3 pb-2">
-			<span
-				class="flex h-7 items-center px-2 text-[15px] font-semibold tracking-tight text-foreground"
+		<Sidebar.Header class="gap-0.5 px-2.5 pt-[calc(var(--safe-top)+0.5rem)] pb-0.5">
+			<div class="mb-1 flex h-8 items-center justify-between gap-2 pr-0.5 pl-2">
+				<span class="truncate text-sm font-semibold tracking-tight text-foreground">Verstehen</span>
+				{#if phone || sidebarOpen}
+					<Sidebar.Trigger
+						title="Toggle sidebar (Ctrl+B)"
+						aria-expanded={phone ? undefined : true}
+						class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-expanded:bg-transparent"
+						onclick={restoreSidebarTriggerFocus}
+					/>
+				{/if}
+			</div>
+			<div
+				class="group/new flex h-8 items-center rounded-md transition-colors hover:bg-sidebar-accent coarse:min-h-11"
+				data-testid="sidebar-new-session"
 			>
-				Verstehen
-			</span>
-			<div class="flex" data-testid="sidebar-new-session">
-				<Button
-					href={`${resolve('/(lesson)/session/new')}?mode=chat`}
-					variant="outline"
-					class="min-w-0 flex-1 justify-start gap-2 rounded-r-none"
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<a
+					href={newSessionHref('chat')}
+					class="flex h-full min-w-0 flex-1 items-center gap-2 rounded-l-md pr-1 pl-2 text-[13px] font-medium text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
 				>
-					<SquarePen class="size-4" /> New session
-				</Button>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					<SquarePen
+						class="size-4 shrink-0 text-muted-foreground transition-colors group-hover/new:text-foreground"
+					/>
+					<span class="truncate">New session</span>
+				</a>
 				<DropdownMenu.Root>
 					<DropdownMenu.Trigger>
-						{#snippet child({ props })}<Button
+						{#snippet child({ props })}<button
 								{...props}
-								variant="outline"
-								size="icon"
+								type="button"
 								aria-label="Choose session type"
-								class="-ml-px rounded-l-none"
+								title="Choose session type"
+								class="flex size-8 shrink-0 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none aria-expanded:bg-foreground/5 aria-expanded:text-foreground coarse:size-11"
 							>
-								<ChevronDown class="size-4" />
-							</Button>{/snippet}
+								<ChevronDown class="size-3.5" />
+							</button>{/snippet}
 					</DropdownMenu.Trigger>
 					<DropdownMenu.Content align="end" class="min-w-44">
 						{#each creatableKinds(!desktopClient) as choice (choice.mode)}
@@ -541,49 +561,54 @@
 					</DropdownMenu.Content>
 				</DropdownMenu.Root>
 			</div>
-			<nav aria-label="Library" class="flex flex-col gap-px">
+		</Sidebar.Header>
+		<Sidebar.Content class="gap-1 px-2.5 pb-3">
+			<SessionList />
+		</Sidebar.Content>
+		<Sidebar.Footer
+			class="gap-0.5 border-t border-sidebar-border/80 px-2.5 pt-2 pb-[calc(var(--safe-bottom)+0.5rem)]"
+		>
+			<SyncBadge />
+			<PluginActions surface={{ kind: 'sidebar' }} />
+			<nav aria-label="Library" class="flex flex-col gap-0.5">
 				{#each libraryLinks as item (item.testid)}
 					<a
 						href={item.href}
 						aria-current={item.active ? 'page' : undefined}
 						data-testid={item.testid}
 						class={cn(
-							'flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11',
+							'flex h-8 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11',
 							item.active && 'bg-sidebar-accent font-medium text-foreground'
 						)}
 					>
-						<item.icon class="size-4" />
-						{item.label}
+						<item.icon class="size-4 shrink-0" />
+						<span class="truncate">{item.label}</span>
 					</a>
 				{/each}
+				<a
+					href={resolve('/settings')}
+					class={cn(
+						'flex h-8 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11',
+						settingsOverlay.open && 'bg-sidebar-accent font-medium text-foreground'
+					)}
+					onclick={(event: MouseEvent) => {
+						if (
+							phone ||
+							event.metaKey ||
+							event.ctrlKey ||
+							event.shiftKey ||
+							event.altKey ||
+							event.button !== 0
+						)
+							return;
+						event.preventDefault();
+						settingsOverlay.show();
+					}}
+				>
+					<Settings class="size-4 shrink-0" />
+					<span class="truncate">Settings</span>
+				</a>
 			</nav>
-			<PluginActions surface={{ kind: 'sidebar' }} />
-		</Sidebar.Header>
-		<Sidebar.Content class="gap-1 px-3 pb-3">
-			<SessionList />
-		</Sidebar.Content>
-		<Sidebar.Footer class="border-t p-2.5">
-			<SyncBadge />
-			<Button
-				href={resolve('/settings')}
-				variant="ghost"
-				class="justify-start gap-2 text-muted-foreground"
-				onclick={(event: MouseEvent) => {
-					if (
-						phone ||
-						event.metaKey ||
-						event.ctrlKey ||
-						event.shiftKey ||
-						event.altKey ||
-						event.button !== 0
-					)
-						return;
-					event.preventDefault();
-					settingsOverlay.show();
-				}}
-			>
-				<Settings class="size-4" /> Settings
-			</Button>
 		</Sidebar.Footer>
 	</Sidebar.Root>
 	<main bind:this={workspace} class="flex min-w-0 flex-1 flex-col">
@@ -605,10 +630,13 @@
 							phone ? 'px-2' : 'px-3'
 						)}
 					>
-						<Sidebar.Trigger
-							title="Toggle sidebar (Ctrl+B)"
-							aria-expanded={phone ? undefined : sidebarOpen}
-						/>
+						{#if phone || !sidebarOpen}
+							<Sidebar.Trigger
+								title="Toggle sidebar (Ctrl+B)"
+								aria-expanded={phone ? undefined : false}
+								onclick={restoreSidebarTriggerFocus}
+							/>
+						{/if}
 						{#if phone}
 							{#if shownPhoneTab}
 								<Button

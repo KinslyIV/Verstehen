@@ -92,7 +92,9 @@
 	<Button
 		variant="ghost"
 		size={iconOnly && item.action.icon ? 'icon' : surface.kind === 'graph' ? 'xs' : 'default'}
-		class={surface.kind === 'sidebar' ? 'justify-start gap-2 text-muted-foreground' : ''}
+		class={surface.kind === 'sidebar'
+			? 'h-8 justify-start gap-2 px-2 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11'
+			: ''}
 		disabled={busy[item.key] || disabled(item)}
 		title={item.action.name}
 		aria-label={iconOnly && item.action.icon ? item.action.name : undefined}

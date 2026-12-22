@@ -294,10 +294,30 @@ test('right_panel_open_state_and_width_are_remembered', async () => {
 
 test('sidebar_toggles_with_ctrl_b', async () => {
 	let screen = await render(Lesson);
+	await expect
+		.poll(
+			() =>
+				document.querySelectorAll('[data-slot="sidebar-header"] [data-slot="sidebar-trigger"]')
+					.length
+		)
+		.toBe(1);
+	await expect
+		.poll(() => document.querySelectorAll('main header [data-slot="sidebar-trigger"]').length)
+		.toBe(0);
+	await expect
+		.poll(
+			() =>
+				document.querySelectorAll('[data-slot="sidebar-footer"] [data-testid="sidebar-graph"]')
+					.length
+		)
+		.toBe(1);
 	await userEvent.keyboard('{Control>}b{/Control}');
 	await expect
 		.poll(() => document.querySelector('[data-slot="sidebar"]')?.getAttribute('data-state'))
 		.toBe('collapsed');
+	await expect
+		.poll(() => document.querySelectorAll('main header [data-slot="sidebar-trigger"]').length)
+		.toBe(1);
 	await screen.unmount();
 	screen = await render(Lesson);
 	await expect

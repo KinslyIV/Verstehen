@@ -93,68 +93,81 @@
 >
 	{#if !empty}
 		<div
-			class="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1.5 text-muted-foreground"
+			class="flex shrink-0 items-center gap-1 border-b bg-sidebar/40 px-1.5 py-1 text-muted-foreground"
 		>
 			{#if active}
 				<Button
 					variant={showTree ? 'secondary' : 'ghost'}
-					size="sm"
-					class="px-2 text-[13px]"
+					size="icon-sm"
 					aria-label="Toggle file tree"
 					title={showTree ? 'Hide file tree' : 'Browse files'}
 					aria-pressed={showTree}
 					onclick={toggleTree}
 				>
-					<FolderTree aria-hidden="true" /><span class="@max-xs:sr-only">Browse</span>
+					<FolderTree aria-hidden="true" />
 				</Button>
 			{/if}
-			<DropdownMenu.Root>
-				<DropdownMenu.Trigger>
-					{#snippet child({ props })}
-						<Button
-							{...props}
-							variant="ghost"
-							size="sm"
-							class="gap-1 px-2 text-[13px]"
-							disabled={files.busy}
-							aria-label="Attach to Files"
-							title="Attach a file or folder"
-						>
-							<Plus aria-hidden="true" />Attach
-						</Button>
-					{/snippet}
-				</DropdownMenu.Trigger>
-				<DropdownMenu.Content align="start">
-					<DropdownMenu.Item onclick={() => void attach('file')}>
-						<FilePlus />Attach file…
-					</DropdownMenu.Item>
-					<DropdownMenu.Item onclick={() => void attach('folder')}>
-						<FolderPlus />Attach folder…
-					</DropdownMenu.Item>
-				</DropdownMenu.Content>
-			</DropdownMenu.Root>
-			{#if active && activeKind === 'markdown' && oneditnote}
+			{#if files.tabs.length}
+				<DocumentTabs
+					bind:this={documents}
+					kind="file"
+					inline
+					tabs={files.tabs}
+					activePath={files.activePath}
+					onactivate={(path) => files.setActiveTab(path)}
+					onclose={(path) => files.closeTab(path)}
+				/>
+			{:else}
+				<span class="min-w-0 flex-1"></span>
+			{/if}
+			<div class="flex shrink-0 items-center gap-0.5">
+				{#if active && activeKind === 'markdown' && oneditnote}
+					<Button
+						variant="ghost"
+						size="xs"
+						title="Edit in Notes"
+						class="h-7 px-2 text-xs coarse:h-10"
+						onclick={() => oneditnote?.(active!.path)}
+					>
+						<FilePenLine aria-hidden="true" /><span class="@max-md:sr-only">Edit in Notes</span>
+					</Button>
+				{/if}
+				<DropdownMenu.Root>
+					<DropdownMenu.Trigger>
+						{#snippet child({ props })}
+							<Button
+								{...props}
+								variant="ghost"
+								size={files.tabs.length ? 'icon-sm' : 'xs'}
+								class={files.tabs.length ? '' : 'h-7 gap-1 px-2 text-xs coarse:h-10'}
+								disabled={files.busy}
+								aria-label="Attach to Files"
+								title="Attach a file or folder"
+							>
+								<Plus aria-hidden="true" />{#if !files.tabs.length}Attach{/if}
+							</Button>
+						{/snippet}
+					</DropdownMenu.Trigger>
+					<DropdownMenu.Content align="end">
+						<DropdownMenu.Item onclick={() => void attach('file')}>
+							<FilePlus />Attach file…
+						</DropdownMenu.Item>
+						<DropdownMenu.Item onclick={() => void attach('folder')}>
+							<FolderPlus />Attach folder…
+						</DropdownMenu.Item>
+					</DropdownMenu.Content>
+				</DropdownMenu.Root>
 				<Button
 					variant="ghost"
-					size="sm"
-					title="Edit in Notes"
-					class="px-2 text-[13px]"
-					onclick={() => oneditnote?.(active!.path)}
+					size="icon-sm"
+					aria-label="Refresh files"
+					title="Refresh files from disk"
+					disabled={files.busy || files.refreshing}
+					onclick={() => void files.refreshAll()}
 				>
-					<FilePenLine aria-hidden="true" /><span class="@max-md:sr-only">Edit in Notes</span>
+					<RefreshCw class={files.refreshing ? 'animate-spin' : ''} aria-hidden="true" />
 				</Button>
-			{/if}
-			<Button
-				class="ml-auto"
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Refresh files"
-				title="Refresh files from disk"
-				disabled={files.busy || files.refreshing}
-				onclick={() => void files.refreshAll()}
-			>
-				<RefreshCw class={files.refreshing ? 'animate-spin' : ''} aria-hidden="true" />
-			</Button>
+			</div>
 		</div>
 	{/if}
 	{#if files.error}
@@ -174,16 +187,6 @@
 			<span class="min-w-0 flex-1">{files.notice}</span>
 			<Button variant="ghost" size="xs" onclick={() => files.dismissNotice()}>Dismiss</Button>
 		</div>
-	{/if}
-	{#if files.tabs.length}
-		<DocumentTabs
-			bind:this={documents}
-			kind="file"
-			tabs={files.tabs}
-			activePath={files.activePath}
-			onactivate={(path) => files.setActiveTab(path)}
-			onclose={(path) => files.closeTab(path)}
-		/>
 	{/if}
 	{#if empty}
 		<div
