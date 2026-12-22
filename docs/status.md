@@ -5,6 +5,14 @@
 
 ## Where we are
 
+- **Adaptive quizzing (`Both` mode):** **Settings → Lesson → Quizzing** now offers **Both**
+  (`quizzing: "both"`, alongside **Multiple choice** and **Free recall**, keeping **Multiple
+  choice** as the default), arming both `probe` + `recall` for the Prober and `quiz` + `explain`
+  for the Teacher so the model picks the format per question using editable guidance in
+  `shared/20-question-tools.md`. Chat's `propose_settings_change` accepts `"both"`, and empty
+  sync-guard migration `0031_quizzing_both.sql` requires paired servers to update before sync
+  resumes. See [teaching](architecture/teaching.md) and [decisions](decisions.md).
+
 - **Sidebar folder Delete & Notes extraction placement:** sidebar folder **Delete** now ports
   LearnHarness `069a6a11`'s `DELETE /api/graph/sources/folders/{id}` with a confirmation dialog for
   non-empty folders (moving imported notes up to the parent instead of blocking deletion), and

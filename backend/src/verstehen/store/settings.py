@@ -29,7 +29,7 @@ from verstehen.store.sync_log import (
 JSON = TypeAdapter(JsonValue)
 ThinkingLevel = Literal["minimal", "low", "medium", "high", "xhigh", "max"]
 SlotName = Literal["strong", "cheap", "vision"]
-Quizzing = Literal["choice", "free"]
+Quizzing = Literal["choice", "free", "both"]
 COMPACTION_LIMIT_FLOOR = 32_000
 
 

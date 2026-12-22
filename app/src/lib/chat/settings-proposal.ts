@@ -134,7 +134,7 @@ const settingLabels: Record<string, string> = {
 	worker_request_concurrency: 'Concurrent worker requests'
 };
 const valueLabels: Record<string, Record<string, string>> = {
-	quizzing: { choice: 'Multiple choice', free: 'Free recall' },
+	quizzing: { choice: 'Multiple choice', free: 'Free recall', both: 'Both' },
 	search_engine: { native: 'Native', tavily: 'Tavily', brave: 'Brave Search' }
 };
 

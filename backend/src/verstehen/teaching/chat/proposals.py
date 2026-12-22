@@ -89,7 +89,7 @@ class LessonSettingChange(Change):
     setting: str = Field(json_schema_extra={"enum": list(LESSON_SETTINGS)})
     value: SettingValue = Field(
         description=(
-            "New value. quizzing: 'choice' or 'free'. graph.enabled, graph.rendering, "
+            "New value. quizzing: 'choice', 'free', or 'both'. graph.enabled, graph.rendering, "
             "agent.graph_tools: boolean. graph.extraction_chunk_tokens: integer >= 500. "
             "compaction_limit: integer >= 32000, or null for the default."
         )
@@ -630,7 +630,7 @@ def check_setting_value(name: str, value: SettingValue) -> None:
     """Refuse any value the settings model would reject or silently replace."""
     match name:
         case "quizzing":
-            require(value in get_args(Quizzing), name, "'choice' or 'free'")
+            require(value in get_args(Quizzing), name, "'choice', 'free', or 'both'")
         case "search_engine":
             require(
                 value in get_args(SearchEngine), name, "'native', 'tavily', or 'brave'"

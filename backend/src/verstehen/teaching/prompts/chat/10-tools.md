@@ -18,7 +18,7 @@ Always ground answers about Verstehen's configuration, prompts, knowledge graph,
 Call it only when the learner asks for a change, or agrees after you offer one. Read the live values first. Put related changes on one card with a short `summary`; the learner ticks which ones to apply. If any item is invalid, no card is shown: fix the listed items and call again.
 
 You can propose only these:
-- **`lesson_setting`** (`setting`, `value`): `quizzing` (`'choice'`/`'free'`), `graph.enabled`, `graph.rendering`, `graph.extraction_chunk_tokens` (`>= 500`), `agent.graph_tools`, `compaction_limit` (`>= 32000` or `null`).
+- **`lesson_setting`** (`setting`, `value`): `quizzing` (`'choice'`/`'free'`/`'both'`), `graph.enabled`, `graph.rendering`, `graph.extraction_chunk_tokens` (`>= 500`), `agent.graph_tools`, `compaction_limit` (`>= 32000` or `null`).
 - **`tool_setting`** (`setting`, `value`): `tools.research`, `tools.demo`, `tools.visual`, `tools.pdf`, `search_engine` (`'native'`/`'tavily'`/`'brave'`), `worker_request_concurrency` (positive integer or `null`).
 - **`model_slot`** (`slot`, `account`, `model`, optional `thinking_level`): the `strong`, `cheap`, or `vision` slot. Take the account id, model id, and thinking level from `model_catalog` in `read_settings`.
 - **`prompt_text`** (`path`, `text`): the complete new text of a fragment listed in Settings → Prompts (not `side-chat/`). Applying saves it as the override and switches it on, replacing any saved override, so read the fragment with `read_prompt` first and keep what should stay.

@@ -227,7 +227,7 @@ def test_one_invalid_item_refuses_the_whole_proposal(tmp_path: Path):
 
 
 def test_lesson_and_tool_settings_validate_and_snapshot_current_values(tmp_path: Path):
-    (result,) = run_calls(
+    (result, both_result) = run_calls(
         tmp_path,
         proposal(
             setting("lesson", "quizzing", "free"),
@@ -243,6 +243,7 @@ def test_lesson_and_tool_settings_validate_and_snapshot_current_values(tmp_path:
             setting("tool", "search_engine", "brave"),
             setting("tool", "worker_request_concurrency", 2),
         ),
+        proposal(setting("lesson", "quizzing", "both")),
     )
     items = items_of(result)
     assert [item["id"] for item in items] == [f"item-{n}" for n in range(1, 13)]
@@ -266,6 +267,11 @@ def test_lesson_and_tool_settings_validate_and_snapshot_current_values(tmp_path:
         "proposed": "free",
     }
     assert "Nothing has changed" in result.text
+    assert items_of(both_result)[0]["preview"] == {
+        "kind": "setting",
+        "current": "choice",
+        "proposed": "both",
+    }
 
 
 def test_setting_values_the_app_would_replace_and_no_ops_are_refused(tmp_path: Path):
