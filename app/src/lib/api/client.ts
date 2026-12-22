@@ -84,6 +84,20 @@ export type TerminalAgent = components['schemas']['TerminalAgent'];
 export type PaneKind = TerminalAgent['kind'];
 export type ReconciledLayout = components['schemas']['ReconciledLayout'];
 export type ProposalOutcome = components['schemas']['ProposalOutcome'];
+export type SyllabusList = components['schemas']['SyllabusList'];
+export type FolderSyllabusView = components['schemas']['FolderSyllabusView'];
+export type SyllabusBlockView = components['schemas']['SyllabusBlockView'];
+export type SyllabusBlock = components['schemas']['SyllabusBlock'];
+export type SyllabusBlockPatch = components['schemas']['SyllabusBlockPatch'];
+export type SyllabusSaveInput = components['schemas']['SyllabusSaveInput'];
+export type SyllabusLaunchInput = components['schemas']['SyllabusLaunchInput'];
+export type SyllabusLaunchResult = components['schemas']['SyllabusLaunchResult'];
+export type CoverageReport = components['schemas']['CoverageReport'];
+export type BlockCoverage = components['schemas']['BlockCoverage'];
+export type ObjectiveCoverage = components['schemas']['ObjectiveCoverage'];
+export type ResolvedConcept = components['schemas']['ResolvedConcept'];
+export type ResolvedSession = components['schemas']['ResolvedSession'];
+export type SyllabusBlockLink = components['schemas']['SyllabusBlockLink'];
 export type SessionFilesState = components['schemas']['SessionFilesState'];
 export type AttachedItem = components['schemas']['AttachedItem'];
 export type InheritedItem = components['schemas']['InheritedItem'];
@@ -281,6 +295,30 @@ export async function detachFolderFile(id: string, path: string): Promise<Folder
 		method: 'DELETE'
 	});
 }
+export async function listFolderTree(
+	folderId: string,
+	root: string,
+	rel = '',
+	signal?: AbortSignal
+): Promise<TreeEntry[]> {
+	const query = `root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`;
+	return requestJson(`${folderFilesPath(folderId)}/tree?${query}`, { signal });
+}
+export const folderFileContentPrefix = (folderId: string) =>
+	`${folderFilesPath(folderId)}/content?path=`;
+/** The same-origin URL the viewer's `<img>` loads a folder file from. */
+export const folderFileContentUrl = (folderId: string, path: string, reloadToken = 0) =>
+	`${folderFileContentPrefix(folderId)}${encodeURIComponent(path)}${reloadToken > 0 ? `&v=${reloadToken}` : ''}`;
+export async function readFolderFileText(
+	folderId: string,
+	path: string,
+	signal?: AbortSignal
+): Promise<string> {
+	return (await request(folderFileContentUrl(folderId, path), { signal })).text();
+}
+export async function revealFolderFile(folderId: string, path: string): Promise<void> {
+	await requestSettled(`${folderFilesPath(folderId)}/reveal`, { method: 'POST', json: { path } });
+}
 export async function listSessionFileTree(
 	id: string,
 	root: string,
@@ -319,29 +357,37 @@ export async function pickNewNote(): Promise<string | null> {
 	return (await requestJson<{ path: string | null }>(`${notesPath}/pick-new`, { method: 'POST' }))
 		.path;
 }
-/** Creates an empty Markdown note in one of the session's folders or My notes unless it exists. */
+export type NoteOwner = string | { sessionId?: string; folderId?: string };
+function ownerBody(owner: NoteOwner): { session_id?: string; folder_id?: string } {
+	if (typeof owner === 'string') return { session_id: owner };
+	return {
+		...(owner.sessionId ? { session_id: owner.sessionId } : {}),
+		...(owner.folderId ? { folder_id: owner.folderId } : {})
+	};
+}
+/** Creates an empty Markdown note in one of the owner's folders or My notes unless it exists. */
 export async function createNoteInFolder(
-	sessionId: string,
+	owner: NoteOwner,
 	directory: string,
 	name: string
 ): Promise<string> {
 	return (
 		await requestJson<{ path: string }>(`${notesPath}/create`, {
 			method: 'POST',
-			json: { session_id: sessionId, directory, name }
+			json: { ...ownerBody(owner), directory, name }
 		})
 	).path;
 }
-/** Creates an empty folder in one of the session's folders or My notes; an existing one is refused. */
+/** Creates an empty folder in one of the owner's folders or My notes; an existing one is refused. */
 export async function createNotesFolder(
-	sessionId: string,
+	owner: NoteOwner,
 	directory: string,
 	name: string
 ): Promise<string> {
 	return (
 		await requestJson<{ path: string }>(`${notesPath}/folders`, {
 			method: 'POST',
-			json: { session_id: sessionId, directory, name }
+			json: { ...ownerBody(owner), directory, name }
 		})
 	).path;
 }
@@ -398,8 +444,14 @@ export const NOTE_IMAGE_PREFIX = `${notesPath}/image?note=`;
 export const noteImageUrl = (note: string, src: string) =>
 	`${NOTE_IMAGE_PREFIX}${encodeURIComponent(note)}&src=${encodeURIComponent(src)}`;
 /** Extracts the note as saved on disk into the knowledge graph. */
-export async function extractNote(path: string): Promise<ImportResult> {
-	return requestJson(`${notesPath}/extract`, { method: 'POST', json: { path } });
+export async function extractNote(
+	path: string,
+	owner?: { sessionId?: string; folderId?: string }
+): Promise<ImportResult> {
+	return requestJson(`${notesPath}/extract`, {
+		method: 'POST',
+		json: { path, ...(owner?.folderId ? { folder_id: owner.folderId } : {}) }
+	});
 }
 export type NoteEditInput = components['schemas']['NoteEditInput'];
 export type NoteEditEvent = components['schemas']['NoteEditEvent'];
@@ -483,7 +535,7 @@ export async function abortSession(id: string): Promise<void> {
 	await requestSettled(`${sessionPath(id)}/abort`, { method: 'POST' });
 }
 
-const proposalPath = (id: string, kind: 'settings' | 'graph', toolCallId: string) =>
+const proposalPath = (id: string, kind: 'settings' | 'graph' | 'syllabus', toolCallId: string) =>
 	`${sessionPath(id)}/${kind}-proposals/${encodeURIComponent(toolCallId)}`;
 export async function applySettingsProposal(
 	id: string,
@@ -517,6 +569,62 @@ export async function dismissGraphProposal(
 	toolCallId: string
 ): Promise<ProposalOutcome> {
 	return requestJson(`${proposalPath(id, 'graph', toolCallId)}/dismiss`, { method: 'POST' });
+}
+
+export async function applySyllabusProposal(
+	id: string,
+	toolCallId: string
+): Promise<ProposalOutcome> {
+	return requestJson(`${proposalPath(id, 'syllabus', toolCallId)}/apply`, { method: 'POST' });
+}
+export async function dismissSyllabusProposal(
+	id: string,
+	toolCallId: string
+): Promise<ProposalOutcome> {
+	return requestJson(`${proposalPath(id, 'syllabus', toolCallId)}/dismiss`, { method: 'POST' });
+}
+
+const syllabusPath = (folderId: string) => `/api/folders/${encodeURIComponent(folderId)}/syllabus`;
+export async function listSyllabi(signal?: AbortSignal): Promise<string[]> {
+	return (await requestJson<SyllabusList>('/api/syllabi', { signal })).folder_ids;
+}
+export async function getFolderSyllabus(
+	folderId: string,
+	signal?: AbortSignal
+): Promise<FolderSyllabusView | null> {
+	return requestJson(syllabusPath(folderId), { signal });
+}
+export async function saveFolderSyllabus(
+	folderId: string,
+	input: SyllabusSaveInput
+): Promise<FolderSyllabusView> {
+	return requestJson(syllabusPath(folderId), { method: 'PUT', json: input });
+}
+export async function deleteFolderSyllabus(folderId: string): Promise<void> {
+	await requestSettled(syllabusPath(folderId), { method: 'DELETE' });
+}
+export async function patchSyllabusBlock(
+	folderId: string,
+	blockId: string,
+	patch: SyllabusBlockPatch
+): Promise<FolderSyllabusView> {
+	return requestJson(`${syllabusPath(folderId)}/blocks/${encodeURIComponent(blockId)}`, {
+		method: 'PATCH',
+		json: patch
+	});
+}
+export async function launchSyllabusBlock(
+	folderId: string,
+	blockId: string,
+	input: SyllabusLaunchInput
+): Promise<SyllabusLaunchResult> {
+	return requestJson(`${syllabusPath(folderId)}/blocks/${encodeURIComponent(blockId)}/launch`, {
+		method: 'POST',
+		json: input
+	});
+}
+export async function checkSyllabusCoverage(folderId: string): Promise<FolderSyllabusView> {
+	return requestJson(`${syllabusPath(folderId)}/coverage`, { method: 'POST' });
 }
 
 /** Decode complete SSE frames across arbitrary UTF-8 and network boundaries. */

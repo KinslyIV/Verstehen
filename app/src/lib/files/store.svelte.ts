@@ -1,8 +1,12 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
+	attachFolderFiles,
 	attachSessionFiles,
+	detachFolderFile,
 	detachSessionFile,
+	getFolderFiles,
 	getSessionFiles,
+	listFolderTree,
 	listSessionFileTree,
 	pickSessionFiles,
 	pickSessionFolder,
@@ -11,6 +15,7 @@ import {
 	type InheritedItem,
 	type OpenFileTab,
 	type SessionFilesState,
+	type SessionViewerState,
 	type TreeEntry
 } from '#lib/api/client.js';
 import { fileName, isInsideRoots } from './preview.js';
@@ -28,14 +33,17 @@ export const directoryKey = (root: string, directory: string) => `${root}\0${dir
 
 export type TabPosition = Partial<Pick<OpenFileTab, 'page' | 'zoom' | 'scroll_top'>>;
 
+export type FileOwner = { kind: 'session' | 'folder'; id: string };
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** One session's attached files, lazy directory cache, open tabs, and debounced viewer-state saves.
- * It lives on the session controller so it survives right-panel tab switches.
+/** One session's or folder's attached files, lazy directory cache, open tabs, and saved view state.
+ * It lives on the owning controller or page so it survives right-panel tab switches.
  */
 export class SessionFilesController {
+	readonly owner: FileOwner;
 	attachments = $state.raw<AttachedItem[]>([]);
-	/** Roots read live from the session's folder chain; they cannot be detached here. */
+	/** Roots read live from the owner's folder chain; they cannot be detached here. */
 	inherited = $state.raw<InheritedItem[]>([]);
 	/** The learner's personal notes folder; listed in Notes only, never opened as a file tab. */
 	collection = $state<string | null>(null);
@@ -66,7 +74,56 @@ export class SessionFilesController {
 	private jumpToken = 0;
 	private lifetime = new AbortController();
 
-	constructor(readonly sessionId: string) {}
+	constructor(
+		readonly sessionId: string,
+		options: { kind?: 'session' | 'folder' } = {}
+	) {
+		this.owner = { kind: options.kind ?? 'session', id: sessionId };
+	}
+
+	get key(): string {
+		return `${this.owner.kind}:${this.owner.id}`;
+	}
+
+	private get storageKey(): string {
+		return `verstehen-folder-files:${this.owner.id}`;
+	}
+
+	private readLocalViewerState(): SessionViewerState {
+		try {
+			const raw = localStorage.getItem(this.storageKey);
+			if (!raw) return { tabs: [], active_path: null, tree_open: true };
+			const parsed = JSON.parse(raw) as Partial<SessionViewerState>;
+			return {
+				tabs: Array.isArray(parsed.tabs) ? parsed.tabs : [],
+				active_path: typeof parsed.active_path === 'string' ? parsed.active_path : null,
+				tree_open: typeof parsed.tree_open === 'boolean' ? parsed.tree_open : true
+			};
+		} catch {
+			return { tabs: [], active_path: null, tree_open: true };
+		}
+	}
+
+	private writeLocalViewerState(state: SessionViewerState): void {
+		try {
+			localStorage.setItem(this.storageKey, JSON.stringify(state));
+		} catch {
+			// Ignore storage errors in folder mode.
+		}
+	}
+
+	private async fetchOwnerState(): Promise<SessionFilesState> {
+		if (this.owner.kind === 'folder') {
+			const state = await getFolderFiles(this.owner.id, this.lifetime.signal);
+			return {
+				attachments: state.attachments,
+				inherited: state.inherited ?? [],
+				notes_collection: state.notes_collection ?? null,
+				viewer_state: this.readLocalViewerState()
+			};
+		}
+		return getSessionFiles(this.owner.id, this.lifetime.signal);
+	}
 
 	/** Loads the saved attachments and viewer state once. */
 	load(): Promise<void> {
@@ -76,12 +133,13 @@ export class SessionFilesController {
 
 	private async fetchState(): Promise<void> {
 		try {
-			const state = await getSessionFiles(this.sessionId, this.lifetime.signal);
+			const state = await this.fetchOwnerState();
 			this.attachments = state.attachments;
 			this.inherited = state.inherited;
 			this.collection = state.notes_collection ?? null;
 			this.adoptViewerState(state);
 			this.loaded = true;
+			if (this.owner.kind === 'folder') this.dropTabsOutsideRoots();
 		} catch (cause) {
 			if (this.lifetime.signal.aborted) return;
 			this.loading = undefined;
@@ -102,7 +160,7 @@ export class SessionFilesController {
 		const request = ++this.rootRequests;
 		const run = (async () => {
 			try {
-				const state = await getSessionFiles(this.sessionId, this.lifetime.signal);
+				const state = await this.fetchOwnerState();
 				if (this.lifetime.signal.aborted) return false;
 				if (request !== this.rootRequests) return (await this.latestRootRefresh) ?? false;
 				this.attachments = state.attachments;
@@ -226,8 +284,16 @@ export class SessionFilesController {
 
 	private async attach(paths: string[]): Promise<void> {
 		await this.load();
-		const state = await attachSessionFiles(this.sessionId, paths);
+		const state =
+			this.owner.kind === 'folder'
+				? await attachFolderFiles(this.owner.id, paths)
+				: await attachSessionFiles(this.owner.id, paths);
 		this.attachments = state.attachments;
+		if (this.owner.kind === 'folder') {
+			window.dispatchEvent(
+				new CustomEvent('verstehen:folder-files-changed', { detail: this.owner.id })
+			);
+		}
 		for (const item of state.attachments) {
 			if (
 				item.kind === 'folder' &&
@@ -242,7 +308,28 @@ export class SessionFilesController {
 	detach(path: string): Promise<void> {
 		return this.guarded(async () => {
 			await this.flush();
-			const state = await detachSessionFile(this.sessionId, path);
+			if (this.owner.kind === 'folder') {
+				const state = await detachFolderFile(this.owner.id, path);
+				this.attachments = state.attachments;
+				this.inherited = state.inherited ?? [];
+				this.collection = state.notes_collection ?? null;
+				const nextTabs = this.tabs.filter((tab) => isInsideRoots(tab.path, this.roots));
+				if (nextTabs.length !== this.tabs.length) {
+					this.tabs = nextTabs;
+					if (!nextTabs.some((tab) => tab.path === this.activePath))
+						this.activePath = nextTabs[0]?.path ?? null;
+					this.saveSoon(0);
+				} else if (this.dirty) {
+					this.saveSoon(0);
+				}
+				this.forgetDirectoriesOutsideRoots();
+				window.dispatchEvent(
+					new CustomEvent('verstehen:folder-files-changed', { detail: this.owner.id })
+				);
+				await this.refresh();
+				return;
+			}
+			const state = await detachSessionFile(this.owner.id, path);
 			this.attachments = state.attachments;
 			this.tabs = this.tabs.filter((tab) => isInsideRoots(tab.path, this.roots));
 			if (!this.tabs.some((tab) => tab.path === this.activePath))
@@ -280,7 +367,10 @@ export class SessionFilesController {
 			this.directoryRequests.get(key) === request;
 		const rel = directory === root ? '' : directory.slice(root.length + 1);
 		try {
-			const entries = await listSessionFileTree(this.sessionId, root, rel, this.lifetime.signal);
+			const entries =
+				this.owner.kind === 'folder'
+					? await listFolderTree(this.owner.id, root, rel, this.lifetime.signal)
+					: await listSessionFileTree(this.owner.id, root, rel, this.lifetime.signal);
 			if (current()) this.directories.set(key, { status: 'ready', entries });
 		} catch (cause) {
 			if (current()) this.directories.set(key, { status: 'error', message: messageOf(cause) });
@@ -345,7 +435,7 @@ export class SessionFilesController {
 		await this.refresh();
 		const root = this.roots.find((item) => isInsideRoots(path, [item]));
 		if (!root) {
-			this.notice = `${fileName(path)} is not attached to this session any more.`;
+			this.notice = `${fileName(path)} is not attached to this ${this.owner.kind} any more.`;
 			return;
 		}
 		if (!root.exists) {
@@ -375,11 +465,13 @@ export class SessionFilesController {
 			if (!this.dirty) return;
 			this.dirty = false;
 			try {
-				await saveSessionViewerState(this.sessionId, {
+				const viewerState: SessionViewerState = {
 					tabs: this.tabs,
 					active_path: this.activePath,
 					tree_open: this.treeOpen
-				});
+				};
+				if (this.owner.kind === 'folder') this.writeLocalViewerState(viewerState);
+				else await saveSessionViewerState(this.owner.id, viewerState);
 				if (this.lastSaveError && this.error === this.lastSaveError) this.error = null;
 				this.lastSaveError = null;
 			} catch (cause) {

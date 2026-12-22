@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, Tool
+from pydantic_ai.exceptions import ToolFailed
 from pydantic_ai.messages import FunctionToolResultEvent, ModelResponse
 from pydantic_ai.usage import UsageLimits
 
@@ -48,6 +49,13 @@ from verstehen.session.runtime import (
     TurnRun,
 )
 from verstehen.session.stations import linked_station
+from verstehen.session.syllabi import (
+    MARK_SYLLABUS_BLOCK_DONE_TOOL,
+    SyllabusService,
+    linked_syllabus_block,
+    mark_syllabus_block_done_tool,
+    syllabus_block_instructions,
+)
 from verstehen.session.titles import TitleService
 from verstehen.session.tool_results import saved_tool_result
 from verstehen.sidechat.delivery import (
@@ -146,6 +154,8 @@ STREAMED_RESULT_TOOLS = (
     PREPARE_SESSION_TOOL,
     PROPOSE_SETTINGS_TOOL,
     "propose_graph_changes",
+    "propose_syllabus",
+    MARK_SYLLABUS_BLOCK_DONE_TOOL,
     *ACKNOWLEDGEMENTS,
 )
 logger = logging.getLogger(__name__)
@@ -267,6 +277,7 @@ class TurnService:
     session_evidence_service: SessionEvidenceService | None = None
     images_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     antigravity_service: AntigravityService | None = None
+    syllabus_service: SyllabusService | None = None
     delivery_service: DeliveryService = field(init=False)
     compaction_service: CompactionService = field(init=False)
 
@@ -585,7 +596,9 @@ class TurnService:
 
     async def fits_side_context(self, state: TurnState, entries: list[Entry]) -> bool:
         assert state.resolved is not None
-        instructions = await self.turn_instructions(state.session_id, state.role)
+        instructions = await self.turn_instructions(
+            state.session_id, state.role, entries=entries
+        )
         compaction_limit = await self.settings_store.read_compaction_limit()
         request = [entry for entry in entries if entry.entry_id not in state.dropped]
         return side_context_fits(
@@ -632,6 +645,7 @@ class TurnService:
                 and opening.text.strip()
                 and not any(isinstance(entry, UserEntry) for entry in state.entries)
                 and linked_station(state.entries) is None
+                and linked_syllabus_block(state.entries) is None
             ):
                 self.title_service.start(state.session_id, opening)
             state.entries.extend(appends)
@@ -696,7 +710,9 @@ class TurnService:
         assert state.resolved is not None
         role = state.role
         await self.sync_attached_files(state)
-        instructions = await self.turn_instructions(state.session_id, role)
+        instructions = await self.turn_instructions(
+            state.session_id, role, entries=state.entries
+        )
         settings = await self.settings_store.read()
         model = UsageModel(
             state.resolved,
@@ -798,8 +814,14 @@ class TurnService:
             current.updates.append((anchor_id, before, "\n".join(sections)))
         current.announced_roots = list(roots)
 
-    async def turn_instructions(self, session_id: str, role: TurnRole) -> str:
-        """The role's prompt, then the session's attached files and its folders' instructions."""
+    async def turn_instructions(
+        self,
+        session_id: str,
+        role: TurnRole,
+        *,
+        entries: Sequence[Entry] | None = None,
+    ) -> str:
+        """The role's prompt, then attached files, folder instructions, and any linked syllabus block."""
         instructions = await compose_instructions(
             self.settings_store,
             self.data_dir,
@@ -814,9 +836,27 @@ class TurnService:
             else None
         )
         instructions += await self.attached_files_block(session_id, roots=roots)
-        return instructions + folder_instructions_block(
+        instructions += folder_instructions_block(
             await self.graph_store.folder_instructions(session_id)
         )
+        if self.syllabus_service is not None and role in (
+            "prober",
+            "teacher",
+            "practice",
+        ):
+            history = (
+                entries
+                if entries is not None
+                else await self.entries_store.list(session_id)
+            )
+            if (link := linked_syllabus_block(history)) is not None:
+                brief = await self.syllabus_service.block_brief(
+                    link.folder_id, link.block_id, session_id=session_id
+                )
+                instructions += syllabus_block_instructions(
+                    brief, can_mark_done=role != "prober"
+                )
+        return instructions
 
     async def attached_files_block(
         self, session_id: str, *, roots: Sequence[AttachedPath] | None = None
@@ -925,6 +965,34 @@ class TurnService:
             state.session_id,
             can_annotate=role == "teacher",
         )
+        syllabus_tools: tuple[Tool[None], ...] = ()
+        if (
+            role in ("teacher", "practice")
+            and self.syllabus_service is not None
+            and (link := linked_syllabus_block(state.entries)) is not None
+            and await self.syllabus_service.block_brief(
+                link.folder_id, link.block_id, session_id=state.session_id
+            )
+            is not None
+        ):
+            syllabus_service = self.syllabus_service
+            session_id = state.session_id
+
+            async def mark_done() -> str:
+                result = await syllabus_service.mark_block_done(
+                    link.folder_id, link.block_id, session_id=session_id
+                )
+                if isinstance(result, Refused):
+                    raise ToolFailed(
+                        str(
+                            result.reason.get(
+                                "error", "Could not mark syllabus block done."
+                            )
+                        )
+                    )
+                return f"Marked syllabus block {link.block_id!r} as done."
+
+            syllabus_tools = (mark_syllabus_block_done_tool(mark_done),)
         if role == "practice":
 
             async def graph_nodes():
@@ -934,7 +1002,14 @@ class TurnService:
                 config,
                 gate=create_practice_gate(state.entries),
                 graph_nodes=graph_nodes,
-                extra_tools=(*files, show_image, *graph_tools, *session_tools, *jobs),
+                extra_tools=(
+                    *files,
+                    show_image,
+                    *graph_tools,
+                    *session_tools,
+                    *syllabus_tools,
+                    *jobs,
+                ),
             )
 
         tree = current_plan(state.entries)
@@ -955,6 +1030,7 @@ class TurnService:
                 plan_tool(remember_plan),
                 show_image,
                 *session_tools,
+                *syllabus_tools,
                 *jobs,
             ),
             deliver_prose=needs_send_to_user(resolved.kind, resolved.pick.model),

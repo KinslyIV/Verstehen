@@ -1,7 +1,7 @@
 import json
 import shutil
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from os.path import expanduser
 from pathlib import Path
@@ -9,6 +9,7 @@ from typing import Annotated, Literal, NamedTuple, Self, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
+from verstehen.store.graph import MAX_FOLDER_INSTRUCTIONS, SourceOrganization
 from verstehen.store.settings import (
     COMPACTION_LIMIT_FLOOR,
     MAX_CUSTOM_MATH_SYMBOLS,
@@ -23,6 +24,7 @@ from verstehen.store.settings import (
     ThinkingLevel,
 )
 from verstehen.teaching.chat.hidden_args import hide_args, restore_args
+from verstehen.teaching.chat.knowledge_tools import folder_paths
 from verstehen.teaching.chat.schemas import (
     ChatAccountCatalog,
     McpAccess,
@@ -231,12 +233,28 @@ class MathSymbolRemoveChange(Change):
     )
 
 
+class FolderInstructionsChange(Change):
+    """Set, update, or clear a sidebar folder's instructions."""
+
+    type: Literal["folder_instructions"]
+    folder_id: str = Field(
+        min_length=1, description="Folder id from list_sessions_and_folders."
+    )
+    instructions: str = Field(
+        description=(
+            f"Complete new Markdown instructions (at most {MAX_FOLDER_INSTRUCTIONS:,} characters); "
+            "empty or whitespace clears them."
+        )
+    )
+
+
 SettingsChange = Annotated[
     LessonSettingChange
     | ToolSettingChange
     | ModelSlotChange
     | PromptTextChange
     | PromptSwitchChange
+    | FolderInstructionsChange
     | McpAddServerChange
     | McpEditServerChange
     | McpToolSelectionChange
@@ -305,10 +323,18 @@ class MathSymbolSnapshot(BaseModel):
     symbol: MathSymbol | None
 
 
+class FolderInstructionsSnapshot(BaseModel):
+    """Hash of the folder's saved instructions, or None when unset."""
+
+    kind: Literal["folder_instructions"] = "folder_instructions"
+    instructions_sha256: str | None
+
+
 Snapshot = Annotated[
     SettingSnapshot
     | ModelSlotSnapshot
     | PromptSnapshot
+    | FolderInstructionsSnapshot
     | McpServerSnapshot
     | McpNewServerSnapshot
     | TerminalSnapshot
@@ -386,10 +412,18 @@ class MathSymbolPreview(BaseModel):
     proposed: MathSymbol | None
 
 
+class FolderInstructionsPreview(BaseModel):
+    kind: Literal["folder_instructions"] = "folder_instructions"
+    folder_path: str
+    current: str | None
+    proposed: str | None
+
+
 Preview = Annotated[
     SettingPreview
     | ModelSlotPreview
     | PromptPreview
+    | FolderInstructionsPreview
     | McpCommandPreview
     | McpSelectionPreview
     | TerminalPreview
@@ -436,6 +470,7 @@ class LiveState:
     catalog: Sequence[ChatAccountCatalog]
     mcp: McpAccess | None
     terminal_available: bool = False
+    organization: SourceOrganization = field(default_factory=SourceOrganization)
 
 
 Checked = tuple[SettingsChange, Snapshot, Preview]
@@ -498,6 +533,8 @@ def target_of(change: SettingsChange) -> tuple[str, ...]:
             return ("model_slot", change.slot)
         case PromptTextChange() | PromptSwitchChange():
             return ("prompt", change.path)
+        case FolderInstructionsChange():
+            return ("folder_instructions", change.folder_id.strip())
         case McpAddServerChange():
             return ("mcp_new_server", change.name.strip().casefold())
         case McpEditServerChange():
@@ -522,6 +559,8 @@ def check_change(change: SettingsChange, live: LiveState) -> Checked:
             return check_prompt_text(change, live)
         case PromptSwitchChange():
             return check_prompt_switch(change, live)
+        case FolderInstructionsChange():
+            return check_folder_instructions(change, live)
         case McpAddServerChange():
             return check_mcp_add(change, require_mcp(live))
         case McpEditServerChange():
@@ -732,6 +771,37 @@ def check_prompt_switch(change: PromptSwitchChange, live: LiveState) -> Checked:
             current_enabled=state.enabled,
             proposed_enabled=change.enabled,
         ),
+    )
+
+
+def check_folder_instructions(
+    change: FolderInstructionsChange, live: LiveState
+) -> Checked:
+    folder_id = change.folder_id.strip()
+    folder = next((f for f in live.organization.folders if f.id == folder_id), None)
+    if folder is None:
+        raise ProposalRefused(
+            f"Unknown folder_id: {folder_id!r}. Call list_sessions_and_folders."
+        )
+    if len(change.instructions) > MAX_FOLDER_INSTRUCTIONS:
+        raise ProposalRefused(
+            f"Instructions can be at most {MAX_FOLDER_INSTRUCTIONS:,} characters."
+        )
+    path = folder_paths(live.organization).get(folder.id, folder.name)
+    proposed = change.instructions if change.instructions.strip() else None
+    current = folder.instructions
+    if proposed == current:
+        if current is None:
+            raise ProposalRefused(f"Folder {path!r} already has no instructions.")
+        raise ProposalRefused(f"Folder {path!r} already has these instructions.")
+    return (
+        change.model_copy(
+            update={"folder_id": folder_id, "instructions": proposed or ""}
+        ),
+        FolderInstructionsSnapshot(
+            instructions_sha256=None if current is None else text_hash(current)
+        ),
+        FolderInstructionsPreview(folder_path=path, current=current, proposed=proposed),
     )
 
 

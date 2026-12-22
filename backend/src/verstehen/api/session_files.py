@@ -9,10 +9,12 @@ from verstehen.api.deps import (
     get_file_picker,
     get_folder_files_service,
     get_folder_picker,
+    get_note_picker,
     get_session_files_service,
 )
 from verstehen.api.sessions import ApiError, require_accepted
 from verstehen.session.files import (
+    FileContent,
     FileStream,
     SessionFilesService,
     SessionFilesState,
@@ -20,7 +22,7 @@ from verstehen.session.files import (
 )
 from verstehen.session.folder_files import FolderFilesService, FolderFilesState
 from verstehen.store.session_files import SessionViewerState
-from verstehen.terminal.folder_picker import FilePicker, FolderPicker
+from verstehen.terminal.folder_picker import FilePicker, FolderPicker, NotePicker
 
 SessionFilesServiceDependency = Annotated[
     SessionFilesService, Depends(get_session_files_service)
@@ -30,6 +32,8 @@ FolderFilesServiceDependency = Annotated[
 ]
 FolderPickerDependency = Annotated[FolderPicker | None, Depends(get_folder_picker)]
 FilePickerDependency = Annotated[FilePicker | None, Depends(get_file_picker)]
+NotePickerDependency = Annotated[NotePicker | None, Depends(get_note_picker)]
+PICKER_UNAVAILABLE = "Native note dialogs are only available in the desktop app."
 
 router = APIRouter(
     responses={
@@ -62,6 +66,28 @@ class AttachInput(BaseModel):
 
 class PastedImageInput(BaseModel):
     path: str
+
+
+class RevealPathInput(BaseModel):
+    path: str
+
+
+def file_content_response(result: FileContent | FileStream) -> Response:
+    headers = {**CONTENT_HEADERS, "Accept-Ranges": "bytes"}
+    if isinstance(result, FileStream):
+        headers["Content-Length"] = str(result.size)
+        return StreamingResponse(
+            pdf_chunks(result),
+            media_type=result.media_type,
+            headers=headers,
+            background=BackgroundTask(result.stream.close),
+        )
+    return Response(
+        result.data,
+        status_code=result.status,
+        media_type=result.media_type,
+        headers={**headers, **result.headers},
+    )
 
 
 @router.post(
@@ -117,6 +143,60 @@ async def detach_folder_file(
     folder_id: str, path: str, folder_files_service: FolderFilesServiceDependency
 ):
     return require_accepted(await folder_files_service.detach(folder_id, path))
+
+
+@router.get("/api/files/folders/{folder_id}/tree", response_model=list[TreeEntry])
+async def list_folder_file_tree(
+    folder_id: str,
+    root: str,
+    folder_files_service: FolderFilesServiceDependency,
+    rel: str = "",
+):
+    return require_accepted(await folder_files_service.list_tree(folder_id, root, rel))
+
+
+@router.get(
+    "/api/files/folders/{folder_id}/content",
+    response_class=Response,
+    responses={
+        200: {"content": {"application/octet-stream": {}}},
+        413: {"model": ApiError},
+        415: {"model": ApiError},
+    },
+)
+async def get_folder_file_content(
+    folder_id: str,
+    path: str,
+    request: Request,
+    folder_files_service: FolderFilesServiceDependency,
+):
+    result = require_accepted(
+        await folder_files_service.read_content(
+            folder_id, path, request.headers.get("range")
+        )
+    )
+    return file_content_response(result)
+
+
+@router.post(
+    "/api/files/folders/{folder_id}/reveal",
+    status_code=204,
+    responses={503: {"model": ApiError}},
+)
+async def reveal_folder_file(
+    folder_id: str,
+    body: RevealPathInput,
+    folder_files_service: FolderFilesServiceDependency,
+    note_picker: NotePickerDependency,
+):
+    """Open the file's directory or the folder itself in the system file manager."""
+    target = require_accepted(
+        await folder_files_service.reveal_target(folder_id, body.path)
+    )
+    if note_picker is None:
+        return JSONResponse({"error": PICKER_UNAVAILABLE}, status_code=503)
+    await note_picker.show_folder(str(target))
+    return Response(status_code=204)
 
 
 @router.get("/api/files/sessions/{session_id}", response_model=SessionFilesState)
@@ -178,21 +258,7 @@ async def get_session_file_content(
             session_id, path, request.headers.get("range")
         )
     )
-    headers = {**CONTENT_HEADERS, "Accept-Ranges": "bytes"}
-    if isinstance(result, FileStream):
-        headers["Content-Length"] = str(result.size)
-        return StreamingResponse(
-            pdf_chunks(result),
-            media_type=result.media_type,
-            headers=headers,
-            background=BackgroundTask(result.stream.close),
-        )
-    return Response(
-        result.data,
-        status_code=result.status,
-        media_type=result.media_type,
-        headers={**headers, **result.headers},
-    )
+    return file_content_response(result)
 
 
 def pdf_chunks(content: FileStream):

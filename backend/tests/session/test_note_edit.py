@@ -445,3 +445,48 @@ def test_the_route_streams_events_and_refuses_with_a_status_before_streaming(
         missing = client.post(route, json={**body, "session_id": "missing"})
         assert missing.status_code == 404
         assert client.post(route, json={**body, "instruction": ""}).status_code == 400
+
+
+def test_folder_scoped_note_edit_runs_without_session_or_lesson_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    script = tmp_path / "script.json"
+    script.write_text(json.dumps([{"role": "noteEdit", "text": "Folder edit"}]))
+    route = "/api/files/notes/edit"
+    with notes_client(tmp_path, fake_model_script=script) as client:
+        pick = {"account": "fake", "model": "fake-title"}
+        client.put("/api/settings", json={"models": {"cheap": pick}})
+        folder_id = client.post(
+            "/api/graph/sources",
+            json={"action": "create-folder", "name": "Course", "parent_id": None},
+        ).json()["created_folder_id"]
+        assert client.post(route, json={"instruction": "Edit"}).status_code == 400
+        assert (
+            client.post(
+                route,
+                json={
+                    "session_id": "s1",
+                    "folder_id": folder_id,
+                    "instruction": "Edit",
+                },
+            ).status_code
+            == 400
+        )
+        assert (
+            client.post(
+                route, json={"folder_id": "missing", "instruction": "Edit"}
+            ).status_code
+            == 404
+        )
+        response = client.post(
+            route,
+            json={
+                "folder_id": folder_id,
+                "instruction": "Polish",
+                "include_lesson": True,
+            },
+        )
+        assert response.status_code == 200
+        frames = [line[6:] for line in response.text.splitlines() if line]
+        assert json.loads(frames[-2]) == {"type": "done", "text": "Folder edit"}

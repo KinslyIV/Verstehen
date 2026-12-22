@@ -9,6 +9,10 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	detachSessionFile: vi.fn(),
 	listSessionFileTree: vi.fn(),
 	saveSessionViewerState: vi.fn(),
+	getFolderFiles: vi.fn(),
+	attachFolderFiles: vi.fn(),
+	detachFolderFile: vi.fn(),
+	listFolderTree: vi.fn(),
 	pickSessionFolder: vi.fn(),
 	pickSessionFiles: vi.fn()
 }));
@@ -633,4 +637,60 @@ test('manual_refresh_forgets_expanded_subfolders_hidden_under_a_collapsed_parent
 	expect(api.listSessionFileTree).toHaveBeenCalledWith('s1', '/notes', '', expect.any(AbortSignal));
 	expect(files.expanded.has(directoryKey('/notes', '/notes/sub/deep'))).toBe(false);
 	expect(files.directories.has(directoryKey('/notes', '/notes/sub/deep'))).toBe(false);
+});
+
+test('folder_mode_uses_folder_endpoints_and_persists_tabs_in_local_storage', async () => {
+	localStorage.removeItem('verstehen-folder-files:f1');
+	vi.mocked(api.getFolderFiles).mockResolvedValue({
+		attachments: [folder],
+		inherited: [shelfRoot],
+		notes_collection: '/my-notes'
+	});
+	vi.mocked(api.listFolderTree).mockResolvedValue([
+		{ name: 'a.md', path: '/notes/a.md', kind: 'file', preview: 'markdown' }
+	]);
+	const files = new SessionFilesController('f1', { kind: 'folder' });
+	await files.load();
+	expect(files.owner).toEqual({ kind: 'folder', id: 'f1' });
+	expect(files.key).toBe('folder:f1');
+	expect(files.collection).toBe('/my-notes');
+	expect(files.inherited).toEqual([shelfRoot]);
+	await files.toggleDir('/notes', '/notes');
+	expect(api.listFolderTree).toHaveBeenCalledWith('f1', '/notes', '', expect.any(AbortSignal));
+
+	files.openTab('/notes/a.md', { page: 2 });
+	await vi.advanceTimersByTimeAsync(0);
+	await files.flush();
+	expect(api.saveSessionViewerState).not.toHaveBeenCalled();
+	expect(JSON.parse(localStorage.getItem('verstehen-folder-files:f1')!)).toEqual({
+		tabs: [{ path: '/notes/a.md', page: 2 }],
+		active_path: '/notes/a.md',
+		tree_open: true
+	});
+
+	const reopened = new SessionFilesController('f1', { kind: 'folder' });
+	await reopened.load();
+	expect(reopened.tabs).toEqual([{ path: '/notes/a.md', page: 2 }]);
+	expect(reopened.activePath).toBe('/notes/a.md');
+
+	vi.mocked(api.detachFolderFile).mockResolvedValue({
+		attachments: [],
+		inherited: [shelfRoot],
+		notes_collection: '/my-notes'
+	});
+	vi.mocked(api.getFolderFiles).mockResolvedValue({
+		attachments: [],
+		inherited: [shelfRoot],
+		notes_collection: '/my-notes'
+	});
+	await reopened.detach('/notes');
+	await vi.advanceTimersByTimeAsync(0);
+	await reopened.flush();
+	expect(api.detachFolderFile).toHaveBeenCalledWith('f1', '/notes');
+	expect(reopened.tabs).toEqual([]);
+	expect(reopened.activePath).toBeNull();
+	expect(api.folderFileContentUrl('f1', '/notes/a.png', 2)).toBe(
+		'/api/files/folders/f1/content?path=%2Fnotes%2Fa.png&v=2'
+	);
+	localStorage.removeItem('verstehen-folder-files:f1');
 });

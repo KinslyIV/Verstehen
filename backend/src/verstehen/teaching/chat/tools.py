@@ -14,6 +14,7 @@ from verstehen.store.entries import Entry
 from verstehen.store.graph import GraphChain, GraphLedger, GraphNode
 from verstehen.store.sessions import Session
 from verstehen.store.settings import SettingsStore
+from verstehen.store.syllabi import FolderSyllabus
 from verstehen.teaching.chat.hidden_args import HIDDEN, hide_args
 from verstehen.teaching.chat.knowledge_tools import folder_paths, knowledge_tools
 from verstehen.teaching.chat.proposals import (
@@ -34,6 +35,7 @@ from verstehen.teaching.chat.schemas import (
     PreparedProposition,
     PrepareSessionPayload,
 )
+from verstehen.teaching.chat.syllabus_tools import syllabus_chat_tools
 from verstehen.teaching.prompts import (
     PROMPTS_DIR,
     all_segment_agents,
@@ -72,7 +74,9 @@ PROPOSE_SETTINGS_DESCRIPTION = (
     "Propose changes to Verstehen settings. Writes nothing: the learner gets a card with one "
     "checkbox per change and applies or dismisses it, and you learn the outcome from a later "
     "message. Only these can be proposed: lesson behavior and tools settings, the strong, "
-    "cheap, and vision model slots, prompt override text or its switch, custom Notes math symbols "
+    "cheap, and vision model slots, prompt override text or its switch, folder instructions "
+    "(folder_instructions to set, update, or clear a sidebar folder's Markdown instructions), "
+    "custom Notes math symbols "
     "(math_symbol_set to add or update {name, latex, aliases}, math_symbol_remove to remove a "
     "custom {latex}), and (desktop app "
     "only) adding an MCP server, editing its command, arguments, or environment, and "
@@ -114,6 +118,14 @@ async def no_mcp_access() -> None:
     return None
 
 
+async def no_syllabus(_folder_id: str) -> FolderSyllabus | None:
+    return None
+
+
+async def no_syllabus_ids() -> list[str]:
+    return []
+
+
 async def chat_tools(
     *,
     settings_store: SettingsStore,
@@ -129,6 +141,8 @@ async def chat_tools(
     read_catalog: Callable[[], Awaitable[Sequence[ChatAccountCatalog]]],
     max_proposition_picks: int,
     read_mcp_access: Callable[[], Awaitable[McpAccess | None]] = no_mcp_access,
+    read_syllabus: Callable[[str], Awaitable[FolderSyllabus | None]] = no_syllabus,
+    list_syllabus_folder_ids: Callable[[], Awaitable[list[str]]] = no_syllabus_ids,
     terminal_available: bool = False,
 ) -> tuple[Tool[None], ...]:
     """Build the Chat agent's inspection, session-preparation, and proposal tools; none writes."""
@@ -395,6 +409,7 @@ async def chat_tools(
         settings = await settings_store.read()
         catalog = await read_catalog()
         mcp = await read_mcp_access()
+        ledger = await read_ledger()
         async with prompt_edit_lock:
             switches = await settings_store.get("agent.prompts")
             live = LiveState(
@@ -404,6 +419,7 @@ async def chat_tools(
                 catalog=catalog,
                 mcp=mcp,
                 terminal_available=terminal_available,
+                organization=ledger.organization,
             )
             try:
                 proposal = await asyncio.to_thread(
@@ -446,6 +462,11 @@ async def chat_tools(
             read_entries=read_entries,
             read_ledger=read_ledger,
             derive_graph=derive_graph,
+        ),
+        *syllabus_chat_tools(
+            read_ledger=read_ledger,
+            read_syllabus=read_syllabus,
+            list_syllabus_folder_ids=list_syllabus_folder_ids,
         ),
         Tool(
             read_app_guide,

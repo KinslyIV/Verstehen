@@ -38,6 +38,7 @@ class Notification(BaseModel):
         "jobs-changed",
         "side-chats-changed",
         "graph-changed",
+        "syllabus-changed",
         "extractions-changed",
         "sync-changed",
         "sync-status-changed",
@@ -45,6 +46,7 @@ class Notification(BaseModel):
         "plugin-message",
     ]
     session_id: str = ""
+    folder_id: str | None = None
     kind: SessionKind | None = None
     revision: int | None = None
     running: bool | None = None

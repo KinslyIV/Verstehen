@@ -77,6 +77,14 @@ def emit_sync_notifications(
                 from_sync=True,
             )
         )
+    for folder_id in sorted(summary.syllabi_changed):
+        notifications.publish(
+            Notification(
+                type="syllabus-changed",
+                folder_id=folder_id,
+                from_sync=True,
+            )
+        )
 
 
 def _is_busy(runtime: SessionRuntime) -> bool:

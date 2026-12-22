@@ -1,15 +1,21 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { readSessionFileText } from '#lib/api/client.js';
+	import { readFolderFileText, readSessionFileText } from '#lib/api/client.js';
 	import FileError from './file-error.svelte';
 
 	let {
 		sessionId,
+		ownerKind = 'session',
 		path,
 		onclose,
 		children
-	}: { sessionId: string; path: string; onclose: () => void; children: Snippet<[string]> } =
-		$props();
+	}: {
+		sessionId: string;
+		ownerKind?: 'session' | 'folder';
+		path: string;
+		onclose: () => void;
+		children: Snippet<[string]>;
+	} = $props();
 	type Load =
 		| { status: 'loading' }
 		| { status: 'ready'; text: string }
@@ -20,7 +26,8 @@
 	$effect(() => {
 		void attempt;
 		const abort = new AbortController();
-		readSessionFileText(sessionId, path, abort.signal)
+		const read = ownerKind === 'folder' ? readFolderFileText : readSessionFileText;
+		read(sessionId, path, abort.signal)
 			.then((text) => (load = { status: 'ready', text }))
 			.catch((cause) => {
 				if (!abort.signal.aborted)

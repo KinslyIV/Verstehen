@@ -66,7 +66,9 @@
 		{@render folderRoot(files.collection, 'My notes', true)}
 	{/if}
 	{#if attached.length}
-		<p class="truncate px-1.5 pt-2 text-[11px] font-medium text-muted-foreground">Session files</p>
+		<p class="truncate px-1.5 pt-2 text-[11px] font-medium text-muted-foreground">
+			{files.owner.kind === 'folder' ? 'Folder files' : 'Session files'}
+		</p>
 		{#each attached as item (item.path)}
 			{@render attachedRoot(item)}
 		{/each}

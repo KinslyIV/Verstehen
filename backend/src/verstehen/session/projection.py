@@ -45,6 +45,7 @@ def failed_response_at_end(entries: Sequence[Entry]) -> AssistantEntry | None:
                 "side-question-told",
                 "settings-proposal-outcome",
                 "graph-proposal-outcome",
+                "syllabus-proposal-outcome",
             }
         ):
             continue
@@ -66,6 +67,7 @@ def retry_drops(entries: Sequence[Entry]) -> set[str]:
             "side-question-told",
             "settings-proposal-outcome",
             "graph-proposal-outcome",
+            "syllabus-proposal-outcome",
         }:
             index -= 1
             continue
@@ -336,6 +338,7 @@ def to_llm_messages(
                 "practice-next",
                 "settings-proposal-outcome",
                 "graph-proposal-outcome",
+                "syllabus-proposal-outcome",
             )
         ):
             messages.append(
