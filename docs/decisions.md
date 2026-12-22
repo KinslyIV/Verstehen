@@ -480,7 +480,14 @@ alternative, and the consequence, until the user reviews them at the end of the 
 ### Teaching and questions
 
 - **Plans have 5–15 nodes.** The planning prompt (`teacher/10-planning.md`) is changed to match
-  `plan_init`'s bound; it is the one deliberate prompt change.
+  `plan_init`'s bound.
+- **Quizzing offers `Both` (`choice`, `free`, or `both`, defaulting to `choice`).** LearnHarness
+  arms only one quizzing tool at a time (multiple choice or free recall). Choosing **Both** in
+  Settings → Lesson → Quizzing arms both `probe` + `recall` for the Prober and `quiz` + `explain`
+  for the Teacher so the model picks the format per question. Selection guidance lives in
+  `shared/20-question-tools.md` (editable in Settings → Prompts, with matching wording updates in
+  `teacher/10-planning.md` and `prober/10-probe-doctrine.md`). Empty sync-guard migration
+  `0031_quizzing_both.sql` requires paired servers to update before syncing.
 - **Invalid question arguments go back to the model at most 10 times per tool per turn**, then the
   turn fails with Retry. LH has no limit.
 - **The question dock keeps the model menu** beside Submit; LH's dock has none.

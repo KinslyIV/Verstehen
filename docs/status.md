@@ -5,6 +5,14 @@
 
 ## Where we are
 
+- **Adaptive quizzing (`Both` mode):** **Settings → Lesson → Quizzing** now offers **Both**
+  (`quizzing: "both"`, alongside **Multiple choice** and **Free recall**, keeping **Multiple
+  choice** as the default), arming both `probe` + `recall` for the Prober and `quiz` + `explain`
+  for the Teacher so the model picks the format per question using editable guidance in
+  `shared/20-question-tools.md`. Chat's `propose_settings_change` accepts `"both"`, and empty
+  sync-guard migration `0031_quizzing_both.sql` requires paired servers to update before sync
+  resumes. See [teaching](architecture/teaching.md) and [decisions](decisions.md).
+
 - **Move right-panel tools to main pane & model picker favorites:** on desktop and tablet, any
   right-panel tab (Files, Notes, Side chat, Plan, Jobs) can move into the main pane via the right
   panel header's **Move to main** button while the right panel switches to a companion tab (swapping

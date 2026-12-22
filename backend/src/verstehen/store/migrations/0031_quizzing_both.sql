@@ -1,0 +1,1 @@
+-- Synced quizzing setting gains 'both'; older peers must fail the schema handshake.

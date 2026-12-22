@@ -84,8 +84,10 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   `TurnState.role` reads `has_probe_done(entries)`.
 - **Prompts** are composed fresh each turn: `system-prompt.md`, then the role's folder, then
   `shared/`. An override in `<data dir>/prompts/<segment>.md` applies only while its switch
-  `agent.prompts[<segment>]` is on and the file is readable. The only deliberate prompt change
-  from LH is the 5–15 node plan size in `teacher/10-planning.md`. `shared/18-saved-session-evidence.md`
+  `agent.prompts[<segment>]` is on and the file is readable. Deliberate prompt changes from LH are
+  the 5–15 node plan size in `teacher/10-planning.md` and the `Both` quizzing selection guidance
+  in `shared/20-question-tools.md` (with matching wording in `teacher/10-planning.md` and
+  `prober/10-probe-doctrine.md`). `shared/18-saved-session-evidence.md`
   composes only while `agent.session_tools` is on.
 - **Saved session evidence.** While `agent.session_tools` is on (default), the prober, teacher,
   and practitioner get `query_sessions` (one read-only SQL `SELECT` over LH's `sessions`, `events`
@@ -188,8 +190,8 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   (`QUESTION_RETRY_LIMIT`). Other calls in the same response still run first (mixed batches).
 - **Truncated output** makes the prober, teacher, and practitioner return tool errors before any
   tool in the response executes.
-- **Quizzing** (`settings.quizzing`: `choice` or `free`) picks `probe` or `recall` and the teach
-  tool variants, read fresh every turn.
+- **Quizzing** (`settings.quizzing`: `choice`, `free`, or `both`) picks `probe`, `recall`, or both
+  for the Prober and `quiz`, `explain`, or both for the Teacher, read fresh every turn.
 - **The handoff.** A clean `probe_done` saves the assessment and ends the Prober turn immediately.
   The server saves one `probe-handoff` marker (`steer_probe_<session id>`) as it begins planning.
   A trailing clean conclusion owes a handoff, including saved conclusions followed by the old

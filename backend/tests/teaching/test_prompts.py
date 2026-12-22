@@ -40,6 +40,22 @@ def test_copied_prompt_tree_matches_learnharness_apart_from_approved_planning_li
                     "Keep it to 5–15 nodes.",
                     "Size itself is free: the map is as elaborate as the subject needs.",
                 )
+                .replace(
+                    "`quiz`, `explain`, or either when both are available;",
+                    "the quizzing tool is one of `quiz` or `explain` depending on the mechanic the learner chose;",
+                )
+            )
+        elif path.name == "10-probe-doctrine.md":
+            text = text.replace(
+                "available quizzing tool(s)",
+                "available quizzing tool",
+            )
+        elif path.name == "20-question-tools.md":
+            text = text.replace(
+                "Two instruments. Graded quizzing (multiple choice, free recall, or both — depending on the quizzing mechanic the learner chose) for questions with a known correct answer; `ask_user_question` for everything else. Each tool's own description carries its mechanics — read it before first use. What the questions should BE is here.\n\n"
+                "### Choosing between multiple choice and free recall\n\n"
+                "When both tools are available (`probe` and `recall`, or `quiz` and `explain`), pick the format that best matches what you want from the learner. Use **multiple choice** (`probe` / `quiz`) when a small set of crisp, competing candidates or diagnostic misconceptions separates mental models cleanly (predicting a direction, sign, outcome, or distinguishing cases) and quick selection is enough. Use **free recall** (`recall` / `explain`) when you want the learner to generate the answer without cues — explaining *why*, constructing a step, stating a mechanism in their own words, or whenever showing options would give the answer away.",
+                "Two instruments. The quiz tool (its exact name depends on the quizzing mechanic the learner chose — multiple choice or free recall) for questions with a known correct answer; `ask_user_question` for everything else. Each tool's own description carries its mechanics — read it before first use. What the questions should BE is here.",
             )
         actual[path.relative_to(PROMPTS_DIR).as_posix()] = hashlib.sha256(
             text.encode()

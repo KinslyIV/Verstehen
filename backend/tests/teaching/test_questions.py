@@ -584,7 +584,7 @@ def test_blocking_question_tools_do_not_tell_the_model_to_wait_or_end_its_turn()
             yield "Done."
 
         config = ConversationAgentConfig(FunctionModel(stream_function=stream), "")
-        for quizzing in ("choice", "free"):
+        for quizzing in ("choice", "free", "both"):
             await build_prober(config, quizzing=quizzing).run("Probe.")
             await build_teacher(config, quizzing=quizzing).run("Teach.")
         for name in ("ask_user_question", "probe", "recall", "quiz", "explain"):
@@ -1076,6 +1076,42 @@ def test_free_recall_arms_recall_instead_of_probe_on_next_turn(tmp_path: Path):
                 "list_propositions",
             }
             assert tools == [always_on | {"probe"}, always_on | {"recall"}]
+
+    asyncio.run(scenario())
+
+
+def test_both_quizzing_arms_choice_and_free_recall_for_prober_and_teacher(
+    tmp_path: Path,
+):
+    async def scenario():
+        offered: list[set[str]] = []
+
+        async def stream(messages: list, info: AgentInfo):
+            offered.append({tool.name for tool in info.function_tools})
+            yield "Turn."
+
+        config = ConversationAgentConfig(FunctionModel(stream_function=stream), "")
+        await build_prober(config, quizzing="both").run("Probe.")
+        await build_teacher(config, quizzing="both").run("Teach.")
+        assert offered == [
+            {"probe", "recall", "ask_user_question", "probe_done"},
+            {"quiz", "explain", "ask_user_question"},
+        ]
+
+        turn_tools: list[set[str]] = []
+
+        async def turn_stream(messages: list, info: AgentInfo):
+            turn_tools.append({tool.name for tool in info.function_tools})
+            yield "Turn."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=turn_stream)
+        ) as (service, session):
+            settings: Settings = await service.settings_store.read()
+            settings.quizzing = "both"
+            await service.settings_store.write(settings)
+            await completed(await start(service, session))
+            assert {"probe", "recall", "ask_user_question"} <= turn_tools[0]
 
     asyncio.run(scenario())
 

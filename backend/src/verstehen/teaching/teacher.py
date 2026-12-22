@@ -17,9 +17,14 @@ def build_teacher(
     extra_tools: tuple[Tool[None], ...] = (),
     deliver_prose: bool = False,
 ) -> QuestionAgent:
+    question_tools = (
+        ("quiz", "explain", "ask_user_question")
+        if quizzing == "both"
+        else ("explain" if quizzing == "free" else "quiz", "ask_user_question")
+    )
     return build_question_agent(
         config,
-        ("explain" if quizzing == "free" else "quiz", "ask_user_question"),
+        question_tools,
         plan_nodes,
         extra_tools=extra_tools,
         deliver_prose=deliver_prose,

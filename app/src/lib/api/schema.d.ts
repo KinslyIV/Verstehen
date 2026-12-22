@@ -4682,7 +4682,7 @@ export interface components {
 			 * Quizzing
 			 * @enum {string}
 			 */
-			quizzing?: 'choice' | 'free';
+			quizzing?: 'choice' | 'free' | 'both';
 			file_access?: components['schemas']['FileAccessSettings'];
 			/** Compaction Limit */
 			compaction_limit?: number | null;
@@ -4710,7 +4710,7 @@ export interface components {
 			 * Quizzing
 			 * @enum {string}
 			 */
-			quizzing?: 'choice' | 'free';
+			quizzing?: 'choice' | 'free' | 'both';
 			file_access?: components['schemas']['FileAccessSettings'];
 			/** Compaction Limit */
 			compaction_limit?: number | null;
