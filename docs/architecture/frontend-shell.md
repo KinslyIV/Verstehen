@@ -220,6 +220,15 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   Opening from the header focuses the active tab and closing restores the originating control.
   Shift+Tab cycles thinking levels when typing in the lesson composer or dock editor.
   The panel's tabs collapse to named icons at narrow widths. The Activity placeholder is gone.
+- **Move to main:** on desktop and tablet, the right panel header has a **Move to main** button
+  next to the panel toggle that moves the active right-panel tab (Files, Notes, Side chat, Plan,
+  or Jobs) into the main pane and switches the right panel to a companion tab (swapping if another
+  tool was already in main), so two tools such as Files + Notes or Files + Side chat can sit
+  side-by-side without overlap or duplicate mounts. The underlying Lesson, Syllabus, or Code view
+  stays mounted (`hidden` and `inert`) to keep scroll position, drafts, and live streams; a
+  **← Lesson** (or **← Syllabus** / **← Code**) button in the main header returns to it, and
+  navigating to another route, clicking a Plan node, or pressing `Ctrl+J` while Side chat is in
+  main also returns. Closing the right panel leaves the moved tool full-width in the main pane.
 - Files and Notes share `document-tabs.svelte`, with active tab reveal, full path on hover
   and separate close buttons. At widths below 560 px a temporary tree sits above the document.
   The controller keeps that tree open across panel switches until a document is selected.

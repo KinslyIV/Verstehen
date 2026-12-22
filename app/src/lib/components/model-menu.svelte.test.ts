@@ -1,9 +1,14 @@
-import { expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import type { ModelCatalog } from '#lib/api/client.js';
+import { favoriteModels } from '#lib/models/favorites.svelte.js';
 import { testCatalog, testCodexAccount } from '#lib/models/test-fixtures.js';
 import ModelMenu from './model-menu.svelte';
+
+beforeEach(() => {
+	favoriteModels.clear();
+});
 
 const catalog: ModelCatalog = {
 	...testCatalog,
@@ -67,40 +72,69 @@ test('the_cheap_and_vision_tabs_never_list_antigravity', async () => {
 	}
 });
 
-test('an_antigravity_pick_has_no_empty_footer_but_keeps_refresh_status', async () => {
-	const props = {
-		catalog,
-		kind: 'chat' as const,
-		pick: { account: 'antigravity', model: 'gemini-4-neon', thinking_level: 'low' as const },
-		ontab: vi.fn(),
-		onpick: vi.fn()
-	};
-	const screen = await render(ModelMenu, props);
-	await expect.element(page.getByRole('status')).not.toBeInTheDocument();
-	await expect
-		.element(page.getByRole('button', { name: 'Use for new sessions' }))
-		.not.toBeInTheDocument();
-	await screen.rerender({ ...props, refreshing: true });
-	await expect.element(page.getByRole('status')).toHaveTextContent('Refreshing models…');
-});
-
-test('antigravity_main_selection_can_be_used_for_new_sessions', async () => {
-	const ondefault = vi.fn();
+test('the_menu_has_no_use_for_new_sessions_button_and_keeps_scope_and_refresh_status', async () => {
 	const props = {
 		catalog,
 		pick: { account: 'antigravity', model: 'gemini-4-neon', thinking_level: 'low' as const },
 		ontab: vi.fn(),
 		onpick: vi.fn(),
-		ondefault,
 		scope: 'This session only'
 	};
 	const screen = await render(ModelMenu, props);
 	await expect.element(page.getByTestId('model-scope')).toHaveTextContent('This session only');
-	await page.getByRole('button', { name: 'Use for new sessions' }).click();
-	expect(ondefault).toHaveBeenCalledOnce();
-	await expect.element(page.getByRole('status')).toHaveTextContent('');
-	await screen.rerender({ ...props, defaultSaved: true });
-	await expect.element(page.getByRole('button', { name: 'Used for new sessions' })).toBeDisabled();
+	await expect.element(page.getByRole('status')).not.toBeInTheDocument();
+	await expect
+		.element(page.getByRole('button', { name: /for new sessions/ }))
+		.not.toBeInTheDocument();
+	await screen.rerender({ ...props, refreshing: true });
+	await expect.element(page.getByRole('status')).toHaveTextContent('Refreshing models…');
+});
+
+test('starring_models_pins_them_first_in_favorites_persists_locally_and_unstars_back', async () => {
+	const onpick = vi.fn();
+	const screen = await render(ModelMenu, { catalog, kind: 'chat', ontab: vi.fn(), onpick });
+	await expect.element(account('Favorites')).not.toBeInTheDocument();
+
+	await page
+		.getByRole('button', { name: 'Add Gemini 4 Neon (Google Antigravity) to favorites' })
+		.click();
+	const favs = account('Favorites');
+	await expect.element(favs).toBeVisible();
+	await expect.element(favs.getByRole('button', { name: /^Gemini 4 Neon/ })).toBeVisible();
+	await expect
+		.element(
+			page.getByRole('button', { name: 'Remove Gemini 4 Neon (Google Antigravity) from favorites' })
+		)
+		.toHaveFocus();
+	await expect.element(account('Google Antigravity')).not.toBeInTheDocument();
+
+	// Keyboard walk starts at the favorite model first.
+	const search = page.getByRole('searchbox', { name: 'Search models' });
+	await search.click();
+	await userEvent.keyboard('{ArrowDown}');
+	await expect.element(favs.getByRole('button', { name: /^Gemini 4 Neon/ })).toHaveFocus();
+
+	// Favorites persist in localStorage across reload.
+	screen.unmount();
+	favoriteModels.reload();
+	await render(ModelMenu, { catalog, kind: 'chat', ontab: vi.fn(), onpick });
+	await expect
+		.element(account('Favorites').getByRole('button', { name: /^Gemini 4 Neon/ }))
+		.toBeVisible();
+
+	// Unstarring returns the model to its account group and keeps focus on the toggle.
+	await page
+		.getByRole('button', { name: 'Remove Gemini 4 Neon (Google Antigravity) from favorites' })
+		.click();
+	await expect.element(account('Favorites')).not.toBeInTheDocument();
+	await expect
+		.element(account('Google Antigravity').getByRole('button', { name: 'Gemini 4 Neon' }))
+		.toBeVisible();
+	await expect
+		.element(
+			page.getByRole('button', { name: 'Add Gemini 4 Neon (Google Antigravity) to favorites' })
+		)
+		.toHaveFocus();
 });
 
 test('codex_is_listed_in_every_slot_and_vision_hides_its_text_models', async () => {

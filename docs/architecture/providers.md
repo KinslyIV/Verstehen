@@ -30,7 +30,9 @@ Backend, `backend/src/verstehen/providers/`:
 | `events.py` | `log_provider_event`, raw events to the log when `VERSTEHEN_PROVIDER_EVENTS=1` |
 
 Frontend, `app/src/lib/`: `models/catalog.svelte.ts` (`ModelCatalogState`, the one shared
-catalog: read, refresh, stale-read guard), `components/model-menu.svelte` (a search field, the models
+catalog: read, refresh, stale-read guard), `models/favorites.svelte.ts` (device-local starred
+models in `localStorage` under `verstehen-favorite-models`), `components/model-menu.svelte` (a
+search field, starred **Favorites** pinned first with their account label, remaining models
 grouped by account (`matchingModels`), the scope line, and thinking-level buttons when the model has
 levels; shared by the composer, Settings, and setup), `components/model-controls.svelte`
 (popover, shortcuts, which target a pick writes and the scope it shows; `tabs={false}` with
