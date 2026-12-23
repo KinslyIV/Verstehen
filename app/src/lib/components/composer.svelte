@@ -146,7 +146,7 @@
 		</div>{/if}
 	<InputGroup.Root
 		data-model-shortcuts
-		class="pointer-events-auto rounded-2xl border-input bg-card p-2 shadow-sm focus-within:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+		class="pointer-events-auto rounded-2xl border-input bg-card p-2 shadow-sm focus-within:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:ring-0 dark:bg-card"
 		onpaste={(event) => pasteImages(event, attach, (message) => (images.notice = message))}
 		ondragover={dragOverFiles}
 		ondrop={(event) => {

@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { flushSync } from 'svelte';
 import { SessionController } from './controller.svelte';
+import {
+	COMPOSER_DRAFTS_STORAGE_KEY,
+	readComposerDraft,
+	saveComposerDraft,
+	sessionDraftKey
+} from './composer-drafts.js';
+import { markLeaving, unmarkLeaving } from './leaving-sessions.js';
 import * as api from '#lib/api/client.js';
 import { live } from '#lib/api/live.svelte.js';
 import { models } from '#lib/models/catalog.svelte.js';
@@ -28,6 +36,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	postInput: vi.fn(),
 	streamTurn: vi.fn(),
 	uploadImage: vi.fn(),
+	getImage: vi.fn(),
 	previewRewind: vi.fn(),
 	rewindSession: vi.fn()
 }));
@@ -46,6 +55,7 @@ const record = (
 });
 let controller: SessionController;
 beforeEach(() => {
+	localStorage.removeItem(COMPOSER_DRAFTS_STORAGE_KEY);
 	vi.mocked(api.getSession).mockReset().mockResolvedValue(record());
 	vi.mocked(api.getJobs).mockReset().mockResolvedValue({ jobs: [], turn_in_flight: false });
 	vi.mocked(api.steerSession).mockReset().mockResolvedValue();
@@ -54,6 +64,9 @@ beforeEach(() => {
 	vi.mocked(api.postInput).mockReset().mockResolvedValue();
 	vi.mocked(api.streamTurn).mockReset().mockResolvedValue(true);
 	vi.mocked(api.rewindSession).mockReset().mockResolvedValue(null);
+	vi.mocked(api.getImage)
+		.mockReset()
+		.mockResolvedValue(new Blob([new Uint8Array(4)], { type: 'image/png' }));
 	controller = new SessionController('one', 1, 20);
 });
 afterEach(() => controller.dispose());
@@ -1872,4 +1885,191 @@ test('unsent_side_losses_resolve_uuid_threads_by_anchor_and_preserve_lost_reply_
 	expect(controller.draft).toBe('First\n\nEdited uuid draft');
 	expect(controller.pendingReferences).toEqual([{ entry_id: entryUuid, quote: 'New quote' }]);
 	expect(controller.images.uploaded).toEqual([image]);
+});
+
+test('persists_composer_draft_references_and_images_across_controller_recreation', async () => {
+	const image: api.UserImage = { sha256: 'img1', extension: 'png', width: 100, height: 100 };
+	const reference: api.Reference = { entry_id: 'e1', quote: 'important point' };
+	await controller.load();
+	controller.draft = 'Draft message';
+	controller.addReference(reference);
+	controller.images.addUploaded([image]);
+	flushSync();
+	controller.dispose();
+
+	controller = new SessionController('one', 1, 20);
+	expect(controller.draft).toBe('Draft message');
+	expect(controller.pendingReferences).toEqual([reference]);
+	expect(controller.images.uploaded).toEqual([image]);
+});
+
+test('sending_clears_saved_draft_and_failed_send_restores_it', async () => {
+	await controller.load();
+	controller.draft = 'Will fail first';
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Will fail first');
+
+	vi.mocked(api.postInput).mockRejectedValueOnce(new Error('network error'));
+	await controller.send();
+	flushSync();
+	expect(controller.draft).toBe('Will fail first');
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Will fail first');
+
+	vi.mocked(api.postInput).mockResolvedValueOnce();
+	await controller.send();
+	flushSync();
+	expect(controller.draft).toBe('');
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+});
+
+test('deleting_a_leaving_session_does_not_rewrite_its_draft_on_dispose', async () => {
+	await controller.load();
+	controller.draft = 'About to be deleted';
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('About to be deleted');
+
+	markLeaving('one');
+	try {
+		controller.dispose();
+		expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+	} finally {
+		unmarkLeaving('one');
+	}
+});
+
+test('disposing_during_an_in_flight_send_preserves_the_pending_draft', async () => {
+	await controller.load();
+	controller.draft = 'In-flight message';
+	flushSync();
+	vi.mocked(api.postInput).mockImplementation(
+		(_id, _input, signal) =>
+			new Promise((_resolve, reject) => {
+				signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+			})
+	);
+
+	const sending = controller.send();
+	flushSync();
+	expect(controller.draft).toBe('');
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('In-flight message');
+
+	controller.dispose();
+	await sending;
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('In-flight message');
+});
+
+test('disposing_an_untouched_controller_does_not_erase_another_tabs_draft', async () => {
+	await controller.load();
+	saveComposerDraft(sessionDraftKey('one'), {
+		text: 'Saved by another tab',
+		references: [],
+		images: []
+	});
+
+	controller.dispose();
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Saved by another tab');
+});
+
+test('overlapping_steers_track_pending_drafts_individually_and_ignore_late_ack_after_dispose', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([], true));
+	vi.mocked(api.streamTurn).mockImplementation(() => new Promise(() => {}));
+	await controller.load();
+
+	const resolves: (() => void)[] = [];
+	vi.mocked(api.steerSession).mockImplementation(
+		() =>
+			new Promise<void>((resolve) => {
+				resolves.push(resolve);
+			})
+	);
+
+	controller.draft = 'First steer';
+	flushSync();
+	const first = controller.send();
+	controller.draft = 'Second steer';
+	flushSync();
+	const second = controller.send();
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('First steer\n\nSecond steer');
+
+	resolves[0]!();
+	await first;
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Second steer');
+
+	controller.dispose();
+	saveComposerDraft(sessionDraftKey('one'), {
+		text: 'Edited in new view',
+		references: [],
+		images: []
+	});
+	resolves[1]!();
+	await second;
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Edited in new view');
+});
+
+test('late_steer_ack_after_dispose_clears_storage_when_unmodified', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([], true));
+	vi.mocked(api.streamTurn).mockImplementation(() => new Promise(() => {}));
+	await controller.load();
+
+	let resolveSteer!: () => void;
+	vi.mocked(api.steerSession).mockImplementation(
+		() =>
+			new Promise<void>((resolve) => {
+				resolveSteer = resolve;
+			})
+	);
+
+	controller.draft = 'Steer before navigating';
+	flushSync();
+	const sending = controller.send();
+	const followUpImage: api.UserImage = { sha256: 'keep1', extension: 'png', width: 80, height: 60 };
+	controller.images.addUploaded([followUpImage]);
+	flushSync();
+	controller.dispose();
+	expect(readComposerDraft(sessionDraftKey('one'))).toEqual({
+		text: 'Steer before navigating',
+		references: [],
+		images: [followUpImage]
+	});
+
+	resolveSteer();
+	await sending;
+	expect(readComposerDraft(sessionDraftKey('one'))).toEqual({
+		text: '',
+		references: [],
+		images: [followUpImage]
+	});
+});
+
+test('expired_restored_draft_image_blocks_until_checked_and_drops_from_storage', async () => {
+	const image: api.UserImage = { sha256: 'gone1', extension: 'png', width: 100, height: 100 };
+	saveComposerDraft(sessionDraftKey('one'), {
+		text: 'With expired image',
+		references: [],
+		images: [image]
+	});
+	let rejectImage!: (error: unknown) => void;
+	vi.mocked(api.getImage).mockImplementationOnce(
+		() =>
+			new Promise((_resolve, reject) => {
+				rejectImage = reject;
+			})
+	);
+
+	controller.dispose();
+	controller = new SessionController('one', 1, 20);
+	expect(controller.images.blocked).toBe(true);
+	rejectImage(new api.ApiError(404, 'not_found', 'Not found'));
+	await vi.waitFor(() => {
+		expect(controller.images.items[0]?.status).toBe('failed');
+	});
+	flushSync();
+	expect(controller.images.blocked).toBe(true);
+	expect(readComposerDraft(sessionDraftKey('one'))).toEqual({
+		text: 'With expired image',
+		references: [],
+		images: []
+	});
 });

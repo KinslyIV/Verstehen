@@ -14,6 +14,7 @@
 	import {
 		OPENING_FAILURE,
 		awaitsOpening,
+		clearOpeningDraft,
 		clearOpeningNotice,
 		readOpening,
 		stashOpening
@@ -369,15 +370,27 @@
 			const opening = readOpening(id);
 			if (opening?.notice) folderNotice = opening.notice;
 			if (opening && controller.record && awaitsOpening(controller.entries) && !controller.busy) {
-				controller.draft = opening.text;
-				controller.images.addUploaded(opening.images ?? []);
 				if (!opening.attempted) {
+					controller.draft = opening.text;
+					controller.images.replaceWith(opening.images ?? []);
 					try {
 						stashOpening(id, opening.text, true, opening.notice, opening.images);
 						await controller.send();
 					} catch {
 						controller.error = OPENING_FAILURE;
+					} finally {
+						clearOpeningDraft(id);
 					}
+				} else if (opening.text || opening.images?.length) {
+					if (
+						!controller.draft.trim() &&
+						controller.pendingReferences.length === 0 &&
+						controller.images.items.length === 0
+					) {
+						controller.draft = opening.text;
+						controller.images.replaceWith(opening.images ?? []);
+					}
+					clearOpeningDraft(id);
 				}
 			}
 		})();
