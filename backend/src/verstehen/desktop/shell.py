@@ -1,3 +1,4 @@
+import ctypes
 import json
 import os
 import shlex
@@ -385,11 +386,36 @@ def expose_page_gc() -> None:
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = shlex.join(other_flags)
 
 
+M_TRIM_THRESHOLD = -1
+M_ARENA_MAX = -8
+
+
+def _has_glibc_tunable(name: str) -> bool:
+    tunables = os.environ.get("GLIBC_TUNABLES", "")
+    return any(entry.split("=", 1)[0] == name for entry in tunables.split(":"))
+
+
+def _apply_glibc_mallopt(option: int, raw: str) -> None:
+    try:
+        value = int(raw)
+        mallopt = ctypes.CDLL("libc.so.6").mallopt
+    except ValueError, OSError, AttributeError:
+        return
+    mallopt.argtypes = [ctypes.c_int, ctypes.c_int]
+    mallopt.restype = ctypes.c_int
+    mallopt(option, value)
+
+
 def configure_heap_limits() -> None:
-    """Let Linux child processes inherit bounded glibc arenas, respecting user overrides."""
-    if sys.platform == "linux":
-        os.environ.setdefault("MALLOC_ARENA_MAX", "2")
-        os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
+    """Bound glibc arenas for this process and Linux children, preserving user overrides."""
+    if sys.platform != "linux":
+        return
+    if not _has_glibc_tunable("glibc.malloc.arena_max"):
+        arena_max = os.environ.setdefault("MALLOC_ARENA_MAX", "4")
+        _apply_glibc_mallopt(M_ARENA_MAX, arena_max)
+    if not _has_glibc_tunable("glibc.malloc.trim_threshold"):
+        trim_threshold = os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
+        _apply_glibc_mallopt(M_TRIM_THRESHOLD, trim_threshold)
 
 
 def run_desktop() -> int:
