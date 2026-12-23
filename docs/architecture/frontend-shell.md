@@ -164,9 +164,9 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   web profile lives under `<data dir>/webengine` and `webengine-cache`, with an 8 MiB HTTP cache.
   The native PDF viewer, browser plugins and DNS prefetch are disabled (the app uses PDF.js).
   Chromium background networking, component updates, extensions and sync are disabled.
-  Before QApplication, Linux defaults `MALLOC_ARENA_MAX=2` and
-  `MALLOC_TRIM_THRESHOLD_=131072` are set for child processes, preserving user overrides;
-  they do not reconfigure glibc already initialized in the Python process. The page may write to
+  Before QApplication, Linux defaults `MALLOC_ARENA_MAX=4` and
+  `MALLOC_TRIM_THRESHOLD_=131072` are applied both to the desktop process via glibc `mallopt`
+  and to child processes via the environment, preserving user overrides. The page may write to
   the clipboard (`JavascriptCanAccessClipboard`, for the Copy buttons) but not read it; without
   that attribute `navigator.clipboard.writeText` never settles in QtWebEngine.
 - **Links and windows:** the window stays on the app's origin. `acceptNavigationRequest` and

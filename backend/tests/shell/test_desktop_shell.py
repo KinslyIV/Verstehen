@@ -392,15 +392,47 @@ def test_the_page_can_collect_garbage_and_keeps_other_chromium_flags(
 
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
 def test_heap_defaults_are_linux_only_and_preserve_overrides(monkeypatch, platform):
-    from verstehen.desktop.shell import configure_heap_limits
+    import ctypes
+
+    from verstehen.desktop.shell import (
+        M_ARENA_MAX,
+        M_TRIM_THRESHOLD,
+        configure_heap_limits,
+    )
+
+    calls: list[tuple[int, int]] = []
+
+    class FakeLibc:
+        class mallopt:
+            argtypes: list[object] = []
+            restype: object = None
+
+            def __new__(cls, option: int, value: int) -> int:
+                calls.append((option, value))
+                return 1
 
     monkeypatch.setattr(sys, "platform", platform)
-    for key in ("MALLOC_ARENA_MAX", "MALLOC_TRIM_THRESHOLD_"):
+    monkeypatch.setattr(ctypes, "CDLL", lambda name: FakeLibc())
+    for key in ("MALLOC_ARENA_MAX", "MALLOC_TRIM_THRESHOLD_", "GLIBC_TUNABLES"):
         monkeypatch.delenv(key, raising=False)
     configure_heap_limits()
-    expected = {"MALLOC_ARENA_MAX": "2", "MALLOC_TRIM_THRESHOLD_": "131072"}
+    expected = {"MALLOC_ARENA_MAX": "4", "MALLOC_TRIM_THRESHOLD_": "131072"}
     for key, value in expected.items():
         assert os.environ.get(key) == (value if platform == "linux" else None)
+    assert calls == (
+        [(M_ARENA_MAX, 4), (M_TRIM_THRESHOLD, 131072)] if platform == "linux" else []
+    )
+    calls.clear()
+    for key in expected:
         monkeypatch.setenv(key, "custom")
     configure_heap_limits()
     assert all(os.environ[key] == "custom" for key in expected)
+    assert calls == []
+    if platform == "linux":
+        for key in expected:
+            monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv("GLIBC_TUNABLES", "glibc.malloc.arena_max=1")
+        configure_heap_limits()
+        assert os.environ.get("MALLOC_ARENA_MAX") is None
+        assert os.environ.get("MALLOC_TRIM_THRESHOLD_") == "131072"
+        assert calls == [(M_TRIM_THRESHOLD, 131072)]
