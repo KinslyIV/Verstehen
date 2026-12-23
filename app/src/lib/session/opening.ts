@@ -49,6 +49,18 @@ export function clearOpeningNotice(id: string): void {
 	}
 }
 
+/** Retires a stashed opening's text and images once recovered, keeping any unread notice. */
+export function clearOpeningDraft(id: string): void {
+	const current = readOpening(id);
+	if (!current) return;
+	try {
+		if (current.notice) stashOpening(id, '', true, current.notice, []);
+		else sessionStorage.removeItem(key(id));
+	} catch {
+		return;
+	}
+}
+
 /** A session still awaits its opening message when it holds nothing but a graph-context marker. */
 export function awaitsOpening(entries: Entry[]): boolean {
 	return entries.every((entry) => entry.kind === 'marker' && entry.marker_type === 'graph-context');

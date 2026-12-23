@@ -1,0 +1,16 @@
+[
+	{
+		"text": "Good start. Let us begin with derivatives.",
+		"title": "Derivatives lesson",
+		"delay_ms": 50
+	},
+	{
+		"text": "Sure! Let us explore integrals next.",
+		"title": "Integrals lesson",
+		"delay_ms": 50
+	},
+	{
+		"text": "Great follow-up question about the chain rule.",
+		"delay_ms": 50
+	}
+]
