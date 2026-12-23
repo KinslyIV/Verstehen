@@ -390,6 +390,11 @@ M_TRIM_THRESHOLD = -1
 M_ARENA_MAX = -8
 
 
+def _has_glibc_tunable(name: str) -> bool:
+    tunables = os.environ.get("GLIBC_TUNABLES", "")
+    return any(entry.split("=", 1)[0] == name for entry in tunables.split(":"))
+
+
 def _apply_glibc_mallopt(option: int, raw: str) -> None:
     try:
         value = int(raw)
@@ -405,10 +410,12 @@ def configure_heap_limits() -> None:
     """Bound glibc arenas for this process and Linux children, preserving user overrides."""
     if sys.platform != "linux":
         return
-    arena_max = os.environ.setdefault("MALLOC_ARENA_MAX", "4")
-    trim_threshold = os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
-    _apply_glibc_mallopt(M_ARENA_MAX, arena_max)
-    _apply_glibc_mallopt(M_TRIM_THRESHOLD, trim_threshold)
+    if not _has_glibc_tunable("glibc.malloc.arena_max"):
+        arena_max = os.environ.setdefault("MALLOC_ARENA_MAX", "4")
+        _apply_glibc_mallopt(M_ARENA_MAX, arena_max)
+    if not _has_glibc_tunable("glibc.malloc.trim_threshold"):
+        trim_threshold = os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
+        _apply_glibc_mallopt(M_TRIM_THRESHOLD, trim_threshold)
 
 
 def run_desktop() -> int:
