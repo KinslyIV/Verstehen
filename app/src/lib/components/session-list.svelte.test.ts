@@ -27,6 +27,16 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 	return {
 		...actual,
 		listSessions: vi.fn(async () => mockApi.sessions),
+		getSessionItem: vi.fn(
+			async (id: string) => mockApi.sessions.find((session) => session.id === id) ?? null
+		),
+		setSessionArchived: vi.fn(async (id: string, archived: boolean) => {
+			mockApi.sessions = mockApi.sessions.map((session) =>
+				session.id === id ? { ...session, archived } : session
+			);
+			const updated = mockApi.sessions.find((session) => session.id === id);
+			return { title: updated?.title ?? '', archived };
+		}),
 		listSyllabi: vi.fn(async () => []),
 		getSourceDirectory: vi.fn(async () => mockApi.directory),
 		getSessionCoverage: vi.fn(async () => null),
@@ -159,7 +169,7 @@ test('archiving_preserves_the_pin_folder_and_pending_question_and_is_searchable'
 	const tree = page.getByTestId('sidebar-row-tree:s1');
 	const archived = page.getByTestId('sidebar-row-archive:s1');
 	await pinned.getByTestId('session-row-menu').click();
-	await page.getByRole('menuitem', { name: 'Archive on this device' }).click();
+	await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
 	await expect.element(pinned).not.toBeInTheDocument();
 	await expect.element(tree).not.toBeInTheDocument();
 	await expect.element(archived).not.toBeInTheDocument();
@@ -183,21 +193,25 @@ test('archiving_preserves_the_pin_folder_and_pending_question_and_is_searchable'
 	await expect.element(tree).toBeVisible();
 	await expect.element(pinned).toBeVisible();
 	expect(mockApi.directory.organization.placements?.s1?.folder_id).toBe('f1');
+	expect(localStorage.getItem('verstehen-sidebar-archived-sessions')).toBeNull();
 });
 
-test('archive_changes_from_another_window_are_kept_and_exact_matches_rank_first', async () => {
+test('archive_changes_from_sync_refresh_and_exact_matches_rank_first', async () => {
 	mockApi.sessions.push(
 		makeSession({ id: 's4', title: 'Algebra', updated_at: '2025-01-01T00:00:00Z' })
 	);
 	await render(SessionList);
 	await expect.element(page.getByTestId('sidebar-row-tree:s4')).toBeVisible();
-	const key = 'verstehen-sidebar-archived-sessions';
-	localStorage.setItem(key, JSON.stringify(['s4']));
-	window.dispatchEvent(new StorageEvent('storage', { key }));
+	mockApi.sessions = mockApi.sessions.map((session) =>
+		session.id === 's4' ? { ...session, archived: true } : session
+	);
+	window.dispatchEvent(new CustomEvent('verstehen:session-list-changed', { detail: 's4' }));
 	await expect.element(page.getByTestId('sidebar-row-tree:s4')).not.toBeInTheDocument();
 	await page.getByTestId('sidebar-row-tree:s1').getByTestId('session-row-menu').click();
-	await page.getByRole('menuitem', { name: 'Archive on this device' }).click();
-	expect(JSON.parse(localStorage.getItem(key)!)).toEqual(['s1', 's4']);
+	await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
+	expect(
+		mockApi.sessions.filter((session) => session.archived).map((session) => session.id)
+	).toEqual(['s1', 's4']);
 	const search = page.getByTestId('session-search');
 	await search.fill('Algebra');
 	await userEvent.keyboard('{ArrowDown}');

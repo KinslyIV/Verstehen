@@ -84,13 +84,12 @@ export function saveOpenFolders(ids: ReadonlySet<string>): void {
 	}
 }
 
-type SidebarList = 'pinned' | 'archived';
-export const sidebarStorageKey = (list: SidebarList) => `verstehen-sidebar-${list}-sessions`;
+export const pinnedStorageKey = 'verstehen-sidebar-pinned-sessions';
 
-/** Ordered, device-local shortcuts and archive membership. */
-export function readSidebarIds(list: SidebarList): string[] {
+/** Ordered, device-local pinned shortcuts. */
+export function readPinnedIds(): string[] {
 	try {
-		const stored: unknown = JSON.parse(localStorage.getItem(sidebarStorageKey(list)) ?? '[]');
+		const stored: unknown = JSON.parse(localStorage.getItem(pinnedStorageKey) ?? '[]');
 		return Array.isArray(stored)
 			? [...new Set(stored.filter((id): id is string => typeof id === 'string'))]
 			: [];
@@ -99,9 +98,9 @@ export function readSidebarIds(list: SidebarList): string[] {
 	}
 }
 
-export function saveSidebarIds(list: SidebarList, ids: readonly string[]): void {
+export function savePinnedIds(ids: readonly string[]): void {
 	try {
-		localStorage.setItem(sidebarStorageKey(list), JSON.stringify(ids));
+		localStorage.setItem(pinnedStorageKey, JSON.stringify(ids));
 	} catch {
 		/* The list still applies for this visit. */
 	}

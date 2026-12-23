@@ -26,6 +26,11 @@ export class SessionRows {
 		void this.drain();
 	}
 
+	/** Updates one session's archived flag immediately after a successful toggle. */
+	setArchived(id: string, archived: boolean): void {
+		this.rows = this.rows.map((row) => (row.id === id ? { ...row, archived } : row));
+	}
+
 	/** Drops a session the learner just deleted, even if an older read still lists it. */
 	removed(id: string): void {
 		this.removedIds.add(id);

@@ -260,7 +260,7 @@ def test_session_model_pick_and_patch_do_not_change_default_and_default_route_do
             patch.setattr(service.resolver_service, "normalize", normalize_after_rename)
             assert client.patch(
                 url, json={"model": {"account": "fake", "model": "fake-title"}}
-            ).json() == {"title": "Newer title"}
+            ).json() == {"title": "Newer title", "archived": False}
         saved = client.get(url).json()
         assert saved["title"] == "Newer title"
         assert saved["model_id"] == "fake-title"
@@ -270,7 +270,7 @@ def test_session_model_pick_and_patch_do_not_change_default_and_default_route_do
         monkeypatch.setattr(service.notifications, "publish", published.append)
         assert client.patch(
             url, json={"title": "  More plants  ", "model": chosen}
-        ).json() == {"title": "More plants"}
+        ).json() == {"title": "More plants", "archived": False}
         assert [
             event.session_id for event in published if event.type == "chats-changed"
         ] == [session_id]

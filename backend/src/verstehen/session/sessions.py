@@ -312,14 +312,15 @@ class SessionService:
     async def update(
         self,
         session_id: str,
-        title: str | None,
-        pick: ModelPick | None,
-        has_title: bool,
-    ) -> str | Refused:
+        title: str | None = None,
+        pick: ModelPick | None = None,
+        has_title: bool = False,
+        archived: bool | None = None,
+    ) -> Session | Refused:
         session = await self.sessions_store.get(session_id)
         if session is None:
             return Refused(404, {"error": "Not found"})
-        if has_title or pick is None:
+        if has_title or (pick is None and archived is None):
             title = (title or "").strip()
             if not title:
                 return Refused(400, {"error": "title must be a non-empty string"})
@@ -334,13 +335,15 @@ class SessionService:
                 pick = await self.resolver_service.normalize(pick, session.kind)
             except ResolutionError as error:
                 return Refused(error.status, error.envelope())
-        updated = await self.sessions_store.update(session_id, title=title, pick=pick)
+        updated = await self.sessions_store.update(
+            session_id, title=title, pick=pick, archived=archived
+        )
         if updated is None:
             return Refused(404, {"error": "Not found"})
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session_id)
         )
-        return updated.title
+        return updated
 
     async def delete(
         self, session_id: str, mode: DeleteMode = "preserve-graph"

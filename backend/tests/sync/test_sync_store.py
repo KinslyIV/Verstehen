@@ -375,6 +375,25 @@ def test_a_remote_delete_leaves_only_the_forked_copy_on_every_peer(tmp_path: Pat
     asyncio.run(run())
 
 
+def test_session_archive_and_restore_sync_between_peers(tmp_path: Path):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            session = await laptop.sessions.create("Calculus")
+            await sync_cycle(laptop, server)
+
+            await laptop.sessions.update(session.id, archived=True)
+            await sync_cycle(laptop, server)
+            on_server = await server.sessions.get(session.id)
+            assert on_server is not None and on_server.archived is True
+
+            await server.sessions.update(session.id, archived=False)
+            await sync_cycle(laptop, server)
+            on_laptop = await laptop.sessions.get(session.id)
+            assert on_laptop is not None and on_laptop.archived is False
+
+    asyncio.run(run())
+
+
 ENTRY = {"session_id": "s1", "entry_id": "e1", "kind": "user", "created_at": "t"}
 JOB = {"id": "j1", "session_id": "s1", "kind": "research", "tool_call_id": "tc"}
 JOB |= {"status": "done", "activity": "", "created_at": "t", "updated_at": "t"}

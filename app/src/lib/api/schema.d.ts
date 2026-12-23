@@ -4164,6 +4164,8 @@ export interface components {
 		Renamed: {
 			/** Title */
 			title: string;
+			/** Archived */
+			archived?: boolean;
 		};
 		/** ResolvedConcept */
 		ResolvedConcept: {
@@ -4571,6 +4573,8 @@ export interface components {
 			model_id?: string | null;
 			/** Thinking Level */
 			thinking_level?: ('minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max') | null;
+			/** Archived */
+			archived?: boolean;
 			coverage?: components['schemas']['SessionCoverage'] | null;
 			side_segments: components['schemas']['SideSegments'];
 			/** Entries */
@@ -4607,22 +4611,6 @@ export interface components {
 			/** Notes Collection */
 			notes_collection?: string | null;
 		};
-		/** SessionInput */
-		SessionInput: {
-			/**
-			 * Title
-			 * @default
-			 */
-			title: string | null;
-			/**
-			 * Kind
-			 * @default teach
-			 * @enum {string}
-			 */
-			kind: 'teach' | 'practice' | 'chat';
-			model?: components['schemas']['ModelPick'] | null;
-			graph_context?: components['schemas']['GraphContext'] | null;
-		};
 		/** SessionItem */
 		SessionItem: {
 			/** Id */
@@ -4639,6 +4627,8 @@ export interface components {
 			 * Format: date-time
 			 */
 			updated_at: string;
+			/** Archived */
+			archived?: boolean;
 			/** Busy */
 			busy: boolean;
 			/** Compacting */
@@ -4666,6 +4656,17 @@ export interface components {
 			paths?: string[];
 			/** Active Path */
 			active_path?: string | null;
+		};
+		/** SessionPatchInput */
+		SessionPatchInput: {
+			/**
+			 * Title
+			 * @default
+			 */
+			title: string | null;
+			model?: components['schemas']['ModelPick'] | null;
+			/** Archived */
+			archived?: boolean | null;
 		};
 		/** SessionStats */
 		SessionStats: {
@@ -8644,7 +8645,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['SessionInput'];
+				'application/json': components['schemas']['SessionPatchInput'];
 			};
 		};
 		responses: {

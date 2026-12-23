@@ -50,11 +50,23 @@ def test_session_crud_and_unknown_sessions(tmp_path: Path):
         )
         assert client.patch(
             f"/api/sessions/{session_id}", json={"title": "  New name  "}
-        ).json() == {"title": "New name"}
+        ).json() == {"title": "New name", "archived": False}
         assert (
             client.get(f"/api/sessions/{session_id}").json()["updated_at"]
             == detail["updated_at"]
         )
+        assert client.patch(
+            f"/api/sessions/{session_id}", json={"archived": True}
+        ).json() == {"title": "New name", "archived": True}
+        assert client.get("/api/sessions").json()["sessions"][0]["archived"] is True
+        assert client.get(f"/api/sessions/{session_id}/item").json()["archived"] is True
+        archived_detail = client.get(f"/api/sessions/{session_id}").json()
+        assert archived_detail["archived"] is True
+        assert archived_detail["updated_at"] == detail["updated_at"]
+        assert client.patch(
+            f"/api/sessions/{session_id}", json={"archived": False}
+        ).json() == {"title": "New name", "archived": False}
+        assert client.get(f"/api/sessions/{session_id}").json()["archived"] is False
         assert client.delete(f"/api/sessions/{session_id}").json() == {"ok": True}
         assert client.get("/api/sessions").json() == {"sessions": []}
         for suffix, method, body in [
