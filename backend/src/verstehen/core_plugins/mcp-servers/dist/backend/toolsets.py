@@ -31,14 +31,14 @@ def command_key(command: Command) -> tuple[str, tuple[str, ...], tuple[tuple[str
     )
 
 
-def make_toolset(command: Command, *, keep_alive: bool = False) -> MCPToolset[None]:
+def make_toolset(command: Command) -> MCPToolset[None]:
     executable = expanduser(command.command.strip())
     if not (path := shutil.which(executable, path=command.env.get("PATH"))):
         raise ValueError(
             "Executable not found. Check the command or enter its full path."
         )
     transport = StdioTransport(
-        command=path, args=command.args, env=command.env, keep_alive=keep_alive
+        command=path, args=command.args, env=command.env, keep_alive=False
     )
     return MCPToolset(transport, init_timeout=CONNECT_TIMEOUT)
 
@@ -155,7 +155,7 @@ class ServerPool:
                     await existing.close()
             stack = AsyncExitStack()
             try:
-                toolset = make_toolset(server, keep_alive=True)
+                toolset = make_toolset(server)
                 async with asyncio.timeout(CONNECT_TIMEOUT):
                     await stack.enter_async_context(toolset)
             except Exception:
