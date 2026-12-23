@@ -16,7 +16,7 @@ _DRAWING_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _VALID_TARGETS = frozenset({"lesson", "side-chat", "notes"})
 
 
-def _atomic_write_json(path: Path, payload: Any) -> None:
+def _atomic_write_json(path: Path, payload: Any, *, mode: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, separators=(",", ":"))
     with NamedTemporaryFile(
@@ -29,6 +29,8 @@ def _atomic_write_json(path: Path, payload: Any) -> None:
     ) as tmp:
         tmp.write(text)
         temp_path = Path(tmp.name)
+    if mode is not None:
+        os.chmod(temp_path, mode)
     os.replace(temp_path, path)
 
 
@@ -59,9 +61,27 @@ class PadContentStore:
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = data_dir
+        self.token_path = data_dir / "token.json"
         self.prefs_path = data_dir / "prefs.json"
         self.library_path = data_dir / "library.json"
         self.drawings_dir = data_dir / "drawings"
+
+    def get_or_create_token(self) -> str:
+        """Load the persisted pad token or mint and save one on first run."""
+        if self.token_path.is_file():
+            try:
+                raw = json.loads(self.token_path.read_text(encoding="utf-8"))
+                token = raw.get("token") if isinstance(raw, dict) else None
+                if isinstance(token, str) and len(token) >= 16:
+                    return token
+            except (OSError, ValueError):
+                pass
+        return self.save_token(secrets.token_urlsafe(24))
+
+    def save_token(self, token: str) -> str:
+        """Atomically persist the pad token with owner-only permissions."""
+        _atomic_write_json(self.token_path, {"token": token}, mode=0o600)
+        return token
 
     def _drawing_path(self, drawing_id: str) -> Path | None:
         if not _DRAWING_ID_RE.fullmatch(drawing_id):

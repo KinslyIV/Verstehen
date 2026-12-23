@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -34,6 +34,14 @@
 	import SetupDialog from './setup-dialog.svelte';
 	import { acceptsImages as modelAcceptsImages, pickServes } from '#lib/models/picks.js';
 	import { ComposerImages } from '#lib/session/composer-images.svelte.js';
+	import {
+		NEW_SESSION_DRAFT_KEY,
+		composerDraftSignature,
+		deleteComposerDraft,
+		readComposerDraft,
+		saveComposerDraft,
+		sessionDraftKey
+	} from '#lib/session/composer-drafts.js';
 	import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
 	const desktopClient = clientMode() !== 'remote';
 	const modeParam = $derived(page.url.searchParams.get('mode'));
@@ -52,20 +60,47 @@
 	function changeMode(mode: NewSessionMode) {
 		if (!pickServes(modelCatalog.catalog, pick, mode)) pick = null;
 	}
+	const initialDraft = readComposerDraft(NEW_SESSION_DRAFT_KEY);
 	let pick = $state<ModelPick | null>(null);
 	let setup = $state(false);
 	let menu = $state(false);
 	let notice = $state<string | null>(null);
-	let draft = $state('');
+	let draft = $state(initialDraft?.text ?? '');
 	let picking = $state(false);
 	let busy = $state(false);
 	let error = $state<string | null>(null);
 	let recentFolders = $state<string[]>([]);
 	let attachedPaths = $state<string[]>([]);
 	const images = new ComposerImages();
+	if (initialDraft?.images.length) images.addRestored(initialDraft.images);
 	const effectivePick = $derived(pickServes(modelCatalog.catalog, pick, kind) ? pick : null);
 	const acceptsImages = $derived(modelAcceptsImages(modelCatalog.catalog, effectivePick));
-	onDestroy(() => images.clear());
+	let disposed = false;
+	let clearingOnNavigate = false;
+	let lastSavedDraft = composerDraftSignature(
+		initialDraft ?? { text: '', references: [], images: [] }
+	);
+	function persistDraft() {
+		const current = { text: draft, references: [], images: [...images.uploaded] };
+		if (disposed || clearingOnNavigate) return;
+		const signature = composerDraftSignature(current);
+		if (signature === lastSavedDraft) return;
+		saveComposerDraft(NEW_SESSION_DRAFT_KEY, current);
+		lastSavedDraft = signature;
+	}
+	$effect(() => {
+		persistDraft();
+	});
+	onMount(() => {
+		window.addEventListener('pagehide', persistDraft);
+		return () => window.removeEventListener('pagehide', persistDraft);
+	});
+	onDestroy(() => {
+		if (clearingOnNavigate) deleteComposerDraft(NEW_SESSION_DRAFT_KEY);
+		else persistDraft();
+		disposed = true;
+		images.clear();
+	});
 	let created:
 		| { text: string; id: string; kind: Exclude<NewSessionMode, 'code'>; folderId?: string }
 		| undefined;
@@ -186,9 +221,20 @@
 				sessionKindFilter.created(kind);
 			}
 			stashOpening(created.id, text, false, null, snapshotImages);
+			saveComposerDraft(sessionDraftKey(created.id), {
+				text,
+				references: [],
+				images: snapshotImages
+			});
 			if (kind !== 'chat') picks.clear();
+			clearingOnNavigate = true;
 			await goto(resolve('/(lesson)/session/[id]', { id: created.id }));
+			draft = '';
+			images.clear();
+			deleteComposerDraft(NEW_SESSION_DRAFT_KEY);
+			lastSavedDraft = '';
 		} catch (cause) {
+			clearingOnNavigate = false;
 			if (needsModelSetup(cause)) setup = true;
 			else if (cause instanceof ApiError && cause.code === 'model_unavailable') {
 				notice = cause.reason ?? cause.message;

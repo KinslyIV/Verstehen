@@ -87,6 +87,7 @@ async def activate(ctx: Any) -> Any:
             "qrSvg": render_qr_svg(url),
             "receivedCount": server.received_count,
             "lastReceivedAt": server.last_received_at,
+            "connectedPads": server.client_count,
             "assetsBuilt": (ctx.directory / "pad" / "index.html").is_file(),
         }
 
@@ -122,6 +123,10 @@ async def activate(ctx: Any) -> Any:
                 return {"error": f"Could not bind port {updated.port}: {error.strerror or error}"}
         store.save(updated)
         return {"settings": updated.model_dump(mode="json"), "status": await build_status()}
+
+    @ctx.expose
+    async def list_pending() -> list[dict[str, str]]:
+        return server.list_pending()
 
     @ctx.expose
     async def get_drawing(drawing_id: Any) -> dict[str, Any]:

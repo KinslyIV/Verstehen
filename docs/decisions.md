@@ -483,6 +483,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Session stats show per-turn cache hit rate** alongside steps and plan cost in the Turns
   popover whenever the session has positive cache reads or a turn wrote cache; LH reports only a
   session-wide rate.
+- **Persisted composer drafts.** Unsent composer text, quotes, and uploaded images are saved per
+  session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
+  capped at 100 entries) across lesson switches and app restarts, and cleared on send or session
+  delete. LearnHarness keeps composer drafts in memory only.
 
 ### Teaching and questions
 

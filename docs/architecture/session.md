@@ -52,7 +52,7 @@ Frontend, `app/src/`:
 | `lib/files/note-edits.ts`, `note-ai-popover.svelte` | Inline Notes AI: capturing the selection as Markdown and applying a reply in one transaction; the prompt, preview and refine popover |
 | `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`tree-row-menu.svelte`), shared document tabs (`document-tabs.svelte`), PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); quote chips and cards live in `lib/references/` (`reference-chips.svelte` in the composer and both docks; `reference-card.svelte` in learner messages, answered cards and thinking cards; read-only everywhere, they do not open the file), and `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` use them |
 | `lib/session/revertible.svelte`, `revert-button.svelte`, `revert-dialog.svelte`, `revert-losses.ts`, `restored-input.ts` | Revert on a learner action, its confirmation, and reading the reverted input back as a draft |
-| `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
+| `lib/session/compaction.ts`, `opening.ts`, `composer-drafts.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, device-local persisted composer drafts (`verstehen-composer-drafts`), relative times |
 
 ## How it works
 
@@ -70,6 +70,12 @@ Frontend, `app/src/`:
   `TurnService` skips probe handoffs for `chat`, `SessionService` reports `coverage = None`, and
   `turn-settled` carries `kind` so plugin observers ignore Chat turns while sidebar/stats refresh
   normally.
+- **Composer drafts.** `composer-drafts.ts` persists unsent composer text, quotes, and uploaded
+  images per session (`session:<id>`) and for the new-session screen (`new`) in device-local
+  `localStorage` (`verstehen-composer-drafts`, capped at 100 most recently updated entries).
+  `SessionController` and `new-session.svelte` restore their draft on mount, write on changes and
+  flush synchronously on `pagehide` and unmount; sending clears the draft (restoring on failure),
+  and deleting a session removes its draft without `dispose()` rewriting it (`isLeaving`).
 - **Session launch.** New sessions, prepared sessions and station practice share model readiness,
   opening-message storage and launch errors in `opening.ts`. Prepared cards keep the two request
   IDs in session storage until navigation succeeds. Retrying a lost reply after a reload reuses

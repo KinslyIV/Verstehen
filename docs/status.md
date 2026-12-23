@@ -5,11 +5,27 @@
 
 ## Where we are
 
+- **Persisted composer drafts:** unsent composer text, quotes, and uploaded images are saved per
+  session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
+  capped at 100 entries) across lesson switches, navigation, and app restarts, and cleared on send
+  or session delete. See [session](architecture/session.md) and [decisions](decisions.md).
+
 - **Antigravity for Cheap and Vision (v0.3.12):** Google Antigravity (`agy`) now serves Main,
   Cheap, and Vision (`session_kinds = None`) and can complete model setup alone. `AntigravityModel`
   supports function tools, image tool returns, and structured output tools by registering ephemeral
   MCP tools on `/api/antigravity/mcp` and holding `tools/call` open across Pydantic AI's tool loop.
   See [providers](architecture/providers.md) and [decisions](decisions.md).
+
+- **Drawing Pad resilient connection, persisted token, and full fullscreen controls:** the built-in
+  `drawing-pad` plugin now persists its token in `token.json` (`0o600`) across restarts, stores it
+  in origin-scoped `localStorage` on the tablet for frictionless reloads/bookmarks without
+  cross-port cookie leakage (with in-place **Reconnect** preserving the canvas on link rotation and
+  navigating cleanly on IP/port changes), pauses tablet SSE when backgrounded so old tabs never
+  exhaust browser HTTP/1.1 connection slots, adds aligned end-to-end upload/request timeouts and
+  desktop `onResync` pending-drawing drain, updates the QR dialog's connected-pad count live,
+  auto-saves unsent drafts with embedded images locally, and exposes **Saved**, **Clear**, and
+  **Send to** alongside **Send** and **Exit fullscreen** in fullscreen mode. See
+  [plugins](architecture/plugins.md).
 
 - **Drawing Pad fullscreen, persistent settings, Excalidraw library, and saved drawings:** the
   built-in `drawing-pad` web app now stores last drawing preferences, Excalidraw's built-in Library

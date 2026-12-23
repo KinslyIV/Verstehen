@@ -1,4 +1,10 @@
-import { readPastedImage, uploadImage, type UserImage } from '#lib/api/client.js';
+import {
+	ApiError,
+	getImage,
+	readPastedImage,
+	uploadImage,
+	type UserImage
+} from '#lib/api/client.js';
 import { clientMode } from '#lib/api/connection.js';
 
 export const MAX_USER_IMAGES = 5;
@@ -157,6 +163,38 @@ export class ComposerImages {
 	/** Adds images the server already stores, such as those of a stashed opening message. */
 	addUploaded(images: UserImage[]): void {
 		this.items.push(...images.map(storedImage));
+	}
+
+	/** Restores persisted draft images, checking availability before allowing send. */
+	addRestored(images: UserImage[]): void {
+		for (const image of images) {
+			const controller = new AbortController();
+			this.items.push({
+				id: crypto.randomUUID(),
+				name: 'Attached image',
+				status: 'uploading',
+				image,
+				controller
+			});
+			const live = this.items.at(-1)!;
+			getImage(image.sha256, image.extension, controller.signal).then(
+				(blob) => {
+					if (controller.signal.aborted) return;
+					live.status = 'ready';
+					live.previewUrl = URL.createObjectURL(blob);
+				},
+				(error) => {
+					if (controller.signal.aborted) return;
+					if (error instanceof ApiError && error.status === 404) {
+						live.status = 'failed';
+						live.image = undefined;
+						live.error = 'Image expired and is no longer available.';
+					} else {
+						live.status = 'ready';
+					}
+				}
+			);
+		}
 	}
 
 	/** Puts stored images before those attached since, even past the limit. */

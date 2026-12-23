@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Entry } from '#lib/api/client.js';
-import { awaitsOpening, clearOpeningNotice, readOpening, stashOpening } from './opening.js';
+import {
+	awaitsOpening,
+	clearOpeningDraft,
+	clearOpeningNotice,
+	readOpening,
+	stashOpening
+} from './opening.js';
 
 const marker = (marker_type: string) => ({ kind: 'marker', marker_type, content: '' }) as Entry;
 
@@ -25,7 +31,8 @@ describe('stashed opening images', () => {
 		const stored = new Map<string, string>();
 		vi.stubGlobal('sessionStorage', {
 			getItem: (key: string) => stored.get(key) ?? null,
-			setItem: (key: string, value: string) => stored.set(key, value)
+			setItem: (key: string, value: string) => stored.set(key, value),
+			removeItem: (key: string) => stored.delete(key)
 		});
 	});
 
@@ -44,5 +51,19 @@ describe('stashed opening images', () => {
 	it('omits images when there are none', () => {
 		stashOpening('s_text', 'Hello');
 		expect(readOpening('s_text')).toEqual({ text: 'Hello', attempted: false });
+	});
+
+	it('clears opening text and images while keeping an unread notice', () => {
+		stashOpening('s_notice', 'Failed prompt', true, 'Folder gone.', [image]);
+		clearOpeningDraft('s_notice');
+		expect(readOpening('s_notice')).toEqual({
+			text: '',
+			attempted: true,
+			notice: 'Folder gone.'
+		});
+
+		stashOpening('s_plain', 'Failed prompt', true, null, [image]);
+		clearOpeningDraft('s_plain');
+		expect(readOpening('s_plain')).toBeUndefined();
 	});
 });

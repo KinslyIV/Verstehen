@@ -33,6 +33,7 @@ from .storage import (
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_IMAGE_BYTES = 25 * 1024 * 1024
 ACK_TIMEOUT_SECONDS = 15.0
+UPLOAD_TIMEOUT_SECONDS = 20.0
 KEEPALIVE_SECONDS = 15.0
 
 DrawingTarget = Literal["lesson", "side-chat", "notes"]
@@ -68,7 +69,7 @@ class DrawingPadServer:
         self.content_store = content_store
         self.emit = emit
         self.bind_host = bind_host
-        self.token = secrets.token_urlsafe(24)
+        self.token = self.content_store.get_or_create_token()
         self.port = 0
         self.received_count = 0
         self.last_received_at: str | None = None
@@ -79,9 +80,13 @@ class DrawingPadServer:
         self._subscribers: set[asyncio.Queue[str | None]] = set()
         self._last_item_id = 0
 
+    @property
+    def client_count(self) -> int:
+        return len(self._subscribers)
+
     def rotate_token(self) -> str:
-        self.token = secrets.token_urlsafe(24)
-        self._close_subscribers()
+        self.token = self.content_store.save_token(secrets.token_urlsafe(24))
+        self._close_subscribers(expired=True)
         return self.token
 
     def _valid_token(self, request: Request) -> bool:
@@ -110,11 +115,6 @@ class DrawingPadServer:
         )
 
     async def _serve_index(self, request: Request) -> Response:
-        if not self._valid_token(request):
-            return PlainTextResponse(
-                "Invalid or expired drawing pad link. Scan the QR code in Verstehen again.",
-                status_code=403,
-            )
         index = self.pad_dir / "index.html"
         if not index.is_file():
             return PlainTextResponse(
@@ -295,6 +295,7 @@ class DrawingPadServer:
     async def _item_frames(self) -> AsyncIterator[str]:
         queue: asyncio.Queue[str | None] = asyncio.Queue()
         self._subscribers.add(queue)
+        self.emit("pad-clients-changed", {"connectedPads": len(self._subscribers)})
         try:
             yield ": connected\n\n"
             while True:
@@ -307,9 +308,12 @@ class DrawingPadServer:
                 yield frame
         finally:
             self._subscribers.discard(queue)
+            self.emit("pad-clients-changed", {"connectedPads": len(self._subscribers)})
 
-    def _close_subscribers(self) -> None:
+    def _close_subscribers(self, *, expired: bool = False) -> None:
         for queue in self._subscribers:
+            if expired:
+                queue.put_nowait("event: expired\ndata: {}\n\n")
             queue.put_nowait(None)
 
     def push_item(self, item: dict[str, Any]) -> int:
@@ -326,16 +330,30 @@ class DrawingPadServer:
                 {"ok": False, "error": "Link expired. Scan the QR code in Verstehen again."},
                 status_code=403,
             )
-        chunks: list[bytes] = []
-        total = 0
-        async for chunk in request.stream():
-            total += len(chunk)
-            if total > MAX_IMAGE_BYTES:
-                return JSONResponse(
-                    {"ok": False, "error": "Drawing is larger than 25 MB."}, status_code=413
-                )
-            chunks.append(chunk)
-        data = b"".join(chunks)
+        async def read_body() -> bytes | None:
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > MAX_IMAGE_BYTES:
+                    return None
+                chunks.append(chunk)
+            return b"".join(chunks)
+
+        try:
+            data = await asyncio.wait_for(read_body(), timeout=UPLOAD_TIMEOUT_SECONDS)
+        except TimeoutError:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error": "Upload timed out. Check your connection and try again.",
+                },
+                status_code=408,
+            )
+        if data is None:
+            return JSONResponse(
+                {"ok": False, "error": "Drawing is larger than 25 MB."}, status_code=413
+            )
         if not data.startswith(PNG_MAGIC):
             return JSONResponse(
                 {"ok": False, "error": "Expected a PNG image."}, status_code=400
@@ -376,6 +394,13 @@ class DrawingPadServer:
             {"ok": False, "error": str(result.get("reason") or "Could not attach drawing.")},
             status_code=409,
         )
+
+    def list_pending(self) -> list[dict[str, str]]:
+        return [
+            {"id": item.id, "filename": item.filename, "target": item.target}
+            for item in self._pending.values()
+            if not item.future.done()
+        ]
 
     def get_drawing(self, drawing_id: str) -> dict[str, str] | None:
         item = self._pending.get(drawing_id)

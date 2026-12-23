@@ -493,7 +493,7 @@
 		<div bind:this={body}>
 			{#if requiresReveal}
 				<InputGroup.Root
-					class="pointer-events-auto mb-2 bg-card shadow-sm"
+					class="pointer-events-auto mb-2 bg-card shadow-sm dark:bg-card"
 					data-testid="reading-thinking-field"
 				>
 					<InputGroup.Addon align="block-start" class="text-xs font-medium">

@@ -78,6 +78,7 @@
 		walkIndex
 	} from '#lib/session/session-list-model.js';
 	import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
+	import { deleteComposerDraft, sessionDraftKey } from '#lib/session/composer-drafts.js';
 	import { markLeaving, unmarkLeaving } from '#lib/session/leaving-sessions.js';
 	import { cn } from '#lib/utils.js';
 	import { openRowMenu } from '#lib/components/row-menu.js';
@@ -196,6 +197,7 @@
 	});
 	async function removed(id: string) {
 		forgetCodeSession(id);
+		deleteComposerDraft(sessionDraftKey(id));
 		markLeaving(id);
 		rows.removed(id);
 		if (pinnedSet.has(id)) {
@@ -307,6 +309,7 @@
 		const deletedIds = new Set(result.deleted_chat_ids);
 		for (const chatId of deletedIds) {
 			forgetCodeSession(chatId);
+			deleteComposerDraft(sessionDraftKey(chatId));
 			markLeaving(chatId);
 			rows.removed(chatId);
 		}
