@@ -11,6 +11,7 @@ from verstehen.store.graph import GraphLedger
 from verstehen.store.syllabi import (
     FolderSyllabus,
     ProposedSyllabusBlock,
+    TeachingStyle,
     block_structure,
     syllabus_structure_fingerprint,
     validate_blocks_dag,
@@ -39,6 +40,7 @@ class SyllabusProposal(BaseModel):
     title: str
     description: str | None = None
     exam_date: str | None = None
+    teaching_style: TeachingStyle = "first_principles"
     blocks: list[ProposedSyllabusBlock] = Field(default_factory=list)
     added_ids: list[str] = Field(default_factory=list)
     updated_ids: list[str] = Field(default_factory=list)
@@ -56,6 +58,7 @@ def build_syllabus_proposal(
     title: str,
     description: str | None,
     exam_date: str | None,
+    teaching_style: TeachingStyle | None = None,
     blocks: list[ProposedSyllabusBlock],
 ) -> SyllabusProposal:
     """Validate proposed blocks as a DAG and classify additions, updates, and removals."""
@@ -63,11 +66,19 @@ def build_syllabus_proposal(
     if not clean_title:
         raise ValueError("title must be a non-empty string.")
     validate_blocks_dag(blocks)
-    # Validate exam_date via FolderSyllabus without mutating existing data.
+    resolved_style: TeachingStyle = (
+        teaching_style
+        if teaching_style is not None
+        else existing.teaching_style
+        if existing is not None
+        else "first_principles"
+    )
+    # Validate exam_date and teaching_style via FolderSyllabus without mutating existing data.
     FolderSyllabus(
         title=clean_title,
         description=description,
         exam_date=exam_date,
+        teaching_style=resolved_style,
         blocks=[],
     )
     existing_by_id = {b.id: b for b in existing.blocks} if existing else {}
@@ -94,6 +105,7 @@ def build_syllabus_proposal(
         if description and description.strip()
         else None,
         exam_date=exam_date.strip() if exam_date and exam_date.strip() else None,
+        teaching_style=resolved_style,
         blocks=blocks,
         added_ids=added_ids,
         updated_ids=updated_ids,
@@ -193,6 +205,16 @@ def syllabus_chat_tools(
             str | None,
             Field(description="Optional exam or deadline date in YYYY-MM-DD format."),
         ] = None,
+        teaching_style: Annotated[
+            TeachingStyle | None,
+            Field(
+                description=(
+                    "Optional teaching style: 'first_principles' (default bottom-up understanding) "
+                    "or 'problem_first' (exam prep: start from exam problems/formulas, detour only on blockers). "
+                    "Omit on updates to keep the current style."
+                )
+            ),
+        ] = None,
     ) -> ToolReturn[str]:
         clean_id = folder_id.strip()
         ledger = await read_ledger()
@@ -210,6 +232,7 @@ def syllabus_chat_tools(
                 title=title,
                 description=description,
                 exam_date=exam_date,
+                teaching_style=teaching_style,
                 blocks=blocks,
             )
         except (ValueError, ValidationError) as error:

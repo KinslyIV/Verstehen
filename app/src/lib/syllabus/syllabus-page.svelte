@@ -5,12 +5,14 @@
 		CalendarDays,
 		ChevronDown,
 		FileText,
+		Layers,
 		List,
 		LoaderCircle,
 		Network,
 		Pencil,
 		Plus,
-		Sparkles
+		Sparkles,
+		Target
 	} from '@lucide/svelte';
 	import type { SyllabusBlock } from '#lib/api/client.js';
 	import { clientMode } from '#lib/api/connection.js';
@@ -30,7 +32,14 @@
 	import SyllabusList from './syllabus-list.svelte';
 	import SyllabusMetaDialog from './syllabus-meta-dialog.svelte';
 	import { SyllabusState } from './syllabus-state.svelte.js';
-	import { blockCoverageMap, examCountdown, syllabusProgress, toSaveBlock } from './syllabus.js';
+	import {
+		blockCoverageMap,
+		examCountdown,
+		syllabusProgress,
+		TEACHING_STYLE_META,
+		toSaveBlock,
+		type TeachingStyle
+	} from './syllabus.js';
 
 	let { folderId }: { folderId: string } = $props();
 
@@ -43,6 +52,7 @@
 	let sessionPickerOpen = $state(false);
 	let instructionsDialogOpen = $state(false);
 	let descriptionOpen = $state(false);
+	let togglingStyle = $state(false);
 	let navigations = 0;
 
 	beforeNavigate(() => void navigations++);
@@ -68,6 +78,7 @@
 
 	const syllabus = $derived(syllabusState.syllabus);
 	const blocks = $derived(syllabus?.blocks ?? []);
+	const teachingStyle = $derived<TeachingStyle>(syllabus?.teaching_style ?? 'first_principles');
 	const progress = $derived(syllabusProgress(blocks));
 	const countdown = $derived(examCountdown(syllabus?.exam_date));
 	const coverageByBlock = $derived(blockCoverageMap(syllabus?.coverage));
@@ -94,10 +105,23 @@
 		if (folderId === targetFolder) sessionPickerOpen = true;
 	}
 
+	async function toggleTeachingStyle() {
+		if (togglingStyle || !syllabus) return;
+		togglingStyle = true;
+		try {
+			const next: TeachingStyle =
+				teachingStyle === 'problem_first' ? 'first_principles' : 'problem_first';
+			await syllabusState.setTeachingStyle(next);
+		} finally {
+			togglingStyle = false;
+		}
+	}
+
 	async function saveMeta(meta: {
 		title: string;
 		description: string | null;
 		exam_date: string | null;
+		teaching_style: TeachingStyle;
 	}): Promise<boolean> {
 		if (metaDialog === 'create' || !syllabus) {
 			return syllabusState.saveSyllabus({ ...meta, blocks: [] });
@@ -226,6 +250,28 @@
 				{/if}
 			</div>
 			<div class="flex flex-wrap items-center gap-1.5">
+				<button
+					type="button"
+					data-testid="syllabus-teaching-style-toggle"
+					data-style={teachingStyle}
+					aria-pressed={teachingStyle === 'problem_first'}
+					disabled={togglingStyle}
+					title={TEACHING_STYLE_META[teachingStyle].description}
+					onclick={() => void toggleTeachingStyle()}
+					class={cn(
+						'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors',
+						teachingStyle === 'problem_first'
+							? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
+							: 'bg-background text-muted-foreground hover:text-foreground'
+					)}
+				>
+					{#if teachingStyle === 'problem_first'}
+						<Target class="size-3.5" aria-hidden="true" />
+					{:else}
+						<Layers class="size-3.5" aria-hidden="true" />
+					{/if}
+					{TEACHING_STYLE_META[teachingStyle].label}
+				</button>
 				<div
 					role="group"
 					aria-label="View mode"
@@ -385,6 +431,7 @@
 		initialTitle={metaDialog === 'edit' && syllabus ? syllabus.title : syllabusState.folderName}
 		initialDescription={metaDialog === 'edit' ? syllabus?.description : ''}
 		initialExamDate={metaDialog === 'edit' ? syllabus?.exam_date : ''}
+		initialTeachingStyle={metaDialog === 'edit' ? syllabus?.teaching_style : 'first_principles'}
 		onsave={saveMeta}
 		ondelete={metaDialog === 'edit' ? () => syllabusState.deleteSyllabus() : undefined}
 		onclose={() => (metaDialog = null)}

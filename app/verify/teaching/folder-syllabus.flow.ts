@@ -165,6 +165,15 @@ test('folder-syllabus', async ({ page, request, appendEntries, seedGraph, projec
 	await expect(page.getByTestId('block-concept-item-n_star')).toBeVisible();
 	await expect(page.getByTestId('block-concept-source-n_star')).toHaveText('Manual');
 
+	// Toggle Problem-first (exam prep) teaching style from the syllabus header.
+	const styleToggle = page.getByTestId('syllabus-teaching-style-toggle');
+	await expect(styleToggle).toHaveAttribute('data-style', 'first_principles');
+	await expect(styleToggle).toContainText('First principles');
+	await styleToggle.click();
+	await expect(styleToggle).toHaveAttribute('data-style', 'problem_first');
+	await expect(styleToggle).toHaveAttribute('aria-pressed', 'true');
+	await expect(styleToggle).toContainText('Problem-first');
+
 	// Run on-demand AI coverage check.
 	await page.getByTestId('syllabus-check-coverage').click();
 	await expect(page.getByTestId('block-coverage-summary')).toContainText('star schema modeling');

@@ -23,7 +23,11 @@ def test_copied_prompt_tree_matches_learnharness_apart_from_approved_planning_li
     expected = json.loads((FIXTURES / "lh-prompt-hashes.json").read_text())
     actual = {}
     for path in PROMPTS_DIR.rglob("*.md"):
-        if path.relative_to(PROMPTS_DIR).parts[0] in ("chat", "code", "extraction"):
+        rel = path.relative_to(PROMPTS_DIR)
+        if (
+            rel.parts[0] in ("chat", "code", "extraction")
+            or "problem-first" in rel.parts
+        ):
             continue
         text = path.read_text()
         if path.name == "10-planning.md":
@@ -316,5 +320,99 @@ def test_practice_prompt_overrides_replace_or_drop_segments(tmp_path: Path):
             assert (
                 PROMPTS_DIR / "shared" / "15-accuracy.md"
             ).read_text().strip() in practice
+
+    asyncio.run(run())
+
+
+def test_problem_first_composition_swaps_only_prober_and_teacher_fragments(
+    tmp_path: Path,
+):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            settings_store = SettingsStore(database)
+            lock = asyncio.Lock()
+
+            teacher_default = await compose_instructions(
+                settings_store, tmp_path, "teacher", lock
+            )
+            teacher_pf = await compose_instructions(
+                settings_store,
+                tmp_path,
+                "teacher",
+                lock,
+                teaching_style="problem_first",
+            )
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/05-method.md"
+            ).read_text().strip() in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/10-planning.md"
+            ).read_text().strip() in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/05-method.md"
+            ).read_text().strip() not in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/10-planning.md"
+            ).read_text().strip() not in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/20-teaching.md"
+            ).read_text().strip() in teacher_pf
+            assert teacher_pf != teacher_default
+
+            # Explicit first_principles matches default byte-for-byte.
+            assert (
+                await compose_instructions(
+                    settings_store,
+                    tmp_path,
+                    "teacher",
+                    lock,
+                    teaching_style="first_principles",
+                )
+                == teacher_default
+            )
+
+            prober_pf = await compose_instructions(
+                settings_store,
+                tmp_path,
+                "prober",
+                lock,
+                teaching_style="problem_first",
+            )
+            assert (
+                PROMPTS_DIR / "prober/problem-first/10-probe-doctrine.md"
+            ).read_text().strip() in prober_pf
+            assert (
+                PROMPTS_DIR / "prober/10-probe-doctrine.md"
+            ).read_text().strip() not in prober_pf
+
+            # Practice ignores teaching_style.
+            assert await compose_instructions(
+                settings_store,
+                tmp_path,
+                "practice",
+                lock,
+                teaching_style="problem_first",
+            ) == await compose_instructions(settings_store, tmp_path, "practice", lock)
+
+            # First-principles overrides do not clobber problem-first fragments.
+            override = tmp_path / "prompts/teacher/05-method.md"
+            override.parent.mkdir(parents=True)
+            override.write_text("FIRST PRINCIPLES OVERRIDE")
+            await settings_store.set("agent.prompts", {"teacher/05-method.md": True})
+            assert "FIRST PRINCIPLES OVERRIDE" in await compose_instructions(
+                settings_store, tmp_path, "teacher", lock
+            )
+            teacher_pf_with_override = await compose_instructions(
+                settings_store,
+                tmp_path,
+                "teacher",
+                lock,
+                teaching_style="problem_first",
+            )
+            assert "FIRST PRINCIPLES OVERRIDE" not in teacher_pf_with_override
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/05-method.md"
+            ).read_text().strip() in teacher_pf_with_override
 
     asyncio.run(run())

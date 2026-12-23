@@ -7,6 +7,7 @@ import BlockDetail from './block-detail.svelte';
 import ConceptPickerDialog from './concept-picker-dialog.svelte';
 import SyllabusDag from './syllabus-dag.svelte';
 import SyllabusList from './syllabus-list.svelte';
+import SyllabusMetaDialog from './syllabus-meta-dialog.svelte';
 
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
@@ -289,4 +290,71 @@ test('syllabus_proposal_card_dismiss_and_response_prose_pairing', async () => {
 		{ kind: 'syllabus-proposal', result },
 		{ kind: 'syllabus-done', result: doneResult }
 	]);
+});
+
+test('syllabus_proposal_card_shows_problem_first_badge_only_when_set', async () => {
+	const baseDetails = {
+		folder_id: 'f1',
+		folder_name: 'Physics',
+		title: 'Optics Exam Prep',
+		is_update: false,
+		blocks: [{ id: 'b1', title: 'Thin Lenses' }]
+	};
+	const firstScreen = await render(SyllabusProposalCard, {
+		result: {
+			kind: 'tool_result',
+			entry_id: 'r1',
+			tool_call_id: 'tc_fp',
+			tool_name: 'propose_syllabus',
+			text: 'Shown',
+			is_error: false,
+			details: { ...baseDetails, teaching_style: 'first_principles' }
+		},
+		sessionId: 'chat-1'
+	});
+	await expect
+		.element(firstScreen.getByTestId('syllabus-proposal-teaching-style'))
+		.not.toBeInTheDocument();
+
+	const pfScreen = await render(SyllabusProposalCard, {
+		result: {
+			kind: 'tool_result',
+			entry_id: 'r2',
+			tool_call_id: 'tc_pf',
+			tool_name: 'propose_syllabus',
+			text: 'Shown',
+			is_error: false,
+			details: { ...baseDetails, teaching_style: 'problem_first' }
+		},
+		sessionId: 'chat-1'
+	});
+	await expect
+		.element(pfScreen.getByTestId('syllabus-proposal-teaching-style'))
+		.toHaveTextContent('Problem-first');
+});
+
+test('syllabus_meta_dialog_saves_selected_teaching_style', async () => {
+	const onsave = vi.fn().mockResolvedValue(true);
+	const onclose = vi.fn();
+	const screen = await render(SyllabusMetaDialog, {
+		mode: 'edit',
+		initialTitle: 'Optics',
+		initialTeachingStyle: 'first_principles',
+		onsave,
+		onclose
+	});
+	await expect
+		.element(screen.getByTestId('syllabus-meta-style-first_principles'))
+		.toHaveAttribute('aria-pressed', 'true');
+	await screen.getByTestId('syllabus-meta-style-problem_first').click();
+	await expect
+		.element(screen.getByTestId('syllabus-meta-style-problem_first'))
+		.toHaveAttribute('aria-pressed', 'true');
+	await screen.getByTestId('syllabus-meta-save').click();
+	expect(onsave).toHaveBeenCalledWith({
+		title: 'Optics',
+		description: null,
+		exam_date: null,
+		teaching_style: 'problem_first'
+	});
 });

@@ -1,6 +1,7 @@
 import type {
 	BlockCoverage,
 	CoverageReport,
+	FolderSyllabusView,
 	ObjectiveCoverage,
 	SourceOrganization,
 	SyllabusBlock,
@@ -10,6 +11,18 @@ import type {
 export type BlockStatus = SyllabusBlockView['status'];
 export type BlockPriority = NonNullable<SyllabusBlockView['priority']>;
 export type CoverageStatus = BlockCoverage['status'];
+export type TeachingStyle = NonNullable<FolderSyllabusView['teaching_style']>;
+
+export const TEACHING_STYLE_META: Record<TeachingStyle, { label: string; description: string }> = {
+	first_principles: {
+		label: 'First principles',
+		description: 'Bottom-up understanding from unconditional truths.'
+	},
+	problem_first: {
+		label: 'Problem-first',
+		description: 'Exam prep: start at problems and formulas; detour only on blockers.'
+	}
+};
 
 export const BLOCK_STATUSES: readonly BlockStatus[] = [
 	'not_started',

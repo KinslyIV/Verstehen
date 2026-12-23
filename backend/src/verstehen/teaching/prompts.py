@@ -37,6 +37,7 @@ SIDE_CHAT_FRAGMENTS = (
 
 
 PromptKind = Literal["prober", "teacher", "practice", "chat", "code", "extraction"]
+TeachingStyle = Literal["first_principles", "problem_first"]
 PROMPT_KINDS: tuple[PromptKind, ...] = (
     "prober",
     "teacher",
@@ -45,6 +46,11 @@ PROMPT_KINDS: tuple[PromptKind, ...] = (
     "code",
     "extraction",
 )
+PROBLEM_FIRST_FRAGMENTS: dict[str, str] = {
+    "teacher/05-method.md": "teacher/problem-first/05-method.md",
+    "teacher/10-planning.md": "teacher/problem-first/10-planning.md",
+    "prober/10-probe-doctrine.md": "prober/problem-first/10-probe-doctrine.md",
+}
 SHARED_FRAGMENTS: dict[PromptKind, tuple[str, ...]] = {
     "extraction": (),
     "practice": PRACTICE_SHARED_FRAGMENTS,
@@ -103,10 +109,14 @@ async def compose_instructions(
     edit_lock: asyncio.Lock,
     *,
     has_session_tools: bool = True,
+    teaching_style: TeachingStyle = "first_principles",
 ) -> str:
     """Compose the agent’s source fragments with enabled, readable overrides.
     It waits for `edit_lock` (held by prompt edits and sync applies), so only committed prompts are read.
     """
+    style: TeachingStyle = (
+        teaching_style if kind in ("prober", "teacher") else "first_principles"
+    )
     async with edit_lock:
         switches = await settings_store.get("agent.prompts")
         session_tools = (
@@ -115,11 +125,20 @@ async def compose_instructions(
         if not isinstance(switches, dict) or not any(
             enabled is True for enabled in switches.values()
         ):
-            return _bundled_instructions(PROMPTS_DIR, kind, session_tools)
+            return _bundled_instructions(PROMPTS_DIR, kind, session_tools, style)
         return join_fragments(
             fragment_text(key, switches, data_dir)
-            for key in composed_keys(segment_keys(kind), session_tools)
+            for key in styled_keys(
+                composed_keys(segment_keys(kind), session_tools), style
+            )
         )
+
+
+def styled_keys(keys: list[str], teaching_style: TeachingStyle) -> list[str]:
+    """Swap in problem-first variants for the prober and teacher fragments that differ."""
+    if teaching_style != "problem_first":
+        return keys
+    return [PROBLEM_FIRST_FRAGMENTS.get(key, key) for key in keys]
 
 
 def composed_keys(keys: list[str], session_tools: bool) -> list[str]:
@@ -158,10 +177,17 @@ def folder_instructions_block(texts: list[str]) -> str:
 
 
 @lru_cache(maxsize=32)
-def _bundled_instructions(root: Path, kind: PromptKind, session_tools: bool) -> str:
+def _bundled_instructions(
+    root: Path,
+    kind: PromptKind,
+    session_tools: bool,
+    teaching_style: TeachingStyle = "first_principles",
+) -> str:
     return join_fragments(
         (root / key).read_text(encoding="utf-8")
-        for key in composed_keys(_segment_keys(root, kind), session_tools)
+        for key in styled_keys(
+            composed_keys(_segment_keys(root, kind), session_tools), teaching_style
+        )
     )
 
 
