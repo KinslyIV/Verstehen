@@ -43,7 +43,8 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
 
 ## What syncs
 
-- **Sessions and their content:** sessions, entries, side threads and exchanges, artifact views
+- **Sessions and their content:** sessions (including `archived` state, migration `0032`),
+  entries, side threads and exchanges, artifact views
   (figure invert switches), usage, and **finished** jobs (`done` or `error`; a running job stays with
   the device running it), and **rewinds** (the ids each one deleted).
 - **The knowledge graph:** every ledger table, node positions, and sidebar folder placements.

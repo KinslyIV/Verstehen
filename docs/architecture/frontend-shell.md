@@ -213,12 +213,12 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   retain their parent for Move, and have separate keyboard and rename identities. A title search
   hides shortcuts. Kind filters apply to both lists. Sessions and folders use `row-menu.ts`
   to open the existing context menu from a keyboard-accessible button.
-- **Archive on this device** stores ids in `verstehen-sidebar-archived-sessions` alongside the
-  pin preference. Archived sessions appear in one collapsed section after the active tree.
-  Search opens matching archived results, type filters apply, and keyboard navigation includes
-  expanded results. Archive changes only visibility. Folder placements, linked sources, pins,
-  drafts, foreground work and waiting questions stay intact. **Restore to sidebar** removes
-  the id. Deleting a session locally clears both preferences for it.
+- **Archive** sets `session.archived` via `PATCH /api/sessions/{id}` and syncs across devices
+  with the session row (while pins stay device-local). Archived sessions appear in one collapsed
+  section after the active tree. Search opens matching archived results, type filters apply, and
+  keyboard navigation includes expanded results. Archive changes only visibility. Folder placements,
+  linked sources, local pins, drafts, foreground work and waiting questions stay intact.
+  **Restore to sidebar** clears `archived`. Deleting a session locally clears its pin preference.
 - The start screen joins the mode switch, explanation, graph picks and composer. The session
   header offers direct entry to available tools when wide enough, with a separate panel toggle.
   Opening from the header focuses the active tab and closing restores the originating control.

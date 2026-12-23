@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-22 (Drawing Pad fullscreen, prefs, library & saved drawings).
+> PRs. Last update: 2026-12-23 (Cross-device session archiving).
 
 ## Where we are
 
@@ -45,7 +45,7 @@
   [decisions](decisions.md).
 
 - **[Workspace UX](plans/workspace-ux.md)** brings session setup into one place, adds device-local
-  pins and a searchable archive, clearable filters, panel shortcuts, and one menu per file or folder.
+  pins and a synced searchable archive (`sessions.archived`, migration `0032`), clearable filters, panel shortcuts, and one menu per file or folder.
   Files and Notes share document tabs and let the reader or editor use the full width in narrow
   panels. PDF display settings live under the zoom percentage. Both themes, lesson controls and
   Settings use the revised sizing and contrast. Failed job stop requests can be retried.

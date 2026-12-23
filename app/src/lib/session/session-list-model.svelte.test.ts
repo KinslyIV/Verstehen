@@ -13,8 +13,8 @@ import {
 	saveWaitingFilter,
 	readOpenFolders,
 	saveOpenFolders,
-	readSidebarIds,
-	saveSidebarIds,
+	readPinnedIds,
+	savePinnedIds,
 	sessionMeta,
 	shortTime,
 	toggleSidebarId,
@@ -144,13 +144,13 @@ test('a_new_subfolder_unfolds_its_parent_in_the_search_state_and_leaves_open_par
 });
 
 test('pinned_sessions_survive_reloads_deduplicate_and_ignore_corrupt_storage', () => {
-	expect(readSidebarIds('pinned')).toEqual([]);
-	saveSidebarIds('pinned', ['s2', 's1']);
-	expect(readSidebarIds('pinned')).toEqual(['s2', 's1']);
+	expect(readPinnedIds()).toEqual([]);
+	savePinnedIds(['s2', 's1']);
+	expect(readPinnedIds()).toEqual(['s2', 's1']);
 	localStorage.setItem('verstehen-sidebar-pinned-sessions', '["s1", 42, "s1", "s2"]');
-	expect(readSidebarIds('pinned')).toEqual(['s1', 's2']);
+	expect(readPinnedIds()).toEqual(['s1', 's2']);
 	localStorage.setItem('verstehen-sidebar-pinned-sessions', '{broken');
-	expect(readSidebarIds('pinned')).toEqual([]);
+	expect(readPinnedIds()).toEqual([]);
 });
 
 test('toggling_and_unpinning_sessions_keeps_pin_order', () => {
@@ -159,10 +159,8 @@ test('toggling_and_unpinning_sessions_keeps_pin_order', () => {
 	const second = toggleSidebarId(first, 's2');
 	expect(second).toEqual(['s2', 's1']);
 	expect(toggleSidebarId(second, 's1')).toEqual(['s2']);
-	saveSidebarIds('pinned', second);
-	saveSidebarIds('archived', ['s2']);
-	expect(readSidebarIds('archived')).toEqual(['s2']);
-	expect(readSidebarIds('pinned')).toEqual(['s2', 's1']);
+	savePinnedIds(second);
+	expect(readPinnedIds()).toEqual(['s2', 's1']);
 });
 
 test('pinned_shortcuts_honor_the_kind_filter_and_skip_missing_sessions', () => {

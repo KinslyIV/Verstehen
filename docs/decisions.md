@@ -775,11 +775,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Frontend
 
-- **Archive on this device** removes a session from the regular list and hides its pin.
-  LearnHarness has no equivalent sidebar archive. A manual, reversible local action keeps
-  the learner in control and avoids a sync protocol change. Search includes archived matches.
-  Restore brings back the folder placement and any pin. Archive never cancels a turn, closes
-  a terminal, dismisses a question, or removes session, syllabus or graph data.
+- **Archive** removes a session from the regular sidebar list and hides its local pin.
+  LearnHarness has no equivalent sidebar archive. Stored on the `sessions` row (`archived`,
+  migration `0032_session_archived.sql`) so archive and restore sync across devices via the
+  existing last-writer-wins session row, while pinned shortcuts stay device-local. Search includes
+  archived matches. Restore brings back the folder placement and any local pin. Archive never
+  cancels a turn, closes a terminal, dismisses a question, or removes session, syllabus or graph
+  data.
 - **Shift+Tab** cycles thinking levels in the lesson composer and in question and practice
   editors. LearnHarness handles it from any focus. Restricting the shortcut lets people
   move backwards through sidebar and panel controls without changing the model setting.

@@ -492,6 +492,12 @@ export async function renameSession(
 ): Promise<components['schemas']['Renamed']> {
 	return requestJson(sessionPath(id), { method: 'PATCH', json: { title } });
 }
+export async function setSessionArchived(
+	id: string,
+	archived: boolean
+): Promise<components['schemas']['Renamed']> {
+	return requestJson(sessionPath(id), { method: 'PATCH', json: { archived } });
+}
 export async function deleteSession(id: string, mode: DeleteMode): Promise<void> {
 	await requestSettled(`${sessionPath(id)}?mode=${mode}`, { method: 'DELETE' });
 }

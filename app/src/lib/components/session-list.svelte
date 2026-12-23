@@ -18,6 +18,7 @@
 	import {
 		getFolderFiles,
 		listSyllabi,
+		setSessionArchived,
 		type DeleteMode,
 		type FolderDeletionScope,
 		type SessionItem,
@@ -64,11 +65,11 @@
 		kindIncludes,
 		noSearchFolds,
 		pinnedSessions,
+		pinnedStorageKey,
 		readOpenFolders,
-		readSidebarIds,
+		readPinnedIds,
 		saveOpenFolders,
-		saveSidebarIds,
-		sidebarStorageKey,
+		savePinnedIds,
 		sessionMeta,
 		shortTime,
 		toggleSidebarId,
@@ -83,10 +84,8 @@
 	const rows = new SessionRows();
 	const folders = new SourceDirectoryReader();
 	const openFolders = new SvelteSet<string>(readOpenFolders());
-	let pinnedIds = $state<string[]>(readSidebarIds('pinned'));
-	let archivedIds = $state(readSidebarIds('archived'));
-	const archivedSet = $derived(new Set(archivedIds));
-	const activeRows = $derived(rows.rows.filter((session) => !archivedSet.has(session.id)));
+	let pinnedIds = $state<string[]>(readPinnedIds());
+	const activeRows = $derived(rows.rows.filter((session) => !session.archived));
 	const pinnedSet = $derived(new Set(pinnedIds));
 	let syllabusFolderIds = $state<ReadonlySet<string>>(new Set());
 	let syllabusAbort: AbortController | undefined;
@@ -121,7 +120,7 @@
 	const archiveRows = $derived(
 		buildSessionTree(rows.rows, undefined, {
 			query,
-			include: (session) => archivedSet.has(session.id) && sessionMatches(session)
+			include: (session) => Boolean(session.archived) && sessionMatches(session)
 		}).flatMap((row) => (row.type === 'session' ? [row.session] : []))
 	);
 	let archiveOpen = $state(false);
@@ -177,8 +176,7 @@
 		const refreshList = (event: Event) => rows.changed((event as CustomEvent<string>).detail ?? '');
 		const refreshSyllabi = () => void loadSyllabi();
 		const refreshSidebar = ({ key }: StorageEvent) => {
-			if (!key || key === sidebarStorageKey('archived')) archivedIds = readSidebarIds('archived');
-			if (!key || key === sidebarStorageKey('pinned')) pinnedIds = readSidebarIds('pinned');
+			if (!key || key === pinnedStorageKey) pinnedIds = readPinnedIds();
 		};
 		window.addEventListener('storage', refreshSidebar);
 		window.addEventListener('verstehen:session-list-changed', refreshList);
@@ -202,30 +200,32 @@
 		rows.removed(id);
 		if (pinnedSet.has(id)) {
 			pinnedIds = pinnedIds.filter((item) => item !== id);
-			saveSidebarIds('pinned', pinnedIds);
-		}
-		if (archivedSet.has(id)) {
-			archivedIds = archivedIds.filter((item) => item !== id);
-			saveSidebarIds('archived', archivedIds);
+			savePinnedIds(pinnedIds);
 		}
 		deleting = null;
 		if (page.params.id === id) await goto(resolve('/(lesson)/session/new'));
 	}
 	function togglePin(id: string) {
 		pinnedIds = toggleSidebarId(pinnedIds, id);
-		saveSidebarIds('pinned', pinnedIds);
+		savePinnedIds(pinnedIds);
 		walked = null;
 	}
-	async function toggleArchive(id: string, key: string) {
+	async function toggleArchive(session: SessionItem, key: string) {
 		const index = walkRows.findIndex((row) => row.key === key);
-		const remaining = walkRows.filter((row) => row.session.id !== id);
+		const remaining = walkRows.filter((row) => row.session.id !== session.id);
 		const nearby = remaining[index] ?? remaining.at(-1);
-		const restoring = archivedSet.has(id);
-		archivedIds = toggleSidebarId(archivedIds, id);
-		saveSidebarIds('archived', archivedIds);
+		const restoring = Boolean(session.archived);
+		try {
+			const updated = await setSessionArchived(session.id, !restoring);
+			rows.setArchived(session.id, updated.archived ?? !restoring);
+			rows.error = null;
+		} catch (cause) {
+			rows.error = (cause as Error).message;
+			return;
+		}
 		walked = null;
 		await tick();
-		const target = restoring ? `tree:${id}` : nearby?.key;
+		const target = restoring ? `tree:${session.id}` : nearby?.key;
 		const link =
 			target &&
 			list?.querySelector<HTMLElement>(`[data-sidebar-row-key="${CSS.escape(target)}"] a`);
@@ -313,11 +313,7 @@
 		if (deletedIds.size > 0) {
 			if (pinnedIds.some((item) => deletedIds.has(item))) {
 				pinnedIds = pinnedIds.filter((item) => !deletedIds.has(item));
-				saveSidebarIds('pinned', pinnedIds);
-			}
-			if (archivedIds.some((item) => deletedIds.has(item))) {
-				archivedIds = archivedIds.filter((item) => !deletedIds.has(item));
-				saveSidebarIds('archived', archivedIds);
+				savePinnedIds(pinnedIds);
 			}
 		}
 		if (hasSyllabus) void loadSyllabi();
@@ -490,7 +486,7 @@
 			{/if}
 		</ContextMenu.Trigger>
 		<ContextMenu.Content>
-			{#if !archivedSet.has(session.id)}
+			{#if !session.archived}
 				<ContextMenu.Item onclick={() => togglePin(session.id)}>
 					{pinnedSet.has(session.id) ? 'Unpin' : 'Pin'}
 				</ContextMenu.Item>
@@ -531,8 +527,8 @@
 				<CoverageMenuBlock sessionId={session.id} />
 			{/if}
 			<ContextMenu.Separator />
-			<ContextMenu.Item onclick={() => void toggleArchive(session.id, rowKey)}>
-				{archivedSet.has(session.id) ? 'Restore to sidebar' : 'Archive on this device'}
+			<ContextMenu.Item onclick={() => void toggleArchive(session, rowKey)}>
+				{session.archived ? 'Restore to sidebar' : 'Archive'}
 			</ContextMenu.Item>
 			<ContextMenu.Separator />
 			<ContextMenu.Item
@@ -907,7 +903,7 @@
 				bind:this={archiveButton}
 				type="button"
 				aria-expanded={archiveOpen}
-				title="Archived on this device"
+				title="Archived"
 				class="flex min-h-8 w-full items-center gap-1.5 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground coarse:min-h-11"
 				onclick={() => {
 					archiveOpen = !archiveOpen;

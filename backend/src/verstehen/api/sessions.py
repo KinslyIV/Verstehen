@@ -113,6 +113,11 @@ class TitleInput(BaseModel):
     title: str | None = ""
 
 
+class SessionPatchInput(TitleInput):
+    model: ModelPick | None = None
+    archived: bool | None = None
+
+
 class SessionInput(TitleInput):
     kind: Literal["teach", "practice", "chat"] = "teach"
     model: ModelPick | None = None
@@ -130,6 +135,7 @@ class SessionItem(BaseModel):
     title: str
     kind: SessionKind
     updated_at: datetime
+    archived: bool = Field(default_factory=lambda: False)
     busy: bool
     compacting: bool = Field(default_factory=lambda: False)
     pending_question: bool = Field(default_factory=lambda: False)
@@ -172,6 +178,7 @@ class Created(BaseModel):
 
 class Renamed(BaseModel):
     title: str
+    archived: bool = Field(default_factory=lambda: False)
 
 
 class Ok(BaseModel):
@@ -270,14 +277,18 @@ async def get_session(session_id: str, session_service: SessionServiceDependency
     responses={503: {"model": ModelUnavailable}},
 )
 async def rename_session(
-    session_id: str, body: SessionInput, session_service: SessionServiceDependency
+    session_id: str, body: SessionPatchInput, session_service: SessionServiceDependency
 ):
     result = require_accepted(
         await session_service.update(
-            session_id, body.title, body.model, "title" in body.model_fields_set
+            session_id,
+            body.title,
+            body.model,
+            "title" in body.model_fields_set,
+            archived=body.archived,
         )
     )
-    return Renamed(title=result)
+    return Renamed(title=result.title, archived=result.archived)
 
 
 @router.delete(
