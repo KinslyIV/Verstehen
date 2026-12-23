@@ -911,3 +911,239 @@ def test_sync_prunes_deleted_session_in_both_orders_and_replace_clears_syllabi(
             assert await store_a.get("f_s") is None
 
     asyncio.run(scenario())
+
+
+def test_teaching_style_round_trip_proposal_fingerprint_and_preserve(tmp_path: Path):
+    from verstehen.store.syllabi import syllabus_structure_fingerprint
+
+    async def scenario():
+        async with _seed_folder_app(tmp_path) as (app, _graph, _sessions):
+            store = SyllabiStore(app.state.database)
+            client = TestClient(app, headers=_headers())
+
+            # Default teaching_style is first_principles.
+            saved = client.put(
+                "/api/folders/f_dwh/syllabus",
+                json={
+                    "title": "DWH Exam Prep",
+                    "teaching_style": "problem_first",
+                    "blocks": [b.model_dump() for b in _sample_blocks()],
+                },
+            )
+            assert saved.status_code == 200
+            assert saved.json()["teaching_style"] == "problem_first"
+
+            # Legacy JSON without teaching_style defaults cleanly to first_principles.
+            legacy = FolderSyllabus.model_validate_json('{"title":"Old","blocks":[]}')
+            assert legacy.teaching_style == "first_principles"
+
+            # Update block preserves teaching_style.
+            patched = client.patch(
+                "/api/folders/f_dwh/syllabus/blocks/b1",
+                json={"status": "in_progress"},
+            )
+            assert patched.status_code == 200
+            assert patched.json()["teaching_style"] == "problem_first"
+
+            # Fingerprint changes when teaching_style changes.
+            current = await store.get("f_dwh")
+            assert current is not None
+            flipped = current.model_copy(update={"teaching_style": "first_principles"})
+            assert syllabus_structure_fingerprint(
+                current
+            ) != syllabus_structure_fingerprint(flipped)
+
+            # Proposal without teaching_style inherits existing style; explicit value overrides.
+            inherited = build_syllabus_proposal(
+                folder_id="f_dwh",
+                folder_name="Data Warehousing",
+                existing=current,
+                title="DWH v2",
+                description=None,
+                exam_date=None,
+                blocks=[ProposedSyllabusBlock(id="b1", title="Block 1")],
+            )
+            assert inherited.teaching_style == "problem_first"
+
+            overridden = build_syllabus_proposal(
+                folder_id="f_dwh",
+                folder_name="Data Warehousing",
+                existing=current,
+                title="DWH v2",
+                description=None,
+                exam_date=None,
+                teaching_style="first_principles",
+                blocks=[ProposedSyllabusBlock(id="b1", title="Block 1")],
+            )
+            assert overridden.teaching_style == "first_principles"
+
+            # merge_syllabus_proposal preserves existing style when omitted and overrides when passed.
+            merged_keep = merge_syllabus_proposal(
+                current,
+                title="DWH v2",
+                description=None,
+                exam_date=None,
+                blocks=[ProposedSyllabusBlock(id="b1", title="Block 1")],
+            )
+            assert merged_keep.teaching_style == "problem_first"
+
+            merged_override = merge_syllabus_proposal(
+                current,
+                title="DWH v2",
+                description=None,
+                exam_date=None,
+                teaching_style="first_principles",
+                blocks=[ProposedSyllabusBlock(id="b1", title="Block 1")],
+            )
+            assert merged_override.teaching_style == "first_principles"
+
+    asyncio.run(scenario())
+
+
+def test_turn_instructions_uses_problem_first_only_for_linked_teach_sessions(
+    tmp_path: Path,
+):
+    from verstehen.session.events import Notifications
+    from verstehen.session.sessions import SessionService
+    from verstehen.teaching.prompts import PROMPTS_DIR
+
+    async def scenario():
+        async with turn_service_context(tmp_path) as (service, _):
+            store = SyllabiStore(service.entries_store.database)
+            async with service.graph_store.transaction() as ledger:
+                ledger.organization.folders.append(
+                    SourceFolder(
+                        id="f_opt",
+                        name="Optics",
+                        parent_id=None,
+                        created_at="2026-01-01T00:00:00+00:00",
+                    )
+                )
+            await store.save(
+                "f_opt",
+                FolderSyllabus(
+                    title="Optics Exam Prep",
+                    teaching_style="problem_first",
+                    blocks=[
+                        SyllabusBlock(
+                            id="b1",
+                            title="Thin Lenses",
+                            sources="Ch.4 · Ex 3",
+                            objectives=["Apply the thin lens equation"],
+                        )
+                    ],
+                ),
+            )
+            notifications = Notifications()
+            session_service = SessionService(
+                service.sessions_store,
+                service.entries_store,
+                service.runtimes,
+                notifications,
+                service.resolver_service,
+                service.jobs_store,
+                artifact_views_store=service.entries_store,  # type: ignore[arg-type]
+                data_dir=tmp_path,
+                extraction_service=service.extraction_service,
+                graph_store=service.graph_store,
+                images_lock=service.images_lock,
+            )
+            service.syllabus_service = SyllabusService(
+                store,
+                service.graph_store,
+                service.sessions_store,
+                session_service,
+                service.resolver_service,
+                service.provider_policy,
+                service.usage_store,
+                notifications,
+            )
+            launched = await service.syllabus_service.launch_block_session(
+                "f_opt", "b1", SyllabusLaunchInput(kind="teach")
+            )
+            assert isinstance(launched, SyllabusLaunchResult)
+
+            prober_prompt = await service.turn_instructions(
+                launched.session_id, "prober"
+            )
+            teacher_prompt = await service.turn_instructions(
+                launched.session_id, "teacher"
+            )
+            assert (
+                PROMPTS_DIR / "prober/problem-first/10-probe-doctrine.md"
+            ).read_text().strip() in prober_prompt
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/05-method.md"
+            ).read_text().strip() in teacher_prompt
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/10-planning.md"
+            ).read_text().strip() in teacher_prompt
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/20-teaching.md"
+            ).read_text().strip() in teacher_prompt
+            assert "(mode: problem-first / exam prep)" in prober_prompt
+            assert "(mode: problem-first / exam prep)" in teacher_prompt
+
+            # Practice linked to the same block keeps standard practice instructions.
+            prac = await service.syllabus_service.launch_block_session(
+                "f_opt", "b1", SyllabusLaunchInput(kind="practice")
+            )
+            assert isinstance(prac, SyllabusLaunchResult)
+            prac_prompt = await service.turn_instructions(prac.session_id, "practice")
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/05-method.md"
+            ).read_text().strip() not in prac_prompt
+            assert "(mode: problem-first / exam prep)" not in prac_prompt
+
+            # Problem-first handoff marker and plan_init description match exam-prep mode.
+            from verstehen.session.turns import TurnState
+            from verstehen.store.entries import Transcript
+            from verstehen.teaching.handoff import (
+                HANDOFF_TEXT,
+                PROBLEM_FIRST_HANDOFF_TEXT,
+            )
+            from verstehen.teaching.plan.tool import (
+                PLAN_DESCRIPTION,
+                PROBLEM_FIRST_PLAN_DESCRIPTION,
+                plan_tool,
+            )
+
+            assert (
+                plan_tool(lambda _: None, teaching_style="problem_first").description
+                == PROBLEM_FIRST_PLAN_DESCRIPTION
+            )
+            assert plan_tool(lambda _: None).description == PLAN_DESCRIPTION
+            teach_session = await service.sessions_store.get(launched.session_id)
+            teach_entries = await service.entries_store.list(launched.session_id)
+            handoff_state = TurnState(
+                session_id=launched.session_id,
+                input=TurnInput(type="handoff"),
+                runtime=service.runtimes.get(launched.session_id),
+                session=teach_session,
+                transcript=Transcript(entries=teach_entries),
+            )
+            assert (
+                await service._probe_handoff_text(handoff_state)
+                == PROBLEM_FIRST_HANDOFF_TEXT
+            )
+
+            # Unlinked teach session keeps default first-principles prompts and handoff.
+            plain = await service.sessions_store.create("Plain Teach", kind="teach")
+            plain_teacher = await service.turn_instructions(plain.id, "teacher")
+            assert (
+                PROMPTS_DIR / "teacher/05-method.md"
+            ).read_text().strip() in plain_teacher
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/05-method.md"
+            ).read_text().strip() not in plain_teacher
+            assert "problem-first / exam prep" not in plain_teacher
+            plain_state = TurnState(
+                session_id=plain.id,
+                input=TurnInput(type="handoff"),
+                runtime=service.runtimes.get(plain.id),
+                session=plain,
+                transcript=Transcript(),
+            )
+            assert await service._probe_handoff_text(plain_state) == HANDOFF_TEXT
+
+    asyncio.run(scenario())

@@ -32,6 +32,7 @@ from verstehen.store.syllabi import (
     SyllabiStore,
     SyllabusBlock,
     SyllabusBlockLink,
+    TeachingStyle,
     coverage_fingerprint,
     merge_syllabus_proposal,
     syllabus_structure_fingerprint,
@@ -77,6 +78,7 @@ class FolderSyllabusView(BaseModel):
     title: str
     description: str | None = None
     exam_date: str | None = None
+    teaching_style: TeachingStyle = "first_principles"
     blocks: list[SyllabusBlockView] = Field(default_factory=list)
     coverage: CoverageReport | None = None
     coverage_stale: bool = False
@@ -91,6 +93,7 @@ class SyllabusSaveInput(BaseModel):
     title: str | None = None
     description: str | None = None
     exam_date: str | None = None
+    teaching_style: TeachingStyle = "first_principles"
     blocks: list[SyllabusBlock] = Field(default_factory=list)
 
 
@@ -134,6 +137,7 @@ class SyllabusBlockBrief(BaseModel):
     objectives: list[str] = Field(default_factory=list)
     notes: str | None = None
     status: BlockStatus = "not_started"
+    teaching_style: TeachingStyle = "first_principles"
 
 
 class _DraftObjectiveCoverage(BaseModel):
@@ -171,14 +175,22 @@ def linked_syllabus_block(entries: Sequence[Entry]) -> SyllabusBlockLink | None:
 
 
 def syllabus_block_instructions(
-    brief: SyllabusBlockBrief | None, *, can_mark_done: bool = True
+    brief: SyllabusBlockBrief | None,
+    *,
+    can_mark_done: bool = True,
+    include_style: bool = True,
 ) -> str:
     """Compact prompt section describing the syllabus block this session teaches or practices."""
     if brief is None:
         return ""
+    mode_note = (
+        " (mode: problem-first / exam prep)"
+        if include_style and brief.teaching_style == "problem_first"
+        else ""
+    )
     lines = [
         "\n\n---\n\n## Syllabus block",
-        f"This session is linked to **{brief.title}** in folder **{brief.folder_name}** (status: `{brief.status}`).",
+        f"This session is linked to **{brief.title}** in folder **{brief.folder_name}** (status: `{brief.status}`){mode_note}.",
     ]
     if brief.sources:
         lines.append(f"Sources: {brief.sources}")
@@ -319,6 +331,7 @@ def _enrich_view(
         title=syllabus.title,
         description=syllabus.description,
         exam_date=syllabus.exam_date,
+        teaching_style=syllabus.teaching_style,
         blocks=blocks_out,
         coverage=syllabus.coverage,
         coverage_stale=stale,
@@ -469,6 +482,7 @@ class SyllabusService:
             objectives=list(block.objectives),
             notes=block.notes,
             status=block.status,
+            teaching_style=syllabus.teaching_style,
         )
 
     async def save(
@@ -486,6 +500,7 @@ class SyllabusService:
                     title=title,
                     description=body.description,
                     exam_date=body.exam_date,
+                    teaching_style=body.teaching_style,
                     blocks=body.blocks,
                     coverage=existing.coverage if existing is not None else None,
                 )
@@ -603,6 +618,7 @@ class SyllabusService:
                     title=syllabus.title,
                     description=syllabus.description,
                     exam_date=syllabus.exam_date,
+                    teaching_style=syllabus.teaching_style,
                     blocks=blocks,
                     coverage=syllabus.coverage,
                 )
@@ -631,6 +647,7 @@ class SyllabusService:
                 title=syllabus.title,
                 description=syllabus.description,
                 exam_date=syllabus.exam_date,
+                teaching_style=syllabus.teaching_style,
                 blocks=blocks,
                 coverage=syllabus.coverage,
             )
@@ -756,6 +773,7 @@ class SyllabusService:
                         title=proposal.title,
                         description=proposal.description,
                         exam_date=proposal.exam_date,
+                        teaching_style=proposal.teaching_style,
                         blocks=proposal.blocks,
                     )
                 except (ValueError, ValidationError) as error:
@@ -841,6 +859,7 @@ class SyllabusService:
                 title=syllabus.title,
                 description=syllabus.description,
                 exam_date=syllabus.exam_date,
+                teaching_style=syllabus.teaching_style,
                 blocks=blocks,
                 coverage=syllabus.coverage,
             )
@@ -918,6 +937,7 @@ class SyllabusService:
                 title=current.title,
                 description=current.description,
                 exam_date=current.exam_date,
+                teaching_style=current.teaching_style,
                 blocks=current.blocks,
                 coverage=report,
             )

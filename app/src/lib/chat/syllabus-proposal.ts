@@ -18,6 +18,7 @@ export interface SyllabusProposal {
 	title: string;
 	description?: string | null;
 	exam_date?: string | null;
+	teaching_style?: 'first_principles' | 'problem_first';
 	blocks: ProposedSyllabusBlock[];
 	added_ids: string[];
 	updated_ids: string[];
@@ -53,6 +54,7 @@ export function parseSyllabusProposal(details: unknown): SyllabusProposal | unde
 		title: obj.title,
 		description: typeof obj.description === 'string' ? obj.description : null,
 		exam_date: typeof obj.exam_date === 'string' ? obj.exam_date : null,
+		teaching_style: obj.teaching_style === 'problem_first' ? 'problem_first' : 'first_principles',
 		blocks: obj.blocks,
 		added_ids: isStringArray(obj.added_ids) ? obj.added_ids : [],
 		updated_ids: isStringArray(obj.updated_ids) ? obj.updated_ids : [],

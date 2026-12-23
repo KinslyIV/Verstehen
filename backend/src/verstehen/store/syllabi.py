@@ -14,6 +14,7 @@ from verstehen.store.sync_log import append_sync_log
 BlockPriority = Literal["high", "medium", "low"]
 BlockStatus = Literal["not_started", "in_progress", "done", "skipped"]
 CoverageStatus = Literal["covered", "partial", "missing"]
+TeachingStyle = Literal["first_principles", "problem_first"]
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -185,6 +186,7 @@ class FolderSyllabus(BaseModel):
     title: str = Field(min_length=1)
     description: str | None = None
     exam_date: str | None = None
+    teaching_style: TeachingStyle = "first_principles"
     blocks: list[SyllabusBlock] = Field(default_factory=list)
     coverage: CoverageReport | None = None
 
@@ -230,7 +232,7 @@ def syllabus_structure_fingerprint(syllabus: FolderSyllabus | None) -> str:
     """Hash the structural state of a folder's syllabus so outdated proposals are detected."""
     if syllabus is None:
         return "none"
-    canonical = {
+    canonical: dict[str, object] = {
         "title": syllabus.title,
         "description": syllabus.description,
         "exam_date": syllabus.exam_date,
@@ -238,6 +240,8 @@ def syllabus_structure_fingerprint(syllabus: FolderSyllabus | None) -> str:
             {"id": block.id, **block_structure(block)} for block in syllabus.blocks
         ],
     }
+    if syllabus.teaching_style != "first_principles":
+        canonical["teaching_style"] = syllabus.teaching_style
     encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
     return sha256(encoded).hexdigest()
 
@@ -278,6 +282,7 @@ def merge_syllabus_proposal(
     title: str,
     description: str | None,
     exam_date: str | None,
+    teaching_style: TeachingStyle | None = None,
     blocks: Sequence[SyllabusBlock | ProposedSyllabusBlock],
 ) -> FolderSyllabus:
     """Apply a proposed syllabus while preserving status and links for matching block IDs."""
@@ -302,10 +307,18 @@ def merge_syllabus_proposal(
                 concept_ids=list(prev.concept_ids) if prev is not None else [],
             )
         )
+    resolved_style: TeachingStyle = (
+        teaching_style
+        if teaching_style is not None
+        else existing.teaching_style
+        if existing is not None
+        else "first_principles"
+    )
     return FolderSyllabus(
         title=title,
         description=description,
         exam_date=exam_date,
+        teaching_style=resolved_style,
         blocks=merged,
         coverage=existing.coverage if existing is not None else None,
     )

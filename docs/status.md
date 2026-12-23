@@ -74,7 +74,9 @@
   Markdown notes, linked sessions, auto-derived + manual Knowledge Graph concepts, on-demand AI
   **Check coverage** on the Cheap slot with 1-click **Learn this** launches, Chat
   `read_folder_syllabus` + `propose_syllabus` preview/Apply/Dismiss cards, and
-  `mark_syllabus_block_done` inside block-linked Teaching/Practice sessions) plus desktop
+  `mark_syllabus_block_done` inside block-linked Teaching/Practice sessions, plus a 1-click
+  **Problem-first** exam-prep `teaching_style` toggle that swaps Prober/Teacher prompts to top-down
+  problem-first fragments for linked Teaching sessions) plus desktop
   right-panel **Files** and **Notes** tabs scoped directly to that folder. Migration
   `0030_folder_syllabi.sql` means a paired server must be updated before sync resumes. Verify flow:
   `folder-syllabus`.

@@ -5,12 +5,17 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { cn } from '#lib/utils.js';
+	import { TEACHING_STYLE_META, type TeachingStyle } from './syllabus.js';
+
+	const TEACHING_STYLES: readonly TeachingStyle[] = ['first_principles', 'problem_first'];
 
 	let {
 		mode,
 		initialTitle,
 		initialDescription = '',
 		initialExamDate = '',
+		initialTeachingStyle = 'first_principles',
 		onsave,
 		ondelete,
 		onclose
@@ -19,10 +24,12 @@
 		initialTitle: string;
 		initialDescription?: string | null;
 		initialExamDate?: string | null;
+		initialTeachingStyle?: TeachingStyle | null;
 		onsave: (meta: {
 			title: string;
 			description: string | null;
 			exam_date: string | null;
+			teaching_style: TeachingStyle;
 		}) => Promise<boolean>;
 		ondelete?: () => Promise<boolean>;
 		onclose: () => void;
@@ -31,6 +38,9 @@
 	let title = $state(untrack(() => initialTitle));
 	let description = $state(untrack(() => initialDescription ?? ''));
 	let examDate = $state(untrack(() => initialExamDate ?? ''));
+	let teachingStyle = $state<TeachingStyle>(
+		untrack(() => initialTeachingStyle ?? 'first_principles')
+	);
 	let saving = $state(false);
 	let confirmingDelete = $state(false);
 	let error = $state('');
@@ -48,7 +58,8 @@
 			const ok = await onsave({
 				title: cleanTitle,
 				description: description.trim() || null,
-				exam_date: examDate.trim() || null
+				exam_date: examDate.trim() || null,
+				teaching_style: teachingStyle
 			});
 			if (ok) onclose();
 			else error = 'Could not save syllabus.';
@@ -103,6 +114,34 @@
 				Exam date
 				<Input type="date" bind:value={examDate} data-testid="syllabus-meta-exam-date" />
 			</label>
+			<div class="flex flex-col gap-1.5 text-xs">
+				<span class="font-medium">Teaching style</span>
+				<div
+					role="group"
+					aria-label="Teaching style"
+					class="grid grid-cols-2 rounded-md border bg-background p-0.5"
+				>
+					{#each TEACHING_STYLES as style (style)}
+						<button
+							type="button"
+							data-testid={`syllabus-meta-style-${style}`}
+							aria-pressed={teachingStyle === style}
+							onclick={() => (teachingStyle = style)}
+							class={cn(
+								'rounded px-2 py-1.5 text-xs font-medium transition-colors',
+								teachingStyle === style
+									? 'bg-accent text-foreground'
+									: 'text-muted-foreground hover:text-foreground'
+							)}
+						>
+							{TEACHING_STYLE_META[style].label}
+						</button>
+					{/each}
+				</div>
+				<p class="text-xs text-muted-foreground">
+					{TEACHING_STYLE_META[teachingStyle].description}
+				</p>
+			</div>
 			{#if error}
 				<p role="alert" class="rounded-md bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
 					{error}

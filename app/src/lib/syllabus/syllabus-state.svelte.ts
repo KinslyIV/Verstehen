@@ -24,7 +24,7 @@ import {
 import { serialRead } from '#lib/graph/serial-read.js';
 import { launchFailure, modelsReady, needsModelSetup, stashOpening } from '#lib/session/opening.js';
 import { sessionKindFilter } from '#lib/session/session-kind-filter.svelte.js';
-import { folderSubtreeIds, toSaveBlock } from './syllabus.js';
+import { folderSubtreeIds, toSaveBlock, type TeachingStyle } from './syllabus.js';
 
 const REREAD_EVENTS = [
 	'verstehen:syllabus-changed',
@@ -248,10 +248,24 @@ export class SyllabusState {
 			title: current.title,
 			description: current.description ?? null,
 			exam_date: current.exam_date ?? null,
+			teaching_style: current.teaching_style ?? 'first_principles',
 			blocks
 		});
 		if (ok && selectId) this.selectedBlockId = selectId;
 		return ok;
+	}
+
+	async setTeachingStyle(style: TeachingStyle): Promise<boolean> {
+		const current = this.syllabus;
+		if (!current) return false;
+		if ((current.teaching_style ?? 'first_principles') === style) return true;
+		return this.saveSyllabus({
+			title: current.title,
+			description: current.description ?? null,
+			exam_date: current.exam_date ?? null,
+			teaching_style: style,
+			blocks: (current.blocks ?? []).map(toSaveBlock)
+		});
 	}
 
 	async addBlock(block: SyllabusBlock): Promise<boolean> {

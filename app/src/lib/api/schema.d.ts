@@ -2870,6 +2870,12 @@ export interface components {
 			description?: string | null;
 			/** Exam Date */
 			exam_date?: string | null;
+			/**
+			 * Teaching Style
+			 * @default first_principles
+			 * @enum {string}
+			 */
+			teaching_style: 'first_principles' | 'problem_first';
 			/** Blocks */
 			blocks?: components['schemas']['SyllabusBlockView'][];
 			coverage?: components['schemas']['CoverageReport'] | null;
@@ -5191,6 +5197,12 @@ export interface components {
 			description?: string | null;
 			/** Exam Date */
 			exam_date?: string | null;
+			/**
+			 * Teaching Style
+			 * @default first_principles
+			 * @enum {string}
+			 */
+			teaching_style: 'first_principles' | 'problem_first';
 			/** Blocks */
 			blocks?: components['schemas']['SyllabusBlock'][];
 		};
