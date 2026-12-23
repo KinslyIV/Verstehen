@@ -25,7 +25,7 @@ PROBLEM_FIRST_PLAN_DESCRIPTION = (
     "Write or REWRITE this session's compact exam-prep plan map — the dependency graph the learner follows live in the plan window. "
     "Call once right after the probe concludes, to present the map; re-call only if a real blocker changes the structure. "
     "A mermaid graph block (any direction): one node per line (`slug[Short Title]` — slugs are permanent lowercase ids: a-z, 0-9, hyphens/underscores), "
-    "`-->` edges meaning 'useful before' (chains fine). 3–6 exam-level tasks/milestones — never a 12–17-node prerequisite tree. "
+    "`-->` edges meaning 'useful before' (chains fine). Typically 3–6 exam-level tasks/milestones — never a 12–17-node prerequisite tree. "
     "Every check you fire names the node it assesses via `nodeId`; where the lesson stands derives from those tags."
 )
 

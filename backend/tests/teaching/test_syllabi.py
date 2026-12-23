@@ -1078,6 +1078,9 @@ def test_turn_instructions_uses_problem_first_only_for_linked_teach_sessions(
             assert (
                 PROMPTS_DIR / "teacher/problem-first/10-planning.md"
             ).read_text().strip() in teacher_prompt
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/20-teaching.md"
+            ).read_text().strip() in teacher_prompt
             assert "(mode: problem-first / exam prep)" in prober_prompt
             assert "(mode: problem-first / exam prep)" in teacher_prompt
 

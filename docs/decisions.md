@@ -45,8 +45,9 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Optional `teaching_style` (`first_principles` default, or `problem_first`)** on `FolderSyllabus`
   switches linked Teaching sessions' Prober and Teacher prompts to top-down exam-prep fragments
   (`prober/problem-first/10-probe-doctrine.md`, `teacher/problem-first/05-method.md`,
-  `teacher/problem-first/10-planning.md`) without changing Practice, unlinked sessions, or default
-  first-principles composition. LearnHarness has no per-syllabus teaching style toggle.
+  `teacher/problem-first/10-planning.md`, `teacher/problem-first/20-teaching.md`) without changing
+  Practice, unlinked sessions, or default first-principles composition. LearnHarness has no
+  per-syllabus teaching style toggle.
 
 **Permanent rewind ([plan](plans/revert-chat-answers.md)):**
 

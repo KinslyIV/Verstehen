@@ -350,6 +350,9 @@ def test_problem_first_composition_swaps_only_prober_and_teacher_fragments(
                 PROMPTS_DIR / "teacher/problem-first/10-planning.md"
             ).read_text().strip() in teacher_pf
             assert (
+                PROMPTS_DIR / "teacher/problem-first/20-teaching.md"
+            ).read_text().strip() in teacher_pf
+            assert (
                 PROMPTS_DIR / "teacher/05-method.md"
             ).read_text().strip() not in teacher_pf
             assert (
@@ -357,6 +360,9 @@ def test_problem_first_composition_swaps_only_prober_and_teacher_fragments(
             ).read_text().strip() not in teacher_pf
             assert (
                 PROMPTS_DIR / "teacher/20-teaching.md"
+            ).read_text().strip() not in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/28-predictions.md"
             ).read_text().strip() in teacher_pf
             assert teacher_pf != teacher_default
 

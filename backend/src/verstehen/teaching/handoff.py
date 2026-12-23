@@ -9,10 +9,10 @@ HANDOFF_TEXT = (
 )
 
 PROBLEM_FIRST_HANDOFF_TEXT = (
-    "Next: plan a compact top-down exam-prep map (3–6 exam-level tasks/milestones) from the probe results "
+    "Next: plan a compact top-down exam-prep map (typically 3–6 exam-level tasks/milestones) from the probe results "
     "and this syllabus block's sources and objectives. Follow the problem-first method in your system prompt: "
-    "start at exam-level problems/formulas with compact inline notation keys, do not build a bottom-up prerequisite tree, "
-    "and note any notation gaps to cover inline. Call plan_init and present the plan; I'll accept it or ask for changes."
+    "open with a brief big-picture overview, start at exam-level problems/formulas, do not build a bottom-up prerequisite tree, "
+    "and note any unseen course topics to introduce at course level. Call plan_init and present the plan; I'll accept it or ask for changes."
 )
 
 

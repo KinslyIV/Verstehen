@@ -49,6 +49,7 @@ PROMPT_KINDS: tuple[PromptKind, ...] = (
 PROBLEM_FIRST_FRAGMENTS: dict[str, str] = {
     "teacher/05-method.md": "teacher/problem-first/05-method.md",
     "teacher/10-planning.md": "teacher/problem-first/10-planning.md",
+    "teacher/20-teaching.md": "teacher/problem-first/20-teaching.md",
     "prober/10-probe-doctrine.md": "prober/problem-first/10-probe-doctrine.md",
 }
 SHARED_FRAGMENTS: dict[PromptKind, tuple[str, ...]] = {
