@@ -753,6 +753,27 @@ def test_context_size_is_published_before_message_end(
     asyncio.run(scenario())
 
 
+def test_turn_cache_tokens_do_not_inflate_reply_context_size(tmp_path: Path, fake_agy):
+    async def scenario():
+        async with running_app(
+            tmp_path,
+            fake_agy("--cache-read-tokens", "500", "--cache-write-tokens", "40"),
+        ) as app:
+            session_id = await new_chat(app)
+            await say(app, session_id, f"SAY {LONG}")
+            saved = (await entries(app, session_id))[-1]
+            assert isinstance(saved, AssistantEntry) and saved.usage is not None
+            assert saved.usage.context_tokens == 31
+            assert saved.usage.cache_read_tokens == 0
+            assert saved.usage.cache_write_tokens == 0
+            records = await app.state.turn_service.usage_store.list(session_id)
+            assert len(records) == 1
+            assert records[0].cache_read_tokens == 500
+            assert records[0].cache_write_tokens == 40
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("stop_reason", ["end_turn", "max_tokens"])
 def test_a_final_tool_reply_publishes_final_usage_and_stop_reason(
     tmp_path: Path, fake_agy, stop_reason: str
