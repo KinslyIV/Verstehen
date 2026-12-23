@@ -458,10 +458,6 @@ class AgyTurn(AgyListener):
             target.usage = EntryUsage(
                 input_tokens=max(self.used - output, 0),
                 output_tokens=output,
-                cache_read_tokens=result.usage.cache_read_tokens if result.usage else 0,
-                cache_write_tokens=result.usage.cache_write_tokens
-                if result.usage
-                else 0,
                 reasoning_tokens=result.usage.reasoning_tokens if result.usage else 0,
             )
 

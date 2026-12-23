@@ -208,7 +208,9 @@ are the shared ones.
   performs the probe-to-teacher handoff, reseeding once because the prompt and tools change.
 - **Usage and context.** One usage record per finished `session/prompt`; the last reply's entry
   usage is set before `message_end` and carries context size from `usage_update`, even if the
-  prompt result omits usage, so compaction and the meter stay right.
+  prompt result omits usage, so compaction and the meter stay right. Turn-total cache read/write
+  counts stay on the usage record only, since multi-step cache reads can exceed single-step
+  `usage_update.used` and would otherwise trigger `EntryUsage`'s legacy-disjoint fallback.
 - **Conversations.** Entries stay the source of truth. A live conversation is reused (only the new
   messages are sent) when the model, thinking level, instructions, and tools are unchanged, the last
   turn ended normally, and the projected history starts with what it has seen. Otherwise (restart,
