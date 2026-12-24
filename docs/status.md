@@ -5,6 +5,10 @@
 
 ## Where we are
 
+- **[Android APK](architecture/tooling.md)** builds a signed APK from a selected branch on demand
+  without creating a tag or publishing a release. GitHub enables manual runs once the workflow
+  reaches `main`.
+
 - **[Phase 1](plans/adaptive-teaching-policy.md)** aligns both teaching modes around demonstrated
   understanding, adapts Side Chat depth and Practice hints, and lets the Prober and Teacher withdraw
   invalid assessments anywhere in the current lesson. The card preserves the original key alongside

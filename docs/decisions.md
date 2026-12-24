@@ -14,6 +14,10 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Manual Android builds.** Signed APK artifacts expire after one day instead of using the repository
+default. This limits how long anyone signed in to GitHub can download a development build from the
+public repository. A missed download requires a fresh run.
+
 **[Assessment corrections](plans/adaptive-teaching-policy.md).** The tool identifies the question by
 its exact text, with an occurrence number when text repeats. This avoids exposing internal entry ids
 in every prompt. The model must repeat the wording faithfully. The saved correction uses the answer

@@ -67,15 +67,17 @@ def test_capacitor_loads_the_page_from_http_localhost_with_native_http_disabled(
 
 
 def android_release_steps() -> list[str]:
-    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    workflow = (ROOT / ".github/workflows/android.yml").read_text()
     job = workflow.split("\n  android:\n")[1]
     return ["      - " + step for step in job.split("\n      - ")[1:]]
 
 
 def test_unconfigured_android_release_is_skipped_with_a_notice_before_any_setup():
     first, *rest = android_release_steps()
-    assert "id: signing" in first and "::notice::" in first and "::error::" not in first
-    assert "exit 1" not in first
+    manual, fallback = first.split("          else\n")
+    assert 'elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]' in manual
+    assert "::error::" in manual and "exit 1" in manual
+    assert "::notice::" in fallback and "exit 1" not in fallback
     assert all("steps.signing.outputs.configured == 'true'" in step for step in rest)
     assert any("android-actions/setup-android@v4" in step for step in rest)
 
@@ -90,6 +92,21 @@ def test_signing_secrets_reach_only_the_check_and_build_steps():
         "      - name: Check the Android signing secrets",
         "      - name: Build the signed .apk",
     ]
+
+
+def test_manual_android_build_only_uploads_an_artifact_and_tags_publish_it():
+    build = (ROOT / ".github/workflows/android.yml").read_text()
+    release = (ROOT / ".github/workflows/release.yml").read_text()
+    assert "workflow_dispatch:" in build and "contents: read" in build
+    assert "gh release" not in build and "contents: write" not in build
+    assert "uses: ./.github/workflows/android.yml" in release
+    assert "if: needs.android.outputs.signed == 'true'" in release
+    assert "workflow_dispatch:" not in release
+    assert (
+        "name: verstehen-signed-apk" in build
+        and "name: verstehen-signed-apk" in release
+    )
+    assert 'gh release upload "$GITHUB_REF_NAME" dist/verstehen-*.apk' in release
 
 
 def android_debug_job() -> str:
