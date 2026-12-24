@@ -27,8 +27,16 @@ from verstehen.store.entries import (
 )
 from verstehen.store.entries import ThinkingPart as SavedThinkingPart
 from verstehen.store.model_identity import CHATGPT_PROVIDER, ModelIdentity
-from verstehen.teaching.compaction import compacted_history, has_model_content
+from verstehen.teaching.compaction import (
+    active_compaction,
+    compacted_history,
+    has_model_content,
+)
 from verstehen.teaching.files.read import load_attachment, load_user_images
+from verstehen.teaching.practice.ledger import (
+    fold_practice_ledger,
+    format_practice_ledger_for_prompt,
+)
 
 INTERRUPTED_TEXT = "The question was interrupted — the learner never answered; continue without holding a result for it."
 
@@ -268,6 +276,28 @@ def user_message(
     return ModelRequest(parts=[UserPromptPart(content, timestamp=entry.created_at)])
 
 
+def _compaction_ledger_suffix(entries: Sequence[Entry]) -> str:
+    """Fold history only up to the active compaction marker so the message stays frozen across later turns."""
+    marker = active_compaction(entries)
+    if marker is None:
+        return ""
+    cutoff = next(
+        (i for i, entry in enumerate(entries) if entry.entry_id == marker.entry_id),
+        -1,
+    )
+    if cutoff < 0:
+        return ""
+    ledger = fold_practice_ledger(entries[: cutoff + 1])
+    if (
+        ledger.problems_attempted == 0
+        and ledger.problems_voided == 0
+        and not ledger.retest_queue
+        and ledger.active_problem is None
+    ):
+        return ""
+    return format_practice_ledger_for_prompt(ledger)
+
+
 def to_llm_messages(
     entries: Sequence[Entry],
     *,
@@ -279,6 +309,7 @@ def to_llm_messages(
 ) -> list[ModelMessage]:
     """Project saved responses with their adjacent result batches, leaving out `drops`."""
     messages: list[ModelMessage] = []
+    ledger_suffix = _compaction_ledger_suffix(entries)
     before_updates: dict[str, list[str]] = {}
     after_updates: dict[str, list[str]] = {}
     for anchor_id, before, text in file_updates:
@@ -317,7 +348,16 @@ def to_llm_messages(
                     response, results, data_dir, accepts_images=accepts_images
                 ):
                     messages.append(ModelRequest(parts=returned))
-            messages.extend(user_message(summary) for summary in summaries)
+            messages.extend(
+                user_message(
+                    summary.model_copy(
+                        update={"content": summary.content + ledger_suffix}
+                    )
+                    if ledger_suffix
+                    else summary
+                )
+                for summary in summaries
+            )
             if assistant.entry_id in after_updates:
                 messages.extend(
                     ModelRequest(parts=[UserPromptPart(text)])
@@ -336,13 +376,23 @@ def to_llm_messages(
                 "graph-context",
                 "practice-thinking",
                 "practice-next",
+                "practice-wrap-up",
                 "settings-proposal-outcome",
                 "graph-proposal-outcome",
                 "syllabus-proposal-outcome",
             )
         ):
+            projected = (
+                entry.model_copy(update={"content": entry.content + ledger_suffix})
+                if (
+                    ledger_suffix
+                    and isinstance(entry, MarkerEntry)
+                    and entry.marker_type == "compaction"
+                )
+                else entry
+            )
             messages.append(
-                user_message(entry, data_dir, accepts_images=accepts_images)
+                user_message(projected, data_dir, accepts_images=accepts_images)
             )
         elif not isinstance(entry, ToolResultEntry):
             raise ValueError(f"{entry.kind} projection is not implemented")

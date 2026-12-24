@@ -11,6 +11,7 @@ const BUILT_IN_TOOLS = new Set([
 	'show_image',
 	'problem',
 	'conclude',
+	'practice_summary',
 	'research',
 	'demo',
 	'visual',

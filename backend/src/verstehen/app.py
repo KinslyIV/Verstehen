@@ -408,6 +408,7 @@ def create_app(
                     settings.data_dir,
                     await sessions_store.list_referenced_image_hashes(),
                 )
+            syllabi_store = SyllabiStore(database)
             state.session_service = session_service = SessionService(
                 sessions_store,
                 entries_store,
@@ -428,6 +429,7 @@ def create_app(
                     session_id
                 ),
                 antigravity_service=antigravity_service,
+                syllabi_store=syllabi_store,
                 pinned_image_hashes=lambda: (
                     upload_pins.live_hashes() | sync_service.live_image_hashes()
                 ),
@@ -449,7 +451,6 @@ def create_app(
             state.station_service = StationService(
                 sessions_store, entries_store, graph_store
             )
-            syllabi_store = SyllabiStore(database)
             state.syllabus_service = syllabus_service = SyllabusService(
                 syllabi_store,
                 graph_store,

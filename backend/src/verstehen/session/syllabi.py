@@ -523,135 +523,166 @@ class SyllabusService:
         self, folder_id: str, block: SyllabusBlock
     ) -> FolderSyllabusView | Refused:
         async with self._lock:
-            loaded = await self._load_existing(folder_id)
-            if isinstance(loaded, Refused):
-                return loaded
-            folder_name, syllabus, ledger = loaded
-            blocks = list(syllabus.blocks)
-            idx = next((i for i, b in enumerate(blocks) if b.id == block.id), None)
-            if idx is None:
-                blocks.append(block)
-            else:
-                blocks[idx] = block
-            try:
-                updated = syllabus.model_copy(update={"blocks": blocks})
-                FolderSyllabus.model_validate(updated.model_dump())
-            except (ValueError, ValidationError) as error:
-                return Refused(400, {"error": str(error)})
-            return await self._persist_and_view(folder_id, folder_name, updated, ledger)
+            ledger = await self.graph_store.read()
+            folder_name = _folder_name(ledger.organization, folder_id)
+            if folder_name is None:
+                return Refused(404, {"error": "Folder not found."})
+
+            def transform(
+                existing: FolderSyllabus | None,
+            ) -> FolderSyllabus | Refused:
+                if existing is None:
+                    return Refused(404, {"error": "Syllabus not found."})
+                blocks = list(existing.blocks)
+                idx = next((i for i, b in enumerate(blocks) if b.id == block.id), None)
+                if idx is None:
+                    blocks.append(block)
+                else:
+                    blocks[idx] = block
+                try:
+                    updated = existing.model_copy(update={"blocks": blocks})
+                    FolderSyllabus.model_validate(updated.model_dump())
+                    return updated
+                except (ValueError, ValidationError) as error:
+                    return Refused(400, {"error": str(error)})
+
+            return await self._update_atomic_and_view(
+                folder_id, folder_name, ledger, transform
+            )
 
     async def update_block(
         self, folder_id: str, block_id: str, patch: SyllabusBlockPatch
     ) -> FolderSyllabusView | Refused:
         async with self._lock:
-            loaded = await self._load_existing(folder_id)
-            if isinstance(loaded, Refused):
-                return loaded
-            folder_name, syllabus, ledger = loaded
-            idx = next(
-                (i for i, b in enumerate(syllabus.blocks) if b.id == block_id), None
-            )
-            if idx is None:
-                return Refused(404, {"error": "Syllabus block not found."})
-            current = syllabus.blocks[idx]
-            data = current.model_dump()
-            for field_name in (
-                "title",
-                "sources",
-                "priority",
-                "target_date",
-                "notes",
-                "objectives",
-                "optional",
-                "depends_on",
-                "status",
-                "session_ids",
-                "concept_ids",
-            ):
-                if field_name in patch.model_fields_set:
-                    value = getattr(patch, field_name)
-                    if (
-                        field_name
-                        in (
-                            "title",
-                            "objectives",
-                            "optional",
-                            "depends_on",
-                            "status",
-                            "session_ids",
-                            "concept_ids",
-                        )
-                        and value is None
-                    ):
-                        return Refused(400, {"error": f"{field_name} cannot be null."})
-                    data[field_name] = value
-            session_ids = list(data["session_ids"])
-            if patch.link_session_id:
-                sid = patch.link_session_id.strip()
-                if sid and await self.sessions_store.get(sid) is None:
-                    return Refused(404, {"error": "Session not found."})
-                if sid and sid not in session_ids:
-                    session_ids.append(sid)
-            if patch.unlink_session_id:
-                sid = patch.unlink_session_id.strip()
-                session_ids = [item for item in session_ids if item != sid]
-            data["session_ids"] = session_ids
-
-            concept_ids = list(data["concept_ids"])
-            if patch.link_concept_id:
-                cid = patch.link_concept_id.strip()
+            ledger = await self.graph_store.read()
+            folder_name = _folder_name(ledger.organization, folder_id)
+            if folder_name is None:
+                return Refused(404, {"error": "Folder not found."})
+            link_sid = patch.link_session_id.strip() if patch.link_session_id else ""
+            if link_sid and await self.sessions_store.get(link_sid) is None:
+                return Refused(404, {"error": "Session not found."})
+            link_cid = patch.link_concept_id.strip() if patch.link_concept_id else ""
+            if link_cid:
                 known_nodes = {node.id for node in get_graph(ledger).nodes}
-                if cid and cid not in known_nodes:
+                if link_cid not in known_nodes:
                     return Refused(404, {"error": "Knowledge graph concept not found."})
-                if cid and cid not in concept_ids:
-                    concept_ids.append(cid)
-            if patch.unlink_concept_id:
-                cid = patch.unlink_concept_id.strip()
-                concept_ids = [item for item in concept_ids if item != cid]
-            data["concept_ids"] = concept_ids
 
-            try:
-                next_block = SyllabusBlock.model_validate(data)
-                blocks = list(syllabus.blocks)
-                blocks[idx] = next_block
-                updated = FolderSyllabus(
-                    title=syllabus.title,
-                    description=syllabus.description,
-                    exam_date=syllabus.exam_date,
-                    teaching_style=syllabus.teaching_style,
-                    blocks=blocks,
-                    coverage=syllabus.coverage,
+            def transform(
+                existing: FolderSyllabus | None,
+            ) -> FolderSyllabus | Refused:
+                if existing is None:
+                    return Refused(404, {"error": "Syllabus not found."})
+                idx = next(
+                    (i for i, b in enumerate(existing.blocks) if b.id == block_id), None
                 )
-            except (ValueError, ValidationError) as error:
-                return Refused(400, {"error": str(error)})
-            return await self._persist_and_view(folder_id, folder_name, updated, ledger)
+                if idx is None:
+                    return Refused(404, {"error": "Syllabus block not found."})
+                current = existing.blocks[idx]
+                data = current.model_dump()
+                for field_name in (
+                    "title",
+                    "sources",
+                    "priority",
+                    "target_date",
+                    "notes",
+                    "objectives",
+                    "optional",
+                    "depends_on",
+                    "status",
+                    "session_ids",
+                    "concept_ids",
+                ):
+                    if field_name in patch.model_fields_set:
+                        value = getattr(patch, field_name)
+                        if (
+                            field_name
+                            in (
+                                "title",
+                                "objectives",
+                                "optional",
+                                "depends_on",
+                                "status",
+                                "session_ids",
+                                "concept_ids",
+                            )
+                            and value is None
+                        ):
+                            return Refused(
+                                400, {"error": f"{field_name} cannot be null."}
+                            )
+                        data[field_name] = value
+                session_ids = list(data["session_ids"])
+                if link_sid and link_sid not in session_ids:
+                    session_ids.append(link_sid)
+                if patch.unlink_session_id:
+                    sid = patch.unlink_session_id.strip()
+                    session_ids = [item for item in session_ids if item != sid]
+                data["session_ids"] = session_ids
+
+                concept_ids = list(data["concept_ids"])
+                if link_cid and link_cid not in concept_ids:
+                    concept_ids.append(link_cid)
+                if patch.unlink_concept_id:
+                    cid = patch.unlink_concept_id.strip()
+                    concept_ids = [item for item in concept_ids if item != cid]
+                data["concept_ids"] = concept_ids
+
+                try:
+                    next_block = SyllabusBlock.model_validate(data)
+                    blocks = list(existing.blocks)
+                    blocks[idx] = next_block
+                    return FolderSyllabus(
+                        title=existing.title,
+                        description=existing.description,
+                        exam_date=existing.exam_date,
+                        teaching_style=existing.teaching_style,
+                        blocks=blocks,
+                        coverage=existing.coverage,
+                    )
+                except (ValueError, ValidationError) as error:
+                    return Refused(400, {"error": str(error)})
+
+            return await self._update_atomic_and_view(
+                folder_id, folder_name, ledger, transform
+            )
 
     async def delete_block(
         self, folder_id: str, block_id: str
     ) -> FolderSyllabusView | Refused:
         async with self._lock:
-            loaded = await self._load_existing(folder_id)
-            if isinstance(loaded, Refused):
-                return loaded
-            folder_name, syllabus, ledger = loaded
-            if not any(b.id == block_id for b in syllabus.blocks):
-                return Refused(404, {"error": "Syllabus block not found."})
-            blocks = [
-                b.model_copy(
-                    update={"depends_on": [d for d in b.depends_on if d != block_id]}
+            ledger = await self.graph_store.read()
+            folder_name = _folder_name(ledger.organization, folder_id)
+            if folder_name is None:
+                return Refused(404, {"error": "Folder not found."})
+
+            def transform(
+                existing: FolderSyllabus | None,
+            ) -> FolderSyllabus | Refused:
+                if existing is None:
+                    return Refused(404, {"error": "Syllabus not found."})
+                if not any(b.id == block_id for b in existing.blocks):
+                    return Refused(404, {"error": "Syllabus block not found."})
+                blocks = [
+                    b.model_copy(
+                        update={
+                            "depends_on": [d for d in b.depends_on if d != block_id]
+                        }
+                    )
+                    for b in existing.blocks
+                    if b.id != block_id
+                ]
+                return FolderSyllabus(
+                    title=existing.title,
+                    description=existing.description,
+                    exam_date=existing.exam_date,
+                    teaching_style=existing.teaching_style,
+                    blocks=blocks,
+                    coverage=existing.coverage,
                 )
-                for b in syllabus.blocks
-                if b.id != block_id
-            ]
-            updated = FolderSyllabus(
-                title=syllabus.title,
-                description=syllabus.description,
-                exam_date=syllabus.exam_date,
-                teaching_style=syllabus.teaching_style,
-                blocks=blocks,
-                coverage=syllabus.coverage,
+
+            return await self._update_atomic_and_view(
+                folder_id, folder_name, ledger, transform
             )
-            return await self._persist_and_view(folder_id, folder_name, updated, ledger)
 
     async def set_block_status(
         self, folder_id: str, block_id: str, status: BlockStatus
@@ -843,31 +874,23 @@ class SyllabusService:
             )
             if isinstance(created, Refused):
                 return created
-            next_session_ids = (
-                block.session_ids
-                if created.id in block.session_ids
-                else [*block.session_ids, created.id]
+            record = await self.syllabi_store.get_record(folder_id)
+            updated_syllabus = record.syllabus if record is not None else syllabus
+            updated_at = (
+                record.updated_at
+                if record is not None
+                else datetime.now(UTC).isoformat()
             )
-            next_status: BlockStatus = (
-                "in_progress" if block.status == "not_started" else block.status
+            updated_ledger = await self.graph_store.read()
+            sessions = {s.id: s for s in await self.sessions_store.list()}
+            saved_view = _enrich_view(
+                folder_id,
+                folder_name,
+                updated_syllabus,
+                updated_at,
+                updated_ledger,
+                sessions,
             )
-            blocks = list(syllabus.blocks)
-            blocks[idx] = block.model_copy(
-                update={"session_ids": next_session_ids, "status": next_status}
-            )
-            updated = FolderSyllabus(
-                title=syllabus.title,
-                description=syllabus.description,
-                exam_date=syllabus.exam_date,
-                teaching_style=syllabus.teaching_style,
-                blocks=blocks,
-                coverage=syllabus.coverage,
-            )
-            saved_view = await self._persist_and_view(
-                folder_id, folder_name, updated, ledger
-            )
-            if isinstance(saved_view, Refused):
-                return saved_view
             return SyllabusLaunchResult(
                 session_id=created.id,
                 title=created.title,
@@ -929,21 +952,48 @@ class SyllabusService:
         fingerprint = coverage_fingerprint(syllabus, ledger.revision)
         report = _normalize_coverage(syllabus, result.output, fingerprint)
         async with self._lock:
-            loaded_after = await self._load_existing(folder_id)
-            if isinstance(loaded_after, Refused):
-                return loaded_after
-            folder_name, current, current_ledger = loaded_after
-            updated = FolderSyllabus(
-                title=current.title,
-                description=current.description,
-                exam_date=current.exam_date,
-                teaching_style=current.teaching_style,
-                blocks=current.blocks,
-                coverage=report,
+            current_ledger = await self.graph_store.read()
+            folder_name = _folder_name(current_ledger.organization, folder_id)
+            if folder_name is None:
+                return Refused(404, {"error": "Folder not found."})
+
+            def transform(
+                existing: FolderSyllabus | None,
+            ) -> FolderSyllabus | Refused:
+                if existing is None:
+                    return Refused(404, {"error": "Syllabus not found."})
+                return FolderSyllabus(
+                    title=existing.title,
+                    description=existing.description,
+                    exam_date=existing.exam_date,
+                    teaching_style=existing.teaching_style,
+                    blocks=existing.blocks,
+                    coverage=report,
+                )
+
+            return await self._update_atomic_and_view(
+                folder_id, folder_name, current_ledger, transform
             )
-            return await self._persist_and_view(
-                folder_id, folder_name, updated, current_ledger
-            )
+
+    async def _update_atomic_and_view(
+        self,
+        folder_id: str,
+        folder_name: str,
+        ledger: GraphLedger,
+        transform: Callable[[FolderSyllabus | None], FolderSyllabus | Refused],
+    ) -> FolderSyllabusView | Refused:
+        saved, outcome = await self.syllabi_store.update_atomic(folder_id, transform)
+        if isinstance(outcome, Refused):
+            return outcome
+        if not saved:
+            return Refused(404, {"error": "Folder not found."})
+        self._notify(folder_id)
+        record = await self.syllabi_store.get_record(folder_id)
+        updated_at = record.updated_at if record is not None else ""
+        sessions = {s.id: s for s in await self.sessions_store.list()}
+        return _enrich_view(
+            folder_id, folder_name, outcome, updated_at, ledger, sessions
+        )
 
     async def _load_existing(
         self, folder_id: str

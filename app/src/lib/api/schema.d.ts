@@ -3363,6 +3363,7 @@ export interface components {
 				| 'plan-block'
 				| 'practice-thinking'
 				| 'practice-next'
+				| 'practice-wrap-up'
 				| 'problem-dismissed'
 				| 'compaction'
 				| 'side-question'
@@ -4606,6 +4607,8 @@ export interface components {
 			rewinds?: number;
 			/** Awaiting Learner */
 			awaiting_learner?: boolean;
+			/** Folder Id */
+			folder_id?: string | null;
 		};
 		/** SessionFilesState */
 		SessionFilesState: {
@@ -5504,7 +5507,8 @@ export interface components {
 				| 'handoff'
 				| 'steers'
 				| 'thinking'
-				| 'next';
+				| 'next'
+				| 'wrap_up';
 			/** Text */
 			text?: string | null;
 			/** References */
@@ -5522,6 +5526,8 @@ export interface components {
 			content_index?: number | null;
 			/** Problem Call Id */
 			problem_call_id?: string | null;
+			/** Action */
+			action?: ('submit' | 'ask' | 'hint' | 'show-solution' | 'step-down' | 'flag-bad') | null;
 		};
 		/** TurnStats */
 		TurnStats: {

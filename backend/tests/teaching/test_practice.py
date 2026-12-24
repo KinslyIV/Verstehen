@@ -165,6 +165,7 @@ def test_practice_agent_toolset_and_instructions(tmp_path: Path):
             assert tools == {
                 "problem",
                 "conclude",
+                "practice_summary",
                 "show_image",
                 "read",
                 "ls",
@@ -333,18 +334,25 @@ def test_conclude_frees_the_gate_and_the_turn_continues(tmp_path: Path):
 def test_mid_turn_conclude_then_pose_pair_works(tmp_path: Path):
     async def scenario():
         second = {**PROBLEM, "statement": "Differentiate $x^3$."}
-        model, _ = scripted_stream(
+        voided = {**CONCLUDE, "outcome": "voided"}
+        model, requests = scripted_stream(
             calls(("problem", PROBLEM, "p1")),
-            calls(("conclude", CONCLUDE, "c1")),
+            calls(("conclude", voided, "c1")),
             calls(("problem", second, "p2")),
+            calls(("conclude", CONCLUDE, "c2")),
+            calls(("problem", second, "p3")),
+            "Waiting for next problem.",
         )
         async with turn_service_context(tmp_path, model) as (service, _):
             session_id = await practice_session(service)
             await run_turn(service, session_id, text_input())
+            # voided -> problem works in the same turn
             await run_turn(
                 service,
                 session_id,
-                TurnInput(type="thinking", problem_call_id="p1", text="2x"),
+                TurnInput(
+                    type="thinking", problem_call_id="p1", text="", action="step-down"
+                ),
             )
             entries = await service.entries_store.list(session_id)
             assert not any(
@@ -352,6 +360,18 @@ def test_mid_turn_conclude_then_pose_pair_works(tmp_path: Path):
             )
             active = active_problem_of(entries)
             assert active is not None and active.tool_call_id == "p2"
+
+            # non-voided -> problem is rejected by the pause law
+            await run_turn(
+                service,
+                session_id,
+                TurnInput(type="thinking", problem_call_id="p2", text="3x^2"),
+            )
+            refused = result_parts(requests[-1][-1])[0]
+            assert refused.outcome == "retried"
+            assert "[NEXT PROBLEM]" in str(refused.content)
+            entries = await service.entries_store.list(session_id)
+            assert active_problem_of(entries) is None
 
     asyncio.run(scenario())
 
@@ -626,7 +646,8 @@ def test_next_input_appends_the_go_ahead_and_requires_no_active_problem(
                 for e in entries
                 if isinstance(e, MarkerEntry) and e.marker_type == "practice-next"
             )
-            assert marker.content == NEXT_PROBLEM_TEXT
+            assert marker.content.startswith(NEXT_PROBLEM_TEXT)
+            assert "## Live practice state" in marker.content
             last = requests[-1][-1]
             assert isinstance(last, ModelRequest)
             assert NEXT_PROBLEM_TEXT in str(last.parts[-1].content)  # type: ignore[union-attr]
@@ -863,3 +884,385 @@ def test_resolve_target_id_prefers_ids_then_trimmed_case_insensitive_names():
     assert resolve_target_id(' "chain RULE" ', nodes) == "n_1"
     assert resolve_target_id("Product rule", nodes) is None
     assert resolve_target_id("", nodes) is None
+
+
+def test_practice_v2_actions_validation_and_markers(tmp_path: Path):
+    async def run():
+        model, _ = scripted_stream(
+            calls(("problem", PROBLEM, "p1")),
+            "No hint needed yet.",
+            "Clarified wording.",
+            "Here is a hint.",
+        )
+        async with turn_service_context(tmp_path, model) as (service, _):
+            sid = await practice_session(service)
+            await run_turn(service, sid, text_input())
+
+            # action outside thinking is refused
+            bad_kind = await service.start(
+                sid, TurnInput(type="text", text="hi", action="hint")
+            )
+            assert isinstance(bad_kind, Refused) and bad_kind.status == 400
+
+            # ask requires non-empty text
+            empty_ask = await service.start(
+                sid,
+                TurnInput(
+                    type="thinking",
+                    problem_call_id="p1",
+                    text="   ",
+                    action="ask",
+                ),
+            )
+            assert isinstance(empty_ask, Refused) and empty_ask.status == 400
+
+            # empty hint, show-solution, step-down, flag-bad are accepted
+            await run_turn(
+                service,
+                sid,
+                TurnInput(
+                    type="thinking",
+                    problem_call_id="p1",
+                    text="",
+                    action="hint",
+                ),
+            )
+            await run_turn(
+                service,
+                sid,
+                TurnInput(
+                    type="thinking",
+                    problem_call_id="p1",
+                    text="What is x?",
+                    action="ask",
+                ),
+            )
+            entries = await service.entries_store.list(sid)
+            markers = [
+                e
+                for e in entries
+                if isinstance(e, MarkerEntry) and e.marker_type == "practice-thinking"
+            ]
+            assert len(markers) == 2
+            assert markers[0].content == "[HINT REQUEST]"
+            assert markers[0].details["action"] == "hint"  # type: ignore[index]
+            assert markers[1].content == "[CLARIFYING QUESTION]\nWhat is x?"
+            assert markers[1].details["action"] == "ask"  # type: ignore[index]
+
+    asyncio.run(run())
+
+
+def test_voided_conclude_allows_same_turn_replacement_and_stations_ignore_it(
+    tmp_path: Path,
+):
+    from verstehen.session.stations import practice_attempts
+    from verstehen.teaching.practice.schemas import CONCLUDE_VOIDED_ACK_TEXT
+
+    replacement = {
+        "statement": "Differentiate $x$.",
+        "mode": "recall",
+        "modelSolution": "$1$",
+    }
+
+    async def run():
+        model, requests = scripted_stream(
+            calls(("problem", PROBLEM, "p1")),
+            calls(
+                (
+                    "conclude",
+                    {
+                        "outcome": "voided",
+                        "verdict": "Stepping down.",
+                        "rung": None,
+                        "missClass": None,
+                        "retest": False,
+                    },
+                    "c1",
+                )
+            ),
+            calls(("problem", replacement, "p2")),
+            calls(("conclude", CONCLUDE, "c2")),
+        )
+        async with turn_service_context(tmp_path, model) as (service, _):
+            sid = await practice_session(service)
+            await run_turn(service, sid, text_input())
+            await run_turn(
+                service,
+                sid,
+                TurnInput(
+                    type="thinking",
+                    problem_call_id="p1",
+                    text="",
+                    action="step-down",
+                ),
+            )
+            ack_parts = result_parts(requests[2][-1])
+            assert ack_parts[0].content == CONCLUDE_VOIDED_ACK_TEXT
+            entries = await service.entries_store.list(sid)
+            active = active_problem_of(entries)
+            assert active is not None and active.tool_call_id == "p2"
+
+            await run_turn(
+                service,
+                sid,
+                TurnInput(type="thinking", problem_call_id="p2", text="1"),
+            )
+            entries = await service.entries_store.list(sid)
+            attempts = practice_attempts(sid, entries, [])
+            assert len(attempts) == 1
+            assert attempts[0].outcome == "solved"
+
+    asyncio.run(run())
+
+
+def test_wrap_up_and_practice_summary_tool_with_transcript_format(tmp_path: Path):
+    from verstehen.teaching.chat.transcript import format_session_transcript
+    from verstehen.teaching.practice.schemas import SUMMARY_ACK_TEXT
+
+    async def run():
+        model, requests = scripted_stream(
+            calls(("problem", PROBLEM, "p1")),
+            calls(("conclude", CONCLUDE, "c1")),
+            "Done.",
+            calls(
+                (
+                    "practice_summary",
+                    {
+                        "summary": "Good drill on power rule.",
+                        "solid": [
+                            {
+                                "area": "Power rule",
+                                "note": "Solved cleanly.",
+                                "targets": ["Power rule", "unknown_id"],
+                            }
+                        ],
+                        "needsPractice": [
+                            {
+                                "area": "Chain rule",
+                                "note": "Needs fresh reps.",
+                                "targets": ["n_chain"],
+                            }
+                        ],
+                        "remedialTeach": [
+                            {
+                                "area": "Product rule",
+                                "note": "Confused with sum rule.",
+                                "targets": [],
+                            }
+                        ],
+                    },
+                    "sum1",
+                )
+            ),
+            "Great work!",
+        )
+        async with turn_service_context(tmp_path, model) as (service, _):
+            await seed_nodes(service)
+            sid = await practice_session(service)
+            await run_turn(service, sid, text_input())
+
+            # wrap_up refused while a problem is active
+            refused = await service.start(sid, TurnInput(type="wrap_up"))
+            assert isinstance(refused, Refused) and refused.status == 400
+
+            await run_turn(
+                service,
+                sid,
+                TurnInput(type="thinking", problem_call_id="p1", text="2x"),
+            )
+            await run_turn(service, sid, TurnInput(type="wrap_up"))
+
+            summary_results = result_parts(requests[-1][-1])
+            assert summary_results[0].content == SUMMARY_ACK_TEXT
+            entries = await service.entries_store.list(sid)
+            summary_call = next(
+                part
+                for e in entries
+                if isinstance(e, AssistantEntry)
+                for part in e.parts
+                if isinstance(part, ToolCallPart)
+                and part.tool_name == "practice_summary"
+            )
+            assert summary_call.arguments["solid"][0]["targets"] == ["n_power"]  # type: ignore[index]
+            assert summary_call.arguments["needsPractice"][0]["targets"] == ["n_chain"]  # type: ignore[index]
+
+            transcript = format_session_transcript(
+                entries, session_id=sid, kind="practice"
+            )
+            assert "[WRAP UP]" in transcript
+            assert "[PRACTICE SUMMARY] Good drill on power rule." in transcript
+            assert "Needs remedial teaching:" in transcript
+            assert "Product rule: Confused with sum rule." in transcript
+
+    asyncio.run(run())
+
+
+def test_practice_instructions_keep_addendum_static_and_inject_ledger_in_messages(
+    tmp_path: Path,
+):
+    async def run():
+        model, _ = scripted_stream(
+            calls(("problem", PROBLEM, "p1")),
+            calls(("conclude", CONCLUDE, "c1")),
+            "Done.",
+            calls(("problem", PROBLEM, "p2")),
+            "Summary.",
+        )
+        async with turn_service_context(tmp_path, model) as (service, _):
+            sid = await practice_session(service)
+            await run_turn(service, sid, text_input())
+            first_instructions = await service.turn_instructions(sid, "practice")
+            assert (
+                "## Practice actions, voided problems, and wrap-up"
+                in first_instructions
+            )
+            assert "## Live practice state" not in first_instructions
+
+            await run_turn(
+                service,
+                sid,
+                TurnInput(type="thinking", problem_call_id="p1", text="2x"),
+            )
+            second_instructions = await service.turn_instructions(sid, "practice")
+            assert second_instructions == first_instructions
+
+            await run_turn(service, sid, TurnInput(type="next"))
+            entries = await service.entries_store.list(sid)
+            next_marker = next(
+                e
+                for e in entries
+                if isinstance(e, MarkerEntry) and e.marker_type == "practice-next"
+            )
+            assert "## Live practice state" in next_marker.content
+            assert "1 solved" in next_marker.content
+
+            compaction = MarkerEntry(
+                marker_type="compaction",
+                content="[SESSION HISTORY COMPACTED] summary",
+                details={"first_kept_entry_id": entries[-1].entry_id},
+            )
+            projected = to_llm_messages([*entries, compaction])
+            first_text = str(projected[0].parts[0].content)  # type: ignore[union-attr]
+            assert "## Live practice state" in first_text
+            assert "1 solved" in first_text
+
+    asyncio.run(run())
+
+
+def test_followup_session_preserves_folder_id_and_links_syllabus_block(
+    tmp_path: Path,
+):
+    from verstehen.graph.context import GraphContext
+    from verstehen.session.sessions import SessionService
+    from verstehen.store.artifact_views import ArtifactViewsStore
+    from verstehen.store.graph import SourceFolder
+    from verstehen.store.syllabi import (
+        FolderSyllabus,
+        SyllabiStore,
+        SyllabusBlock,
+        SyllabusBlockLink,
+    )
+
+    async def run():
+        model, _ = scripted_stream()
+        async with turn_service_context(tmp_path, model) as (service, _):
+            syllabi_store = SyllabiStore(service.entries_store.database)
+            async with service.graph_store.transaction() as ledger:
+                ledger.organization.folders.append(
+                    SourceFolder(
+                        id="f1",
+                        name="Calculus",
+                        parent_id=None,
+                        order=0,
+                        created_at="2026-12-24T00:00:00Z",
+                    )
+                )
+            await syllabi_store.save(
+                "f1",
+                FolderSyllabus(
+                    title="Calc 1",
+                    blocks=[
+                        SyllabusBlock(
+                            id="b1",
+                            title="Derivatives",
+                            status="not_started",
+                        )
+                    ],
+                ),
+            )
+            session_service = SessionService(
+                service.sessions_store,
+                service.entries_store,
+                service.runtimes,
+                service.notifications,
+                service.resolver_service,
+                service.jobs_store,
+                ArtifactViewsStore(service.entries_store.database),
+                service.data_dir,
+                service.extraction_service,
+                service.graph_store,
+                service.images_lock,
+                syllabi_store=syllabi_store,
+            )
+            created = await session_service.create(
+                "Remedial: Derivatives",
+                graph_context=GraphContext(
+                    syllabus_block=SyllabusBlockLink(folder_id="f1", block_id="b1")
+                ),
+                kind="teach",
+                folder_id="f1",
+            )
+            assert not isinstance(created, Refused)
+            snapshot = await session_service.get(created.id)
+            assert not isinstance(snapshot, Refused)
+            assert snapshot.folder_id == "f1"
+            syllabus = await syllabi_store.get("f1")
+            assert syllabus is not None
+            assert created.id in syllabus.blocks[0].session_ids
+            assert syllabus.blocks[0].status == "in_progress"
+
+    asyncio.run(run())
+
+
+def test_quote_only_dock_action_preserves_quote_in_notes_and_transcript():
+    from verstehen.teaching.chat.transcript import format_session_transcript
+    from verstehen.teaching.practice.state import new_thinking_message, thinking_notes
+
+    marker = new_thinking_message(
+        "p1",
+        "",
+        references=[LessonReference(entry_id="tutor-1", quote="Power rule step")],
+        action="hint",
+    )
+    notes = thinking_notes(marker)
+    assert notes is not None
+    assert "Power rule step" in notes
+    transcript = format_session_transcript([marker], kind="practice")
+    assert "[HINT REQUEST]" in transcript
+    assert "Power rule step" in transcript
+
+
+def test_post_compaction_ledger_stays_frozen_after_later_turns():
+    from verstehen.teaching.practice.state import new_thinking_message
+
+    pose = [assistant_with("problem", "p1", PROBLEM), result("problem", "p1")]
+    concluded = [assistant_with("conclude", "c1", CONCLUDE), result("conclude", "c1")]
+    pose2 = [assistant_with("problem", "p2", PROBLEM), result("problem", "p2")]
+    compaction = MarkerEntry(
+        marker_type="compaction",
+        content="[SESSION HISTORY COMPACTED] summary",
+        details={"first_kept_entry_id": pose2[0].entry_id},
+    )
+    before = to_llm_messages([*pose, *concluded, compaction, *pose2])
+    after = to_llm_messages(
+        [
+            *pose,
+            *concluded,
+            compaction,
+            *pose2,
+            new_thinking_message("p2", "", action="hint"),
+        ]
+    )
+    assert before[0] == after[0]
+    assert "1 solved" in str(before[0].parts[0].content)  # type: ignore[union-attr]
+    assert "1 hint request" not in str(after[0].parts[0].content)  # type: ignore[union-attr]

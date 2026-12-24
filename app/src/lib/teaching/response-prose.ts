@@ -1,6 +1,6 @@
 import type { Entry, ToolResult } from '#lib/api/client.js';
 import { isJobKind, type JobKind } from '#lib/jobs/jobs.js';
-import { CONCLUDE_TOOL, PROBLEM_TOOL } from '#lib/practice/state.js';
+import { CONCLUDE_TOOL, PRACTICE_SUMMARY_TOOL, PROBLEM_TOOL } from '#lib/practice/state.js';
 import { parseJson } from '#lib/questions/question-core.js';
 import { asObject } from '#lib/questions/question-input.js';
 import { isBuiltInTool } from './built-in-tools.js';
@@ -12,6 +12,7 @@ export type ResponseItem =
 	| { kind: 'probe'; args: unknown; result?: ToolResult }
 	| { kind: 'problem'; statement: string }
 	| { kind: 'conclude'; args: unknown; toolCallId: string }
+	| { kind: 'practice-summary'; args: unknown; toolCallId: string }
 	| { kind: 'prepared-session'; result: ToolResult }
 	| { kind: 'settings-proposal'; result: ToolResult }
 	| { kind: 'graph-proposal'; result: ToolResult }
@@ -63,6 +64,13 @@ export function responseProse(
 		} else if (result && part.tool_name === CONCLUDE_TOOL) {
 			flushText();
 			items.push({ kind: 'conclude', args: part.arguments, toolCallId: part.tool_call_id });
+		} else if (result && part.tool_name === PRACTICE_SUMMARY_TOOL) {
+			flushText();
+			items.push({
+				kind: 'practice-summary',
+				args: part.arguments,
+				toolCallId: part.tool_call_id
+			});
 		} else if (part.tool_name === 'probe_done') {
 			flushText();
 			items.push({ kind: 'probe', args: part.arguments, result });

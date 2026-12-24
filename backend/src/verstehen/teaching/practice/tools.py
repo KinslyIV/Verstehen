@@ -34,10 +34,14 @@ from verstehen.teaching.practice.healing import (
 )
 from verstehen.teaching.practice.schemas import (
     CONCLUDE_ACK_TEXT,
+    CONCLUDE_VOIDED_ACK_TEXT,
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
+    PRACTICE_SUMMARY_TOOL,
     PROBLEM_ACK_TEXT,
+    SUMMARY_ACK_TEXT,
     ConcludeInput,
+    PracticeSummaryInput,
     ProblemInput,
 )
 from verstehen.teaching.practice.state import active_problem_of
@@ -63,14 +67,22 @@ PROBLEM_DESCRIPTION = (
 )
 CONCLUDE_DESCRIPTION = (
     "Conclude the active problem: records the outcome + verdict, reveals the committed solution, and frees "
-    "the learner's composer. After the result, say your closing words about the learner's work if useful, then "
-    "END YOUR TURN — no further tool calls. The next problem is NEVER posed here: it waits for the learner's "
-    "explicit go-ahead (a *Next problem* message, or their own words asking for the next one). Between problems, "
-    "answer their questions about the concluded one. Nothing may conclude unless a problem is active."
+    "the learner's composer. After a normal outcome (solved, solvedWithHints, movedOn, surrendered), say "
+    "your closing words if useful, then END YOUR TURN — no further tool calls; wait for the learner's "
+    "explicit go-ahead ([NEXT PROBLEM]). Use outcome='voided' only when stepping down or replacing a bad "
+    "problem, which allows posing a replacement problem immediately in the same turn. Nothing may conclude "
+    "unless a problem is active."
+)
+PRACTICE_SUMMARY_DESCRIPTION = (
+    "Record the end-of-session practice recap when the learner wraps up: overall summary plus items that "
+    "are solid, need more practice, or need remedial teaching. Call once when no problem is active, then end your turn."
 )
 
 PROBLEM_SCHEMA = ToolInputShape(ProblemInput.model_json_schema(by_alias=True)).walk()
 CONCLUDE_SCHEMA = ToolInputShape(ConcludeInput.model_json_schema(by_alias=True)).walk()
+PRACTICE_SUMMARY_SCHEMA = ToolInputShape(
+    PracticeSummaryInput.model_json_schema(by_alias=True)
+).walk()
 
 GraphNodesSequence = Sequence[GraphNodeTarget | Mapping[str, str]]
 GraphNodesLookup = Callable[[], Awaitable[GraphNodesSequence]]
@@ -81,6 +93,8 @@ class PracticeGate:
     """Track intra-turn active problem state so mid-turn conclude -> problem pairs work."""
 
     problem_active: bool = False
+    awaiting_next: bool = False
+    last_conclude_outcome: str | None = None
 
 
 def create_practice_gate(entries: Sequence[Entry]) -> PracticeGate:
@@ -108,7 +122,11 @@ class PracticeTools(ConversationToolErrors):
         args: str | dict[str, object],
     ) -> str | dict[str, object]:
         self.reject_truncated_call(ctx, tool_def.name)
-        if tool_def.name in (PRACTICE_PROBLEM_TOOL, PRACTICE_CONCLUDE_TOOL):
+        if tool_def.name in (
+            PRACTICE_PROBLEM_TOOL,
+            PRACTICE_CONCLUDE_TOOL,
+            PRACTICE_SUMMARY_TOOL,
+        ):
             return {}
         if isinstance(args, dict):
             healed = heal_encoded_arguments(args, tool_def.parameters_json_schema)
@@ -128,6 +146,8 @@ class PracticeTools(ConversationToolErrors):
             await self.validate_problem(call)
         elif tool_def.name == PRACTICE_CONCLUDE_TOOL:
             self.validate_conclude(call)
+        elif tool_def.name == PRACTICE_SUMMARY_TOOL:
+            await self.validate_practice_summary(call)
         return args
 
     async def validate_problem(self, call: ToolCallPart) -> None:
@@ -163,6 +183,14 @@ class PracticeTools(ConversationToolErrors):
                     "a problem is already active — call conclude on it before posing the next one"
                 ],
             )
+        if self.gate.awaiting_next:
+            self.reject_problems(
+                call,
+                name,
+                [
+                    "a non-voided problem was just concluded — end your turn and wait for [NEXT PROBLEM] before posing another"
+                ],
+            )
         if unknown:
             formatted = json.dumps(unknown, ensure_ascii=False, separators=(",", ":"))
             self.reject_problems(
@@ -188,7 +216,42 @@ class PracticeTools(ConversationToolErrors):
             self.reject_problems(
                 call, name, ["no active problem to conclude — pose one first"]
             )
+        self.gate.last_conclude_outcome = conclude_input.outcome
         self.gate.problem_active = False
+        if conclude_input.outcome != "voided":
+            self.gate.awaiting_next = True
+
+    async def validate_practice_summary(self, call: ToolCallPart) -> None:
+        name = PRACTICE_SUMMARY_TOOL
+        try:
+            arguments = arguments_object(name, call.args or {})
+            healed = heal_encoded_arguments(arguments, PRACTICE_SUMMARY_SCHEMA)
+            summary = validate_arguments(name, PracticeSummaryInput, healed, arguments)
+        except ToolArgumentsError as error:
+            self.retry_invalid_call(name, str(error))
+        if self.gate.problem_active:
+            self.reject_problems(
+                call,
+                name,
+                [
+                    "a problem is still active — conclude or discard it before calling practice_summary"
+                ],
+            )
+        if self.graph_nodes is not None:
+            nodes = await self.graph_nodes()
+            for bucket in (
+                summary.solid,
+                summary.needs_practice,
+                summary.remedial_teach,
+            ):
+                for item in bucket:
+                    resolved_targets: list[str] = []
+                    for target in item.targets:
+                        resolved = resolve_target_id(target, nodes)
+                        if resolved is not None and resolved not in resolved_targets:
+                            resolved_targets.append(resolved)
+                    item.targets = resolved_targets
+        call.args = summary.model_dump(mode="json", by_alias=True)
 
     async def wrap_run_event_stream(
         self, ctx: RunContext[None], *, stream: AsyncIterable[AgentStreamEvent]
@@ -222,8 +285,8 @@ async def defer_problem() -> None:
     raise CallDeferred
 
 
-async def execute_conclude() -> ToolReturn[str]:
-    return ToolReturn(CONCLUDE_ACK_TEXT)
+async def execute_practice_summary() -> ToolReturn[str]:
+    return ToolReturn(SUMMARY_ACK_TEXT)
 
 
 def build_practitioner(
@@ -233,8 +296,18 @@ def build_practitioner(
     graph_nodes: GraphNodesLookup | None = None,
     extra_tools: tuple[Tool[None], ...] = (),
 ) -> QuestionAgent:
-    """Build the practice agent with problem and conclude tools and turn-scoped gate."""
+    """Build the practice agent with problem, conclude, and practice_summary tools and turn-scoped gate."""
     practice_gate = gate if gate is not None else PracticeGate()
+
+    async def execute_conclude_for_gate() -> ToolReturn[str]:
+        ack = (
+            CONCLUDE_VOIDED_ACK_TEXT
+            if practice_gate.last_conclude_outcome == "voided"
+            else CONCLUDE_ACK_TEXT
+        )
+        practice_gate.last_conclude_outcome = None
+        return ToolReturn(ack)
+
     tools: list[Tool[None]] = [
         Tool.from_schema(
             defer_problem,
@@ -244,10 +317,17 @@ def build_practitioner(
             sequential=True,
         ),
         Tool.from_schema(
-            execute_conclude,
+            execute_conclude_for_gate,
             PRACTICE_CONCLUDE_TOOL,
             CONCLUDE_DESCRIPTION,
             dict(CONCLUDE_SCHEMA),
+            sequential=True,
+        ),
+        Tool.from_schema(
+            execute_practice_summary,
+            PRACTICE_SUMMARY_TOOL,
+            PRACTICE_SUMMARY_DESCRIPTION,
+            dict(PRACTICE_SUMMARY_SCHEMA),
             sequential=True,
         ),
         *extra_tools,

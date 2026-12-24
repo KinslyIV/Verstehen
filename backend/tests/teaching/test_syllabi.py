@@ -356,6 +356,7 @@ def test_launch_session_injects_brief_and_mark_done_tool(tmp_path: Path):
                 extraction_service=service.extraction_service,
                 graph_store=service.graph_store,
                 images_lock=service.images_lock,
+                syllabi_store=store,
             )
             syllabus_service = SyllabusService(
                 store,
@@ -1047,6 +1048,7 @@ def test_turn_instructions_uses_problem_first_only_for_linked_teach_sessions(
                 extraction_service=service.extraction_service,
                 graph_store=service.graph_store,
                 images_lock=service.images_lock,
+                syllabi_store=store,
             )
             service.syllabus_service = SyllabusService(
                 store,

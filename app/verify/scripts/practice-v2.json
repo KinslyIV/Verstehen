@@ -1,0 +1,129 @@
+[
+	{
+		"tool_calls": [
+			{
+				"name": "problem",
+				"arguments": {
+					"statement": "Differentiate $f(x) = \\sin(x^2)$.",
+					"mode": "composition",
+					"topic": "Chain rule",
+					"modelSolution": "$f'(x) = 2x\\cos(x^2)$ by the chain rule."
+				}
+			}
+		]
+	},
+	{
+		"text": "Good start — now multiply by the derivative of the inner function $x^2$."
+	},
+	{
+		"text": "Yes, differentiate with respect to $x$."
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "conclude",
+				"arguments": {
+					"outcome": "voided",
+					"verdict": "Stepping down to a gentler problem.",
+					"rung": null,
+					"missClass": null,
+					"retest": false
+				}
+			}
+		]
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "problem",
+				"arguments": {
+					"statement": "Differentiate $g(x) = x^3$.",
+					"mode": "recall",
+					"topic": "Power rule",
+					"modelSolution": "$g'(x) = 3x^2$ by the power rule."
+				}
+			}
+		]
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "conclude",
+				"arguments": {
+					"outcome": "solved",
+					"verdict": "Clean power rule application.",
+					"rung": null,
+					"missClass": null,
+					"retest": false
+				}
+			}
+		]
+	},
+	{
+		"text": "Clean work! Ready for another or want to wrap up?"
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "problem",
+				"arguments": {
+					"statement": "Differentiate $h(x) = x e^x$.",
+					"mode": "composition",
+					"topic": "Product rule",
+					"modelSolution": "$h'(x) = e^x + x e^x$ by the product rule."
+				}
+			}
+		]
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "conclude",
+				"arguments": {
+					"outcome": "surrendered",
+					"verdict": "Missed the product rule's second term.",
+					"rung": "R5",
+					"missClass": "structural",
+					"retest": true
+				}
+			}
+		]
+	},
+	{
+		"text": "Review the product rule reveal above, then click Wrap up when ready."
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "practice_summary",
+				"arguments": {
+					"summary": "Power rule is solid; chain rule and product rule need follow-up.",
+					"solid": [
+						{
+							"area": "Power rule",
+							"note": "Solved cleanly without hints.",
+							"targets": []
+						}
+					],
+					"needsPractice": [
+						{
+							"area": "Chain rule",
+							"note": "Try a couple more fresh compositions.",
+							"targets": []
+						}
+					],
+					"remedialTeach": [
+						{
+							"area": "Product rule",
+							"note": "Revisit why both factors differentiate in turn.",
+							"targets": []
+						}
+					]
+				}
+			}
+		]
+	},
+	{
+		"text": "Session wrapped — pick a follow-up card button whenever you are ready."
+	}
+]

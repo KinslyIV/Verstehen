@@ -14,12 +14,14 @@ from verstehen.store.entries import (
 )
 from verstehen.teaching.compaction import active_compaction, kept_index
 from verstehen.teaching.practice.schemas import (
+    ACTION_LABELS,
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
 )
 from verstehen.teaching.practice.state import (
     active_problem_of,
     model_solution_for_conclude,
+    thinking_action,
     thinking_notes,
 )
 from verstehen.teaching.prose import teacher_prose
@@ -247,7 +249,11 @@ def problem_markdown(part: ToolCallPart | None, *, is_open: bool) -> str | None:
 
 
 def practice_thinking_markdown(entry: MarkerEntry) -> str | None:
+    action = thinking_action(entry)
     notes = thinking_notes(entry)
+    if action is not None:
+        heading = f"### Learner ({ACTION_LABELS[action]})"
+        return f"{heading}\n\n{notes}" if notes else heading
     return f"### Learner (notes on the problem)\n\n{notes}" if notes else None
 
 
@@ -266,6 +272,8 @@ def concluded_markdown(
     outcome = outcome.strip() if isinstance(outcome, str) else ""
     if outcome == "dismissed":
         return "### Concluded\n\nThe learner skipped this problem."
+    if outcome == "voided":
+        return "### Concluded\n\nProblem voided and replaced."
     verdict = arguments.get("verdict")
     verdict = verdict.strip() if isinstance(verdict, str) else ""
     label = f"**{outcome_label(outcome)}.**" if outcome else "**Concluded.**"

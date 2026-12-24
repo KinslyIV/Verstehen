@@ -109,15 +109,22 @@ from verstehen.teaching.phases import (
 from verstehen.teaching.plan.history import current_plan, plan_blocks_for
 from verstehen.teaching.plan.tool import plan_tool
 from verstehen.teaching.plan.tree import PlanTree
+from verstehen.teaching.practice.ledger import (
+    PRACTICE_V2_ADDENDUM,
+    fold_practice_ledger,
+)
 from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
+    PRACTICE_SUMMARY_TOOL,
+    PracticeAction,
 )
 from verstehen.teaching.practice.state import (
     active_problem_of,
     concluded_by_dismissal_pair,
     new_next_message,
     new_thinking_message,
+    new_wrap_up_message,
     pending_problem_dismissal_of,
 )
 from verstehen.teaching.practice.tools import build_practitioner, create_practice_gate
@@ -152,6 +159,7 @@ STREAMED_RESULT_TOOLS = (
     "send_to_user",
     PRACTICE_PROBLEM_TOOL,
     PRACTICE_CONCLUDE_TOOL,
+    PRACTICE_SUMMARY_TOOL,
     PREPARE_SESSION_TOOL,
     PROPOSE_SETTINGS_TOOL,
     "propose_graph_changes",
@@ -177,6 +185,7 @@ class TurnInput(BaseModel):
         "steers",
         "thinking",
         "next",
+        "wrap_up",
     ]
     text: str | None = None
     references: list[Reference] = Field(
@@ -188,6 +197,7 @@ class TurnInput(BaseModel):
     message_id: str | None = None
     content_index: int | None = None
     problem_call_id: str | None = None
+    action: PracticeAction | None = None
 
     @property
     def attached_images(self) -> list[UserImage]:
@@ -317,6 +327,8 @@ class TurnService:
             raise ValueError("references are only accepted on text and thinking input")
         if input.images and input.type not in ("text", "thinking"):
             raise ValueError("images are only accepted on text and thinking input")
+        if input.action is not None and input.type != "thinking":
+            raise ValueError("action is only accepted on thinking input")
         if input.type == "text" and not (
             (input.text and input.text.strip()) or input.images
         ):
@@ -324,8 +336,12 @@ class TurnService:
         if input.type == "thinking":
             if not input.problem_call_id or not input.problem_call_id.strip():
                 raise ValueError("thinking input requires problemCallId")
-            if not (input.text and input.text.strip()) and not input.images:
+            action = input.action or "submit"
+            has_text = bool(input.text and input.text.strip())
+            if action == "submit" and not has_text and not input.images:
                 raise ValueError("thinking input requires non-empty text or images")
+            if action == "ask" and not has_text:
+                raise ValueError("ask requires non-empty text")
         return TurnService.history_appends(state, probe_handoff_text=probe_handoff_text)
 
     @staticmethod
@@ -364,6 +380,7 @@ class TurnService:
                         input.text or "",
                         input.references,
                         input.images,
+                        action=input.action or "submit",
                     ),
                 ]
             case "next":
@@ -371,7 +388,23 @@ class TurnService:
                     raise ValueError("next input is a practice-session affordance")
                 if active_problem_of(state.entries) is not None:
                     raise ValueError("next input requires no active problem")
-                return [*dismissal, new_next_message()]
+                return [
+                    *dismissal,
+                    new_next_message(
+                        ledger=fold_practice_ledger([*state.entries, *dismissal])
+                    ),
+                ]
+            case "wrap_up":
+                if state.session_kind != "practice":
+                    raise ValueError("wrap_up input is a practice-session affordance")
+                if active_problem_of(state.entries) is not None:
+                    raise ValueError("wrap_up input requires no active problem")
+                return [
+                    *dismissal,
+                    new_wrap_up_message(
+                        ledger=fold_practice_ledger([*state.entries, *dismissal])
+                    ),
+                ]
             case "handoff":
                 if state.session_kind != "teach" or not handoff_owed(state.entries):
                     raise ValueError("No probe handoff is owed")
@@ -867,6 +900,8 @@ class TurnService:
             has_session_tools=self.session_evidence_service is not None,
             teaching_style=teaching_style,
         )
+        if role == "practice":
+            instructions += PRACTICE_V2_ADDENDUM
         pinned = self.runtimes.get(session_id).attached_files
         roots = (
             pinned.initial_roots

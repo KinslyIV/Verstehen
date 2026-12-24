@@ -41,6 +41,14 @@
 	<p data-testid="conclude-card" class="px-1 text-sm text-muted-foreground/70">
 		Problem dismissed.
 	</p>
+{:else if outcome === 'voided'}
+	<p
+		data-testid="conclude-card"
+		data-outcome="voided"
+		class="px-1 text-sm text-muted-foreground/70"
+	>
+		Problem replaced.
+	</p>
 {:else}
 	<div
 		data-testid="conclude-card"

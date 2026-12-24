@@ -1,11 +1,22 @@
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
-	import { ArrowDown, ChevronDown } from '@lucide/svelte';
+	import {
+		ArrowDown,
+		ArrowDownWideNarrow,
+		ChevronDown,
+		Eye,
+		Flag,
+		Lightbulb,
+		MessageCircleQuestion,
+		MoreHorizontal
+	} from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import DockFooter from '#lib/questions/dock-footer.svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import MarkdownInput from '#lib/components/markdown-input.svelte';
 	import Nodes from '#lib/markdown/nodes.svelte';
+	import type { ExplicitPracticeAction } from './state.js';
 	import {
 		clearDockHeight,
 		DOCK_HEIGHT_REGION,
@@ -38,6 +49,7 @@
 		onexpand,
 		oncollapse,
 		onsubmit,
+		onaction,
 		onstop,
 		references = [],
 		onremovereference,
@@ -58,6 +70,7 @@
 		onexpand: () => void;
 		oncollapse?: () => void;
 		onsubmit: () => void;
+		onaction?: (action: ExplicitPracticeAction) => void;
 		onstop: () => void;
 		/** The passages quoted for this problem; they are sent with the next thinking. */
 		references?: Reference[];
@@ -84,6 +97,8 @@
 		!!images && (images.blocked || (!acceptsImages && images.items.length > 0))
 	);
 	const canSubmit = $derived(hasWork && !imagesBlockSubmit && !busy && !compacting);
+	const actionsDisabled = $derived(busy || compacting || imagesBlockSubmit);
+	const canAsk = $derived(!!thinking.trim() && !actionsDisabled);
 
 	$effect(() => () => stopHeightHold?.());
 
@@ -143,6 +158,12 @@
 
 	function submit() {
 		if (canSubmit) onsubmit();
+	}
+
+	function triggerAction(action: ExplicitPracticeAction) {
+		if (!onaction || actionsDisabled) return;
+		if (action === 'ask' && !thinking.trim()) return;
+		onaction(action);
 	}
 
 	function fieldKey(event: KeyboardEvent) {
@@ -268,7 +289,82 @@
 							{models}
 							{images}
 							{acceptsImages}
-						/>
+						>
+							{#snippet actions()}
+								{#if onaction}
+									<div class="flex items-center gap-1">
+										<Button
+											type="button"
+											size="sm"
+											variant="ghost"
+											data-testid="practice-action-hint"
+											disabled={actionsDisabled}
+											title="Ask for a hint without clearing your draft"
+											onclick={() => triggerAction('hint')}
+										>
+											<Lightbulb class="size-3.5" aria-hidden="true" />
+											<span>Hint</span>
+										</Button>
+										<Button
+											type="button"
+											size="sm"
+											variant="ghost"
+											data-testid="practice-action-ask"
+											disabled={!canAsk}
+											title={canAsk ? 'Ask a clarifying question' : 'Type a question first'}
+											onclick={() => triggerAction('ask')}
+										>
+											<MessageCircleQuestion class="size-3.5" aria-hidden="true" />
+											<span>Ask</span>
+										</Button>
+										<DropdownMenu.Root>
+											<DropdownMenu.Trigger>
+												{#snippet child({ props })}
+													<Button
+														{...props}
+														type="button"
+														size="icon-sm"
+														variant="ghost"
+														data-testid="practice-action-more"
+														aria-label="More actions"
+														title="More actions"
+														disabled={actionsDisabled}
+													>
+														<MoreHorizontal class="size-4" aria-hidden="true" />
+													</Button>
+												{/snippet}
+											</DropdownMenu.Trigger>
+											<DropdownMenu.Content align="end" side="top" class="w-48">
+												<DropdownMenu.Item
+													data-testid="practice-action-show-solution"
+													disabled={actionsDisabled}
+													onSelect={() => triggerAction('show-solution')}
+												>
+													<Eye class="size-3.5" aria-hidden="true" />
+													<span>Show solution</span>
+												</DropdownMenu.Item>
+												<DropdownMenu.Item
+													data-testid="practice-action-step-down"
+													disabled={actionsDisabled}
+													onSelect={() => triggerAction('step-down')}
+												>
+													<ArrowDownWideNarrow class="size-3.5" aria-hidden="true" />
+													<span>Easier</span>
+												</DropdownMenu.Item>
+												<DropdownMenu.Item
+													data-testid="practice-action-flag-bad"
+													disabled={actionsDisabled}
+													onSelect={() => triggerAction('flag-bad')}
+												>
+													<Flag class="size-3.5" aria-hidden="true" />
+													<span>Flag bad question</span>
+												</DropdownMenu.Item>
+											</DropdownMenu.Content>
+										</DropdownMenu.Root>
+									</div>
+								{/if}
+							{/snippet}
+						</DockFooter>
 					</InputGroup.Root>
 				</form>
 			</div>
