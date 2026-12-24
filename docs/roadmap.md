@@ -159,8 +159,10 @@ Open problems found along the way. Each is fixed or decided before the milestone
 merges.
 
 - **Codex races fixed for 0.4.0 (2026-12-24).** The client now waits for process exit before
-  dropping the process. In 6 of 80 parallel mock requests Codex 0.177.3 sent the tool request
-  before response completion. The contract test checks both observed orders and the call IDs.
+  dropping the process. CI caught a late cleanup callback on startup rejection. The reader now
+  unregisters the server before returning. In 6 of 80 parallel mock requests Codex 0.177.3 sent
+  the tool request before response completion. The contract test checks both observed orders
+  and the call IDs.
 
 - **Fixed for 0.4.0 (2026-12-24).** A server switch during the sign-in watcher's sleep could
   send one more poll to the old server. The watcher now checks the connection again on waking.
