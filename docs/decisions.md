@@ -521,6 +521,26 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Plans have 5–15 nodes.** The planning prompt (`teacher/10-planning.md`) is changed to match
   `plan_init`'s bound.
+- **Adaptive Teacher pacing, contingent predictions, and check craft (`teacher/10-planning.md`,
+  `teacher/20-teaching.md`, `teacher/28-predictions.md`, and `teacher/30-question-principles.md`).**
+  LearnHarness's verbatim `"One step, one fact"`, `"don't announce the choreography"`, `"Check ...
+  every step, with quiz"`, `"Verbosity is overhead"`, mandatory `"predict → teach → check"` ritual,
+  and `"push every derivable root down"` stress test caused strict-instruction models
+  (`gpt-6.3-astra`) to over-compress turns into ~100-word micro-quizzes, descend into unnecessary
+  elementary basics, and skip tables/definitions/orientation. The shipped Teacher prompts now:
+  (1) start from the highest demonstrated level, drop down only for the exact missing dependency
+  blocking the current step without over-drilling basics, and return straight to the learner's level
+  (`10-planning.md`, `20-teaching.md`, also restoring LH's `"a single node may take one step or
+  five"` unit wording); (2) use coherent steps with definitions on first use, tables/recipes,
+  worked-example → faded-completion → independent-application progression, 2–3 line topic-shift
+  orientation (*roter Faden*), and non-forced clarification turns (`20-teaching.md`); (3) make
+  predictions contingent on pedagogical value while preserving the open-vs-collapsed UI roles
+  (`28-predictions.md`, shared with Problem-first mode); and (4) guard against "1 + 1" / spoon-fed
+  checks in both `quiz` and `explain`, interpret blank `thinking` in context, and grade strictly
+  and constructively without sycophancy (`30-question-principles.md`, shared with Problem-first
+  mode). Consequence: maintained diffs against upstream LearnHarness tracked in `test_prompts.py`,
+  while keeping LearnHarness's core pedagogy, UI contracts, voice, and `Settings → Prompts`
+  overrides intact.
 - **Quizzing offers `Both` (`choice`, `free`, or `both`, defaulting to `choice`).** LearnHarness
   arms only one quizzing tool at a time (multiple choice or free recall). Choosing **Both** in
   Settings → Lesson → Quizzing arms both `probe` + `recall` for the Prober and `quiz` + `explain`
