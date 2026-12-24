@@ -158,7 +158,9 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   patched `verstehen-models.json` (`tool_mode="direct"`, `use_responses_lite=false`,
   `supports_parallel_tool_calls=true`, `872_000` context window to suppress Codex auto-compaction
   while keeping unpatched `context_window × effective_context_window_percent` for Verstehen’s own
-  display and compaction). `CodexModel` runs inside Pydantic AI’s normal loop: it holds
+  display and compaction). The client waits for process exit before removing a stopped server.
+  A tool request and raw response completion can arrive in either order. The model waits for both.
+  `CodexModel` runs inside Pydantic AI’s normal loop: it holds
   `item/tool/call` open for tool execution and deferred questions, enters Main threads in a
   30-thread pool keyed by `conversation_id=session_id` (and never pools worker, extraction, title,
   side-chat, or compaction threads, which close on `async with model:` exit), reseeds via

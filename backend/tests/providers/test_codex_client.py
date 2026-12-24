@@ -114,6 +114,9 @@ def test_a_crash_ends_open_threads_and_the_next_request_starts_codex_again(fake_
                 await thread.unsubscribe()
             again = await client.start_thread("gpt-fake", "base", [])
             assert again.process.generation == 2
+            await client.close()
+            assert thread.process.process.returncode is not None
+            assert not client.processes
 
     asyncio.run(scenario())
 

@@ -184,6 +184,9 @@ class CodexProcess:
             logger.exception("Codex sent something Verstehen can't read")
         finally:
             self.stopped()
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(STOP_SECONDS):
+                    await self.process.wait()
 
     async def receive(self, message: Message) -> None:
         if "method" not in message:
@@ -214,8 +217,11 @@ class CodexProcess:
         if not self.alive:
             return
         self.alive = False
+        if self.process.stdin is not None:
+            self.process.stdin.close()
         if self.process.returncode is None:
-            self.process.kill()
+            with contextlib.suppress(ProcessLookupError):
+                self.process.kill()
         for reply in self.waiting.values():
             if not reply.done():
                 reply.set_exception(CodexStopped())
@@ -244,8 +250,9 @@ class CodexProcess:
         except TimeoutError:
             with contextlib.suppress(ProcessLookupError):
                 self.process.kill()
-            await self.process.wait()
-        await asyncio.gather(self.reader, return_exceptions=True)
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(STOP_SECONDS):
+                await asyncio.gather(self.reader, return_exceptions=True)
 
 
 class CodexClient:
@@ -432,7 +439,7 @@ class CodexClient:
         thread.forget()
 
     def process_stopped(self, process: CodexProcess) -> None:
-        self.processes.discard(process)
+        process.reader.add_done_callback(lambda _: self.processes.discard(process))
         if self.current is not process:
             return
         self.current = None

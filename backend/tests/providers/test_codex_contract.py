@@ -295,9 +295,13 @@ def test_the_raw_events_arrive_in_the_order_we_rely_on(
         await thread.start_turn([{"type": "text", "text": "Hi"}], model.model, "low")
         seen = []
         async with asyncio.timeout(10):
-            while not seen or seen[-1] != TOOL_CALL:
+            while TOOL_CALL not in seen or "rawResponse/completed" not in seen:
                 event = await thread.events.get()
                 item = event["params"].get("item") or {}
+                if event["method"] == TOOL_CALL:
+                    assert event["params"]["callId"] == "a"
+                if item.get("type") == "function_call":
+                    assert item["call_id"] == "a"
                 seen.append(
                     f"raw {item['type']}"
                     if event["method"] == "rawResponseItem/completed"
@@ -308,15 +312,16 @@ def test_the_raw_events_arrive_in_the_order_we_rely_on(
         return seen
 
     seen = run(api, tmp_path, scenario)
-    wanted = [
-        "turn/started",
-        "raw message",
-        "raw function_call",
-        "rawResponse/completed",
-        TOOL_CALL,
-    ]
-    assert [seen.index(name) for name in wanted] == sorted(map(seen.index, wanted))
-    assert seen.count("rawResponse/completed") == 1
+    raw = ["turn/started", "raw message", "raw function_call"]
+    assert [seen.index(name) for name in raw] == sorted(map(seen.index, raw))
+    assert [
+        name
+        for name in seen
+        if name in {"raw function_call", "rawResponse/completed", TOOL_CALL}
+    ] in (
+        ["raw function_call", "rawResponse/completed", TOOL_CALL],
+        ["raw function_call", TOOL_CALL, "rawResponse/completed"],
+    )
 
 
 def test_a_tool_codex_was_not_given_fails_the_request(
