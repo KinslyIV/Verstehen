@@ -1,9 +1,19 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-23 (Cross-device session archiving).
+> PRs. Last update: 2026-12-24 (Practice v2 Core).
 
 ## Where we are
+
+- **Practice v2 Core:** Practice sessions now support compact dock actions (**Hint** draft-preserving,
+  **Ask**, and `⋯` → **Show solution**, **Easier**, **Flag bad question**), `conclude(outcome="voided")`
+  with immediate same-turn replacement, a compaction-proof live ledger (`ledger.py` / `ledger.ts`)
+  with a top progress strip and **Wrap up**, and the `practice_summary` recap card with one-click
+  **Practice again**, **Start remedial Teach**, and **Debrief in Chat** follow-ups preserving
+  `folder_id` and `syllabus_block` links. Zero SQLite migrations; base LearnHarness Practice prompts
+  stay untouched (static `PRACTICE_V2_ADDENDUM` sits in instructions; the dynamic live ledger is
+  injected on `next`, `wrap_up`, and post-compaction messages to preserve thread reuse and caching).
+  See [teaching](architecture/teaching.md) and [decisions](decisions.md).
 
 - **Persisted composer drafts:** unsent composer text, quotes, and uploaded images are saved per
   session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,

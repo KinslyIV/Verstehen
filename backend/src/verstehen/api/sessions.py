@@ -157,6 +157,7 @@ class SessionDetail(Session):
     running_accepts_images: bool | None = None
     rewinds: int = Field(default_factory=lambda: 0)
     awaiting_learner: bool = Field(default_factory=lambda: False)
+    folder_id: str | None = None
 
 
 class SteerInput(BaseModel):
@@ -268,6 +269,7 @@ async def get_session(session_id: str, session_service: SessionServiceDependency
         running_accepts_images=result.running_accepts_images,
         rewinds=result.rewinds,
         awaiting_learner=result.awaiting_learner,
+        folder_id=result.folder_id,
     )
 
 

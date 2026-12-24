@@ -33,6 +33,7 @@ from verstehen.store.session_files import (
 )
 from verstehen.store.sessions import IMAGE_HASH, Session, SessionKind, SessionsStore
 from verstehen.store.settings import ModelPick
+from verstehen.store.syllabi import SyllabiStore
 from verstehen.teaching.phases import handoff_owed
 from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
@@ -65,6 +66,7 @@ class SessionSnapshot:
     running_accepts_images: bool | None = None
     rewinds: int = 0
     awaiting_learner: bool = False
+    folder_id: str | None = None
 
 
 class SessionService:
@@ -92,8 +94,10 @@ class SessionService:
         pinned_image_hashes: Callable[[], set[str]] | None = None,
         restore_handoff: Callable[[str], Awaitable[None]] | None = None,
         antigravity_service: AntigravityService | None = None,
+        syllabi_store: SyllabiStore | None = None,
     ):
         self.antigravity_service = antigravity_service
+        self.syllabi_store = syllabi_store
         self.sessions_store = sessions_store
         self.entries_store = entries_store
         self.rewinds_store = RewindsStore(entries_store.database)
@@ -233,6 +237,27 @@ class SessionService:
                 )
             if attachments:
                 await insert_session_files(connection, session.id, attachments)
+            syllabus_linked = False
+            if (
+                graph_context is not None
+                and graph_context.syllabus_block is not None
+                and self.syllabi_store is not None
+            ):
+                link = graph_context.syllabus_block
+                syllabus_linked = await self.syllabi_store.link_session_in_transaction(
+                    connection, link.folder_id, link.block_id, session.id
+                )
+        if (
+            syllabus_linked
+            and graph_context is not None
+            and graph_context.syllabus_block is not None
+        ):
+            self.notifications.publish(
+                Notification(
+                    type="syllabus-changed",
+                    folder_id=graph_context.syllabus_block.folder_id,
+                )
+            )
         self.notifications.publish(
             Notification(type="chats-changed", session_id=session.id)
         )
@@ -261,6 +286,7 @@ class SessionService:
                 return Refused(404, {"error": "Not found"})
             entries = await self.entries_store.list(session_id)
             rewind = await self.rewinds_store.state(session_id)
+            folder_id = await self.graph_store.folder_id_for_session(session_id)
             failed = (
                 failed_response_at_end(entries) if not runtime.turn_in_flight else None
             )
@@ -278,6 +304,7 @@ class SessionService:
                 runtime.run.accepts_images if runtime.run is not None else None,
                 rewind.count,
                 rewind.awaiting_learner,
+                folder_id,
             )
 
     async def coverage(self, session_id: str) -> SessionCoverage | None | Refused:

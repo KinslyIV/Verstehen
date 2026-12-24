@@ -232,6 +232,7 @@ class MarkerEntry(EntryBase):
         "plan-block",
         "practice-thinking",
         "practice-next",
+        "practice-wrap-up",
         "problem-dismissed",
         "compaction",
         "side-question",

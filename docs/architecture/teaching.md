@@ -18,7 +18,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `prompts.py`, `prompts/` | `segment_keys` (an agent's fragments in order), `compose_instructions`, `side_chat_segment_keys`, `all_segment_agents`, and shipped/override reading (`source_text`, `read_override`, `fragment_text`, `join_fragments`); LH's prompt tree plus `chat/` (`00-base.md`, `10-tools.md`, and unnumbered bundled `guide.md`) and `code/` (`00-base.md`, `10-tools.md`) |
 | `questions/` | `tools.py` (`ConversationAgentConfig.build` shares Pydantic AI defaults across Chat, Practice, Prober and Teacher, `QuestionTools` validates questions, `defer_question`), `schemas.py`, `validation.py`, `pending.py` (pending detection, dismissal and recovery tails, `needs_continuation`), `inputs.py` (answers, dismissals, recovery, the model-facing compact answer) |
 | `prompts/` | `segments.ts` (segment names, the Teacher/Prober/Practice/Chat/Shared sections) and `segment-dialog.svelte` (view default, edit with Markdown or Preview, save and activate, delete, discard confirmation); `components/settings-prompts.svelte` is the Settings section that lists them |
-| `practice/` | the practitioner: `schemas.py` (`problem` and `conclude` inputs, ack texts), `healing.py` (weak-model argument healing, target id resolution against the whole graph), `state.py` (derived folds: active problem, pending dismissal, model solution), `tools.py` (`PracticeGate`, both tools, `build_practitioner`) |
+| `practice/` | the practitioner: `schemas.py` (`problem`, `conclude`, `practice_summary` inputs, dock actions, ack texts), `healing.py` (weak-model argument healing, target id resolution against the whole graph), `state.py` (derived folds: active problem, pending dismissal, model solution, action tags), `ledger.py` (compaction-proof `fold_practice_ledger`, prompt formatter, `PRACTICE_V2_ADDENDUM`), `tools.py` (`PracticeGate`, all three tools, `build_practitioner`) |
 | `chat/` | the general chat agent: `agent.py` (`build_chat`, `ConversationToolErrors`), `tools.py` (`chat_tools`: 9 read-only inspection tools, `prepare_session`, and `propose_settings_change`, using injected readers and the shared `MAX_GRAPH_CONTEXT_PICKS` limit), `proposals.py` (the proposable changes, their allowlist and validation, snapshots and card previews), `stale.py` (what changed since a proposal), `schemas.py` (`PrepareSessionPayload`, safe account and MCP shapes), `transcript.py` (`format_session_transcript` with serialized JSON char cap and base64 scrubbing) |
 | `phases.py` | `has_probe_done`, `phase_at`, `handoff_owed`, tagged plan nodes |
 | `handoff.py` | `HANDOFF_TEXT`, the probe-handoff marker's model text |
@@ -179,7 +179,22 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   the problem ends. Legacy conclusions can carry their own `solutionReveal`, which the card uses
   when the pose has no solution. Side-chat prompts hide the solution while the problem is open.
   Once a practice session has any recorded problem call, the idle composer offers **Next problem**
-  whenever no problem is active. A dismissal (Esc) saves a
+  whenever no problem is active. Explicit dock actions (`ask`, `hint`, `show-solution`,
+  `step-down`, `flag-bad`) ride on `practice-thinking` markers with `details.action` and tagged
+  content (`hint` preserves the learner's text draft; `ask` requires non-empty text and does not
+  increment attempt or hint counters). `conclude(outcome="voided")` is the single exception to the
+  pause rule, allowing an immediate same-turn replacement `problem` call; stations ignore `voided`
+  alongside `dismissed`. `TurnService.turn_instructions` appends static `PRACTICE_V2_ADDENDUM` right after
+  `compose_instructions(...)` (so base LearnHarness prompt files stay verbatim and `instructions`
+  stays static for Codex/Antigravity thread reuse and prefix caching). The dynamic
+  `format_practice_ledger_for_prompt(fold_practice_ledger(history))` is injected into
+  `practice-next`, `practice-wrap-up`, and post-compaction `ModelRequest` messages (Chat's
+  `read_session` keeps clean `[NEXT PROBLEM]` / `[WRAP UP]` lines). Between problems (once at
+  least one non-voided problem is attempted), the top progress strip enables **Wrap up**
+  (`practice-wrap-up` marker), asking the model to call `practice_summary` once; the recap card
+  offers **Practice again**, **Start remedial Teach**, and **Debrief in Chat**, preserving
+  `folder_id` and `syllabus_block` links (and appending created sessions to `block.session_ids`
+  when present). A dismissal (Esc) saves a
   `problem-dismissed` marker and no turn; the next input is preceded by a synthetic
   `conclude(outcome="dismissed")` pair. A clean `problem` acknowledgement never owes a continue
   turn, so reloading an open problem starts nothing (`needs_continuation`, mirrored in

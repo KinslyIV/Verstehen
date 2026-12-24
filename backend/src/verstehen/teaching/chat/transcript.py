@@ -17,10 +17,12 @@ from verstehen.teaching.phases import probe_done_result_ids
 from verstehen.teaching.plan.history import result_tree
 from verstehen.teaching.plan.tree import PlanTree
 from verstehen.teaching.practice.schemas import (
+    ACTION_TAGS,
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
+    PRACTICE_SUMMARY_TOOL,
 )
-from verstehen.teaching.practice.state import thinking_notes
+from verstehen.teaching.practice.state import thinking_action, thinking_notes
 from verstehen.teaching.prose import failed_output_call_ids, teacher_prose
 from verstehen.teaching.questions.inputs import QuestionAnswer
 from verstehen.teaching.questions.pending import question_calls_of
@@ -160,6 +162,36 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
                     verdict = args.get("verdict", "")
                     blocks.append(f"[CONCLUDED ({outcome})] {verdict}".strip())
                 elif (
+                    part.tool_name == PRACTICE_SUMMARY_TOOL
+                    and part.tool_call_id in succeeded_calls
+                ):
+                    lines: list[str] = []
+                    summary = args.get("summary")
+                    if isinstance(summary, str) and summary.strip():
+                        lines.append(f"[PRACTICE SUMMARY] {summary.strip()}")
+                    else:
+                        lines.append("[PRACTICE SUMMARY]")
+                    for key, label in (
+                        ("solid", "Solid"),
+                        ("needsPractice", "Needs more practice"),
+                        ("remedialTeach", "Needs remedial teaching"),
+                    ):
+                        bucket = args.get(key)
+                        if isinstance(bucket, list) and bucket:
+                            lines.append(f"{label}:")
+                            for item in bucket:
+                                if not isinstance(item, dict):
+                                    continue
+                                area = str(item.get("area", "")).strip()
+                                note = str(item.get("note", "")).strip()
+                                if area or note:
+                                    lines.append(
+                                        f"- {area}: {note}"
+                                        if area and note
+                                        else f"- {area or note}"
+                                    )
+                    blocks.append("\n".join(lines))
+                elif (
                     part.tool_name == "prepare_session"
                     and part.tool_call_id in succeeded_calls
                 ):
@@ -184,10 +216,17 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
                     items.append(_strip_data_urls(plan_line))
         elif isinstance(entry, MarkerEntry):
             if entry.marker_type == "practice-thinking":
-                if notes := thinking_notes(entry):
+                action = thinking_action(entry)
+                notes = thinking_notes(entry)
+                if action is not None:
+                    tag = ACTION_TAGS[action]
+                    items.append(_strip_data_urls(f"{tag} {notes}" if notes else tag))
+                elif notes:
                     items.append(_strip_data_urls(f"[THINKING] {notes}"))
             elif entry.marker_type == "practice-next":
                 items.append("[NEXT PROBLEM]")
+            elif entry.marker_type == "practice-wrap-up":
+                items.append("[WRAP UP]")
             elif entry.marker_type == "problem-dismissed":
                 items.append("[PROBLEM DISMISSED]")
             elif entry.marker_type == "compaction":

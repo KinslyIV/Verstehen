@@ -30,7 +30,14 @@ import {
 	type PendingQuestion,
 	type QuestionOccurrence
 } from '#lib/questions/pending.js';
-import { activeProblemOf, hasProblemCall, type ActiveProblem } from '#lib/practice/state.js';
+import { foldPracticeLedger } from '#lib/practice/ledger.js';
+import {
+	activeProblemOf,
+	hasProblemCall,
+	practiceGraphMetaOf,
+	type ActiveProblem,
+	type PracticeAction
+} from '#lib/practice/state.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { clientMode } from '#lib/api/connection.js';
 import { models } from '#lib/models/catalog.svelte.js';
@@ -157,6 +164,8 @@ export class SessionController {
 	phase = $derived(this.phases.timeline.at(-1) ?? 'probe');
 	/** The posed problem awaiting the learner; its dock replaces the composer. */
 	activeProblem = $derived(this.isPractice ? activeProblemOf(this.entries) : undefined);
+	practiceLedger = $derived(foldPracticeLedger(this.entries));
+	practiceGraphMeta = $derived(practiceGraphMetaOf(this.entries));
 	/** Between problems: the composer offers `Next problem →` (LearnHarness `nextReady`). */
 	nextReady = $derived(
 		this.isPractice &&
@@ -1040,12 +1049,14 @@ export class SessionController {
 		await this.dismiss({ problem_call_id: problem.toolCallId });
 	}
 
-	async sendThinking(): Promise<void> {
+	async sendThinking(action: PracticeAction = 'submit'): Promise<void> {
 		const problem = this.activeProblem;
 		const text = this.thinkingDraft.trim();
 		if (!problem || this.loading || this.busy || this.compacting) return;
 		const images = this.dockImagesFor(problem.toolCallId);
-		if ((!text && images.items.length === 0) || !this.dockImagesReady(images)) return;
+		if (!this.dockImagesReady(images)) return;
+		if (action === 'submit' && !text && images.items.length === 0) return;
+		if (action === 'ask' && !text) return;
 		const references = this.dockQuotes.get(problem.toolCallId) ?? [];
 		const sent = images.take();
 		await this.submit(
@@ -1053,10 +1064,11 @@ export class SessionController {
 				type: 'thinking',
 				text,
 				problem_call_id: problem.toolCallId,
+				...(action !== 'submit' && { action }),
 				...(references.length > 0 && { references: [...references] }),
 				...(sent.length > 0 && { images: sent.map((item) => item.image) })
 			},
-			true,
+			action !== 'hint',
 			sent,
 			images
 		);
@@ -1064,6 +1076,19 @@ export class SessionController {
 
 	async sendNext(): Promise<void> {
 		if (this.nextReady && !this.loading) await this.submit({ type: 'next' });
+	}
+
+	async sendWrapUp(): Promise<void> {
+		if (
+			!this.isPractice ||
+			this.activeProblem ||
+			this.loading ||
+			this.busy ||
+			this.compacting ||
+			this.practiceLedger.problemsAttempted === 0
+		)
+			return;
+		await this.submit({ type: 'wrap_up' });
 	}
 
 	private async dismiss(input: DismissInput): Promise<void> {
@@ -1151,7 +1176,7 @@ export class SessionController {
 			if (input.type === 'answer' || input.type === 'thinking')
 				this.releaseQuotes(quotesOwner, quotesSent);
 			images.release(sent);
-			if (thinkingId && this.thinkingDrafts.get(thinkingId) === thinking)
+			if (clearDraft && thinkingId && this.thinkingDrafts.get(thinkingId) === thinking)
 				this.thinkingDrafts.delete(thinkingId);
 			try {
 				sessionStorage.removeItem(`verstehen.opening.${this.id}`);

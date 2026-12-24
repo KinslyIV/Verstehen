@@ -513,6 +513,42 @@ class SyllabiStore:
             )
             return saved, outcome
 
+    async def link_session_in_transaction(
+        self,
+        connection: Connection,
+        folder_id: str,
+        block_id: str,
+        session_id: str,
+    ) -> bool:
+        """Append a created session to a syllabus block inside the caller's transaction."""
+        async with connection.execute(
+            "SELECT payload FROM folder_syllabi WHERE folder_id = ?",
+            (folder_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        if row is None:
+            return False
+        existing = FolderSyllabus.model_validate_json(row[0])
+        idx = next(
+            (i for i, block in enumerate(existing.blocks) if block.id == block_id),
+            None,
+        )
+        if idx is None or session_id in existing.blocks[idx].session_ids:
+            return False
+        blocks = list(existing.blocks)
+        block = blocks[idx]
+        next_status: BlockStatus = (
+            "in_progress" if block.status == "not_started" else block.status
+        )
+        blocks[idx] = block.model_copy(
+            update={
+                "session_ids": [*block.session_ids, session_id],
+                "status": next_status,
+            }
+        )
+        updated = existing.model_copy(update={"blocks": blocks})
+        return await self.save_in_transaction(connection, folder_id, updated)
+
     async def delete(self, folder_id: str, *, log_sync: bool = True) -> bool:
         async with self.database.transaction() as connection:
             async with connection.execute(

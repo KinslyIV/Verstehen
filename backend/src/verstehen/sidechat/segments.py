@@ -28,7 +28,8 @@ def scan_side_segments(
             entry.kind == "user"
             or (
                 entry.kind == "marker"
-                and entry.marker_type in ("practice-thinking", "practice-next")
+                and entry.marker_type
+                in ("practice-thinking", "practice-next", "practice-wrap-up")
             )
             or (
                 entry.kind == "tool_result"

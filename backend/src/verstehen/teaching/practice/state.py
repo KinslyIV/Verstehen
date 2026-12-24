@@ -1,7 +1,13 @@
+from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from pydantic import JsonValue
+
+if TYPE_CHECKING:
+    from verstehen.teaching.practice.ledger import PracticeLedger
 
 from verstehen.store.entries import (
     REFERENCES,
@@ -17,12 +23,15 @@ from verstehen.store.entries import (
     learner_images,
 )
 from verstehen.teaching.practice.schemas import (
+    ACTION_TAGS,
     CONCLUDE_ACK_TEXT,
     NEXT_PROBLEM_TEXT,
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
     THINKING_LABEL,
+    WRAP_UP_TEXT,
     ActiveProblem,
+    PracticeAction,
 )
 from verstehen.teaching.questions.validation import parse_json
 
@@ -206,11 +215,22 @@ def thinking_notes(marker: MarkerEntry) -> str | None:
     text = details.get("text")
     text = text.strip() if isinstance(text, str) else ""
     images = image_count_note(len(learner_images(marker)))
-    if not text and not images:
-        return None
     references = REFERENCES.validate_python(details.get("references") or [])
-    notes = notes_with_quotes(text, references) if text else ""
+    if not text and not images and not references:
+        return None
+    notes = (
+        notes_with_quotes(text, references) if text else format_references(references)
+    )
     return "\n\n".join(part for part in (notes, images) if part)
+
+
+def thinking_action(marker: MarkerEntry) -> PracticeAction | None:
+    """Return the explicit dock action on a practice-thinking marker, or None for plain submits."""
+    details = marker.details if isinstance(marker.details, dict) else {}
+    action = details.get("action")
+    if isinstance(action, str) and action in ACTION_TAGS:
+        return action  # type: ignore[return-value]
+    return None
 
 
 def new_thinking_message(
@@ -218,24 +238,51 @@ def new_thinking_message(
     text: str,
     references: Sequence[Reference] = (),
     images: Sequence[UserImage] = (),
+    action: PracticeAction = "submit",
 ) -> MarkerEntry:
     details: dict[str, JsonValue] = {"problem_call_id": problem_call_id, "text": text}
     if references:
         details["references"] = REFERENCES.dump_python(list(references), mode="json")
     if images:
         details["images"] = [image.model_dump(mode="json") for image in images]
+    body = notes_with_quotes(text, references)
+    if action != "submit":
+        details["action"] = action
+        tag = ACTION_TAGS[action]
+        content = f"{tag}\n{body}" if body.strip() else tag
+    else:
+        content = f"{THINKING_LABEL}:\n{body}"
     return MarkerEntry(
         marker_type="practice-thinking",
-        content=f"{THINKING_LABEL}:\n{notes_with_quotes(text, references)}",
+        content=content,
         details=details,
         display=True,
     )
 
 
-def new_next_message() -> MarkerEntry:
+def new_next_message(ledger: PracticeLedger | None = None) -> MarkerEntry:
+    content = NEXT_PROBLEM_TEXT
+    if ledger is not None:
+        from verstehen.teaching.practice.ledger import format_practice_ledger_for_prompt
+
+        content += format_practice_ledger_for_prompt(ledger)
     return MarkerEntry(
         marker_type="practice-next",
-        content=NEXT_PROBLEM_TEXT,
+        content=content,
+        details={},
+        display=True,
+    )
+
+
+def new_wrap_up_message(ledger: PracticeLedger | None = None) -> MarkerEntry:
+    content = WRAP_UP_TEXT
+    if ledger is not None:
+        from verstehen.teaching.practice.ledger import format_practice_ledger_for_prompt
+
+        content += format_practice_ledger_for_prompt(ledger)
+    return MarkerEntry(
+        marker_type="practice-wrap-up",
+        content=content,
         details={},
         display=True,
     )

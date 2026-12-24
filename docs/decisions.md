@@ -14,6 +14,29 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Practice v2 Core ([plan](plans/practice-v2-core.md)):**
+
+- **Dock action buttons, `voided` replacement, live ledger, progress strip, and `practice_summary`
+  recap card** extend LearnHarness's Practice flow with zero SQLite migrations. LearnHarness's
+  `practice/00-base.md` and `practice/10-doctrine.md` remain untouched (`lh-prompt-hashes.json`
+  passes); static `PRACTICE_V2_ADDENDUM` sits inside Practice instructions right after
+  `compose_instructions(...)` (before attached files, folder instructions, and syllabus block).
+- **Live practice ledger injected in messages (`next`, `wrap_up`, and post-compaction), not system
+  instructions.** Alternative: append the dynamic ledger to `turn_instructions(...)` on every turn.
+  Consequence: keeping `instructions` byte-for-byte static preserves Codex and Antigravity
+  single-thread reuse and prompt prefix caching, while delivering the authoritative full-session
+  ledger at problem selection, wrap-up, and compaction boundaries.
+- **`conclude(outcome="voided")` is the single exception to the pause law**, allowing an immediate
+  same-turn replacement `problem` call without waiting for `[NEXT PROBLEM]`. Station Practice
+  ignores `voided` alongside `dismissed`.
+- **Dock actions:** visible **Hint** (draft-preserving: keeps text draft while sending attached
+  images/quotes once), **Ask** (requires non-empty text, clears on send), and a `⋯` menu (**Show
+  solution**, **Easier**, **Flag bad question**, all clickable with empty or non-empty text).
+- **Wrap-up follow-ups** (**Practice again**, **Start remedial Teach**, **Debrief in Chat**)
+  inherit the parent Practice session's `folder_id` (now exposed on `SessionSnapshot` /
+  `SessionDetail`) and `syllabus_block` link (appending created sessions into `block.session_ids`
+  when present), falling back to the top level if the folder was deleted.
+
 **Workspace UX ([walkthrough](plans/workspace-ux.md))**
 
 - The user delegated the interaction design. The new session screen groups the mode and input

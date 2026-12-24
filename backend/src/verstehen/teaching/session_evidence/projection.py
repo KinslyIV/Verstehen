@@ -415,6 +415,8 @@ def project_entries(entries: Sequence[Entry]) -> list[EvidenceEvent]:
                     )
                     if outcome == "dismissed":
                         row.dismissed = True
+                    elif outcome == "voided":
+                        row.text = text(arguments.get("verdict"))
                     else:
                         row.text = text(arguments.get("verdict"))
                         row.rung = text(arguments.get("rung"))

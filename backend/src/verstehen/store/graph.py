@@ -408,6 +408,17 @@ class GraphStore:
                 }
         return sources, placements
 
+    async def folder_id_for_session(self, session_id: str) -> str | None:
+        """Look up one session's placed folder id without loading the full knowledge graph."""
+        async with self.database.read() as connection:
+            async with connection.execute(
+                "SELECT json_extract(p.payload, '$.folder_id') "
+                "FROM graph_source_placements p WHERE p.id = ?",
+                (session_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+        return row[0] if row is not None and isinstance(row[0], str) else None
+
     async def folder_instructions(self, session_id: str) -> list[str]:
         """Instructions of the session's folder chain, outermost first, so the nearest comes last."""
         async with self.database.read() as connection:

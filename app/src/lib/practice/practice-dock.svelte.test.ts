@@ -57,3 +57,29 @@ test('collapse_button_calls_oncollapse_when_provided', async () => {
 	await screen.getByRole('button', { name: 'Collapse problem' }).click();
 	expect(collapse).toHaveBeenCalledOnce();
 });
+
+test('hint_and_more_menu_actions_fire_with_empty_draft_while_ask_requires_text', async () => {
+	const onaction = vi.fn();
+	const screen = await render(PracticeDock, dockProps({ references: [], thinking: '', onaction }));
+	await expect.element(screen.getByTestId('practice-action-ask')).toBeDisabled();
+	await expect.element(screen.getByTestId('practice-action-hint')).toBeEnabled();
+	await screen.getByTestId('practice-action-hint').click();
+	expect(onaction).toHaveBeenCalledWith('hint');
+
+	await screen.getByTestId('practice-action-more').click();
+	await screen.getByTestId('practice-action-step-down').click();
+	expect(onaction).toHaveBeenCalledWith('step-down');
+
+	await screen.getByTestId('practice-action-more').click();
+	await screen.getByTestId('practice-action-show-solution').click();
+	expect(onaction).toHaveBeenCalledWith('show-solution');
+
+	await screen.getByTestId('practice-action-more').click();
+	await screen.getByTestId('practice-action-flag-bad').click();
+	expect(onaction).toHaveBeenCalledWith('flag-bad');
+
+	await screen.getByRole('textbox', { name: 'Your thinking' }).fill('Does x mean real?');
+	await expect.element(screen.getByTestId('practice-action-ask')).toBeEnabled();
+	await screen.getByTestId('practice-action-ask').click();
+	expect(onaction).toHaveBeenCalledWith('ask');
+});

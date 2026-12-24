@@ -7,7 +7,7 @@ from verstehen.teaching.questions.inputs import QUESTION_KINDS
 
 Cause = Literal["learner", "automatic", "neutral"]
 AUTOMATIC_MARKERS = ("probe-handoff", "subagent-steer", "subagent-abort")
-LEARNER_MARKERS = ("practice-thinking", "practice-next")
+LEARNER_MARKERS = ("practice-thinking", "practice-next", "practice-wrap-up")
 
 
 def input_cause(entry: Entry) -> Cause:

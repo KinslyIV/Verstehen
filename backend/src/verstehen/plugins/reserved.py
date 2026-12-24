@@ -11,6 +11,7 @@ RESERVED_TOOL_NAMES = frozenset(
         "show_image",
         "problem",
         "conclude",
+        "practice_summary",
         "research",
         "demo",
         "visual",
