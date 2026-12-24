@@ -6,6 +6,7 @@ import {
 	hasProblemPose,
 	modelSolutionForConclude,
 	pendingProblemDismissalOf,
+	practiceGraphMetaOf,
 	problemInputForConclude
 } from './state.js';
 import { ack, call, conclude, dismissed, pose, problemArguments } from './practice-fixtures.js';
@@ -57,4 +58,18 @@ test('only_a_clean_pose_ack_counts_as_a_pose', () => {
 	expect(hasProblemPose([ack('p1', 'problem', { is_error: true })])).toBe(false);
 	expect(hasProblemCall(pose())).toBe(true);
 	expect(hasProblemCall([])).toBe(false);
+});
+
+test('practice_follow_ups_keep_the_original_syllabus_objective', () => {
+	const link = { folder_id: 'course', block_id: 'optics', objective: 'Explain distortion' };
+	const meta = practiceGraphMetaOf([
+		{
+			kind: 'marker',
+			marker_type: 'graph-context',
+			content: '',
+			display: false,
+			details: { syllabus_block: link }
+		}
+	]);
+	expect(meta.syllabusBlock).toEqual(link);
 });

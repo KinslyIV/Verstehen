@@ -70,8 +70,6 @@ stale grade.
 - **Proposal cards detect staleness by structural fingerprint**: `propose_syllabus` hashes the
   folder's current syllabus structure and returns a `stale` outcome if it changed before Apply,
   instead of silently overwriting newer blocks.
-- **On-demand coverage check uses the `cheap` model slot** (`syllabusCoverage`) and invalidates
-  when blocks, objectives, manually linked concepts, or graph revision change.
 - **No exam mode, marking engine, exam generator, or mastery/recency/retention math.** Teaching and
   Practice sessions launched from a block receive the block brief and only `mark_syllabus_block_done`
   (no note-appending tool); unlinking a session revokes its brief and completion permission.
@@ -81,6 +79,28 @@ stale grade.
   `teacher/problem-first/10-planning.md`, `teacher/problem-first/20-teaching.md`) without changing
   Practice, unlinked sessions, or default first-principles composition. LearnHarness has no
   per-syllabus teaching style toggle.
+
+**[Syllabus continuity](plans/syllabus-continuity.md)**
+
+- Use existing evidence and the 64-concept limit. Include the current block and direct
+  prerequisites, coverage reasons and references to prior sessions. The tutor interprets
+  evidence without assigning new learner ratings.
+- Assess missing or outdated coverage when starting a new block or using **Learn this**.
+  Use the Cheap slot (`syllabusCoverage`). Limit automatic checks to the block and its direct
+  prerequisites. Compare assessment
+  inputs per block so unrelated graph edits leave results valid. Manual checks cover
+  the course. Failure warns and allows study to continue.
+- **Learn this** preserves the original objective across edits and cannot complete a
+  whole block. Only whole-block Teaching and Practice retain that tool.
+- **Implementation choice for review.** Use the existing `not_started` status to identify
+  a new block. Checking every new session would also spend model usage on repeat visits.
+  Resetting the status makes a block eligible again if coverage is missing or outdated.
+- **Provider consent.** Automatic checks respect background-use permission. Treating every
+  launch as explicit permission would bypass the Cheap provider switch. Learners can still
+  request a manual check when automatic use is off.
+- **Shared course evidence.** Include concepts from the course folder even when no block
+  links them. Restricting checks to explicit links would miss relevant earlier work. A new
+  concept in the same course can therefore invalidate multiple assessments.
 
 **Permanent rewind ([plan](plans/revert-chat-answers.md)):**
 

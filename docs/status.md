@@ -1,9 +1,13 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (adaptive teaching and corrections).
+> PRs. Last update: 2026-12-24 (syllabus continuity).
 
 ## Where we are
+
+- [Syllabus lessons](architecture/session.md#syllabus-launches) use prior work and direct
+  prerequisites. **Learn this** keeps its original target. Automatic coverage checks run
+  only for new blocks and targeted launches, and failures allow study to continue.
 
 - **0.4.0** includes a [sync fix](architecture/sync.md) that stops a pending sign-in from
   polling the previous server after a switch. Drawing Pad keeps the current send target across

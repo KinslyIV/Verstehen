@@ -236,6 +236,19 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   indices are exactly `1..n` (`n ≤ 26`), and its call is single-select with the same option count
   (`answeredOptionLetters`). Nothing is re-shuffled and no `optionOrder` is invented for the model.
 
+## Syllabus context
+
+The Prober, Teacher and Practice agent use the current block and its direct prerequisites.
+The brief includes available coverage reasons and references to earlier linked sessions.
+Outdated reports are historical evidence. When an earlier attempt would affect what to
+teach, the tutor can inspect it through the existing saved-session tools if enabled.
+Coverage adds no learner ratings.
+
+**Learn this** keeps the original objective in scope even when the syllabus changes. Other
+objectives give context. Only whole-block Teacher and Practice turns offer
+`mark_syllabus_block_done`. Chat can explain the distinction through
+`read_app_guide(section="syllabus")`.
+
 ## Station Practice
 
 A **station** is one node of a Teaching session's current plan. `/stations` shows each plan as a

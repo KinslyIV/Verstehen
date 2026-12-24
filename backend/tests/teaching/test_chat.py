@@ -386,6 +386,7 @@ def test_list_sessions_and_folders_and_graph_tools_and_read_session_and_guide(
                 ),
                 ("read_app_guide", {}, "t7"),
                 ("read_app_guide", {"section": "settings-prompts"}, "t8"),
+                ("read_app_guide", {"section": "syllabus"}, "t9"),
             ),
             "All inspected.",
         )
@@ -555,6 +556,10 @@ def test_list_sessions_and_folders_and_graph_tools_and_read_session_and_guide(
             assert "overview" in guide_index["sections"]
             assert "settings-prompts" in guide_index["sections"]
             assert "Settings → Prompts" in results["t8"].text
+            assert "syllabus" in guide_index["sections"]
+            assert "**Learn this**" in results["t9"].text
+            assert "cannot mark the whole block Done" in results["t9"].text
+            assert "**Check coverage**" in results["t9"].text
 
     asyncio.run(scenario())
 

@@ -154,14 +154,26 @@ def compacted_history(entries: Sequence[Entry]) -> Sequence[Entry]:
     index = kept_index(entries, marker)
     if marker is None or index <= 0:
         return entries
-    return [
-        marker,
-        *(
-            entry
-            for entry in entries[index:]
-            if entry.kind != "marker" or entry.marker_type != "compaction"
-        ),
+    retained = [
+        entry
+        for entry in entries[index:]
+        if entry.kind != "marker" or entry.marker_type != "compaction"
     ]
+    syllabus_evidence = next(
+        (
+            entry
+            for entry in entries
+            if isinstance(entry, MarkerEntry)
+            and entry.marker_type == "graph-context"
+            and isinstance(entry.details, dict)
+            and entry.details.get("syllabus_block")
+            and entry.details.get("propositions")
+        ),
+        None,
+    )
+    if syllabus_evidence is not None and syllabus_evidence not in retained:
+        return [marker, syllabus_evidence, *retained]
+    return [marker, *retained]
 
 
 def projected_context_tokens(
