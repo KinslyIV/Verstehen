@@ -1,9 +1,15 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (Teacher prompt clarity).
+> PRs. Last update: 2026-12-24 (adaptive teaching and corrections).
 
 ## Where we are
+
+- **[Phase 1](plans/adaptive-teaching-policy.md)** aligns both teaching modes around demonstrated
+  understanding, adapts Side Chat depth and Practice hints, and lets the Prober and Teacher withdraw
+  invalid assessments anywhere in the current lesson. The card preserves the original key alongside
+  the correction. Saved evidence excludes the old verdict. No migration. The next step is to evaluate
+  these teaching decisions over multiple turns before expanding Practice.
 
 - **Adaptive Teacher prompts & check craft:** Updated Verstehen's shipped `teacher/10-planning.md`,
   `teacher/20-teaching.md`, `teacher/28-predictions.md`, and `teacher/30-question-principles.md`
@@ -23,9 +29,8 @@
   with immediate same-turn replacement, a compaction-proof live ledger (`ledger.py` / `ledger.ts`)
   with a top progress strip and **Wrap up**, and the `practice_summary` recap card with one-click
   **Practice again**, **Start remedial Teach**, and **Debrief in Chat** follow-ups preserving
-  `folder_id` and `syllabus_block` links. Zero SQLite migrations; base LearnHarness Practice prompts
-  stay untouched (static `PRACTICE_V2_ADDENDUM` sits in instructions; the dynamic live ledger is
-  injected on `next`, `wrap_up`, and post-compaction messages to preserve thread reuse and caching).
+  `folder_id` and `syllabus_block` links. The static `PRACTICE_V2_ADDENDUM` sits in instructions. The dynamic ledger is
+  injected on `next`, `wrap_up`, and post-compaction messages to preserve thread reuse and caching.
   See [teaching](architecture/teaching.md) and [decisions](decisions.md).
 
 - **Persisted composer drafts:** unsent composer text, quotes, and uploaded images are saved per

@@ -87,12 +87,39 @@ export function answerForPresentation(answer: QuestionAnswer, source?: Question)
 	return projected;
 }
 
-/** Pair each answer with the call in its own batch, including reused call IDs. */
+export type AssessmentCorrection = { reason: string; correction: string };
+
+/** Pair each answer with its own call and any later correction. */
 export function answeredQuestions(entries: Entry[]) {
-	const cards = new Map<string, { answer: QuestionAnswer; source?: Question; entryId?: string }>();
+	const cards = new Map<
+		string,
+		{
+			answer: QuestionAnswer;
+			source?: Question;
+			entryId?: string;
+			correction?: AssessmentCorrection;
+		}
+	>();
 	let owner: Extract<Entry, { kind: 'assistant' }> | undefined;
 	for (const entry of entries) {
 		if (entry.kind === 'assistant') owner = entry;
+		if (
+			entry.kind === 'tool_result' &&
+			!entry.is_error &&
+			entry.tool_name === 'invalidate_assessment'
+		) {
+			const details = asObject(entry.details);
+			if (
+				details &&
+				typeof details.answer_id === 'string' &&
+				typeof details.reason === 'string' &&
+				typeof details.correction === 'string'
+			) {
+				const card = cards.get(details.answer_id);
+				if (card) card.correction = { reason: details.reason, correction: details.correction };
+			}
+			continue;
+		}
 		if (
 			entry.kind !== 'tool_result' ||
 			entry.is_error ||

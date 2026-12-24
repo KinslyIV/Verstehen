@@ -40,6 +40,7 @@ from verstehen.session.projection import (
     retry_drops,
     side_budget_retry_drops,
     to_llm_messages,
+    withdraw_live_verdict,
 )
 from verstehen.session.results import Refused
 from verstehen.session.runtime import (
@@ -130,6 +131,7 @@ from verstehen.teaching.practice.state import (
 from verstehen.teaching.practice.tools import build_practitioner, create_practice_gate
 from verstehen.teaching.prober import build_prober
 from verstehen.teaching.prompts import compose_instructions, folder_instructions_block
+from verstehen.teaching.questions.corrections import correction_tool
 from verstehen.teaching.questions.inputs import (
     DismissInput,
     QuestionAnswer,
@@ -154,6 +156,7 @@ EMPTY_LENGTH_ERROR = (
     "Lower the thinking level if supported. If Retry isn't available, send a new message to continue."
 )
 STREAMED_RESULT_TOOLS = (
+    "invalidate_assessment",
     "probe_done",
     "plan_init",
     "send_to_user",
@@ -1029,7 +1032,13 @@ class TurnService:
                 config,
                 quizzing=settings.quizzing,
                 question_pending=question_pending,
-                extra_tools=(*files, *graph_tools, *session_tools, *jobs),
+                extra_tools=(
+                    *files,
+                    *graph_tools,
+                    *session_tools,
+                    *jobs,
+                    correction_tool(state.entries),
+                ),
                 deliver_prose=needs_send_to_user(resolved.kind, resolved.pick.model),
             )
 
@@ -1107,6 +1116,7 @@ class TurnService:
             extra_tools=(
                 *files,
                 plan_tool(remember_plan, teaching_style=teaching_style),
+                correction_tool(state.entries),
                 show_image,
                 *session_tools,
                 *syllabus_tools,
@@ -1245,6 +1255,13 @@ class TurnService:
                             if isinstance(event, FunctionToolResultEvent):
                                 result = saved_tool_result(event.part)
                                 if result is not None:
+                                    if (
+                                        result.tool_name == "invalidate_assessment"
+                                        and not result.is_error
+                                    ):
+                                        withdraw_live_verdict(
+                                            history, state.entries, result
+                                        )
                                     results.append(result)
                                     completed_ids.append(result.tool_call_id)
                                     run.publish_update(reply, list(completed_ids))

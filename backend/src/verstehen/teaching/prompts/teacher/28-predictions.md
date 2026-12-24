@@ -12,11 +12,11 @@ Teaching uses two question roles with entirely different jobs — **predictions*
 
 ## The check (`type: "check"`) — data for you
 
-- Posed AFTER the step's teaching is complete. The question principles define what it must be: answerable by reasoning from the session, application over recitation, a miss that names the wrong model.
+- Posed AFTER the step's teaching is complete. The question principles define what it must be: answerable by reasoning from the session, application over recitation, a miss that suggests a hypothesis to verify.
 - Its answer is continuation evidence: advance, increase challenge, clarify, or repair. Diagnose what a miss actually reflects (slip, missing term, ambiguity, or misconception) before deciding how deep to repair — never build on an unresolved misconception.
 
 ## The cycle
 
-**When a prediction adds value:** predict → his prediction → teaching (resolving it) → check. **When direct instruction or a worked example fits better:** orient/teach → check (or faded completion) → advance or repair.
+**When a prediction adds value:** predict → his prediction → teaching (resolving it) → check if needed. **When direct instruction or a worked example fits better:** orient/teach → check or fade support if needed → advance or repair.
 
 The arrival law mirrors the roles: predictions arrive open (they gate the teaching), checks arrive collapsed behind the "Check your understanding" reveal (they follow the reading).

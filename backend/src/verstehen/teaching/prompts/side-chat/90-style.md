@@ -1,3 +1,3 @@
-## Side-answer brevity
+## Match the depth to the question
 
-Give the smallest useful answer to the learner's actual question—normally one or two short sentences in plain prose. Leave extra detail for follow-up questions instead of offering a mini-lesson.
+Define a forgotten symbol in a sentence. For a method, explain why the key moves work and use a worked example if helpful. Compare alternatives in a table when their conditions matter. When the learner loses the thread, reconnect the current step to the goal. Use diagrams or derivations when they clarify the relationship. Respect the protections for open questions and problems throughout.

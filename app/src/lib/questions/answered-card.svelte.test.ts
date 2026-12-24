@@ -162,3 +162,21 @@ test('ungraded_and_unknown_answers_stay_neutral', async () => {
 	expect(tags(unknown.container)).toEqual(['Correct answer']);
 	await expect.element(unknown.getByLabelText('Incorrect selection')).not.toBeInTheDocument();
 });
+
+test('withdrawn_recall_keeps_the_learner_response_and_labels_the_original_key', async () => {
+	const source = parseQuestionInput('recall', {
+		question: 'What is two plus two?',
+		correctAnswer: 'Five'
+	})!;
+	const screen = await render(AnsweredCard, {
+		source,
+		answer: buildAnswer(source, { text: 'I think four.' }),
+		correction: { reason: 'The key counted one extra.', correction: 'Four' }
+	});
+	await expect.element(screen.getByText('I think four.')).toBeVisible();
+	await expect.element(screen.getByText('Assessment withdrawn')).toBeVisible();
+	await expect.element(screen.getByText('Four', { exact: true })).toBeVisible();
+	await expect.element(screen.getByText('The answer:')).not.toBeInTheDocument();
+	await screen.getByText('Original answer key (withdrawn)').click();
+	await expect.element(screen.getByText('Five', { exact: true })).toBeVisible();
+});

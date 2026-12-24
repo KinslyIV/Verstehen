@@ -51,6 +51,16 @@ export function responseProse(
 				flushText();
 				items.push({ kind: 'tool-retry' });
 			}
+		} else if (part.tool_name === 'invalidate_assessment' && result) {
+			flushText();
+			const details = asObject(result.details);
+			if (typeof details?.reason === 'string' && typeof details.correction === 'string') {
+				items.push({
+					kind: 'text',
+					text: '**Assessment withdrawn**\n\n' + details.reason + '\n\n' + details.correction,
+					part: index
+				});
+			}
 		} else if (part.tool_name === 'show_image') {
 			flushText();
 			items.push({ kind: 'image', result });

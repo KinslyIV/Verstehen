@@ -84,16 +84,20 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   `TurnState.role` reads `has_probe_done(entries)`.
 - **Prompts** are composed fresh each turn: `system-prompt.md`, then the role's folder, then
   `shared/`. An override in `<data dir>/prompts/<segment>.md` applies only while its switch
-  `agent.prompts[<segment>]` is on and the file is readable. Deliberate prompt changes from LH are
-  the 5–15 node plan size and adaptive prerequisite-stopping/detour guidance in
-  `teacher/10-planning.md`, the `Both` quizzing selection guidance
-  in `shared/20-question-tools.md` (with matching wording in `teacher/10-planning.md` and
-  `prober/10-probe-doctrine.md`), and the adaptive Teacher pacing, contingent prediction, and
-  check-craft guidance in `teacher/20-teaching.md`, `teacher/28-predictions.md`, and
-  `teacher/30-question-principles.md` (coherent steps, worked-example fading, topic-shift
-  orientation, non-forced clarification turns, contingent predictions, anti-"1 + 1" checks,
-  context-aware blank `thinking` handling, and diagnostic anti-sycophancy grading). `shared/18-saved-session-evidence.md`
-  composes only while `agent.session_tools` is on.
+  `agent.prompts[<segment>]` is on and the file is readable. Both modes use demonstrated reasoning to decide
+  which consequential gaps to check. A single solution can establish multiple concepts. Keep local
+  gaps on the current node and revise the map only for a structural prerequisite. Practice escalates
+  hints as needed and requests fresh retests for assisted solutions. Side Chat matches depth to the
+  question while protecting unfinished work. See [decisions](../decisions.md#teaching-and-questions).
+  The upstream hashes and approved differences are pinned separately in the test fixtures.
+  `shared/18-saved-session-evidence.md` composes only while `agent.session_tools` is on.
+- **Assessment corrections.** Prober and Teacher can call `invalidate_assessment` with the exact
+  question, a reason and a correction. For identical questions the one-based occurrence counts
+  answered graded instances oldest first. `questions/corrections.py` resolves this against full
+  current lesson history, rejects duplicates and stores the answer entry id on the tool result.
+  The transcript joins the correction to the original card by that id. Sync and rewind use the
+  existing ordered entries. Compaction retains corrections, and saved evidence clears the verdict
+  and replaces the reveal with the correction. Chat and Side Chat receive the correction too.
 - **Saved session evidence.** While `agent.session_tools` is on (default), the prober, teacher,
   and practitioner get `query_sessions` (one read-only SQL `SELECT` over LH's `sessions`, `events`
   and `side_messages` tables) and `grep_sessions` (regex or literal search over the same rows).
@@ -190,7 +194,7 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   increment attempt or hint counters). `conclude(outcome="voided")` is the single exception to the
   pause rule, allowing an immediate same-turn replacement `problem` call; stations ignore `voided`
   alongside `dismissed`. `TurnService.turn_instructions` appends static `PRACTICE_V2_ADDENDUM` right after
-  `compose_instructions(...)` (so base LearnHarness prompt files stay verbatim and `instructions`
+  `compose_instructions(...)` (so `instructions`
   stays static for Codex/Antigravity thread reuse and prefix caching). The dynamic
   `format_practice_ledger_for_prompt(fold_practice_ledger(history))` is injected into
   `practice-next`, `practice-wrap-up`, and post-compaction `ModelRequest` messages (Chat's

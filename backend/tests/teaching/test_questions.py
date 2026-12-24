@@ -1066,6 +1066,7 @@ def test_free_recall_arms_recall_instead_of_probe_on_next_turn(tmp_path: Path):
             always_on = {
                 "ask_user_question",
                 "probe_done",
+                "invalidate_assessment",
                 "read",
                 "ls",
                 "find",
@@ -1128,5 +1129,54 @@ def test_prober_composition_uses_base_prober_and_shared_fragments(tmp_path: Path
             assert instructions == "\n\n---\n\n".join(
                 path.read_text().strip() for path in paths
             )
+
+    asyncio.run(scenario())
+
+
+def test_correction_removes_grade_before_the_next_request_in_the_same_turn(
+    tmp_path: Path,
+):
+    async def scenario():
+        requests = 0
+
+        async def stream(messages: list, info: AgentInfo):
+            nonlocal requests
+            requests += 1
+            if requests == 1:
+                yield posed(PROBE)
+            elif requests == 2:
+                yield posed(
+                    {
+                        "question": PROBE["question"],
+                        "reason": "Faulty key",
+                        "correction": "Updated explanation",
+                    },
+                    name="invalidate_assessment",
+                    call_id="correction",
+                )
+            else:
+                answers = [
+                    part.content
+                    for message in messages
+                    if isinstance(message, ModelRequest)
+                    for part in result_parts(message)
+                    if part.tool_name == "probe"
+                ]
+                content = answers[0]
+                assert isinstance(content, str)
+                assert json.loads(content)["assessment"] == "withdrawn"
+                assert "correct" not in json.loads(content)
+                yield "Updated assessment."
+
+        async with turn_service_context(
+            tmp_path, FunctionModel(stream_function=stream)
+        ) as (service, session):
+            await completed(await start(service, session))
+            state = await service.start(session, answer_input("probe-1"))
+            assert isinstance(state, TurnState) and state.run
+            await completed(state.run)
+            last = (await service.entries_store.list(session))[-1]
+            assert isinstance(last, AssistantEntry) and last.stop_reason == "stop"
+            assert requests == 3
 
     asyncio.run(scenario())

@@ -287,6 +287,7 @@ def test_probe_ack_switches_to_teacher_and_handoff_marker_is_saved_before_infere
                 assert names == {
                     "probe",
                     "probe_done",
+                    "invalidate_assessment",
                     "ask_user_question",
                     "read",
                     "ls",
@@ -310,6 +311,7 @@ def test_probe_ack_switches_to_teacher_and_handoff_marker_is_saved_before_infere
                     "quiz",
                     "ask_user_question",
                     "plan_init",
+                    "invalidate_assessment",
                     "show_image",
                     "read",
                     "ls",

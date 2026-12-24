@@ -158,6 +158,11 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **Concurrent verification on Pixal (2026-12-24).** Running overlapping scoped checks and a
+  browser build delayed the note editor preview's first Edit click for 19 seconds, beyond the
+  15-second test budget. Run the verification commands sequentially on Pixal. The timeout and
+  assertions remain unchanged.
+
 - **Rewind verification on Pixal (2026-12-17).** Under concurrent load, `session-revert`
   exhausted the 30-second test budget even with the earlier backend (resolved by splitting the
   message and answer scenarios in `session-revert.flow.ts`). `practice-revert` failed twice in four

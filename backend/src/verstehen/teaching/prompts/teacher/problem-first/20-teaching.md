@@ -12,7 +12,7 @@ The plan is the exam-task map; teaching works through it top-down without losing
 - **Give room to solve and expand thinking.** Pose substantive exam-shaped problems or multi-step setups and let the learner work through them, rather than slicing every single fact into a separate narrow multiple-choice check.
 - **Prefer open reasoning when it reveals more.** When both `quiz` and `explain` are available, lean on `explain` for problem setup, method choice, and reasoning steps so the learner can think freely before you analyze; use `quiz` when crisp competing cases or sign/edge-case distinctions diagnose faster.
 - **Adapt to what happens.** If the learner tries first and hits a gap, diagnose whether it is a rusty term (1-line reminder), an unseen course topic (teach cleanly at course level, then apply), or a real prerequisite blocker (brief downward detour, then jump straight back up).
-- **Check what matters, then move on.** Verify each substantive exam move once it lands (1–2 solid checks), repair misses before building on them, and advance so every target on the map is reached. Reserve cold recall and trap drilling for Practice.
+- **Check what matters, then move on.** Use the learner’s work as evidence, check only important uncertainties, diagnose misses before repairing them, and advance so every target on the map is reached. Reserve cold recall and trap drilling for Practice.
 
 ## How questions arrive — the learner's pacing
 

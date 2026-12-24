@@ -4,7 +4,11 @@
 	import { adaptiveQuestionLayout } from '#lib/layout/adaptive-question-layout.svelte.js';
 	import { layout } from '#lib/layout/tiers.svelte.js';
 	import { cn } from '#lib/utils.js';
-	import { answeredOptionLetters, answerForPresentation } from './answer-presentation.js';
+	import {
+		type AssessmentCorrection,
+		answeredOptionLetters,
+		answerForPresentation
+	} from './answer-presentation.js';
 	import ConfidenceRail from './confidence-rail.svelte';
 	import { questionLabel, type Question } from './question-core.js';
 	import { QuestionColumns } from './question-layout.svelte.js';
@@ -15,11 +19,13 @@
 
 	let {
 		answer: saved,
+		correction,
 		source,
 		entryId,
 		cacheId
 	}: {
 		answer: QuestionAnswer;
+		correction?: AssessmentCorrection;
 		source?: Question;
 		/** The tutor entry that asked the question, for quoting it. */
 		entryId?: string;
@@ -28,7 +34,7 @@
 	} = $props();
 	const answer = $derived(answerForPresentation(saved, source));
 	const letters = $derived(answeredOptionLetters(saved, source));
-	const quiz = $derived(answer.kind === 'quiz');
+	const quiz = $derived(answer.kind === 'quiz' && !correction);
 	const selected = $derived(new Set(answer.answers.map(({ index }) => index)));
 	const correct = $derived(new Set(answer.correct_indices ?? []));
 	const thinking = $derived(answer.thinking ?? answer.note);
@@ -107,7 +113,9 @@
 			>
 				<div class="flex items-center gap-2 text-xs font-medium text-muted-foreground select-none">
 					{label}
-					{#if quiz}
+					{#if correction}
+						<span class="rounded-md border px-1.5 py-0.5">Assessment withdrawn</span>
+					{:else if quiz}
 						<span
 							class={cn(
 								'rounded-md border px-1.5 py-0.5 text-xs',
@@ -203,7 +211,7 @@
 						images={answer.images}
 						align="start"
 					/>{/if}
-				{#if quiz && answer.confidence != null}
+				{#if answer.kind === 'quiz' && answer.confidence != null}
 					<div class="flex items-center gap-3" data-testid="answered-confidence">
 						<span class="shrink-0 text-xs font-medium text-muted-foreground select-none">
 							Your confidence
@@ -214,7 +222,7 @@
 						</span>
 					</div>
 				{/if}
-				{#if quiz && answer.dont_know}<p class="text-muted-foreground">
+				{#if answer.kind === 'quiz' && answer.dont_know}<p class="text-muted-foreground">
 						Answered “I don't know”.
 					</p>{/if}
 			</div>
@@ -232,7 +240,20 @@
 		{#if answer.references?.length}<div class="flex flex-col items-start gap-1">
 				{#each answer.references as reference, index (index)}<ReferenceCard {reference} />{/each}
 			</div>{/if}
-		{#if quiz && answer.explanation}
+		{#if correction}
+			<div class="rounded-lg bg-muted p-3" data-testid="assessment-correction">
+				<p class="mb-1 font-medium">Correction</p>
+				<ToolContent content={correction.correction} />
+				<ToolContent class="mt-1 text-muted-foreground" content={correction.reason} />
+				<details class="mt-2 text-muted-foreground">
+					<summary class="cursor-pointer text-xs">Original answer key (withdrawn)</summary>
+					{#each answer.options ?? [] as option (option.index)}
+						{#if correct.has(option.index)}<ToolContent content={option.label} />{/if}
+					{/each}
+					<ToolContent content={answer.committed ?? answer.explanation ?? ''} />
+				</details>
+			</div>
+		{:else if quiz && answer.explanation}
 			<div class="rounded-lg bg-muted/60">
 				<button
 					type="button"
@@ -255,7 +276,7 @@
 					</div>{/if}
 			</div>
 		{/if}
-		{#if answer.kind === 'explain' && answer.committed}
+		{#if !correction && answer.kind === 'explain' && answer.committed}
 			<div
 				class="rounded-lg bg-muted p-3 text-muted-foreground"
 				data-testid="answered-committed"

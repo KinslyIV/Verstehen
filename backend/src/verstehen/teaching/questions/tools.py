@@ -69,7 +69,7 @@ def quiz_description(name: str) -> str:
         f"Unlike ask_user_question (which collects preferences/decisions with no right answer), {name} always has a "
         "correct answer supplied by you, marks the learner's selection right/wrong, reveals the correct answer, and "
         "can show an explanation. Options-only: single-select or multi-select, plus an automatic 'I don't know' "
-        "choice so the learner can signal a genuine gap instead of guessing. An always-present optional thinking "
+        "choice so the learner can decline to guess without implying a gap. An always-present optional thinking "
         "field lets the learner attach his reasoning to ANY answer; it reaches you only when non-empty. "
         "No free-text answers — for non-graded questions use ask_user_question instead. "
         f"{OPTION_LETTER_DESCRIPTION} "
@@ -78,7 +78,7 @@ def quiz_description(name: str) -> str:
     if name == "quiz":
         description += (
             "Every call declares `type` — the question's role in the teaching cycle; the field's own description says when each kind fires. "
-            "Set `nodeId` (required) to the plan node this question is about — validated at call time against the session's plan map. For off-map checks use ask_user_question. "
+            "Set `nodeId` (required) to the plan node this question is about — validated at call time against the session's plan map. Use the current relevant node for minor gaps. Revise the map for structural gaps before checking. "
         )
         example = {"type": "check", "nodeId": "chain-rule", **example}
     description += (
@@ -97,7 +97,7 @@ def explain_description(name: str) -> str:
         f"answer. Unlike ask_user_question (no right answer), {name} always has one. THE COMMITMENT RULE: "
         "correctAnswer is the FULL correct answer in your own words, reasoning included, COMMITTED before he ever "
         "sees the question. When his answer returns, grade it strictly against the commitment — never revise it "
-        "after seeing his words. He sees the committed answer on submit. "
+        "after seeing his words. Credit valid alternatives. For a faulty key use invalidate_assessment. He sees the committed answer on submit. "
     )
     if name == "explain":
         description += "Set `nodeId` (required) to the plan node this question is about — validated at call time against the session's plan map. "

@@ -167,6 +167,10 @@ Frontend, `app/src/`:
 
 ## Turns on Google Antigravity
 
+A successful assessment withdrawal ends the current Antigravity reply. The next turn starts a fresh conversation. The old
+process has already seen the original verdict, while replay now preserves the response without
+that verdict.
+
 A Teaching, Practice, or Chat session whose model is Antigravity skips the Pydantic AI loop: `TurnService.run` hands the
 turn to `AgyTurn`, and `agy` runs the loop itself. Saving, `TurnEvent`s, `settle`, and compaction
 are the shared ones.
@@ -268,6 +272,10 @@ fine pointer at 768 px and wider, once there is at least one tick.
   slot), or from `claude_code_limits` for Claude Code.
 
 ## Compaction
+
+The summarizer checks the complete lesson for assessment corrections even when the answer falls
+before the cut and its withdrawal falls after it. The summary input omits the withdrawn key and
+grade. Replay includes corrections when restoring the summary or skipping an aborted tool batch.
 
 LH's compaction, ported with its constants (`teaching/compaction.py`): keep about 20,000 recent
 tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, floor 32,000.

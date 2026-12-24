@@ -1,0 +1,46 @@
+[
+	{
+		"tool_calls": [
+			{
+				"name": "probe",
+				"arguments": {
+					"question": "What is the slope of a horizontal line?",
+					"details": "Think about how its height changes.",
+					"options": [
+						{
+							"label": "Zero",
+							"value": "zero"
+						},
+						{
+							"label": "One",
+							"value": "one"
+						},
+						{
+							"label": "It depends on the height",
+							"value": "height"
+						}
+					],
+					"correctAnswer": "one",
+					"explanation": "The original key assumed a rise of one."
+				}
+			}
+		],
+		"text": "Let’s start with the slope of a straight line.",
+		"title": "Derivatives and slope"
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "invalidate_assessment",
+				"arguments": {
+					"question": "What is the slope of a horizontal line?",
+					"reason": "The key confused a horizontal line with a diagonal.",
+					"correction": "The slope is zero because the height stays constant."
+				}
+			}
+		]
+	},
+	{
+		"text": "I marked your answer incorrectly. Zero was right."
+	}
+]
