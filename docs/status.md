@@ -8,6 +8,9 @@
 - Chat now declares the fields of all twelve settings changes to Antigravity, including
   `folder_id` and `instructions`. The user still reviews and applies each proposal.
 
+- **0.4.0** includes a [sync fix](architecture/sync.md) that stops a pending sign-in from
+  polling the previous server after a switch.
+
 - **[Android APK](architecture/tooling.md)** builds a signed APK from a selected branch on demand
   without creating a tag or publishing a release. GitHub enables manual runs once the workflow
   reaches `main`.

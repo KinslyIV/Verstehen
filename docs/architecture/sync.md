@@ -150,7 +150,8 @@ content queries. Entries, side chats and usage use their existing store writers.
   token.
 - **A server switch can't mix connections.** Each configure and disconnect bumps
   `connection_generation`; install, update, server sign-in, and proxied calls take the URL, token,
-  and generation together (`capture_connection`) and stop if the generation moved.
+  and generation together (`capture_connection`) and stop if the generation moved. The sign-in
+  watcher checks again after each sleep before polling the server.
 
 ## Server setup from the laptop
 
