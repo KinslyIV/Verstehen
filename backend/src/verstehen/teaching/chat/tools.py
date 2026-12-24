@@ -19,7 +19,6 @@ from verstehen.teaching.chat.hidden_args import HIDDEN, hide_args
 from verstehen.teaching.chat.knowledge_tools import folder_paths, knowledge_tools
 from verstehen.teaching.chat.proposals import (
     MCP_UNAVAILABLE,
-    SETTINGS_CHANGE_TYPES,
     SETTINGS_CHANGES,
     LiveState,
     ProposalRefused,
@@ -72,12 +71,45 @@ PREPARE_SESSION_DESCRIPTION = (
     "card to create the clean session and start the Prober or Practitioner with opening_prompt."
 )
 PROPOSE_SETTINGS_DESCRIPTION = (
-    "Propose Verstehen settings changes on an Apply/Dismiss card; writes nothing now. "
-    "Each item requires `type` (lesson_setting, tool_setting, model_slot, prompt_text, "
-    "prompt_switch, folder_instructions, mcp_add_server, mcp_edit_server, "
-    "mcp_tool_selection, terminal_appearance, math_symbol_set, math_symbol_remove) plus "
-    "that type's fields from the instructions. One invalid item refuses the whole call."
+    "Show an Apply/Dismiss card. Use each type's fields from the instructions."
 )
+STRING_LIST = {"type": "array", "items": {"type": "string"}}
+CHANGE_FIELDS = {
+    "type": {"type": "string"},
+    "setting": {"type": "string"},
+    "value": {"type": ["boolean", "integer", "string", "null"]},
+    "slot": {"type": "string"},
+    "account": {"type": "string"},
+    "model": {"type": "string"},
+    "thinking_level": {"type": ["string", "null"]},
+    "path": {"type": "string"},
+    "text": {"type": "string"},
+    "enabled": {"type": "boolean"},
+    "folder_id": {"type": "string"},
+    "instructions": {"type": "string"},
+    "name": {"type": "string"},
+    "command": {"type": ["string", "null"]},
+    "args": {**STRING_LIST, "type": ["array", "null"]},
+    "env": {"type": ["object", "null"]},
+    "server_id": {"type": "string"},
+    "agent": {"type": "string"},
+    "tools": STRING_LIST,
+    "font_family": {"type": ["string", "null"]},
+    "font_size": {"type": ["integer", "null"]},
+    "ligatures": {"type": ["boolean", "null"]},
+    "colors": {
+        "type": ["object", "null"],
+        "properties": {
+            "background": {"type": "string"},
+            "foreground": {"type": "string"},
+            "cursor": {"type": "string"},
+            "selection_background": {"type": "string"},
+            "palette": STRING_LIST,
+        },
+    },
+    "latex": {"type": "string"},
+    "aliases": STRING_LIST,
+}
 READ_MCP_SERVERS_DESCRIPTION = (
     "Read the saved MCP servers (desktop app only): id, name, command, arguments "
     f"(secret values show as {HIDDEN}), environment variable names (never their values), "
@@ -387,28 +419,16 @@ async def chat_tools(
             list[dict[str, Any]],
             Field(
                 min_length=1,
-                description="Change objects for one card; each requires `type` plus that type's fields.",
                 json_schema_extra={
                     "items": {
                         "type": "object",
-                        "properties": {
-                            "type": {
-                                "type": "string",
-                                "enum": list(SETTINGS_CHANGE_TYPES),
-                            }
-                        },
+                        "properties": CHANGE_FIELDS,
                         "required": ["type"],
                     }
                 },
             ),
         ],
-        summary: Annotated[
-            str,
-            Field(
-                min_length=1,
-                description="One short sentence telling the learner what the changes do and why.",
-            ),
-        ],
+        summary: Annotated[str, Field(min_length=1)],
     ) -> ToolReturn[str]:
         if not summary.strip():
             raise ToolFailed("summary must be a non-empty string.")

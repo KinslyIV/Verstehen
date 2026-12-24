@@ -164,6 +164,13 @@ def test_a_turn_saves_replies_tool_results_and_usage(tmp_path: Path, fake_agy):
                 discovered["initialized"]["result"]["protocolVersion"] == "2025-11-25"
             )
             assert "prepare_session" in discovered["tools"]
+            [schema] = discovered["settings_schemas"]
+            fields = schema["properties"]["items"]["items"]["properties"]
+            assert (
+                fields["folder_id"]["type"]
+                == fields["instructions"]["type"]
+                == "string"
+            )
 
     asyncio.run(scenario())
 

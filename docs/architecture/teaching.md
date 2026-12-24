@@ -151,7 +151,10 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   unnumbered so `FRAGMENT_RE` ignores it while PyInstaller collects it and `self_check.py` verifies
   both numbered `chat/*.md` fragments and `guide.md`.
 - **Settings proposals**: `propose_settings_change`
-  writes nothing. It refuses changes outside the allowlist in code, validates the rest against the
+  writes nothing. The compact tool schema lists the fields across all change types so clients
+  that reject undeclared fields can submit them. Chat's tool instructions list the allowed types
+  and their fields. The backend checks each item against its specific model, refuses changes
+  outside the allowlist, validates the rest against the
   live settings, saved catalog, prompt fragments, folder organization, and MCP servers, and returns `{summary, items}`
   as the tool result's metadata (streamed live), each item with its `change`, a `snapshot` of what
   it replaces, and a card `preview`. `folder_instructions` proposes setting, updating, or clearing a

@@ -283,6 +283,11 @@ class Agent:
                 discovery=discovery,
                 initialized=initialized,
                 tools=sorted(self.tools),
+                settings_schemas=[
+                    tool["inputSchema"]
+                    for tool in listed["result"]["tools"]
+                    if tool["name"] == "propose_settings_change"
+                ],
             )
         send(
             {

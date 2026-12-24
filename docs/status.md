@@ -1,9 +1,12 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (syllabus continuity).
+> PRs. Last update: 2026-12-24 (Chat settings proposals).
 
 ## Where we are
+
+- Chat now declares the fields of all twelve settings changes to Antigravity, including
+  `folder_id` and `instructions`. The user still reviews and applies each proposal.
 
 - [Syllabus lessons](architecture/session.md#syllabus-launches) use prior work and direct
   prerequisites. **Learn this** keeps its original target. Automatic coverage checks run
