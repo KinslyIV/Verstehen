@@ -1,9 +1,15 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (Chat settings proposals).
+> PRs. Last update: 2026-12-24 (Phone Side chat stacking and dock submit arrow).
 
 ## Where we are
+
+- Phone right-panel screens (Side chat, Plan, Jobs) now isolate and hide the mounted lesson
+  underneath and stack above its floating `z-20` dock/composer (with bottom safe-area padding), so
+  the lesson composer and question dock no longer cover Side chat on phones. Question and practice
+  dock footers now use the compact arrow submit button (`ArrowUp`) so the attach, model, and submit
+  controls stay on one row on phones.
 
 - Chat now declares the fields of all twelve settings changes to Antigravity, including
   `folder_id` and `instructions`. The user still reviews and applies each proposal.

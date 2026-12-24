@@ -49,4 +49,26 @@ test('mobile-lesson-turn', async ({ page }) => {
 		.boundingBox())!;
 	expect(composer.y + composer.height).toBeLessThanOrEqual(780);
 	await page.screenshot({ path: test.info().outputPath('turn.png'), animations: 'disabled' });
+
+	await page.getByRole('button', { name: 'Side chat', exact: true }).tap();
+	const sideScreen = page.getByTestId('phone-tab-screen');
+	const sideInput = page.getByTestId('side-thread-input');
+	await expect(sideScreen).toBeVisible();
+	await expect(sideInput).toBeVisible();
+	const sideBox = (await sideInput.boundingBox())!;
+	expect(sideBox.y + sideBox.height).toBeLessThanOrEqual(780);
+	const sideHitInside = await page.evaluate(
+		({ x, y }) => {
+			const screen = document.querySelector('[data-testid="phone-tab-screen"]');
+			const hit = document.elementFromPoint(x, y);
+			return !!screen && !!hit && screen.contains(hit);
+		},
+		{ x: sideBox.x + sideBox.width / 2, y: sideBox.y + sideBox.height / 2 }
+	);
+	expect(sideHitInside).toBe(true);
+	await sideInput.tap();
+	await sideInput.fill('What does instantaneous mean?');
+	await page.screenshot({ path: test.info().outputPath('side-chat.png'), animations: 'disabled' });
+	await page.getByTestId('phone-lesson').tap();
+	await expect(sideScreen).toBeHidden();
 });

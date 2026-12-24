@@ -807,14 +807,14 @@
 					{@render topNotices()}
 					<div class="relative min-h-0 flex-1">
 						<div
-							class={cn('h-full', shownMainTab && 'hidden')}
+							class={cn('h-full', shownPhoneTab && 'invisible isolate', shownMainTab && 'hidden')}
 							inert={shownPhoneTab || shownMainTab ? true : undefined}
 						>
 							{@render children()}
 						</div>
 						{#if shownPhoneTab}
 							<section
-								class="absolute inset-0 z-10 flex flex-col bg-background"
+								class="absolute inset-0 z-30 flex flex-col bg-background pb-(--safe-bottom)"
 								aria-label={shownPhoneLabel}
 								data-testid="phone-tab-screen"
 							>
