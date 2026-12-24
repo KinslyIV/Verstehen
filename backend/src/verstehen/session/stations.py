@@ -149,7 +149,7 @@ def _choice[T](value: JsonValue, allowed: tuple[T, ...]) -> T | None:
 def practice_attempts(
     session_id: str, entries: Sequence[Entry], nodes: Sequence[GraphNode]
 ) -> list[PracticeAttempt]:
-    """The concluded problems of one practice session, from its deciding entries; dismissed ones are left out."""
+    """The concluded problems of one practice session, from its deciding entries; dismissed and voided ones are left out."""
     calls: dict[str, tuple[str, ToolCallPart]] = {}
     posed: tuple[str, dict[str, JsonValue], list[str]] | None = None
     attempts: list[PracticeAttempt] = []

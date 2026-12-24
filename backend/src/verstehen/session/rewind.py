@@ -34,7 +34,12 @@ from verstehen.store.sync import SyncChange, incoming_rewinds
 from verstehen.teaching.practice.state import pending_problem_dismissal_of
 from verstehen.teaching.questions.inputs import QUESTION_KINDS
 
-LEARNER_MARKERS = ("practice-thinking", "practice-next", "problem-dismissed")
+LEARNER_MARKERS = (
+    "practice-thinking",
+    "practice-next",
+    "practice-wrap-up",
+    "problem-dismissed",
+)
 
 
 class RewindTarget(BaseModel):

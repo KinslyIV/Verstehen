@@ -14,6 +14,7 @@ from verstehen.store.sync_log import append_sync_log
 BlockPriority = Literal["high", "medium", "low"]
 BlockStatus = Literal["not_started", "in_progress", "done", "skipped"]
 CoverageStatus = Literal["covered", "partial", "missing"]
+TeachingStyle = Literal["first_principles", "problem_first"]
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -35,6 +36,7 @@ def _check_iso_date(value: str | None) -> str | None:
 class SyllabusBlockLink(BaseModel):
     folder_id: str = Field(min_length=1)
     block_id: str = Field(min_length=1)
+    objective: str | None = None
 
 
 class ObjectiveCoverage(BaseModel):
@@ -48,6 +50,7 @@ class BlockCoverage(BaseModel):
     status: CoverageStatus
     reason: str
     objectives: list[ObjectiveCoverage] = Field(default_factory=list)
+    input_fingerprint: str | None = None
 
 
 class CoverageReport(BaseModel):
@@ -185,6 +188,7 @@ class FolderSyllabus(BaseModel):
     title: str = Field(min_length=1)
     description: str | None = None
     exam_date: str | None = None
+    teaching_style: TeachingStyle = "first_principles"
     blocks: list[SyllabusBlock] = Field(default_factory=list)
     coverage: CoverageReport | None = None
 
@@ -205,32 +209,11 @@ class SyllabusRecord(BaseModel):
     updated_at: str
 
 
-def coverage_fingerprint(syllabus: FolderSyllabus, graph_revision: int) -> str:
-    """Hash the syllabus structure, linked concepts, and graph revision for staleness checks."""
-    canonical = {
-        "graph_revision": graph_revision,
-        "blocks": [
-            {
-                "id": block.id,
-                "title": block.title,
-                "sources": block.sources,
-                "objectives": block.objectives,
-                "optional": block.optional,
-                "depends_on": block.depends_on,
-                "concept_ids": sorted(set(block.concept_ids)),
-            }
-            for block in syllabus.blocks
-        ],
-    }
-    encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
-    return sha256(encoded).hexdigest()
-
-
 def syllabus_structure_fingerprint(syllabus: FolderSyllabus | None) -> str:
     """Hash the structural state of a folder's syllabus so outdated proposals are detected."""
     if syllabus is None:
         return "none"
-    canonical = {
+    canonical: dict[str, object] = {
         "title": syllabus.title,
         "description": syllabus.description,
         "exam_date": syllabus.exam_date,
@@ -238,6 +221,8 @@ def syllabus_structure_fingerprint(syllabus: FolderSyllabus | None) -> str:
             {"id": block.id, **block_structure(block)} for block in syllabus.blocks
         ],
     }
+    if syllabus.teaching_style != "first_principles":
+        canonical["teaching_style"] = syllabus.teaching_style
     encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
     return sha256(encoded).hexdigest()
 
@@ -278,6 +263,7 @@ def merge_syllabus_proposal(
     title: str,
     description: str | None,
     exam_date: str | None,
+    teaching_style: TeachingStyle | None = None,
     blocks: Sequence[SyllabusBlock | ProposedSyllabusBlock],
 ) -> FolderSyllabus:
     """Apply a proposed syllabus while preserving status and links for matching block IDs."""
@@ -302,10 +288,18 @@ def merge_syllabus_proposal(
                 concept_ids=list(prev.concept_ids) if prev is not None else [],
             )
         )
+    resolved_style: TeachingStyle = (
+        teaching_style
+        if teaching_style is not None
+        else existing.teaching_style
+        if existing is not None
+        else "first_principles"
+    )
     return FolderSyllabus(
         title=title,
         description=description,
         exam_date=exam_date,
+        teaching_style=resolved_style,
         blocks=merged,
         coverage=existing.coverage if existing is not None else None,
     )
@@ -486,12 +480,7 @@ class SyllabiStore:
     ) -> tuple[bool, FolderSyllabus | R]:
         """Read, transform, and persist one folder syllabus inside a single transaction."""
         async with self.database.transaction() as connection:
-            async with connection.execute(
-                "SELECT payload FROM folder_syllabi WHERE folder_id = ?",
-                (folder_id,),
-            ) as cursor:
-                row = await cursor.fetchone()
-            existing = FolderSyllabus.model_validate_json(row[0]) if row else None
+            existing = await self.get_in_transaction(connection, folder_id)
             outcome = transform(existing)
             if not isinstance(outcome, FolderSyllabus):
                 return False, outcome
@@ -499,6 +488,51 @@ class SyllabiStore:
                 connection, folder_id, outcome, log_sync=log_sync
             )
             return saved, outcome
+
+    async def get_in_transaction(
+        self, connection: Connection, folder_id: str
+    ) -> FolderSyllabus | None:
+        async with connection.execute(
+            "SELECT payload FROM folder_syllabi WHERE folder_id = ?", (folder_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return FolderSyllabus.model_validate_json(row[0]) if row else None
+
+    async def link_session_in_transaction(
+        self,
+        connection: Connection,
+        folder_id: str,
+        block_id: str,
+        session_id: str,
+    ) -> bool:
+        """Append a created session to a syllabus block inside the caller's transaction."""
+        async with connection.execute(
+            "SELECT payload FROM folder_syllabi WHERE folder_id = ?",
+            (folder_id,),
+        ) as cursor:
+            row = await cursor.fetchone()
+        if row is None:
+            return False
+        existing = FolderSyllabus.model_validate_json(row[0])
+        idx = next(
+            (i for i, block in enumerate(existing.blocks) if block.id == block_id),
+            None,
+        )
+        if idx is None or session_id in existing.blocks[idx].session_ids:
+            return False
+        blocks = list(existing.blocks)
+        block = blocks[idx]
+        next_status: BlockStatus = (
+            "in_progress" if block.status == "not_started" else block.status
+        )
+        blocks[idx] = block.model_copy(
+            update={
+                "session_ids": [*block.session_ids, session_id],
+                "status": next_status,
+            }
+        )
+        updated = existing.model_copy(update={"blocks": blocks})
+        return await self.save_in_transaction(connection, folder_id, updated)
 
     async def delete(self, folder_id: str, *, log_sync: bool = True) -> bool:
         async with self.database.transaction() as connection:

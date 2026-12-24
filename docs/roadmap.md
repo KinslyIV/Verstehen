@@ -158,6 +158,27 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **0.4.0 release checks (2026-12-24).** A rotated Drawing Pad link could reload an older send
+  target before the tablet saved a new choice. Reconnect keeps the active target. On macOS,
+  the signed image could still be busy after the smoke test. Detach now retries with backoff.
+  A pending layout change with nothing to restore could block the question dock from preserving
+  the current paragraph on resize. Only focus or a reading anchor reserves that restoration.
+
+- **Codex races fixed for 0.4.0 (2026-12-24).** The client now waits for process exit before
+  dropping the process. CI caught a late cleanup callback on startup rejection. The reader now
+  unregisters the server before returning. In 6 of 80 parallel mock requests Codex 0.177.3 sent
+  the tool request before response completion. The contract test checks both observed orders
+  and the call IDs.
+
+- **Fixed for 0.4.0 (2026-12-24).** A server switch during the sign-in watcher's sleep could
+  send one more poll to the old server. The watcher now checks the connection again on waking.
+  The regression test waits for tunnel cleanup before checking the request log.
+
+- **Concurrent verification on Pixal (2026-12-24).** Running overlapping scoped checks and a
+  browser build delayed the note editor preview's first Edit click for 19 seconds, beyond the
+  15-second test budget. Run the verification commands sequentially on Pixal. The timeout and
+  assertions remain unchanged.
+
 - **Rewind verification on Pixal (2026-12-17).** Under concurrent load, `session-revert`
   exhausted the 30-second test budget even with the earlier backend (resolved by splitting the
   message and answer scenarios in `session-revert.flow.ts`). `practice-revert` failed twice in four

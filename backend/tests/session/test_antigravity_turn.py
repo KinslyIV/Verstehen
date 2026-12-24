@@ -164,6 +164,13 @@ def test_a_turn_saves_replies_tool_results_and_usage(tmp_path: Path, fake_agy):
                 discovered["initialized"]["result"]["protocolVersion"] == "2025-11-25"
             )
             assert "prepare_session" in discovered["tools"]
+            [schema] = discovered["settings_schemas"]
+            fields = schema["properties"]["items"]["items"]["properties"]
+            assert (
+                fields["folder_id"]["type"]
+                == fields["instructions"]["type"]
+                == "string"
+            )
 
     asyncio.run(scenario())
 
@@ -749,6 +756,27 @@ def test_context_size_is_published_before_message_end(
             assert reply.usage.output_tokens == (7 if with_usage else 0)
             saved = (await entries(app, session_id))[-1]
             assert saved.usage == reply.usage
+
+    asyncio.run(scenario())
+
+
+def test_turn_cache_tokens_do_not_inflate_reply_context_size(tmp_path: Path, fake_agy):
+    async def scenario():
+        async with running_app(
+            tmp_path,
+            fake_agy("--cache-read-tokens", "500", "--cache-write-tokens", "40"),
+        ) as app:
+            session_id = await new_chat(app)
+            await say(app, session_id, f"SAY {LONG}")
+            saved = (await entries(app, session_id))[-1]
+            assert isinstance(saved, AssistantEntry) and saved.usage is not None
+            assert saved.usage.context_tokens == 31
+            assert saved.usage.cache_read_tokens == 0
+            assert saved.usage.cache_write_tokens == 0
+            records = await app.state.turn_service.usage_store.list(session_id)
+            assert len(records) == 1
+            assert records[0].cache_read_tokens == 500
+            assert records[0].cache_write_tokens == 40
 
     asyncio.run(scenario())
 

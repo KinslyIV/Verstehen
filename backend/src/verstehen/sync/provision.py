@@ -1648,6 +1648,8 @@ class ServerOAuthService:
                 async with asyncio.timeout(self.max_wait_seconds):
                     while sync_service.connection_generation == snapshot.generation:
                         await asyncio.sleep(self.poll_interval)
+                        if sync_service.connection_generation != snapshot.generation:
+                            break
                         try:
                             status = await self.server_proxy.get_chatgpt_sign_in(
                                 sign_in_id, snapshot=snapshot

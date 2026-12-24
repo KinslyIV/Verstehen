@@ -167,14 +167,15 @@ class CompactionService:
                         entry
                         for entry in span
                         if entry.kind != "marker" or entry.marker_type != "compaction"
-                    ]
+                    ],
+                    lesson=entries,
                 )
                 transcript = (
                     "[SYSTEM NOTE — prior compaction summary, still authoritative where not superseded]\n"
                     f"{prior_summary}\n\n{history}"
                 )
             else:
-                transcript = serialize_for_summary(span)
+                transcript = serialize_for_summary(span, lesson=entries)
             prompt = compaction_prompt(transcript, plan_tree_text(entries))
             response = await resolved.model.request(
                 [

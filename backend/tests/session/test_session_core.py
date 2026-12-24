@@ -405,3 +405,26 @@ def test_delete_reports_an_unknown_session(tmp_path: Path):
             assert await sessions_store.delete(session.id) is False
 
     asyncio.run(run())
+
+
+def test_archiving_persists_and_keeps_updated_at(tmp_path: Path):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            sessions_store = SessionsStore(database)
+            session = await sessions_store.create("First")
+            assert session.archived is False
+
+            archived = await sessions_store.update(session.id, archived=True)
+            assert archived is not None
+            assert archived.archived is True
+            assert archived.updated_at == session.updated_at
+            saved = await sessions_store.get(session.id)
+            assert saved is not None and saved.archived is True
+
+            restored = await sessions_store.update(session.id, archived=False)
+            assert restored is not None
+            assert restored.archived is False
+            assert restored.updated_at == session.updated_at
+
+    asyncio.run(run())

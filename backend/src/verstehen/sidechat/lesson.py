@@ -14,15 +14,21 @@ from verstehen.store.entries import (
 )
 from verstehen.teaching.compaction import active_compaction, kept_index
 from verstehen.teaching.practice.schemas import (
+    ACTION_LABELS,
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
 )
 from verstehen.teaching.practice.state import (
     active_problem_of,
     model_solution_for_conclude,
+    thinking_action,
     thinking_notes,
 )
 from verstehen.teaching.prose import teacher_prose
+from verstehen.teaching.questions.corrections import (
+    assessment_corrections,
+    without_verdict,
+)
 from verstehen.teaching.questions.inputs import (
     OPTION_LETTERS,
     QuestionAnswer,
@@ -247,7 +253,11 @@ def problem_markdown(part: ToolCallPart | None, *, is_open: bool) -> str | None:
 
 
 def practice_thinking_markdown(entry: MarkerEntry) -> str | None:
+    action = thinking_action(entry)
     notes = thinking_notes(entry)
+    if action is not None:
+        heading = f"### Learner ({ACTION_LABELS[action]})"
+        return f"{heading}\n\n{notes}" if notes else heading
     return f"### Learner (notes on the problem)\n\n{notes}" if notes else None
 
 
@@ -266,6 +276,8 @@ def concluded_markdown(
     outcome = outcome.strip() if isinstance(outcome, str) else ""
     if outcome == "dismissed":
         return "### Concluded\n\nThe learner skipped this problem."
+    if outcome == "voided":
+        return "### Concluded\n\nProblem voided and replaced."
     verdict = arguments.get("verdict")
     verdict = verdict.strip() if isinstance(verdict, str) else ""
     label = f"**{outcome_label(outcome)}.**" if outcome else "**Concluded.**"
@@ -316,6 +328,7 @@ def _render_lesson_slice(
     open_problem_id: str | None,
 ) -> list[str]:
     blocks: list[str] = []
+    corrections = assessment_corrections(entries)
     for index, entry in enumerate(entries[start:], start):
         if entry.kind == "user" and (entry.text.strip() or entry.images):
             text = format_user_entry_text(entry, include_image_note=True).strip()
@@ -338,8 +351,12 @@ def _render_lesson_slice(
         elif entry.kind == "tool_result" and not entry.is_error:
             call = calls.get(entry.tool_call_id)
             if entry.tool_name in QUESTION_SCHEMAS:
+                if entry.entry_id in corrections:
+                    entry = without_verdict(entry)
                 if text := answered_question_markdown(entry, answered_calls.get(index)):
                     blocks.append(text)
+            elif entry.tool_name == "invalidate_assessment":
+                blocks.append(entry.text)
             elif entry.tool_name == PRACTICE_PROBLEM_TOOL:
                 if text := problem_markdown(
                     call, is_open=entry.tool_call_id == open_problem_id
@@ -360,6 +377,7 @@ def side_chat_lesson_document(entries: Sequence[Entry]) -> str:
     else:
         start = 0
     calls, answered_calls, open_questions, open_problem_id = _lesson_state(entries)
+    blocks.extend(assessment_corrections(entries[:start]).values())
     for entry in entries[:start]:
         if entry.kind == "assistant":
             for part in entry.parts:

@@ -14,6 +14,39 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Manual Android builds.** Signed APK artifacts expire after one day instead of using the repository
+default. This limits how long anyone signed in to GitHub can download a development build from the
+public repository. A missed download requires a fresh run.
+
+**[Assessment corrections](plans/adaptive-teaching-policy.md).** The tool identifies the question by
+its exact text, with an occurrence number when text repeats. This avoids exposing internal entry ids
+in every prompt. The model must repeat the wording faithfully. The saved correction uses the answer
+entry id so repeated provider call ids cannot redirect it. The in-process loop removes the grade before
+the next model request. Antigravity cannot edit a running conversation, so a successful correction
+ends the reply and the next turn starts fresh. This can cost more context than continuing with a
+stale grade.
+
+**Practice v2 Core ([plan](plans/practice-v2-core.md)):**
+
+- **Dock action buttons, `voided` replacement, live ledger, progress strip, and `practice_summary`
+  recap card** extend LearnHarness's Practice flow with zero SQLite migrations. The static `PRACTICE_V2_ADDENDUM` sits inside Practice instructions right after
+  `compose_instructions(...)` (before attached files, folder instructions, and syllabus block).
+- **Live practice ledger injected in messages (`next`, `wrap_up`, and post-compaction), not system
+  instructions.** Alternative: append the dynamic ledger to `turn_instructions(...)` on every turn.
+  Consequence: keeping `instructions` byte-for-byte static preserves Codex and Antigravity
+  single-thread reuse and prompt prefix caching, while delivering the authoritative full-session
+  ledger at problem selection, wrap-up, and compaction boundaries.
+- **`conclude(outcome="voided")` is the single exception to the pause law**, allowing an immediate
+  same-turn replacement `problem` call without waiting for `[NEXT PROBLEM]`. Station Practice
+  ignores `voided` alongside `dismissed`.
+- **Dock actions:** visible **Hint** (draft-preserving: keeps text draft while sending attached
+  images/quotes once), **Ask** (requires non-empty text, clears on send), and a `⋯` menu (**Show
+  solution**, **Easier**, **Flag bad question**, all clickable with empty or non-empty text).
+- **Wrap-up follow-ups** (**Practice again**, **Start remedial Teach**, **Debrief in Chat**)
+  inherit the parent Practice session's `folder_id` (now exposed on `SessionSnapshot` /
+  `SessionDetail`) and `syllabus_block` link (appending created sessions into `block.session_ids`
+  when present), falling back to the top level if the folder was deleted.
+
 **Workspace UX ([walkthrough](plans/workspace-ux.md))**
 
 - The user delegated the interaction design. The new session screen groups the mode and input
@@ -37,11 +70,37 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Proposal cards detect staleness by structural fingerprint**: `propose_syllabus` hashes the
   folder's current syllabus structure and returns a `stale` outcome if it changed before Apply,
   instead of silently overwriting newer blocks.
-- **On-demand coverage check uses the `cheap` model slot** (`syllabusCoverage`) and invalidates
-  when blocks, objectives, manually linked concepts, or graph revision change.
 - **No exam mode, marking engine, exam generator, or mastery/recency/retention math.** Teaching and
   Practice sessions launched from a block receive the block brief and only `mark_syllabus_block_done`
   (no note-appending tool); unlinking a session revokes its brief and completion permission.
+- **Optional `teaching_style` (`first_principles` default, or `problem_first`)** on `FolderSyllabus`
+  switches linked Teaching sessions' Prober and Teacher prompts to top-down exam-prep fragments
+  (`prober/problem-first/10-probe-doctrine.md`, `teacher/problem-first/05-method.md`,
+  `teacher/problem-first/10-planning.md`, `teacher/problem-first/20-teaching.md`) without changing
+  Practice, unlinked sessions, or default first-principles composition. LearnHarness has no
+  per-syllabus teaching style toggle.
+
+**[Syllabus continuity](plans/syllabus-continuity.md)**
+
+- Use existing evidence and the 64-concept limit. Include the current block and direct
+  prerequisites, coverage reasons and references to prior sessions. The tutor interprets
+  evidence without assigning new learner ratings.
+- Assess missing or outdated coverage when starting a new block or using **Learn this**.
+  Use the Cheap slot (`syllabusCoverage`). Limit automatic checks to the block and its direct
+  prerequisites. Compare assessment
+  inputs per block so unrelated graph edits leave results valid. Manual checks cover
+  the course. Failure warns and allows study to continue.
+- **Learn this** preserves the original objective across edits and cannot complete a
+  whole block. Only whole-block Teaching and Practice retain that tool.
+- **Implementation choice for review.** Use the existing `not_started` status to identify
+  a new block. Checking every new session would also spend model usage on repeat visits.
+  Resetting the status makes a block eligible again if coverage is missing or outdated.
+- **Provider consent.** Automatic checks respect background-use permission. Treating every
+  launch as explicit permission would bypass the Cheap provider switch. Learners can still
+  request a manual check when automatic use is off.
+- **Shared course evidence.** Include concepts from the course folder even when no block
+  links them. Restricting checks to explicit links would miss relevant earlier work. A new
+  concept in the same course can therefore invalidate multiple assessments.
 
 **Permanent rewind ([plan](plans/revert-chat-answers.md)):**
 
@@ -483,11 +542,31 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **Session stats show per-turn cache hit rate** alongside steps and plan cost in the Turns
   popover whenever the session has positive cache reads or a turn wrote cache; LH reports only a
   session-wide rate.
+- **Persisted composer drafts.** Unsent composer text, quotes, and uploaded images are saved per
+  session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
+  capped at 100 entries) across lesson switches and app restarts, and cleared on send or session
+  delete. LearnHarness keeps composer drafts in memory only.
 
 ### Teaching and questions
 
 - **Plans have 5–15 nodes.** The planning prompt (`teacher/10-planning.md`) is changed to match
   `plan_init`'s bound.
+- **[Adaptive teaching](plans/adaptive-teaching-policy.md).** LearnHarness asks for one step per
+  plan node, caveat-free foundations and a prediction and check cycle. Both Verstehen teaching modes
+  accept demonstrated reasoning across multiple moves. Check consequential gaps, keep conditions on
+  laws, demonstrate unfamiliar procedures and fade support. Explain transitions and define notation.
+  Interpret silence and uncertainty in context. Keep checks collapsed and predictions open. Assess
+  minor gaps on the current relevant node and change the map only for structural gaps. LearnHarness
+  routes off-map checks to `ask_user_question`, which we reserve for ungraded decisions.
+- **Withdraw invalid assessments.** LearnHarness commits to its answer before the learner responds.
+  We retain that commitment and add a separate justified withdrawal for any answered graded question
+  in this lesson, including an earlier probe. Preserve the learner's response and original key.
+  Exclude the invalid verdict from subsequent assessments, including saved session evidence.
+  Equivalent valid answers deserve credit without withdrawing a sound key.
+- **Practice hints.** LearnHarness can keep giving minimal nudges indefinitely after a wrong claim.
+  Increase assistance when the same obstacle persists, demonstrate only the blocked operation if
+  needed, and return the next decision to the learner. Request a fresh retest for assisted solves.
+  The learner controls when to reveal the whole solution.
 - **Quizzing offers `Both` (`choice`, `free`, or `both`, defaulting to `choice`).** LearnHarness
   arms only one quizzing tool at a time (multiple choice or free recall). Choosing **Both** in
   Settings → Lesson → Quizzing arms both `probe` + `recall` for the Prober and `quiz` + `explain`
@@ -550,6 +629,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat
+
+- **Answer depth follows the question.** LearnHarness defaults to one or two sentences. Use a short
+  definition for notation and allow comparisons, diagrams and worked examples when necessary.
+  The learner still owns the reasoning on an open question or problem.
 
 - **Base and Style are editable in Settings → Prompts → Side Chat.** LearnHarness's per-segment
   editor leaves them out. Verstehen uses its existing file overrides and activation switches.
@@ -775,11 +858,13 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 ### Frontend
 
-- **Archive on this device** removes a session from the regular list and hides its pin.
-  LearnHarness has no equivalent sidebar archive. A manual, reversible local action keeps
-  the learner in control and avoids a sync protocol change. Search includes archived matches.
-  Restore brings back the folder placement and any pin. Archive never cancels a turn, closes
-  a terminal, dismisses a question, or removes session, syllabus or graph data.
+- **Archive** removes a session from the regular sidebar list and hides its local pin.
+  LearnHarness has no equivalent sidebar archive. Stored on the `sessions` row (`archived`,
+  migration `0032_session_archived.sql`) so archive and restore sync across devices via the
+  existing last-writer-wins session row, while pinned shortcuts stay device-local. Search includes
+  archived matches. Restore brings back the folder placement and any local pin. Archive never
+  cancels a turn, closes a terminal, dismisses a question, or removes session, syllabus or graph
+  data.
 - **Shift+Tab** cycles thinking levels in the lesson composer and in question and practice
   editors. LearnHarness handles it from any focus. Restricting the shortcut lets people
   move backwards through sidebar and panel controls without changing the model setting.

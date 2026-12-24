@@ -4,6 +4,62 @@ import { asObject } from '#lib/questions/question-input.js';
 
 export const PROBLEM_TOOL = 'problem';
 export const CONCLUDE_TOOL = 'conclude';
+export const PRACTICE_SUMMARY_TOOL = 'practice_summary';
+
+export type PracticeAction = 'submit' | 'ask' | 'hint' | 'show-solution' | 'step-down' | 'flag-bad';
+
+export type ExplicitPracticeAction = Exclude<PracticeAction, 'submit'>;
+
+export const PRACTICE_ACTION_LABELS: Record<ExplicitPracticeAction, string> = {
+	ask: 'Clarifying question',
+	hint: 'Hint request',
+	'show-solution': 'Show solution',
+	'step-down': 'Easier problem',
+	'flag-bad': 'Flagged bad question'
+};
+
+export function thinkingActionOf(details: unknown): ExplicitPracticeAction | undefined {
+	const raw = asObject(details)?.action;
+	return typeof raw === 'string' && raw in PRACTICE_ACTION_LABELS
+		? (raw as ExplicitPracticeAction)
+		: undefined;
+}
+
+export interface PracticeGraphMeta {
+	propositions: { id: string; name: string; statement: string }[];
+	syllabusBlock?: { folder_id: string; block_id: string; objective?: string };
+}
+
+/** Read picked propositions and any syllabus block link from the session's opening graph-context marker. */
+export function practiceGraphMetaOf(entries: Entry[]): PracticeGraphMeta {
+	for (const entry of entries) {
+		if (entry.kind !== 'marker' || entry.marker_type !== 'graph-context') continue;
+		const details = asObject(entry.details);
+		const rawProps = Array.isArray(details?.propositions) ? details.propositions : [];
+		const propositions = rawProps.flatMap((item) => {
+			const pick = asObject(item);
+			return typeof pick?.id === 'string' &&
+				typeof pick.name === 'string' &&
+				typeof pick.statement === 'string'
+				? [{ id: pick.id, name: pick.name, statement: pick.statement }]
+				: [];
+		});
+		const rawBlock = asObject(details?.syllabus_block);
+		const syllabusBlock =
+			typeof rawBlock?.folder_id === 'string' &&
+			rawBlock.folder_id &&
+			typeof rawBlock?.block_id === 'string' &&
+			rawBlock.block_id
+				? {
+						folder_id: rawBlock.folder_id,
+						block_id: rawBlock.block_id,
+						...(typeof rawBlock.objective === 'string' ? { objective: rawBlock.objective } : {})
+					}
+				: undefined;
+		return { propositions, ...(syllabusBlock ? { syllabusBlock } : {}) };
+	}
+	return { propositions: [] };
+}
 
 export interface ActiveProblem {
 	toolCallId: string;

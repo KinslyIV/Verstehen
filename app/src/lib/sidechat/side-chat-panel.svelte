@@ -179,7 +179,7 @@
 					{feed.pendingQuote}
 				</blockquote>{/if}
 			<InputGroup.Root
-				class="rounded-xl border-input bg-card p-2 shadow-none focus-within:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:ring-0"
+				class="rounded-xl border-input bg-card p-2 shadow-none focus-within:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:border-ring/70 has-[[data-slot=input-group-control]:focus-visible]:ring-0 dark:bg-card"
 				onpaste={(event) => pasteImages(event, attach, (message) => (images.notice = message))}
 				ondragover={dragOverFiles}
 				ondrop={(event) => dropFiles(event, attach)}

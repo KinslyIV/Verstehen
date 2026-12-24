@@ -15,9 +15,28 @@ function targetLabel(target) {
 	return 'composer';
 }
 
+const HOST_STORAGE_KEY = 'verstehen-drawing-pad-host';
+
+function readSavedHost() {
+	try {
+		return window.localStorage.getItem(HOST_STORAGE_KEY) || '';
+	} catch {
+		return '';
+	}
+}
+
+function writeSavedHost(host) {
+	try {
+		if (host) window.localStorage.setItem(HOST_STORAGE_KEY, host);
+	} catch {
+		// Ignore storage errors in restricted environments.
+	}
+}
+
 export function activate(ctx) {
 	let activeDialog = null;
 	let dialogRefresh = null;
+	const inFlight = new Set();
 
 	ctx.app.registerDrawingPadSender(async (item) => {
 		const result = await ctx.backend.push_to_pad(item);
@@ -25,9 +44,10 @@ export function activate(ctx) {
 		return { clients: result.clients };
 	});
 
-	ctx.onNotification('drawing-received', async (payload) => {
+	async function handleDrawing(payload) {
 		const id = payload && typeof payload.id === 'string' ? payload.id : '';
-		if (!id) return;
+		if (!id || inFlight.has(id)) return;
+		inFlight.add(id);
 		try {
 			const drawing = await ctx.backend.get_drawing(id);
 			if (!drawing || drawing.error || typeof drawing.base64 !== 'string') {
@@ -63,6 +83,26 @@ export function activate(ctx) {
 			} catch {
 				// Ignore ack failures when the plugin is shutting down.
 			}
+		} finally {
+			inFlight.delete(id);
+		}
+	}
+
+	ctx.onNotification('drawing-received', handleDrawing);
+
+	ctx.onNotification('pad-clients-changed', () => {
+		if (dialogRefresh) dialogRefresh(null, false, true);
+	});
+
+	ctx.onResync(async () => {
+		try {
+			const pending = await ctx.backend.list_pending();
+			if (!Array.isArray(pending)) return;
+			for (const item of pending) {
+				void handleDrawing(item);
+			}
+		} catch {
+			// Ignore resync errors while plugin is stopping.
 		}
 	});
 
@@ -104,6 +144,7 @@ export function activate(ctx) {
 
 		let currentHost = '';
 		let currentUrl = '';
+		let pinnedMessage = null;
 
 		function setStatus(text, isError = false) {
 			statusEl.textContent = text;
@@ -113,6 +154,7 @@ export function activate(ctx) {
 		function render(state, overrideMessage = null) {
 			currentHost = state.host;
 			currentUrl = state.url;
+			if (overrideMessage) pinnedMessage = overrideMessage;
 			qrWrap.innerHTML = state.qrSvg;
 			urlInput.value = state.url;
 			hostWrap.hidden = !state.hosts || state.hosts.length <= 1;
@@ -120,18 +162,24 @@ export function activate(ctx) {
 			for (const host of state.hosts || []) {
 				hostSelect.add(new Option(host, host, host === state.host, host === state.host));
 			}
-			if (overrideMessage) {
-				setStatus(overrideMessage);
+			const message = overrideMessage || pinnedMessage;
+			if (message) {
+				setStatus(message);
 			} else if (!state.assetsBuilt) {
 				setStatus('Drawing pad web assets are not built yet.', true);
 			} else if (state.portWarning) {
 				setStatus(state.portWarning, true);
-			} else if (state.receivedCount > 0) {
-				setStatus(
-					`Listening on port ${state.port} · ${state.receivedCount} drawing${state.receivedCount === 1 ? '' : 's'} received.`
-				);
 			} else {
-				setStatus(`Listening on port ${state.port} · Waiting for a drawing…`);
+				const parts = [`Listening on port ${state.port}`];
+				if (state.connectedPads > 0) {
+					parts.push(`${state.connectedPads} pad${state.connectedPads === 1 ? '' : 's'} connected`);
+				}
+				if (state.receivedCount > 0) {
+					parts.push(`${state.receivedCount} drawing${state.receivedCount === 1 ? '' : 's'} received`);
+				} else if (!state.connectedPads) {
+					parts.push('Waiting for a drawing…');
+				}
+				setStatus(parts.join(' · '));
 			}
 			hintEl.hidden = !state.port;
 			hintEl.textContent = state.port
@@ -150,6 +198,7 @@ export function activate(ctx) {
 		}
 
 		hostSelect.addEventListener('change', () => {
+			writeSavedHost(hostSelect.value);
 			void load(hostSelect.value);
 		});
 
@@ -184,13 +233,19 @@ export function activate(ctx) {
 			ctx.app.openSettings();
 		});
 
-		dialogRefresh = (message, isError = false) => {
+		dialogRefresh = (message, isError = false, preservePinned = false) => {
 			if (signal.aborted) return;
-			if (isError) setStatus(message, true);
-			else void load(currentHost || undefined, message);
+			if (isError && message) {
+				pinnedMessage = null;
+				setStatus(message, true);
+			} else if (preservePinned) {
+				if (!pinnedMessage) void load(currentHost || undefined, null);
+			} else {
+				void load(currentHost || undefined, message);
+			}
 		};
 
-		void load();
+		void load(readSavedHost() || undefined);
 		return () => {
 			dialogRefresh = null;
 		};
@@ -280,6 +335,7 @@ export function activate(ctx) {
 					if (result.error) {
 						setStatus(result.error, true);
 					} else {
+						if (hostInput.value.trim()) writeSavedHost(hostInput.value.trim());
 						setStatus(`Saved. Server listening on port ${result.status.port}.`);
 					}
 				} catch (error) {

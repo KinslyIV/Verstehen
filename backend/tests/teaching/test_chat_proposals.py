@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from hashlib import sha256
 from pathlib import Path
 
+import jsonschema
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelRequest
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -24,7 +25,7 @@ from verstehen.store.graph import MAX_FOLDER_INSTRUCTIONS, SourceFolder
 from verstehen.store.plugins import PluginsStore
 from verstehen.store.settings import ModelPick
 from verstehen.teaching.chat import ChatAccountCatalog, ChatCatalogModel
-from verstehen.teaching.chat.proposals import find_executable
+from verstehen.teaching.chat.proposals import SETTINGS_CHANGES, find_executable
 from verstehen.teaching.prompts import source_text
 
 PLUGIN_ID = "mcp-servers"
@@ -1252,20 +1253,49 @@ def test_folder_instructions_proposals_validate_normalize_and_reject_conflicts(
     refused(duplicate, "another item already changes this")
 
 
-def test_propose_settings_change_tool_definition_stays_compact(tmp_path: Path):
-    async def scenario() -> tuple[int, int, dict]:
+def test_settings_tool_declares_every_change_field_within_budget(tmp_path: Path):
+    async def scenario() -> tuple[str, dict]:
         model, _ = scripted_stream("Done.")
         async with proposal_context(tmp_path, model) as service:
             assert service.build_chat_tools is not None
             tools = await service.build_chat_tools()
             tool = next(t for t in tools if t.name == "propose_settings_change")
-            desc = tool.tool_def.description or ""
-            schema = tool.tool_def.parameters_json_schema
-            return len(desc), len(json.dumps(schema)), schema
+            return tool.tool_def.description or "", tool.tool_def.parameters_json_schema
 
-    desc_len, schema_len, schema = asyncio.run(scenario())
-    assert desc_len + schema_len < 1_500
-    assert (
-        "folder_instructions"
-        in schema["properties"]["items"]["items"]["properties"]["type"]["enum"]
-    )
+    description, schema = asyncio.run(scenario())
+    item = schema["properties"]["items"]["items"]
+    fields = item["properties"]
+    accepted = SETTINGS_CHANGES.json_schema()
+    variants = accepted["items"]["discriminator"]["mapping"]
+    instructions = source_text("chat/10-tools.md")
+    assert item["required"] == ["type"]
+    for kind, ref in variants.items():
+        assert f"`{kind}`" in instructions
+        change = accepted["$defs"][ref.split("/")[-1]]
+        assert change["properties"].keys() <= fields.keys()
+    examples = [
+        {
+            "type": "folder_instructions",
+            "folder_id": "physics",
+            "instructions": "Use SI.",
+        },
+        {
+            "type": "model_slot",
+            "slot": "cheap",
+            "account": "fake",
+            "model": "fake",
+            "thinking_level": None,
+        },
+        {
+            "type": "mcp_edit_server",
+            "server_id": "zotero",
+            "command": "server",
+            "args": None,
+            "env": None,
+        },
+        {"type": "terminal_appearance", "font_size": 14, "colors": None},
+        {"type": "lesson_setting", "setting": "compaction_limit", "value": None},
+    ]
+    SETTINGS_CHANGES.validate_python(examples)
+    jsonschema.validate({"summary": "Update settings", "items": examples}, schema)
+    assert len(description) + len(json.dumps(schema)) < 1_500

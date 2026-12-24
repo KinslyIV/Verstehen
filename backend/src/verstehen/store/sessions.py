@@ -29,6 +29,7 @@ class Session(BaseModel):
     model_account: str | None = None
     model_id: str | None = None
     thinking_level: ThinkingLevel | None = None
+    archived: bool = Field(default_factory=lambda: False)
 
     @property
     def model_pick(self) -> ModelPick | None:
@@ -46,7 +47,7 @@ IMAGE_HASH = re.compile(r"[0-9a-f]{64}")
 
 async def insert_session(connection: Connection, session: Session) -> None:
     await connection.execute(
-        "INSERT INTO sessions (id, title, kind, created_at, updated_at, model_account, model_id, thinking_level) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO sessions (id, title, kind, created_at, updated_at, model_account, model_id, thinking_level, archived) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             session.id,
             session.title,
@@ -56,6 +57,7 @@ async def insert_session(connection: Connection, session: Session) -> None:
             session.model_account,
             session.model_id,
             session.thinking_level,
+            int(session.archived),
         ),
     )
 
@@ -121,7 +123,7 @@ class SessionsStore:
         async with self.database.read() as connection:
             async with connection.execute(
                 "SELECT s.id, s.title, s.kind, s.created_at, s.updated_at, "
-                "s.model_account, s.model_id, s.thinking_level "
+                "s.model_account, s.model_id, s.thinking_level, s.archived "
                 "FROM session_create_requests r "
                 "JOIN sessions s ON s.id = r.session_id "
                 "WHERE r.request_id = ?",
@@ -135,7 +137,7 @@ class SessionsStore:
     async def get(self, session_id: str) -> Session | None:
         async with self.database.read() as connection:
             async with connection.execute(
-                "SELECT id, title, kind, created_at, updated_at, model_account, model_id, thinking_level FROM sessions WHERE id = ?",
+                "SELECT id, title, kind, created_at, updated_at, model_account, model_id, thinking_level, archived FROM sessions WHERE id = ?",
                 (session_id,),
             ) as cursor:
                 row = await cursor.fetchone()
@@ -148,7 +150,7 @@ class SessionsStore:
     async def list(self) -> List[Session]:
         async with self.database.read() as connection:
             async with connection.execute(
-                "SELECT id, title, kind, created_at, updated_at, model_account, model_id, thinking_level FROM sessions ORDER BY updated_at DESC"
+                "SELECT id, title, kind, created_at, updated_at, model_account, model_id, thinking_level, archived FROM sessions ORDER BY updated_at DESC"
             ) as cursor:
                 return [
                     Session.model_validate(dict(zip(Session.model_fields, row)))
@@ -168,9 +170,10 @@ class SessionsStore:
         *,
         title: str | None = None,
         pick: ModelPick | None = None,
+        archived: bool | None = None,
         while_entry: str | None = None,
     ) -> Session | None:
-        fields: dict[str, str | None] = {}
+        fields: dict[str, str | int | None] = {}
         if title is not None:
             title = title.strip()
             if not title:
@@ -182,8 +185,10 @@ class SessionsStore:
                 model_id=pick.model,
                 thinking_level=pick.thinking_level,
             )
+        if archived is not None:
+            fields["archived"] = int(archived)
         if not fields:
-            raise ValueError("Session update needs a title or a model")
+            raise ValueError("Session update needs a title, model, or archived state")
         assignments = ", ".join(f"{field} = ?" for field in fields)
         columns = ", ".join(Session.model_fields)
         async with self.database.transaction() as connection:

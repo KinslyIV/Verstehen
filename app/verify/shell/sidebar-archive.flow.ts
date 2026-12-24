@@ -64,7 +64,7 @@ test('sidebar-archive', async ({ page, request }) => {
 	const pin = pinnedSection.getByTestId(`sidebar-row-pinned:${algebra}`);
 	await pin.hover();
 	await pin.getByTestId('session-row-menu').click();
-	await page.getByRole('menuitem', { name: 'Archive on this device' }).click();
+	await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
 	await expect(algebraTreeRow).toHaveCount(0);
 	await expect(pinnedSection).toHaveCount(0);
 	await page.reload();

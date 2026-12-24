@@ -43,6 +43,15 @@ Open the knowledge graph from **Knowledge graph** in the left sidebar (`/graph`)
 - **Canvas & folder filter**: Drag nodes with live physics, search nodes, adjust display/physics sliders under the gear menu, or filter visible clusters by folder using the top-left funnel button (**Show folders**).
 - **Chains table & picks**: Click **Chains** on `/graph` (or **Choose from graph** on `/session/new`) to browse propositions grouped by source and folder, reorganize sources, delete nodes/sources, or pick propositions to seed a new Teaching or Practice session with a **Graph context** card.
 
+## syllabus
+
+Open a folder's menu and choose **Syllabus**. Select a block in **Graph** or **List** to see its sources, objectives, linked sessions and concepts.
+
+- **Start Lesson** and **Start Practice** create a new linked session for the whole block and send the opening message automatically. The Teacher or Practice agent can mark the block Done after addressing its objectives. You can also change the status yourself.
+- **Learn this** appears beside a partial or missing objective. It immediately starts a linked Teaching session focused on that objective and any necessary prerequisites. The original target survives syllabus edits. Other objectives are background. This session cannot mark the whole block Done.
+- The tutor gets linked concepts and reasoning chains from the block and its direct prerequisites, with up to 64 concepts in total. It can use coverage explanations and look up earlier linked work when session tools are enabled. Coverage describes what the graph contains. The tutor uses your actual work to decide where to begin.
+- Starting a block marked **Not started** or clicking **Learn this** automatically checks missing or outdated coverage for that block and its direct prerequisites using the Cheap model when its provider allows background use. Reading or continuing an existing session does not run that check. If it fails, you can still study. Use **Check coverage** on the syllabus to retry for the entire course.
+
 ## station-practice
 
 Open **Station Practice** in the left sidebar (`/stations`) to practice a lesson plan step by step:

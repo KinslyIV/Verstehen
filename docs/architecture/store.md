@@ -15,7 +15,7 @@ LearnHarness spec: [storage and events](../learnharness/storage-and-events.md).
 | `atomic.py` | `atomic_write`: replace a file from a flushed temporary file in the same directory; shared by synced image blobs, prompt writes and rollback |
 | `database.py` | `Database`: one aiosqlite connection (WAL, foreign keys) behind one asyncio lock; `transaction()` (BEGIN, commit, rollback on any exception) and `read()` |
 | `migrate.py`, `migration_files.py`, `migrations/*.sql`, `migrations.lock` | the migration runner; numbered `NNNN_name.sql` files; SHA-256 lock entries that `make check` verifies |
-| `entries.py` | the entry models (`UserEntry` (with optional `references: list[Reference]`, a `FileReference` or `LessonReference`, omitted when empty), `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
+| `entries.py` | the entry models (`UserEntry` (with optional `references: list[Reference]`, a `FileReference` or `LessonReference`, omitted when empty), `AssistantEntry`, `ToolResultEntry`, `MarkerEntry`) and `EntriesStore` (append-only; `append_compaction` saves a checkpoint with its usage; `coverage_entries` selects assistant replies, prose deliveries and assessment corrections for extraction, `list` reads a whole transcript, `since_last_assistant` and `tail` read only a window of it) |
 | `model_identity.py` | `ModelIdentity`: provider and requested model id shared by projection and token estimates; no Pydantic AI dependency |
 | `sessions.py` | `Session` and `SessionsStore` (including image references for deletion) |
 | `settings.py` | the typed `Settings` model and `SettingsStore` (`read` and `write` for settings, `read_models`, `read_compaction_limit` and `read_agent` for individual typed values, `read_notes_dir` and `set_notes_dir` for the local, never-synced notes folder, `get` and `set` for prompt switches) |
@@ -105,6 +105,14 @@ a `read` attachment can also be GIF or WebP; learner uploads are normalized PNG 
 `<data dir>/credentials.json`, prompt overrides in `<data dir>/prompts/`, the log at
 `<data dir>/logs/verstehen.log` (up to 5 MiB, plus three rotated backups), and downloaded demo
 browsers in `<data dir>/browsers/`.
+
+## Syllabus coverage
+
+Per-block coverage travels in the existing synced folder syllabus payload. A partial check
+preserves the other blocks' assessments. Validity depends on the assessed block and course
+graph inputs, so changing an unrelated part of the graph does not trigger a new assessment.
+The session link stores the original target independently of the mutable objective list.
+Existing links without an objective retain whole-block behavior.
 
 ## Learner message images
 

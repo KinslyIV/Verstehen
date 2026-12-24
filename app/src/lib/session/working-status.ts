@@ -35,6 +35,7 @@ const TOOL_LABELS: Record<string, string> = {
 	ask_user_question: 'Preparing question…',
 	problem: 'Preparing problem…',
 	conclude: 'Wrapping up problem…',
+	practice_summary: 'Writing practice recap…',
 	show_image: 'Preparing image…',
 	research: 'Starting research…',
 	pdf: 'Reading PDF…',

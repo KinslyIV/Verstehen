@@ -36,9 +36,40 @@ body,
 }
 
 .pad-brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
 	font-size: 0.875rem;
 	font-weight: 600;
 	white-space: nowrap;
+}
+
+.pad-conn-dot {
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 9999px;
+	flex-shrink: 0;
+	background: #71717a;
+}
+
+.pad-conn-connected {
+	background: #22c55e;
+}
+
+.pad-conn-connecting,
+.pad-conn-reconnecting {
+	background: #f59e0b;
+}
+
+.pad-conn-expired,
+.pad-conn-offline {
+	background: #ef4444;
+}
+
+.pad-btn-warn {
+	color: #fde68a;
+	border-color: #92400e;
+	background: #451a03;
 }
 
 .pad-status {
@@ -112,6 +143,8 @@ body,
 	bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
 	left: 50%;
 	transform: translateX(-50%);
+	width: max-content;
+	max-width: calc(100vw - 1.5rem);
 	z-index: 30;
 	display: flex;
 	flex-direction: column;
@@ -133,13 +166,64 @@ body,
 .pad-floating-pill {
 	display: flex;
 	align-items: center;
-	gap: 0.45rem;
-	padding: 0.3rem;
+	justify-content: center;
+	flex-wrap: wrap;
+	max-width: calc(100vw - 1.5rem);
+	gap: 0.4rem;
+	padding: 0.35rem 0.45rem;
 	background: rgba(20, 20, 22, 0.92);
 	border: 1px solid #3f3f46;
 	border-radius: 0.625rem;
 	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
 	pointer-events: auto;
+}
+
+.pad-modal-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	background: rgba(9, 9, 11, 0.65);
+	display: grid;
+	place-items: center;
+	padding: 1rem;
+}
+
+.pad-modal {
+	width: min(26rem, 100%);
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding: 1rem 1.1rem;
+	background: #141416;
+	color: #f4f4f5;
+	border: 1px solid #27272a;
+	border-radius: 0.75rem;
+	box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+.pad-modal-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem;
+}
+
+.pad-modal-copy {
+	margin: 0;
+	font-size: 0.8125rem;
+	line-height: 1.45;
+	color: #a1a1aa;
+}
+
+.pad-modal-form {
+	display: flex;
+	gap: 0.5rem;
+}
+
+.pad-modal-error {
+	margin: 0;
+	font-size: 0.8125rem;
+	color: #f87171;
 }
 
 .pad-drawer-backdrop {
@@ -272,6 +356,12 @@ body,
 	display: flex;
 	gap: 0.4rem;
 	flex-wrap: wrap;
+}
+
+@media (max-width: 960px) {
+	.pad-floating {
+		bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+	}
 }
 
 @media (max-width: 640px) {

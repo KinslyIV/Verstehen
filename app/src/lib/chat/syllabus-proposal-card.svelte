@@ -98,6 +98,14 @@
 					Exam: {formatShortDate(proposal.exam_date) ?? proposal.exam_date}
 				</span>
 			{/if}
+			{#if proposal.teaching_style === 'problem_first'}
+				<span
+					data-testid="syllabus-proposal-teaching-style"
+					class="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 font-medium text-primary"
+				>
+					Problem-first
+				</span>
+			{/if}
 			<span class="px-1 tabular-nums">
 				{proposal.blocks.length}
 				{proposal.blocks.length === 1 ? 'block' : 'blocks'}

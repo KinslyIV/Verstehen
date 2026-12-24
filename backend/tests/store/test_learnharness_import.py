@@ -987,7 +987,11 @@ async def migration_count(database) -> int:
 
 
 async def session_titles(database) -> list[str]:
-    return [session.title for session in await SessionsStore(database).list()]
+    async with database.read() as connection:
+        async with connection.execute(
+            "SELECT title FROM sessions ORDER BY updated_at DESC"
+        ) as cursor:
+            return [row[0] for row in await cursor.fetchall()]
 
 
 def test_confirmation_other_than_replace_aborts(tmp_path: Path):

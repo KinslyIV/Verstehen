@@ -330,7 +330,10 @@ def test_pushed_figures_reach_every_open_pad_until_the_link_is_rotated(tmp_path:
                     assert await _next_item(pad) == {**MERMAID_ITEM, "id": 3}
                 await service.call(PLUGIN_ID, "rotate_token", None)
                 for pad in pads:
-                    assert [line async for line in pad if line] == []
+                    assert [line async for line in pad if line] == [
+                        "event: expired",
+                        "data: {}",
+                    ]
             after = await service.call(PLUGIN_ID, "push_to_pad", IMAGE_ITEM)
             assert after == {"ok": True, "clients": 0}
 
@@ -534,5 +537,85 @@ def test_saved_drawings_crud_and_validation(tmp_path: Path):
             assert (
                 await client.delete(f"/api/drawings/{drawing_id}", headers=headers)
             ).status_code == 404
+
+    asyncio.run(asyncio.wait_for(scenario(), 20))
+
+
+def test_token_persists_across_restarts_and_api_rejects_unauthenticated_calls(
+    tmp_path: Path,
+):
+    async def scenario():
+        async with _running_pad(tmp_path, []) as (service, client, first_token):
+            token_file = tmp_path / "plugins" / PLUGIN_ID / "data" / "token.json"
+            assert token_file.is_file()
+            assert (token_file.stat().st_mode & 0o777) == 0o600
+
+            health = await client.get("/api/health", params={"token": first_token})
+            assert health.status_code == 200
+            assert "set-cookie" not in health.headers
+
+            assert (await client.get("/api/health")).status_code == 403
+            assert (await client.get("/api/state")).status_code == 403
+
+            rotated = await service.call(PLUGIN_ID, "rotate_token", None)
+            assert isinstance(rotated, dict)
+            rotated_token = str(rotated["url"]).split("token=", 1)[1]
+            assert rotated_token != first_token
+            assert (
+                await client.get("/api/health", params={"token": first_token})
+            ).status_code == 403
+            assert (
+                await client.get("/api/health", params={"token": rotated_token})
+            ).status_code == 200
+
+        async with _running_pad(tmp_path, []) as (_service, _client, restarted_token):
+            assert restarted_token == rotated_token
+
+    asyncio.run(asyncio.wait_for(scenario(), 20))
+
+
+def test_list_pending_and_connected_pads_status(tmp_path: Path):
+    async def scenario():
+        events: list[tuple[str, str, Any]] = []
+        async with _running_pad(tmp_path, events) as (service, client, token):
+            status_idle = await service.call(PLUGIN_ID, "status", None)
+            assert isinstance(status_idle, dict) and status_idle["connectedPads"] == 0
+
+            async with client.stream(
+                "GET", "/api/events", params={"token": token}
+            ) as pad:
+                lines = pad.aiter_lines()
+                assert await anext(lines) == ": connected"
+                status_live = await service.call(PLUGIN_ID, "status", None)
+                assert (
+                    isinstance(status_live, dict) and status_live["connectedPads"] == 1
+                )
+
+                send_task = asyncio.create_task(
+                    client.post(
+                        "/api/send",
+                        headers={"X-Drawing-Pad-Token": token},
+                        content=TINY_PNG,
+                    )
+                )
+                while not any(topic == "drawing-received" for _, topic, _ in events):
+                    await asyncio.sleep(0.01)
+                drawing_events = [
+                    data for _, topic, data in events if topic == "drawing-received"
+                ]
+                pending = await service.call(PLUGIN_ID, "list_pending", None)
+                assert isinstance(pending, list) and len(pending) == 1
+                first_pending = pending[0]
+                assert isinstance(first_pending, dict)
+                drawing_id = str(first_pending["id"])
+                assert drawing_id == drawing_events[0]["id"]
+
+                await service.call(
+                    PLUGIN_ID,
+                    "ack_drawing",
+                    {"id": drawing_id, "ok": True, "target": "composer"},
+                )
+                assert (await send_task).status_code == 200
+                assert await service.call(PLUGIN_ID, "list_pending", None) == []
 
     asyncio.run(asyncio.wait_for(scenario(), 20))

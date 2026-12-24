@@ -19,48 +19,21 @@ from verstehen.teaching.prompts import (
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
-def test_copied_prompt_tree_matches_learnharness_apart_from_approved_planning_lines():
+def test_copied_prompt_tree_matches_learnharness_apart_from_approved_edits():
     expected = json.loads((FIXTURES / "lh-prompt-hashes.json").read_text())
     actual = {}
     for path in PROMPTS_DIR.rglob("*.md"):
-        if path.relative_to(PROMPTS_DIR).parts[0] in ("chat", "code", "extraction"):
+        rel = path.relative_to(PROMPTS_DIR)
+        if (
+            rel.parts[0] in ("chat", "code", "extraction")
+            or "problem-first" in rel.parts
+        ):
             continue
-        text = path.read_text()
-        if path.name == "10-planning.md":
-            text = (
-                text.replace(
-                    "one reasoning step per node.",
-                    "a single node may take one step or five.",
-                )
-                .replace(
-                    "- 5–15 nodes: compress to what the path genuinely needs — wrong is never fine. What keeps a map readable is correct structure: find the unconditional truths underneath and hang everything off those.",
-                    "- No size ceiling: as many nodes as the subject genuinely needs — elaborate is fine, wrong is not. What keeps a map readable isn't compression, it's correct structure: find the unconditional truths underneath and hang everything off those.",
-                )
-                .replace(
-                    "Keep it to 5–15 nodes.",
-                    "Size itself is free: the map is as elaborate as the subject needs.",
-                )
-                .replace(
-                    "`quiz`, `explain`, or either when both are available;",
-                    "the quizzing tool is one of `quiz` or `explain` depending on the mechanic the learner chose;",
-                )
-            )
-        elif path.name == "10-probe-doctrine.md":
-            text = text.replace(
-                "available quizzing tool(s)",
-                "available quizzing tool",
-            )
-        elif path.name == "20-question-tools.md":
-            text = text.replace(
-                "Two instruments. Graded quizzing (multiple choice, free recall, or both — depending on the quizzing mechanic the learner chose) for questions with a known correct answer; `ask_user_question` for everything else. Each tool's own description carries its mechanics — read it before first use. What the questions should BE is here.\n\n"
-                "### Choosing between multiple choice and free recall\n\n"
-                "When both tools are available (`probe` and `recall`, or `quiz` and `explain`), pick the format that best matches what you want from the learner. Use **multiple choice** (`probe` / `quiz`) when a small set of crisp, competing candidates or diagnostic misconceptions separates mental models cleanly (predicting a direction, sign, outcome, or distinguishing cases) and quick selection is enough. Use **free recall** (`recall` / `explain`) when you want the learner to generate the answer without cues — explaining *why*, constructing a step, stating a mechanism in their own words, or whenever showing options would give the answer away.",
-                "Two instruments. The quiz tool (its exact name depends on the quizzing mechanic the learner chose — multiple choice or free recall) for questions with a known correct answer; `ask_user_question` for everything else. Each tool's own description carries its mechanics — read it before first use. What the questions should BE is here.",
-            )
-        actual[path.relative_to(PROMPTS_DIR).as_posix()] = hashlib.sha256(
-            text.encode()
-        ).hexdigest()
-    assert actual == expected
+        actual[rel.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    approved = json.loads((FIXTURES / "approved-prompt-hashes.json").read_text())
+    assert approved.keys() <= expected.keys()
+    assert all(expected[name] != digest for name, digest in approved.items())
+    assert actual == expected | approved
     assert not (PROMPTS_DIR / "README.md").exists()
 
 
@@ -316,5 +289,105 @@ def test_practice_prompt_overrides_replace_or_drop_segments(tmp_path: Path):
             assert (
                 PROMPTS_DIR / "shared" / "15-accuracy.md"
             ).read_text().strip() in practice
+
+    asyncio.run(run())
+
+
+def test_problem_first_composition_swaps_only_prober_and_teacher_fragments(
+    tmp_path: Path,
+):
+    async def run():
+        async with open_database(tmp_path / "test.db") as database:
+            await migrate(database)
+            settings_store = SettingsStore(database)
+            lock = asyncio.Lock()
+
+            teacher_default = await compose_instructions(
+                settings_store, tmp_path, "teacher", lock
+            )
+            teacher_pf = await compose_instructions(
+                settings_store,
+                tmp_path,
+                "teacher",
+                lock,
+                teaching_style="problem_first",
+            )
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/05-method.md"
+            ).read_text().strip() in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/10-planning.md"
+            ).read_text().strip() in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/20-teaching.md"
+            ).read_text().strip() in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/05-method.md"
+            ).read_text().strip() not in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/10-planning.md"
+            ).read_text().strip() not in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/20-teaching.md"
+            ).read_text().strip() not in teacher_pf
+            assert (
+                PROMPTS_DIR / "teacher/28-predictions.md"
+            ).read_text().strip() in teacher_pf
+            assert teacher_pf != teacher_default
+
+            # Explicit first_principles matches default byte-for-byte.
+            assert (
+                await compose_instructions(
+                    settings_store,
+                    tmp_path,
+                    "teacher",
+                    lock,
+                    teaching_style="first_principles",
+                )
+                == teacher_default
+            )
+
+            prober_pf = await compose_instructions(
+                settings_store,
+                tmp_path,
+                "prober",
+                lock,
+                teaching_style="problem_first",
+            )
+            assert (
+                PROMPTS_DIR / "prober/problem-first/10-probe-doctrine.md"
+            ).read_text().strip() in prober_pf
+            assert (
+                PROMPTS_DIR / "prober/10-probe-doctrine.md"
+            ).read_text().strip() not in prober_pf
+
+            # Practice ignores teaching_style.
+            assert await compose_instructions(
+                settings_store,
+                tmp_path,
+                "practice",
+                lock,
+                teaching_style="problem_first",
+            ) == await compose_instructions(settings_store, tmp_path, "practice", lock)
+
+            # First-principles overrides do not clobber problem-first fragments.
+            override = tmp_path / "prompts/teacher/05-method.md"
+            override.parent.mkdir(parents=True)
+            override.write_text("FIRST PRINCIPLES OVERRIDE")
+            await settings_store.set("agent.prompts", {"teacher/05-method.md": True})
+            assert "FIRST PRINCIPLES OVERRIDE" in await compose_instructions(
+                settings_store, tmp_path, "teacher", lock
+            )
+            teacher_pf_with_override = await compose_instructions(
+                settings_store,
+                tmp_path,
+                "teacher",
+                lock,
+                teaching_style="problem_first",
+            )
+            assert "FIRST PRINCIPLES OVERRIDE" not in teacher_pf_with_override
+            assert (
+                PROMPTS_DIR / "teacher/problem-first/05-method.md"
+            ).read_text().strip() in teacher_pf_with_override
 
     asyncio.run(run())

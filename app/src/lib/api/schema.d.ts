@@ -2527,6 +2527,8 @@ export interface components {
 			reason: string;
 			/** Objectives */
 			objectives?: components['schemas']['ObjectiveCoverage'][];
+			/** Input Fingerprint */
+			input_fingerprint?: string | null;
 		};
 		/** BrowserDownloadProgress */
 		BrowserDownloadProgress: {
@@ -2870,6 +2872,12 @@ export interface components {
 			description?: string | null;
 			/** Exam Date */
 			exam_date?: string | null;
+			/**
+			 * Teaching Style
+			 * @default first_principles
+			 * @enum {string}
+			 */
+			teaching_style: 'first_principles' | 'problem_first';
 			/** Blocks */
 			blocks?: components['schemas']['SyllabusBlockView'][];
 			coverage?: components['schemas']['CoverageReport'] | null;
@@ -2911,6 +2919,8 @@ export interface components {
 			name: string;
 			/** Statement */
 			statement: string;
+			/** Origins */
+			origins?: string[] | null;
 		};
 		/** GraphCostSummary */
 		GraphCostSummary: {
@@ -3357,6 +3367,7 @@ export interface components {
 				| 'plan-block'
 				| 'practice-thinking'
 				| 'practice-next'
+				| 'practice-wrap-up'
 				| 'problem-dismissed'
 				| 'compaction'
 				| 'side-question'
@@ -4164,6 +4175,8 @@ export interface components {
 		Renamed: {
 			/** Title */
 			title: string;
+			/** Archived */
+			archived?: boolean;
 		};
 		/** ResolvedConcept */
 		ResolvedConcept: {
@@ -4571,6 +4584,8 @@ export interface components {
 			model_id?: string | null;
 			/** Thinking Level */
 			thinking_level?: ('minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max') | null;
+			/** Archived */
+			archived?: boolean;
 			coverage?: components['schemas']['SessionCoverage'] | null;
 			side_segments: components['schemas']['SideSegments'];
 			/** Entries */
@@ -4596,6 +4611,8 @@ export interface components {
 			rewinds?: number;
 			/** Awaiting Learner */
 			awaiting_learner?: boolean;
+			/** Folder Id */
+			folder_id?: string | null;
 		};
 		/** SessionFilesState */
 		SessionFilesState: {
@@ -4606,22 +4623,6 @@ export interface components {
 			viewer_state: components['schemas']['SessionViewerState'];
 			/** Notes Collection */
 			notes_collection?: string | null;
-		};
-		/** SessionInput */
-		SessionInput: {
-			/**
-			 * Title
-			 * @default
-			 */
-			title: string | null;
-			/**
-			 * Kind
-			 * @default teach
-			 * @enum {string}
-			 */
-			kind: 'teach' | 'practice' | 'chat';
-			model?: components['schemas']['ModelPick'] | null;
-			graph_context?: components['schemas']['GraphContext'] | null;
 		};
 		/** SessionItem */
 		SessionItem: {
@@ -4639,6 +4640,8 @@ export interface components {
 			 * Format: date-time
 			 */
 			updated_at: string;
+			/** Archived */
+			archived?: boolean;
 			/** Busy */
 			busy: boolean;
 			/** Compacting */
@@ -4666,6 +4669,17 @@ export interface components {
 			paths?: string[];
 			/** Active Path */
 			active_path?: string | null;
+		};
+		/** SessionPatchInput */
+		SessionPatchInput: {
+			/**
+			 * Title
+			 * @default
+			 */
+			title: string | null;
+			model?: components['schemas']['ModelPick'] | null;
+			/** Archived */
+			archived?: boolean | null;
 		};
 		/** SessionStats */
 		SessionStats: {
@@ -5077,6 +5091,8 @@ export interface components {
 			folder_id: string;
 			/** Block Id */
 			block_id: string;
+			/** Objective */
+			objective?: string | null;
 		};
 		/** SyllabusBlockPatch */
 		SyllabusBlockPatch: {
@@ -5176,6 +5192,8 @@ export interface components {
 			/** Opening Prompt */
 			opening_prompt: string;
 			syllabus: components['schemas']['FolderSyllabusView'];
+			/** Coverage Warning */
+			coverage_warning?: string | null;
 		};
 		/** SyllabusList */
 		SyllabusList: {
@@ -5190,6 +5208,12 @@ export interface components {
 			description?: string | null;
 			/** Exam Date */
 			exam_date?: string | null;
+			/**
+			 * Teaching Style
+			 * @default first_principles
+			 * @enum {string}
+			 */
+			teaching_style: 'first_principles' | 'problem_first';
 			/** Blocks */
 			blocks?: components['schemas']['SyllabusBlock'][];
 		};
@@ -5491,7 +5515,8 @@ export interface components {
 				| 'handoff'
 				| 'steers'
 				| 'thinking'
-				| 'next';
+				| 'next'
+				| 'wrap_up';
 			/** Text */
 			text?: string | null;
 			/** References */
@@ -5509,6 +5534,8 @@ export interface components {
 			content_index?: number | null;
 			/** Problem Call Id */
 			problem_call_id?: string | null;
+			/** Action */
+			action?: ('submit' | 'ask' | 'hint' | 'show-solution' | 'step-down' | 'flag-bad') | null;
 		};
 		/** TurnStats */
 		TurnStats: {
@@ -8644,7 +8671,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['SessionInput'];
+				'application/json': components['schemas']['SessionPatchInput'];
 			};
 		};
 		responses: {

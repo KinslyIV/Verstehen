@@ -30,12 +30,28 @@ import {
 	type PendingQuestion,
 	type QuestionOccurrence
 } from '#lib/questions/pending.js';
-import { activeProblemOf, hasProblemCall, type ActiveProblem } from '#lib/practice/state.js';
+import { foldPracticeLedger } from '#lib/practice/ledger.js';
+import {
+	activeProblemOf,
+	hasProblemCall,
+	practiceGraphMetaOf,
+	type ActiveProblem,
+	type PracticeAction
+} from '#lib/practice/state.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
 import { clientMode } from '#lib/api/connection.js';
 import { models } from '#lib/models/catalog.svelte.js';
 import { acceptsImages } from '#lib/models/picks.js';
 import { ComposerImages, TEXT_ONLY_NOTICE, type ReadyImage } from './composer-images.svelte.js';
+import {
+	composerDraftSignature,
+	deleteComposerDraft,
+	readComposerDraft,
+	saveComposerDraft,
+	sessionDraftKey,
+	type ComposerDraft
+} from './composer-drafts.js';
+import { isLeaving } from './leaving-sessions.js';
 import { SessionFilesController } from '#lib/files/store.svelte.js';
 import { SessionNotesController } from '#lib/files/notes.svelte.js';
 import type { AttachImagesResult } from '#lib/plugins/types.js';
@@ -148,6 +164,8 @@ export class SessionController {
 	phase = $derived(this.phases.timeline.at(-1) ?? 'probe');
 	/** The posed problem awaiting the learner; its dock replaces the composer. */
 	activeProblem = $derived(this.isPractice ? activeProblemOf(this.entries) : undefined);
+	practiceLedger = $derived(foldPracticeLedger(this.entries));
+	practiceGraphMeta = $derived(practiceGraphMetaOf(this.entries));
 	/** Between problems: the composer offers `Next problem →` (LearnHarness `nextReady`). */
 	nextReady = $derived(
 		this.isPractice &&
@@ -209,6 +227,13 @@ export class SessionController {
 		confirmed: FieldWorks;
 		confirmedSide: SideSnapshot;
 	};
+	/** Unacknowledged sends or steers kept in storage until each is accepted. */
+	private pendingSubmissions = $state.raw<(ComposerDraft & { id: string })[]>([]);
+	/** Unsent images captured in `dispose()` before `images.clear()` for late steer acks. */
+	private disposedUnsentImages?: UserImage[];
+	private lastSavedDraft: string;
+	private readonly stopDraftSync: () => void;
+	private readonly flushDraftOnHide = () => this.persistDraft();
 	constructor(
 		readonly id: string,
 		private pollMs = 500,
@@ -220,6 +245,67 @@ export class SessionController {
 			() => this.record?.side_segments.current ?? null,
 			() => (this.pendingQuestion ? this.working : '')
 		);
+		const savedDraft = readComposerDraft(sessionDraftKey(id));
+		if (savedDraft) {
+			this.draft = savedDraft.text;
+			this.pendingReferences = savedDraft.references;
+			if (savedDraft.images.length) this.images.addRestored(savedDraft.images);
+		}
+		this.lastSavedDraft = composerDraftSignature(
+			savedDraft ?? { text: '', references: [], images: [] }
+		);
+		this.stopDraftSync = $effect.root(() => {
+			$effect(() => {
+				this.persistDraft();
+			});
+		});
+		if (typeof window !== 'undefined') window.addEventListener('pagehide', this.flushDraftOnHide);
+	}
+
+	private currentPersistedDraft(): ComposerDraft {
+		let text = '';
+		let references: Reference[] = [];
+		const images: UserImage[] = [];
+		for (const pending of this.pendingSubmissions) {
+			text = joinTexts(text, pending.text);
+			references = joinQuotes(references, pending.references);
+			images.push(...pending.images);
+		}
+		text = joinTexts(text, this.draft);
+		references = joinQuotes(references, [...this.pendingReferences]);
+		images.push(...(this.disposedUnsentImages ?? this.images.uploaded));
+		return { text, references, images };
+	}
+
+	private finishPendingSubmission(id: string | undefined): void {
+		if (!id) return;
+		this.pendingSubmissions = this.pendingSubmissions.filter((item) => item.id !== id);
+	}
+
+	private persistDraft(): void {
+		const current = this.currentPersistedDraft();
+		if (this.isCode || isLeaving(this.id) || this.lifetime.signal.aborted) return;
+		const signature = composerDraftSignature(current);
+		if (signature === this.lastSavedDraft) return;
+		saveComposerDraft(sessionDraftKey(this.id), current);
+		this.lastSavedDraft = signature;
+	}
+
+	/** Clears an acknowledged steer after disposal only if storage still matches our last write. */
+	private persistAfterSteerAck(): void {
+		if (!this.lifetime.signal.aborted) {
+			this.persistDraft();
+			return;
+		}
+		if (this.isCode || isLeaving(this.id)) return;
+		const stored = readComposerDraft(sessionDraftKey(this.id));
+		const storedSignature = composerDraftSignature(
+			stored ?? { text: '', references: [], images: [] }
+		);
+		if (storedSignature !== this.lastSavedDraft) return;
+		const current = this.currentPersistedDraft();
+		saveComposerDraft(sessionDraftKey(this.id), current);
+		this.lastSavedDraft = composerDraftSignature(current);
 	}
 
 	adoptRecord(record: SessionDetail): void {
@@ -750,11 +836,18 @@ export class SessionController {
 		const sent = this.images.take();
 		const images = sent.map((item) => item.image);
 		const steer = { id: `steer_${crypto.randomUUID()}`, text, references, images };
+		const pendingId = steer.id;
+		this.pendingSubmissions = [
+			...this.pendingSubmissions,
+			{ id: pendingId, text, references, images }
+		];
 		this.draft = '';
 		this.pendingReferences = [];
 		this.steers.push(steer);
 		try {
 			await steerSession(this.id, steer.id, text, references, images);
+			this.finishPendingSubmission(pendingId);
+			this.persistAfterSteerAck();
 			this.images.release(sent);
 		} catch (error) {
 			this.steers = this.steers.filter((queued) => queued.id !== steer.id);
@@ -764,6 +857,7 @@ export class SessionController {
 				images.length > 0 &&
 				!this.acceptsImages
 			) {
+				this.finishPendingSubmission(pendingId);
 				this.restoreSubmission(text, references, sent);
 				this.images.notice = TEXT_ONLY_NOTICE;
 				await this.refresh().catch(() => {});
@@ -776,9 +870,12 @@ export class SessionController {
 						...(images.length > 0 && { images })
 					},
 					false,
-					sent
+					sent,
+					this.images,
+					pendingId
 				);
 			else {
+				this.finishPendingSubmission(pendingId);
 				this.restoreSubmission(text, references, sent);
 				this.fail(error);
 			}
@@ -952,12 +1049,14 @@ export class SessionController {
 		await this.dismiss({ problem_call_id: problem.toolCallId });
 	}
 
-	async sendThinking(): Promise<void> {
+	async sendThinking(action: PracticeAction = 'submit'): Promise<void> {
 		const problem = this.activeProblem;
 		const text = this.thinkingDraft.trim();
 		if (!problem || this.loading || this.busy || this.compacting) return;
 		const images = this.dockImagesFor(problem.toolCallId);
-		if ((!text && images.items.length === 0) || !this.dockImagesReady(images)) return;
+		if (!this.dockImagesReady(images)) return;
+		if (action === 'submit' && !text && images.items.length === 0) return;
+		if (action === 'ask' && !text) return;
 		const references = this.dockQuotes.get(problem.toolCallId) ?? [];
 		const sent = images.take();
 		await this.submit(
@@ -965,10 +1064,11 @@ export class SessionController {
 				type: 'thinking',
 				text,
 				problem_call_id: problem.toolCallId,
+				...(action !== 'submit' && { action }),
 				...(references.length > 0 && { references: [...references] }),
 				...(sent.length > 0 && { images: sent.map((item) => item.image) })
 			},
-			true,
+			action !== 'hint',
 			sent,
 			images
 		);
@@ -976,6 +1076,19 @@ export class SessionController {
 
 	async sendNext(): Promise<void> {
 		if (this.nextReady && !this.loading) await this.submit({ type: 'next' });
+	}
+
+	async sendWrapUp(): Promise<void> {
+		if (
+			!this.isPractice ||
+			this.activeProblem ||
+			this.loading ||
+			this.busy ||
+			this.compacting ||
+			this.practiceLedger.problemsAttempted === 0
+		)
+			return;
+		await this.submit({ type: 'wrap_up' });
 	}
 
 	private async dismiss(input: DismissInput): Promise<void> {
@@ -1013,7 +1126,8 @@ export class SessionController {
 		input: TurnInput,
 		clearDraft = true,
 		sent: ReadyImage[] = [],
-		images: ComposerImages = this.images
+		images: ComposerImages = this.images,
+		pendingId?: string
 	): Promise<void> {
 		if (input.type !== 'continue') this.automaticContinuationBlocked = false;
 		const text = input.type === 'text' ? (input.text ?? '') : '';
@@ -1025,6 +1139,11 @@ export class SessionController {
 		const quotesSent =
 			(input.type === 'answer' ? input.answer?.references : input.references) ?? [];
 		if (clearDraft && input.type === 'text') {
+			pendingId = crypto.randomUUID();
+			this.pendingSubmissions = [
+				...this.pendingSubmissions,
+				{ id: pendingId, text, references, images: sent.map((item) => item.image) }
+			];
 			this.draft = '';
 			this.pendingReferences = [];
 		}
@@ -1050,10 +1169,14 @@ export class SessionController {
 				}
 			}
 			accepted = true;
+			if (input.type === 'text') {
+				this.finishPendingSubmission(pendingId);
+				this.persistDraft();
+			}
 			if (input.type === 'answer' || input.type === 'thinking')
 				this.releaseQuotes(quotesOwner, quotesSent);
 			images.release(sent);
-			if (thinkingId && this.thinkingDrafts.get(thinkingId) === thinking)
+			if (clearDraft && thinkingId && this.thinkingDrafts.get(thinkingId) === thinking)
 				this.thinkingDrafts.delete(thinkingId);
 			try {
 				sessionStorage.removeItem(`verstehen.opening.${this.id}`);
@@ -1068,8 +1191,10 @@ export class SessionController {
 				this.runAcceptsImages = null;
 			}
 		} catch (error) {
-			if (!accepted && input.type === 'text') this.restoreSubmission(text, references, sent);
-			else if (!accepted) images.restore(sent);
+			if (!accepted && input.type === 'text') {
+				this.finishPendingSubmission(pendingId);
+				this.restoreSubmission(text, references, sent);
+			} else if (!accepted) images.restore(sent);
 			this.automaticContinuationBlocked = true;
 			if (error instanceof ApiError && error.code === 'models_not_configured') {
 				this.setupOpen = true;
@@ -1120,6 +1245,12 @@ export class SessionController {
 	}
 
 	dispose(): void {
+		this.stopDraftSync();
+		if (typeof window !== 'undefined')
+			window.removeEventListener('pagehide', this.flushDraftOnHide);
+		if (isLeaving(this.id)) deleteComposerDraft(sessionDraftKey(this.id));
+		else this.persistDraft();
+		this.disposedUnsentImages = [...this.images.uploaded];
 		clearTimeout(this.coverageTimer);
 		this.coveragePoll.stop();
 		this.jobs.dispose();

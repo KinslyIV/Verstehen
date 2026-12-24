@@ -603,3 +603,33 @@ def test_a_question_stays_answerable_when_the_fallback_cancel_fails(
             assert saved[-1].kind == "assistant" and saved[-1].stop_reason == "stop"
 
     asyncio.run(scenario())
+
+
+def test_withdrawing_a_verdict_starts_fresh_provider_history(tmp_path: Path, fake_agy):
+    async def scenario():
+        async with running_app(tmp_path, fake_agy()) as app:
+            session_id = await lesson(app)
+            await say(app, session_id, QUESTION)
+            await complete(app, session_id, answer_input("call_1"))
+            correction = {
+                "question": PROBE["question"],
+                "reason": "A test key error",
+                "correction": "Use the corrected key.",
+            }
+            await say(
+                app, session_id, "CALL invalidate_assessment " + json.dumps(correction)
+            )
+            assert session_id not in app.state.antigravity_service.conversations
+            _, evidence = await app.state.turn_service.entries_store.coverage_entries(
+                session_id
+            )
+            assert any(
+                item.kind == "tool_result" and item.tool_name == "invalidate_assessment"
+                for item in evidence
+            )
+            await say(app, session_id, "SAY Next")
+            assert len(conversations_started(tmp_path)) == 2
+            replay = logged(tmp_path, "prompt")[-1]["text"]
+            assert "withdrawn" in replay and "Use the corrected key." in replay
+
+    asyncio.run(scenario())

@@ -22,6 +22,7 @@ from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
 )
+from verstehen.teaching.questions.corrections import assessment_corrections
 from verstehen.teaching.questions.inputs import (
     QUESTION_KINDS,
     displayed_option_letter,
@@ -343,6 +344,7 @@ def side_evidence(threads: Sequence[SideThread]) -> list[SideMessage]:
 def project_entries(entries: Sequence[Entry]) -> list[EvidenceEvent]:
     """Project original learner-facing evidence: prose, questions and answers, problems, work, outcomes."""
     calls = occurrences(entries)
+    corrections = assessment_corrections(entries)
     events: list[EvidenceEvent] = []
     result_events: dict[int, EvidenceEvent] = {}
     active: ActiveProblem | None = None
@@ -387,7 +389,12 @@ def project_entries(entries: Sequence[Entry]) -> list[EvidenceEvent]:
                 if question:
                     events.append(question[0])
                     if question[1] and call.result_index is not None:
-                        result_events[call.result_index] = question[1]
+                        answer = question[1]
+                        if correction := corrections.get(answer.position.message_id):
+                            answer.correct = None
+                            answer.reveal_text = correction
+                            answer.context = correction
+                        result_events[call.result_index] = answer
                     continue
                 result = call.result
                 if (
@@ -415,6 +422,8 @@ def project_entries(entries: Sequence[Entry]) -> list[EvidenceEvent]:
                     )
                     if outcome == "dismissed":
                         row.dismissed = True
+                    elif outcome == "voided":
+                        row.text = text(arguments.get("verdict"))
                     else:
                         row.text = text(arguments.get("verdict"))
                         row.rung = text(arguments.get("rung"))

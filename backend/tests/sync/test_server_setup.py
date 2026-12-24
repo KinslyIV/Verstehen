@@ -2432,7 +2432,11 @@ def test_oauth_poll_for_a_sign_in_from_a_replaced_server_is_cancelled_locally(
                 started = await client.post("/api/server/accounts/chatgpt", json={})
                 assert started.status_code == 200, started.text
                 sign_in_id = started.json()["sign_in"]["id"]
+                watcher = oauth._task
+                assert watcher is not None and not watcher.done()
                 await sync_service.configure("http://100.64.0.11:8420", token_b)
+                await asyncio.wait_for(watcher, timeout=2)
+                assert ssh.active_tunnels == 0
                 stale = await client.get(
                     f"/api/server/accounts/chatgpt/sign-in/{sign_in_id}"
                 )

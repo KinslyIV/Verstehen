@@ -37,6 +37,8 @@ class Options:
         self.initialize_error = False
         self.tool_result_only = False
         self.stop_reason = "end_turn"
+        self.cache_read_tokens = 0
+        self.cache_write_tokens = 0
         index = 0
         while index < len(arguments):
             argument = arguments[index]
@@ -61,6 +63,12 @@ class Options:
                 self.tool_result_only = True
             elif argument == "--stop-reason":
                 self.stop_reason = arguments[index + 1]
+                index += 1
+            elif argument == "--cache-read-tokens":
+                self.cache_read_tokens = int(arguments[index + 1])
+                index += 1
+            elif argument == "--cache-write-tokens":
+                self.cache_write_tokens = int(arguments[index + 1])
                 index += 1
             elif argument == "--stall":
                 self.stall = arguments[index + 1]
@@ -275,6 +283,11 @@ class Agent:
                 discovery=discovery,
                 initialized=initialized,
                 tools=sorted(self.tools),
+                settings_schemas=[
+                    tool["inputSchema"]
+                    for tool in listed["result"]["tools"]
+                    if tool["name"] == "propose_settings_change"
+                ],
             )
         send(
             {
@@ -325,8 +338,8 @@ class Agent:
                 result["usage"] = {
                     "inputTokens": self.used,
                     "outputTokens": 7,
-                    "cachedReadTokens": 0,
-                    "cachedWriteTokens": 0,
+                    "cachedReadTokens": options.cache_read_tokens,
+                    "cachedWriteTokens": options.cache_write_tokens,
                     "thoughtTokens": 3,
                     "totalTokens": self.used + 7,
                 }

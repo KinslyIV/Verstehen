@@ -124,11 +124,13 @@ class CodexProcess:
         generation: int,
         process: asyncio.subprocess.Process,
         on_stopped: Callable[[CodexProcess], None],
+        on_closed: Callable[[CodexProcess], None],
         on_account_event: AccountListener,
     ):
         self.generation = generation
         self.process = process
         self.on_stopped = on_stopped
+        self.on_closed = on_closed
         self.on_account_event = on_account_event
         self.started_at = time.monotonic()
         self.alive = True
@@ -184,6 +186,13 @@ class CodexProcess:
             logger.exception("Codex sent something Verstehen can't read")
         finally:
             self.stopped()
+            try:
+                async with asyncio.timeout(STOP_SECONDS):
+                    await self.process.wait()
+            except TimeoutError:
+                logger.warning("Timed out waiting for the Codex server to exit")
+            finally:
+                self.on_closed(self)
 
     async def receive(self, message: Message) -> None:
         if "method" not in message:
@@ -214,8 +223,11 @@ class CodexProcess:
         if not self.alive:
             return
         self.alive = False
+        if self.process.stdin is not None:
+            self.process.stdin.close()
         if self.process.returncode is None:
-            self.process.kill()
+            with contextlib.suppress(ProcessLookupError):
+                self.process.kill()
         for reply in self.waiting.values():
             if not reply.done():
                 reply.set_exception(CodexStopped())
@@ -244,8 +256,9 @@ class CodexProcess:
         except TimeoutError:
             with contextlib.suppress(ProcessLookupError):
                 self.process.kill()
-            await self.process.wait()
-        await asyncio.gather(self.reader, return_exceptions=True)
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(STOP_SECONDS):
+                await asyncio.gather(self.reader, return_exceptions=True)
 
 
 class CodexClient:
@@ -396,6 +409,7 @@ class CodexClient:
                 limit=LINE_LIMIT,
             ),
             self.process_stopped,
+            self.processes.discard,
             lambda method, params: self.on_account_event(method, params),
         )
         self.processes.add(process)
@@ -432,7 +446,6 @@ class CodexClient:
         thread.forget()
 
     def process_stopped(self, process: CodexProcess) -> None:
-        self.processes.discard(process)
         if self.current is not process:
             return
         self.current = None

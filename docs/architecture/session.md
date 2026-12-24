@@ -52,7 +52,7 @@ Frontend, `app/src/`:
 | `lib/files/note-edits.ts`, `note-ai-popover.svelte` | Inline Notes AI: capturing the selection as Markdown and applying a reply in one transaction; the prompt, preview and refine popover |
 | `lib/files/` | the desktop-only `Files` tab: `SessionFilesController` (`store.svelte.ts`), tree with Copy path (`tree-row-menu.svelte`), shared document tabs (`document-tabs.svelte`), PDF.js, Markdown, code and image viewers, and the selection toolbar (omitted together with PDF `Ask p. N` in Code sessions) ([frontend shell](frontend-shell.md)); quote chips and cards live in `lib/references/` (`reference-chips.svelte` in the composer and both docks; `reference-card.svelte` in learner messages, answered cards and thinking cards; read-only everywhere, they do not open the file), and `controller.svelte.ts`, `composer.svelte`, and `session-thread.svelte` use them |
 | `lib/session/revertible.svelte`, `revert-button.svelte`, `revert-dialog.svelte`, `revert-losses.ts`, `restored-input.ts` | Revert on a learner action, its confirmation, and reading the reverted input back as a draft |
-| `lib/session/compaction.ts`, `opening.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, relative times |
+| `lib/session/compaction.ts`, `opening.ts`, `composer-drafts.ts`, `time-ago.ts` | compaction dividers, the stashed opening prompt, device-local persisted composer drafts (`verstehen-composer-drafts`), relative times |
 
 ## How it works
 
@@ -70,6 +70,12 @@ Frontend, `app/src/`:
   `TurnService` skips probe handoffs for `chat`, `SessionService` reports `coverage = None`, and
   `turn-settled` carries `kind` so plugin observers ignore Chat turns while sidebar/stats refresh
   normally.
+- **Composer drafts.** `composer-drafts.ts` persists unsent composer text, quotes, and uploaded
+  images per session (`session:<id>`) and for the new-session screen (`new`) in device-local
+  `localStorage` (`verstehen-composer-drafts`, capped at 100 most recently updated entries).
+  `SessionController` and `new-session.svelte` restore their draft on mount, write on changes and
+  flush synchronously on `pagehide` and unmount; sending clears the draft (restoring on failure),
+  and deleting a session removes its draft without `dispose()` rewriting it (`isLeaving`).
 - **Session launch.** New sessions, prepared sessions and station practice share model readiness,
   opening-message storage and launch errors in `opening.ts`. Prepared cards keep the two request
   IDs in session storage until navigation succeeds. Retrying a lost reply after a reload reuses
@@ -159,7 +165,25 @@ Frontend, `app/src/`:
   the turn. A successful title replaces the current one, including a rename made before it
   arrived; a failure keeps whatever title the session has, with no retry.
 
+## Syllabus launches
+
+`SyllabusService.launch_block_session` checks missing or outdated coverage when a block
+is still `not_started` or the learner chose **Learn this**. The check uses the Cheap slot
+for that block and its direct prerequisites. It runs before creating the session, outside
+the write lock. Failure travels with the opening message as a notice. The lesson can start
+and **Check coverage** remains available for a full retry. Reading a session, answering a
+question and handing off to the Teacher never start an assessment.
+
+The opening graph-context marker carries the folder and block IDs and, for **Learn this**,
+the original objective text. The live syllabus supplies background after edits. An unlinked
+session loses its live brief and completion permission. Whole-block completion checks the
+link again when writing. See [Teaching](teaching.md#syllabus-context).
+
 ## Turns on Google Antigravity
+
+A successful assessment withdrawal ends the current Antigravity reply. The next turn starts a fresh conversation. The old
+process has already seen the original verdict, while replay now preserves the response without
+that verdict.
 
 A Teaching, Practice, or Chat session whose model is Antigravity skips the Pydantic AI loop: `TurnService.run` hands the
 turn to `AgyTurn`, and `agy` runs the loop itself. Saving, `TurnEvent`s, `settle`, and compaction
@@ -202,7 +226,9 @@ are the shared ones.
   performs the probe-to-teacher handoff, reseeding once because the prompt and tools change.
 - **Usage and context.** One usage record per finished `session/prompt`; the last reply's entry
   usage is set before `message_end` and carries context size from `usage_update`, even if the
-  prompt result omits usage, so compaction and the meter stay right.
+  prompt result omits usage, so compaction and the meter stay right. Turn-total cache read/write
+  counts stay on the usage record only, since multi-step cache reads can exceed single-step
+  `usage_update.used` and would otherwise trigger `EntryUsage`'s legacy-disjoint fallback.
 - **Conversations.** Entries stay the source of truth. A live conversation is reused (only the new
   messages are sent) when the model, thinking level, instructions, and tools are unchanged, the last
   turn ended normally, and the projected history starts with what it has seen. Otherwise (restart,
@@ -260,6 +286,10 @@ fine pointer at 768 px and wider, once there is at least one tick.
   slot), or from `claude_code_limits` for Claude Code.
 
 ## Compaction
+
+The summarizer checks the complete lesson for assessment corrections even when the answer falls
+before the cut and its withdrawal falls after it. The summary input omits the withdrawn key and
+grade. Replay includes corrections when restoring the summary or skipping an aborted tool batch.
 
 LH's compaction, ported with its constants (`teaching/compaction.py`): keep about 20,000 recent
 tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, floor 32,000.

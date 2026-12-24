@@ -161,6 +161,7 @@ class _SessionRow(BaseModel):
     model_account: str | None = None
     model_id: str | None = None
     thinking_level: str | None = None
+    archived: bool = False
 
 
 class _EntryRow(BaseModel):
@@ -340,7 +341,8 @@ _TABLES = {
         _SessionRow,
         lww=True,
         query=f"SELECT {_SESSION_COLUMNS} FROM sessions ORDER BY created_at, id",
-        update=("title", "model_account", "model_id", "thinking_level"),
+        bool_columns=("archived",),
+        update=("title", "model_account", "model_id", "thinking_level", "archived"),
     ),
     **_CONTENT,
     "setting": _TableSpec(
@@ -1417,6 +1419,7 @@ async def _copy_session(
         connection,
         f"SELECT {_SESSION_COLUMNS} FROM sessions WHERE id = ?",
         (session_id,),
+        bool_columns=_TABLES["session"].bool_columns,
     )
     if not sessions:
         return None

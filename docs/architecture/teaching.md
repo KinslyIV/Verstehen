@@ -18,7 +18,7 @@ Backend, `backend/src/verstehen/teaching/`:
 | `prompts.py`, `prompts/` | `segment_keys` (an agent's fragments in order), `compose_instructions`, `side_chat_segment_keys`, `all_segment_agents`, and shipped/override reading (`source_text`, `read_override`, `fragment_text`, `join_fragments`); LH's prompt tree plus `chat/` (`00-base.md`, `10-tools.md`, and unnumbered bundled `guide.md`) and `code/` (`00-base.md`, `10-tools.md`) |
 | `questions/` | `tools.py` (`ConversationAgentConfig.build` shares Pydantic AI defaults across Chat, Practice, Prober and Teacher, `QuestionTools` validates questions, `defer_question`), `schemas.py`, `validation.py`, `pending.py` (pending detection, dismissal and recovery tails, `needs_continuation`), `inputs.py` (answers, dismissals, recovery, the model-facing compact answer) |
 | `prompts/` | `segments.ts` (segment names, the Teacher/Prober/Practice/Chat/Shared sections) and `segment-dialog.svelte` (view default, edit with Markdown or Preview, save and activate, delete, discard confirmation); `components/settings-prompts.svelte` is the Settings section that lists them |
-| `practice/` | the practitioner: `schemas.py` (`problem` and `conclude` inputs, ack texts), `healing.py` (weak-model argument healing, target id resolution against the whole graph), `state.py` (derived folds: active problem, pending dismissal, model solution), `tools.py` (`PracticeGate`, both tools, `build_practitioner`) |
+| `practice/` | the practitioner: `schemas.py` (`problem`, `conclude`, `practice_summary` inputs, dock actions, ack texts), `healing.py` (weak-model argument healing, target id resolution against the whole graph), `state.py` (derived folds: active problem, pending dismissal, model solution, action tags), `ledger.py` (compaction-proof `fold_practice_ledger`, prompt formatter, `PRACTICE_V2_ADDENDUM`), `tools.py` (`PracticeGate`, all three tools, `build_practitioner`) |
 | `chat/` | the general chat agent: `agent.py` (`build_chat`, `ConversationToolErrors`), `tools.py` (`chat_tools`: 9 read-only inspection tools, `prepare_session`, and `propose_settings_change`, using injected readers and the shared `MAX_GRAPH_CONTEXT_PICKS` limit), `proposals.py` (the proposable changes, their allowlist and validation, snapshots and card previews), `stale.py` (what changed since a proposal), `schemas.py` (`PrepareSessionPayload`, safe account and MCP shapes), `transcript.py` (`format_session_transcript` with serialized JSON char cap and base64 scrubbing) |
 | `phases.py` | `has_probe_done`, `phase_at`, `handoff_owed`, tagged plan nodes |
 | `handoff.py` | `HANDOFF_TEXT`, the probe-handoff marker's model text |
@@ -78,17 +78,27 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   Collapse button and `dock-footer.svelte` with the model picker, keyboard hint and submit
   controls) from the available height for both questions and practice. When the remaining scroll
   area would show fewer than about three lines, the whole card scrolls instead. The focused editor
-  stays reachable.
+  stays reachable. An arrangement change with no visible focus or reading anchor leaves the
+  height change free to restore the current paragraph.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.
 - **Prompts** are composed fresh each turn: `system-prompt.md`, then the role's folder, then
   `shared/`. An override in `<data dir>/prompts/<segment>.md` applies only while its switch
-  `agent.prompts[<segment>]` is on and the file is readable. Deliberate prompt changes from LH are
-  the 5–15 node plan size in `teacher/10-planning.md` and the `Both` quizzing selection guidance
-  in `shared/20-question-tools.md` (with matching wording in `teacher/10-planning.md` and
-  `prober/10-probe-doctrine.md`). `shared/18-saved-session-evidence.md`
-  composes only while `agent.session_tools` is on.
+  `agent.prompts[<segment>]` is on and the file is readable. Both modes use demonstrated reasoning to decide
+  which consequential gaps to check. A single solution can establish multiple concepts. Keep local
+  gaps on the current node and revise the map only for a structural prerequisite. Practice escalates
+  hints as needed and requests fresh retests for assisted solutions. Side Chat matches depth to the
+  question while protecting unfinished work. See [decisions](../decisions.md#teaching-and-questions).
+  The upstream hashes and approved differences are pinned separately in the test fixtures.
+  `shared/18-saved-session-evidence.md` composes only while `agent.session_tools` is on.
+- **Assessment corrections.** Prober and Teacher can call `invalidate_assessment` with the exact
+  question, a reason and a correction. For identical questions the one-based occurrence counts
+  answered graded instances oldest first. `questions/corrections.py` resolves this against full
+  current lesson history, rejects duplicates and stores the answer entry id on the tool result.
+  The transcript joins the correction to the original card by that id. Sync and rewind use the
+  existing ordered entries. Compaction retains corrections, and saved evidence clears the verdict
+  and replaces the reveal with the correction. Chat and Side Chat receive the correction too.
 - **Saved session evidence.** While `agent.session_tools` is on (default), the prober, teacher,
   and practitioner get `query_sessions` (one read-only SQL `SELECT` over LH's `sessions`, `events`
   and `side_messages` tables) and `grep_sessions` (regex or literal search over the same rows).
@@ -141,7 +151,10 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   unnumbered so `FRAGMENT_RE` ignores it while PyInstaller collects it and `self_check.py` verifies
   both numbered `chat/*.md` fragments and `guide.md`.
 - **Settings proposals**: `propose_settings_change`
-  writes nothing. It refuses changes outside the allowlist in code, validates the rest against the
+  writes nothing. The compact tool schema lists the fields across all change types so clients
+  that reject undeclared fields can submit them. Chat's tool instructions list the allowed types
+  and their fields. The backend checks each item against its specific model, refuses changes
+  outside the allowlist, validates the rest against the
   live settings, saved catalog, prompt fragments, folder organization, and MCP servers, and returns `{summary, items}`
   as the tool result's metadata (streamed live), each item with its `change`, a `snapshot` of what
   it replaces, and a card `preview`. `folder_instructions` proposes setting, updating, or clearing a
@@ -179,7 +192,22 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   the problem ends. Legacy conclusions can carry their own `solutionReveal`, which the card uses
   when the pose has no solution. Side-chat prompts hide the solution while the problem is open.
   Once a practice session has any recorded problem call, the idle composer offers **Next problem**
-  whenever no problem is active. A dismissal (Esc) saves a
+  whenever no problem is active. Explicit dock actions (`ask`, `hint`, `show-solution`,
+  `step-down`, `flag-bad`) ride on `practice-thinking` markers with `details.action` and tagged
+  content (`hint` preserves the learner's text draft; `ask` requires non-empty text and does not
+  increment attempt or hint counters). `conclude(outcome="voided")` is the single exception to the
+  pause rule, allowing an immediate same-turn replacement `problem` call; stations ignore `voided`
+  alongside `dismissed`. `TurnService.turn_instructions` appends static `PRACTICE_V2_ADDENDUM` right after
+  `compose_instructions(...)` (so `instructions`
+  stays static for Codex/Antigravity thread reuse and prefix caching). The dynamic
+  `format_practice_ledger_for_prompt(fold_practice_ledger(history))` is injected into
+  `practice-next`, `practice-wrap-up`, and post-compaction `ModelRequest` messages (Chat's
+  `read_session` keeps clean `[NEXT PROBLEM]` / `[WRAP UP]` lines). Between problems (once at
+  least one non-voided problem is attempted), the top progress strip enables **Wrap up**
+  (`practice-wrap-up` marker), asking the model to call `practice_summary` once; the recap card
+  offers **Practice again**, **Start remedial Teach**, and **Debrief in Chat**, preserving
+  `folder_id` and `syllabus_block` links (and appending created sessions to `block.session_ids`
+  when present). A dismissal (Esc) saves a
   `problem-dismissed` marker and no turn; the next input is preceded by a synthetic
   `conclude(outcome="dismissed")` pair. A clean `problem` acknowledgement never owes a continue
   turn, so reloading an open problem starts nothing (`needs_continuation`, mirrored in
@@ -210,6 +238,19 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   answer without `option_order` is lettered on its card only when it is not dismissed, its option
   indices are exactly `1..n` (`n ≤ 26`), and its call is single-select with the same option count
   (`answeredOptionLetters`). Nothing is re-shuffled and no `optionOrder` is invented for the model.
+
+## Syllabus context
+
+The Prober, Teacher and Practice agent use the current block and its direct prerequisites.
+The brief includes available coverage reasons and references to earlier linked sessions.
+Outdated reports are historical evidence. When an earlier attempt would affect what to
+teach, the tutor can inspect it through the existing saved-session tools if enabled.
+Coverage adds no learner ratings.
+
+**Learn this** keeps the original objective in scope even when the syllabus changes. Other
+objectives give context. Only whole-block Teacher and Practice turns offer
+`mark_syllabus_block_done`. Chat can explain the distinction through
+`read_app_guide(section="syllabus")`.
 
 ## Station Practice
 

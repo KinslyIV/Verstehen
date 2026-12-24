@@ -18,6 +18,10 @@ from verstehen.store.model_identity import (
 )
 from verstehen.teaching.plan.history import current_plan
 from verstehen.teaching.plan.tree import derive_plan_statuses
+from verstehen.teaching.questions.corrections import (
+    assessment_corrections,
+    without_verdict,
+)
 
 KEEP_RECENT_TOKENS = 20_000
 IMAGE_TOKEN_ESTIMATE = 1_200
@@ -150,14 +154,26 @@ def compacted_history(entries: Sequence[Entry]) -> Sequence[Entry]:
     index = kept_index(entries, marker)
     if marker is None or index <= 0:
         return entries
-    return [
-        marker,
-        *(
-            entry
-            for entry in entries[index:]
-            if entry.kind != "marker" or entry.marker_type != "compaction"
-        ),
+    retained = [
+        entry
+        for entry in entries[index:]
+        if entry.kind != "marker" or entry.marker_type != "compaction"
     ]
+    syllabus_evidence = next(
+        (
+            entry
+            for entry in entries
+            if isinstance(entry, MarkerEntry)
+            and entry.marker_type == "graph-context"
+            and isinstance(entry.details, dict)
+            and entry.details.get("syllabus_block")
+            and entry.details.get("propositions")
+        ),
+        None,
+    )
+    if syllabus_evidence is not None and syllabus_evidence not in retained:
+        return [marker, syllabus_evidence, *retained]
+    return [marker, *retained]
 
 
 def projected_context_tokens(
@@ -219,7 +235,22 @@ def with_image_note(text: str, entry: Entry) -> str:
     return f"{text}\n{note}" if note else text
 
 
-def serialize_for_summary(entries: Sequence[Entry]) -> str:
+def serialize_for_summary(
+    entries: Sequence[Entry], *, lesson: Sequence[Entry] | None = None
+) -> str:
+    history = entries if lesson is None else lesson
+    corrections = assessment_corrections(history)
+    withdrawn: set[tuple[str, str]] = set()
+    if corrections:
+        owners: dict[str, str] = {}
+        for item in history:
+            if item.kind == "assistant":
+                for part in item.parts:
+                    if part.type == "tool_call":
+                        owners[part.tool_call_id] = item.entry_id
+            elif item.kind == "tool_result" and item.entry_id in corrections:
+                if owner := owners.get(item.tool_call_id):
+                    withdrawn.add((owner, item.tool_call_id))
     lines: list[str] = []
     for entry in entries:
         if entry.kind == "user":
@@ -232,12 +263,19 @@ def serialize_for_summary(entries: Sequence[Entry]) -> str:
                 if part.type == "text":
                     blocks.append(part.text)
                 elif part.type == "tool_call":
+                    if (entry.entry_id, part.tool_call_id) in withdrawn:
+                        blocks.append(
+                            "(withdrawn question — disregard this assessment)"
+                        )
+                        continue
                     blocks.append(
                         f"(tool call {part.tool_name}: {argument_text(part)})"
                     )
             if blocks:
                 lines.append("[TUTOR] " + "\n".join(blocks))
         elif entry.kind == "tool_result":
+            if entry.entry_id in corrections:
+                entry = without_verdict(entry)
             encoded = entry.text.encode("utf-16-le", errors="surrogatepass")
             limit = SUMMARY_TOOL_RESULT_TRUNCATE * 2
             content = entry.text
@@ -257,6 +295,8 @@ def serialize_for_summary(entries: Sequence[Entry]) -> str:
                 else "SYSTEM NOTE"
             )
             lines.append(f"[{label}] {with_image_note(entry.content, entry)}")
+    if corrections:
+        lines.extend(corrections.values())
     return "\n\n".join(lines)
 
 

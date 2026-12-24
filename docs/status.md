@@ -1,15 +1,74 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-22 (Drawing Pad fullscreen, prefs, library & saved drawings).
+> PRs. Last update: 2026-12-24 (Chat settings proposals).
 
 ## Where we are
+
+- Chat now declares the fields of all twelve settings changes to Antigravity, including
+  `folder_id` and `instructions`. The user still reviews and applies each proposal.
+
+- [Syllabus lessons](architecture/session.md#syllabus-launches) use prior work and direct
+  prerequisites. **Learn this** keeps its original target. Automatic coverage checks run
+  only for new blocks and targeted launches, and failures allow study to continue.
+
+- **0.4.0** includes a [sync fix](architecture/sync.md) that stops a pending sign-in from
+  polling the previous server after a switch. Drawing Pad keeps the current send target across
+  link rotation. The macOS build retries detach when the disk image is still busy.
+
+- **[Android APK](architecture/tooling.md)** builds a signed APK from a selected branch on demand
+  without creating a tag or publishing a release. GitHub enables manual runs once the workflow
+  reaches `main`.
+
+- **[Phase 1](plans/adaptive-teaching-policy.md)** aligns both teaching modes around demonstrated
+  understanding, adapts Side Chat depth and Practice hints, and lets the Prober and Teacher withdraw
+  invalid assessments anywhere in the current lesson. The card preserves the original key alongside
+  the correction. Saved evidence excludes the old verdict. No migration. The next step is to evaluate
+  these teaching decisions over multiple turns before expanding Practice.
+
+- **Adaptive Teacher prompts & check craft:** Updated Verstehen's shipped `teacher/10-planning.md`,
+  `teacher/20-teaching.md`, `teacher/28-predictions.md`, and `teacher/30-question-principles.md`
+  (`28-predictions.md` and `30-question-principles.md` shared with Problem-first mode) so
+  strict-instruction models like `gpt-6.3-astra` stay at the learner's demonstrated level (dropping
+  down only for the exact blocking prerequisite without over-drilling basics, then returning),
+  combine worked-example → faded-completion → independent application with clear tables, symbol
+  definitions, and 2–3 line topic-shift orientation (*roter Faden*), use predictions contingently
+  rather than as a mandatory every-turn ritual, answer pure clarification questions without forcing
+  a quiz, avoid "1 + 1" / spoon-fed checks in both `quiz` and `explain`, read blank `thinking` in
+  context, and grade strictly and constructively without sycophancy. Zero migrations or UI changes;
+  `Settings → Prompts` overrides stay intact. See [teaching](architecture/teaching.md) and
+  [decisions](decisions.md).
+
+- **Practice v2 Core:** Practice sessions now support compact dock actions (**Hint** draft-preserving,
+  **Ask**, and `⋯` → **Show solution**, **Easier**, **Flag bad question**), `conclude(outcome="voided")`
+  with immediate same-turn replacement, a compaction-proof live ledger (`ledger.py` / `ledger.ts`)
+  with a top progress strip and **Wrap up**, and the `practice_summary` recap card with one-click
+  **Practice again**, **Start remedial Teach**, and **Debrief in Chat** follow-ups preserving
+  `folder_id` and `syllabus_block` links. The static `PRACTICE_V2_ADDENDUM` sits in instructions. The dynamic ledger is
+  injected on `next`, `wrap_up`, and post-compaction messages to preserve thread reuse and caching.
+  See [teaching](architecture/teaching.md) and [decisions](decisions.md).
+
+- **Persisted composer drafts:** unsent composer text, quotes, and uploaded images are saved per
+  session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
+  capped at 100 entries) across lesson switches, navigation, and app restarts, and cleared on send
+  or session delete. See [session](architecture/session.md) and [decisions](decisions.md).
 
 - **Antigravity for Cheap and Vision (v0.3.12):** Google Antigravity (`agy`) now serves Main,
   Cheap, and Vision (`session_kinds = None`) and can complete model setup alone. `AntigravityModel`
   supports function tools, image tool returns, and structured output tools by registering ephemeral
   MCP tools on `/api/antigravity/mcp` and holding `tools/call` open across Pydantic AI's tool loop.
   See [providers](architecture/providers.md) and [decisions](decisions.md).
+
+- **Drawing Pad resilient connection, persisted token, and full fullscreen controls:** the built-in
+  `drawing-pad` plugin now persists its token in `token.json` (`0o600`) across restarts, stores it
+  in origin-scoped `localStorage` on the tablet for frictionless reloads/bookmarks without
+  cross-port cookie leakage (with in-place **Reconnect** preserving the canvas on link rotation and
+  navigating cleanly on IP/port changes), pauses tablet SSE when backgrounded so old tabs never
+  exhaust browser HTTP/1.1 connection slots, adds aligned end-to-end upload/request timeouts and
+  desktop `onResync` pending-drawing drain, updates the QR dialog's connected-pad count live,
+  auto-saves unsent drafts with embedded images locally, and exposes **Saved**, **Clear**, and
+  **Send to** alongside **Send** and **Exit fullscreen** in fullscreen mode. See
+  [plugins](architecture/plugins.md).
 
 - **Drawing Pad fullscreen, persistent settings, Excalidraw library, and saved drawings:** the
   built-in `drawing-pad` web app now stores last drawing preferences, Excalidraw's built-in Library
@@ -45,7 +104,7 @@
   [decisions](decisions.md).
 
 - **[Workspace UX](plans/workspace-ux.md)** brings session setup into one place, adds device-local
-  pins and a searchable archive, clearable filters, panel shortcuts, and one menu per file or folder.
+  pins and a synced searchable archive (`sessions.archived`, migration `0032`), clearable filters, panel shortcuts, and one menu per file or folder.
   Files and Notes share document tabs and let the reader or editor use the full width in narrow
   panels. PDF display settings live under the zoom percentage. Both themes, lesson controls and
   Settings use the revised sizing and contrast. Failed job stop requests can be retried.
@@ -58,7 +117,9 @@
   Markdown notes, linked sessions, auto-derived + manual Knowledge Graph concepts, on-demand AI
   **Check coverage** on the Cheap slot with 1-click **Learn this** launches, Chat
   `read_folder_syllabus` + `propose_syllabus` preview/Apply/Dismiss cards, and
-  `mark_syllabus_block_done` inside block-linked Teaching/Practice sessions) plus desktop
+  `mark_syllabus_block_done` inside block-linked Teaching/Practice sessions, plus a 1-click
+  **Problem-first** exam-prep `teaching_style` toggle that swaps Prober/Teacher prompts to top-down
+  problem-first fragments for linked Teaching sessions) plus desktop
   right-panel **Files** and **Notes** tabs scoped directly to that folder. Migration
   `0030_folder_syllabi.sql` means a paired server must be updated before sync resumes. Verify flow:
   `folder-syllabus`.
@@ -273,7 +334,8 @@
 
 - **Desktop/backend memory & turn latency:** the desktop HTTP cache is capped at 8 MiB, unused
   browser services are disabled, and demo checks keep isolated profiles without HTTP caches. Linux
-  Chromium children inherit bounded glibc heap defaults; backend Python/SQLite/MuPDF/native cleanup
+  desktop and Chromium children use bounded glibc heap defaults (`MALLOC_ARENA_MAX=4`, applied via
+  `mallopt` before `QApplication` as well as in the environment); backend Python/SQLite/MuPDF/native cleanup
   runs every five minutes and right after `pdf`/`visual` jobs finish. The `mcp-servers` core plugin
   keeps stdio MCP server connections and discovered tool schemas warm across turns with a 15-minute
   idle timeout (reaping idle subprocesses and restarting on command/arg/env changes or plugin

@@ -24,7 +24,22 @@ image="dist/verstehen-${version}-macos-${arch}.dmg"
 lipo "$bundle/Contents/MacOS/verstehen" -verify_arch "$arch"
 
 temp_dir=$(mktemp -d "${TMPDIR:-/tmp}/verstehen-macos.XXXXXX")
-trap 'if [[ -d "$temp_dir/mounted/Verstehen.app" ]]; then hdiutil detach "$temp_dir/mounted" || exit 1; fi; rm -rf "$temp_dir"' EXIT
+detach_image() {
+  local delay
+  for delay in 1 2 4; do
+    if hdiutil detach "$temp_dir/mounted"; then return 0; fi
+    sleep "$delay"
+  done
+  hdiutil detach "$temp_dir/mounted"
+}
+
+cleanup() {
+  if [[ -d "$temp_dir/mounted/Verstehen.app" ]]; then
+    detach_image || exit 1
+  fi
+  rm -rf "$temp_dir"
+}
+trap cleanup EXIT
 mkdir "$temp_dir/staging" "$temp_dir/mounted"
 ditto "$bundle" "$temp_dir/staging/Verstehen.app"
 ln -s /Applications "$temp_dir/staging/Applications"
@@ -34,6 +49,6 @@ mounted_app="$temp_dir/mounted/Verstehen.app"
 codesign --verify --deep --strict "$mounted_app"
 test -f "$mounted_app/Contents/Resources/server-bundle/requirements.txt"
 uv run --project backend python packaging/smoke.py "$mounted_app/Contents/MacOS/verstehen"
-hdiutil detach "$temp_dir/mounted"
+detach_image || { trap - EXIT; exit 1; }
 mv "$temp_dir/Verstehen.dmg" "$image"
 printf 'Built %s\n' "$image"

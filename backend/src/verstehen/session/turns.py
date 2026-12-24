@@ -40,6 +40,7 @@ from verstehen.session.projection import (
     retry_drops,
     side_budget_retry_drops,
     to_llm_messages,
+    withdraw_live_verdict,
 )
 from verstehen.session.results import Refused
 from verstehen.session.runtime import (
@@ -52,6 +53,7 @@ from verstehen.session.stations import linked_station
 from verstehen.session.syllabi import (
     MARK_SYLLABUS_BLOCK_DONE_TOOL,
     SyllabusService,
+    can_mark_syllabus_block_done,
     linked_syllabus_block,
     mark_syllabus_block_done_tool,
     syllabus_block_instructions,
@@ -86,6 +88,7 @@ from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.sessions import Session, SessionKind, SessionsStore
 from verstehen.store.settings import Settings, SettingsStore, ToolSettings
 from verstehen.store.side_chats import SideThread
+from verstehen.store.syllabi import TeachingStyle
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.chat import (
     PREPARE_SESSION_TOOL,
@@ -97,7 +100,7 @@ from verstehen.teaching.delivery import needs_send_to_user
 from verstehen.teaching.files.read import image_blobs_exist
 from verstehen.teaching.files.tools import file_tools
 from verstehen.teaching.graph_tools import prober_graph_tools
-from verstehen.teaching.handoff import HANDOFF_TEXT
+from verstehen.teaching.handoff import HANDOFF_TEXT, handoff_text
 from verstehen.teaching.images import show_image_tool
 from verstehen.teaching.job_tools import ACKNOWLEDGEMENTS, JobDispatcher, job_tools
 from verstehen.teaching.phases import (
@@ -108,20 +111,28 @@ from verstehen.teaching.phases import (
 from verstehen.teaching.plan.history import current_plan, plan_blocks_for
 from verstehen.teaching.plan.tool import plan_tool
 from verstehen.teaching.plan.tree import PlanTree
+from verstehen.teaching.practice.ledger import (
+    PRACTICE_V2_ADDENDUM,
+    fold_practice_ledger,
+)
 from verstehen.teaching.practice.schemas import (
     PRACTICE_CONCLUDE_TOOL,
     PRACTICE_PROBLEM_TOOL,
+    PRACTICE_SUMMARY_TOOL,
+    PracticeAction,
 )
 from verstehen.teaching.practice.state import (
     active_problem_of,
     concluded_by_dismissal_pair,
     new_next_message,
     new_thinking_message,
+    new_wrap_up_message,
     pending_problem_dismissal_of,
 )
 from verstehen.teaching.practice.tools import build_practitioner, create_practice_gate
 from verstehen.teaching.prober import build_prober
 from verstehen.teaching.prompts import compose_instructions, folder_instructions_block
+from verstehen.teaching.questions.corrections import correction_tool
 from verstehen.teaching.questions.inputs import (
     DismissInput,
     QuestionAnswer,
@@ -146,11 +157,13 @@ EMPTY_LENGTH_ERROR = (
     "Lower the thinking level if supported. If Retry isn't available, send a new message to continue."
 )
 STREAMED_RESULT_TOOLS = (
+    "invalidate_assessment",
     "probe_done",
     "plan_init",
     "send_to_user",
     PRACTICE_PROBLEM_TOOL,
     PRACTICE_CONCLUDE_TOOL,
+    PRACTICE_SUMMARY_TOOL,
     PREPARE_SESSION_TOOL,
     PROPOSE_SETTINGS_TOOL,
     "propose_graph_changes",
@@ -176,6 +189,7 @@ class TurnInput(BaseModel):
         "steers",
         "thinking",
         "next",
+        "wrap_up",
     ]
     text: str | None = None
     references: list[Reference] = Field(
@@ -187,6 +201,7 @@ class TurnInput(BaseModel):
     message_id: str | None = None
     content_index: int | None = None
     problem_call_id: str | None = None
+    action: PracticeAction | None = None
 
     @property
     def attached_images(self) -> list[UserImage]:
@@ -308,12 +323,16 @@ class TurnService:
         )
 
     @staticmethod
-    def input_appends(state: TurnState) -> list[Entry]:
+    def input_appends(
+        state: TurnState, *, probe_handoff_text: str = HANDOFF_TEXT
+    ) -> list[Entry]:
         input = state.input
         if input.references and input.type not in ("text", "thinking"):
             raise ValueError("references are only accepted on text and thinking input")
         if input.images and input.type not in ("text", "thinking"):
             raise ValueError("images are only accepted on text and thinking input")
+        if input.action is not None and input.type != "thinking":
+            raise ValueError("action is only accepted on thinking input")
         if input.type == "text" and not (
             (input.text and input.text.strip()) or input.images
         ):
@@ -321,13 +340,20 @@ class TurnService:
         if input.type == "thinking":
             if not input.problem_call_id or not input.problem_call_id.strip():
                 raise ValueError("thinking input requires problemCallId")
-            if not (input.text and input.text.strip()) and not input.images:
+            action = input.action or "submit"
+            has_text = bool(input.text and input.text.strip())
+            if action == "submit" and not has_text and not input.images:
                 raise ValueError("thinking input requires non-empty text or images")
-        return TurnService.history_appends(state)
+            if action == "ask" and not has_text:
+                raise ValueError("ask requires non-empty text")
+        return TurnService.history_appends(state, probe_handoff_text=probe_handoff_text)
 
     @staticmethod
     def history_appends(
-        state: TurnState, before_compaction: list[Entry] | None = None
+        state: TurnState,
+        before_compaction: list[Entry] | None = None,
+        *,
+        probe_handoff_text: str = HANDOFF_TEXT,
     ) -> list[Entry]:
         input = state.input
         dismissed_id = pending_problem_dismissal_of(state.entries)
@@ -358,6 +384,7 @@ class TurnService:
                         input.text or "",
                         input.references,
                         input.images,
+                        action=input.action or "submit",
                     ),
                 ]
             case "next":
@@ -365,7 +392,23 @@ class TurnService:
                     raise ValueError("next input is a practice-session affordance")
                 if active_problem_of(state.entries) is not None:
                     raise ValueError("next input requires no active problem")
-                return [*dismissal, new_next_message()]
+                return [
+                    *dismissal,
+                    new_next_message(
+                        ledger=fold_practice_ledger([*state.entries, *dismissal])
+                    ),
+                ]
+            case "wrap_up":
+                if state.session_kind != "practice":
+                    raise ValueError("wrap_up input is a practice-session affordance")
+                if active_problem_of(state.entries) is not None:
+                    raise ValueError("wrap_up input requires no active problem")
+                return [
+                    *dismissal,
+                    new_wrap_up_message(
+                        ledger=fold_practice_ledger([*state.entries, *dismissal])
+                    ),
+                ]
             case "handoff":
                 if state.session_kind != "teach" or not handoff_owed(state.entries):
                     raise ValueError("No probe handoff is owed")
@@ -377,7 +420,7 @@ class TurnService:
                             f"steer_probe_{state.session_id}", state.removed
                         ),
                         marker_type="probe-handoff",
-                        content=HANDOFF_TEXT,
+                        content=probe_handoff_text,
                         details={"chatId": state.session_id},
                     )
                 ]
@@ -412,7 +455,7 @@ class TurnService:
                     return [
                         MarkerEntry(
                             marker_type="probe-handoff",
-                            content=HANDOFF_TEXT,
+                            content=probe_handoff_text,
                         )
                     ]
                 return []
@@ -473,8 +516,11 @@ class TurnService:
                 and handoff_owed(state.entries)
             ):
                 state.input = TurnInput(type="handoff")
+            probe_handoff_text = await self._probe_handoff_text(state)
             try:
-                appends = self.input_appends(state)
+                appends = self.input_appends(
+                    state, probe_handoff_text=probe_handoff_text
+                )
             except ValueError as error:
                 return Refused(400, {"error": str(error)})
             if missing := self.missing_images(state):
@@ -509,8 +555,11 @@ class TurnService:
                 ):
                     return turn_busy()
                 await self.entries_store.list(state.session_id, reuse=state.transcript)
+                probe_handoff_text = await self._probe_handoff_text(state)
                 try:
-                    appends = self.input_appends(state)
+                    appends = self.input_appends(
+                        state, probe_handoff_text=probe_handoff_text
+                    )
                 except ValueError as error:
                     return Refused(400, {"error": str(error)})
                 if missing := self.missing_images(state):
@@ -685,8 +734,13 @@ class TurnService:
                     state.removed = await self.rewinds_store.removed(state.session_id)
                     state.update_role()
                 if changed or state.input.type == "steers":
+                    probe_handoff_text = await self._probe_handoff_text(state)
                     try:
-                        appends = self.history_appends(state, before_compaction)
+                        appends = self.history_appends(
+                            state,
+                            before_compaction,
+                            probe_handoff_text=probe_handoff_text,
+                        )
                     except ValueError as error:
                         return Refused(400, {"error": str(error)})
                     if self.should_save_without_turn(state, appends):
@@ -822,23 +876,7 @@ class TurnService:
         entries: Sequence[Entry] | None = None,
     ) -> str:
         """The role's prompt, then attached files, folder instructions, and any linked syllabus block."""
-        instructions = await compose_instructions(
-            self.settings_store,
-            self.data_dir,
-            role,
-            self.prompt_edit_lock,
-            has_session_tools=self.session_evidence_service is not None,
-        )
-        pinned = self.runtimes.get(session_id).attached_files
-        roots = (
-            pinned.initial_roots
-            if pinned is not None and pinned.prefix_key[0] == role
-            else None
-        )
-        instructions += await self.attached_files_block(session_id, roots=roots)
-        instructions += folder_instructions_block(
-            await self.graph_store.folder_instructions(session_id)
-        )
+        brief = None
         if self.syllabus_service is not None and role in (
             "prober",
             "teacher",
@@ -851,12 +889,60 @@ class TurnService:
             )
             if (link := linked_syllabus_block(history)) is not None:
                 brief = await self.syllabus_service.block_brief(
-                    link.folder_id, link.block_id, session_id=session_id
+                    link.folder_id,
+                    link.block_id,
+                    session_id=session_id,
+                    original_objective=link.objective,
                 )
-                instructions += syllabus_block_instructions(
-                    brief, can_mark_done=role != "prober"
-                )
+        teaching_style = (
+            brief.teaching_style
+            if brief is not None and role in ("prober", "teacher")
+            else "first_principles"
+        )
+        instructions = await compose_instructions(
+            self.settings_store,
+            self.data_dir,
+            role,
+            self.prompt_edit_lock,
+            has_session_tools=self.session_evidence_service is not None,
+            teaching_style=teaching_style,
+        )
+        if role == "practice":
+            instructions += PRACTICE_V2_ADDENDUM
+        pinned = self.runtimes.get(session_id).attached_files
+        roots = (
+            pinned.initial_roots
+            if pinned is not None and pinned.prefix_key[0] == role
+            else None
+        )
+        instructions += await self.attached_files_block(session_id, roots=roots)
+        instructions += folder_instructions_block(
+            await self.graph_store.folder_instructions(session_id)
+        )
+        if brief is not None:
+            instructions += syllabus_block_instructions(
+                brief,
+                can_mark_done=can_mark_syllabus_block_done(
+                    role, brief.original_objective
+                ),
+                include_style=role != "practice",
+                has_session_tools=self.session_evidence_service is not None
+                and (await self.settings_store.read_agent()).session_tools,
+            )
         return instructions
+
+    async def _probe_handoff_text(self, state: TurnState) -> str:
+        if (
+            state.session_kind != "teach"
+            or state.input.type not in ("handoff", "retry")
+            or self.syllabus_service is None
+            or (link := linked_syllabus_block(state.entries)) is None
+        ):
+            return HANDOFF_TEXT
+        brief = await self.syllabus_service.block_brief(
+            link.folder_id, link.block_id, session_id=state.session_id
+        )
+        return handoff_text(brief.teaching_style) if brief else HANDOFF_TEXT
 
     async def attached_files_block(
         self, session_id: str, *, roots: Sequence[AttachedPath] | None = None
@@ -954,7 +1040,13 @@ class TurnService:
                 config,
                 quizzing=settings.quizzing,
                 question_pending=question_pending,
-                extra_tools=(*files, *graph_tools, *session_tools, *jobs),
+                extra_tools=(
+                    *files,
+                    *graph_tools,
+                    *session_tools,
+                    *jobs,
+                    correction_tool(state.entries),
+                ),
                 deliver_prose=needs_send_to_user(resolved.kind, resolved.pick.model),
             )
 
@@ -966,33 +1058,38 @@ class TurnService:
             can_annotate=role == "teacher",
         )
         syllabus_tools: tuple[Tool[None], ...] = ()
+        teaching_style: TeachingStyle = "first_principles"
         if (
             role in ("teacher", "practice")
             and self.syllabus_service is not None
             and (link := linked_syllabus_block(state.entries)) is not None
-            and await self.syllabus_service.block_brief(
-                link.folder_id, link.block_id, session_id=state.session_id
+            and (
+                brief := await self.syllabus_service.block_brief(
+                    link.folder_id, link.block_id, session_id=state.session_id
+                )
             )
             is not None
         ):
-            syllabus_service = self.syllabus_service
-            session_id = state.session_id
+            teaching_style = brief.teaching_style
+            if can_mark_syllabus_block_done(role, link.objective):
+                syllabus_service = self.syllabus_service
+                session_id = state.session_id
 
-            async def mark_done() -> str:
-                result = await syllabus_service.mark_block_done(
-                    link.folder_id, link.block_id, session_id=session_id
-                )
-                if isinstance(result, Refused):
-                    raise ToolFailed(
-                        str(
-                            result.reason.get(
-                                "error", "Could not mark syllabus block done."
+                async def mark_done() -> str:
+                    result = await syllabus_service.mark_block_done(
+                        link.folder_id, link.block_id, session_id=session_id
+                    )
+                    if isinstance(result, Refused):
+                        raise ToolFailed(
+                            str(
+                                result.reason.get(
+                                    "error", "Could not mark syllabus block done."
+                                )
                             )
                         )
-                    )
-                return f"Marked syllabus block {link.block_id!r} as done."
+                    return f"Marked syllabus block {link.block_id!r} as done."
 
-            syllabus_tools = (mark_syllabus_block_done_tool(mark_done),)
+                syllabus_tools = (mark_syllabus_block_done_tool(mark_done),)
         if role == "practice":
 
             async def graph_nodes():
@@ -1027,7 +1124,8 @@ class TurnService:
             plan_nodes=node_ids,
             extra_tools=(
                 *files,
-                plan_tool(remember_plan),
+                plan_tool(remember_plan, teaching_style=teaching_style),
+                correction_tool(state.entries),
                 show_image,
                 *session_tools,
                 *syllabus_tools,
@@ -1166,6 +1264,13 @@ class TurnService:
                             if isinstance(event, FunctionToolResultEvent):
                                 result = saved_tool_result(event.part)
                                 if result is not None:
+                                    if (
+                                        result.tool_name == "invalidate_assessment"
+                                        and not result.is_error
+                                    ):
+                                        withdraw_live_verdict(
+                                            history, state.entries, result
+                                        )
                                     results.append(result)
                                     completed_ids.append(result.tool_call_id)
                                     run.publish_update(reply, list(completed_ids))

@@ -14,6 +14,7 @@
 	import {
 		OPENING_FAILURE,
 		awaitsOpening,
+		clearOpeningDraft,
 		clearOpeningNotice,
 		readOpening,
 		stashOpening
@@ -45,13 +46,19 @@
 	import SessionPhaseMeta from '#lib/session/session-phase-meta.svelte';
 	import LessonSelection from '#lib/sidechat/lesson-selection.svelte';
 	import PracticeDock from '#lib/practice/practice-dock.svelte';
-	import type { ActiveProblem } from '#lib/practice/state.js';
+	import PracticeProgressStrip from '#lib/practice/practice-progress-strip.svelte';
+	import PracticeSummaryCard from '#lib/practice/practice-summary-card.svelte';
+	import {
+		modelSolutionForConclude,
+		problemInputForConclude,
+		thinkingActionOf,
+		type ActiveProblem
+	} from '#lib/practice/state.js';
 	import ProblemCard from '#lib/practice/problem-card.svelte';
 	import ThinkingCard from '#lib/practice/thinking-card.svelte';
 	import ConcludeCard from '#lib/practice/conclude-card.svelte';
 	import GraphContextCard from '#lib/graph/graph-context-card.svelte';
 	import { graphContextOf } from '#lib/graph/graph-context.js';
-	import { modelSolutionForConclude, problemInputForConclude } from '#lib/practice/state.js';
 	import { asObject } from '#lib/questions/question-input.js';
 	import ProbeAssessment from '#lib/teaching/probe-assessment.svelte';
 	import PrepareSessionCard from '#lib/chat/prepare-session-card.svelte';
@@ -369,15 +376,27 @@
 			const opening = readOpening(id);
 			if (opening?.notice) folderNotice = opening.notice;
 			if (opening && controller.record && awaitsOpening(controller.entries) && !controller.busy) {
-				controller.draft = opening.text;
-				controller.images.addUploaded(opening.images ?? []);
 				if (!opening.attempted) {
+					controller.draft = opening.text;
+					controller.images.replaceWith(opening.images ?? []);
 					try {
 						stashOpening(id, opening.text, true, opening.notice, opening.images);
 						await controller.send();
 					} catch {
 						controller.error = OPENING_FAILURE;
+					} finally {
+						clearOpeningDraft(id);
 					}
+				} else if (opening.text || opening.images?.length) {
+					if (
+						!controller.draft.trim() &&
+						controller.pendingReferences.length === 0 &&
+						controller.images.items.length === 0
+					) {
+						controller.draft = opening.text;
+						controller.images.replaceWith(opening.images ?? []);
+					}
+					clearOpeningDraft(id);
 				}
 			}
 		})();
@@ -452,6 +471,15 @@
 					/>{/if}
 				<SessionPhaseMeta {controller} />
 			</div>{/if}
+		{#if controller.isPractice && controller.record}
+			<PracticeProgressStrip
+				ledger={controller.practiceLedger}
+				hasActiveProblem={!!controller.activeProblem}
+				busy={controller.busy}
+				compacting={controller.compacting}
+				onwrapup={() => void controller.sendWrapUp()}
+			/>
+		{/if}
 		<Scroller.Provider
 			autoScroll={controller.isPractice ||
 				controller.isChat ||
@@ -609,6 +637,7 @@
 										<Revertible action="this work" onrevert={() => (revertId = entry.entry_id)}>
 											<ThinkingCard
 												text={typeof text === 'string' ? text : entry.content}
+												action={thinkingActionOf(entry.details)}
 												references={savedReferences(entry.details)}
 												images={savedImages(entry.details)}
 											/>
@@ -622,6 +651,17 @@
 												class="flex items-center justify-center gap-1.5 py-1 text-xs font-medium tracking-wide text-muted-foreground uppercase"
 											>
 												<ArrowRight class="size-3" aria-hidden="true" /> Next problem
+											</p>
+										</Revertible>
+									</Scroller.Item>
+								{:else if entry.kind === 'marker' && entry.marker_type === 'practice-wrap-up' && entry.display}
+									<Scroller.Item>
+										<Revertible action="Wrap up" onrevert={() => (revertId = entry.entry_id)}>
+											<p
+												data-testid="practice-wrap-up-line"
+												class="py-1 text-center text-xs font-medium tracking-wide text-muted-foreground uppercase"
+											>
+												Wrap up
 											</p>
 										</Revertible>
 									</Scroller.Item>
@@ -748,6 +788,15 @@
 						args={item.args}
 						problemInput={problemInputForConclude(controller.entries, item.toolCallId)}
 						reveal={modelSolutionForConclude(controller.entries, item.toolCallId)}
+					/>
+				{:else if item.kind === 'practice-summary'}
+					<PracticeSummaryCard
+						args={item.args}
+						toolCallId={item.toolCallId}
+						sessionId={id}
+						sessionTitle={controller.record?.title}
+						folderId={controller.record?.folder_id}
+						graphMeta={controller.practiceGraphMeta}
 					/>
 				{:else if item.kind === 'probe'}
 					<ProbeAssessment args={item.args} result={item.result} />
@@ -895,6 +944,7 @@
 							onexpand={() => void expand()}
 							oncollapse={() => void collapse()}
 							onsubmit={() => void controller.sendThinking()}
+							onaction={(action) => void controller.sendThinking(action)}
 							onstop={() => void controller.stop()}
 							references={controller.activeReferences}
 							onremovereference={(index) => controller.removeReference(index)}

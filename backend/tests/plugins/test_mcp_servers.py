@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -281,6 +282,16 @@ def test_mcp_server_pool_reuses_warm_process_reaps_idle_and_restarts_on_command_
                 assert len(returns) == 1
                 return returns[0]
 
+            async def assert_exited(pid_text: str) -> None:
+                pid = int(pid_text)
+                for _ in range(40):
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        return
+                    await asyncio.sleep(0.05)
+                raise AssertionError(f"MCP subprocess {pid} was not terminated")
+
             first_pid = await call_whoami()
             second_pid = await call_whoami()
             assert first_pid == second_pid
@@ -292,6 +303,7 @@ def test_mcp_server_pool_reuses_warm_process_reaps_idle_and_restarts_on_command_
                 {"id": server_id, "server": {**draft, "env": {"RESTART_TAG": "1"}}},
             )
             assert isinstance(updated, dict) and "server" in updated
+            await assert_exited(second_pid)
             third_pid = await call_whoami()
             assert third_pid != second_pid
 
@@ -303,9 +315,11 @@ def test_mcp_server_pool_reuses_warm_process_reaps_idle_and_restarts_on_command_
             fourth_pid = await call_whoami()
             assert fourth_pid == third_pid
             await asyncio.sleep(0.15)
+            await assert_exited(fourth_pid)
             fifth_pid = await call_whoami()
             assert fifth_pid != fourth_pid
         finally:
             await service.close()
+        await assert_exited(fifth_pid)
 
     asyncio.run(scenario())

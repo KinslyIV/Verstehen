@@ -5,6 +5,7 @@ import { questionBatch } from '#lib/questions/question-fixtures.js';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
 import { stashOpening } from '#lib/session/opening.js';
+import { COMPOSER_DRAFTS_STORAGE_KEY } from '#lib/session/composer-drafts.js';
 import SessionThread from './session-thread.svelte';
 import SessionThreadHost from './fixtures/session-thread-host.svelte';
 const backListeners = vi.hoisted(() => new Set<(event: { canGoBack: boolean }) => void>());
@@ -45,6 +46,7 @@ beforeEach(() => {
 	connection.mode = 'sidecar';
 	vi.spyOn(history, 'back').mockImplementation(() => {});
 	sessionStorage.clear();
+	localStorage.removeItem(COMPOSER_DRAFTS_STORAGE_KEY);
 	vi.mocked(api.getJobs).mockReset().mockResolvedValue({ jobs: [], turn_in_flight: false });
 	vi.mocked(api.getSession).mockReset();
 	vi.mocked(api.postInput).mockReset();

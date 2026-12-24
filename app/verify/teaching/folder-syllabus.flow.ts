@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { test, expect } from '../fixtures';
-import type { Entry } from '../../src/lib/api/client';
+import type { Entry, SyllabusLaunchResult } from '../../src/lib/api/client';
 import { fileTreeRow } from '../files';
 
 test.use({
@@ -165,6 +165,15 @@ test('folder-syllabus', async ({ page, request, appendEntries, seedGraph, projec
 	await expect(page.getByTestId('block-concept-item-n_star')).toBeVisible();
 	await expect(page.getByTestId('block-concept-source-n_star')).toHaveText('Manual');
 
+	// Toggle Problem-first (exam prep) teaching style from the syllabus header.
+	const styleToggle = page.getByTestId('syllabus-teaching-style-toggle');
+	await expect(styleToggle).toHaveAttribute('data-style', 'first_principles');
+	await expect(styleToggle).toContainText('First principles');
+	await styleToggle.click();
+	await expect(styleToggle).toHaveAttribute('data-style', 'problem_first');
+	await expect(styleToggle).toHaveAttribute('aria-pressed', 'true');
+	await expect(styleToggle).toContainText('Problem-first');
+
 	// Run on-demand AI coverage check.
 	await page.getByTestId('syllabus-check-coverage').click();
 	await expect(page.getByTestId('block-coverage-summary')).toContainText('star schema modeling');
@@ -194,10 +203,49 @@ test('folder-syllabus', async ({ page, request, appendEntries, seedGraph, projec
 	});
 	await page.getByRole('button', { name: 'Toggle right panel' }).click();
 
-	// Launch a targeted lesson from the missing objective and confirm status flips to in_progress.
+	// Change an input so Learn this must refresh the existing assessment.
+	await page.getByTestId('block-unlink-concept-n_star').click();
+	await expect(page.getByTestId('syllabus-coverage-stale')).toBeVisible();
+	const launchResponse = page.waitForResponse(
+		(response) =>
+			response.request().method() === 'POST' && response.url().endsWith('/blocks/b1/launch')
+	);
 	await page.getByTestId('objective-learn-this').click();
-	await expect(page).toHaveURL(/\/session\/(?!new)[^/]+$/);
+	const launch = await launchResponse;
+	expect(launch.ok()).toBe(true);
+	expect(launch.request().postDataJSON()).toEqual({
+		kind: 'teach',
+		objective: 'Design a star schema'
+	});
+	const { session_id: sessionId, coverage_warning: warning } =
+		(await launch.json()) as SyllabusLaunchResult;
+	expect(warning).toBeTruthy();
+	await expect(page).toHaveURL(new RegExp(`/session/${sessionId}$`));
+	const opening = page.getByText("Let's learn the objective 'Design a star schema' from");
+	await expect(opening).toHaveCount(1);
 	await expect(page.getByText('star schema together')).toBeVisible();
+	const notice = page.getByTestId('session-folder-notice');
+	await expect(notice).toContainText(warning!);
+	await page.screenshot({
+		path: test.info().outputPath('coverage-warning.png'),
+		animations: 'disabled'
+	});
+	await notice.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(notice).toBeHidden();
+
+	await page.getByTestId(`sidebar-folder-syllabus-${folder.id}`).click();
+	await page.getByTestId(`block-session-link-${sessionId}`).click();
+	await expect(page).toHaveURL(new RegExp(`/session/${sessionId}$`));
+	await expect(page.getByText('star schema together')).toBeVisible();
+	await expect(opening).toHaveCount(1);
+	await expect(notice).toBeHidden();
+
+	await page.getByTestId(`sidebar-folder-syllabus-${folder.id}`).click();
+	await page.getByTestId('syllabus-check-coverage').click();
+	await expect(page.getByTestId('block-coverage-summary')).toContainText(
+		'Coverage refreshed after the lesson started.'
+	);
+	await expect(page.getByTestId('syllabus-coverage-stale')).toBeHidden();
 
 	// Phone width defaults to List view and reflects in_progress status.
 	await page.setViewportSize({ width: 390, height: 844 });

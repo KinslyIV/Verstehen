@@ -100,7 +100,7 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
 - **Admission.** As in LearnHarness, a plugin is admitted whole or not at all. At the turn's first
   tool listing (`PluginToolsets.admit`, shared by every copy of the toolset through a `PluginTurn`)
   each plugin in id order is listed once; one whose factory raised, whose listing raised, or that has
-  a tool name from `plugins/reserved.py` (every built-in tool name for every role, setting and
+  a tool name from `plugins/reserved.py`, including `invalidate_assessment` (every built-in tool name for every role, setting and
   provider; a test builds the real tools and fails if one is missing) or an earlier admitted
   plugin's, adds no tools and no instructions to that turn and gets `Added nothing to a <agent> turn:
   …` in `PluginInfo.warnings`; a clean later turn clears it. Admission and name ownership do not
@@ -232,9 +232,21 @@ Settings → Plugins → Drawing Pad) serving a self-hosted offline Excalidraw b
 `app/drawing-pad/` into `core_plugins/drawing-pad/dist/pad/` (kept outside `dist/assets/` so the
 host does not snapshot it into memory).
 
-A top-bar action on Teaching, Practice, and Chat sessions opens a QR dialog with a per-run secret
-token (rotatable via **New link**) and LAN IP selector. When the tablet POSTs an exported PNG to
-`/api/send`, the backend emits `drawing-received`, the desktop frontend fetches the PNG and calls
+A top-bar action on Teaching, Practice, and Chat sessions opens a QR dialog with a persisted secret
+token (`token.json` with `0o600` permissions, rotatable via **New link**), live connected-pad count
+(`pad-clients-changed`), and LAN IP selector (remembering the last chosen host in `localStorage`).
+The static pad shell loads on `/` while all `/api/*` routes remain strictly token-protected; the
+tablet stores the token in origin-scoped `localStorage` (`verstehen-pad-token`) so reloads and
+bookmarks keep working across restarts without leaking the token to other ports on the same host.
+On link rotation, the server emits `event: expired` on SSE and the tablet offers an in-app
+**Reconnect** dialog that preserves the current canvas and send target. Reconnecting to the
+same server refreshes saved drawings and saves the active preferences with the new token.
+A new IP or port opens the new address. The tablet keeps its SSE stream open only while the tab is visible
+(preventing background tabs from exhausting browser HTTP/1.1 connection slots), applies end-to-end
+timeouts to `/api/send` and storage requests, and auto-saves unsent drafts (with embedded image
+files) locally. When the tablet POSTs an exported PNG to `/api/send`, the backend emits
+`drawing-received` (and exposes `list_pending` so desktop `onResync` drains any waiting drawing
+after a brief stream drop), the desktop frontend fetches the PNG and calls
 `ctx.app.attachSessionImages`, and acknowledges the result back to the waiting tablet request.
 
 The pad's **Send to** menu travels as `X-Drawing-Pad-Target`. The lesson layout registers the one
@@ -258,11 +270,12 @@ importing the host from a block would be a cycle.
 The pad also persists preferences, Excalidraw's built-in Library, and named saved canvases on the
 desktop under the plugin's `data/` directory (`storage.py`: `prefs.json`, `library.json`, and
 `drawings/<id>.json`) via token-protected routes (`GET /api/state`, `PUT /api/prefs`,
-`PUT /api/library`, and `/api/drawings`). The webpage restores saved settings and library items on
-load, debounces preference updates, offers a **Saved** slide-over drawer (**Save**, **Save as**,
-**Open**, **Template** as a detached copy, and **Delete**), and includes an immersive **Fullscreen**
-mode that hides the top bar (and requests browser fullscreen when supported) while leaving a
-bottom-center floating **Send** / **Exit fullscreen** pill.
+`PUT /api/library`, and `/api/drawings`). The webpage restores saved settings, library items, and
+any unsent local draft on load, debounces preference updates, offers a **Saved** slide-over drawer
+(**Save**, **Save as**, **Open**, **Template** as a detached copy, and **Delete**), and includes an
+immersive **Fullscreen** mode that hides the top bar (and requests browser fullscreen when
+supported) while keeping a bottom-center floating pill with connection status, **Saved**, **Clear**,
+**Send to**, **Send**, and **Exit fullscreen**.
 
 ## Tests
 

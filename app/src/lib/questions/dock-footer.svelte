@@ -12,6 +12,7 @@
 		compacting,
 		onstop,
 		models,
+		actions,
 		images,
 		acceptsImages = true
 	}: {
@@ -21,6 +22,7 @@
 		compacting: boolean;
 		onstop: () => void;
 		models?: Snippet;
+		actions?: Snippet;
 		/** The dock's attached images; without them the footer offers no Attach image button. */
 		images?: ComposerImages;
 		acceptsImages?: boolean;
@@ -42,7 +44,7 @@
 			↵ submits · ⇧↵ newline
 		</span>
 	{/if}
-	<div class="ml-auto flex max-w-full min-w-0 items-center gap-2">
+	<div class="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
 		{#if images}
 			<input
 				bind:this={imageInput}
@@ -78,6 +80,7 @@
 			>
 				<Square class="size-4" />
 			</Button>{/if}
+		{@render actions?.()}
 		<Button type="submit" size="sm" {disabled}>{submitLabel}</Button>
 	</div>
 </InputGroup.Addon>

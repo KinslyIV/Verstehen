@@ -271,20 +271,6 @@ SettingsChange = Annotated[
     Field(discriminator="type"),
 ]
 SETTINGS_CHANGES: TypeAdapter[list[SettingsChange]] = TypeAdapter(list[SettingsChange])
-SETTINGS_CHANGE_TYPES: tuple[str, ...] = (
-    "lesson_setting",
-    "tool_setting",
-    "model_slot",
-    "prompt_text",
-    "prompt_switch",
-    "folder_instructions",
-    "mcp_add_server",
-    "mcp_edit_server",
-    "mcp_tool_selection",
-    "terminal_appearance",
-    "math_symbol_set",
-    "math_symbol_remove",
-)
 
 
 class SettingSnapshot(BaseModel):
