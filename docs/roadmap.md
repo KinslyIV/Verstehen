@@ -158,6 +158,10 @@ are known gaps until a milestone ports them or a decision records the difference
 Open problems found along the way. Each is fixed or decided before the milestone that touches it
 merges.
 
+- **Fixed for 0.4.0 (2026-12-24).** A server switch during the sign-in watcher's sleep could
+  send one more poll to the old server. The watcher now checks the connection again on waking.
+  The regression test waits for tunnel cleanup before checking the request log.
+
 - **Concurrent verification on Pixal (2026-12-24).** Running overlapping scoped checks and a
   browser build delayed the note editor preview's first Edit click for 19 seconds, beyond the
   15-second test budget. Run the verification commands sequentially on Pixal. The timeout and
