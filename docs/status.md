@@ -6,7 +6,8 @@
 ## Where we are
 
 - **0.4.0** includes a [sync fix](architecture/sync.md) that stops a pending sign-in from
-  polling the previous server after a switch.
+  polling the previous server after a switch. Drawing Pad keeps the current send target across
+  link rotation. The macOS build retries detach when the disk image is still busy.
 
 - **[Android APK](architecture/tooling.md)** builds a signed APK from a selected branch on demand
   without creating a tag or publishing a release. GitHub enables manual runs once the workflow

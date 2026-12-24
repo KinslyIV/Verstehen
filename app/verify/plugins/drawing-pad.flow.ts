@@ -64,8 +64,12 @@ test('drawing-pad', async ({ page, context, request }) => {
 
 	// Persist send target preference and cookie auth across a reload without ?token= in URL.
 	const targetSelect = tablet.getByLabel('Send to');
+	const savedNotes = tablet.waitForResponse(
+		(response) =>
+			response.url().endsWith('/api/prefs') && response.request().postDataJSON()?.target === 'notes'
+	);
 	await targetSelect.selectOption('notes');
-	await tablet.waitForTimeout(600);
+	expect((await savedNotes).ok()).toBe(true);
 	const bareUrl = new URL(padUrl);
 	bareUrl.search = '';
 	await tablet.goto(bareUrl.toString());
@@ -103,6 +107,12 @@ test('drawing-pad', async ({ page, context, request }) => {
 	await expect(tablet.locator('header.pad-bar')).toBeVisible();
 
 	// Rotate the link on desktop and verify in-place Reconnect preserves the canvas.
+	await tablet.route('**/api/state', async (route) => {
+		const response = await route.fetch();
+		const state = await response.json();
+		state.prefs.target = 'notes';
+		await route.fulfill({ response, json: state });
+	});
 	await dialog.locator('[data-rotate]').click();
 	await expect(dialog.locator('[data-status]')).toContainText('Link rotated');
 	const newPadUrl = await urlInput.inputValue();
@@ -112,7 +122,10 @@ test('drawing-pad', async ({ page, context, request }) => {
 	const reconnectDialog = tablet.getByRole('dialog', { name: 'Reconnect to Verstehen' });
 	await expect(reconnectDialog).toBeVisible();
 	await reconnectDialog.getByLabel('New link or token').fill(newPadUrl);
+	const refreshed = tablet.waitForResponse('**/api/state');
 	await reconnectDialog.getByRole('button', { name: 'Connect', exact: true }).click();
+	expect((await refreshed).ok()).toBe(true);
+	await expect(targetSelect).toHaveValue('lesson');
 	await expect(reconnectDialog).toBeHidden();
 	await expect(tablet.getByRole('status')).toHaveText('Reconnected to Verstehen.');
 	await sendButton.click();

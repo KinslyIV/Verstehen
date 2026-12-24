@@ -78,7 +78,8 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   Collapse button and `dock-footer.svelte` with the model picker, keyboard hint and submit
   controls) from the available height for both questions and practice. When the remaining scroll
   area would show fewer than about three lines, the whole card scrolls instead. The focused editor
-  stays reachable.
+  stays reachable. An arrangement change with no visible focus or reading anchor leaves the
+  height change free to restore the current paragraph.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.

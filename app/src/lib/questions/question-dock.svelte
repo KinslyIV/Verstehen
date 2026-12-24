@@ -179,10 +179,9 @@
 				readingPosition ??
 				(questionPart ? captureReadingPosition(questionPart, optionsPart, toColumns) : []);
 			const host = viewport ?? card;
-			switchPosition = {
-				anchors: toColumns ? anchors : anchors.filter((a) => a.edge === 'top'),
-				focused: host && visibleFocused(host)
-			};
+			const visible = toColumns ? anchors : anchors.filter((a) => a.edge === 'top');
+			const focused = host && visibleFocused(host);
+			switchPosition = visible.length || focused ? { anchors: visible, focused } : null;
 		});
 	});
 
@@ -275,7 +274,6 @@
 		const host = viewport ?? card;
 		if (!position || !host) return;
 		const { anchors, focused } = position;
-		if (!anchors.length && !focused) return;
 		stopHeightHold?.();
 		stopHeightHold = null;
 		holdingPosition = true;

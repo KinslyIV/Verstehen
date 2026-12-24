@@ -73,7 +73,8 @@ function DrawingPad() {
 	const [api, setApi] = useState(null);
 	const [hydrated, setHydrated] = useState(false);
 	const [initialData, setInitialData] = useState(null);
-	const [token, setToken] = useState(initialToken);
+	const [startupToken] = useState(initialToken);
+	const [token, setToken] = useState(startupToken);
 	const [connection, setConnection] = useState('connecting');
 	const [reconnectOpen, setReconnectOpen] = useState(false);
 	const [reconnectInput, setReconnectInput] = useState('');
@@ -103,7 +104,7 @@ function DrawingPad() {
 		(async () => {
 			const draft = readDraft();
 			try {
-				const state = await fetchState(token);
+				const state = await fetchState(startupToken);
 				if (cancelled) return;
 				const savedTarget = state.prefs?.target || 'lesson';
 				const savedAppState = buildInitialAppState({
@@ -151,13 +152,13 @@ function DrawingPad() {
 			if (prefsTimerRef.current) clearTimeout(prefsTimerRef.current);
 			if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
 		};
-	}, [token]);
+	}, [startupToken]);
 
 	const schedulePrefsSave = useCallback(
 		(nextTarget, nextAppState) => {
 			const payloadJson = JSON.stringify({ target: nextTarget, appState: nextAppState });
-			if (payloadJson === savedPrefsJsonRef.current) return;
 			if (prefsTimerRef.current) clearTimeout(prefsTimerRef.current);
+			if (payloadJson === savedPrefsJsonRef.current) return;
 			prefsTimerRef.current = setTimeout(() => {
 				savedPrefsJsonRef.current = payloadJson;
 				savePrefs(token, nextTarget, nextAppState).catch((error) => {
@@ -167,6 +168,12 @@ function DrawingPad() {
 		},
 		[token]
 	);
+
+	useEffect(() => {
+		if (!reconnectNonce) return;
+		savedPrefsJsonRef.current = '';
+		schedulePrefsSave(targetRef.current, latestPrefsRef.current);
+	}, [reconnectNonce, schedulePrefsSave]);
 
 	const handleSceneChange = useCallback(
 		(elements, appState, files) => {

@@ -122,7 +122,9 @@ library finds the Qt libraries it links to, then runs the frozen `--self-check` 
 - **macOS packaging.** `make app-macos` uses the same PyInstaller spec on macOS. It builds
   an ad hoc signed `Verstehen.app` with Qt's macOS frameworks and puts it in a disk image. The build
   mounts the image, verifies its app signature, and runs the frozen self-check and window smoke
-  test using Cocoa. The bundled entry point adds the usual Claude Code and Homebrew user paths
+  test using Cocoa. If macOS still holds the disk image open, the build retries a normal detach
+  after 1, 2 and 4 seconds. A persistent failure leaves the mount intact and stops publication.
+  The bundled entry point adds the usual Claude Code and Homebrew user paths
   for Finder launches. The hosted build targets Apple Silicon and the Qt wheels require macOS 14.
   Settings → Sync uses the server wheel and requirements included in the app's resources.
   The image travels through GitHub Actions as an artifact and is attached on tagged releases.
