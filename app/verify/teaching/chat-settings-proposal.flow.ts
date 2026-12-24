@@ -73,7 +73,7 @@ test('chat-settings-proposal', async ({ page, request, seedGraph }) => {
 	await style.getByRole('button', { name: '+ Add override' }).click();
 	const styleEditor = page.getByRole('dialog', { name: 'Add override' });
 	await expect(styleEditor.getByLabel('Override Markdown')).toHaveValue(
-		/normally one or two short sentences/
+		/Compare alternatives in a table when their conditions matter/
 	);
 	await styleEditor.getByLabel('Override Markdown').fill('Give a worked example when helpful.');
 	await styleEditor.getByRole('button', { name: 'Save and activate' }).click();
