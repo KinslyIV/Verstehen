@@ -1,9 +1,12 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (adaptive teaching and corrections).
+> PRs. Last update: 2026-12-24 (Chat settings proposals).
 
 ## Where we are
+
+- Chat now declares the fields of all twelve settings changes to Antigravity, including
+  `folder_id` and `instructions`. The user still reviews and applies each proposal.
 
 - **[Android APK](architecture/tooling.md)** builds a signed APK from a selected branch on demand
   without creating a tag or publishing a release. GitHub enables manual runs once the workflow

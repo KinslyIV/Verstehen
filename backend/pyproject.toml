@@ -41,6 +41,7 @@ dev = [
     "import-linter",
     "pyinstaller>=6.22,<7",
     "verstehen[desktop,server]",
+    "jsonschema>=4.26.0",
 ]
 
 [tool.pytest.ini_options]

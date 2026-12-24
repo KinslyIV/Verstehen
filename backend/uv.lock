@@ -1616,6 +1616,7 @@ server = [
 [package.dev-dependencies]
 dev = [
     { name = "import-linter" },
+    { name = "jsonschema" },
     { name = "pyinstaller" },
     { name = "pyrefly" },
     { name = "pytest" },
@@ -1650,6 +1651,7 @@ provides-extras = ["desktop", "server"]
 [package.metadata.requires-dev]
 dev = [
     { name = "import-linter" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "pyinstaller", specifier = ">=6.22,<7" },
     { name = "pyrefly" },
     { name = "pytest" },
