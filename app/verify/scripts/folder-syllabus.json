@@ -40,6 +40,49 @@
 		]
 	},
 	{
+		"error": "Scripted coverage refresh failure."
+	},
+	{
 		"text": "Let's design a star schema together. First, what kinds of questions do fact tables help answer?"
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "final_result",
+				"arguments": {
+					"blocks": [
+						{
+							"block_id": "b1",
+							"status": "partial",
+							"reason": "Coverage refreshed after the lesson started.",
+							"objectives": [
+								{
+									"objective": "Compare OLTP and OLAP",
+									"status": "covered",
+									"reason": "Covered by your OLAP vs OLTP concept."
+								},
+								{
+									"objective": "Design a star schema",
+									"status": "missing",
+									"reason": "No star schema concept linked yet."
+								}
+							]
+						},
+						{
+							"block_id": "b2",
+							"status": "missing",
+							"reason": "ETL pipelines have not been studied yet.",
+							"objectives": [
+								{
+									"objective": "Explain extract, transform, and load stages",
+									"status": "missing",
+									"reason": "Not yet covered in the graph."
+								}
+							]
+						}
+					]
+				}
+			}
+		]
 	}
 ]

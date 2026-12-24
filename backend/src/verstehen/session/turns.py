@@ -53,6 +53,7 @@ from verstehen.session.stations import linked_station
 from verstehen.session.syllabi import (
     MARK_SYLLABUS_BLOCK_DONE_TOOL,
     SyllabusService,
+    can_mark_syllabus_block_done,
     linked_syllabus_block,
     mark_syllabus_block_done_tool,
     syllabus_block_instructions,
@@ -888,7 +889,10 @@ class TurnService:
             )
             if (link := linked_syllabus_block(history)) is not None:
                 brief = await self.syllabus_service.block_brief(
-                    link.folder_id, link.block_id, session_id=session_id
+                    link.folder_id,
+                    link.block_id,
+                    session_id=session_id,
+                    original_objective=link.objective,
                 )
         teaching_style = (
             brief.teaching_style
@@ -918,8 +922,12 @@ class TurnService:
         if brief is not None:
             instructions += syllabus_block_instructions(
                 brief,
-                can_mark_done=role != "prober",
+                can_mark_done=can_mark_syllabus_block_done(
+                    role, brief.original_objective
+                ),
                 include_style=role != "practice",
+                has_session_tools=self.session_evidence_service is not None
+                and (await self.settings_store.read_agent()).session_tools,
             )
         return instructions
 
@@ -1063,24 +1071,25 @@ class TurnService:
             is not None
         ):
             teaching_style = brief.teaching_style
-            syllabus_service = self.syllabus_service
-            session_id = state.session_id
+            if can_mark_syllabus_block_done(role, link.objective):
+                syllabus_service = self.syllabus_service
+                session_id = state.session_id
 
-            async def mark_done() -> str:
-                result = await syllabus_service.mark_block_done(
-                    link.folder_id, link.block_id, session_id=session_id
-                )
-                if isinstance(result, Refused):
-                    raise ToolFailed(
-                        str(
-                            result.reason.get(
-                                "error", "Could not mark syllabus block done."
+                async def mark_done() -> str:
+                    result = await syllabus_service.mark_block_done(
+                        link.folder_id, link.block_id, session_id=session_id
+                    )
+                    if isinstance(result, Refused):
+                        raise ToolFailed(
+                            str(
+                                result.reason.get(
+                                    "error", "Could not mark syllabus block done."
+                                )
                             )
                         )
-                    )
-                return f"Marked syllabus block {link.block_id!r} as done."
+                    return f"Marked syllabus block {link.block_id!r} as done."
 
-            syllabus_tools = (mark_syllabus_block_done_tool(mark_done),)
+                syllabus_tools = (mark_syllabus_block_done_tool(mark_done),)
         if role == "practice":
 
             async def graph_nodes():

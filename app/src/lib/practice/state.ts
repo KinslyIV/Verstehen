@@ -27,7 +27,7 @@ export function thinkingActionOf(details: unknown): ExplicitPracticeAction | und
 
 export interface PracticeGraphMeta {
 	propositions: { id: string; name: string; statement: string }[];
-	syllabusBlock?: { folder_id: string; block_id: string };
+	syllabusBlock?: { folder_id: string; block_id: string; objective?: string };
 }
 
 /** Read picked propositions and any syllabus block link from the session's opening graph-context marker. */
@@ -50,7 +50,11 @@ export function practiceGraphMetaOf(entries: Entry[]): PracticeGraphMeta {
 			rawBlock.folder_id &&
 			typeof rawBlock?.block_id === 'string' &&
 			rawBlock.block_id
-				? { folder_id: rawBlock.folder_id, block_id: rawBlock.block_id }
+				? {
+						folder_id: rawBlock.folder_id,
+						block_id: rawBlock.block_id,
+						...(typeof rawBlock.objective === 'string' ? { objective: rawBlock.objective } : {})
+					}
 				: undefined;
 		return { propositions, ...(syllabusBlock ? { syllabusBlock } : {}) };
 	}

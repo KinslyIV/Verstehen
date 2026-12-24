@@ -359,10 +359,10 @@ export class SyllabusState {
 				...(objective ? { objective } : {})
 			});
 			this.announceChanged(folderId);
+			stashOpening(result.session_id, result.opening_prompt, false, result.coverage_warning);
 			sessionKindFilter.created(result.kind);
 			if (token !== this.folderToken) return;
 			this.applyView(result.syllabus);
-			stashOpening(result.session_id, result.opening_prompt);
 			if (isCurrent()) await goto(resolve('/(lesson)/session/[id]', { id: result.session_id }));
 		} catch (cause) {
 			if (token === this.folderToken) {

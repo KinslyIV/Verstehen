@@ -165,6 +165,20 @@ Frontend, `app/src/`:
   the turn. A successful title replaces the current one, including a rename made before it
   arrived; a failure keeps whatever title the session has, with no retry.
 
+## Syllabus launches
+
+`SyllabusService.launch_block_session` checks missing or outdated coverage when a block
+is still `not_started` or the learner chose **Learn this**. The check uses the Cheap slot
+for that block and its direct prerequisites. It runs before creating the session, outside
+the write lock. Failure travels with the opening message as a notice. The lesson can start
+and **Check coverage** remains available for a full retry. Reading a session, answering a
+question and handing off to the Teacher never start an assessment.
+
+The opening graph-context marker carries the folder and block IDs and, for **Learn this**,
+the original objective text. The live syllabus supplies background after edits. An unlinked
+session loses its live brief and completion permission. Whole-block completion checks the
+link again when writing. See [Teaching](teaching.md#syllabus-context).
+
 ## Turns on Google Antigravity
 
 A successful assessment withdrawal ends the current Antigravity reply. The next turn starts a fresh conversation. The old
