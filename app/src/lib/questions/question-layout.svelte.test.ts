@@ -70,6 +70,36 @@ async function dockIn(width: number, layoutId: string, options = {}) {
 	return { ...lane, screen, dock };
 }
 
+test('shortening_a_new_two_column_dock_keeps_the_scrolled_paragraph_visible', async () => {
+	const { host, onwiden } = column(1000);
+	const question = Array.from(
+		{ length: 14 },
+		(_, i) => `Paragraph ${i + 1}. ${longQuestion.slice(0, 200)}`
+	).join('\n\n');
+	const props = dockProps('short-columns', onwiden, { question });
+	const screen = await render(QuestionDock, {
+		target: host,
+		props: { ...props, columnHeight: 420 }
+	});
+	await expect
+		.poll(() => host.querySelector('[data-question-layout]')?.getAttribute('data-question-layout'))
+		.toBe('columns');
+	const paragraph = screen.getByText(/Paragraph 8\./).element();
+	const area = paragraph.closest<HTMLElement>('[data-dock-scroll-area]')!;
+	const frame = host.querySelector<HTMLElement>('[data-dock-viewport]')!;
+	area.scrollTop += paragraph.getBoundingClientRect().top - area.getBoundingClientRect().top;
+	expect(area.scrollTop).toBeGreaterThan(0);
+	await screen.rerender({ ...props, columnHeight: 200 });
+	await expect.poll(() => frame.style.overflowY).toBe('auto');
+	await expect
+		.poll(() => {
+			const p = paragraph.getBoundingClientRect();
+			const box = frame.getBoundingClientRect();
+			return p.top < box.bottom && p.bottom > box.top;
+		})
+		.toBe(true);
+});
+
 test('adaptation_off_keeps_the_stacked_card_at_the_default_width', async () => {
 	const { dock, widens } = await dockIn(1200, 'off-q', { adaptive: false });
 	await expect.poll(() => dock.getBoundingClientRect().width).toBe(720);

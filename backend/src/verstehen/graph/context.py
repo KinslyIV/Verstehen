@@ -12,6 +12,7 @@ class GraphContextPick(BaseModel):
     id: str
     name: str
     statement: str
+    origins: list[str] | None = None
 
 
 class StationLink(BaseModel):
@@ -72,8 +73,10 @@ async def graph_context_message(
         "[Session context] — picked from the learner's knowledge map when starting this session:",
         "",
         "Propositions (id — name: statement; the problem tool's target field uses these ids):",
-        *(f"- [{p.id}] {p.name}: {p.statement}" for p in context.propositions),
     ]
+    for pick in context.propositions:
+        origins = f" (from {', '.join(pick.origins)})" if pick.origins else ""
+        lines.append(f"- [{pick.id}] {pick.name}: {pick.statement}{origins}")
     if context.chains:
         lines.extend(
             [

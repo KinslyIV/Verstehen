@@ -106,6 +106,14 @@ a `read` attachment can also be GIF or WebP; learner uploads are normalized PNG 
 `<data dir>/logs/verstehen.log` (up to 5 MiB, plus three rotated backups), and downloaded demo
 browsers in `<data dir>/browsers/`.
 
+## Syllabus coverage
+
+Per-block coverage travels in the existing synced folder syllabus payload. A partial check
+preserves the other blocks' assessments. Validity depends on the assessed block and course
+graph inputs, so changing an unrelated part of the graph does not trigger a new assessment.
+The session link stores the original target independently of the mutable objective list.
+Existing links without an objective retain whole-block behavior.
+
 ## Learner message images
 
 A learner's image is a content-addressed file referenced by `UserImage` from `UserEntry.images`, a

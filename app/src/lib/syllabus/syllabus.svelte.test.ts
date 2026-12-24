@@ -2,15 +2,27 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
 import SyllabusProposalCard from '#lib/chat/syllabus-proposal-card.svelte';
+import { readOpening } from '#lib/session/opening.js';
 import { responseProse } from '#lib/teaching/response-prose.js';
 import BlockDetail from './block-detail.svelte';
 import ConceptPickerDialog from './concept-picker-dialog.svelte';
 import SyllabusDag from './syllabus-dag.svelte';
 import SyllabusList from './syllabus-list.svelte';
 import SyllabusMetaDialog from './syllabus-meta-dialog.svelte';
+import { SyllabusState } from './syllabus-state.svelte.js';
 
+const { goto } = vi.hoisted(() => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto }));
+vi.mock('#lib/session/opening.js', async (original) => ({
+	...(await original<typeof import('#lib/session/opening.js')>()),
+	modelsReady: vi.fn().mockResolvedValue(true)
+}));
 vi.mock('#lib/api/client.js', async (original) => ({
 	...(await original<typeof api>()),
+	getFolderSyllabus: vi.fn().mockResolvedValue(null),
+	getSourceDirectory: vi.fn().mockRejectedValue(new Error('Unavailable')),
+	launchSyllabusBlock: vi.fn(),
+	checkSyllabusCoverage: vi.fn(),
 	applySyllabusProposal: vi.fn(),
 	dismissSyllabusProposal: vi.fn()
 }));
@@ -144,8 +156,68 @@ test('block_detail_handles_status_notes_concepts_and_coverage_learn_this', async
 	expect(onstatus).toHaveBeenCalledWith('done');
 	await screen.getByTestId('objective-learn-this').click();
 	expect(onlaunch).toHaveBeenCalledWith('teach', 'Explain star schema');
+	await expect
+		.element(screen.getByTestId('block-session-link-s1'))
+		.toHaveAttribute('href', '/session/s1');
 	await screen.getByTestId('block-unlink-concept-c_manual').click();
 	expect(onunlinkconcept).toHaveBeenCalledWith('c_manual');
+});
+
+test('a_targeted_launch_stashes_the_warning_and_manual_coverage_can_retry', async () => {
+	const syllabus: api.FolderSyllabusView = {
+		folder_id: 'f1',
+		folder_name: 'Data Warehousing',
+		title: 'DWH Study Plan',
+		teaching_style: 'first_principles',
+		blocks: sampleBlocks,
+		coverage_stale: true,
+		updated_at: '2026-07-01T10:00:00Z'
+	};
+	const result = {
+		session_id: 'targeted-session',
+		title: sampleBlocks[0].title,
+		kind: 'teach' as const,
+		opening_prompt: 'Explain star schema',
+		coverage_warning: 'Coverage could not be checked. Try Check coverage again.',
+		syllabus
+	};
+	const refreshed = { ...syllabus, coverage_stale: false };
+	vi.mocked(api.getFolderSyllabus).mockResolvedValue(syllabus);
+	vi.mocked(api.launchSyllabusBlock).mockResolvedValue(result);
+	vi.mocked(api.checkSyllabusCoverage).mockResolvedValue(refreshed);
+	const state = new SyllabusState('f1');
+	try {
+		await state.launch('b1', 'teach', 'Explain star schema');
+		expect(api.launchSyllabusBlock).toHaveBeenCalledWith('f1', 'b1', {
+			kind: 'teach',
+			objective: 'Explain star schema'
+		});
+		expect(readOpening(result.session_id)).toEqual({
+			text: result.opening_prompt,
+			attempted: false,
+			notice: result.coverage_warning
+		});
+		expect(goto).toHaveBeenCalledWith('/session/targeted-session');
+		expect(state.actionError).toBe('');
+		expect(api.checkSyllabusCoverage).not.toHaveBeenCalled();
+
+		vi.mocked(api.getFolderSyllabus).mockResolvedValue(refreshed);
+		await state.checkCoverage();
+		expect(api.checkSyllabusCoverage).toHaveBeenCalledExactlyOnceWith('f1');
+		expect(state.syllabus?.coverage_stale).toBe(false);
+
+		vi.mocked(api.launchSyllabusBlock).mockImplementationOnce(async () => {
+			state.selectFolder('f2');
+			return { ...result, session_id: 'opened-later' };
+		});
+		await state.launch('b1', 'teach', 'Explain star schema');
+		expect(readOpening('opened-later')).toEqual(readOpening(result.session_id));
+		expect(goto).toHaveBeenCalledTimes(1);
+	} finally {
+		state.dispose();
+		sessionStorage.removeItem('verstehen.opening.targeted-session');
+		sessionStorage.removeItem('verstehen.opening.opened-later');
+	}
 });
 
 test('concept_picker_scopes_to_folder_sessions_and_toggles_all_graph_concepts', async () => {

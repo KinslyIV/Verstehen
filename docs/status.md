@@ -8,8 +8,13 @@
 - Chat now declares the fields of all twelve settings changes to Antigravity, including
   `folder_id` and `instructions`. The user still reviews and applies each proposal.
 
+- [Syllabus lessons](architecture/session.md#syllabus-launches) use prior work and direct
+  prerequisites. **Learn this** keeps its original target. Automatic coverage checks run
+  only for new blocks and targeted launches, and failures allow study to continue.
+
 - **0.4.0** includes a [sync fix](architecture/sync.md) that stops a pending sign-in from
-  polling the previous server after a switch.
+  polling the previous server after a switch. Drawing Pad keeps the current send target across
+  link rotation. The macOS build retries detach when the disk image is still busy.
 
 - **[Android APK](architecture/tooling.md)** builds a signed APK from a selected branch on demand
   without creating a tag or publishing a release. GitHub enables manual runs once the workflow

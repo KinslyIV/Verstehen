@@ -78,7 +78,8 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   Collapse button and `dock-footer.svelte` with the model picker, keyboard hint and submit
   controls) from the available height for both questions and practice. When the remaining scroll
   area would show fewer than about three lines, the whole card scrolls instead. The focused editor
-  stays reachable.
+  stays reachable. An arrangement change with no visible focus or reading anchor leaves the
+  height change free to restore the current paragraph.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.
   `TurnState.role` reads `has_probe_done(entries)`.
@@ -237,6 +238,19 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   answer without `option_order` is lettered on its card only when it is not dismissed, its option
   indices are exactly `1..n` (`n ≤ 26`), and its call is single-select with the same option count
   (`answeredOptionLetters`). Nothing is re-shuffled and no `optionOrder` is invented for the model.
+
+## Syllabus context
+
+The Prober, Teacher and Practice agent use the current block and its direct prerequisites.
+The brief includes available coverage reasons and references to earlier linked sessions.
+Outdated reports are historical evidence. When an earlier attempt would affect what to
+teach, the tutor can inspect it through the existing saved-session tools if enabled.
+Coverage adds no learner ratings.
+
+**Learn this** keeps the original objective in scope even when the syllabus changes. Other
+objectives give context. Only whole-block Teacher and Practice turns offer
+`mark_syllabus_block_done`. Chat can explain the distinction through
+`read_app_guide(section="syllabus")`.
 
 ## Station Practice
 

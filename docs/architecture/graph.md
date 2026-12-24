@@ -126,6 +126,14 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
   via `list_graph_nodes` and `read_graph_node` and validates `prepare_session` picks against
   `MAX_GRAPH_CONTEXT_PICKS` (64).
 
+## Syllabus graph context
+
+Teaching and Practice use the same 64-concept limit for syllabus launches. Picks come
+from manual links and concepts derived from linked sessions, starting with the current
+block and then its direct prerequisites. A shared concept occupies one slot. Reasoning
+chains require all premises and the conclusion to be present. The separate syllabus
+coverage check can also consider other graph concepts from the course folder.
+
 ## Data and events
 
 - Tables: `graph_nodes`, `graph_node_links`, `graph_chains`, `graph_coverage`,

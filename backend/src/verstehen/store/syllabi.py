@@ -36,6 +36,7 @@ def _check_iso_date(value: str | None) -> str | None:
 class SyllabusBlockLink(BaseModel):
     folder_id: str = Field(min_length=1)
     block_id: str = Field(min_length=1)
+    objective: str | None = None
 
 
 class ObjectiveCoverage(BaseModel):
@@ -49,6 +50,7 @@ class BlockCoverage(BaseModel):
     status: CoverageStatus
     reason: str
     objectives: list[ObjectiveCoverage] = Field(default_factory=list)
+    input_fingerprint: str | None = None
 
 
 class CoverageReport(BaseModel):
@@ -205,27 +207,6 @@ class SyllabusRecord(BaseModel):
     folder_id: str
     syllabus: FolderSyllabus
     updated_at: str
-
-
-def coverage_fingerprint(syllabus: FolderSyllabus, graph_revision: int) -> str:
-    """Hash the syllabus structure, linked concepts, and graph revision for staleness checks."""
-    canonical = {
-        "graph_revision": graph_revision,
-        "blocks": [
-            {
-                "id": block.id,
-                "title": block.title,
-                "sources": block.sources,
-                "objectives": block.objectives,
-                "optional": block.optional,
-                "depends_on": block.depends_on,
-                "concept_ids": sorted(set(block.concept_ids)),
-            }
-            for block in syllabus.blocks
-        ],
-    }
-    encoded = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
-    return sha256(encoded).hexdigest()
 
 
 def syllabus_structure_fingerprint(syllabus: FolderSyllabus | None) -> str:
@@ -499,12 +480,7 @@ class SyllabiStore:
     ) -> tuple[bool, FolderSyllabus | R]:
         """Read, transform, and persist one folder syllabus inside a single transaction."""
         async with self.database.transaction() as connection:
-            async with connection.execute(
-                "SELECT payload FROM folder_syllabi WHERE folder_id = ?",
-                (folder_id,),
-            ) as cursor:
-                row = await cursor.fetchone()
-            existing = FolderSyllabus.model_validate_json(row[0]) if row else None
+            existing = await self.get_in_transaction(connection, folder_id)
             outcome = transform(existing)
             if not isinstance(outcome, FolderSyllabus):
                 return False, outcome
@@ -512,6 +488,15 @@ class SyllabiStore:
                 connection, folder_id, outcome, log_sync=log_sync
             )
             return saved, outcome
+
+    async def get_in_transaction(
+        self, connection: Connection, folder_id: str
+    ) -> FolderSyllabus | None:
+        async with connection.execute(
+            "SELECT payload FROM folder_syllabi WHERE folder_id = ?", (folder_id,)
+        ) as cursor:
+            row = await cursor.fetchone()
+        return FolderSyllabus.model_validate_json(row[0]) if row else None
 
     async def link_session_in_transaction(
         self,

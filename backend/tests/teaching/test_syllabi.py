@@ -490,7 +490,13 @@ def test_coverage_check_with_function_model_and_staleness(tmp_path: Path):
                                     "block_id": "b2",
                                     "status": "missing",
                                     "reason": "No ETL concepts extracted.",
-                                    "objectives": [],
+                                    "objectives": [
+                                        {
+                                            "objective": "Explain slowly changing dimensions",
+                                            "status": "missing",
+                                            "reason": "No ETL concepts extracted.",
+                                        }
+                                    ],
                                 },
                             ]
                         },

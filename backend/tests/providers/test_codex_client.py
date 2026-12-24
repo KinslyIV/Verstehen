@@ -99,6 +99,18 @@ def test_the_self_check_refuses_an_unsupported_server(fake_codex, options):
     asyncio.run(scenario())
 
 
+def test_a_stopped_server_is_unregistered_before_reader_waiters_resume(fake_codex):
+    async def scenario():
+        async with fake_codex.client() as client:
+            process = await client.connect()
+            process.process.kill()
+            await process.reader
+            assert process.process.returncode is not None
+            assert process not in client.processes
+
+    asyncio.run(scenario())
+
+
 def test_a_crash_ends_open_threads_and_the_next_request_starts_codex_again(fake_codex):
     fake_codex.script({"text": "partial", "crash": True})
 

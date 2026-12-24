@@ -2527,6 +2527,8 @@ export interface components {
 			reason: string;
 			/** Objectives */
 			objectives?: components['schemas']['ObjectiveCoverage'][];
+			/** Input Fingerprint */
+			input_fingerprint?: string | null;
 		};
 		/** BrowserDownloadProgress */
 		BrowserDownloadProgress: {
@@ -2917,6 +2919,8 @@ export interface components {
 			name: string;
 			/** Statement */
 			statement: string;
+			/** Origins */
+			origins?: string[] | null;
 		};
 		/** GraphCostSummary */
 		GraphCostSummary: {
@@ -5087,6 +5091,8 @@ export interface components {
 			folder_id: string;
 			/** Block Id */
 			block_id: string;
+			/** Objective */
+			objective?: string | null;
 		};
 		/** SyllabusBlockPatch */
 		SyllabusBlockPatch: {
@@ -5186,6 +5192,8 @@ export interface components {
 			/** Opening Prompt */
 			opening_prompt: string;
 			syllabus: components['schemas']['FolderSyllabusView'];
+			/** Coverage Warning */
+			coverage_warning?: string | null;
 		};
 		/** SyllabusList */
 		SyllabusList: {
