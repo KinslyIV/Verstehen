@@ -42,7 +42,8 @@ Frontend, `app/src/lib/graph/` and the `/graph` route:
 
 - **Extraction.** When a turn settles, `ExtractionService.trigger` runs if extraction is on, enough
   teacher prose is uncovered (`graph.extraction_chunk_tokens`, default 4,096), and background
-  consent allows it. **Extract now** and notes imports are foreground.
+  consent allows it. Successful assessment corrections count as teacher prose for extraction,
+  even when the tutor gives no separate explanation. **Extract now** and notes imports are foreground.
 - **Extraction before rewind.** With the learner's consent, `ExtractionService.extract_entries`
   waits for any current run and checks which of the selected tutor entries still lack coverage.
   It runs the foreground pipeline on those entries only, even when automatic extraction is off.

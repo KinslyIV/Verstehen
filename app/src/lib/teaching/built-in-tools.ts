@@ -6,6 +6,7 @@ const BUILT_IN_TOOLS = new Set([
 	'explain',
 	'ask_user_question',
 	'probe_done',
+	'invalidate_assessment',
 	'send_to_user',
 	'plan_init',
 	'show_image',

@@ -14,12 +14,18 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**[Assessment corrections](plans/adaptive-teaching-policy.md).** The tool identifies the question by
+its exact text, with an occurrence number when text repeats. This avoids exposing internal entry ids
+in every prompt. The model must repeat the wording faithfully. The saved correction uses the answer
+entry id so repeated provider call ids cannot redirect it. The in-process loop removes the grade before
+the next model request. Antigravity cannot edit a running conversation, so a successful correction
+ends the reply and the next turn starts fresh. This can cost more context than continuing with a
+stale grade.
+
 **Practice v2 Core ([plan](plans/practice-v2-core.md)):**
 
 - **Dock action buttons, `voided` replacement, live ledger, progress strip, and `practice_summary`
-  recap card** extend LearnHarness's Practice flow with zero SQLite migrations. LearnHarness's
-  `practice/00-base.md` and `practice/10-doctrine.md` remain untouched (`lh-prompt-hashes.json`
-  passes); static `PRACTICE_V2_ADDENDUM` sits inside Practice instructions right after
+  recap card** extend LearnHarness's Practice flow with zero SQLite migrations. The static `PRACTICE_V2_ADDENDUM` sits inside Practice instructions right after
   `compose_instructions(...)` (before attached files, folder instructions, and syllabus block).
 - **Live practice ledger injected in messages (`next`, `wrap_up`, and post-compaction), not system
   instructions.** Alternative: append the dynamic ledger to `turn_instructions(...)` on every turn.
@@ -521,26 +527,22 @@ alternative, and the consequence, until the user reviews them at the end of the 
 
 - **Plans have 5–15 nodes.** The planning prompt (`teacher/10-planning.md`) is changed to match
   `plan_init`'s bound.
-- **Adaptive Teacher pacing, contingent predictions, and check craft (`teacher/10-planning.md`,
-  `teacher/20-teaching.md`, `teacher/28-predictions.md`, and `teacher/30-question-principles.md`).**
-  LearnHarness's verbatim `"One step, one fact"`, `"don't announce the choreography"`, `"Check ...
-  every step, with quiz"`, `"Verbosity is overhead"`, mandatory `"predict → teach → check"` ritual,
-  and `"push every derivable root down"` stress test caused strict-instruction models
-  (`gpt-6.3-astra`) to over-compress turns into ~100-word micro-quizzes, descend into unnecessary
-  elementary basics, and skip tables/definitions/orientation. The shipped Teacher prompts now:
-  (1) start from the highest demonstrated level, drop down only for the exact missing dependency
-  blocking the current step without over-drilling basics, and return straight to the learner's level
-  (`10-planning.md`, `20-teaching.md`, also restoring LH's `"a single node may take one step or
-  five"` unit wording); (2) use coherent steps with definitions on first use, tables/recipes,
-  worked-example → faded-completion → independent-application progression, 2–3 line topic-shift
-  orientation (*roter Faden*), and non-forced clarification turns (`20-teaching.md`); (3) make
-  predictions contingent on pedagogical value while preserving the open-vs-collapsed UI roles
-  (`28-predictions.md`, shared with Problem-first mode); and (4) guard against "1 + 1" / spoon-fed
-  checks in both `quiz` and `explain`, interpret blank `thinking` in context, and grade strictly
-  and constructively without sycophancy (`30-question-principles.md`, shared with Problem-first
-  mode). Consequence: maintained diffs against upstream LearnHarness tracked in `test_prompts.py`,
-  while keeping LearnHarness's core pedagogy, UI contracts, voice, and `Settings → Prompts`
-  overrides intact.
+- **[Adaptive teaching](plans/adaptive-teaching-policy.md).** LearnHarness asks for one step per
+  plan node, caveat-free foundations and a prediction and check cycle. Both Verstehen teaching modes
+  accept demonstrated reasoning across multiple moves. Check consequential gaps, keep conditions on
+  laws, demonstrate unfamiliar procedures and fade support. Explain transitions and define notation.
+  Interpret silence and uncertainty in context. Keep checks collapsed and predictions open. Assess
+  minor gaps on the current relevant node and change the map only for structural gaps. LearnHarness
+  routes off-map checks to `ask_user_question`, which we reserve for ungraded decisions.
+- **Withdraw invalid assessments.** LearnHarness commits to its answer before the learner responds.
+  We retain that commitment and add a separate justified withdrawal for any answered graded question
+  in this lesson, including an earlier probe. Preserve the learner's response and original key.
+  Exclude the invalid verdict from subsequent assessments, including saved session evidence.
+  Equivalent valid answers deserve credit without withdrawing a sound key.
+- **Practice hints.** LearnHarness can keep giving minimal nudges indefinitely after a wrong claim.
+  Increase assistance when the same obstacle persists, demonstrate only the blocked operation if
+  needed, and return the next decision to the learner. Request a fresh retest for assisted solves.
+  The learner controls when to reveal the whole solution.
 - **Quizzing offers `Both` (`choice`, `free`, or `both`, defaulting to `choice`).** LearnHarness
   arms only one quizzing tool at a time (multiple choice or free recall). Choosing **Both** in
   Settings → Lesson → Quizzing arms both `probe` + `recall` for the Prober and `quiz` + `explain`
@@ -603,6 +605,10 @@ alternative, and the consequence, until the user reviews them at the end of the 
 - **"Pages read" counts the pages actually returned.**
 
 ### Side chat
+
+- **Answer depth follows the question.** LearnHarness defaults to one or two sentences. Use a short
+  definition for notation and allow comparisons, diagrams and worked examples when necessary.
+  The learner still owns the reasoning on an open question or problem.
 
 - **Base and Style are editable in Settings → Prompts → Side Chat.** LearnHarness's per-segment
   editor leaves them out. Verstehen uses its existing file overrides and activation switches.

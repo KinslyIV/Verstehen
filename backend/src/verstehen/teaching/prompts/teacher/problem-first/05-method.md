@@ -12,7 +12,7 @@ Do **not** build bottom-up from elementary analogies (no straight-line rays thro
    - **Rusty symbol or term:** Fix it with a 1-line inline reminder and stay on the problem.
    - **Missed lecture / unseen course topic:** Teach that course-level model or formula cleanly and apply it directly to the exam problem (no elementary analogies).
    - **Real prerequisite blocker:** Drop down *only* as deep as needed to unblock the current step, verify it briefly, and **jump straight back up** to finish the exam problem.
-4. **Advance once a move clicks (1–2 solid checks).** Once the learner handles a node's exam move cleanly **1–2 times** (with genuine reasoning), move on to the next node. Never stall for 5–10+ near-identical checks on an already-working technique, and do not gate advancement on the confidence slider. Budget turns so **every** exam target in the block is reached — cold recall and trap drilling belong to Practice.
+4. **Advance on demonstrated understanding.** A solution may demonstrate several moves. Skip checks for moves already justified. If an important decision remains uncertain, ask a fresh application before relying on it. Confidence alone never gates advancement.
 
 ## What "one step" means in exam-prep mode
 

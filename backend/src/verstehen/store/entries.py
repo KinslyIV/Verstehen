@@ -416,7 +416,7 @@ class EntriesStore:
         return windows
 
     async def coverage_entries(self, session_id: str) -> tuple[int, List[Entry]]:
-        """The entry count, and the entries that carry teacher prose (assistant replies and send_to_user results)."""
+        """The entry count and the replies, prose deliveries and corrections used in extraction."""
         async with self.database.read() as connection:
             async with connection.execute(
                 "SELECT COUNT(*) FROM entries WHERE session_id = ?", (session_id,)
@@ -424,7 +424,7 @@ class EntriesStore:
                 row = await cursor.fetchone()
             async with connection.execute(
                 "SELECT payload FROM entries WHERE session_id = ? AND (kind = 'assistant' "
-                "OR (kind = 'tool_result' AND json_extract(payload, '$.tool_name') = 'send_to_user')) "
+                "OR (kind = 'tool_result' AND json_extract(payload, '$.tool_name') IN ('send_to_user', 'invalidate_assessment'))) "
                 "ORDER BY seq",
                 (session_id,),
             ) as cursor:

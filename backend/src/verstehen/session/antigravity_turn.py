@@ -68,6 +68,7 @@ from verstehen.store.entries import (
 )
 from verstehen.store.usage import UsageRecord
 from verstehen.teaching.phases import is_clean_probe_result
+from verstehen.teaching.questions.corrections import assessment_corrections
 from verstehen.teaching.questions.tools import (
     QUESTION_PLACEHOLDER,
     QuestionAgent,
@@ -253,6 +254,9 @@ class AgyTurn(AgyListener):
                 await self.tool_host
             self.terminal_calls()
             self.finish_reply()
+            if assessment_corrections(self.state.saved):
+                await self.service.discard(session_id, conversation)
+                return
             projected = to_llm_messages(
                 [*self.state.entries, *self.state.saved], **self.message_options
             )
@@ -684,7 +688,8 @@ class AgyTurn(AgyListener):
         questions = [call for call in calls if call.tool_name in QUESTION_SCHEMAS]
         problems = [call for call in calls if call.tool_name == "problem"]
         self.ending = (
-            (
+            bool(assessment_corrections(self.progress.results))
+            or (
                 bool(questions)
                 and all(
                     (result := results.get(call.tool_call_id)) is not None

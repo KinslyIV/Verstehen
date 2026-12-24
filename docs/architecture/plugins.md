@@ -100,7 +100,7 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
 - **Admission.** As in LearnHarness, a plugin is admitted whole or not at all. At the turn's first
   tool listing (`PluginToolsets.admit`, shared by every copy of the toolset through a `PluginTurn`)
   each plugin in id order is listed once; one whose factory raised, whose listing raised, or that has
-  a tool name from `plugins/reserved.py` (every built-in tool name for every role, setting and
+  a tool name from `plugins/reserved.py`, including `invalidate_assessment` (every built-in tool name for every role, setting and
   provider; a test builds the real tools and fails if one is missing) or an earlier admitted
   plugin's, adds no tools and no instructions to that turn and gets `Added nothing to a <agent> turn:
   …` in `PluginInfo.warnings`; a clean later turn clears it. Admission and name ownership do not

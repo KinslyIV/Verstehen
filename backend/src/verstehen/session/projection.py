@@ -37,6 +37,10 @@ from verstehen.teaching.practice.ledger import (
     fold_practice_ledger,
     format_practice_ledger_for_prompt,
 )
+from verstehen.teaching.questions.corrections import (
+    assessment_corrections,
+    without_verdict,
+)
 
 INTERRUPTED_TEXT = "The question was interrupted — the learner never answered; continue without holding a result for it."
 
@@ -228,6 +232,38 @@ def tool_returns(
     return returned
 
 
+def withdraw_live_verdict(
+    history: Sequence[ModelMessage],
+    entries: Sequence[Entry],
+    correction: ToolResultEntry,
+) -> None:
+    """Replace the grade in this run's projected history before the next request."""
+    if not isinstance(correction.details, dict):
+        return
+    answer_id = correction.details.get("answer_id")
+    answer = next((entry for entry in entries if entry.entry_id == answer_id), None)
+    if not isinstance(answer, ToolResultEntry):
+        return
+    for message in history:
+        if not isinstance(message, ModelRequest):
+            continue
+        for part in message.parts:
+            if (
+                isinstance(part, ToolReturnPart)
+                and part.tool_call_id == answer.tool_call_id
+                and part.timestamp == answer.created_at
+            ):
+                replace_answer_text(part, answer.text, without_verdict(answer).text)
+                return
+
+
+def replace_answer_text(part: ToolReturnPart, original: str, replacement: str) -> None:
+    if isinstance(part.content, str):
+        part.content = part.content.replace(original, replacement, 1)
+    elif isinstance(part.content, list) and part.content:
+        part.content[0] = replacement
+
+
 def answer_images_label(details: object) -> str:
     """Name an answer's images as LearnHarness does: free-text answers versus choice thinking."""
     options = details.get("options") if isinstance(details, dict) else None
@@ -287,7 +323,10 @@ def _compaction_ledger_suffix(entries: Sequence[Entry]) -> str:
     )
     if cutoff < 0:
         return ""
-    ledger = fold_practice_ledger(entries[: cutoff + 1])
+    prefix = entries[: cutoff + 1]
+    if corrections := assessment_corrections(prefix):
+        return "\n\n" + "\n\n".join(corrections.values())
+    ledger = fold_practice_ledger(prefix)
     if (
         ledger.problems_attempted == 0
         and ledger.problems_voided == 0
@@ -309,6 +348,7 @@ def to_llm_messages(
 ) -> list[ModelMessage]:
     """Project saved responses with their adjacent result batches, leaving out `drops`."""
     messages: list[ModelMessage] = []
+    corrections = assessment_corrections(entries)
     ledger_suffix = _compaction_ledger_suffix(entries)
     before_updates: dict[str, list[str]] = {}
     after_updates: dict[str, list[str]] = {}
@@ -334,7 +374,11 @@ def to_llm_messages(
                 isinstance(entry, MarkerEntry) and entry.marker_type == "compaction"
             ):
                 if isinstance(entry, ToolResultEntry):
-                    results.append(entry)
+                    results.append(
+                        without_verdict(entry)
+                        if entry.entry_id in corrections
+                        else entry
+                    )
                 else:
                     summaries.append(entry)
                 entry = next(pending, None)
@@ -348,6 +392,15 @@ def to_llm_messages(
                     response, results, data_dir, accepts_images=accepts_images
                 ):
                     messages.append(ModelRequest(parts=returned))
+            else:
+                for result in results:
+                    if (
+                        result.tool_name == "invalidate_assessment"
+                        and not result.is_error
+                    ):
+                        messages.append(
+                            ModelRequest(parts=[UserPromptPart(result.text)])
+                        )
             messages.extend(
                 user_message(
                     summary.model_copy(

@@ -19,7 +19,7 @@ from verstehen.teaching.prompts import (
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 
-def test_copied_prompt_tree_matches_learnharness_apart_from_approved_planning_lines():
+def test_copied_prompt_tree_matches_learnharness_apart_from_approved_edits():
     expected = json.loads((FIXTURES / "lh-prompt-hashes.json").read_text())
     actual = {}
     for path in PROMPTS_DIR.rglob("*.md"):
@@ -29,133 +29,11 @@ def test_copied_prompt_tree_matches_learnharness_apart_from_approved_planning_li
             or "problem-first" in rel.parts
         ):
             continue
-        text = path.read_text()
-        if path.name == "10-planning.md":
-            text = (
-                text.replace(
-                    "- 5–15 nodes: compress to what the path genuinely needs — wrong is never fine. What keeps a map readable is correct structure: find the unconditional truths underneath and hang everything off those.",
-                    "- No size ceiling: as many nodes as the subject genuinely needs — elaborate is fine, wrong is not. What keeps a map readable isn't compression, it's correct structure: find the unconditional truths underneath and hang everything off those.",
-                )
-                .replace(
-                    "And when the ground shifts mid-lesson — a missing prerequisite or a confusion deeper than the map assumed — match the repair to the gap instead of rushing with a wall of text or resetting to elementary basics. Fix a rusty term or slip inline; for a missing prerequisite, drop down only as far as needed to unblock the current step (updating the map if the structure genuinely changed), verify the repaired dependency briefly without over-drilling basics, and return straight to his level. The plan serves his understanding, never the reverse. A map that can't change is a wrong map.",
-                    "And when the ground shifts mid-lesson — a missing foundation, a confusion deeper than the map assumed — never rush the repair: no wall of text that \"covers\" the missing ground in one turn to get back on plan. The plan serves his understanding, never the reverse. Update the map if the structure changed (sometimes nothing changed and no rewrite is needed), then build the missing ground the only way anything is built here — one reasoning step at a time, each step landing and verified, at the session's one and only pace. Detours are not interruptions to get through; they are the teaching. A map that can't change is a wrong map.",
-                )
-                .replace(
-                    "Keep it to 5–15 nodes.",
-                    "Size itself is free: the map is as elaborate as the subject needs.",
-                )
-                .replace(
-                    "**Check the roots against what he holds before presenting.** Start from the highest level of relevant understanding supported by evidence. A mid-level fact or properly scoped law he can already use reliably is a valid foundation even when it has a deeper derivation — don't push the map down into elementary basics he already holds. Push a root deeper only when he lacks the dependency underneath it (or when deriving that foundation is itself his goal).",
-                    "**Stress-test the roots before presenting.** For every node you're treating as foundational, ask: is this genuinely an unconditional truth *for him*, or a disguised theorem that itself derives from something simpler he'd accept at face value? If it derives, push it down and extend the map — never found the lesson on a mid-level fact. A wrong root corrupts everything hung off it, and roots are far easier to audit in a drawn map than mid-flow.",
-                )
-                .replace(
-                    "`quiz`, `explain`, or either when both are available;",
-                    "the quizzing tool is one of `quiz` or `explain` depending on the mechanic the learner chose;",
-                )
-            )
-        elif path.name == "10-probe-doctrine.md":
-            text = text.replace(
-                "available quizzing tool(s)",
-                "available quizzing tool",
-            )
-        elif path.name == "20-teaching.md":
-            text = (
-                text.replace(
-                    "1. **One coherent step at a time.** Small enough to be fully understood at once, yet complete enough to make sense as a real move — don't atomize one method or contrast into a string of tiny mechanical micro-steps. If a step needs two separate ideas to land, split it; if an idea needs a worked example, a comparison table, or a short step-by-step recipe to land, include it in the step.",
-                    "1. **One step, one fact.** Small enough to be fully understood at once. If a step needs two explanations to land, it's two steps.",
-                )
-                .replace(
-                    "Define every new symbol or term on first use, and reach for concrete examples, comparison tables, or diagrams whenever they make a distinction or procedure visible at a glance. A fact that answers a felt need lands easier: bring things in when they solve something, as part of the step's natural presentation.",
-                    "A fact that answers a felt need lands easier: bring things in when they solve something, but as part of the step's natural presentation, never as a labeled prelude.",
-                )
-                .replace(
-                    '3. **Keep the thread (*roter Faden*) visible without chapter boilerplate.** Within a topic, most connective tissue belongs in the flow of the prose — never label turns as mechanical plan-node chapters ("Node 3: …") or pad routine steps with meta-narration. **At every major topic or method shift**, however, orient him in 2–3 lines: what we just locked down, what new branch or method we\'re opening, and how it feeds into his goal — so he never has to guess where a turn is headed.',
-                    '3. **The connection carries itself.** Most connective tissue belongs in the flow of the prose — the next fact arriving as the obvious consequence of the last. Make the dependency edge explicit when the connection itself is the lesson; otherwise don\'t announce the choreography ("now I\'ll establish X, then connect it to Y") — that makes him process the lesson\'s structure instead of the material. Never label turns as plan-node chapters ("Node 3: …") — the map is his view of the landscape, not the road, and teaching is not divided along it.',
-                )
-                .replace(
-                    "4. **Check that each substantive step landed** (using `quiz` or `explain`, per the question guidelines). When an answer misses or reveals shaky reasoning, diagnose why first (a slip, a missing term, an ambiguous question, or a real misconception) and match the repair to the gap: fix a rusty term inline; for a missing prerequisite, drop down only as far as needed to unblock the current step without over-drilling basics, then return straight to his level. Never build on an unresolved misconception. When the learner asks a direct clarifying or big-picture question, answer it cleanly — you do not have to force a quiz onto a pure clarification turn, though resume checking before advancing to new material.",
-                    "4. **Check that the step landed — every step, with `quiz`.** (What a check must be is the question principles below.) A miss means the step didn't land: diagnose, repair, strengthen — before anything is built on top of it. Never build on a step he hasn't demonstrated.",
-                )
-                .replace(
-                    'Filler is overhead, not clarity. Don\'t pad or repeat yourself — but never compress away the definitions, worked examples, tables, diagrams, or "why" motivation that actually make a step click.',
-                    "Verbosity is overhead, and overhead is not teaching. The method above is a discipline you follow internally — the output is tight, clear teaching where each thing arrives as obviously true.",
-                )
-                .replace(
-                    "### Socratic, worked-example fading, or expository — per step\n\n"
-                    "Choose per topic and per his current capability:\n"
-                    "- **Socratic / direct application** — pose the motivating problem or a changed-condition application and let him work through it before you reveal. Stronger locking-in when he already has enough schema to make a meaningful attempt; skip elementary warm-ups when he already operates at this level.\n"
-                    "- **Worked example → faded completion** — when a procedure or multi-step method is genuinely unfamiliar, demonstrate one clean, intelligible worked example showing *why* each key move is chosen rather than forcing him to guess conventions piece by piece. On the next case, fade support by leaving him a consequential decision to complete, then hand over full independent application as his performance supports it.\n"
-                    "- **Expository** — narrate the motivated discovery path yourself (3B1B style) when the topic is beyond cold-reasoning reach or he wants a concept laid out cleanly before applying it.",
-                    "### Socratic or expository — per step\n\n"
-                    "Choose per topic and per his apparent energy:\n"
-                    "- **Socratic** — pose the motivating problem and let him attempt the discovery before you reveal. More effortful, stronger locking-in. Default to this when he can plausibly reason his way there.\n"
-                    "- **Expository** — you narrate the motivated discovery path yourself (3B1B style), no back-and-forth needed. Use when the topic is beyond cold-reasoning reach, or when he's low-energy / wants it delivered.",
-                )
-                .replace(
-                    "use `quiz` or `explain`, not `ask_user_question`.",
-                    "use `quiz`, not `ask_user_question` — even when it's an open-ended prompt he answers freely, which you then frame as options.",
-                )
-                .replace(
-                    "If a step needs three paragraphs, a table, and a worked example, it gets all of them before the check lands.",
-                    "If a step needs three paragraphs and a demo, it gets all three before the check lands.",
-                )
-                .replace(
-                    "- **A wrong answer means diagnose and repair at the right level** — confirm what was valid, locate the first consequential error, and repair only the gap needed before the next check (without dropping to elementary basics he already holds). The button is a gate, not a quiz-show buzzer.\n"
-                    "- **One substantive step, one check.** Checks fire only after the step's prose is complete; predictions open a step before teaching only when attempting first has real pedagogical value (always preceded by enough setup to know what he is predicting and why; never fire a bare zero-prose prediction).",
-                    "- **A wrong answer means resume teaching** — diagnose, repair, re-teach — before the next check. The button is a gate, not a quiz-show buzzer.\n"
-                    "- **One step, one check.** The check fires when the step's prose is done; teaching advances in a rhythm of predict → step → check → repair-or-continue. The prediction never arrives behind the button — it IS the step's opening move.",
-                )
-            )
-        elif path.name == "28-predictions.md":
-            text = (
-                text.replace(
-                    "Teaching uses two question roles with entirely different jobs — **predictions** and **checks**. Choose whichever move fits the learner's current state (orient, demonstrate, elicit a prediction, check, or repair) rather than forcing every turn through a fixed ritual.",
-                    "Every teaching unit is a **predict → teach → check** cycle, and the two questions have entirely different jobs.",
-                )
-                .replace(
-                    "- Use a prediction when attempting the next move can expose a useful intuition, competing mental model, or limitation of the current idea — always with enough setup that he knows what he is predicting and why (never fire a bare zero-prose prediction). Skip the prediction and teach directly (or show a worked example) when the next step is an unfamiliar convention or procedure where he would just be guessing blindly, on pure clarification or repair turns, or when wrapping up.",
-                    "- Skip the prediction when there is no meaningful next step to anticipate (a wrap-up turn, a pure repair turn after a missed check). Teacher's judgment — never force one, never let skipping become the habit.",
-                )
-                .replace(
-                    "- Its answer is continuation evidence: advance, increase challenge, clarify, or repair. Diagnose what a miss actually reflects (slip, missing term, ambiguity, or misconception) before deciding how deep to repair — never build on an unresolved misconception.",
-                    "- Its verdict is your continuation data: continue, repair, or reclarify. A miss means the step didn't land — diagnose and repair before building anything on top.",
-                )
-                .replace(
-                    "**When a prediction adds value:** predict → his prediction → teaching (resolving it) → check. **When direct instruction or a worked example fits better:** orient/teach → check (or faded completion) → advance or repair.",
-                    "**predict → his prediction → teaching (resolving it) → check → his answer → your reaction → the next predict.**",
-                )
-            )
-        elif path.name == "30-question-principles.md":
-            text = (
-                text.replace(
-                    'These govern `type: "check"` questions (`quiz` and `explain`).',
-                    'These govern `type: "check"` questions (and explain).',
-                )
-                .replace(
-                    "did the idea actually **take** — not whether he can read it back or eliminate obviously wrong choices.",
-                    "did the idea actually **take** — not whether he can read it back.",
-                )
-                .replace(
-                    "- **Never ask \"1 + 1\" or recitation checks.** Don't spend a check on something obvious from what he already holds, verbatim from the explanation just above, or re-running the exact example/clause you just walked through. Even in free recall (`explain`), don't set up the entire structure and ask only for a tiny mechanical fill-in — make him choose the move or apply the idea to a fresh case. Before asking, know which decision you are testing and what a plausible wrong answer would reveal, and strip cues that give the decision away.",
-                    "- **Never just reciting your words back.** A check that only asks him to parrot the sentence just above it is copywork, not evidence.",
-                )
-                .replace(
-                    "- **Read blank `thinking` in context.** If he passes easy or narrow MCQs with blank `thinking`, the questions are probably too obvious — step up to meatier application or move on instead of stalling on the same easy step. If a *substantive* step gets repeated silent passes (or earlier answers showed confusion), follow up with a fresh case that can't be eliminated on sight — or `explain` when available — rather than assuming the step landed.\n"
-                    "- **Grade strictly, constructively, and without sycophancy.** Separate correctness from tone: confirm which reasoning steps are valid, locate the first consequential error or missing justification, and accept technically equivalent valid derivations even when they differ from the reference wording. If the learner pushes back or expresses doubt about a correct answer, re-check the logic on its merits rather than agreeing reflexively or inventing a misconception.\n",
-                    "",
-                )
-            )
-        elif path.name == "20-question-tools.md":
-            text = text.replace(
-                "Two instruments. Graded quizzing (multiple choice, free recall, or both — depending on the quizzing mechanic the learner chose) for questions with a known correct answer; `ask_user_question` for everything else. Each tool's own description carries its mechanics — read it before first use. What the questions should BE is here.\n\n"
-                "### Choosing between multiple choice and free recall\n\n"
-                "When both tools are available (`probe` and `recall`, or `quiz` and `explain`), pick the format that best matches what you want from the learner. Use **multiple choice** (`probe` / `quiz`) when a small set of crisp, competing candidates or diagnostic misconceptions separates mental models cleanly (predicting a direction, sign, outcome, or distinguishing cases) and quick selection is enough. Use **free recall** (`recall` / `explain`) when you want the learner to generate the answer without cues — explaining *why*, constructing a step, stating a mechanism in their own words, or whenever showing options would give the answer away.",
-                "Two instruments. The quiz tool (its exact name depends on the quizzing mechanic the learner chose — multiple choice or free recall) for questions with a known correct answer; `ask_user_question` for everything else. Each tool's own description carries its mechanics — read it before first use. What the questions should BE is here.",
-            )
-        actual[path.relative_to(PROMPTS_DIR).as_posix()] = hashlib.sha256(
-            text.encode()
-        ).hexdigest()
-    assert actual == expected
+        actual[rel.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    approved = json.loads((FIXTURES / "approved-prompt-hashes.json").read_text())
+    assert approved.keys() <= expected.keys()
+    assert all(expected[name] != digest for name, digest in approved.items())
+    assert actual == expected | approved
     assert not (PROMPTS_DIR / "README.md").exists()
 
 

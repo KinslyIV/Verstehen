@@ -66,7 +66,9 @@ table cell).
   model response writes one `usage` row with role `sideQuestion`.
 - **Settings → Prompts → Side Chat** edits Base and Style through the shared override service.
   The helper reads the active fragments for each ask under `prompt_edit_lock`. Voice, Accuracy, and
-  Formatting appear under Shared with Side Chat listed among their users.
+  Formatting appear under Shared with Side Chat listed among their users. Style adapts depth
+  to the question. A correction enters the helper’s context as an update. A new snapshot skips
+  the withdrawn verdict and shows the correction at the point it was recorded.
 - **While a question is pending**, asks from the current thread carry the dock's unsubmitted text
   as `working`.
 - **Delivery to the teacher** goes through the context-update step ([session](session.md)) as the

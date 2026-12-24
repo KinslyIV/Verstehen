@@ -223,6 +223,7 @@ def test_input_is_saved_before_model_runs_and_reply_before_claim_release(
                 "probe",
                 "ask_user_question",
                 "probe_done",
+                "invalidate_assessment",
                 "read",
                 "ls",
                 "find",

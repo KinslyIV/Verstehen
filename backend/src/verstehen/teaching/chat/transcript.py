@@ -24,6 +24,10 @@ from verstehen.teaching.practice.schemas import (
 )
 from verstehen.teaching.practice.state import thinking_action, thinking_notes
 from verstehen.teaching.prose import failed_output_call_ids, teacher_prose
+from verstehen.teaching.questions.corrections import (
+    assessment_corrections,
+    without_verdict,
+)
 from verstehen.teaching.questions.inputs import QuestionAnswer
 from verstehen.teaching.questions.pending import question_calls_of
 from verstehen.teaching.questions.validation import QUESTION_SCHEMAS, parse_json
@@ -94,6 +98,7 @@ def _format_question_answer(result: ToolResultEntry) -> str | None:
 def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
     succeeded_calls: set[str] = set()
     plan_trees: dict[str, PlanTree] = {}
+    corrections = assessment_corrections(entries)
     failed_outputs = failed_output_call_ids(entries)
     accepted_probe_results = probe_done_result_ids(entries)
     accepted_probe_dones = {
@@ -209,8 +214,15 @@ def _extract_readable_items(entries: Sequence[Entry]) -> list[str]:
                 items.append(_strip_data_urls("[ASSISTANT] " + "\n\n".join(blocks)))
         elif isinstance(entry, ToolResultEntry) and not entry.is_error:
             if entry.tool_name in QUESTION_SCHEMAS:
-                if formatted := _format_question_answer(entry):
-                    items.append(_strip_data_urls(formatted))
+                correction = corrections.get(entry.entry_id)
+                if formatted := _format_question_answer(
+                    without_verdict(entry) if correction else entry
+                ):
+                    items.append(
+                        _strip_data_urls(
+                            f"{formatted}\n{correction}" if correction else formatted
+                        )
+                    )
             elif (tree := plan_trees.pop(entry.tool_call_id, None)) is not None:
                 if plan_line := _format_plan(tree):
                     items.append(_strip_data_urls(plan_line))

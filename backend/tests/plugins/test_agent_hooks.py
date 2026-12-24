@@ -43,6 +43,7 @@ from verstehen.teaching.job_tools import JobDispatcher, job_tools
 from verstehen.teaching.plan.tool import plan_tool
 from verstehen.teaching.practice.tools import build_practitioner
 from verstehen.teaching.prober import build_prober
+from verstehen.teaching.questions.corrections import correction_tool
 from verstehen.teaching.questions.tools import ConversationAgentConfig
 from verstehen.teaching.session_evidence.tools import (
     SessionEvidenceService,
@@ -305,6 +306,7 @@ def test_every_built_in_tool_name_is_reserved():
         *graph,
         *jobs,
         *session_evidence_tools(SessionEvidenceService(Mock())),
+        correction_tool([]),
         plan_tool(lambda tree: None),
         show_image_tool(settings, Path(".")),
         graph_proposal_tool(Mock(), "s1"),

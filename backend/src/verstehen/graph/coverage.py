@@ -12,6 +12,12 @@ from verstehen.teaching.prose import failed_output_call_ids, teacher_prose
 
 
 def message_view_lines(entry: Entry, failed: set[str] | None = None) -> list[str]:
+    if (
+        entry.kind == "tool_result"
+        and entry.tool_name == "invalidate_assessment"
+        and not entry.is_error
+    ):
+        return [f"TEACHER [{entry.entry_id}] {entry.text.strip()}"]
     if not isinstance(entry, AssistantEntry):
         return []
     return [
