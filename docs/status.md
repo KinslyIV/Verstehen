@@ -1,9 +1,22 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (Practice v2 Core).
+> PRs. Last update: 2026-12-24 (Teacher prompt clarity).
 
 ## Where we are
+
+- **Adaptive Teacher prompts & check craft:** Updated Verstehen's shipped `teacher/10-planning.md`,
+  `teacher/20-teaching.md`, `teacher/28-predictions.md`, and `teacher/30-question-principles.md`
+  (`28-predictions.md` and `30-question-principles.md` shared with Problem-first mode) so
+  strict-instruction models like `gpt-6.3-astra` stay at the learner's demonstrated level (dropping
+  down only for the exact blocking prerequisite without over-drilling basics, then returning),
+  combine worked-example → faded-completion → independent application with clear tables, symbol
+  definitions, and 2–3 line topic-shift orientation (*roter Faden*), use predictions contingently
+  rather than as a mandatory every-turn ritual, answer pure clarification questions without forcing
+  a quiz, avoid "1 + 1" / spoon-fed checks in both `quiz` and `explain`, read blank `thinking` in
+  context, and grade strictly and constructively without sycophancy. Zero migrations or UI changes;
+  `Settings → Prompts` overrides stay intact. See [teaching](architecture/teaching.md) and
+  [decisions](decisions.md).
 
 - **Practice v2 Core:** Practice sessions now support compact dock actions (**Hint** draft-preserving,
   **Ask**, and `⋯` → **Show solution**, **Easier**, **Flag bad question**), `conclude(outcome="voided")`

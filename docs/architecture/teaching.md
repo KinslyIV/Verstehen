@@ -85,9 +85,14 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
 - **Prompts** are composed fresh each turn: `system-prompt.md`, then the role's folder, then
   `shared/`. An override in `<data dir>/prompts/<segment>.md` applies only while its switch
   `agent.prompts[<segment>]` is on and the file is readable. Deliberate prompt changes from LH are
-  the 5–15 node plan size in `teacher/10-planning.md` and the `Both` quizzing selection guidance
+  the 5–15 node plan size and adaptive prerequisite-stopping/detour guidance in
+  `teacher/10-planning.md`, the `Both` quizzing selection guidance
   in `shared/20-question-tools.md` (with matching wording in `teacher/10-planning.md` and
-  `prober/10-probe-doctrine.md`). `shared/18-saved-session-evidence.md`
+  `prober/10-probe-doctrine.md`), and the adaptive Teacher pacing, contingent prediction, and
+  check-craft guidance in `teacher/20-teaching.md`, `teacher/28-predictions.md`, and
+  `teacher/30-question-principles.md` (coherent steps, worked-example fading, topic-shift
+  orientation, non-forced clarification turns, contingent predictions, anti-"1 + 1" checks,
+  context-aware blank `thinking` handling, and diagnostic anti-sycophancy grading). `shared/18-saved-session-evidence.md`
   composes only while `agent.session_tools` is on.
 - **Saved session evidence.** While `agent.session_tools` is on (default), the prober, teacher,
   and practitioner get `query_sessions` (one read-only SQL `SELECT` over LH's `sessions`, `events`
