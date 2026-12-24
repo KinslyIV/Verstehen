@@ -27,7 +27,7 @@ the fake model, the verify flows, the console entry, the desktop entry and self-
 | `app/verify-live/`, `playwright.live.config.ts` | the one real-model flow (Claude Code Haiku) |
 | `backend/packaging/` | `verstehen.spec` (PyInstaller) and `entrypoint.py` (the frozen entry) |
 | `packaging/` | `Dockerfile` (the prepared `verstehen-build` Arch image), `build.sh`, `container.sh`, `compile.sh`, `PKGBUILD`, `macos.sh`, `smoke.py`, `icons/` (the package icons and the window icon), the desktop entry, and `android.sh` (the `make android-*` targets) |
-| `.github/workflows/ci.yml`, `macos.yml`, `release.yml` | Ubuntu CI and Android debug builds on PRs into `main`; macOS disk images on PRs into `dev` and `main` and pushes to `main`; Arch, macOS, and signed Android releases on `vX.Y.Z` tags |
+| `.github/workflows/ci.yml`, `macos.yml`, `android.yml`, `release.yml` | Ubuntu CI and Android debug builds on PRs into `main`; macOS disk images on PRs into `dev` and `main` and pushes to `main`; Arch, macOS, and signed Android releases on `vX.Y.Z` tags |
 | `.claude/skills/verify/SKILL.md` (also `.agents/skills/verify`) | the verify skill: how to run flows and what evidence to keep |
 
 ## How it works
@@ -150,6 +150,14 @@ library finds the Qt libraries it links to, then runs the frozen `--self-check` 
   into `main` a second job, `android-debug`, sets up JDK 21 (Temurin) and the Android SDK, runs
   `make android-debug`, and uploads the debug `.apk` as the `verstehen-debug-apk` artifact; it uses
   no secrets.
+- **Signed Android APK on demand.** Once `android.yml` is on the default branch, run
+  `gh workflow run android.yml --ref dev` from the repository, or select **Actions → Android APK →
+  Run workflow → dev**. Choose only trusted branches because the build uses the release signing key.
+  Find the run with `gh run list --workflow android.yml --branch dev`, then use
+  `gh run download RUN_ID -n verstehen-signed-apk -D dist` after it succeeds. Signed-in GitHub users
+  can download the artifact for one day. The manual workflow has read-only repository access.
+  It fails if signing is unavailable. Tagged releases call the same build and attach the APK in
+  a separate job when signing succeeds.
 - **Releases** (`release.yml`): bump the version in `backend/pyproject.toml`, the only version
   file. After merge, push `vX.Y.Z`. The workflow checks the tag against the version and publishes
   the Arch package. It builds the macOS image in parallel and attaches it after the release
