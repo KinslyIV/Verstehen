@@ -239,8 +239,9 @@ The static pad shell loads on `/` while all `/api/*` routes remain strictly toke
 tablet stores the token in origin-scoped `localStorage` (`verstehen-pad-token`) so reloads and
 bookmarks keep working across restarts without leaking the token to other ports on the same host.
 On link rotation, the server emits `event: expired` on SSE and the tablet offers an in-app
-**Reconnect** dialog that preserves the current canvas (and navigates cleanly if the pasted URL
-points to a new IP/port). The tablet keeps its SSE stream open only while the tab is visible
+**Reconnect** dialog that preserves the current canvas and send target. Reconnecting to the
+same server refreshes saved drawings and saves the active preferences with the new token.
+A new IP or port opens the new address. The tablet keeps its SSE stream open only while the tab is visible
 (preventing background tabs from exhausting browser HTTP/1.1 connection slots), applies end-to-end
 timeouts to `/api/send` and storage requests, and auto-saves unsent drafts (with embedded image
 files) locally. When the tablet POSTs an exported PNG to `/api/send`, the backend emits
