@@ -18,6 +18,9 @@ test('question-layout-phone', async ({ page }) => {
 	const thinking = 'A late stop can be much farther away.';
 	await dock.getByRole('textbox', { name: 'Your thinking' }).fill(thinking);
 	await expectSubmitInsideDock(dock);
+	const attachBox = (await dock.getByTestId('dock-attach').boundingBox())!;
+	const submitBox = (await dock.getByRole('button', { name: 'Submit answer' }).boundingBox())!;
+	expect(Math.abs(attachBox.y - submitBox.y)).toBeLessThanOrEqual(4);
 	await page.screenshot({ path: test.info().outputPath('phone-dock.png'), animations: 'disabled' });
 	await dock.getByRole('button', { name: 'Collapse question' }).tap();
 	await expect(dock).toBeHidden();

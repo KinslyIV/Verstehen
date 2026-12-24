@@ -293,7 +293,9 @@ root refreshes leave cached listings and the active viewer alone.
   tablet and desktop split is the sidebar (a drawer below 1280 px, inline above) and the panel.
 - **Phone:** a top bar (drawer button, editable `RenameSession` in `phone-heading` without
   duplicating the title below, and the four right-panel buttons) plus a slim phase/coverage
-  strip above the transcript. A panel button opens that tab full screen over the inert lesson and
+  strip above the transcript. A panel button opens that tab full screen (`z-30`, padded with
+  `--safe-bottom`) over the mounted, `inert`, `invisible`, and `isolate` lesson so its floating
+  composer/dock (`z-20`) never covers the tab while scroll position and drafts stay intact, and
   the bar shows a "Lesson" back button; a new plan does not switch screens. The drawer closes on
   navigation (`SidebarBehavior`), and navigating to another lesson or the new-session screen returns
   to the lesson screen.

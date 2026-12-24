@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Paperclip, Square } from '@lucide/svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import { ArrowUp, Paperclip, Square } from '@lucide/svelte';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import type { ComposerImages } from '#lib/session/composer-images.svelte.js';
+	import { cn } from '#lib/utils.js';
 
 	let {
 		submitLabel,
@@ -44,7 +44,12 @@
 			↵ submits · ⇧↵ newline
 		</span>
 	{/if}
-	<div class="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
+	<div
+		class={cn(
+			'ml-auto flex max-w-full min-w-0 items-center justify-end gap-2',
+			actions ? 'flex-wrap' : 'coarse:flex-1'
+		)}
+	>
 		{#if images}
 			<input
 				bind:this={imageInput}
@@ -69,18 +74,26 @@
 			</InputGroup.Button>
 		{/if}
 		{@render models?.()}
-		{#if busy}<Button
+		{#if busy}<InputGroup.Button
 				type="button"
 				size="icon-sm"
-				variant="ghost"
 				class="text-destructive hover:text-destructive"
 				aria-label="Stop"
 				title="Stop response"
 				onclick={onstop}
 			>
 				<Square class="size-4" />
-			</Button>{/if}
+			</InputGroup.Button>{/if}
 		{@render actions?.()}
-		<Button type="submit" size="sm" {disabled}>{submitLabel}</Button>
+		<InputGroup.Button
+			type="submit"
+			variant="default"
+			size="icon-sm"
+			aria-label={submitLabel}
+			title={submitLabel}
+			{disabled}
+		>
+			<ArrowUp class="size-4" />
+		</InputGroup.Button>
 	</div>
 </InputGroup.Addon>
