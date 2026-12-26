@@ -227,7 +227,8 @@
 				{/if}
 			</div>
 			<div
-				class="flex items-center gap-2 rounded-lg bg-card/85 py-0.5 pr-1 pl-1 shadow-lg backdrop-blur"
+				data-testid="graph-picked-bar"
+				class="flex max-w-full flex-wrap items-center justify-end gap-2 rounded-lg bg-card/85 p-1 shadow-lg backdrop-blur"
 			>
 				<NodePicker
 					count={picks.items.length}

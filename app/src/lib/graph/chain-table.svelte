@@ -228,7 +228,8 @@
 					ondragitem={(value) => drop.drag(value)}
 					data-testid="folder-row-{folder.id}"
 					data-drop-active={drop.target === folder.id}
-					class="flex items-center gap-1 py-1.5 pr-3 transition-colors {drop.target === folder.id
+					class="flex items-center gap-1 py-1.5 pr-3 transition-colors coarse:py-0.5 {drop.target ===
+					folder.id
 						? 'bg-accent/50'
 						: ''}"
 					style="padding-left: {12 + depth * 36}px"
@@ -251,23 +252,19 @@
 						data-testid="folder-toggle-{folder.id}"
 						aria-expanded={open}
 						aria-label="Expand folder {folder.name}"
-						class="flex h-5 w-3.5 shrink-0 items-center justify-center text-muted-foreground/70"
+						class="flex h-5 shrink-0 items-center justify-center gap-1 rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground coarse:min-h-11 coarse:min-w-11 coarse:px-1.5"
 						onclick={() => toggleOpen(folder.id, expandedSources)}
 					>
-						<ChevronRight class="size-3.5 {open ? 'rotate-90' : ''}" />
-					</button>
-					<button
-						type="button"
-						data-source-icon
-						data-testid="folder-icon-{folder.id}"
-						aria-expanded={open}
-						aria-label="Expand folder {folder.name}"
-						class="flex h-5 w-3.5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-						onclick={() => toggleOpen(folder.id, expandedSources)}
-					>
-						{#if open}<FolderOpenIcon class="size-3.5 shrink-0" />{:else}<FolderIcon
-								class="size-3.5 shrink-0"
-							/>{/if}
+						<ChevronRight class="size-3.5 shrink-0 {open ? 'rotate-90' : ''}" />
+						<span
+							data-source-icon
+							data-testid="folder-icon-{folder.id}"
+							class="flex items-center text-muted-foreground"
+						>
+							{#if open}<FolderOpenIcon class="size-3.5 shrink-0" />{:else}<FolderIcon
+									class="size-3.5 shrink-0"
+								/>{/if}
+						</span>
 					</button>
 					<EditableName
 						name={folder.name}
@@ -277,10 +274,10 @@
 						}
 						onsave={(name) => data.organize({ action: 'rename-folder', id: folder.id, name })}
 					/>
-					<span class="w-14 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+					<span class="w-10 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-14">
 						{item.count}
 					</span>
-					<span class="w-24 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+					<span class="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-24">
 						{folder.created_at.slice(0, 10)}
 					</span>
 				</SourceDragRow>
@@ -303,8 +300,13 @@
 		data-testid="chain-table"
 		class="relative flex h-full min-h-0 flex-col outline-none [&_[data-chain-nav-active=true]]:bg-accent/50 [&_[data-chain-nav-row]]:scroll-mt-8 [&_[data-chain-nav-row]]:scroll-mb-16 [&_[data-chain-nav-row]]:outline-none"
 	>
-		<div class="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-			<span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+		<div
+			class="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2 sm:h-14 sm:flex-nowrap sm:py-0"
+		>
+			<span
+				data-testid="chain-table-count"
+				class="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+			>
 				{#if built}
 					{built.chains.length}
 					{built.chains.length === 1 ? 'chain' : 'chains'} · {nodes.length}
@@ -316,13 +318,13 @@
 					type="button"
 					aria-label="Add folder"
 					data-testid="add-source-folder"
-					class="rounded-lg p-2 text-muted-foreground hover:bg-accent"
+					class="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent coarse:size-11"
 					onclick={() => (creatingFolder = true)}
 				>
 					<FolderPlus class="size-4" />
 				</button>
 			{/if}
-			<div class="relative shrink-0">
+			<div class="relative order-last w-full shrink-0 sm:order-none sm:w-56">
 				<Search class="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
 				<input
 					bind:this={search}
@@ -331,7 +333,7 @@
 					placeholder="Search nodes…"
 					aria-label="Search nodes"
 					spellcheck={false}
-					class="h-8 w-56 rounded-lg border bg-background pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
+					class="h-8 w-full rounded-lg border bg-background pr-3 pl-8 text-xs outline-none placeholder:text-muted-foreground focus:border-ring coarse:h-11"
 					oninput={(event) => setQuery(event.currentTarget.value)}
 				/>
 			</div>
@@ -339,7 +341,7 @@
 				type="button"
 				data-testid="chain-table-close"
 				aria-label="Close chains"
-				class="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+				class="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground coarse:size-11"
 				onclick={onclose}
 			>
 				<X class="size-4" />
@@ -348,9 +350,9 @@
 
 		<div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
 			<div
-				class="sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-border/60 bg-background/80 px-3 py-1.5 text-[11px] tracking-widest text-muted-foreground/70 uppercase backdrop-blur"
+				class="sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-border/60 bg-background/80 px-3 py-1.5 text-[11px] tracking-widest text-muted-foreground/70 uppercase backdrop-blur coarse:py-0"
 			>
-				{#each [{ col: 'name', label: 'Name', width: 'flex-1 text-left' }, { col: 'props', label: 'Props', width: 'w-14 shrink-0 justify-end text-right' }, { col: 'created', label: 'Created', width: 'w-24 shrink-0 justify-end text-right' }] as const as column (column.col)}
+				{#each [{ col: 'name', label: 'Name', width: 'flex-1 text-left' }, { col: 'props', label: 'Props', width: 'w-10 shrink-0 justify-end text-right sm:w-14' }, { col: 'created', label: 'Created', width: 'w-20 shrink-0 justify-end text-right sm:w-24' }] as const as column (column.col)}
 					<button
 						type="button"
 						data-testid="sort-{column.col}"
@@ -360,7 +362,7 @@
 								: 'descending'
 							: 'none'}
 						aria-label="Sort by {column.label}"
-						class="flex items-center gap-1 uppercase transition-colors hover:text-foreground {column.width}"
+						class="flex items-center gap-1 uppercase transition-colors hover:text-foreground coarse:min-h-11 {column.width}"
 						onclick={() => (sort = nextSort(sort, column.col))}
 					>
 						{column.label}
@@ -404,7 +406,7 @@
 			<div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-4">
 				<div
 					data-testid="chain-selection-bar"
-					class="pointer-events-auto flex items-center gap-3 rounded-lg border bg-card py-2 pr-2 pl-4 shadow-lg"
+					class="pointer-events-auto flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-lg border bg-card py-2 pr-2 pl-4 shadow-lg sm:gap-3"
 				>
 					<span data-testid="chain-selected-summary" class="text-xs font-medium">
 						{#if pickMode}
@@ -420,7 +422,7 @@
 					<button
 						type="button"
 						data-testid="chain-clear"
-						class="rounded-md px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						class="rounded-md px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground coarse:min-h-11 coarse:px-3"
 						onclick={clear}
 					>
 						Clear
@@ -432,7 +434,7 @@
 							aria-label="Done picking — {picks.items.length} {picks.items.length === 1
 								? 'proposition'
 								: 'propositions'} selected"
-							class="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/80"
+							class="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/80 coarse:min-h-11 coarse:px-4"
 							onclick={onclose}
 						>
 							Done
@@ -443,7 +445,7 @@
 							type="button"
 							data-testid="chain-delete"
 							aria-label="Delete selected sources and folders"
-							class="flex items-center gap-1.5 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
+							class="flex items-center gap-1.5 rounded-md border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20 coarse:min-h-11 coarse:px-4"
 							onclick={openDeletion}
 						>
 							<Trash2 aria-hidden="true" class="size-3.5" />

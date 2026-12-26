@@ -150,3 +150,67 @@ test('graph search filters nodes and display settings survive reload', async ({
 	await expect(reloaded.getByRole('checkbox', { name: 'Cluster labels' })).not.toBeChecked();
 	await page.screenshot({ path: test.info().outputPath('reloaded.png'), animations: 'disabled' });
 });
+
+test.describe('on a phone', () => {
+	test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
+
+	test('graph chains header, touch targets, and picked bar fit narrow touch screens', async ({
+		page,
+		request,
+		seedGraph
+	}) => {
+		await seedGraph(await demoGraph(request));
+		await page.goto('/graph');
+		await expect(page.getByTestId('graph-canvas')).toBeVisible();
+		await waitForLayout(request, 22);
+
+		await page.getByTestId('open-chain-table').tap();
+		const count = page.getByTestId('chain-table-count');
+		await expect(count).toContainText('chains');
+		await expect(count).toContainText('nodes');
+		expect(await count.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+		const toggleBox = (await page
+			.locator('button[data-testid^="cluster-toggle"]')
+			.first()
+			.boundingBox())!;
+		expect(toggleBox.width).toBeGreaterThanOrEqual(40);
+		expect(toggleBox.height).toBeGreaterThanOrEqual(40);
+		const closeBox = (await page.getByTestId('chain-table-close').boundingBox())!;
+		expect(closeBox.width).toBeGreaterThanOrEqual(40);
+		expect(closeBox.height).toBeGreaterThanOrEqual(40);
+		await page.screenshot({
+			path: test.info().outputPath('phone-chains.png'),
+			animations: 'disabled'
+		});
+		await page.getByTestId('chain-table-close').tap();
+
+		await page.getByTestId('node-picker-chip').tap();
+		await page.locator('[data-testid^="cluster-checkbox"]').first().tap();
+		await page.getByTestId('chain-pick-done').tap();
+
+		for (const width of [360, 320, 390]) {
+			await page.setViewportSize({ width, height: 780 });
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+				width
+			);
+			for (const id of [
+				'node-picker-chip',
+				'node-picker-clear',
+				'start-teaching',
+				'start-practice'
+			]) {
+				const box = (await page.getByTestId(id).boundingBox())!;
+				expect(box.x, `${id} at ${width}px must not clip left`).toBeGreaterThanOrEqual(0);
+				expect(box.x + box.width, `${id} at ${width}px must not clip right`).toBeLessThanOrEqual(
+					width
+				);
+			}
+			if (width === 360 || width === 320) {
+				await page.screenshot({
+					path: test.info().outputPath(`phone-picked-${width}.png`),
+					animations: 'disabled'
+				});
+			}
+		}
+	});
+});

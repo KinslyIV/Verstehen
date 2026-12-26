@@ -52,8 +52,23 @@ export function visibleFocused(root: HTMLElement): Element | null {
 export function revealFocused(root: HTMLElement) {
 	const focused = root.ownerDocument.activeElement;
 	if (!focused || focused === root || !root.contains(focused)) return;
+	const form = focused.closest('form');
+	const keepForm = form && root.contains(form) ? form : null;
+	const submit = keepForm?.querySelector('button[type="submit"]') ?? null;
 	for (let p = focused.parentElement; p; p = p.parentElement) {
-		if (p.matches(SCROLLER)) scrollNearest(p, focused);
+		if (p.matches(SCROLLER)) {
+			if (keepForm && keepForm.getBoundingClientRect().height <= p.clientHeight - 16) {
+				scrollNearest(p, keepForm);
+			} else {
+				scrollNearest(p, focused);
+				if (submit) {
+					const v = view(p);
+					const extra = submit.getBoundingClientRect().bottom - (v.bottom - 8);
+					const room = focused.getBoundingClientRect().top - (v.top + 8);
+					if (extra > 0 && room > 0) p.scrollTop += Math.min(extra, room);
+				}
+			}
+		}
 		if (p.hasAttribute('data-dock-viewport')) break;
 	}
 }

@@ -84,4 +84,31 @@ test('practice-v2', async ({ page }) => {
 		path: test.info().outputPath('summary-card.png'),
 		animations: 'disabled'
 	});
+
+	// On a 360x780 phone screen, the scroll-to-bottom button must not overlap recap actions.
+	await page.setViewportSize({ width: 360, height: 780 });
+	await summary.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+	const toBottom = page.getByRole('button', { name: 'Scroll to bottom' });
+	const actionIds = ['practice-debrief-chat', 'practice-again', 'practice-remedial-teach'] as const;
+	for (const id of actionIds) {
+		const action = summary.getByTestId(id);
+		await expect(action).toBeVisible();
+		const [aBox, bBox, active] = await Promise.all([
+			action.boundingBox(),
+			toBottom.boundingBox(),
+			toBottom.getAttribute('data-active')
+		]);
+		if (active === 'true' && aBox && bBox) {
+			const overlaps =
+				aBox.x < bBox.x + bBox.width &&
+				aBox.x + aBox.width > bBox.x &&
+				aBox.y < bBox.y + bBox.height &&
+				aBox.y + aBox.height > bBox.y;
+			expect(overlaps, `${id} must not be overlapped by Scroll to bottom`).toBe(false);
+		}
+	}
+	await page.screenshot({
+		path: test.info().outputPath('phone-summary-card.png'),
+		animations: 'disabled'
+	});
 });

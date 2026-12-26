@@ -6,7 +6,7 @@
 		$props();
 </script>
 
-<div class="flex items-center gap-1.5">
+<div class="flex max-w-full flex-wrap items-center justify-end gap-1.5">
 	<button
 		type="button"
 		title="Choose concepts from your knowledge graph"

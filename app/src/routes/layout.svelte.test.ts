@@ -664,3 +664,36 @@ test('phone_side_chat_is_not_covered_by_the_lesson_composer_or_question_dock', a
 		await screen.unmount();
 	}
 });
+
+test('tablet_drawer_keeps_toggle_sidebar_available_regardless_of_desktop_cookie', async () => {
+	await page.viewport(800, 1280);
+	for (const cookieValue of ['true', 'false'] as const) {
+		document.cookie = `sidebar_state=${cookieValue}; path=/`;
+		const screen = await render(Lesson);
+		const headerTrigger = () =>
+			document.querySelector<HTMLElement>('main header [data-slot="sidebar-trigger"]');
+		await expect.poll(() => headerTrigger() !== null).toBe(true);
+		expect(headerTrigger()!.hasAttribute('aria-expanded')).toBe(false);
+
+		headerTrigger()!.click();
+		await expect
+			.poll(() =>
+				document.querySelector('[data-slot="sidebar"][data-mobile="true"][data-state="open"]')
+			)
+			.not.toBeNull();
+		const drawerTrigger = () =>
+			document.querySelector<HTMLElement>(
+				'[data-slot="sidebar"][data-mobile="true"] [data-slot="sidebar-header"] [data-slot="sidebar-trigger"]'
+			);
+		await expect.poll(() => drawerTrigger() !== null).toBe(true);
+		expect(drawerTrigger()!.hasAttribute('aria-expanded')).toBe(false);
+
+		drawerTrigger()!.click();
+		await expect
+			.poll(() =>
+				document.querySelector('[data-slot="sidebar"][data-mobile="true"][data-state="open"]')
+			)
+			.toBeNull();
+		await screen.unmount();
+	}
+});

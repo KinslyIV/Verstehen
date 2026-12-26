@@ -1,9 +1,18 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (Phone Side chat stacking and dock submit arrow).
+> PRs. Last update: 2026-12-26 (Mobile and tablet layout audit fixes).
 
 ## Where we are
+
+- **Mobile and tablet layout audit fixes:** Answered quiz rows stack the status tag below the option
+  label on narrow rows so option text is never squeezed; the Knowledge Graph picked-nodes bar wraps
+  within narrow viewports; short-viewport question and practice docks keep the focused form's Submit
+  arrow in view while typing; the transcript's Scroll-to-bottom button sits just above the dock so
+  practice recap actions stay unobstructed; the Graph Chains table wraps its search bar on narrow
+  screens so the chain/node count never truncates and gives its controls consistent 44 px touch
+  targets; and the tablet sidebar drawer triggers follow the drawer breakpoint regardless of the
+  desktop sidebar cookie.
 
 - Phone right-panel screens (Side chat, Plan, Jobs) now isolate and hide the mounted lesson
   underneath and stack above its floating `z-20` dock/composer (with bottom safe-area padding), so

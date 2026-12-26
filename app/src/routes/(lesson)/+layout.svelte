@@ -75,6 +75,7 @@
 	let phoneTab = $state<string | null>(null);
 	const phone = $derived(layout.tier === 'phone');
 	const tablet = $derived(layout.tier === 'tablet');
+	const drawer = $derived(phone || tablet);
 	const desktopClient = clientMode() !== 'remote';
 	let watched = $state.raw<SessionController>();
 	let folderFiles = $state.raw<SessionFilesController>();
@@ -335,7 +336,7 @@
 	let workspace: HTMLElement;
 	let opener: string | undefined;
 	function restoreSidebarTriggerFocus(event: MouseEvent) {
-		if (event.detail !== 0) return;
+		if (drawer || event.detail !== 0) return;
 		void tick().then(() => {
 			document.querySelector<HTMLElement>('[data-slot="sidebar-trigger"]')?.focus();
 		});
@@ -559,10 +560,10 @@
 		<Sidebar.Header class="gap-0.5 px-2.5 pt-[calc(var(--safe-top)+0.5rem)] pb-0.5">
 			<div class="mb-1 flex h-8 items-center justify-between gap-2 pr-0.5 pl-2">
 				<span class="truncate text-sm font-semibold tracking-tight text-foreground">Verstehen</span>
-				{#if phone || sidebarOpen}
+				{#if drawer || sidebarOpen}
 					<Sidebar.Trigger
 						title="Toggle sidebar (Ctrl+B)"
-						aria-expanded={phone ? undefined : true}
+						aria-expanded={drawer ? undefined : true}
 						class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-expanded:bg-transparent"
 						onclick={restoreSidebarTriggerFocus}
 					/>
@@ -679,10 +680,10 @@
 							phone ? 'px-2' : 'px-3'
 						)}
 					>
-						{#if phone || !sidebarOpen}
+						{#if drawer || !sidebarOpen}
 							<Sidebar.Trigger
 								title="Toggle sidebar (Ctrl+B)"
-								aria-expanded={phone ? undefined : false}
+								aria-expanded={drawer ? undefined : false}
 								onclick={restoreSidebarTriggerFocus}
 							/>
 						{/if}

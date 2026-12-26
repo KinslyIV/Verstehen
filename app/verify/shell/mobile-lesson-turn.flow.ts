@@ -72,3 +72,47 @@ test('mobile-lesson-turn', async ({ page }) => {
 	await page.getByTestId('phone-lesson').tap();
 	await expect(sideScreen).toBeHidden();
 });
+
+test.describe('on a tablet', () => {
+	test.use({
+		script: 'verify/scripts/model-menu.json',
+		viewport: { width: 800, height: 1280 },
+		hasTouch: true,
+		isMobile: true
+	});
+
+	test('tablet-sidebar-drawer', async ({ page }) => {
+		for (const cookieValue of ['true', 'false'] as const) {
+			await page.goto('/');
+			await page.evaluate((value) => {
+				document.cookie = `sidebar_state=${value}; path=/`;
+			}, cookieValue);
+			await page.reload();
+
+			const headerTrigger = page.locator('main header [data-slot="sidebar-trigger"]');
+			await expect(headerTrigger).toBeVisible();
+			expect(await headerTrigger.getAttribute('aria-expanded')).toBeNull();
+			await headerTrigger.tap();
+			const settingsLink = page.getByRole('link', { name: 'Settings' });
+			await expect(settingsLink).toBeVisible();
+			const drawerTrigger = page.locator(
+				'[data-slot="sidebar"][data-mobile="true"] [data-slot="sidebar-header"] [data-slot="sidebar-trigger"]'
+			);
+			await expect(drawerTrigger).toBeVisible();
+			if (cookieValue === 'true') {
+				await page.screenshot({
+					path: test.info().outputPath('tablet-drawer.png'),
+					animations: 'disabled'
+				});
+			}
+			await drawerTrigger.tap();
+			await expect(settingsLink).toBeHidden();
+		}
+
+		// Also verify Toggle Sidebar stays visible inside a lesson on tablet.
+		await page.getByRole('textbox', { name: 'What do you want to learn?' }).fill('Derivatives');
+		await page.getByRole('button', { name: 'Send', exact: true }).tap();
+		await expect(page).toHaveURL(/\/session\/[^/]+$/);
+		await expect(page.locator('main header [data-slot="sidebar-trigger"]')).toBeVisible();
+	});
+});

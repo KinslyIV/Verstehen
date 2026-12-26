@@ -754,7 +754,7 @@
 					aria-label="Scroll to bottom"
 					variant="outline"
 					size="icon"
-					class="rounded-full bg-card shadow-lg ring-1 ring-foreground/10 data-[direction=end]:bottom-[calc(var(--dock-height)+2.5rem)] dark:bg-card"
+					class="rounded-full bg-card shadow-lg ring-1 ring-foreground/10 data-[direction=end]:bottom-[calc(var(--dock-height)+0.5rem)] dark:bg-card"
 				/>
 			</Scroller.Root>
 		</Scroller.Provider>
