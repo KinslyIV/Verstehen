@@ -300,7 +300,7 @@
 		bind:this={root}
 		tabindex="-1"
 		data-testid="chain-table"
-		class="relative flex h-full min-h-0 flex-col outline-none [&_[data-chain-nav-active=true]]:bg-accent/50 [&_[data-chain-nav-row]]:scroll-mt-8 [&_[data-chain-nav-row]]:scroll-mb-16 [&_[data-chain-nav-row]]:outline-none"
+		class="relative flex h-full min-h-0 flex-col outline-none [&_[data-chain-nav-active=true]]:bg-accent/50 [&_[data-chain-nav-row]]:scroll-mt-8 [&_[data-chain-nav-row]]:outline-none"
 	>
 		<div
 			class="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2 sm:h-14 sm:flex-nowrap sm:py-0"
@@ -354,7 +354,7 @@
 			<div
 				class="sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-border/60 bg-background/80 px-3 py-1.5 text-[11px] tracking-widest text-muted-foreground/70 uppercase backdrop-blur coarse:py-0"
 			>
-				{#each [{ col: 'name', label: 'Name', width: 'flex-1 text-left' }, { col: 'props', label: 'Props', width: 'w-8 shrink-0 justify-end text-right sm:w-14' }, { col: 'created', label: 'Created', width: 'hidden shrink-0 justify-end text-right sm:flex sm:w-24' }] as const as column (column.col)}
+				{#each [{ col: 'name', label: 'Name', width: 'flex-1 text-left' }, { col: 'props', label: 'Props', width: 'shrink-0 justify-end text-right sm:w-14' }, { col: 'created', label: 'Created', width: 'w-24 shrink-0 justify-end text-right' }] as const as column (column.col)}
 					<button
 						type="button"
 						data-testid="sort-{column.col}"
@@ -405,10 +405,10 @@
 		</div>
 
 		{#if barVisible}
-			<div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-4">
+			<div class="flex shrink-0 justify-center py-2">
 				<div
 					data-testid="chain-selection-bar"
-					class="pointer-events-auto flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-lg border bg-card py-2 pr-2 pl-4 shadow-lg sm:gap-3"
+					class="flex max-w-[calc(100%-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-lg border bg-card py-2 pr-2 pl-4 shadow-lg sm:gap-3"
 				>
 					<span data-testid="chain-selected-summary" class="text-xs font-medium">
 						{#if pickMode}

@@ -5,17 +5,11 @@
 
 ## Where we are
 
-- **Mobile and tablet layout audit fixes:** Answered quiz rows stack the status tag below the option
-  label on narrow rows so option text is never squeezed; the Knowledge Graph picked-nodes bar wraps
-  within narrow viewports; short-viewport question and practice docks keep the focused form's Submit
-  arrow in view while typing; narrow practice threads right-align the Scroll-to-bottom button and
-  reserve a matching right lane on practice recap action rows so they cannot overlap at any scroll
-  position; the Graph Chains table wraps its search bar on narrow screens so the chain/node count
-  never truncates, gives its controls consistent 44 px touch targets, and tightens indentation while
-  hiding secondary metadata columns on narrow rows so expanded chains and statements inside folders
-  stay readable at 320 px; and the tablet sidebar drawer triggers follow the drawer breakpoint
-  regardless of the desktop sidebar cookie (with tablet rotation preserving lesson and Side chat
-  drafts).
+- On phones, quiz feedback stacks below the answer, and short question and practice docks
+  scroll to show the submit arrow while typing. Practice recap actions leave room for the
+  scroll button. Graph selection controls wrap, and the Chains view gives labels more space.
+  On tablets, the sidebar opens regardless of the desktop preference. Rotation tests cover
+  both the lesson and Side chat drafts.
 
 - Phone right-panel screens (Side chat, Plan, Jobs) now isolate and hide the mounted lesson
   underneath and stack above its floating `z-20` dock/composer (with bottom safe-area padding), so

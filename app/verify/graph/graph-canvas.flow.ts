@@ -196,6 +196,10 @@ test.describe('on a phone', () => {
 
 		// At 320px inside a folder, expanded chains and proposition statements must retain readable width.
 		await page.setViewportSize({ width: 320, height: 780 });
+		const createdSort = page.getByTestId('sort-created');
+		await createdSort.tap();
+		await expect(createdSort).toHaveAttribute('data-sort', 'descending');
+		await page.getByTestId('sort-name').tap();
 		await page.getByTestId(`folder-toggle-${folderId}`).tap();
 		await page.getByTestId(`cluster-toggle-${derivativesId}`).tap();
 		const chainRow = page.getByTestId('chain-row-arg_ch2');
@@ -221,6 +225,22 @@ test.describe('on a phone', () => {
 		).toBeGreaterThan(150);
 		await page.screenshot({
 			path: test.info().outputPath('phone-chains-folder-320.png'),
+			animations: 'disabled'
+		});
+		await page.getByTestId(`folder-checkbox-${folderId}`).tap();
+		const lastSource = page.locator('[data-testid^="cluster-checkbox-"]').last();
+		await page
+			.getByTestId('source-root-drop')
+			.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+		await expect(lastSource).toBeInViewport({ ratio: 1 });
+		const bar = page.getByTestId('chain-selection-bar');
+		const lastBox = (await lastSource.boundingBox())!;
+		expect(lastBox.y + lastBox.height).toBeLessThanOrEqual((await bar.boundingBox())!.y);
+		const checked = await lastSource.isChecked();
+		await lastSource.tap();
+		await expect(lastSource).toBeChecked({ checked: !checked });
+		await page.screenshot({
+			path: test.info().outputPath('phone-chain-selection.png'),
 			animations: 'disabled'
 		});
 		await page.getByTestId('chain-table-close').tap();

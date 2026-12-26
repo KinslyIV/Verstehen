@@ -102,7 +102,8 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   an inaccessible folder does not look like a deletion.
 - **Scroll to bottom:** the thread's `<Scroller.Button>` is always mounted (also while a turn or a
   question is pending) and shows only while scrolled away from the end; the turn minimap rail is
-  documented in [session](session.md#turn-minimap).
+  documented in [session](session.md#turn-minimap). On phones the practice thread places the
+  button on the right, and recap action rows leave space for it as they scroll past.
 - **Floating bottom block:** as in LearnHarness, the error line, the composer or the question and
   practice dock (and their folded bars), and the stats bar sit in one overlay over the bottom of the
   transcript (`session-thread.svelte`), on an opaque background with a thin divider above it. The overlay's height
