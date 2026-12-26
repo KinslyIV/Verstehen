@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures';
+import { askSideQuestion, startTaughtLesson } from '../side-chat';
 
 test.use({
 	script: 'verify/scripts/model-menu.json',
@@ -114,5 +115,58 @@ test.describe('on a tablet', () => {
 		await page.getByRole('button', { name: 'Send', exact: true }).tap();
 		await expect(page).toHaveURL(/\/session\/[^/]+$/);
 		await expect(page.locator('main header [data-slot="sidebar-trigger"]')).toBeVisible();
+	});
+});
+
+test.describe('tablet rotation', () => {
+	test.use({
+		script: 'verify/scripts/side-chat-delivery.json',
+		viewport: { width: 800, height: 1280 },
+		hasTouch: true,
+		isMobile: true
+	});
+
+	test('tablet-rotation-preserves-drafts', async ({ page }) => {
+		await startTaughtLesson(page, 'A derivative describes how quickly');
+		const input = page.getByRole('textbox', { name: 'What do you want to learn?' });
+		await input.fill('My lesson draft');
+
+		const toggle = page.getByRole('button', { name: 'Toggle right panel' });
+		if (!(await page.getByRole('tab', { name: 'Side chat' }).isVisible())) await toggle.tap();
+		await page.getByRole('tab', { name: 'Side chat' }).tap();
+		const side = page.getByTestId('side-thread-input');
+		await side.fill('My side draft');
+
+		for (const [width, height] of [
+			[800, 1280],
+			[1280, 800],
+			[1024, 768],
+			[768, 1024],
+			[800, 1280]
+		]) {
+			await page.setViewportSize({ width, height });
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+				width
+			);
+			await expect(input).toHaveText('My lesson draft');
+			await expect(side).toHaveText('My side draft');
+			await expect(input).toBeInViewport({ ratio: 1 });
+			await expect(side).toBeInViewport({ ratio: 1 });
+			if (width === 800 || width === 1280) {
+				await page.screenshot({
+					path: test.info().outputPath(`tablet-split-${width}.png`),
+					animations: 'disabled'
+				});
+			}
+		}
+
+		await askSideQuestion(page, 'What does instantaneous mean?');
+		await expect(page.getByTestId('side-helper-message')).toContainText(
+			'slope of the tangent line'
+		);
+		await toggle.tap();
+		await expect(input).toHaveText('My lesson draft');
+		await page.getByRole('button', { name: 'Toggle Sidebar' }).tap();
+		await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible();
 	});
 });

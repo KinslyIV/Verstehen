@@ -159,7 +159,18 @@ test.describe('on a phone', () => {
 		request,
 		seedGraph
 	}) => {
-		await seedGraph(await demoGraph(request));
+		const seeded = await demoGraph(request);
+		await seedGraph(seeded);
+		const derivativesId = seeded.nodes.find((n) => n.id === 'n_b1')!.session;
+		const created = await (
+			await request.post('/api/graph/sources', {
+				data: { action: 'create-folder', name: 'Calculus', parent_id: null }
+			})
+		).json();
+		const folderId = created.organization.folders[0].id as string;
+		await request.post('/api/graph/sources', {
+			data: { action: 'move', kind: 'source', id: derivativesId, parent_id: folderId }
+		});
 		await page.goto('/graph');
 		await expect(page.getByTestId('graph-canvas')).toBeVisible();
 		await waitForLayout(request, 22);
@@ -170,7 +181,7 @@ test.describe('on a phone', () => {
 		await expect(count).toContainText('nodes');
 		expect(await count.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 		const toggleBox = (await page
-			.locator('button[data-testid^="cluster-toggle"]')
+			.locator('button[data-testid^="folder-toggle"], button[data-testid^="cluster-toggle"]')
 			.first()
 			.boundingBox())!;
 		expect(toggleBox.width).toBeGreaterThanOrEqual(40);
@@ -182,10 +193,52 @@ test.describe('on a phone', () => {
 			path: test.info().outputPath('phone-chains.png'),
 			animations: 'disabled'
 		});
+
+		// At 320px inside a folder, expanded chains and proposition statements must retain readable width.
+		await page.setViewportSize({ width: 320, height: 780 });
+		await page.getByTestId(`folder-toggle-${folderId}`).tap();
+		await page.getByTestId(`cluster-toggle-${derivativesId}`).tap();
+		const chainRow = page.getByTestId('chain-row-arg_ch2');
+		await expect(chainRow).toBeVisible();
+		await page.getByTestId('chain-toggle-arg_ch2').tap();
+		const propRow = page.getByTestId('prop-row-n_b1');
+		await expect(propRow).toBeVisible();
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+			320
+		);
+		const chipBox = (await chainRow.getByTestId('prop-chip-n_b1').boundingBox())!;
+		expect(
+			chipBox.width,
+			'chain chip must have readable width inside folder at 320px'
+		).toBeGreaterThan(80);
+		expect(chipBox.x + chipBox.width).toBeLessThanOrEqual(320);
+		const statementWidth = await propRow.evaluate(
+			(el) => el.querySelector('.min-w-0.flex-1')?.getBoundingClientRect().width ?? 0
+		);
+		expect(
+			statementWidth,
+			'expanded proposition statement must keep readable width inside folder at 320px'
+		).toBeGreaterThan(150);
+		await page.screenshot({
+			path: test.info().outputPath('phone-chains-folder-320.png'),
+			animations: 'disabled'
+		});
 		await page.getByTestId('chain-table-close').tap();
 
+		// Also verify pick mode inside a folder at 320px (where row checkboxes are shown).
 		await page.getByTestId('node-picker-chip').tap();
-		await page.locator('[data-testid^="cluster-checkbox"]').first().tap();
+		await page.getByTestId(`folder-toggle-${folderId}`).tap();
+		await page.getByTestId(`cluster-toggle-${derivativesId}`).tap();
+		const pickChipBox = (await page
+			.getByTestId('chain-row-arg_ch2')
+			.getByTestId('prop-chip-n_b1')
+			.boundingBox())!;
+		expect(
+			pickChipBox.width,
+			'pick-mode chain chip must have readable width inside folder at 320px'
+		).toBeGreaterThan(80);
+		expect(pickChipBox.x + pickChipBox.width).toBeLessThanOrEqual(320);
+		await page.getByTestId(`cluster-checkbox-${derivativesId}`).tap();
 		await page.getByTestId('chain-pick-done').tap();
 
 		for (const width of [360, 320, 390]) {

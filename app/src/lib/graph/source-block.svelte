@@ -52,7 +52,9 @@
 	const empty = $derived(group.nodeIds.length === 0);
 	const pickedCount = $derived(group.nodeIds.filter((id) => pickedIds.has(id)).length);
 	const nameOf = (id: string) => nodesById.get(id)?.name ?? id;
-	const indent = (levels: number) => `padding-left: ${12 + levels * 36}px`;
+	const indentStyle = (levels: number) => `--depth: ${levels}`;
+	const indentClass =
+		'pl-[calc(0.75rem+var(--depth)*0.75rem)] sm:pl-[calc(0.75rem+var(--depth)*2.25rem)]';
 </script>
 
 <div data-testid="cluster-group-{group.key}" class="relative border-b border-border/60">
@@ -63,8 +65,8 @@
 		name={label}
 		enabled={renameable && !editing}
 		{ondragitem}
-		class="flex items-center gap-1 py-1.5 pr-3 coarse:py-0.5"
-		style={indent(depth)}
+		class="flex items-center gap-1 py-1.5 pr-3 coarse:py-0.5 {indentClass}"
+		style={indentStyle(depth)}
 	>
 		<TreeCheckbox
 			testid="cluster-checkbox-{group.key}"
@@ -107,10 +109,12 @@
 		{#if group.kind === 'notes'}
 			<span class="text-[11px] tracking-widest text-muted-foreground/60 uppercase">notes</span>
 		{/if}
-		<span class="w-10 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-14">
+		<span class="w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-14">
 			{group.nodeIds.length}
 		</span>
-		<span class="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-24">
+		<span
+			class="hidden shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:inline sm:w-24"
+		>
 			{group.newestCreatedAt.slice(0, 10)}
 		</span>
 	</SourceDragRow>
@@ -127,8 +131,8 @@
 						chain,
 						Object.fromEntries(members.map((id) => [id, { name: nameOf(id) }]))
 					)}
-					class="flex items-center gap-1 py-1 pr-3 coarse:py-0.5"
-					style={indent(depth + 1)}
+					class="flex items-center gap-1 py-1 pr-3 coarse:py-0.5 {indentClass}"
+					style={indentStyle(depth + 1)}
 				>
 					{#if pickMode}
 						<TreeCheckbox
@@ -139,7 +143,8 @@
 							onchange={(next) => onpicknodes(members, next)}
 						/>
 					{:else}
-						<span aria-hidden="true" class="size-3.5 shrink-0 coarse:w-11"></span>
+						<span aria-hidden="true" class="hidden size-3.5 shrink-0 sm:inline-block coarse:sm:w-11"
+						></span>
 					{/if}
 					<button
 						type="button"
@@ -152,10 +157,14 @@
 						<ChevronRight class="size-3.5 transition-transform {chainOpen ? 'rotate-90' : ''}" />
 					</button>
 					<ChainLine chainId={chain.id} {members} {nameOf} />
-					<span class="w-10 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-14">
+					<span
+						class="hidden shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:inline sm:w-14"
+					>
 						{members.length}
 					</span>
-					<span class="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-24">
+					<span
+						class="hidden shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:inline sm:w-24"
+					>
 						{nodesById.get(chain.conclusion)?.created_at?.slice(0, 10) ?? ''}
 					</span>
 				</div>
@@ -167,8 +176,8 @@
 								{...chainRowAttributes(['prop', group.key, chain.id, id], depth + 2)}
 								data-testid="prop-row-{id}"
 								data-chain-statement
-								class="flex items-start gap-2 py-1 pr-3"
-								style={indent(depth + 2)}
+								class="flex items-start gap-2 py-1 pr-3 {indentClass}"
+								style={indentStyle(depth + 2)}
 							>
 								{#if pickMode}
 									<TreeCheckbox
@@ -178,14 +187,17 @@
 										onchange={(next) => onpicknodes([id], next)}
 									/>
 								{:else}
-									<span aria-hidden="true" class="size-3.5 shrink-0 coarse:w-11"></span>
+									<span
+										aria-hidden="true"
+										class="hidden size-3.5 shrink-0 sm:inline-block coarse:sm:w-11"
+									></span>
 								{/if}
 								<ToolContent
 									content={node.statement}
 									class="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground"
 								/>
-								<span class="w-10 shrink-0 sm:w-14"></span>
-								<span class="w-20 shrink-0 sm:w-24"></span>
+								<span class="hidden shrink-0 sm:inline sm:w-14"></span>
+								<span class="hidden shrink-0 sm:inline sm:w-24"></span>
 							</div>
 						{/if}
 					{/each}

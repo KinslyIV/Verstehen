@@ -228,11 +228,11 @@
 					ondragitem={(value) => drop.drag(value)}
 					data-testid="folder-row-{folder.id}"
 					data-drop-active={drop.target === folder.id}
-					class="flex items-center gap-1 py-1.5 pr-3 transition-colors coarse:py-0.5 {drop.target ===
+					class="flex items-center gap-1 py-1.5 pr-3 pl-[calc(0.75rem+var(--depth)*0.75rem)] transition-colors sm:pl-[calc(0.75rem+var(--depth)*2.25rem)] coarse:py-0.5 {drop.target ===
 					folder.id
 						? 'bg-accent/50'
 						: ''}"
-					style="padding-left: {12 + depth * 36}px"
+					style="--depth: {depth}"
 				>
 					<TreeCheckbox
 						testid="folder-checkbox-{folder.id}"
@@ -274,10 +274,12 @@
 						}
 						onsave={(name) => data.organize({ action: 'rename-folder', id: folder.id, name })}
 					/>
-					<span class="w-10 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-14">
+					<span class="w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-14">
 						{item.count}
 					</span>
-					<span class="w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:w-24">
+					<span
+						class="hidden shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:inline sm:w-24"
+					>
 						{folder.created_at.slice(0, 10)}
 					</span>
 				</SourceDragRow>
@@ -352,7 +354,7 @@
 			<div
 				class="sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-border/60 bg-background/80 px-3 py-1.5 text-[11px] tracking-widest text-muted-foreground/70 uppercase backdrop-blur coarse:py-0"
 			>
-				{#each [{ col: 'name', label: 'Name', width: 'flex-1 text-left' }, { col: 'props', label: 'Props', width: 'w-10 shrink-0 justify-end text-right sm:w-14' }, { col: 'created', label: 'Created', width: 'w-20 shrink-0 justify-end text-right sm:w-24' }] as const as column (column.col)}
+				{#each [{ col: 'name', label: 'Name', width: 'flex-1 text-left' }, { col: 'props', label: 'Props', width: 'w-8 shrink-0 justify-end text-right sm:w-14' }, { col: 'created', label: 'Created', width: 'hidden shrink-0 justify-end text-right sm:flex sm:w-24' }] as const as column (column.col)}
 					<button
 						type="button"
 						data-testid="sort-{column.col}"
