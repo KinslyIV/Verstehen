@@ -150,7 +150,7 @@
 								answer.kind === 'ask' && source?.options[option.index - 1]?.description}
 							<div
 								class={cn(
-									'flex items-center gap-2 rounded-lg border px-3 py-1.5',
+									'@container flex items-start gap-2 rounded-lg border px-3 py-1.5 @sm:items-center',
 									key
 										? 'border-success/35 bg-success/5'
 										: picked &&
@@ -163,7 +163,7 @@
 								{#if letter}<span
 										data-option-letter={letter}
 										class={cn(
-											'w-3 shrink-0 text-center text-xs font-medium',
+											'mt-0.5 w-3 shrink-0 text-center text-xs font-medium @sm:mt-0',
 											picked ? 'text-foreground' : 'text-muted-foreground'
 										)}
 									>
@@ -171,32 +171,36 @@
 									</span>{/if}
 								{#if key}<Check
 										aria-label="Correct option"
-										class="size-3.5 shrink-0 text-success"
+										class="mt-[3px] size-3.5 shrink-0 text-success @sm:mt-0"
 									/>
 								{:else if picked && quiz}<X
 										aria-label="Incorrect selection"
-										class="size-3.5 shrink-0 text-destructive"
+										class="mt-[3px] size-3.5 shrink-0 text-destructive @sm:mt-0"
 									/>{/if}
-								<div class="min-w-0 flex-1" data-answered-option-label="">
-									<ToolContent content={option.label} />
-									{#if description}<ToolContent
-											content={description}
-											class="text-xs text-muted-foreground"
-										/>{/if}
+								<div
+									class="flex min-w-0 flex-1 flex-col gap-1 @sm:flex-row @sm:items-center @sm:gap-2"
+								>
+									<div class="min-w-0 flex-1" data-answered-option-label="">
+										<ToolContent content={option.label} />
+										{#if description}<ToolContent
+												content={description}
+												class="text-xs text-muted-foreground"
+											/>{/if}
+									</div>
+									{#if picked || key}<span
+											class={cn(
+												'shrink-0 text-xs font-medium tracking-wide uppercase select-none',
+												key ? 'text-success' : quiz ? 'text-destructive' : 'text-muted-foreground'
+											)}
+											data-testid="answered-option-tag"
+										>
+											{picked && key
+												? 'Your answer · correct'
+												: key
+													? 'Correct answer'
+													: 'Your answer'}
+										</span>{/if}
 								</div>
-								{#if picked || key}<span
-										class={cn(
-											'shrink-0 text-xs font-medium tracking-wide uppercase select-none',
-											key ? 'text-success' : quiz ? 'text-destructive' : 'text-muted-foreground'
-										)}
-										data-testid="answered-option-tag"
-									>
-										{picked && key
-											? 'Your answer · correct'
-											: key
-												? 'Correct answer'
-												: 'Your answer'}
-									</span>{/if}
 							</div>
 						{/each}
 						{#if answer.other}<div

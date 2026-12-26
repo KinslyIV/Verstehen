@@ -754,7 +754,11 @@
 					aria-label="Scroll to bottom"
 					variant="outline"
 					size="icon"
-					class="rounded-full bg-card shadow-lg ring-1 ring-foreground/10 data-[direction=end]:bottom-[calc(var(--dock-height)+2.5rem)] dark:bg-card"
+					class={cn(
+						'rounded-full bg-card shadow-lg ring-1 ring-foreground/10 data-[direction=end]:bottom-[calc(var(--dock-height)+2.5rem)] dark:bg-card',
+						controller.isPractice &&
+							'max-md:inset-s-auto max-md:inset-e-3 max-md:translate-x-0 max-md:rtl:translate-x-0'
+					)}
 				/>
 			</Scroller.Root>
 		</Scroller.Provider>

@@ -73,6 +73,28 @@ test('reveal_focused_scrolls_only_the_focused_control_inside_the_card_and_never_
 	expect(outside.scrollTop).toBe(0);
 });
 
+test('reveal_focused_inside_a_dock_form_keeps_the_submit_button_in_view', () => {
+	const viewport = el('div', 'position:relative;height:220px;overflow-y:auto', {
+		'data-dock-viewport': ''
+	});
+	const spacer = el('div', 'height:240px');
+	const form = el('form', 'padding:8px;box-sizing:border-box');
+	const editor = el('div', 'height:60px;width:200px', { role: 'textbox', tabindex: '0' });
+	const submit = el('button', 'height:36px;width:36px;margin-top:8px', { type: 'submit' }, 'Send');
+	form.append(editor, submit);
+	viewport.append(spacer, form);
+	document.body.append(viewport);
+
+	editor.focus({ preventScroll: true });
+	revealFocused(viewport);
+
+	const box = viewport.getBoundingClientRect();
+	const editorRect = editor.getBoundingClientRect();
+	const submitRect = submit.getBoundingClientRect();
+	expect(editorRect.top).toBeGreaterThanOrEqual(box.top);
+	expect(submitRect.bottom).toBeLessThanOrEqual(box.bottom);
+});
+
 test('only_visible_focus_gets_priority_because_scroll_clips_can_hide_a_focused_editor_without_blurring_it', () => {
 	const { viewport, root, area, editor } = dock(772);
 	editor.focus({ preventScroll: true });

@@ -71,14 +71,17 @@ retry counts still belong to the same run. `AgyTurn` owns stopping and persisten
   with the question on the left, options and confidence on the right, and thinking below.
   Short questions stay at the default width, with long code lines scrolling inside the block.
   Answered cards wait until they are near the viewport before measuring their own available
-  width. The same controls stay mounted across a switch.
+  width. In narrow option rows, the result tag sits below the answer text. The same controls
+  stay mounted across a switch.
   `dock-switch.ts` tracks visible blocks and options so a resize can preserve the reading position
   without finding individual characters.
 - **Dock height.** `dock-height.ts` subtracts fixed controls (the card's header with its
   Collapse button and `dock-footer.svelte` with the model picker, keyboard hint and submit
   controls) from the available height for both questions and practice. When the remaining scroll
   area would show fewer than about three lines, the whole card scrolls instead. The focused editor
-  stays reachable. An arrangement change with no visible focus or reading anchor leaves the
+  stays reachable. On focus or resize, the dock reveals the form when it fits and otherwise
+  brings the submit button into view as far as the focused field allows.
+  An arrangement change with no visible focus or reading anchor leaves the
   height change free to restore the current paragraph.
 
 - **Which agent runs** is derived: the prober until a successful `probe_done`, then the teacher.

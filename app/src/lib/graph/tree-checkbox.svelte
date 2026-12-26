@@ -24,13 +24,21 @@
 	});
 </script>
 
-<input
-	bind:this={input}
-	type="checkbox"
-	{checked}
-	{disabled}
-	aria-label={label}
-	class={cn('size-3.5 shrink-0 accent-primary', className)}
-	onchange={(event) => onchange(event.currentTarget.checked)}
-	data-testid={testid}
-/>
+<label
+	class={cn(
+		'inline-flex shrink-0 items-center justify-center coarse:size-11',
+		!disabled && 'cursor-pointer',
+		className
+	)}
+>
+	<input
+		bind:this={input}
+		type="checkbox"
+		{checked}
+		{disabled}
+		aria-label={label}
+		class="size-3.5 shrink-0 accent-primary coarse:size-5"
+		onchange={(event) => onchange(event.currentTarget.checked)}
+		data-testid={testid}
+	/>
+</label>

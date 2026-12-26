@@ -1,9 +1,15 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (Phone Side chat stacking and dock submit arrow).
+> PRs. Last update: 2026-12-26 (Mobile and tablet layout audit fixes).
 
 ## Where we are
+
+- On phones, quiz feedback stacks below the answer, and short question and practice docks
+  scroll to show the submit arrow while typing. Practice recap actions leave room for the
+  scroll button. Graph selection controls wrap, and the Chains view gives labels more space.
+  On tablets, the sidebar opens regardless of the desktop preference. Rotation tests cover
+  both the lesson and Side chat drafts.
 
 - Phone right-panel screens (Side chat, Plan, Jobs) now isolate and hide the mounted lesson
   underneath and stack above its floating `z-20` dock/composer (with bottom safe-area padding), so

@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import '../../routes/layout.css';
 import { render } from 'vitest-browser-svelte';
 import { selectedText, selectionSource } from '#lib/sidechat/selection.js';
 import AnsweredCard from './answered-card.svelte';
@@ -179,4 +180,31 @@ test('withdrawn_recall_keeps_the_learner_response_and_labels_the_original_key', 
 	await expect.element(screen.getByText('The answer:')).not.toBeInTheDocument();
 	await screen.getByText('Original answer key (withdrawn)').click();
 	await expect.element(screen.getByText('Five', { exact: true })).toBeVisible();
+});
+
+test('narrow_option_rows_stack_the_answered_tag_below_the_label_so_text_is_not_squeezed', async () => {
+	const source = parseQuestionInput('probe', {
+		...probeArguments,
+		options: [
+			{ label: 'It can be arbitrarily worse than the optimal route', value: 'two' },
+			{ label: 'It always finds the shortest route', value: 'three' }
+		]
+	})!;
+	const screen = await render(AnsweredCard, {
+		source,
+		answer: buildAnswer(source, { values: ['two'], confidence: 90 })
+	});
+	const container = screen.container as HTMLElement;
+	container.style.width = '300px';
+	const tag = screen.getByTestId('answered-option-tag').element();
+	const label = tag.previousElementSibling as HTMLElement;
+	await expect.poll(() => label.getBoundingClientRect().width).toBeGreaterThan(180);
+	expect(tag.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+		label.getBoundingClientRect().bottom - 1
+	);
+
+	container.style.width = '640px';
+	await expect
+		.poll(() => tag.getBoundingClientRect().left)
+		.toBeGreaterThanOrEqual(label.getBoundingClientRect().right - 1);
 });

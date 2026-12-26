@@ -115,8 +115,10 @@
 		if (!block || !frame || !content || !panel) return;
 		if (!columnHeight) return clearDockHeight(frame);
 		let raf = 0;
-		const measure = () =>
-			syncDockHeight(
+		const measure = () => {
+			const wasWhole = frame.style.overflowY === 'auto';
+			const focusedBefore = wasWhole ? visibleFocused(frame) : null;
+			const budget = syncDockHeight(
 				{ block, viewport: frame, body: content, card: panel },
 				columnHeight,
 				expanded,
@@ -138,6 +140,15 @@
 					};
 				}
 			);
+			if (
+				wasWhole &&
+				budget.scrollWholeContent &&
+				focusedBefore?.closest('form') &&
+				frame.ownerDocument.activeElement === focusedBefore
+			) {
+				revealFocused(frame);
+			}
+		};
 		const schedule = () => {
 			if (raf) return;
 			raf = requestAnimationFrame(() => {
@@ -247,6 +258,13 @@
 				</div>
 				<form
 					class="border-t p-2"
+					onfocusin={() => {
+						if (viewport?.style.overflowY === 'auto') {
+							requestAnimationFrame(() => {
+								if (viewport) revealFocused(viewport);
+							});
+						}
+					}}
 					onsubmit={(event) => {
 						event.preventDefault();
 						submit();
