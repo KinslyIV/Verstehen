@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { BrowserContext, Locator, Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
 import { createSession } from '../compaction';
+import { openPad } from '../drawing-pad';
 import { writePng } from '../files';
 import { sideThread } from '../side-chat';
 
@@ -20,21 +21,6 @@ const DIAGRAMS = [
 	'```mermaid\ngraph LR\n  limit[Limit] --> slope[Slope]\n  slope --> derivative[Derivative]\n```',
 	'```mermaid\npie title Practice\n  "Limits" : 40\n  "Slopes" : 60\n```'
 ].join('\n\n');
-
-async function openPad(page: Page, context: BrowserContext): Promise<Page> {
-	await page.getByTestId('plugin-action-drawing-pad:session-drawing-pad').click();
-	const dialog = page.getByRole('dialog', { name: 'Drawing Pad' });
-	await expect(dialog.locator('[data-url]')).toHaveValue(/token=.+/);
-	const url = await dialog.locator('[data-url]').inputValue();
-	await page.keyboard.press('Escape');
-	await expect(dialog).toBeHidden();
-	const tablet = await context.newPage();
-	await tablet.setViewportSize({ width: 1180, height: 820 });
-	const stream = tablet.waitForResponse((response) => response.url().includes('/api/events'));
-	await tablet.goto(url);
-	expect((await stream).ok()).toBe(true);
-	return tablet;
-}
 
 async function draw(tablet: Page): Promise<void> {
 	const box = (await tablet.locator('canvas.interactive').first().boundingBox())!;

@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-27 (Marimo Visualizer).
+> PRs. Last update: 2026-12-27 (Marimo Visualizer, PDF area selection).
 
 ## Where we are
 
@@ -11,6 +11,10 @@
   depends on whether the host can bind the separate loopback address `127.0.0.2`.
 - Desktop plugin views can embed local web apps on `127.0.0.2` without receiving the desktop
   cookie. See [plugin authoring](plugin-authoring.md#embedding-a-local-web-app).
+- **[PDF area selection](plans/pdf-area-selection.md)** is built: **Select area** on a PDF page sends
+  the picture to Ask, Side chat, or the Drawing Pad. Its choices wait for review in
+  [decisions](decisions.md#waiting-for-your-review). Pen and touch drawing are not yet checked by
+  hand.
 - On phones, quiz feedback stacks below the answer, and short question and practice docks
   scroll to show the submit arrow while typing. Practice recap actions leave room for the
   scroll button. Graph selection controls wrap, and the Chains view gives labels more space.

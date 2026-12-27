@@ -19,9 +19,12 @@
 	import PdfViewer from './pdf-viewer.svelte';
 	import FileSelectionAsk from './file-selection-ask.svelte';
 	import { fileName, previewKindFromPath } from './preview.js';
+	import { SIDE_CHAT_LATER, sideSource } from './file-selection.js';
+	import { TEXT_ONLY_NOTICE } from '#lib/session/composer-images.svelte.js';
 	import type { SessionFilesController } from './store.svelte.js';
 
 	import type { FileReference } from '#lib/api/client.js';
+	import type { AttachImagesResult } from '#lib/plugins/types.js';
 
 	const REFRESH_EVENTS = [
 		'verstehen:folder-files-changed',
@@ -33,10 +36,14 @@
 		files,
 		emptyMessage = 'Attach a folder or file to read it here beside the lesson. Your tutor can read it too.',
 		canAsk = false,
-		askDisabledReason,
+		askDisabledReason = 'Max 5 quotes',
 		canSideChat = false,
+		askAcceptsImages = true,
+		sideChatAcceptsImages = true,
 		onask,
 		onsidechat,
+		onaskarea,
+		onsidechatarea,
 		oneditnote
 	}: {
 		files: SessionFilesController;
@@ -44,14 +51,24 @@
 		canAsk?: boolean;
 		askDisabledReason?: string;
 		canSideChat?: boolean;
+		/** Whether the model behind each action takes pictures. */
+		askAcceptsImages?: boolean;
+		sideChatAcceptsImages?: boolean;
 		onask?: (reference: FileReference) => void;
 		onsidechat?: (quote: string) => void;
+		onaskarea?: (reference: FileReference, picture: File) => AttachImagesResult;
+		onsidechatarea?: (quote: string, picture: File) => AttachImagesResult;
 		/** Opens a Markdown file in Notes; the Files viewer stays read-only. */
 		oneditnote?: (path: string) => void;
 	} = $props();
 	let documentEl = $state<HTMLElement | null>(null);
 	const active = $derived(files.tabs.find((tab) => tab.path === files.activePath));
 	const activeKind = $derived(active ? previewKindFromPath(active.path) : undefined);
+	const imagesReason = (accepted: boolean) => (accepted ? undefined : TEXT_ONLY_NOTICE);
+	const askAreaReason = $derived(canAsk ? imagesReason(askAcceptsImages) : askDisabledReason);
+	const sideChatAreaReason = $derived(
+		canSideChat ? imagesReason(sideChatAcceptsImages) : SIDE_CHAT_LATER
+	);
 	let panelWidth = $state(0);
 	const narrow = $derived(panelWidth < 560);
 
@@ -61,6 +78,12 @@
 	$effect.pre(() => {
 		if (!showTree && tree?.contains(document.activeElement))
 			void tick().then(() => documents?.focusActive());
+	});
+	const citation = (path: string, page: number): FileReference => ({
+		path,
+		name: fileName(path),
+		page,
+		quote: null
 	});
 	async function attach(kind: 'folder' | 'file') {
 		const count = files.attachments.length;
@@ -278,9 +301,15 @@
 								onstatechange={update}
 								onclose={close}
 								canAskPage={canAsk}
-								onaskpage={onask
-									? (page) =>
-											onask({ path: active.path, name: fileName(active.path), page, quote: null })
+								onaskpage={onask ? (page) => onask(citation(active.path, page)) : undefined}
+								{askAreaReason}
+								{sideChatAreaReason}
+								onaskarea={onaskarea
+									? (picture, page) => onaskarea(citation(active.path, page), picture)
+									: undefined}
+								onsidechatarea={onsidechatarea
+									? (picture, page) =>
+											onsidechatarea(sideSource(fileName(active.path), page), picture)
 									: undefined}
 							/>
 						{:else}

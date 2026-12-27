@@ -25,6 +25,22 @@ connection a double reply and a lesson copy remain possible. A device keeps a jo
 lesson links to it, instead of marking deleted jobs and reviving them. A path that exists on the
 device wins over a mapping. The same path on both devices then means each device's own file.
 
+**PDF area selection ([plan](plans/pdf-area-selection.md)):**
+
+- **Text selection is off while Select area is on** (wheel scrolling still works). Alternative:
+  draw with a modifier key. A touch drag over a page draws instead of scrolling.
+- **Ask and Side chat attach the picture first.** A refused picture adds no citation or source line,
+  keeps the rectangle and shows why. Alternative: add the citation anyway.
+- **Side chat always goes to the current step's thread,** like text selection, even while an older
+  thread is open.
+- **Code sessions and syllabus pages show Select area only while Drawing Pad is available,** with
+  only that action.
+- **A rectangle with a side under 8 px on screen counts as a click** and clears.
+- **Esc in the PDF search box still closes search;** elsewhere in the viewer it clears the
+  rectangle, then leaves the mode, then closes search.
+- **The action bar hides while any text is selected,** so it never shows beside the text-selection
+  bar.
+
 **Manual Android builds.** Signed APK artifacts expire after one day instead of using the repository
 default. This limits how long anyone signed in to GitHub can download a development build from the
 public repository. A missed download requires a fresh run.
@@ -492,12 +508,6 @@ stale grade.
 - **A change to what sync sends** (for example a new entry or marker type) needs a migration, even
   an empty one, so mismatched peers are refused at the handshake.
 
-## Decided, not yet implemented
-
-**Session files & document viewer, Step 2 (visual PDF snipping):**
-
-- **Deferred:** visual drag-box PDF region snipping remains deferred.
-
 ## Deliberate differences from LearnHarness
 
 ### Session and turns
@@ -788,7 +798,10 @@ stale grade.
   rendered as read-only citation cards (they do not open the file); Code sessions keep `Files`
   viewer-only (explicit attachments plus inherited sidebar-folder roots, no Side chat, Ask/quote
   buttons, or Code agent prompt/MCP wiring, and hidden on remote clients and `code_session_not_local`
-  stubs). Visual PDF snipping waits for Step 2.
+  stubs). A PDF area can still go to the Drawing Pad there.
+- **PDF area selection.** **Select area** in the PDF toolbar draws a rectangle whose picture, cut
+  from the PDF itself, goes to **Ask** (with a page citation), **Side chat**, or **Send to Drawing
+  Pad**. LearnHarness has no in-app PDF viewer. Its snipping of tutor messages (Cite) is not built.
 - **Manual Refresh files:** re-read roots, refresh the expanded tree, and reload the active viewer
   with saved reading positions; image/PDF URLs bypass browser caches. Automatic root refreshes stay
   lightweight. Disk changes appear on demand, without a filesystem watcher.

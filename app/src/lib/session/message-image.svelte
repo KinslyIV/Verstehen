@@ -4,6 +4,7 @@
 	import SendToPadButton from '#lib/plugins/send-to-pad-button.svelte';
 	import type { DrawingPadItem } from '#lib/plugins/types.js';
 	import ZoomDialog from '#lib/components/zoom-dialog.svelte';
+	import { readDataUrl } from '#lib/utils.js';
 
 	let { image }: { image: UserImage } = $props();
 	const sha256 = $derived(image.sha256);
@@ -33,15 +34,6 @@
 			if (objectUrl) URL.revokeObjectURL(objectUrl);
 		};
 	});
-
-	function readDataUrl(blob: Blob): Promise<string> {
-		return new Promise((resolve, reject) => {
-			const reader = new FileReader();
-			reader.onload = () => resolve(reader.result as string);
-			reader.onerror = () => reject(reader.error);
-			reader.readAsDataURL(blob);
-		});
-	}
 
 	async function padItem(): Promise<DrawingPadItem> {
 		const { width, height } = image;
