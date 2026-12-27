@@ -148,15 +148,19 @@ def record_from_row(row: tuple) -> JobRecord:
 
 
 async def log_job(connection: Connection, job_id: str) -> None:
-    [row] = await connection.execute_fetchall(
-        f"SELECT {JOB_QUERY} FROM jobs WHERE id = ?", (job_id,)
+    rows = list(
+        await connection.execute_fetchall(
+            f"SELECT {JOB_QUERY} FROM jobs WHERE id = ?", (job_id,)
+        )
     )
+    if not rows:
+        return
     await append_sync_log(
         connection,
         entity="job",
         op="upsert",
         entity_id=job_id,
-        payload=job_payload(tuple(row)),
+        payload=job_payload(tuple(rows[0])),
     )
 
 
@@ -239,8 +243,8 @@ class JobsStore:
                 owner_device_id=await local_device_id(connection),
             )
             link = await insert_job(connection, job)
-            await log_job(connection, job.id)
             await log_job_link(connection, link)
+            await log_job(connection, job.id)
             self.database.mark_sync_dirty()
         return job
 

@@ -2231,11 +2231,11 @@ def test_shared_job_migration_preserves_delivery_and_sync_receipts(tmp_path: Pat
             sync = SyncStore(database)
             history, latest, _ = await sync.list_changes_since(0)
             assert "legacy_job" not in {change.entity for change in history}
-            assert len([change for change in history if change.entity == "job"]) == 3
-            assert (
-                len([change for change in history if change.entity == "session_job"])
-                == 3
-            )
+            job_seqs = [c.change_seq for c in history if c.entity == "job"]
+            link_seqs = [c.change_seq for c in history if c.entity == "session_job"]
+            assert len(job_seqs) == 3
+            assert len(link_seqs) == 3
+            assert max(link_seqs) < min(job_seqs)
             [receipt] = await sync.list_accepted("previous-device", 0, latest)
             assert receipt.origin_seq == 4
 

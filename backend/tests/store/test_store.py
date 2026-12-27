@@ -363,17 +363,13 @@ def test_migration_0010_rebuilds_sessions_with_fk_off_and_preserves_children_and
                     "entries",
                     "artifact_views",
                     "side_threads",
+                    "session_jobs",
                 ):
                     async with conn.execute(
                         f"PRAGMA foreign_key_list({child_table})"
                     ) as cur:
                         fk_rows = await cur.fetchall()
                         assert [row[2] for row in fk_rows] == ["sessions"]
-                async with conn.execute("PRAGMA foreign_key_list(session_jobs)") as cur:
-                    assert {row[2] for row in await cur.fetchall()} == {
-                        "sessions",
-                        "jobs",
-                    }
                 for table in (
                     "sessions",
                     "entries",

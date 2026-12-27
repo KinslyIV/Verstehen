@@ -20,7 +20,7 @@ CREATE TABLE jobs (
 CREATE TABLE session_jobs (
     id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    job_id TEXT NOT NULL REFERENCES jobs(id),
+    job_id TEXT NOT NULL,
     tool_call_id TEXT NOT NULL,
     cancelled_at TEXT,
     legacy_delivered INTEGER NOT NULL DEFAULT 0 CHECK (legacy_delivered IN (0, 1)),
@@ -58,6 +58,16 @@ UPDATE sync_log SET entity = 'legacy_job' WHERE entity = 'job';
 CREATE INDEX sync_log_job_changes ON sync_log(entity_id, change_seq) WHERE entity = 'job';
 
 INSERT INTO sync_log (entity, op, entity_id, session_id, payload, origin_device_id, origin_seq, created_at)
+SELECT 'session_job', 'upsert', session_jobs.id, session_id,
+       json_object('id', session_jobs.id, 'session_id', session_id, 'job_id', job_id,
+                   'tool_call_id', tool_call_id, 'cancelled_at', cancelled_at,
+                   'legacy_delivered', legacy_delivered),
+       device_id, seq + row_number() OVER (ORDER BY session_jobs.id), jobs.updated_at
+FROM session_jobs JOIN jobs ON job_id = jobs.id, sync_state,
+     (SELECT coalesce(max(origin_seq), 0) AS seq FROM sync_log
+      WHERE origin_device_id = (SELECT device_id FROM sync_state));
+
+INSERT INTO sync_log (entity, op, entity_id, session_id, payload, origin_device_id, origin_seq, created_at)
 SELECT 'job', 'upsert', jobs.id, NULL,
        json_object('id', jobs.id, 'kind', kind, 'input', json(input), 'status', jobs.status,
                    'activity', activity, 'result', json(result), 'error', error,
@@ -67,16 +77,6 @@ SELECT 'job', 'upsert', jobs.id, NULL,
        device_id, seq + row_number() OVER (ORDER BY jobs.id), updated_at
 FROM jobs, sync_state, (SELECT coalesce(max(origin_seq), 0) AS seq FROM sync_log
                        WHERE origin_device_id = (SELECT device_id FROM sync_state));
-
-INSERT INTO sync_log (entity, op, entity_id, session_id, payload, origin_device_id, origin_seq, created_at)
-SELECT 'session_job', 'upsert', session_jobs.id, session_id,
-       json_object('id', session_jobs.id, 'session_id', session_id, 'job_id', job_id,
-                   'tool_call_id', tool_call_id, 'cancelled_at', cancelled_at,
-                   'legacy_delivered', legacy_delivered),
-       device_id, seq + row_number() OVER (ORDER BY session_jobs.id), jobs.updated_at
-FROM session_jobs JOIN jobs ON job_id = jobs.id, sync_state,
-     (SELECT coalesce(max(origin_seq), 0) AS seq FROM sync_log
-      WHERE origin_device_id = (SELECT device_id FROM sync_state));
 
 
 ALTER TABLE usage ADD COLUMN job_id TEXT;

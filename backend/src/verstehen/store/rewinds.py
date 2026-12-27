@@ -236,7 +236,6 @@ async def delete_content(
             *(str(row[0]) for row in removed_job_rows),
             *(str(row[1]) for row in removed_links),
         ],
-        origin_device_id=origin_device_id,
     )
 
 

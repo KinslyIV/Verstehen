@@ -27,6 +27,7 @@ from verstehen.store.sync import (
     SyncState,
     SyncStatus,
     SyncStore,
+    add_incoming_links,
 )
 from verstehen.sync.images import (
     enrich_legacy_image_refs,
@@ -634,6 +635,9 @@ class SyncService:
                     c.session_id for c in changes if c.session_id is not None
                 }
                 linked = await self.sync_store.job_sessions(changes)
+                add_incoming_links(linked, changes)
+                for queued in self._deferred.values():
+                    add_incoming_links(linked, queued)
                 session_ids = session_ids.union(*linked.values())
                 async with (
                     self._prompt_lock,

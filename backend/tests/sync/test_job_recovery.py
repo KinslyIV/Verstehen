@@ -1059,7 +1059,10 @@ def test_removing_and_recreating_mapping_prunes_context_for_direct_inherited_and
     asyncio.run(run())
 
 
-def test_synced_server_job_delivers_once_when_both_devices_focused(tmp_path: Path):
+@pytest.mark.parametrize("first_pull_sees_marker", [False, True])
+def test_synced_server_job_delivers_once_when_both_devices_focused(
+    tmp_path: Path, first_pull_sees_marker: bool
+):
     import json
 
     from verstehen.store.entries import (
@@ -1108,7 +1111,7 @@ def test_synced_server_job_delivers_once_when_both_devices_focused(tmp_path: Pat
             laptop_delivery.focus["laptop"] = (1, session.id)
 
             # Gate the server's turn model call so the server turn stays running while
-            # the laptop performs its pre-wake second pull.
+            # the laptop performs its pull(s).
             server_turn_started = asyncio.Event()
             release_server_turn = asyncio.Event()
             orig_run = server.state.turn_service.run
@@ -1120,6 +1123,21 @@ def test_synced_server_job_delivers_once_when_both_devices_focused(tmp_path: Pat
 
             server.state.turn_service.run = gated_run  # type: ignore[method-assign]
 
+            # Optionally hold the server's wake so the laptop's first pull sees the
+            # finished job before the server writes its delivery marker.
+            server_wake_requested = asyncio.Event()
+            allow_server_wake = asyncio.Event()
+            if first_pull_sees_marker:
+                allow_server_wake.set()
+            orig_start_wake = server_delivery.start_wake
+
+            async def gated_start_wake(session_id: str):
+                server_wake_requested.set()
+                await allow_server_wake.wait()
+                return await orig_start_wake(session_id)
+
+            server_delivery.start_wake = gated_start_wake
+
             # Controllable wait on the laptop so the test never sleeps for real.
             laptop_wait_entered = asyncio.Event()
             release_laptop_wait = asyncio.Event()
@@ -1130,41 +1148,44 @@ def test_synced_server_job_delivers_once_when_both_devices_focused(tmp_path: Pat
 
             laptop_delivery.synced_wake_wait = controlled_wait
 
-            # Drive laptop sync from live server sync-changed notifications.
-            async def relay_sync_events() -> None:
-                async for event in server.state.notifications.subscribe():
-                    if event and event.type == "sync-changed":
-                        await laptop.state.sync_service.sync_now()
-
-            relay = asyncio.create_task(relay_sync_events())
+            finish_task: asyncio.Task[None] | None = None
             try:
-                # Server-owned job finishes; JobRunner.finish commits the job (emitting
-                # sync-changed) and wakes the focused server session.
-                await server.state.job_service.job_runner.finish(
-                    job, ResearchResult(brief="Waves transfer energy.")
+                finish_task = asyncio.create_task(
+                    server.state.job_service.job_runner.finish(
+                        job, ResearchResult(brief="Waves transfer energy.")
+                    )
                 )
-                await asyncio.wait_for(server_turn_started.wait(), timeout=5.0)
-                await asyncio.wait_for(laptop_wait_entered.wait(), timeout=5.0)
+                if first_pull_sees_marker:
+                    await asyncio.wait_for(finish_task, timeout=5.0)
+                    await asyncio.wait_for(server_turn_started.wait(), timeout=5.0)
+                    await sync(laptop)
+                    assert not laptop_wait_entered.is_set()
+                    assert laptop.state.runtimes.get(session.id).run is None
+                else:
+                    await asyncio.wait_for(server_wake_requested.wait(), timeout=5.0)
+                    await sync(laptop)
+                    await asyncio.wait_for(laptop_wait_entered.wait(), timeout=5.0)
+                    allow_server_wake.set()
+                    await asyncio.wait_for(finish_task, timeout=5.0)
+                    await asyncio.wait_for(server_turn_started.wait(), timeout=5.0)
+                    assert server.state.runtimes.get(session.id).run is not None
+                    release_laptop_wait.set()
+                    for task in list(laptop_delivery._synced_wakes.values()):
+                        await asyncio.wait_for(task, timeout=5.0)
+                    assert laptop.state.runtimes.get(session.id).run is None
 
-                # Server turn is still running; its saved delivery marker must already
-                # be visible to the laptop's second pull.
-                assert server.state.runtimes.get(session.id).run is not None
-                release_laptop_wait.set()
-                for task in list(laptop_delivery._synced_wakes.values()):
-                    await asyncio.wait_for(task, timeout=5.0)
-
-                # Laptop must NOT have started its own turn.
-                assert laptop.state.runtimes.get(session.id).run is None
-
-                # Now let the server's turn finish and sync the reply to the laptop.
                 release_server_turn.set()
                 server_run = server.state.runtimes.get(session.id).run
                 if server_run is not None:
                     await asyncio.wait_for(server_run.closed(), timeout=5.0)
                 await sync(laptop)
             finally:
-                relay.cancel()
-                await asyncio.gather(relay, return_exceptions=True)
+                allow_server_wake.set()
+                release_laptop_wait.set()
+                release_server_turn.set()
+                if finish_task is not None and not finish_task.done():
+                    finish_task.cancel()
+                    await asyncio.gather(finish_task, return_exceptions=True)
 
             for app in (server, laptop):
                 sessions = await SessionsStore(app.state.database).list()

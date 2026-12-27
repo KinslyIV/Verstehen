@@ -47,7 +47,7 @@ REWOUND_SYNC_LOG_PREDICATE = (
 
 ACTIVE_JOB_SYNC_LOG_PREDICATE = (
     "(sync_log.entity != 'job' OR ("
-    "EXISTS (SELECT 1 FROM session_jobs sj WHERE sj.job_id = sync_log.entity_id) "
+    "sync_log.payload != '{}' AND EXISTS (SELECT 1 FROM session_jobs sj WHERE sj.job_id = sync_log.entity_id) "
     "AND (json_extract(sync_log.payload, '$.result') IS NULL OR EXISTS ("
     "SELECT 1 FROM jobs j WHERE j.id = sync_log.entity_id "
     "AND COALESCE(json_extract(sync_log.payload, '$.generation'), 0) = j.generation "
@@ -163,10 +163,8 @@ async def redact_rewound(connection: Connection, session_id: str) -> None:
 async def prune_unlinked_jobs(
     connection: Connection,
     job_ids: Iterable[str],
-    *,
-    origin_device_id: str | None = None,
 ) -> list[str]:
-    """Delete jobs left without links, redact their log payloads, and record tombstones."""
+    """Delete jobs left without links and redact their log payloads."""
     ids = sorted(set(job_ids))
     if not ids:
         return []
@@ -189,13 +187,6 @@ async def prune_unlinked_jobs(
         "AND entity_id IN (SELECT value FROM json_each(?))",
         (encoded,),
     )
-    for job_id in unlinked:
-        await record_tombstone(
-            connection,
-            entity="job",
-            entity_id=job_id,
-            origin_device_id=origin_device_id,
-        )
     return unlinked
 
 

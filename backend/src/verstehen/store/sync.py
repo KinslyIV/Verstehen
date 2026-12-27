@@ -350,6 +350,14 @@ _TABLES = {
         bool_columns=("archived",),
         update=("title", "model_account", "model_id", "thinking_level", "archived"),
     ),
+    "job_usage": _TableSpec(
+        "usage",
+        "request_id",
+        _UsageRow,
+        query=f"SELECT {', '.join(_UsageRow.model_fields)} FROM usage WHERE job_id IS NOT NULL "
+        "ORDER BY created_at, request_id",
+    ),
+    **_CONTENT,
     "job": _TableSpec(
         "jobs",
         "id",
@@ -371,14 +379,6 @@ _TABLES = {
             "generation",
         ),
     ),
-    "job_usage": _TableSpec(
-        "usage",
-        "request_id",
-        _UsageRow,
-        query=f"SELECT {', '.join(_UsageRow.model_fields)} FROM usage WHERE job_id IS NOT NULL "
-        "ORDER BY created_at, request_id",
-    ),
-    **_CONTENT,
     "setting": _TableSpec(
         "settings",
         "key",
@@ -729,8 +729,6 @@ async def _write_job_link(connection: Connection, payload: dict[str, Any]) -> bo
         raise InvalidSyncPayloadError(
             "Job link identity does not match its session and job."
         )
-    if await is_tombstoned(connection, "job", link.job_id):
-        return False
     return await _changed(
         connection,
         "INSERT INTO session_jobs (id, session_id, job_id, tool_call_id, cancelled_at, legacy_delivered) "
@@ -749,12 +747,18 @@ async def _write_job_link(connection: Connection, payload: dict[str, Any]) -> bo
     )
 
 
+async def _job_linked(connection: Connection, job_id: str) -> bool:
+    return bool(
+        await _scalar(
+            connection, "SELECT 1 FROM session_jobs WHERE job_id = ? LIMIT 1", (job_id,)
+        )
+    )
+
+
 async def _apply_job(
     connection: Connection, change: SyncChange, summary: ApplySummary
 ) -> bool:
-    if change.op != "upsert" or await is_tombstoned(
-        connection, "job", change.entity_id
-    ):
+    if change.op != "upsert" or not await _job_linked(connection, change.entity_id):
         return False
     try:
         job = _JobRow.model_validate(change.payload)
@@ -1328,9 +1332,7 @@ async def _apply_one(
                 )
             summary.jobs_changed.add(key)
             await connection.execute("DELETE FROM sessions WHERE id = ?", (key,))
-            await prune_unlinked_jobs(
-                connection, job_ids, origin_device_id=change.origin_device_id
-            )
+            await prune_unlinked_jobs(connection, job_ids)
             await connection.execute(
                 "DELETE FROM portable_attachments WHERE id = ?", (f"session:{key}",)
             )
@@ -1644,10 +1646,10 @@ async def _copy_session(
     for entity, payload in content:
         copied = _copy_for_fork(entity, payload, fork_id, new_ids)
         if copied is not None:
-            if entity == "session_job":
-                await log_job(connection, copied["job_id"])
             await _write_content(connection, entity, copied, fork=True)
             await _log_upsert(connection, entity, copied, device_id)
+            if entity == "session_job":
+                await log_job(connection, copied["job_id"])
     return fork_id
 
 
@@ -1748,37 +1750,15 @@ async def _select_changes(
     return [SyncChange.model_validate(row) for row in rows]
 
 
-async def _revive_linked_jobs(
-    connection: Connection,
-    changes: Sequence[SyncChange],
-    *,
-    excluded_sessions: set[str] | None = None,
+def add_incoming_links(
+    linked: dict[str, set[str]], changes: Iterable[SyncChange]
 ) -> None:
-    """Clear a job tombstone when a live conversation link arrives with the job in the same batch."""
-    excluded = excluded_sessions or set()
-    job_upserts = {
-        change.entity_id
-        for change in changes
-        if change.entity == "job" and change.op == "upsert"
-    }
-    if not job_upserts:
-        return
+    """A job waits for the links that arrive with it."""
     for change in changes:
-        if change.entity != "session_job" or change.op != "upsert":
-            continue
-        job_id = str(change.payload["job_id"])
-        session_id = change.payload.get("session_id") or change.session_id
-        if (
-            job_id not in job_upserts
-            or session_id in excluded
-            or (session_id and await is_tombstoned(connection, "session", session_id))
-            or await _is_rewound(connection, change)
-        ):
-            continue
-        await connection.execute(
-            "DELETE FROM sync_tombstones WHERE entity = 'job' AND entity_id = ?",
-            (job_id,),
-        )
+        if change.entity == "session_job" and change.session_id:
+            linked.setdefault(str(change.payload["job_id"]), set()).add(
+                change.session_id
+            )
 
 
 async def _job_sessions(
@@ -2034,12 +2014,10 @@ class SyncStore:
                 linked = await _job_sessions(
                     connection, {c.entity_id for c in push.changes if c.entity == "job"}
                 )
-                await _revive_linked_jobs(
-                    connection, push.changes, excluded_sessions=busy | unseen
-                )
+                add_incoming_links(linked, push.changes)
                 for change in push.changes:
                     if change.entity == "job" and (
-                        blocked := linked.get(change.entity_id, set()) & busy
+                        blocked := linked.get(change.entity_id, set()) & (busy | unseen)
                     ):
                         deferred_seen.update(blocked)
                         continue
@@ -2057,27 +2035,6 @@ class SyncStore:
                         continue
                     applied = False
                     if server_seq is None:
-                        if (
-                            change.entity == "session_job"
-                            and change.op == "upsert"
-                            and not (
-                                derived_sid
-                                and await is_tombstoned(
-                                    connection, "session", derived_sid
-                                )
-                            )
-                            and not await _is_rewound(connection, change)
-                        ):
-                            job_id = str(change.payload["job_id"])
-                            if not await is_tombstoned(
-                                connection, "job", job_id
-                            ) and await _scalar(
-                                connection,
-                                "SELECT 1 FROM jobs WHERE id = ? "
-                                "AND NOT EXISTS (SELECT 1 FROM session_jobs WHERE job_id = ?)",
-                                (job_id, job_id),
-                            ):
-                                await log_job(connection, job_id)
                         change.origin_device_id = origin_device_id
                         server_seq = await append_sync_log(
                             connection,
@@ -2104,7 +2061,7 @@ class SyncStore:
                         if (
                             not applied
                             and change.entity == "job"
-                            and await is_tombstoned(connection, "job", change.entity_id)
+                            and not await _job_linked(connection, change.entity_id)
                         ):
                             await connection.execute(
                                 "UPDATE sync_log SET payload = '{}' WHERE change_seq = ?",
@@ -2253,10 +2210,6 @@ class SyncStore:
                     (device_id, json.dumps(sorted(deleted_sessions))),
                 )
 
-            await _revive_linked_jobs(
-                connection,
-                [c for c in remote if c.change_seq not in pulled.set_aside],
-            )
             for change in remote:
                 if change.change_seq not in pulled.set_aside and await _apply_one(
                     connection, change, change.change_seq, summary

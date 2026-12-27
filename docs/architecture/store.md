@@ -59,7 +59,7 @@ including during active sessions; it does not evict live application state.
 | `settings` | 0001 | key → JSON value, one row per top-level settings field, plus local keys outside the `Settings` model such as `notes_dir` |
 | `sessions`, `entries`, `session_create_requests` | 0002 (model columns in 0003; `kind` widened to `practice` in 0010 and `chat` + `session_create_requests` in 0011) | sessions with their model pick; the entry log (sequence, entry id, kind, JSON payload), deleted with its session; atomic `client_request_id` receipts for idempotent session creation |
 | `usage` | 0003, rebuilt in 0006 | per-call usage by request id, role, and source id; a trigger removes a deleted session's rows |
-| `jobs`, `session_jobs` | 0004, 0009, 0033, 0035 | Shared job with one current owner, replacement generation, attempt and revision, plus one link per conversation and tool call. Each link carries cancellation and any migrated delivery without a saved marker. Other deliveries are derived from entries. |
+| `jobs`, `session_jobs` | 0004, 0009, 0033, 0035 | Shared job with one current owner, replacement generation, attempt and revision, plus one link per conversation and tool call (`job_id` has no foreign key so links can arrive before their job row). Each link carries cancellation and any migrated delivery without a saved marker. Other deliveries are derived from entries. |
 | `side_threads`, `side_exchanges` | 0005 | side-chat threads per segment and their exchanges |
 | `session_rewinds` | 0029 | one row per rewind: the deleted ids (JSON, no content) and the last surviving entry; deleted with the session |
 | `schema_migrations` | created by the runner | applied migration numbers |

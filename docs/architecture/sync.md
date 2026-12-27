@@ -104,14 +104,15 @@ content queries. Entries, side chats and usage use their existing store writers.
 - **Shared jobs compare replacement generation, attempt, execution owner, terminal state, and
   revision** before applying a snapshot. Explicit restarts advance `generation` and always outrank
   automatic recoveries. Older progress and results cannot replace an advanced attempt, and unlinked
-  jobs or superseded job result payloads are hidden on sync reads while keeping sequence receipts
-  and cursors intact. When a `session_job` link arrives on the server for a job with no links yet,
-  the server logs the `job` row before the link so peers that pulled between batches receive the job
-  first. Session links retain per-lesson cancellation, and rewinds tombstone removed links and
-  dispatch calls; removing the last link to a job deletes its row, redacts its `sync_log` payloads,
-  and tombstones the job (a live link arriving with a conflict copy in the same batch revives it).
-  Job writes defer while linked sessions are busy. Job usage rows merge by request ID and count once
-  across forks and rewinds.
+  jobs, emptied job payloads, or superseded job result payloads are hidden on sync reads while
+  keeping sequence receipts and cursors intact. A `session_job` link is always logged and applied
+  before its `job` row (creation, conflict copies, migration backfill, and initial snapshots), and a
+  `job` row is accepted only while at least one link exists; an unlinked job is skipped and its
+  `sync_log` payload is emptied. Session links retain per-lesson cancellation, and rewinds tombstone
+  removed links and dispatch calls; removing the last link to a job deletes its row and redacts its
+  `sync_log` payloads. Job writes defer while linked sessions (including links arriving in the same
+  batch or already deferred) are busy or have unseen conflicts. Job usage rows merge by request ID
+  and count once across forks and rewinds.
 - **Mutable rows take the latest the server received** (the session row, settings,
   artifact views, a side thread's **Send to main** choice, graph positions, folder placements,
   prompt overrides). `sync_versions` remembers

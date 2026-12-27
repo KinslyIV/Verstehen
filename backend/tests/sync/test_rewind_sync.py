@@ -1094,15 +1094,17 @@ def test_peer_pulling_between_job_and_link_batches_catches_up_without_fk_error(
                 await laptop_a.entries.append(
                     sid, [UserEntry(text=f"Msg {i}") for i in range(6)]
                 )
-                # Rebuild clean dependency-ordered snapshot: session, job, entries..., session_job.
+                # Rebuild clean dependency-ordered snapshot: session, entries..., session_job, job.
                 await laptop_a.sync.clear_config()
                 await laptop_a.sync.seed_initial_snapshot()
 
-                # Push batch 1 (small limit so session + job arrive, but session_job does not).
+                # Push batch 1 so session_job arrives, while job waits for batch 2.
                 laptop_a_id = await laptop_a.sync.device_id()
-                batch1 = await laptop_a.sync.list_pending_push(limit=4)
-                entities1 = [c.entity for c in batch1]
-                assert "job" in entities1 and "session_job" not in entities1
+                pending = await laptop_a.sync.list_pending_push()
+                ents = [c.entity for c in pending]
+                cut = ents.index("job")
+                assert "session_job" in ents[:cut]
+                batch1 = pending[:cut]
                 _, _, _, summary1 = await server.sync.apply_server_push(
                     batch1, origin_device_id=laptop_a_id, pulled_seq=0
                 )
@@ -1110,16 +1112,16 @@ def test_peer_pulling_between_job_and_link_batches_catches_up_without_fk_error(
                     batch1, summary1.accepted_changes
                 )
 
-                # Laptop B pulls between batch 1 and batch 2, moving its cursor past the hidden job.
+                # Laptop B pulls between batch 1 and batch 2, receiving session_job without job.
                 await pull(laptop_b, server)
                 state_b = await laptop_b.sync.read_state()
                 assert state_b.last_pulled_seq >= 2
                 assert await JobsStore(laptop_b.database).get(job.id) is None
 
-                # Laptop A pushes the remaining batch containing session_job.
+                # Laptop A pushes the remaining batch containing job.
                 await push(laptop_a, server)
 
-                # Laptop B catches up without FOREIGN KEY constraint failure.
+                # Laptop B catches up without error and sees the job result.
                 await pull(laptop_b, server)
                 synced_job = await JobsStore(laptop_b.database).get(job.id, sid)
                 assert synced_job is not None
