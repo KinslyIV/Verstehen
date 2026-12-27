@@ -1,0 +1,10 @@
+[
+	{
+		"role": "teacher",
+		"text": "That picture shows the sentence about derivatives. What do you think changes?"
+	},
+	{
+		"role": "sideQuestion",
+		"text": "The sentence in the picture says a **derivative** measures change."
+	}
+]

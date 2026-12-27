@@ -2073,3 +2073,102 @@ test('expired_restored_draft_image_blocks_until_checked_and_drops_from_storage',
 		images: []
 	});
 });
+
+const crop = new File([new Uint8Array([1])], 'page-3-area.png', { type: 'image/png' });
+const cited: api.FileReference = { path: '/n/a.pdf', name: 'a.pdf', page: 3, quote: null };
+const uploadsCrop = () =>
+	vi.mocked(api.uploadImage).mockResolvedValue({
+		sha256: 'e'.repeat(64),
+		extension: 'png',
+		width: 10,
+		height: 10
+	});
+
+test('asking_about_a_picture_attaches_it_and_cites_its_page_in_the_composer', async () => {
+	uploadsCrop();
+	await controller.load();
+	expect(controller.askWithImage(crop, cited)).toEqual({ ok: true, target: 'composer' });
+	expect(controller.images.items.map((item) => item.name)).toEqual(['page-3-area.png']);
+	expect(controller.pendingReferences).toEqual([cited]);
+	expect(api.postInput).not.toHaveBeenCalled();
+});
+
+test('asking_about_a_picture_feeds_the_open_question_dock', async () => {
+	uploadsCrop();
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('one')]));
+	await controller.load();
+	expect(controller.askWithImage(crop, cited)).toEqual({ ok: true, target: 'question' });
+	expect(controller.dockImagesFor(controller.pendingQuestion!.key).items).toHaveLength(1);
+	expect(controller.activeReferences).toEqual([cited]);
+	expect(controller.images.items).toEqual([]);
+});
+
+test('a_refused_picture_adds_no_citation', async () => {
+	uploadsCrop();
+	await controller.load();
+	controller.attachToActiveInput(Array(5).fill(crop));
+	expect(controller.askWithImage(crop, cited)).toEqual({
+		ok: false,
+		reason: 'At most 5 images per message.'
+	});
+	expect(controller.pendingReferences).toEqual([]);
+});
+
+test('a_picture_is_refused_whole_when_five_quotes_already_wait', async () => {
+	await controller.load();
+	for (let page = 4; page < 9; page++) controller.addReference({ ...cited, page });
+	expect(controller.askWithImage(crop, cited)).toEqual({ ok: false, reason: 'Max 5 quotes' });
+	expect(controller.images.items).toEqual([]);
+});
+
+test('a_side_chat_picture_opens_the_current_step_with_its_source_line', async () => {
+	uploadsCrop();
+	vi.mocked(api.getSession).mockResolvedValue({
+		...record(),
+		side_segments: { by_entry: {}, entry_points: {}, current: 'a-2' }
+	});
+	await controller.load();
+	controller.side.open('a-1', 'an older passage');
+	expect(controller.sideChatWithImage(crop, '[a.pdf · p. 3]')).toEqual({
+		ok: true,
+		target: 'side-chat'
+	});
+	expect(controller.side.segmentId).toBe('a-2');
+	expect(controller.side.images.items).toHaveLength(1);
+	expect(controller.side.pendingQuote).toBe('[a.pdf · p. 3]');
+
+	controller.side.openCurrent();
+	controller.side.pendingQuote = 'kept passage';
+	controller.attachToSideChat(Array(4).fill(crop));
+	expect(controller.sideChatWithImage(crop, '[a.pdf · p. 4]')).toEqual({
+		ok: false,
+		reason: 'At most 5 images per message.'
+	});
+	expect(controller.side.pendingQuote).toBe('kept passage');
+	// A refusal leaves a view that follows the lesson still following it.
+	expect(controller.side.openSegment).toBeUndefined();
+});
+
+test('a_refused_side_chat_picture_leaves_an_older_open_thread_and_its_quote_alone', async () => {
+	uploadsCrop();
+	vi.mocked(api.getSession).mockResolvedValue({
+		...record(),
+		side_segments: { by_entry: {}, entry_points: {}, current: 'a-2' }
+	});
+	await controller.load();
+	controller.attachToSideChat(Array(5).fill(crop));
+	controller.side.open('a-1', 'an older passage');
+	expect(controller.sideChatWithImage(crop, '[a.pdf · p. 3]').ok).toBe(false);
+	expect(controller.side.segmentId).toBe('a-1');
+	expect(controller.side.pendingQuote).toBe('an older passage');
+	expect(controller.side.images.items).toEqual([]);
+});
+
+test('a_side_chat_picture_waits_for_the_first_lesson_step', async () => {
+	await controller.load();
+	expect(controller.sideChatWithImage(crop, '[a.pdf · p. 3]')).toEqual({
+		ok: false,
+		reason: 'Side chat opens once the lesson has started.'
+	});
+	expect(controller.side.pendingQuote).toBeUndefined();
+});
