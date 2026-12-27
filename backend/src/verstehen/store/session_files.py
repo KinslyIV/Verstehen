@@ -69,6 +69,7 @@ async def save_portable(
     removed = {
         reference
         for item in previous
+        if item not in attachments
         for reference in portable_paths(Path(item.path), owner, mappings)
     }
     references = {

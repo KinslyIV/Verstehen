@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-26 (Mobile and tablet layout audit fixes).
+> PRs. Last update: 2026-12-27 (Cross-device background jobs).
 
 ## Where we are
 

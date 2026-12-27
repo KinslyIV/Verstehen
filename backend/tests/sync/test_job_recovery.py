@@ -583,6 +583,10 @@ def test_mapped_attachment_is_listed_once_and_detaches_under_nested_mappings(
             }
             assert await files.roots(session.id, include_portable=True) == [attached]
 
+            other = AttachedPath(path="/elsewhere/other.md", kind="file")
+            assert await files.save_attachments(session.id, [attached, other])
+            assert len(await files.portable(session.id)) == 2
+
             assert await files.save_attachments(session.id, [])
             assert await files.portable(session.id) == []
 
