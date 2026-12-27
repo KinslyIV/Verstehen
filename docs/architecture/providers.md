@@ -151,7 +151,10 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   `<data dir>/codex/` (`CODEX_HOME`, `cli_auth_credentials_store="file"`, protected from learner
   file tools). Sign-in uses `chatgptDeviceCode` (`api/codex.py` and `api/server_setup.py`), keeping
   Verstehen separate from `~/.codex` and requiring no SSH tunnel for `--server`; checking
-  `auth.json` existence (never reading it) keeps Codex from starting when signed out. One shared
+  `auth.json` existence (never reading it) keeps Codex from starting when signed out. Listing
+  models (the app-launch refresh included) starts Codex and stops it again unless a thread, a request,
+  or a pending sign-in still uses it; after a lesson uses Codex, it keeps running until the app closes
+  or a later listing finds it unused. One shared
   generation-tracked `codex app-server` process multiplexes all ephemeral threads with a locked-down
   config (`environments: []`, `agents.enabled=false`, `features.hooks=false`,
   `tool_output_token_limit=200000`, `web_search="live"` only when `WebSearchTool` is active) and a

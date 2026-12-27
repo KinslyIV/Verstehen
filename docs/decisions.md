@@ -198,6 +198,9 @@ stale grade.
 - **Before the first model listing, a signed-in Codex account shows `untested` with no warning**,
   then `ready`; a newer-than-tested binary stays `untested` with its warning. Alternative: probe
   `codex` at startup. Consequence: matches Antigravity and keeps app startup fast.
+- **Listing models stops Codex again when nothing uses it** (user's choice, 2026-12-27).
+  Alternative: never start Codex for the app-launch refresh. Consequence: the model list stays current
+  without an idle process of about 130 MB; the first Codex message starts Codex again.
 - **Sign-out deletes `<data dir>/codex/auth.json` even if `codex` cannot run or refuses logout.**
   Alternative: fail sign-out when `account/logout` errors. Consequence: a broken CLI never traps a
   saved login in Verstehen.

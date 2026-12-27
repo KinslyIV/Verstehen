@@ -150,7 +150,59 @@ def test_models_carry_levels_images_and_the_limit_from_before_our_patch(
             assert len(fake_codex.requests("model/list")) == 2
 
     asyncio.run(scenario())
+    assert len(fake_codex.servers()) == 2
+
+
+def test_listing_models_stops_codex_when_nothing_else_uses_it(
+    tmp_path: Path, fake_codex
+):
+    async def scenario():
+        async with running(tmp_path, fake_codex) as (adapter, _, _):
+            [account] = await adapter.accounts()
+            await adapter.models(account)
+            assert adapter.client.current is None
+            async with asyncio.timeout(5):
+                while adapter.client.processes:
+                    await asyncio.sleep(0.01)
+            assert adapter.client.failures == 0
+
+    asyncio.run(scenario())
     assert len(fake_codex.servers()) == 1
+
+
+def test_listing_models_keeps_codex_running_for_an_open_thread(
+    tmp_path: Path, fake_codex
+):
+    async def scenario():
+        async with running(tmp_path, fake_codex) as (adapter, _, _):
+            [account] = await adapter.accounts()
+            await adapter.models(account)
+            thread = await adapter.client.start_thread("gpt-fake", "base", [])
+            adapter.forget_models()
+            await adapter.models(account)
+            assert thread.alive and adapter.client.current is thread.process
+            await thread.unsubscribe()
+            thread.forget()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("seconds", ["0", "2"])
+def test_a_sign_in_holds_codex_only_until_it_ends(tmp_path: Path, fake_codex, seconds):
+    fake_codex.install("--fake-login", "ok", "--fake-login-seconds", seconds)
+
+    async def scenario():
+        async with running(tmp_path, fake_codex) as (adapter, service, _):
+            started = await service.start()
+            [account] = await adapter.accounts()
+            await adapter.models(account)
+            if service.pending:
+                assert adapter.client.current is service.process
+            assert (await ended(service, started.sign_in_id)).status == "completed"
+            await adapter.models(account)
+            assert adapter.client.current is None
+
+    asyncio.run(scenario())
 
 
 def test_a_login_codex_no_longer_accepts_needs_sign_in_until_refreshed(
@@ -241,14 +293,16 @@ def test_built_models_share_one_process_and_unknown_ones_are_refused(
             assert model.client is adapter.client and model.pool is adapter.pool
             assert model.thinking_level == "low"
             assert model.profile.get("context_window") == 258_400
+            listing = len(fake_codex.servers())
             await Agent(model).run("Hello")
+            await Agent(model).run("Hello again")
+            assert len(fake_codex.servers()) == listing + 1
             with pytest.raises(AccountUnavailable):
                 await adapter.build_model(
                     account, pick.model_copy(update={"model": "gone"})
                 )
 
     asyncio.run(scenario())
-    assert len(fake_codex.servers()) == 1
 
 
 def test_a_device_code_sign_in_makes_the_models_available(tmp_path: Path, fake_codex):
