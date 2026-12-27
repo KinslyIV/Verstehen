@@ -483,6 +483,14 @@ stale grade.
 
 ## Decided, not yet implemented
 
+**[Cross-device jobs](plans/cross-device-jobs.md).** Keep execution and recovery on the
+originating backend until an explicit restart. Derive delivery separately in each
+conversation from its saved markers. A focused learner can receive a synced result
+offline without a server claim. Concurrent offline teaching can still produce a
+Laptop copy. Forks share execution and usage, with independent cancellation and rewind.
+Mapped folders grant global read on both machines and trust matching relative paths.
+Only the laptop manages these grants. Temporary replacement sources stay local to the job.
+
 **Session files & document viewer, Step 2 (visual PDF snipping):**
 
 - **Deferred:** visual drag-box PDF region snipping remains deferred.
