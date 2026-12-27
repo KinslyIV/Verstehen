@@ -164,6 +164,7 @@ DESKTOP_CSP = (
     "style-src 'self' 'unsafe-inline' https:; "
     "img-src 'self' data: blob: 'unsafe-inline' https:; "
     "font-src 'self' data: 'unsafe-inline' https:; "
+    "frame-src 'self' http://127.0.0.2:*; "
     "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:* 'unsafe-inline' https:"
 )
 

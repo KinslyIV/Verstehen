@@ -1,6 +1,19 @@
 export type Cleanup = () => void | Promise<void>;
 export type PluginSession = 'teaching' | 'practice' | 'chat';
 
+export interface ToolRenderer {
+	toolName: string;
+	mount(
+		container: HTMLElement,
+		tool: {
+			input: unknown;
+			result?: { text: string; details: unknown; isError: boolean };
+			stopped: boolean;
+			signal: AbortSignal;
+		}
+	): void | Cleanup | Promise<void | Cleanup>;
+}
+
 export interface ViewRegistration {
 	id: string;
 	name: string;
@@ -155,7 +168,15 @@ export interface MenuProps {
 	onClose?(): void | Promise<void>;
 }
 
+/** One run of highlighted code; the runs' text joins to the code, with `\n` line ends. */
+export interface CodeRun {
+	text: string;
+	light?: string;
+	dark?: string;
+}
+
 export interface PluginUi {
+	highlightCode(text: string, language: string): Promise<CodeRun[]>;
 	mountButton(
 		container: HTMLElement,
 		props: ButtonProps,
@@ -217,7 +238,7 @@ export interface PluginAppControls {
 	registerDrawingPadSender(sender: DrawingPadSender): () => void;
 }
 
-export type AppEventName = 'turn-settled';
+export type AppEventName = 'turn-settled' | 'session-leaving';
 
 /** What a plugin's `activate(ctx)` receives. */
 export interface PluginFrontendContext {
@@ -227,6 +248,7 @@ export interface PluginFrontendContext {
 	readonly backend: Record<string, (input?: unknown) => Promise<unknown>>;
 	readonly app: PluginAppControls;
 	readonly ui: PluginUi;
+	registerToolRenderer(renderer: ToolRenderer): () => void;
 	registerView(view: ViewRegistration): () => void;
 	registerAction(action: ActionRegistration): () => void;
 	placeAction(placement: PlacementRegistration): () => void;

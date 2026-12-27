@@ -640,3 +640,23 @@ test('figures_can_go_to_the_drawing_pad_only_while_its_plugin_runs', async () =>
 	expect(drawingPad.available).toBe(false);
 	await expect(drawingPad.send(item)).rejects.toThrow('Drawing Pad is turned off.');
 });
+
+test('a_tool_renderer_is_removed_on_unregister_and_plugin_disable', async () => {
+	const host = newHost();
+	const renderer = { toolName: 'hello_lookup', mount: vi.fn() };
+	modules.hello = {
+		activate(ctx) {
+			const unregister = ctx.registerToolRenderer(renderer);
+			expect(() => ctx.registerToolRenderer(renderer)).toThrow('Duplicate');
+			unregister();
+			ctx.registerToolRenderer(renderer);
+		}
+	};
+	installed = [plugin('hello')];
+	await syncAndSettle(host);
+	expect(host.toolRenderer('hello_lookup')?.toolName).toBe('hello_lookup');
+	expect(host.toolRenderer('other')).toBeUndefined();
+	installed = [];
+	await syncAndSettle(host);
+	expect(host.toolRenderer('hello_lookup')).toBeUndefined();
+});

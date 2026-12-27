@@ -36,12 +36,48 @@ Frontend, `app/src/lib/plugins/` (plus the lesson layout, graph page, and Settin
 | `context.ts`, `types.ts` | `createContext`: the plugin's `ctx` (`backend` proxy, `register*`, `app`, `ui`, `cleanup`); the public types |
 | `load-module.ts` | the one dynamic `import()` of a plugin's `main.js` |
 | `plugin-view.svelte`, `plugin-actions.svelte`, `plugin-settings-page.svelte`, `plugin-icon.svelte` | a view's mount point, placed actions per surface, a plugin's settings page, and the one place trusted SVG is rendered |
-| `ui/widgets.svelte.ts`, `ui/plugin-*.svelte` | `pluginUi`: `mountButton`, `mountBadge`, `mountMarkdown`, `mountSettingsRows`, `openDialog`, `openMenu` |
+| `ui/widgets.svelte.ts`, `ui/plugin-*.svelte` | `pluginUi`: `mountButton`, `mountBadge`, `mountMarkdown`, `mountSettingsRows`, `openDialog`, `openMenu`, `highlightCode` |
 | `lib/components/settings-plugins.svelte` | Settings → Plugins |
 | `routes/(lesson)/plugin/[id]/[view]/+page.svelte` | a plugin view's route; the layout draws its top bar |
 
+## Marimo Visualizer
+
+The built-in `marimo-visualizer` starts disabled. Its Python entry point registers instructions
+and five tools for teacher and practice only. These run in the current turn. The HTML demo job
+remains independent. With **Trust local Python execution** off, saved source can still be read.
+Turning it on covers all current and future notebooks. Validation and display execute Python
+with the user's permissions. The venv isolates packages, and the offline guard is best effort.
+Neither provides an OS sandbox.
+
+- `backend/tools.py` handles create, update, read, widget help and approved package installs.
+  `service.py` owns settings and frontend requests. `store.py` keeps settings, the notebook index
+  and versioned Python files under the plugin's own data directory. Tools scope access to
+  the turn's session. Revision checks reject stale writes. Validation failures retain a draft
+  for a targeted correction.
+- `backend/runtime.py` manages a separate Python environment with uv or Python and pip.
+  Activation locks the plugin data before reading settings. Server, installer and validator
+  processes inherit that lock. An unverified shutdown keeps it until Verstehen exits and
+  the remaining children close it. Re-enabling after a forced stop can require an app restart.
+  The first trusted run needs dependencies. `backend/server/` serves Marimo on `127.0.0.2`
+  with a fresh private URL. Normalization and validation use a separate secret.
+  `npm ci --prefix app` prepares the offline math assets from pinned packages at build time.
+- `main.js` registers settings and tool renderers for create and update.
+  `assets/ui-card.js` reads the saved tool metadata and chooses the message's revision,
+  falling forward to the latest after five newer revisions. `assets/ui-frame.js` uses
+  the current runtime URL to mount the notebook. The URL is never the saved reference.
+  On a session switch, `session-leaving` lets the plugin keep a running frame offscreen
+  for the configured retention time on browsers supporting `moveBefore`.
+  `ToolCallCard` uses the ordinary expandable view after disable or a renderer failure.
+
+The `marimo` verify flow checks consent, reload and disabling with the fake teacher. To exercise
+a real notebook with the same scripted teacher, run
+`VERSTEHEN_VERIFY_MARIMO=1 make verify FLOW=marimo`. This opts into downloading packages and
+executing the checked-in Python example in the flow's temporary data directory.
+
 ## How it works
 
+- **Local frames.** A plugin view can embed an HTTP server on `127.0.0.2`. This separate
+  loopback address keeps the desktop cookie off frame requests. See [plugin authoring](../plugin-authoring.md#embedding-a-local-web-app).
 - **Layout.** A plugin's `dist/` folder holds what runs: `manifest.json`, `backend/` (a Python package,
   optional `vendor/`), `main.js`, `styles.css`, `assets/`. Core code ships under `core_plugins/<id>/`
   inside the app. Community code lives under the data directory. `plugins/<id>/data/` is the plugin's
@@ -226,7 +262,7 @@ atomically and affect subsequent runs.
 ## Drawing Pad plugin
 
 The [Drawing Pad plugin](../../backend/src/verstehen/core_plugins/drawing-pad/README.md) is a
-second built-in desktop core plugin (starting disabled). When enabled, its Python backend runs an
+built-in desktop core plugin (starting disabled). When enabled, its Python backend runs an
 in-process Starlette/uvicorn server on `0.0.0.0` (ephemeral port by default, configurable in
 Settings → Plugins → Drawing Pad) serving a self-hosted offline Excalidraw bundle built from
 `app/drawing-pad/` into `core_plugins/drawing-pad/dist/pad/` (kept outside `dist/assets/` so the
@@ -280,6 +316,11 @@ supported) while keeping a bottom-center floating pill with connection status, *
 ## Tests
 
 `backend/tests/plugins/` (`test_discovery.py`, `test_lifecycle.py`, `test_bridge.py`,
-`test_agent_hooks.py`, `test_mcp_servers.py`, `test_drawing_pad.py`) with fixture plugins in
+`test_agent_hooks.py`, `test_mcp_servers.py`, `test_drawing_pad.py`, `test_marimo_*.py`,
+`test_local_frames.py`) with fixture plugins in
 `backend/tests/fixtures/plugins/`; `app/src/lib/plugins/**/*.test.ts`; flows in `app/verify/plugins/`
-(`plugins-tool`, `drawing-pad`, `drawing-pad-targets`).
+(`plugins-tool`, `marimo`, `drawing-pad`, `drawing-pad-targets`). Set
+`VERSTEHEN_MARIMO_PYTHON` to an external interpreter with the plugin dependencies (including
+Marimo 0.25.2) when running `make check-backend AREA=plugins SLOW=1` for the real server cases.
+The desktop packaging smoke check enables only the plugin in a temporary profile, with notebook
+execution still off, and waits for its first settings response.

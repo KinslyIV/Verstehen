@@ -663,8 +663,9 @@ def build_contributions(
     toolsets: list[AbstractToolset[None]] = []
     turn = PluginTurnContext(session_id, agent)
     for item in chosen:
-        if item.instructions and item.instructions.strip():
-            instructions.append(item.instructions)
+        text = item.instructions() if callable(item.instructions) else item.instructions
+        if text and text.strip():
+            instructions.append(text)
         if item.create_tools:
             tools.extend(
                 tool if isinstance(tool, Tool) else Tool(tool)

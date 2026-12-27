@@ -1,5 +1,6 @@
 .PHONY: setup check check-backend check-frontend test fmt lock-migrations dev verify verify-run verify-live api-types app app-image app-deb app-deb-image app-rpm app-rpm-image app-macos android-setup android-debug android android-key
 
+MARIMO_PLUGIN_DIST := backend/src/verstehen/core_plugins/marimo-visualizer/dist
 MCP_PLUGIN_DIST := backend/src/verstehen/core_plugins/mcp-servers/dist
 DRAWING_PAD_PLUGIN_DIST := backend/src/verstehen/core_plugins/drawing-pad/dist
 
@@ -14,11 +15,12 @@ check:
 
 check-backend:
 	uv run --project backend python tools/api_types.py --check
-	uv run --project backend ruff check .
-	uv run --project backend ruff format --check .
+	uv run --project backend ruff check . $(MARIMO_PLUGIN_DIST)/backend/*.py $(MARIMO_PLUGIN_DIST)/backend/server/*.py
+	uv run --project backend ruff format --check . $(MARIMO_PLUGIN_DIST)/backend/*.py $(MARIMO_PLUGIN_DIST)/backend/server/*.py
 	uv run --project backend pyrefly check --config pyrefly.toml
 	uv run --project backend pyrefly check --config pyrefly.toml --search-path $(MCP_PLUGIN_DIST) $(MCP_PLUGIN_DIST)/backend/*.py
 	uv run --project backend pyrefly check --config pyrefly.toml --search-path $(DRAWING_PAD_PLUGIN_DIST) $(DRAWING_PAD_PLUGIN_DIST)/backend/*.py
+	uv run --project backend pyrefly check --config pyrefly.toml --search-path $(MARIMO_PLUGIN_DIST) $(MARIMO_PLUGIN_DIST)/backend/*.py
 	cd backend && uv run lint-imports
 	uv run --project backend python tools/check_comments.py
 	uv run --project backend python tools/check_migrations.py

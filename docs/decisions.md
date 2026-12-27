@@ -862,6 +862,18 @@ stale grade.
 
 ### Plugins
 
+- **Marimo Visualizer** ships built in and disabled. It ports
+  [the community plugin at 13ee50c](https://github.com/yualk/learnharness-marimo/tree/13ee50c54b4d15ba67556015702cf3b73a2d3bda)
+  to a Python backend. Teacher and practice call the same five tools directly. A separate
+  local Python permission gates execution. The frontend uses Verstehen's generic tool renderer
+  and a single `ctx.backend.request({op, input})` bridge because the original operation names
+  contain hyphens. Null inputs to optional tool arguments mean omitted. The plugin needs no
+  Node.js runtime. Python processes inherit a POSIX ownership lock in place of LearnHarness's
+  claim files. uv can repair an existing venv after a Python upgrade. The launcher targets
+  Linux and macOS, with no Windows-specific startup code.
+- **Desktop plugin frames use `127.0.0.2`**, a separate loopback address from the desktop
+  cookie host. LearnHarness Marimo uses `127.0.0.1` and needs its bind address, host checks
+  and generated URLs adapted for Verstehen. Cookies are shared across ports on one host.
 - **`@ctx.expose` and `ctx.backend.<name>(input)`** replace LH's `ctx.handle` and `ctx.call`: a
   backend function is exposed by decorator, and the frontend calls it through a Proxy over one
   host route, so plugin authors write no endpoints.

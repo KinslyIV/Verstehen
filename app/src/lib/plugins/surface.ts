@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import type { Cleanup } from './types.js';
 
 type Mount = (container: HTMLElement, signal: AbortSignal) => unknown;
@@ -25,7 +26,7 @@ export function mountSurface(
 	let cleanup: unknown;
 	void (async () => {
 		try {
-			const returned = await mount(child, lifetime.signal);
+			const returned = await untrack(() => mount(child, lifetime.signal));
 			if (lifetime.signal.aborted) await runCleanup(returned);
 			else cleanup = returned;
 		} catch (error) {
