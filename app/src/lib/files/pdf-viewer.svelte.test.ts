@@ -634,8 +634,10 @@ test('esc_from_a_focused_area_button_keeps_focus_in_the_viewer_and_stops_the_pad
 		return { promise: task.promise.then(() => held) };
 	});
 	const send = page.getByRole('button', { name: 'Send to Drawing Pad' });
-	await send.click();
+	(send.element() as HTMLElement).focus();
+	await userEvent.keyboard('{Enter}');
 	await expect.poll(() => cropping.mock.calls.length).toBe(1);
+	await expect.element(send).toBeDisabled();
 	await userEvent.keyboard('{Escape}');
 	expect(rectangle()).toBeNull();
 	release();

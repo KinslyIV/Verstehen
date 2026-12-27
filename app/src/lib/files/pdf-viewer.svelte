@@ -470,8 +470,11 @@
 		if (on) window.getSelection()?.removeAllRanges();
 	}
 
-	/** Renders the area from its own page proxy; a page not on screen is released again. */
+	/** Renders the area from its own page proxy; a page not on screen is released again.
+	 * The pressed button disables meanwhile, so focus moves to the viewer, where Esc cancels.
+	 */
 	async function cropArea(target: PageArea) {
+		root?.focus({ preventScroll: true });
 		const pdfPage = await doc!.getPage(target.page);
 		try {
 			return await renderPageArea(pdfPage, target);
