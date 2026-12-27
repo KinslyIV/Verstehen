@@ -17,7 +17,7 @@ from verstehen.providers.accounts import Account
 from verstehen.providers.resolve import ResolvedModel
 from verstehen.session.results import Refused
 from verstehen.session.turns import TurnInput, TurnState
-from verstehen.store.file_mappings import FileMappingsStore
+from verstehen.store.file_mappings import FileMapping, FileMappingsStore
 from verstehen.store.folder_files import FolderFilesStore
 from verstehen.store.jobs import (
     JobDelivery,
@@ -31,11 +31,12 @@ from verstehen.store.session_files import (
     AttachedPath,
     SessionFilesStore,
     SessionViewerState,
+    backfill_portable,
 )
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import FileAccessSettings, ModelPick, ModelSlots, Settings
 from verstehen.store.sync import SyncChange, SyncStore
-from verstehen.teaching.files.access import session_source_access
+from verstehen.teaching.files.access import SourceAccess, session_source_access
 from verstehen.teaching.files.read import save_attachment
 
 
@@ -489,6 +490,8 @@ def test_mapping_management_and_portable_inherited_attachments(tmp_path: Path):
                     )
                     expected = server_root / "nested" / "notes.md"
                     assert access.resolve(attached.path) == expected
+                    # One disk holds both devices here; a real server lacks the laptop folder.
+                    laptop_root.rename(tmp_path / "laptop files elsewhere")
                     assert (
                         access.resolve(str(laptop_root / "nested" / "notes.md"))
                         == expected
@@ -515,6 +518,73 @@ def test_mapping_management_and_portable_inherited_attachments(tmp_path: Path):
                     with pytest.raises(ValueError):
                         access.resolve(attached.path)
                     assert (await phone.get("/api/file-mappings")).json() == []
+
+    asyncio.run(run())
+
+
+def test_mapping_keeps_the_devices_own_files_readable(tmp_path: Path):
+    home = tmp_path / "Documents"
+    books = home / "Books"
+    books.mkdir(parents=True)
+    (home / "thesis.pdf").touch()
+    (books / "slope.pdf").touch()
+    access = SourceAccess(
+        FileAccessSettings(restricted=False),
+        home=tmp_path,
+        data_dir=tmp_path / "data",
+        mappings=[
+            FileMapping(
+                id="m",
+                laptop_id="laptop",
+                server_id="server",
+                laptop_root=str(books),
+                server_root=str(home),
+            )
+        ],
+        owner="laptop",
+    )
+
+    assert access.resolve(str(home / "thesis.pdf")) == home / "thesis.pdf"
+    assert access.resolve(str(home)) == home
+    assert access.resolve(str(home / "slope.pdf")) == books / "slope.pdf"
+    assert access.resolve("mapped:m/slope.pdf") == books / "slope.pdf"
+
+
+def test_mapped_attachment_is_listed_once_and_detaches_under_nested_mappings(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (_server, laptop, _token):
+            database = laptop.state.database
+            files = SessionFilesStore(database)
+            session = await SessionsStore(database).create("Nested mappings")
+            attached = AttachedPath(path="/vault/physics/notes.md", kind="file")
+            assert await files.save_attachments(session.id, [attached])
+            owner = await laptop.state.sync_store.device_id()
+            for mapping_id, root in (("outer", "/vault"), ("inner", "/vault/physics")):
+                mapping = FileMapping(
+                    id=mapping_id,
+                    laptop_id=owner,
+                    server_id="server",
+                    laptop_root=root,
+                    server_root=f"/srv/{mapping_id}",
+                )
+                async with database.transaction() as connection:
+                    await connection.execute(
+                        "INSERT INTO file_mappings (id, laptop_id, server_id, laptop_root, "
+                        "server_root) VALUES (?, ?, ?, ?, ?)",
+                        tuple(mapping.model_dump().values()),
+                    )
+                    await backfill_portable(connection, mapping)
+
+            assert {item.path for item in await files.portable(session.id)} == {
+                "mapped:outer/physics/notes.md",
+                "mapped:inner/notes.md",
+            }
+            assert await files.roots(session.id, include_portable=True) == [attached]
+
+            assert await files.save_attachments(session.id, [])
+            assert await files.portable(session.id) == []
 
     asyncio.run(run())
 

@@ -2217,7 +2217,7 @@ def test_shared_job_migration_preserves_delivery_and_sync_receipts(tmp_path: Pat
                 await connection.execute(
                     "INSERT INTO sync_log (entity, op, entity_id, session_id, payload, "
                     "origin_device_id, origin_seq, created_at) "
-                    "VALUES ('job', 'upsert', 'marked', ?, '{}', 'previous-device', 4, '2026-01-01')",
+                    "VALUES ('job', 'upsert', 'marked', ?, '{\"result\":\"old result\"}', 'previous-device', 4, '2026-01-01')",
                     (session.id,),
                 )
             await migrate(database)
@@ -2236,6 +2236,11 @@ def test_shared_job_migration_preserves_delivery_and_sync_receipts(tmp_path: Pat
             assert len(job_seqs) == 3
             assert len(link_seqs) == 3
             assert max(link_seqs) < min(job_seqs)
+            async with database.read() as connection:
+                legacy = await connection.execute_fetchall(
+                    "SELECT payload FROM sync_log WHERE entity = 'legacy_job'"
+                )
+            assert [row[0] for row in legacy] == ["{}"]
             [receipt] = await sync.list_accepted("previous-device", 0, latest)
             assert receipt.origin_seq == 4
 

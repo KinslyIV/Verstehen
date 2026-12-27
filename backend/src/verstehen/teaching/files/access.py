@@ -272,6 +272,7 @@ class SourceAccess:
         return portable_path(resolved, self.owner, self.mappings) or path
 
     def mapped_path(self, path: str | None) -> Path | None:
+        """Translate the other device's path, unless this device has its own file there."""
         if path and path.startswith(MAPPED_PREFIX):
             ref = PortableAttachment(path=path, kind="file")
             mapping_id, _, relative = ref.path.removeprefix(MAPPED_PREFIX).partition(
@@ -291,7 +292,7 @@ class SourceAccess:
             for local, remote in self.mapped_roots.values()
             if absolute.is_relative_to(remote)
         ]
-        if matches:
+        if matches and not os.path.lexists(absolute):
             local, remote = max(
                 matches, key=lambda pair: (len(pair[1].parts), str(pair[0]))
             )

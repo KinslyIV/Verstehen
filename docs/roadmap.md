@@ -285,6 +285,11 @@ merges.
   reached the 30 s limit during concurrent backend tests on Pixal. Pin, archive, reload, search
   and restore now run in an independent `sidebar-archive` flow. The browser component test
   also separates pin and rename from search recovery. The original timeouts are unchanged.
+- **Needless lesson copy after a restart (found 2026-12-27, also on `dev` before cross-device
+  jobs).** While a busy lesson holds the pull cursor, another lesson's remote entries are applied.
+  If the app restarts and the learner writes in that second lesson before the first sync, its old
+  entries are pulled again and taken for a conflict, which creates a "(Laptop copy)".
+  `_pulled_continuations` in `store/sync.py` should ignore entries that already exist locally.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,

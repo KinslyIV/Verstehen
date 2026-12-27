@@ -79,17 +79,25 @@ async def active_mapping_ids(connection: Connection) -> set[str]:
     return {mapping.id for mapping in mappings if mapping.roots(owner) is not None}
 
 
-def portable_path(path: Path, owner: str, mappings: list[FileMapping]) -> str | None:
+def portable_paths(path: Path, owner: str, mappings: list[FileMapping]) -> list[str]:
+    """The path's reference under every mapping that contains it, nearest root first."""
     matching = []
     for mapping in mappings:
         roots = mapping.roots(owner)
         if roots and path.is_relative_to(roots[0]):
             matching.append((Path(roots[0]), mapping.id))
-    if not matching:
-        return None
-    root, mapping_id = max(matching, key=lambda match: (len(match[0].parts), match[1]))
-    relative = path.relative_to(root).as_posix()
-    return f"{MAPPED_PREFIX}{mapping_id}/{'' if relative == '.' else relative}"
+    matching.sort(key=lambda match: (len(match[0].parts), match[1]), reverse=True)
+    references = []
+    for root, mapping_id in matching:
+        relative = path.relative_to(root).as_posix()
+        references.append(
+            f"{MAPPED_PREFIX}{mapping_id}/{'' if relative == '.' else relative}"
+        )
+    return references
+
+
+def portable_path(path: Path, owner: str, mappings: list[FileMapping]) -> str | None:
+    return next(iter(portable_paths(path, owner, mappings)), None)
 
 
 async def log_portable(

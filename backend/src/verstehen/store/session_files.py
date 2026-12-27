@@ -16,6 +16,7 @@ from verstehen.store.file_mappings import (
     mapping_id_of,
     mappings_for,
     portable_path,
+    portable_paths,
 )
 from verstehen.store.sync_log import is_code_session, local_device_id
 
@@ -65,7 +66,11 @@ async def save_portable(
         return False
     owner, mappings = await mappings_for(connection)
     valid_ids = {mapping.id for mapping in mappings}
-    removed = {portable_path(Path(item.path), owner, mappings) for item in previous}
+    removed = {
+        reference
+        for item in previous
+        for reference in portable_paths(Path(item.path), owner, mappings)
+    }
     references = {
         (item.path, item.kind): PortableAttachment(path=item.path, kind=item.kind)
         for item in await raw_portable(connection, key)
@@ -193,13 +198,25 @@ class SessionFilesStore:
     ) -> list[AttachedPath]:
         """Every root the session can read: its own, then its folders' nearest first, by path."""
         record = await self.get(session_id)
-        roots: dict[str, AttachedPath] = {}
-        for item in [
+        items = [
             *(record.attachments if record else []),
             *(await self.portable(session_id) if include_portable else []),
             *await self.inherited(session_id, include_portable=include_portable),
-        ]:
-            roots.setdefault(item.path, AttachedPath(path=item.path, kind=item.kind))
+        ]
+        async with self.database.read() as connection:
+            owner, mappings = await mappings_for(connection)
+        listed_locally = {
+            reference
+            for item in items
+            if mapping_id_of(item.path) is None
+            for reference in portable_paths(Path(item.path), owner, mappings)
+        }
+        roots: dict[str, AttachedPath] = {}
+        for item in items:
+            if item.path not in listed_locally:
+                roots.setdefault(
+                    item.path, AttachedPath(path=item.path, kind=item.kind)
+                )
         return list(roots.values())
 
     async def save_attachments(

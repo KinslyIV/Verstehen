@@ -54,7 +54,7 @@ FROM session_rewinds, json_each(session_rewinds.removed, '$.jobs') AS removed_jo
 DROP TABLE legacy_jobs;
 
 -- Keep origin and server sequence receipts for old pushes. Publish current rows in the new shape.
-UPDATE sync_log SET entity = 'legacy_job' WHERE entity = 'job';
+UPDATE sync_log SET entity = 'legacy_job', payload = '{}' WHERE entity = 'job';
 CREATE INDEX sync_log_job_changes ON sync_log(entity_id, change_seq) WHERE entity = 'job';
 
 INSERT INTO sync_log (entity, op, entity_id, session_id, payload, origin_device_id, origin_seq, created_at)

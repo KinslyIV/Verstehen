@@ -169,7 +169,9 @@ content queries. Entries, side chats and usage use their existing store writers.
 - Each mapped root is globally readable by learning tools on its own backend. Relative paths
   identify the same source on both sides. Session and inherited sidebar-folder attachments sync as
   references within the mapping; removing a mapping prunes its portable references, and only
-  references with an active mapping are advertised. The source bytes and local Files viewer state
+  references with an active mapping are advertised. A root the device already lists by its own path
+  is not listed again. The other device's path translates only when this device has nothing at that
+  path, so a mapping never hides its own files. The source bytes and local Files viewer state
   stay on their device.
 
 ## Changing servers
