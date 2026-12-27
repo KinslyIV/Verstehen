@@ -285,6 +285,11 @@ merges.
   reached the 30 s limit during concurrent backend tests on Pixal. Pin, archive, reload, search
   and restore now run in an independent `sidebar-archive` flow. The browser component test
   also separates pin and rename from search recovery. The original timeouts are unchanged.
+- **Claude Code reply sometimes ends in an error (2026-12-27).** `make verify-live` failed once
+  with "SDK emitted data after message_stop." and a Retry after a complete Haiku reply, then
+  passed 3 of 3 runs with Claude Code 2.1.358. The cause is unknown: the extra event was not
+  captured. The check is in `_event` in `providers/claude_code/_transport.py`. Log the event type
+  there when it happens again before changing the check.
 - **Needless lesson copy after a restart (found 2026-12-27, also on `dev` before cross-device
   jobs).** While a busy lesson holds the pull cursor, another lesson's remote entries are applied.
   If the app restarts and the learner writes in that second lesson before the first sync, its old
