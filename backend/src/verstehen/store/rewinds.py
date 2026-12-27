@@ -16,6 +16,7 @@ from verstehen.store.entries import (
 )
 from verstehen.store.sync_log import (
     append_sync_log,
+    prune_unlinked_jobs,
     record_tombstone,
     redact_rewound,
 )
@@ -195,14 +196,18 @@ async def delete_content(
             removed.side_exchanges,
         ),
         ("DELETE FROM side_threads WHERE session_id = ? AND id", removed.side_threads),
-        ("DELETE FROM session_jobs WHERE session_id = ? AND job_id", removed.jobs),
     ):
         await connection.execute(
             f"{sql} IN (SELECT value FROM json_each(?))", (session_id, json.dumps(ids))
         )
+    removed_job_rows = await connection.execute_fetchall(
+        "DELETE FROM session_jobs WHERE session_id = ? AND job_id IN "
+        "(SELECT value FROM json_each(?)) RETURNING job_id",
+        (session_id, json.dumps(removed.jobs)),
+    )
     removed_links = await connection.execute_fetchall(
         "DELETE FROM session_jobs WHERE session_id = ? AND tool_call_id IN "
-        "(SELECT value FROM json_each(?)) RETURNING id",
+        "(SELECT value FROM json_each(?)) RETURNING id, job_id",
         (session_id, json.dumps(sorted(removed_calls))),
     )
     for entity, ids in (
@@ -224,6 +229,15 @@ async def delete_content(
                 origin_device_id=origin_device_id,
             )
     await redact_rewound(connection, session_id)
+    await prune_unlinked_jobs(
+        connection,
+        [
+            *removed.jobs,
+            *(str(row[0]) for row in removed_job_rows),
+            *(str(row[1]) for row in removed_links),
+        ],
+        origin_device_id=origin_device_id,
+    )
 
 
 async def last_entry_id(connection: Connection, session_id: str) -> str | None:

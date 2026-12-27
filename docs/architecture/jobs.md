@@ -68,8 +68,11 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   results, learner aborts and recovery notices still appear at delivery.
 - **Three delivery paths.** A running turn takes eligible job markers before its next request.
   A question leaves them pending until its answer starts a turn. In an open, visible and focused
-  idle lesson, `DeliveryService.pump` can start a wake. Background consent applies to all three.
-  The owner can be offline when another backend delivers a synced result.
+  idle lesson, `DeliveryService.pump` can start a wake. On a pulling laptop, an idle wake triggered
+  by a synced job change waits briefly (default 0.3 s) and pulls once more before checking pending
+  delivery so a server-started turn's saved marker wins without forking (a slow network can still
+  leave a narrow race; if the pull fails, delivery proceeds locally). Background consent applies to
+  all three. The owner can be offline when another backend delivers a synced result.
 - **Focus.** `GET /api/events` identifies the browser connection for
   `POST /api/sessions/focus`. Opening or focusing a lesson checks pending results immediately.
   Internal panels and dialogs stay inside that lesson. Hiding or leaving it clears focus, and
@@ -84,9 +87,10 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   A new marker ID includes its session and job, with a suffix after a rewind. Forks keep
   the job ID and get independent markers. A failed reply after a saved result uses teacher Retry.
 - **Cancellation and rewind.** End cancels the lesson's link, and deletion or rewinding past the
-  dispatch unlinks it. Other links keep the shared attempt. An execution stops when its owner
-  receives the last cancellation or unlink. Rewinding just the delivery allows it after the next
-  learner input. Saved replies stay on their own timeline.
+  dispatch unlinks it. Other links keep the shared attempt. When removing a link leaves a job with
+  no links, its `jobs` row is deleted and its `sync_log` payloads are redacted while recorded usage
+  stays. An execution stops when its owner receives the last cancellation or unlink. Rewinding just
+  the delivery allows it after the next learner input. Saved replies stay on their own timeline.
 - **Recovery and progress.** The job-list sweep runs at most once every 30 seconds. Only the local
   owner can recover an interrupted attempt, and only while its linked lessons are idle. Recovery
   advances the attempt and keeps prior per-request usage. Dispatch and settlement sync promptly.

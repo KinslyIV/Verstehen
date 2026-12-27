@@ -1060,3 +1060,249 @@ def test_a_rewound_dispatch_rejects_a_job_link_the_rewinding_peer_never_saw(
             assert link.entity_id not in {change.entity_id for change in changes}
 
     asyncio.run(run())
+
+
+def test_peer_pulling_between_job_and_link_batches_catches_up_without_fk_error(
+    tmp_path: Path,
+):
+    from verstehen.store.database import open_database
+    from verstehen.store.migrate import migrate
+
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop_a, server):
+            peer_b_dir = tmp_path / "laptop_b"
+            peer_b_dir.mkdir()
+            async with open_database(peer_b_dir / "verstehen.db") as db_b:
+                await migrate(db_b)
+                laptop_b = Peer(db_b)
+                # Build an initial snapshot on laptop A where the job lands in batch 1
+                # and its session_job link lands in batch 2.
+                sid, _ = await lesson(laptop_a, "Start")
+                jobs_a = JobsStore(laptop_a.database)
+                job = await jobs_a.create(
+                    sid, "research", "call-split", {"question": "Split batch?"}
+                )
+                await jobs_a.update(
+                    job.id,
+                    JobPatch(
+                        status="done",
+                        activity="finished",
+                        result={"brief": "Split result"},
+                        delivery=JobDelivery(kind="result", status="pending"),
+                    ),
+                )
+                await laptop_a.entries.append(
+                    sid, [UserEntry(text=f"Msg {i}") for i in range(6)]
+                )
+                # Rebuild clean dependency-ordered snapshot: session, job, entries..., session_job.
+                await laptop_a.sync.clear_config()
+                await laptop_a.sync.seed_initial_snapshot()
+
+                # Push batch 1 (small limit so session + job arrive, but session_job does not).
+                laptop_a_id = await laptop_a.sync.device_id()
+                batch1 = await laptop_a.sync.list_pending_push(limit=4)
+                entities1 = [c.entity for c in batch1]
+                assert "job" in entities1 and "session_job" not in entities1
+                _, _, _, summary1 = await server.sync.apply_server_push(
+                    batch1, origin_device_id=laptop_a_id, pulled_seq=0
+                )
+                await laptop_a.sync.mark_pushed_and_reconcile(
+                    batch1, summary1.accepted_changes
+                )
+
+                # Laptop B pulls between batch 1 and batch 2, moving its cursor past the hidden job.
+                await pull(laptop_b, server)
+                state_b = await laptop_b.sync.read_state()
+                assert state_b.last_pulled_seq >= 2
+                assert await JobsStore(laptop_b.database).get(job.id) is None
+
+                # Laptop A pushes the remaining batch containing session_job.
+                await push(laptop_a, server)
+
+                # Laptop B catches up without FOREIGN KEY constraint failure.
+                await pull(laptop_b, server)
+                synced_job = await JobsStore(laptop_b.database).get(job.id, sid)
+                assert synced_job is not None
+                assert synced_job.result == {"brief": "Split result"}
+
+    asyncio.run(run())
+
+
+def test_rewinding_dispatch_deletes_unlinked_job_redacts_logs_and_keeps_usage(
+    tmp_path: Path,
+):
+    from verstehen.store.usage import UsageRecord, UsageStore
+
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, _ = await lesson(laptop, "Start")
+            jobs = JobsStore(laptop.database)
+            secret_q = "Secret rewound question?"
+            secret_brief = "Secret rewound brief"
+            job = await jobs.create(
+                sid, "research", "call-secret", {"question": secret_q}
+            )
+            await jobs.update(
+                job.id,
+                JobPatch(
+                    status="done",
+                    activity="finished",
+                    result={"brief": secret_brief},
+                    delivery=JobDelivery(kind="result", status="pending"),
+                ),
+            )
+            await UsageStore(laptop.database).append(
+                UsageRecord(
+                    request_id=f"{job.id}:1",
+                    session_id=sid,
+                    role="researcher",
+                    account="fake",
+                    model="fake",
+                    input_tokens=120,
+                    output_tokens=45,
+                    cache_read_tokens=0,
+                    cache_write_tokens=0,
+                    reasoning_tokens=0,
+                    job_id=job.id,
+                    job_attempt=1,
+                )
+            )
+            dispatch = AssistantEntry(
+                parts=[
+                    ToolCallPart(
+                        tool_call_id="call-secret",
+                        tool_name="research",
+                        arguments={"question": secret_q},
+                    )
+                ]
+            )
+            await laptop.entries.append(sid, [dispatch])
+            await sync_cycle(laptop, server)
+
+            # Capture raw job and link sync rows before rewind to test late replay.
+            pre_changes, _, _ = await server.sync.list_changes_since(0)
+            job_change = [
+                c for c in pre_changes if c.entity == "job" and c.entity_id == job.id
+            ][-1]
+            link_change = [
+                c
+                for c in pre_changes
+                if c.entity == "session_job" and c.payload["job_id"] == job.id
+            ][-1]
+
+            await rewind(laptop, sid, dispatch.entry_id, "r-secret")
+            await sync_cycle(laptop, server)
+
+            for peer in (laptop, server):
+                async with peer.database.read() as connection:
+                    assert not await connection.execute_fetchall(
+                        "SELECT 1 FROM jobs WHERE id = ?", (job.id,)
+                    )
+                    log_rows = await connection.execute_fetchall(
+                        "SELECT payload FROM sync_log WHERE entity = 'job' AND entity_id = ?",
+                        (job.id,),
+                    )
+                    assert log_rows
+                    assert all(row[0] == "{}" for row in log_rows)
+                    all_payloads = await connection.execute_fetchall(
+                        "SELECT payload FROM sync_log WHERE payload LIKE ? OR payload LIKE ?",
+                        (f"%{secret_q}%", f"%{secret_brief}%"),
+                    )
+                    assert not all_payloads
+                usage = await UsageStore(peer.database).list(sid)
+                assert [u.request_id for u in usage] == [f"{job.id}:1"]
+
+            # Late/replayed job and link rows must neither resurrect content nor fail FK.
+            late_job = job_change.model_copy(update={"origin_seq": 9001})
+            late_link = link_change.model_copy(update={"origin_seq": 9002})
+            applied, skipped, _, _ = await server.sync.apply_server_push(
+                [late_job, late_link], origin_device_id="late-peer"
+            )
+            assert (applied, skipped) == (0, 2)
+            async with server.database.read() as connection:
+                assert not await connection.execute_fetchall(
+                    "SELECT 1 FROM jobs WHERE id = ?", (job.id,)
+                )
+                assert not await connection.execute_fetchall(
+                    "SELECT payload FROM sync_log WHERE payload LIKE ? OR payload LIKE ?",
+                    (f"%{secret_q}%", f"%{secret_brief}%"),
+                )
+
+    asyncio.run(run())
+
+
+def test_deleting_lesson_prunes_exclusive_job_but_keeps_shared_link_on_both_peers(
+    tmp_path: Path,
+):
+    from verstehen.store.jobs import JobLink, log_job_link
+    from verstehen.store.usage import UsageRecord, UsageStore
+
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            s1, _ = await lesson(laptop, "Lesson 1")
+            s2, _ = await lesson(laptop, "Lesson 2")
+            jobs = JobsStore(laptop.database)
+            exclusive = await jobs.create(
+                s1, "research", "call-excl", {"question": "Exclusive secret?"}
+            )
+            shared = await jobs.create(
+                s1, "research", "call-shared", {"question": "Shared kept?"}
+            )
+            shared_link = JobLink(
+                id=f"{s2}:{shared.id}",
+                session_id=s2,
+                job_id=shared.id,
+                tool_call_id="call-shared",
+            )
+            async with laptop.database.transaction() as connection:
+                await connection.execute(
+                    "INSERT INTO session_jobs (id, session_id, job_id, tool_call_id) "
+                    "VALUES (?, ?, ?, ?)",
+                    (
+                        shared_link.id,
+                        shared_link.session_id,
+                        shared_link.job_id,
+                        shared_link.tool_call_id,
+                    ),
+                )
+                await log_job_link(connection, shared_link)
+            await UsageStore(laptop.database).append(
+                UsageRecord(
+                    request_id=f"{shared.id}:1",
+                    session_id=s1,
+                    role="researcher",
+                    account="fake",
+                    model="fake",
+                    input_tokens=50,
+                    output_tokens=20,
+                    cache_read_tokens=0,
+                    cache_write_tokens=0,
+                    reasoning_tokens=0,
+                    job_id=shared.id,
+                    job_attempt=1,
+                )
+            )
+            await sync_cycle(laptop, server)
+
+            assert await laptop.sessions.delete(s1)
+            await sync_cycle(laptop, server)
+
+            for peer in (laptop, server):
+                async with peer.database.read() as connection:
+                    assert not await connection.execute_fetchall(
+                        "SELECT 1 FROM jobs WHERE id = ?", (exclusive.id,)
+                    )
+                    excl_logs = await connection.execute_fetchall(
+                        "SELECT payload FROM sync_log WHERE entity = 'job' AND entity_id = ?",
+                        (exclusive.id,),
+                    )
+                    assert excl_logs and all(row[0] == "{}" for row in excl_logs)
+                    assert await connection.execute_fetchall(
+                        "SELECT 1 FROM jobs WHERE id = ?", (shared.id,)
+                    )
+                kept = await JobsStore(peer.database).get(shared.id, s2)
+                assert kept is not None and kept.input == {"question": "Shared kept?"}
+                usage = await UsageStore(peer.database).list(s2)
+                assert [u.request_id for u in usage] == [f"{shared.id}:1"]
+
+    asyncio.run(run())

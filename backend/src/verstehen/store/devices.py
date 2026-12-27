@@ -103,15 +103,39 @@ class DevicesStore:
         return any(row[0] for row in rows)
 
     async def bind_sync_identity(self, device_id: str, sync_id: str) -> bool:
-        """A pairing credential can be bound to one backend identity until it is revoked."""
+        """Bind a pairing to one backend identity; a newer pairing may take over from an older one."""
         if not sync_id or len(sync_id) > 128:
             return False
         try:
             async with self.database.transaction() as connection:
+                target_rows = await connection.execute_fetchall(
+                    "SELECT rowid, sync_device_id FROM devices WHERE id = ? AND revoked_at IS NULL",
+                    (device_id,),
+                )
+                if not target_rows:
+                    return False
+                target_rowid, current_sync_id = next(iter(target_rows))
+                if current_sync_id == sync_id:
+                    return True
+                if current_sync_id is not None:
+                    return False
+                holder_rows = await connection.execute_fetchall(
+                    "SELECT id, rowid FROM devices "
+                    "WHERE revoked_at IS NULL AND sync_device_id = ? AND id != ?",
+                    (sync_id, device_id),
+                )
+                if holder_rows:
+                    holder_id, holder_rowid = next(iter(holder_rows))
+                    if target_rowid <= holder_rowid:
+                        return False
+                    await connection.execute(
+                        "UPDATE devices SET sync_device_id = NULL WHERE id = ?",
+                        (holder_id,),
+                    )
                 rows = await connection.execute_fetchall(
                     "UPDATE devices SET sync_device_id = ? WHERE id = ? AND revoked_at IS NULL "
-                    "AND (sync_device_id IS NULL OR sync_device_id = ?) RETURNING id",
-                    (sync_id, device_id, sync_id),
+                    "AND sync_device_id IS NULL RETURNING id",
+                    (sync_id, device_id),
                 )
         except sqlite3.IntegrityError:
             return False

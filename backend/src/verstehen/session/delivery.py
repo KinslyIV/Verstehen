@@ -30,6 +30,7 @@ from verstehen.teaching.questions.pending import (
 )
 
 logger = logging.getLogger(__name__)
+DEFAULT_SYNCED_WAKE_DELAY = 0.3
 
 
 def delivery_waits_for_learner(entries: list[Entry]) -> bool:
@@ -70,6 +71,14 @@ class DeliveryService:
         self.watcher: asyncio.Task[None] | None = None
         self._held_handoffs: set[str] = set()
         self.focus: dict[str, tuple[int, str | None]] = {}
+        self.pull_before_wake: Callable[[], Awaitable[object]] | None = None
+        self.synced_wake_wait: Callable[[], Awaitable[None]] = (
+            self._default_synced_wake_wait
+        )
+        self._synced_wakes: dict[str, asyncio.Task[None]] = {}
+
+    async def _default_synced_wake_wait(self) -> None:
+        await asyncio.sleep(DEFAULT_SYNCED_WAKE_DELAY)
 
     def hold_handoff(self, session_id: str) -> None:
         self._held_handoffs.add(session_id)
@@ -203,6 +212,31 @@ class DeliveryService:
     ) -> None:
         self.watcher = asyncio.create_task(self.watch(reconcile_workers))
 
+    async def _synced_job_wake(self, session_id: str) -> None:
+        """Wait briefly and pull once more before waking on a synced job change."""
+        try:
+            await self.synced_wake_wait()
+            runtime = self.runtimes.get(session_id)
+            if self.runtimes.closing or runtime.deleted or not self.focused(session_id):
+                return
+            if self.pull_before_wake is not None:
+                try:
+                    await self.pull_before_wake()
+                except Exception:
+                    logger.warning(
+                        "Pre-wake pull failed for %s; checking local state",
+                        session_id,
+                        exc_info=True,
+                    )
+            await self.pump(session_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Synced delivery wake failed for %s", session_id)
+        finally:
+            if self._synced_wakes.get(session_id) is asyncio.current_task():
+                self._synced_wakes.pop(session_id, None)
+
     async def watch(self, reconcile_workers: Callable[[bool], Awaitable[None]]) -> None:
         async for event in self.notifications.subscribe():
             if event is None:
@@ -216,7 +250,23 @@ class DeliveryService:
                         await reconcile_workers(
                             event.type == "jobs-changed" and event.from_sync
                         )
-                    if not event.from_sync or event.type == "jobs-changed":
+                    if not event.from_sync:
+                        await self.pump(event.session_id)
+                    elif (
+                        event.type == "jobs-changed"
+                        and self.pull_before_wake is not None
+                    ):
+                        await self.restore(event.session_id)
+                        runtime = self.runtimes.get(event.session_id)
+                        if (
+                            self.focused(event.session_id)
+                            and runtime.delivery.pending_markers()
+                            and event.session_id not in self._synced_wakes
+                        ):
+                            self._synced_wakes[event.session_id] = asyncio.create_task(
+                                self._synced_job_wake(event.session_id)
+                            )
+                    elif event.type == "jobs-changed":
                         await self.pump(event.session_id)
                     else:
                         await self.restore(event.session_id)
@@ -224,6 +274,11 @@ class DeliveryService:
                     logger.exception("Delivery pump failed for %s", event.session_id)
 
     async def close(self) -> None:
-        if self.watcher is not None:
-            self.watcher.cancel()
-            await asyncio.gather(self.watcher, return_exceptions=True)
+        tasks = [
+            *(task for task in (self.watcher,) if task is not None),
+            *self._synced_wakes.values(),
+        ]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)

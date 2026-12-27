@@ -159,8 +159,9 @@ Frontend, `app/src/`:
   the ring and the session menu use `GET …/coverage`, which reads this session's coverage rows, the
   entry count, and only the entries with teacher prose (`EntriesStore.coverage_entries`), and sends no
   transcript. Other entries have no tokens, so the counts match the whole-transcript rules.
-- **Deletion** is refused while a turn or job runs (409) or while extraction winds down (503). It
-  stops side answers, removes graph traces by mode, and deletes images no other session uses.
+- **Deletion** is refused while a turn runs (409) or while extraction winds down (503). It
+  unlinks the session's jobs (stopping physical work when no link remains), stops side answers,
+  removes graph traces by mode, and deletes images no other session uses.
 - **Titles.** The first accepted text input starts a foreground cheap-slot call in parallel with
   the turn. A successful title replaces the current one, including a rename made before it
   arrived; a failure keeps whatever title the session has, with no retry.

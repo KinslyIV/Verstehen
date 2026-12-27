@@ -44,7 +44,8 @@ class UsageStore:
             "CASE WHEN job_id IS NULL THEN session_id ELSE "
             "COALESCE((SELECT l.session_id FROM session_jobs l WHERE l.job_id = usage.job_id "
             "AND l.session_id = usage.session_id), "
-            "(SELECT MIN(l.session_id) FROM session_jobs l WHERE l.job_id = usage.job_id)) END = ?",
+            "(SELECT MIN(l.session_id) FROM session_jobs l WHERE l.job_id = usage.job_id), "
+            "usage.session_id) END = ?",
             (session_id,),
         )
 

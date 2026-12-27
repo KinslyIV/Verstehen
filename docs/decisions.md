@@ -513,6 +513,9 @@ stale grade.
 - **Job wakes** require a visible, focused lesson and use activation and existing change events.
   Probe handoff recovery retains its existing triggers. The answer turn and other active turns may
   accept job input even when their client loses focus.
+- **Session deletion while jobs run.** Deleting a session is allowed while background jobs are
+  running: it unlinks that conversation's jobs and stops physical work once no link remains.
+  LearnHarness refuses session deletion with 409 while any job is running.
 - **The compaction marker is appended** at the end of the log, with `last_summarized_entry_id`;
   readers of a session's tail skip it (Retry still stops at it). LH inserts it in place.
 - **No "include reasoning" compaction switch.** Same-model ChatGPT replies with signed thinking,

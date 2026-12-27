@@ -79,6 +79,7 @@ from verstehen.store.sync_log import (
     is_code_session,
     is_tombstoned,
     local_device_id,
+    prune_unlinked_jobs,
     record_tombstone,
     redact_rewound,
     utc_now,
@@ -1313,6 +1314,13 @@ async def _apply_one(
     if entity == "session":
         if change.op == "delete":
             await _tombstone(connection, change, entity, key)
+            job_ids = [
+                str(row[0])
+                for row in await connection.execute_fetchall(
+                    "SELECT DISTINCT job_id FROM session_jobs WHERE session_id = ?",
+                    (key,),
+                )
+            ]
             if await is_code_session(connection, key):
                 summary.deleted_code_sessions.add(key)
                 await _delete_graph_row(
@@ -1320,6 +1328,9 @@ async def _apply_one(
                 )
             summary.jobs_changed.add(key)
             await connection.execute("DELETE FROM sessions WHERE id = ?", (key,))
+            await prune_unlinked_jobs(
+                connection, job_ids, origin_device_id=change.origin_device_id
+            )
             await connection.execute(
                 "DELETE FROM portable_attachments WHERE id = ?", (f"session:{key}",)
             )
@@ -1737,6 +1748,39 @@ async def _select_changes(
     return [SyncChange.model_validate(row) for row in rows]
 
 
+async def _revive_linked_jobs(
+    connection: Connection,
+    changes: Sequence[SyncChange],
+    *,
+    excluded_sessions: set[str] | None = None,
+) -> None:
+    """Clear a job tombstone when a live conversation link arrives with the job in the same batch."""
+    excluded = excluded_sessions or set()
+    job_upserts = {
+        change.entity_id
+        for change in changes
+        if change.entity == "job" and change.op == "upsert"
+    }
+    if not job_upserts:
+        return
+    for change in changes:
+        if change.entity != "session_job" or change.op != "upsert":
+            continue
+        job_id = str(change.payload["job_id"])
+        session_id = change.payload.get("session_id") or change.session_id
+        if (
+            job_id not in job_upserts
+            or session_id in excluded
+            or (session_id and await is_tombstoned(connection, "session", session_id))
+            or await _is_rewound(connection, change)
+        ):
+            continue
+        await connection.execute(
+            "DELETE FROM sync_tombstones WHERE entity = 'job' AND entity_id = ?",
+            (job_id,),
+        )
+
+
 async def _job_sessions(
     connection: Connection, job_ids: set[str]
 ) -> dict[str, set[str]]:
@@ -1990,6 +2034,9 @@ class SyncStore:
                 linked = await _job_sessions(
                     connection, {c.entity_id for c in push.changes if c.entity == "job"}
                 )
+                await _revive_linked_jobs(
+                    connection, push.changes, excluded_sessions=busy | unseen
+                )
                 for change in push.changes:
                     if change.entity == "job" and (
                         blocked := linked.get(change.entity_id, set()) & busy
@@ -2010,6 +2057,27 @@ class SyncStore:
                         continue
                     applied = False
                     if server_seq is None:
+                        if (
+                            change.entity == "session_job"
+                            and change.op == "upsert"
+                            and not (
+                                derived_sid
+                                and await is_tombstoned(
+                                    connection, "session", derived_sid
+                                )
+                            )
+                            and not await _is_rewound(connection, change)
+                        ):
+                            job_id = str(change.payload["job_id"])
+                            if not await is_tombstoned(
+                                connection, "job", job_id
+                            ) and await _scalar(
+                                connection,
+                                "SELECT 1 FROM jobs WHERE id = ? "
+                                "AND NOT EXISTS (SELECT 1 FROM session_jobs WHERE job_id = ?)",
+                                (job_id, job_id),
+                            ):
+                                await log_job(connection, job_id)
                         change.origin_device_id = origin_device_id
                         server_seq = await append_sync_log(
                             connection,
@@ -2033,6 +2101,15 @@ class SyncStore:
                             summary,
                             strict_ownership=True,
                         )
+                        if (
+                            not applied
+                            and change.entity == "job"
+                            and await is_tombstoned(connection, "job", change.entity_id)
+                        ):
+                            await connection.execute(
+                                "UPDATE sync_log SET payload = '{}' WHERE change_seq = ?",
+                                (server_seq,),
+                            )
                     summary.accepted_changes.append(
                         AcceptedChange(
                             origin_seq=change.origin_seq, server_seq=server_seq
@@ -2176,6 +2253,10 @@ class SyncStore:
                     (device_id, json.dumps(sorted(deleted_sessions))),
                 )
 
+            await _revive_linked_jobs(
+                connection,
+                [c for c in remote if c.change_seq not in pulled.set_aside],
+            )
             for change in remote:
                 if change.change_seq not in pulled.set_aside and await _apply_one(
                     connection, change, change.change_seq, summary

@@ -13,6 +13,7 @@ from verstehen.store.settings import ModelPick, ThinkingLevel
 from verstehen.store.syllabi import prune_session_from_syllabi
 from verstehen.store.sync_log import (
     append_sync_log,
+    prune_unlinked_jobs,
     record_tombstone,
 )
 
@@ -213,11 +214,19 @@ class SessionsStore:
 
     async def delete(self, session_id: str) -> bool:
         async with self.database.transaction() as connection:
+            job_ids = [
+                str(row[0])
+                for row in await connection.execute_fetchall(
+                    "SELECT DISTINCT job_id FROM session_jobs WHERE session_id = ?",
+                    (session_id,),
+                )
+            ]
             async with connection.execute(
                 "DELETE FROM sessions WHERE id = ?", (session_id,)
             ) as cursor:
                 deleted = cursor.rowcount > 0
             if deleted:
+                await prune_unlinked_jobs(connection, job_ids)
                 await connection.execute(
                     "DELETE FROM portable_attachments WHERE id = ?",
                     (f"session:{session_id}",),
@@ -260,6 +269,13 @@ class SessionsStore:
                 await write_ledger(connection, ledger, previous, log_sync=True)
                 changed = True
                 self.database.mark_sync_dirty()
+            job_ids = [
+                str(row[0])
+                for row in await connection.execute_fetchall(
+                    "SELECT DISTINCT job_id FROM session_jobs WHERE session_id = ?",
+                    (session_id,),
+                )
+            ]
             orphaned = await find_unreferenced_image_hashes(connection, session_id)
             async with connection.execute(
                 "DELETE FROM sessions WHERE id = ?", (session_id,)
@@ -270,6 +286,7 @@ class SessionsStore:
                 (f"session:{session_id}",),
             )
             if deleted:
+                await prune_unlinked_jobs(connection, job_ids)
                 affected = await prune_session_from_syllabi(
                     connection, session_id, log_sync=True
                 )
@@ -332,7 +349,8 @@ async def find_unreferenced_image_hashes(
             "SELECT 1 FROM entries WHERE session_id != ? AND payload LIKE ? "
             "UNION ALL SELECT 1 FROM jobs j JOIN session_jobs l ON l.job_id = j.id "
             "WHERE l.session_id != ? AND j.result LIKE ? "
-            f"UNION ALL SELECT 1 FROM jobs WHERE result LIKE ? AND {SYNC_PEERS} "
+            "UNION ALL SELECT 1 FROM jobs j WHERE j.result LIKE ? "
+            f"AND NOT EXISTS (SELECT 1 FROM session_jobs l WHERE l.job_id = j.id) AND {SYNC_PEERS} "
             "UNION ALL SELECT 1 FROM side_exchanges e JOIN side_threads t ON t.id = e.thread_id "
             "WHERE t.session_id != ? AND e.images LIKE ? LIMIT 1",
             (

@@ -700,6 +700,7 @@ def create_app(
                 )
             else:
                 database.on_sync_write = sync_service.notify_local_change
+                delivery_service.pull_before_wake = sync_service.sync_now
                 sync_service.start()
 
             async def watch_settled_turns() -> None:

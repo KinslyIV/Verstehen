@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -157,6 +158,45 @@ async def redact_rewound(connection: Connection, session_id: str) -> None:
         f"AND {REWOUND_SYNC_LOG_PREDICATE}",
         (session_id,),
     )
+
+
+async def prune_unlinked_jobs(
+    connection: Connection,
+    job_ids: Iterable[str],
+    *,
+    origin_device_id: str | None = None,
+) -> list[str]:
+    """Delete jobs left without links, redact their log payloads, and record tombstones."""
+    ids = sorted(set(job_ids))
+    if not ids:
+        return []
+    rows = await connection.execute_fetchall(
+        "SELECT value FROM json_each(?) "
+        "WHERE NOT EXISTS (SELECT 1 FROM session_jobs WHERE job_id = value)",
+        (json.dumps(ids),),
+    )
+    unlinked = [str(row[0]) for row in rows]
+    if not unlinked:
+        return []
+    encoded = json.dumps(unlinked)
+    await connection.execute(
+        "DELETE FROM jobs WHERE id IN (SELECT value FROM json_each(?))",
+        (encoded,),
+    )
+    await connection.execute(
+        "UPDATE sync_log SET payload = '{}' "
+        "WHERE entity = 'job' AND payload != '{}' "
+        "AND entity_id IN (SELECT value FROM json_each(?))",
+        (encoded,),
+    )
+    for job_id in unlinked:
+        await record_tombstone(
+            connection,
+            entity="job",
+            entity_id=job_id,
+            origin_device_id=origin_device_id,
+        )
+    return unlinked
 
 
 async def is_code_session(connection: Connection, session_id: str) -> bool:

@@ -415,6 +415,13 @@ def test_mapping_management_and_portable_inherited_attachments(tmp_path: Path):
                     await phone.get(
                         "/api/sync/pull",
                         params={"schema_version": schema},
+                        headers={SYNC_ID_HEADER: "other-device"},
+                    )
+                ).status_code == 200
+                assert (
+                    await phone.get(
+                        "/api/sync/pull",
+                        params={"schema_version": schema},
                         headers={SYNC_ID_HEADER: laptop_id},
                     )
                 ).status_code == 409
@@ -1047,6 +1054,285 @@ def test_removing_and_recreating_mapping_prunes_context_for_direct_inherited_and
                 assert (
                     access.resolve(f"mapped:{second_id}/nested/notes.md")
                     == server_root / "nested" / "notes.md"
+                )
+
+    asyncio.run(run())
+
+
+def test_synced_server_job_delivers_once_when_both_devices_focused(tmp_path: Path):
+    import json
+
+    from verstehen.store.entries import (
+        AssistantEntry,
+        EntriesStore,
+        MarkerEntry,
+        TextPart,
+        UserEntry,
+    )
+
+    script = tmp_path / "script.json"
+    script.write_text(json.dumps([{"text": "Teacher reply after research."}]))
+
+    async def run() -> None:
+        async with two_backends(tmp_path, scripts=(script, script)) as (
+            server,
+            laptop,
+            token,
+        ):
+            await laptop.state.sync_service.configure("http://server.local", token)
+            pick = ModelPick(account="fake", model="fake")
+            for app in (server, laptop):
+                await app.state.job_service.job_runner.settings_store.write(
+                    Settings(models=ModelSlots(cheap=pick, strong=pick))
+                )
+
+            session = await SessionsStore(server.state.database).create(
+                "Shared focus lesson"
+            )
+            await EntriesStore(server.state.database).append(
+                session.id,
+                [
+                    UserEntry(text="Teach me waves."),
+                    AssistantEntry(parts=[TextPart(text="Starting research.")]),
+                ],
+            )
+            job = await JobsStore(server.state.database).create(
+                session.id, "research", "call-r1", {"question": "What is a wave?"}
+            )
+            await sync(laptop)
+
+            # Focus both phone (server) and laptop on the same idle lesson.
+            server_delivery = server.state.turn_service.delivery_service
+            laptop_delivery = laptop.state.turn_service.delivery_service
+            server_delivery.focus["phone"] = (1, session.id)
+            laptop_delivery.focus["laptop"] = (1, session.id)
+
+            # Gate the server's turn model call so the server turn stays running while
+            # the laptop performs its pre-wake second pull.
+            server_turn_started = asyncio.Event()
+            release_server_turn = asyncio.Event()
+            orig_run = server.state.turn_service.run
+
+            async def gated_run(state):
+                server_turn_started.set()
+                await release_server_turn.wait()
+                return await orig_run(state)
+
+            server.state.turn_service.run = gated_run  # type: ignore[method-assign]
+
+            # Controllable wait on the laptop so the test never sleeps for real.
+            laptop_wait_entered = asyncio.Event()
+            release_laptop_wait = asyncio.Event()
+
+            async def controlled_wait() -> None:
+                laptop_wait_entered.set()
+                await release_laptop_wait.wait()
+
+            laptop_delivery.synced_wake_wait = controlled_wait
+
+            # Drive laptop sync from live server sync-changed notifications.
+            async def relay_sync_events() -> None:
+                async for event in server.state.notifications.subscribe():
+                    if event and event.type == "sync-changed":
+                        await laptop.state.sync_service.sync_now()
+
+            relay = asyncio.create_task(relay_sync_events())
+            try:
+                # Server-owned job finishes; JobRunner.finish commits the job (emitting
+                # sync-changed) and wakes the focused server session.
+                await server.state.job_service.job_runner.finish(
+                    job, ResearchResult(brief="Waves transfer energy.")
+                )
+                await asyncio.wait_for(server_turn_started.wait(), timeout=5.0)
+                await asyncio.wait_for(laptop_wait_entered.wait(), timeout=5.0)
+
+                # Server turn is still running; its saved delivery marker must already
+                # be visible to the laptop's second pull.
+                assert server.state.runtimes.get(session.id).run is not None
+                release_laptop_wait.set()
+                for task in list(laptop_delivery._synced_wakes.values()):
+                    await asyncio.wait_for(task, timeout=5.0)
+
+                # Laptop must NOT have started its own turn.
+                assert laptop.state.runtimes.get(session.id).run is None
+
+                # Now let the server's turn finish and sync the reply to the laptop.
+                release_server_turn.set()
+                server_run = server.state.runtimes.get(session.id).run
+                if server_run is not None:
+                    await asyncio.wait_for(server_run.closed(), timeout=5.0)
+                await sync(laptop)
+            finally:
+                relay.cancel()
+                await asyncio.gather(relay, return_exceptions=True)
+
+            for app in (server, laptop):
+                sessions = await SessionsStore(app.state.database).list()
+                assert [s.title for s in sessions] == ["Shared focus lesson"]
+                entries = await EntriesStore(app.state.database).list(session.id)
+                markers = [
+                    e
+                    for e in entries
+                    if isinstance(e, MarkerEntry) and e.marker_type == "subagent-steer"
+                ]
+                replies = [
+                    e
+                    for e in entries
+                    if isinstance(e, AssistantEntry)
+                    and any(
+                        getattr(p, "text", "") == "Teacher reply after research."
+                        for p in e.parts
+                    )
+                ]
+                assert len(markers) == 1
+                assert len(replies) == 1
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("fail_second_pull", [False, True])
+def test_synced_job_delivers_on_laptop_when_server_unfocused_or_second_pull_fails(
+    tmp_path: Path, fail_second_pull: bool
+):
+    import json
+
+    from verstehen.store.entries import (
+        AssistantEntry,
+        EntriesStore,
+        MarkerEntry,
+        TextPart,
+        UserEntry,
+    )
+
+    script = tmp_path / "script.json"
+    script.write_text(json.dumps([{"text": "Laptop delivered research."}]))
+
+    async def run() -> None:
+        async with two_backends(tmp_path, scripts=(script, script)) as (
+            server,
+            laptop,
+            token,
+        ):
+            await laptop.state.sync_service.configure("http://server.local", token)
+            pick = ModelPick(account="fake", model="fake")
+            for app in (server, laptop):
+                await app.state.job_service.job_runner.settings_store.write(
+                    Settings(models=ModelSlots(cheap=pick, strong=pick))
+                )
+
+            session = await SessionsStore(server.state.database).create(
+                "Laptop wake lesson"
+            )
+            await EntriesStore(server.state.database).append(
+                session.id,
+                [
+                    UserEntry(text="Teach me optics."),
+                    AssistantEntry(parts=[TextPart(text="Starting research.")]),
+                ],
+            )
+            job = await JobsStore(server.state.database).create(
+                session.id, "research", "call-r2", {"question": "What is refraction?"}
+            )
+            await sync(laptop)
+
+            # Only the laptop is focused; the server has no focused client.
+            laptop_delivery = laptop.state.turn_service.delivery_service
+            laptop_delivery.focus["laptop"] = (1, session.id)
+
+            async def instant_wait() -> None:
+                return None
+
+            laptop_delivery.synced_wake_wait = instant_wait
+            if fail_second_pull:
+
+                async def failing_pull() -> None:
+                    raise RuntimeError("network unreachable")
+
+                laptop_delivery.pull_before_wake = failing_pull
+
+            # Finish on server, then pull onto laptop to trigger synced jobs-changed.
+            await server.state.job_service.job_runner.finish(
+                job, ResearchResult(brief="Light bends at boundaries.")
+            )
+            await sync(laptop)
+
+            # Wait for the laptop's delayed wake task and resulting turn to finish.
+            deadline = asyncio.get_running_loop().time() + 5.0
+            while asyncio.get_running_loop().time() < deadline:
+                entries = await EntriesStore(laptop.state.database).list(session.id)
+                if any(
+                    isinstance(e, AssistantEntry)
+                    and any(
+                        getattr(p, "text", "") == "Laptop delivered research."
+                        for p in e.parts
+                    )
+                    for e in entries
+                ):
+                    break
+                await asyncio.sleep(0.02)
+
+            entries = await EntriesStore(laptop.state.database).list(session.id)
+            markers = [
+                e
+                for e in entries
+                if isinstance(e, MarkerEntry) and e.marker_type == "subagent-steer"
+            ]
+            assert len(markers) == 1
+            assert any(
+                isinstance(e, AssistantEntry)
+                and any(
+                    getattr(p, "text", "") == "Laptop delivered research."
+                    for p in e.parts
+                )
+                for e in entries
+            )
+
+    asyncio.run(run())
+
+
+def test_deleting_session_stops_running_worker_and_rejects_late_writes(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server, laptop, _token):
+            session = await SessionsStore(laptop.state.database).create(
+                "Delete running job"
+            )
+            jobs = JobsStore(laptop.state.database)
+            job = await jobs.create(
+                session.id, "research", "call-run", {"question": "Running question"}
+            )
+            runner = laptop.state.job_service.job_runner
+            started = asyncio.Event()
+            release = asyncio.Event()
+
+            async def slow_work(_job):
+                started.set()
+                await release.wait()
+                return ResearchResult(brief="Late result")
+
+            runner.work = slow_work  # type: ignore[method-assign]
+            runner.start(job.id)
+            await asyncio.wait_for(started.wait(), timeout=5.0)
+            assert runner.is_live(job.id)
+
+            assert await laptop.state.session_service.delete(session.id) is None
+
+            deadline = asyncio.get_running_loop().time() + 5.0
+            while (
+                runner.is_live(job.id) and asyncio.get_running_loop().time() < deadline
+            ):
+                await asyncio.sleep(0.01)
+            assert not runner.is_live(job.id)
+
+            # Late worker writes must be rejected cleanly without error or resurrection.
+            assert not await jobs.update_running(
+                job.id, JobPatch(activity="late progress"), worker=job
+            )
+            await jobs.publish_progress(job)
+            async with laptop.state.database.read() as connection:
+                assert not await connection.execute_fetchall(
+                    "SELECT 1 FROM jobs WHERE id = ?", (job.id,)
                 )
 
     asyncio.run(run())

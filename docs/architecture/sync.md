@@ -105,9 +105,13 @@ content queries. Entries, side chats and usage use their existing store writers.
   revision** before applying a snapshot. Explicit restarts advance `generation` and always outrank
   automatic recoveries. Older progress and results cannot replace an advanced attempt, and unlinked
   jobs or superseded job result payloads are hidden on sync reads while keeping sequence receipts
-  and cursors intact. Session links retain per-lesson cancellation, and rewinds tombstone removed
-  links and dispatch calls. Job writes defer while linked sessions are busy. Job usage rows merge by
-  request ID and count once across forks.
+  and cursors intact. When a `session_job` link arrives on the server for a job with no links yet,
+  the server logs the `job` row before the link so peers that pulled between batches receive the job
+  first. Session links retain per-lesson cancellation, and rewinds tombstone removed links and
+  dispatch calls; removing the last link to a job deletes its row, redacts its `sync_log` payloads,
+  and tombstones the job (a live link arriving with a conflict copy in the same batch revives it).
+  Job writes defer while linked sessions are busy. Job usage rows merge by request ID and count once
+  across forks and rewinds.
 - **Mutable rows take the latest the server received** (the session row, settings,
   artifact views, a side thread's **Send to main** choice, graph positions, folder placements,
   prompt overrides). `sync_versions` remembers
@@ -152,8 +156,10 @@ content queries. Entries, side chats and usage use their existing store writers.
 ## Execution owners and mapped folders
 
 - Job owners use backend sync IDs. The server associates each sync ID with its authenticated
-  pairing and monitors the existing event stream and recent sync requests. A phone's browser
-  stream is separate. A silently dropped sync stream can delay detection.
+  pairing and monitors the existing event stream and recent sync requests. A newer pairing for the
+  same laptop releases the sync ID from an older active pairing in one transaction without
+  transferring `manages_files`; an older pairing cannot reclaim the sync ID from a newer one. A
+  phone's browser stream is separate. A silently dropped sync stream can delay detection.
 - Settings → Sync accepts a laptop path and a server path, with a server-side folder browser.
   The trusted laptop window forwards management to the server under a CLI-authorized laptop
   credential. SSH setup mints that credential or authorizes the existing pairing on update.
