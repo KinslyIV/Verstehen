@@ -14,6 +14,17 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
+instead of replacing its token. A laptop connected with a pairing code can still sync and list
+mappings. The phone lists mappings under its existing Connection section. Temporary uploads use
+the same 25 MiB limit as learner images. A larger source must already be readable on the backend
+or be made available through a mapping.
+Before replying to a result synced from the server, a focused laptop waits 0.3 s and pulls again,
+so two open devices don't both answer. Alternative: locks between devices. On a very slow
+connection a double reply and a lesson copy remain possible. A device keeps a job only while a
+lesson links to it, instead of marking deleted jobs and reviving them. A path that exists on the
+device wins over a mapping. The same path on both devices then means each device's own file.
+
 **Manual Android builds.** Signed APK artifacts expire after one day instead of using the repository
 default. This limits how long anyone signed in to GitHub can download a development build from the
 public repository. A missed download requires a fresh run.
@@ -504,9 +515,12 @@ stale grade.
 - **No subscription staging.** Background consent is asked before automatic input is added. Automatic
   input is saved before dispatch; if the request fails, a Retry delivers it once. LH stages and
   retries as foreground instead.
-- **Wakes** are triggered by events (settled turn, finished job, any session change, finished
-  compaction, settings save, jobs poll). A pending delivery shares an owed probe handoff's wake
-  when its background policy allows it. Signing in is not a trigger.
+- **Job wakes** require a visible, focused lesson and use activation and existing change events.
+  Probe handoff recovery retains its existing triggers. The answer turn and other active turns may
+  accept job input even when their client loses focus.
+- **Session deletion while jobs run.** Deleting a session is allowed while background jobs are
+  running: it unlinks that conversation's jobs and stops physical work once no link remains.
+  LearnHarness refuses session deletion with 409 while any job is running.
 - **The compaction marker is appended** at the end of the log, with `last_summarized_entry_id`;
   readers of a session's tail skip it (Retry still stops at it). LH inserts it in place.
 - **No "include reasoning" compaction switch.** Same-model ChatGPT replies with signed thinking,
@@ -602,6 +616,16 @@ stale grade.
   NULL. Side threads anchor only to an entry (`anchor_message_id`).
 
 ### Background jobs
+
+- **Shared execution, independent delivery.** Laptop and server sync one logical job and its
+  current attempt. Conflict copies share execution and usage through independent session links.
+  Cancellation and rewind affect the relevant link. Saved lesson markers determine whether a
+  result still needs delivery. LearnHarness has no cross-device execution or focus gate.
+
+- **Explicit remote recovery and previews.** Restart needs an unreachable owner and 60 seconds
+  without progress. The destination checks model access, consent and sources before changing the
+  attempt. A replacement applies to all links still waiting. Preview reuses the result card and
+  leaves delivery to the lesson. LearnHarness has no peer restart or independent result preview.
 
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
   error belongs to the attempt that failed. This avoids attributing an old error to a retry.
@@ -773,8 +797,10 @@ stale grade.
   it is created. Consequence: moving a session into or out of a folder changes its files at once.
 - **Inherited roots cannot be detached from a session:** Alternative: a per-session hide.
   Consequence: remove them from the folder instead; the session's own attachments detach as before.
-- **Folder files are laptop-only and never synced**, like session files. Alternative: sync them.
-  Consequence: other devices show no **Files…** item and no inherited roots.
+- **Mapped folders.** Settings → Sync grants global read to matching roots on laptop and server
+  using a laptop credential authorized at server setup. Learning tools trust relative paths within
+  those roots. Only portable session and inherited attachment references sync. The Files viewer and
+  temporary sources stay local. LearnHarness has no cross-device file mappings.
 - **Orphan rows from sync-deleted folders are ignored, not cleaned.** Alternative: sweep them.
   Consequence: a few unused rows can stay; deleting a folder locally removes its row at once.
 

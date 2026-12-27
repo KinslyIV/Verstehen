@@ -14,7 +14,7 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 | Path | What it holds |
 |---|---|
 | `src/app.html`, `src/routes/+layout.svelte` | the page shell, theme, and initial saved model catalog. In remote mode the catalog starts after pairing and is reset on return to the pairing screen. |
-| `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (brand header with collapse trigger beside **Verstehen**, borderless continuous **New session** row whose main click opens the Chat form and whose arrow menu lists `sessionKindChoices` from `new-session-query.ts` (Code only on the desktop), session list, and footer holding the optional live sync badge from `sync-badge.svelte`, sidebar plugin actions, **Knowledge graph**, **Station Practice**, and **Settings**), top bar (collapse trigger when the sidebar is closed or on phone, `session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and local desktop Code sessions keep only the `Files` and `Notes` tabs in the right panel (no Plan, Jobs, Side chat, or Activity tabs; hidden on remote clients and `code_session_not_local` stubs); the resizable full-height right panel (up to 80% wide on desktop, 65% on tablet, with its tabs and panel toggle in the top bar) with Plan, Jobs, Side chat, and desktop Files and Notes, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
+| `src/routes/(lesson)/+layout.svelte` | the lesson shell: sidebar (brand header with collapse trigger beside **Verstehen**, borderless continuous **New session** row whose main click opens the Chat form and whose arrow menu lists `sessionKindChoices` from `new-session-query.ts` (Code only on the desktop), session list, and footer holding the optional live sync badge from `sync-badge.svelte`, sidebar plugin actions, **Knowledge graph**, **Station Practice**, and **Settings**), top bar (collapse trigger when the sidebar is closed or in the drawer tier — phone or tablet — regardless of the desktop sidebar cookie, `session-header` with `RenameSession`, `phase-chip`, and `CoverageRing` on desktop/tablet; `phone-heading` single editable title on phone), for a Code session the page's own controls (`setCodeControls`) join the bar and local desktop Code sessions keep only the `Files` and `Notes` tabs in the right panel (no Plan, Jobs, Side chat, or Activity tabs; hidden on remote clients and `code_session_not_local` stubs); the resizable full-height right panel (up to 80% wide on desktop, 65% on tablet, with its tabs and panel toggle in the top bar) with Plan, Jobs, Side chat, and desktop Files and Notes, and the desktop/tablet `SettingsDialog` modal host; below 768 px a phone top bar, the right-panel tab screen, and the "Reconnecting…" line (see Layouts and touch) |
 | `src/lib/components/session-list.svelte`, `sidebar-folder-row.svelte`, `new-folder-row.svelte`, `sidebar-guides.svelte`, `lib/graph/source-directory.svelte.ts`, `source-drop.svelte.ts` | the sidebar folder tree: sticky lightweight **Search sessions** row that expands on focus/input, **Pinned** shortcuts, **Sessions** header with New folder and filter menu (Waiting for input + session types), one-line rows with nesting guides, folder menu, collapsible **Archived** section, drag and drop, and the shared directory reader |
 | `src/lib/session/session-list-model.ts`, `session-kind-filter.svelte.ts` | the list's pure rules (type filter, open folders, search folds, row time) and the shared type-filter state that a successful create clears |
 | `src/routes/(lesson)/+page.svelte`, `session/new/`, `session/[id]/`, `graph/`, `stations/` | the new-session screen (`/` and `/session/new`), a lesson (`?problem={entry id}` scrolls to that problem card and rings it), the knowledge graph, Station Practice ([teaching](teaching.md#station-practice)); the sidebar's **Station Practice** button sits under **Knowledge graph**, and like the graph the page has no right panel and its own heading |
@@ -34,6 +34,10 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 Crepe reports edits synchronously so switching tabs or extracting immediately includes the
 last keystroke. Session navigation and the native window close handler wait for outstanding
 note writes. On a conflict or save failure the app stays open and shows the affected note.
+
+The laptop's Settings → Sync shows mapped roots and opens the server folder browser. The
+phone's Settings → Connection shows the same mappings read-only. Jobs uses the shared result
+cards in a preview dialog and displays source selection only when restart needs a replacement.
 
 ## How it works
 
@@ -102,7 +106,8 @@ note writes. On a conflict or save failure the app stays open and shows the affe
   an inaccessible folder does not look like a deletion.
 - **Scroll to bottom:** the thread's `<Scroller.Button>` is always mounted (also while a turn or a
   question is pending) and shows only while scrolled away from the end; the turn minimap rail is
-  documented in [session](session.md#turn-minimap).
+  documented in [session](session.md#turn-minimap). On phones the practice thread places the
+  button on the right, and recap action rows leave space for it as they scroll past.
 - **Floating bottom block:** as in LearnHarness, the error line, the composer or the question and
   practice dock (and their folded bars), and the stats bar sit in one overlay over the bottom of the
   transcript (`session-thread.svelte`), on an opaque background with a thin divider above it. The overlay's height
@@ -266,7 +271,8 @@ root refreshes leave cached listings and the active viewer alone.
   missing connection or a `401` drops the token that request used (only if a newer pairing has not
   replaced it; writes to the connection are serialized), keeps the server address, and navigates
   to `/pair`; the root `+layout.ts` also redirects every other route there when no
-  connection is stored.
+  connection is stored. The server exposes the event stream's focus header to the WebView so the
+  phone can activate the open lesson for idle job delivery.
 - **`/pair`** takes the server's Tailscale address (`100.x.y.z:port`, `http://` implied; anything
   outside `100.64.0.0/10`, or typed in any non-canonical form (hex, octal, short, `1.2.3.4e0`) or with `user@`, is
   refused, plus the hosts in `PUBLIC_VERSTEHEN_EXTRA_HOSTS`, which only
@@ -293,12 +299,15 @@ root refreshes leave cached listings and the active viewer alone.
   tablet and desktop split is the sidebar (a drawer below 1280 px, inline above) and the panel.
 - **Phone:** a top bar (drawer button, editable `RenameSession` in `phone-heading` without
   duplicating the title below, and the four right-panel buttons) plus a slim phase/coverage
-  strip above the transcript. A panel button opens that tab full screen over the inert lesson and
+  strip above the transcript. A panel button opens that tab full screen (`z-30`, padded with
+  `--safe-bottom`) over the mounted, `inert`, `invisible`, and `isolate` lesson so its floating
+  composer/dock (`z-20`) never covers the tab while scroll position and drafts stay intact, and
   the bar shows a "Lesson" back button; a new plan does not switch screens. The drawer closes on
   navigation (`SidebarBehavior`), and navigating to another lesson or the new-session screen returns
   to the lesson screen.
-- **Tablet:** the drawer plus `session-header` in the top bar and the right panel beside the
-  lesson, closable; the width is remembered. **Desktop** renders the persistent sidebar,
+- **Tablet:** the drawer (with header and drawer sidebar triggers following the drawer breakpoint
+  regardless of the desktop sidebar cookie) plus `session-header` in the top bar and the right panel
+  beside the lesson, closable; the width is remembered. **Desktop** renders the persistent sidebar,
   `session-header`, and right panel, and opens Settings (`Sidebar`, `SyncBadge`, or plugin
   `openSettings`) in `SettingsDialog` without leaving the current page. Saving Settings dispatches
   `verstehen:settings-changed` so mounted `GraphController` and `CoverageRing` views reflect changes

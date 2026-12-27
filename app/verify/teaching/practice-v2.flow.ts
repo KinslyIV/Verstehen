@@ -85,3 +85,96 @@ test('practice-v2', async ({ page }) => {
 		animations: 'disabled'
 	});
 });
+
+test.describe('on a phone', () => {
+	test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
+
+	test('recap actions never overlap active Scroll to bottom across narrow widths and scroll positions', async ({
+		page
+	}) => {
+		await page.goto('/session/new?mode=practice');
+		await page
+			.getByRole('textbox', { name: 'What do you want to learn?' })
+			.fill('Practice calculus rules');
+		await page.getByRole('button', { name: 'Send', exact: true }).tap();
+		await expect(page).toHaveURL(/\/session\/(?!new)[^/]+$/);
+
+		const dock = page.getByTestId('practice-dock');
+		const field = dock.getByRole('textbox', { name: 'Your thinking' });
+		await expect(dock).toContainText('sin');
+
+		await field.fill('Outer derivative is cos(x^2)');
+		await page.getByTestId('practice-action-hint').tap();
+		await expect(page.getByText(/inner function/)).toBeVisible();
+
+		await field.fill('With respect to x?');
+		await page.getByTestId('practice-action-ask').tap();
+		await expect(page.getByText(/with respect to/)).toBeVisible();
+
+		await page.getByTestId('practice-action-more').tap();
+		await page.getByTestId('practice-action-step-down').tap();
+		await expect(dock).toContainText('x^3');
+
+		await field.fill('3x^2');
+		await dock.getByRole('button', { name: 'Submit thinking' }).tap();
+		await expect(page.getByTestId('conclude-outcome')).toHaveText('Solved');
+
+		await page.getByTestId('next-problem').tap();
+		await expect(dock).toContainText('e^x');
+		await page.getByTestId('practice-action-more').tap();
+		await page.getByTestId('practice-action-show-solution').tap();
+		await expect(page.getByTestId('conclude-outcome').last()).toHaveText('Surrendered');
+
+		await page.getByTestId('practice-wrap-up').tap();
+		const summary = page.getByTestId('practice-summary-card');
+		await expect(summary).toBeVisible();
+
+		const toBottom = page.getByRole('button', { name: 'Scroll to bottom' });
+		const viewport = page.locator('[data-slot="message-scroller-viewport"]');
+		const actionIds = [
+			'practice-debrief-chat',
+			'practice-again',
+			'practice-remedial-teach'
+		] as const;
+
+		for (const width of [320, 360, 390]) {
+			await page.setViewportSize({ width, height: 780 });
+			const metrics = await viewport.evaluate((el) => ({
+				maxScroll: el.scrollHeight - el.clientHeight
+			}));
+			const targets = [
+				Math.max(0, metrics.maxScroll - 320),
+				Math.max(0, metrics.maxScroll - 220),
+				Math.max(0, metrics.maxScroll - 140)
+			];
+			for (const scrollTop of targets) {
+				await viewport.evaluate((el, y) => {
+					el.scrollTop = y;
+				}, scrollTop);
+				await expect(toBottom).toHaveAttribute('data-active', 'true');
+				const bBox = (await toBottom.boundingBox())!;
+				expect(bBox.width).toBeGreaterThanOrEqual(40);
+				for (const id of actionIds) {
+					const aBox = (await summary.getByTestId(id).boundingBox())!;
+					const overlaps =
+						aBox.x < bBox.x + bBox.width &&
+						aBox.x + aBox.width > bBox.x &&
+						aBox.y < bBox.y + bBox.height &&
+						aBox.y + aBox.height > bBox.y;
+					expect(
+						overlaps,
+						`${id} at ${width}px (scrollTop=${scrollTop}) must not be overlapped by Scroll to bottom`
+					).toBe(false);
+				}
+			}
+			await summary.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+			await expect(toBottom).toHaveAttribute('data-active', 'true');
+			if (width === 320 || width === 360) {
+				await page.screenshot({
+					path: test.info().outputPath(`phone-summary-${width}.png`),
+					animations: 'disabled'
+				});
+			}
+		}
+	});
+});

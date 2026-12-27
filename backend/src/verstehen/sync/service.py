@@ -27,6 +27,7 @@ from verstehen.store.sync import (
     SyncState,
     SyncStatus,
     SyncStore,
+    add_incoming_links,
 )
 from verstehen.sync.images import (
     enrich_legacy_image_refs,
@@ -186,6 +187,30 @@ class SyncService:
         self._sse_task: asyncio.Task[None] | None = None
         self._fallback_task: asyncio.Task[None] | None = None
 
+        self.peer_streams: dict[str, int] = {}
+        self.peer_activity: dict[str, float] = {}
+        self.remote_stream: str | None = None
+        self.remote_owner_id: str | None = None
+
+    def note_peer_activity(self, identity: str) -> None:
+        self.peer_activity[identity] = asyncio.get_running_loop().time()
+
+    def owner_connection(self, owner_id: str) -> tuple[bool, float, str]:
+        connected = owner_id in self.peer_streams or owner_id == self.remote_stream
+        return (
+            connected,
+            self.peer_activity.get(owner_id, float("-inf")),
+            "Server" if owner_id == self.remote_owner_id else "",
+        )
+
+    def stream_peer(self, sync_id: str, delta: int) -> None:
+        count = self.peer_streams.get(sync_id, 0) + delta
+        if count:
+            self.peer_streams[sync_id] = count
+        else:
+            self.peer_streams.pop(sync_id, None)
+        self.publish_status_changed()
+
     def live_image_hashes(self) -> set[str]:
         """Blobs a pull is downloading or a deferred session still needs; deleting another session keeps them."""
         queued = chain.from_iterable(self._deferred.values())
@@ -271,6 +296,8 @@ class SyncService:
                     if not self.sync_store.configure_committed:
                         self.credentials_store.set_sync_token(previous_token)
                     elif switching:
+                        self.remote_owner_id = None
+                        self.peer_activity.clear()
                         self._deferred.clear()
                         self._seen_seq = 0
                 await self.sync_store.seed_initial_snapshot(
@@ -330,6 +357,8 @@ class SyncService:
                                 timeout=5.0,
                             )
                 self.credentials_store.set_sync_token(None)
+                self.remote_owner_id = None
+                self.peer_activity.clear()
                 self._deferred.clear()
                 self._seen_seq = 0
                 cleared = await self.sync_store.clear_config()
@@ -386,20 +415,30 @@ class SyncService:
             with suppress(Exception):
                 async with self._client(state.server_url, token) as client:
                     async with client.stream(
-                        "GET", "/api/events", timeout=None
+                        "GET",
+                        "/api/events",
+                        timeout=None,
+                        headers={"X-Verstehen-Sync-Id": state.device_id},
                     ) as response:
                         response.raise_for_status()
-                        await self._safe_sync_now()
-                        event_name = ""
-                        async for line in response.aiter_lines():
-                            if line.startswith("event:"):
-                                event_name = line.partition(":")[2].strip()
-                            elif line.startswith(("data:", ":")):
-                                attempt = 0
-                            elif not line:
-                                if event_name == "sync-changed":
-                                    await self._safe_sync_now()
-                                event_name = ""
+                        self.remote_stream = response.headers.get("X-Verstehen-Sync-Id")
+                        self.remote_owner_id = self.remote_stream
+                        self.publish_status_changed()
+                        try:
+                            await self._safe_sync_now()
+                            event_name = ""
+                            async for line in response.aiter_lines():
+                                if line.startswith("event:"):
+                                    event_name = line.partition(":")[2].strip()
+                                elif line.startswith(("data:", ":")):
+                                    attempt = 0
+                                elif not line:
+                                    if event_name == "sync-changed":
+                                        await self._safe_sync_now()
+                                    event_name = ""
+                        finally:
+                            self.remote_stream = None
+                            self.publish_status_changed()
             delay = self._backoff_schedule[
                 min(attempt, len(self._backoff_schedule) - 1)
             ]
@@ -465,9 +504,12 @@ class SyncService:
         queued = self._deferred.get(session_id)
         if not queued:
             return 0
+        linked = await self.sync_store.job_sessions(queued)
         async with (
             self._prompt_lock,
-            lock_sync_sessions(self.runtimes, {session_id}) as busy,
+            lock_sync_sessions(
+                self.runtimes, {session_id}.union(*linked.values())
+            ) as busy,
         ):
             if busy:
                 return 0
@@ -541,6 +583,7 @@ class SyncService:
                 async with self._prompt_lock:
                     await record_prompt_snapshot(self.sync_store, self.data_dir)
                 async with self._client(state.server_url, token) as client:
+                    client.headers["X-Verstehen-Sync-Id"] = state.device_id
                     await self._pull_all(client, schema)
                     await self._push_all(client, state.device_id, schema)
             except SyncRefused as refusal:
@@ -576,6 +619,9 @@ class SyncService:
                     f"Schema mismatch: local {schema}, server {server_schema}.",
                     "update_required",
                 )
+            if peer := response.headers.get("X-Verstehen-Sync-Id"):
+                self.remote_owner_id = peer
+                self.note_peer_activity(peer)
             changes = [SyncChange.model_validate(item) for item in data["changes"]]
             accepted = [
                 AcceptedChange.model_validate(item) for item in data["accepted_changes"]
@@ -588,6 +634,11 @@ class SyncService:
                 session_ids = {
                     c.session_id for c in changes if c.session_id is not None
                 }
+                linked = await self.sync_store.job_sessions(changes)
+                add_incoming_links(linked, changes)
+                for queued in self._deferred.values():
+                    add_incoming_links(linked, queued)
+                session_ids = session_ids.union(*linked.values())
                 async with (
                     self._prompt_lock,
                     lock_sync_sessions(self.runtimes, session_ids) as busy,
@@ -601,6 +652,9 @@ class SyncService:
                         ready: list[SyncChange] = []
                         for change in changes:
                             sid = change.session_id
+                            if change.entity == "job":
+                                blocked = linked.get(change.entity_id, set()) & waiting
+                                sid = min(blocked, default=None)
                             if sid is not None and sid in waiting:
                                 deferred.setdefault(sid, []).append(change)
                             else:

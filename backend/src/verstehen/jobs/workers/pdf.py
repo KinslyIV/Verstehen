@@ -27,6 +27,7 @@ from verstehen.jobs.workers.pdf_ops import (
     pdf_render,
     pdf_search,
 )
+from verstehen.store.file_mappings import MAPPED_PREFIX
 from verstehen.teaching.files.access import SourceAccess, regular_file
 
 INSTRUCTIONS = """You are a PDF reading specialist. You work for a teacher agent inside a learning
@@ -93,7 +94,8 @@ async def run_pdf_reader(
 
     try:
         resolved = access.resolve(path.strip())
-        path = str(resolved)
+        if access.source_override is None and not path.startswith(MAPPED_PREFIX):
+            path = str(resolved)
         await run_cpu(probe_pdf, resolved)
     except Exception as error:
         return finish(f"PDF failed: {error}")

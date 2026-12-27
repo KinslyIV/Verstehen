@@ -304,3 +304,25 @@ def test_desktop_spa_revalidates_html_and_caches_immutable_assets(tmp_path: Path
             client.get("/_app/immutable/chunk.js").headers["cache-control"]
             == "public, max-age=31536000, immutable"
         )
+
+
+def test_android_can_read_the_focus_client_header_and_closed_streams_unbind(
+    tmp_path: Path,
+):
+    app = create_app(Settings(tmp_path, server=True))
+    with TestClient(app) as client:
+        assert client.portal is not None
+        _, token = client.portal.call(app.state.devices_store.create, "Phone")
+        client.portal.call(app.state.notifications.close)
+        response = client.get(
+            "/api/events",
+            headers={"origin": "http://localhost", "authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == "http://localhost"
+        assert (
+            response.headers["access-control-expose-headers"]
+            == "X-Verstehen-Focus-Client"
+        )
+        assert response.headers["x-verstehen-focus-client"]
+        assert app.state.turn_service.delivery_service.focus == {}

@@ -123,7 +123,7 @@ def test_concurrent_edits_fork_the_laptop_timeline_with_its_data_and_converge(
                 status="done",
                 activity="done",
                 result={"summary": "ok"},
-                delivery=JobDelivery(kind="result", status="delivered"),
+                delivery=JobDelivery(kind="result", status="pending"),
             )
             await jobs.update(job.id, done)
             user = UserEntry(text="Base")
@@ -186,7 +186,14 @@ def test_concurrent_edits_fork_the_laptop_timeline_with_its_data_and_converge(
             for peer in (laptop, server):
                 (fork_job,) = await JobsStore(peer.database).list(fork_id)
                 assert fork_marker.details == {"job_id": fork_job.id}
-                assert fork_job.id != job.id
+                assert fork_job.id == job.id and fork_job.session_id == fork_id
+                assert fork_job.delivery and fork_job.delivery.status == "delivered"
+                original = await JobsStore(peer.database).get(job.id, sid)
+                assert (
+                    original
+                    and original.delivery
+                    and original.delivery.status == "delivered"
+                )
                 assert fork_job.result == {"summary": "ok"}
                 (thread,) = await SideChatsStore(peer.database).list(fork_id)
                 assert thread.id != "thread-1"

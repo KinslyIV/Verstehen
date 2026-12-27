@@ -429,8 +429,10 @@
 		window.addEventListener('verstehen:extractions-changed', syncExtractions);
 		window.addEventListener('verstehen:graph-changed', syncCoverage);
 		const stopAndroidBack = onAndroidBack(handleAndroidBack);
+		const stopJobFocus = controller.watchJobFocus();
 		return () => {
 			stopAndroidBack();
+			stopJobFocus();
 			window.removeEventListener('verstehen:sessions-changed', sync);
 			window.removeEventListener('verstehen:jobs-changed', syncJobs);
 			window.removeEventListener('verstehen:side-chats-changed', syncSideChats);
@@ -754,7 +756,11 @@
 					aria-label="Scroll to bottom"
 					variant="outline"
 					size="icon"
-					class="rounded-full bg-card shadow-lg ring-1 ring-foreground/10 data-[direction=end]:bottom-[calc(var(--dock-height)+2.5rem)] dark:bg-card"
+					class={cn(
+						'rounded-full bg-card shadow-lg ring-1 ring-foreground/10 data-[direction=end]:bottom-[calc(var(--dock-height)+2.5rem)] dark:bg-card',
+						controller.isPractice &&
+							'max-md:inset-s-auto max-md:inset-e-3 max-md:translate-x-0 max-md:rtl:translate-x-0'
+					)}
 				/>
 			</Scroller.Root>
 		</Scroller.Provider>

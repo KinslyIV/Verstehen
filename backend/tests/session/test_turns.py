@@ -967,24 +967,41 @@ def test_wake_compaction_counts_jobs_queued_during_model_admission(
         async with turn_service_context(
             tmp_path, scripted(tmp_path, [{"text": "Both results received."}])
         ) as (service, session_id):
-            delivery = service.runtimes.get(session_id).delivery
-            first = MarkerEntry(marker_type="subagent-abort", content="First job")
-            second = MarkerEntry(marker_type="subagent-abort", content="Second job")
-            third = MarkerEntry(marker_type="subagent-abort", content="Third job")
-            delivery.add("job_result", first)
+            from verstehen.jobs.markers import marker_id
+            from verstehen.store.jobs import JobDelivery, JobPatch
+
+            service.delivery_service.focus["open-lesson"] = (1, session_id)
+
+            async def finish_job(call_id: str) -> str:
+                job = await service.jobs_store.create(
+                    session_id, "research", call_id, {}
+                )
+                await service.jobs_store.update(
+                    job.id,
+                    JobPatch(
+                        status="error",
+                        delivery=JobDelivery(kind="abort", status="pending"),
+                    ),
+                )
+                return marker_id(job)
+
+            first = await finish_job("first")
             gate = service.model_gate
             cargo = []
+            later = []
 
             async def add_result_during_admission(state):
                 result = await gate(state)
-                delivery.add("job_result", second)
+                later.append(await finish_job("second"))
+                await service.delivery_service.restore(session_id)
                 return result
 
             async def record_cargo(
                 session_id, role, resolved, pending, omitted, transcript
             ):
-                cargo.extend(pending)
-                delivery.add("job_result", third)
+                cargo.extend(entry.entry_id for entry in pending)
+                later.append(await finish_job("third"))
+                await service.delivery_service.restore(session_id)
 
             service.model_gate = add_result_during_admission
             monkeypatch.setattr(
@@ -993,12 +1010,10 @@ def test_wake_compaction_counts_jobs_queued_during_model_admission(
             result = await service.start(session_id, TurnInput(type="steers"))
             assert isinstance(result, TurnState) and result.run is not None
             await completed(result.run)
+            second, third = later
             assert cargo == [first, second]
-            assert (await service.entries_store.list(session_id))[:3] == [
-                first,
-                second,
-                third,
-            ]
+            saved = await service.entries_store.list(session_id)
+            assert [entry.entry_id for entry in saved[:3]] == [first, second, third]
 
     asyncio.run(scenario())
 

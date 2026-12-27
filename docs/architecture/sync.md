@@ -45,8 +45,8 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
 
 - **Sessions and their content:** sessions (including `archived` state, migration `0032`),
   entries, side threads and exchanges, artifact views
-  (figure invert switches), usage, and **finished** jobs (`done` or `error`; a running job stays with
-  the device running it), and **rewinds** (the ids each one deleted).
+  (figure invert switches), usage, shared job executions and session links, and **rewinds** (the ids each one deleted). Running and
+  settled job rows travel in either direction. A synced running row keeps its original owner.
 - **The knowledge graph:** every ledger table, node positions, and sidebar folder placements.
   A folder's instructions travel in its `graph_source_folders` payload (left out when absent);
   migration 0024 is empty and makes peers without them refuse the handshake.
@@ -62,7 +62,8 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
 - **Never synced:** `credentials.json` (account tokens and the sync token), the Claude Code login,
   `<data dir>/codex/` (the private Codex home and login),
   any setting not in the list above (file access, demo browser, terminal), the saved model catalog,
-  plugins and their data, session files and viewer state, and per-browser UI state in
+  plugins and their data, local attachment and viewer state, job-only source overrides and uploads,
+  and per-browser UI state in
   `localStorage`.
 
 ## How a change travels
@@ -100,6 +101,18 @@ content queries. Entries, side chats and usage use their existing store writers.
 
 - **Append-only rows merge:** entries, side threads and exchanges, usage, and graph ledger rows are
   inserted if absent, so both devices' additions survive.
+- **Shared jobs compare replacement generation, attempt, execution owner, terminal state, and
+  revision** before applying a snapshot. Explicit restarts advance `generation` and always outrank
+  automatic recoveries. Older progress and results cannot replace an advanced attempt, and unlinked
+  jobs, emptied job payloads, or superseded job result payloads are hidden on sync reads while
+  keeping sequence receipts and cursors intact. A `session_job` link is always logged and applied
+  before its `job` row (creation, conflict copies, migration backfill, and initial snapshots), and a
+  `job` row is accepted only while at least one link exists; an unlinked job is skipped and its
+  `sync_log` payload is emptied. Session links retain per-lesson cancellation, and rewinds tombstone
+  removed links and dispatch calls; removing the last link to a job deletes its row and redacts its
+  `sync_log` payloads. Job writes defer while linked sessions (including links arriving in the same
+  batch or already deferred) are busy or have unseen conflicts. Job usage rows merge by request ID
+  and count once across forks and rewinds.
 - **Mutable rows take the latest the server received** (the session row, settings,
   artifact views, a side thread's **Send to main** choice, graph positions, folder placements,
   prompt overrides). `sync_versions` remembers
@@ -110,7 +123,8 @@ content queries. Entries, side chats and usage use their existing store writers.
   to the original. The laptop's pending title and model changes still sync on the original ID
   using normal last-writer rules, rather than restoring an earlier title from a separate snapshot.
   So does a pending **Send to main** change on a side thread that was already synced.
-  The conversations have distinct IDs even if their titles are similar.
+  The conversations have distinct IDs even if their titles are similar. A conflict copy shares the
+  same logical jobs through its own links and retains any markers already delivered in that timeline.
 - **A rewind is one change listing the ids it deletes**, so it is never half applied. Each device
   deletes them, records tombstones and clears their `sync_log` payloads to `{}`, including late
   pushes. Sequence numbers remain stable. Outcomes of surviving proposals stay with their cards.
@@ -139,6 +153,26 @@ content queries. Entries, side chats and usage use their existing store writers.
 - **The server checks image availability only for changes it can apply.** After locking the sessions,
   it excludes busy and deleted sessions, then checks the remaining blobs under the image lock
   through commit. A missing blob in a deferred session doesn't block another lesson's push.
+
+## Execution owners and mapped folders
+
+- Job owners use backend sync IDs. The server associates each sync ID with its authenticated
+  pairing and monitors the existing event stream and recent sync requests. A newer pairing for the
+  same laptop releases the sync ID from an older active pairing in one transaction without
+  transferring `manages_files`; an older pairing cannot reclaim the sync ID from a newer one. A
+  phone's browser stream is separate. A silently dropped sync stream can delay detection.
+- Settings → Sync accepts a laptop path and a server path, with a server-side folder browser.
+  The trusted laptop window forwards management to the server under a CLI-authorized laptop
+  credential. SSH setup mints that credential or authorizes the existing pairing on update.
+  Pairing-code credentials can list mappings but cannot create or remove them. Pushes cannot write
+  the mapping table or a file-access policy.
+- Each mapped root is globally readable by learning tools on its own backend. Relative paths
+  identify the same source on both sides. Session and inherited sidebar-folder attachments sync as
+  references within the mapping; removing a mapping prunes its portable references, and only
+  references with an active mapping are advertised. A root the device already lists by its own path
+  is not listed again. The other device's path translates only when this device has nothing at that
+  path, so a mapping never hides its own files. The source bytes and local Files viewer state
+  stay on their device.
 
 ## Changing servers
 

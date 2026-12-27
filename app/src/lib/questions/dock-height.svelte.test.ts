@@ -188,11 +188,17 @@ test('shortening_to_whole_card_scroll_keeps_the_reading_position_and_focused_thi
 	await expect.poll(() => area.scrollTop).toBeGreaterThan(0);
 	expect(inBox(area.getBoundingClientRect(), p8)).toBe(true);
 
-	// Focusing Your thinking before switching to whole-card scroll keeps the editor revealed.
+	// Focusing Your thinking before switching to whole-card scroll keeps the editor and submit revealed.
 	const thinking = screen.getByRole('textbox', { name: 'Your thinking' }).element() as HTMLElement;
+	const submit = screen.getByRole('button', { name: 'Submit answer' }).element();
 	thinking.focus();
-	await screen.rerender({ ...baseProps, columnHeight: 200 });
+	await screen.rerender({ ...baseProps, columnHeight: 240 });
 	await expect.poll(() => viewport.style.overflowY).toBe('auto');
+	await expect
+		.poll(
+			() => submit.getBoundingClientRect().bottom <= viewport.getBoundingClientRect().bottom + 1
+		)
+		.toBe(true);
 	expect(inBox(viewport.getBoundingClientRect(), thinking)).toBe(true);
 });
 

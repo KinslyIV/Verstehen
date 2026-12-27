@@ -285,10 +285,23 @@ merges.
   reached the 30 s limit during concurrent backend tests on Pixal. Pin, archive, reload, search
   and restore now run in an independent `sidebar-archive` flow. The browser component test
   also separates pin and rename from search recovery. The original timeouts are unchanged.
+- **Claude Code reply sometimes ends in an error (2026-12-27).** `make verify-live` failed once
+  with "SDK emitted data after message_stop." and a Retry after a complete Haiku reply, then
+  passed 3 of 3 runs with Claude Code 2.1.358. The cause is unknown: the extra event was not
+  captured. The check is in `_event` in `providers/claude_code/_transport.py`. Log the event type
+  there when it happens again before changing the check.
+- **Needless lesson copy after a restart (found 2026-12-27, also on `dev` before cross-device
+  jobs).** While a busy lesson holds the pull cursor, another lesson's remote entries are applied.
+  If the app restarts and the learner writes in that second lesson before the first sync, its old
+  entries are pulled again and taken for a conflict, which creates a "(Laptop copy)".
+  `_pulled_continuations` in `store/sync.py` should ignore entries that already exist locally.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,
-  `side-chat-reload`, `question-ask`, `job-research-live` (30 s timeout during concurrent
+  `side-chat-reload`, `question-ask`, `job-failure-timing` (setup consumed 15 s of its 30 s
+  budget under concurrent load. On 2026-12-27 the flow began copying its identical second PDF
+  and starting the lesson via the API, keeping the browser assertions and timeout. It passed
+  three times alone and alongside the jobs checks), `job-research-live` (30 s timeout during concurrent
   backend checks on Pixal on 2026-12-12, passed separately), `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
   5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07,

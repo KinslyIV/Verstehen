@@ -360,7 +360,6 @@ class RewindService:
         """Drop live state built on deleted content; also used when the rewind came from sync."""
         runtime = self.runtimes.get(session_id)
         gone = set(removed.entries)
-        self.job_runner.discard(removed.jobs)
         self.side_chat_service.discard(session_id, threads_of(removed))
         if not gone:
             return

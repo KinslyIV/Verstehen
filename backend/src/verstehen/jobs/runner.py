@@ -1,8 +1,9 @@
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal
+from uuid import UUID, uuid4
 
 from verstehen.jobs.contracts import (
     DemoInput,
@@ -19,11 +20,12 @@ from verstehen.jobs.contracts import (
 from verstehen.jobs.workers.admission import AdmittedModel, WorkerAdmission
 from verstehen.jobs.workers.common import RequestUsage, add_usage, run_cpu
 from verstehen.jobs.workers.demo import run_demo_builder
-from verstehen.jobs.workers.headless import DemoRunnerProvider
-from verstehen.jobs.workers.pdf import run_pdf_reader
+from verstehen.jobs.workers.headless import NO_BROWSER, DemoRunnerProvider
+from verstehen.jobs.workers.pdf import probe_pdf, run_pdf_reader
 from verstehen.jobs.workers.pdf_figure import PdfFigureSource
 from verstehen.jobs.workers.research import run_researcher
 from verstehen.jobs.workers.search import choose_search
+from verstehen.jobs.workers.source_search import find_job_sources
 from verstehen.jobs.workers.visual import run_visual_maker
 from verstehen.memory import reclaim_pdf_memory
 from verstehen.providers.credentials import CredentialsStore
@@ -37,19 +39,34 @@ from verstehen.providers.resolve import (
 from verstehen.providers.usage import UsageModel
 from verstehen.store.database import wait_for_completion
 from verstehen.store.jobs import (
+    ABORTED as ABORTED,
+)
+from verstehen.store.jobs import (
     JobDelivery,
     JobKind,
     JobPatch,
     JobRecord,
+    JobSource,
     JobsStore,
     JobUsage,
 )
 from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore
+from verstehen.store.sync import SyncStore
 from verstehen.store.usage import UsageStore
-from verstehen.teaching.files.access import SourceAccess, session_source_access
+from verstehen.teaching.files.access import (
+    SourceAccess,
+    session_source_access,
+    unlinked,
+)
 from verstehen.teaching.files.read import save_attachment
-from verstehen.teaching.images import PreparedImage, prepare_learner_image
+from verstehen.teaching.files.tools import file_tools
+from verstehen.teaching.images import (
+    PreparedImage,
+    check_learner_image,
+    prepare_learner_image,
+)
+from verstehen.teaching.pdf_figure import check_pdf_page
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +76,29 @@ KIND_ROLE: dict[JobKind, ModelRole] = {
     "visual": "visualMaker",
     "pdf": "pdfReader",
 }
-ABORTED = "Aborted by learner"
-AbortOutcome = Literal["aborted", "not_found", "not_running"]
+PROGRESS_INTERVAL = 5.0
+AbortOutcome = Literal["aborted", "not_found", "not_running", "session_required"]
+
+
+class MissingJobSource(ValueError):
+    def __init__(self, path: str):
+        super().__init__(f"Choose a readable replacement for {Path(path).name}.")
+        self.path = path
+
+
+def source_path(job: JobRecord) -> str | None:
+    if not isinstance(job.input, dict):
+        return None
+    if job.kind == "pdf":
+        path = job.input.get("path")
+        return path.strip() if isinstance(path, str) and path.strip() else None
+    if job.kind == "visual":
+        pdf = job.input.get("pdf")
+        path = job.input.get("image") or (
+            pdf.get("path") if isinstance(pdf, dict) else None
+        )
+        return path if isinstance(path, str) and path.strip() else None
+    return None
 
 
 def failure_result(kind: JobKind, input: object, reason: str) -> JobResult:
@@ -101,9 +139,7 @@ def refusal_reason(error: ResolutionError) -> str:
 
 
 class JobRunner:
-    """Run job workers in the background and hand each outcome to its session.
-    Workers use fresh role models, call `wake_session` once their result is saved as pending.
-    """
+    """Run owned attempts with fresh role models and notify every linked conversation."""
 
     def __init__(
         self,
@@ -136,6 +172,9 @@ class JobRunner:
         self.provider_events = provider_events
         self.live: dict[str, asyncio.Task[None]] = {}
         self.aborted: set[str] = set()
+        self.workers: dict[str, JobRecord] = {}
+        self.progress: dict[str, asyncio.Task[None]] = {}
+        self.last_progress: dict[str, float] = {}
         self.figures: dict[str, PreparedImage] = {}
         self.images_lock = asyncio.Lock()
         self.closing = False
@@ -154,57 +193,73 @@ class JobRunner:
         if self.live.get(job_id) is task:
             self.live.pop(job_id, None)
         self.aborted.discard(job_id)
+        self.workers.pop(job_id, None)
+        self.last_progress.pop(job_id, None)
+        if trailing := self.progress.pop(job_id, None):
+            trailing.cancel()
 
     async def close(self) -> None:
         self.closing = True
-        tasks = list(self.live.values())
+        tasks = [*self.live.values(), *self.progress.values()]
         for task in tasks:
             if not task.cancelling():
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def abort(self, job_id: str) -> AbortOutcome:
-        job = await self.jobs_store.get(job_id)
+    async def abort(self, job_id: str, session_id: str | None = None) -> AbortOutcome:
+        if session_id is None and len(await self.jobs_store.sessions(job_id)) > 1:
+            return "session_required"
+        job = await self.jobs_store.get(job_id, session_id)
         if job is None:
             return "not_found"
-        patch = JobPatch(
-            status="error",
-            error=ABORTED,
-            activity="aborted",
-            delivery=JobDelivery(kind="abort", status="pending"),
-        )
         async with self.images_lock:
-            landed = await self.jobs_store.update(
-                job_id, patch, only_if="status = 'running' AND result IS NULL"
-            )
+            landed = await self.jobs_store.cancel(job)
         if not landed:
             return "not_running"
-        task = self.live.get(job_id)
-        if task is not None:
-            self.aborted.add(job_id)
-            if not task.cancelling():
-                task.cancel()
+        await self.reconcile(check_sources=True)
         self.notify_changed(job.session_id)
         await self.wake_session(job.session_id)
         return "aborted"
 
-    def discard(self, job_ids: Iterable[str]) -> None:
-        """Stop the workers of deleted jobs, with no result, notice, or wake."""
-        for job_id in job_ids:
-            task = self.live.get(job_id)
-            if task is None:
+    async def reconcile(self, check_sources: bool = False) -> None:
+        """Stop an execution when its attempt changes or every link goes away."""
+        stopped = False
+        for job_id, worker in list(self.workers.items()):
+            if await self.is_current(worker):
                 continue
-            self.aborted.add(job_id)
-            if not task.cancelling():
+            if (task := self.live.get(job_id)) is not None and not task.cancelling():
+                self.aborted.add(job_id)
                 task.cancel()
+                stopped = True
+        if stopped or check_sources:
+            await self.clean_sources()
+
+    async def is_current(self, worker: JobRecord) -> bool:
+        current = await self.jobs_store.get(worker.id)
+        return (
+            current is not None
+            and current.status == "running"
+            and (current.generation, current.attempt, current.owner_device_id)
+            == (worker.generation, worker.attempt, worker.owner_device_id)
+        )
+
+    async def changed(self, job_id: str, *, wake: bool = False) -> None:
+        for session_id in await self.jobs_store.sessions(job_id):
+            self.notify_changed(session_id)
+            if wake:
+                await self.wake_session(session_id)
 
     async def run(self, job_id: str) -> None:
         """Run the job to a stored result, or stop quietly when it was aborted."""
         job: JobRecord | None = None
         try:
             job = await self.jobs_store.get(job_id)
-            if job is None or job.status != "running":
+            owner = await SyncStore(self.jobs_store.database).device_id()
+            if job is None or job.status != "running" or job.owner_device_id != owner:
                 return
+            self.workers[job_id] = job
+            self.last_progress[job_id] = asyncio.get_running_loop().time()
+            await self.changed(job_id)
             result = await self.work(job)
             if result is not None:
                 await self.finish(job, result)
@@ -225,28 +280,27 @@ class JobRunner:
     async def work(self, job: JobRecord) -> JobResult | None:
         role = KIND_ROLE[job.kind]
         try:
-            resolved = await self.resolver_service.resolve(role)
-        except ResolutionError as error:
-            return await self.refuse(job, refusal_reason(error))
-        if not await self.provider_policy.admit("background", resolved.account):
-            return await self.refuse(
-                job,
-                f"{resolved.account.label} background use is off in this app. "
-                "Enable it in Providers to run this work. No API-key fallback was used.",
-            )
+            resolved = await self.resolve_worker(job)
+        except ValueError as error:
+            return await self.refuse(job, str(error))
         model = AdmittedModel(
             UsageModel(
-                resolved, self.usage_store, job.session_id, role, self.provider_events
+                resolved,
+                self.usage_store,
+                job.session_id,
+                role,
+                self.provider_events,
+                job=(job.id, job.attempt),
             ),
             self.admission,
         )
         usage = JobUsage(account_kind=resolved.kind, model=resolved.pick.model)
-        await self.jobs_store.update_running(job.id, JobPatch(usage=usage))
-        self.notify_changed(job.session_id)
+        await self.save_progress(job, JobPatch(usage=usage))
+        await self.changed(job.id)
 
         async def on_activity(activity: str) -> None:
             if await self.save_progress(job, JobPatch(activity=activity)):
-                self.notify_changed(job.session_id)
+                await self.changed(job.id)
 
         async def on_usage(request: RequestUsage) -> None:
             add_usage(usage, request)
@@ -294,13 +348,155 @@ class JobRunner:
                         **callbacks,
                     )
 
+    async def resolve_worker(self, job: JobRecord) -> ResolvedModel:
+        try:
+            resolved = await self.resolver_service.resolve(KIND_ROLE[job.kind])
+        except ResolutionError as error:
+            raise ValueError(refusal_reason(error)) from error
+        if not await self.provider_policy.admit("background", resolved.account):
+            raise ValueError(
+                f"{resolved.account.label} background use is off in this app. "
+                "Enable it in Providers to run this work. No API-key fallback was used."
+            )
+        return resolved
+
+    async def preflight(self, job: JobRecord, source: JobSource | None) -> None:
+        settings = await self.settings_store.read()
+        if not getattr(settings.tools, job.kind):
+            raise ValueError(
+                f"{job.kind.capitalize()} is disabled in Tools on this device."
+            )
+        await self.resolve_worker(job)
+        if (
+            job.kind == "demo"
+            and self.demo_runner_provider(settings.demo_browser) is None
+        ):
+            raise ValueError(NO_BROWSER)
+        await self.check_source(job, source)
+
+    async def check_source(self, job: JobRecord, source: JobSource | None) -> None:
+        if not (path := source_path(job)):
+            return
+        try:
+            access = await self.source_access(job, source)
+            if job.kind == "pdf":
+                await run_cpu(probe_pdf, access.resolve(path))
+            else:
+                visual = VisualInput.model_validate(job.input)
+                if visual.pdf:
+                    await run_cpu(check_pdf_page, path, visual.pdf.page, access)
+                else:
+                    await run_cpu(check_learner_image, path, access)
+        except (OSError, ValueError, RuntimeError) as error:
+            raise MissingJobSource(path) from error
+
+    async def search_sources(self, job: JobRecord, guidance: str) -> list[str]:
+        if not (original := source_path(job)):
+            return []
+        try:
+            resolved = await self.resolver_service.resolve("noteEdit")
+        except ResolutionError as error:
+            raise ValueError(refusal_reason(error)) from error
+        tools = file_tools(
+            self.settings_store,
+            self.data_dir,
+            accepts_images=False,
+            session_files_store=self.session_files_store,
+            session_id=job.session_id,
+        )
+        model = AdmittedModel(
+            UsageModel(
+                resolved,
+                self.usage_store,
+                job.session_id,
+                "noteEdit",
+                self.provider_events,
+            ),
+            self.admission,
+        )
+        candidates = await find_job_sources(
+            model, resolved.settings, tools, Path(original).name, guidance
+        )
+        matches = []
+        for candidate in dict.fromkeys(candidates):
+            try:
+                await self.check_source(
+                    job, JobSource(original=original, replacement=candidate)
+                )
+            except MissingJobSource:
+                continue
+            matches.append(candidate)
+        return matches
+
+    async def upload_source(self, original: str, data: bytes) -> JobSource:
+        root = self.data_dir / "job-sources"
+        name = Path(original).name
+        if name in ("", ".", ".."):
+            raise ValueError("This job has no usable source filename.")
+        replacement = root / uuid4().hex / name
+
+        def write() -> None:
+            unlinked(root).mkdir(mode=0o700, exist_ok=True)
+            unlinked(replacement.parent).mkdir(mode=0o700)
+            with replacement.open("xb") as file:
+                file.write(data)
+
+        try:
+            await run_cpu(write)
+        except BaseException:
+            await self.remove_upload(str(replacement))
+            raise
+        return JobSource(original=original, replacement=str(replacement), uploaded=True)
+
+    async def remove_upload(self, path: str) -> bool:
+        def remove() -> None:
+            target = Path(path)
+            root = self.data_dir / "job-sources"
+            if (
+                target.parent.parent != root
+                or UUID(target.parent.name).hex != target.parent.name
+            ):
+                raise ValueError("Invalid temporary job source path.")
+            unlinked(target.parent)
+            target.unlink(missing_ok=True)
+            if target.parent.exists():
+                target.parent.rmdir()
+
+        try:
+            await run_cpu(remove)
+        except OSError, ValueError:
+            logger.exception("Could not remove a temporary job source")
+            return False
+        return True
+
+    async def clean_sources(self) -> None:
+        owner = await SyncStore(self.jobs_store.database).device_id()
+        await self.jobs_store.clear_inactive_sources(owner, self.remove_upload)
+
     async def save_progress(self, job: JobRecord, patch: JobPatch) -> bool:
         """Store worker progress while the job runs; a failed write never stops the worker."""
         try:
-            return await self.jobs_store.update_running(job.id, patch)
+            changed = await self.jobs_store.update_running(
+                job.id, patch, worker=job, publish=False
+            )
+            if changed and job.id not in self.progress:
+                self.progress[job.id] = asyncio.create_task(self.flush_progress(job))
+            return changed
         except Exception:
             logger.exception("Job %s progress write failed", job.id)
             return False
+
+    async def flush_progress(self, job: JobRecord) -> None:
+        loop = asyncio.get_running_loop()
+        try:
+            delay = self.last_progress[job.id] + PROGRESS_INTERVAL - loop.time()
+            await asyncio.sleep(max(0, delay))
+            self.last_progress[job.id] = loop.time()
+            # Release the slot before taking the DB lock so a concurrent write can queue a trail.
+            self.progress.pop(job.id, None)
+            await self.jobs_store.publish_progress(job)
+        except Exception:
+            logger.exception("Job %s progress publish failed", job.id)
 
     async def run_visual(
         self, job: JobRecord, model: AdmittedModel, resolved: ResolvedModel, callbacks
@@ -325,22 +521,31 @@ class JobRunner:
             annotated = pdf.image_for(result.image.snapshot_id)
         if annotated and result.svg:
             self.figures[job.id] = annotated
+        if result.image and (path := source_path(job)):
+            result.image.path = path
         return result
 
-    async def is_running(self, job_id: str) -> bool:
-        job = await self.jobs_store.get(job_id)
-        return job is not None and job.status == "running"
-
-    async def source_access(self, job: JobRecord) -> SourceAccess:
-        return await session_source_access(
+    async def source_access(
+        self, job: JobRecord, source: JobSource | None = None
+    ) -> SourceAccess:
+        access = await session_source_access(
             self.settings_store,
             self.session_files_store,
             job.session_id,
             self.data_dir,
         )
+        source = source or await self.jobs_store.source(job.id)
+        if source:
+            replacement = (
+                Path(source.replacement)
+                if source.uploaded
+                else access.resolve(source.replacement)
+            )
+            access.source_override = (source.original, replacement, source.uploaded)
+        return access
 
     async def refuse(self, job: JobRecord, reason: str) -> JobResult:
-        await self.jobs_store.update_running(job.id, JobPatch(error=reason))
+        await self.save_progress(job, JobPatch(error=reason))
         return failure_result(job.kind, job.input, reason)
 
     async def finish(
@@ -363,15 +568,16 @@ class JobRunner:
             raise asyncio.CancelledError
         if not publish.result():
             return
-        self.notify_changed(job.session_id)
-        await self.wake_session(job.session_id)
+        await self.clean_sources()
+        self.workers.pop(job.id, None)
+        await self.changed(job.id, wake=True)
 
     async def publish(
         self, job: JobRecord, patch: JobPatch, figure: PreparedImage | None
     ) -> bool:
         """Save the figure if the job is still running, then store the patch; abort waits for this."""
-        if figure and await self.is_running(job.id):
+        if figure and await self.is_current(job):
             await asyncio.to_thread(
                 save_attachment, figure.data, figure.extension, self.data_dir
             )
-        return await self.jobs_store.update_running(job.id, patch)
+        return await self.jobs_store.update_running(job.id, patch, worker=job)

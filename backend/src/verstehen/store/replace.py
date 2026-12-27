@@ -109,6 +109,7 @@ async def replace_contents(database: Database, contents: StoreContents) -> None:
                 if await cursor.fetchone():
                     raise ReplacementWhileSyncedError()
         await connection.execute("DELETE FROM sessions")
+        await connection.execute("DELETE FROM jobs")
         await connection.execute("DELETE FROM usage")
         await connection.execute("DELETE FROM folder_files")
         await connection.execute("DELETE FROM folder_syllabi")

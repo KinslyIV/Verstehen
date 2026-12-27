@@ -292,6 +292,9 @@ test('saved_compaction_draws_the_moment_line_and_the_cut_divider', async () => {
 
 test('dispatch_card_follows_the_session_feed_by_tool_call_id', async () => {
 	const matching: api.JobRecord = {
+		attempt: 1,
+		revision: 0,
+		generation: 0,
 		id: 'job',
 		session_id: 'one',
 		kind: 'research',

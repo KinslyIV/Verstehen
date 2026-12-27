@@ -361,9 +361,9 @@ def test_migration_0010_rebuilds_sessions_with_fk_off_and_preserves_children_and
                     assert await cur.fetchall() == []
                 for child_table in (
                     "entries",
-                    "jobs",
                     "artifact_views",
                     "side_threads",
+                    "session_jobs",
                 ):
                     async with conn.execute(
                         f"PRAGMA foreign_key_list({child_table})"
@@ -374,6 +374,7 @@ def test_migration_0010_rebuilds_sessions_with_fk_off_and_preserves_children_and
                     "sessions",
                     "entries",
                     "jobs",
+                    "session_jobs",
                     "artifact_views",
                     "side_threads",
                     "usage",
@@ -407,7 +408,7 @@ def test_migration_0010_rebuilds_sessions_with_fk_off_and_preserves_children_and
             async with database.read() as conn:
                 for table in (
                     "entries",
-                    "jobs",
+                    "session_jobs",
                     "artifact_views",
                     "side_threads",
                     "usage",
@@ -415,6 +416,9 @@ def test_migration_0010_rebuilds_sessions_with_fk_off_and_preserves_children_and
                     async with conn.execute(f"SELECT COUNT(*) FROM {table}") as cur:
                         row = await cur.fetchone()
                         assert row is not None and row[0] == 0
+
+                async with conn.execute("SELECT id FROM jobs") as cur:
+                    assert await cur.fetchall() == [("j_1",)]
 
             with pytest.raises(RuntimeError, match="Foreign key check failed"):
                 async with database.transaction(foreign_keys=False) as conn:

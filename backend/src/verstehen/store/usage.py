@@ -20,11 +20,13 @@ class UsageRecord(BaseModel):
     cache_write_tokens: int
     reasoning_tokens: int
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    job_id: str | None = None
+    job_attempt: int | None = None
 
 
 USAGE_COLUMNS = (
     "request_id, session_id, role, account, model, input_tokens, output_tokens, "
-    "cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at"
+    "cache_read_tokens, cache_write_tokens, reasoning_tokens, created_at, job_id, job_attempt"
 )
 
 
@@ -38,7 +40,14 @@ class UsageStore:
                 self.database.mark_sync_dirty()
 
     async def list(self, session_id: str) -> list[UsageRecord]:
-        return await self._select("session_id = ?", (session_id,))
+        return await self._select(
+            "CASE WHEN job_id IS NULL THEN session_id ELSE "
+            "COALESCE((SELECT l.session_id FROM session_jobs l WHERE l.job_id = usage.job_id "
+            "AND l.session_id = usage.session_id), "
+            "(SELECT MIN(l.session_id) FROM session_jobs l WHERE l.job_id = usage.job_id), "
+            "usage.session_id) END = ?",
+            (session_id,),
+        )
 
     async def list_graph(self) -> List[UsageRecord]:
         return await self._select("role IN ('extractor', 'auditor')", ())
@@ -57,7 +66,7 @@ class UsageStore:
 
 async def insert_usage(connection: Connection, record: UsageRecord) -> bool:
     cursor = await connection.execute(
-        f"INSERT INTO usage ({USAGE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        f"INSERT INTO usage ({USAGE_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(request_id) DO NOTHING",
         tuple(record.model_dump(mode="json").values()),
     )
@@ -72,10 +81,10 @@ async def record_usage(connection: Connection, record: UsageRecord) -> bool:
         return False
     await append_sync_log(
         connection,
-        entity="usage",
+        entity="usage" if record.job_id is None else "job_usage",
         op="upsert",
         entity_id=record.request_id,
-        session_id=record.session_id,
+        session_id=record.session_id if record.job_id is None else None,
         payload=record.model_dump(mode="json"),
     )
     return True

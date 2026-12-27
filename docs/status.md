@@ -1,9 +1,21 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-24 (Chat settings proposals).
+> PRs. Last update: 2026-12-27 (Cross-device background jobs).
 
 ## Where we are
+
+- On phones, quiz feedback stacks below the answer, and short question and practice docks
+  scroll to show the submit arrow while typing. Practice recap actions leave room for the
+  scroll button. Graph selection controls wrap, and the Chains view gives labels more space.
+  On tablets, the sidebar opens regardless of the desktop preference. Rotation tests cover
+  both the lesson and Side chat drafts.
+
+- Phone right-panel screens (Side chat, Plan, Jobs) now isolate and hide the mounted lesson
+  underneath and stack above its floating `z-20` dock/composer (with bottom safe-area padding), so
+  the lesson composer and question dock no longer cover Side chat on phones. Question and practice
+  dock footers now use the compact arrow submit button (`ArrowUp`) so the attach, model, and submit
+  controls stay on one row on phones.
 
 - Chat now declares the fields of all twelve settings changes to Antigravity, including
   `folder_id` and `instructions`. The user still reviews and applies each proposal.
@@ -340,6 +352,13 @@
   keeps stdio MCP server connections and discovered tool schemas warm across turns with a 15-minute
   idle timeout (reaping idle subprocesses and restarting on command/arg/env changes or plugin
   shutdown).
+
+- **Cross-device jobs.** Laptop and server share the current execution and keep each lesson's
+  delivery and cancellation independent. A result already synced behind a question travels in the
+  answer turn even when its execution owner is offline. Idle wakes require a focused lesson.
+  Jobs shows the execution owner and wait reason, previews results, and offers explicit restart
+  after the owner becomes unreachable and progress stalls. Settings → Sync manages mapped folders.
+  The phone lists mappings in Settings → Connection.
 
 ## Next
 

@@ -13,7 +13,7 @@ Backend, `backend/src/verstehen/`:
 | File | What it holds |
 |---|---|
 | `teaching/job_tools.py` | `JobDispatcher` and the four tools: save the job, call `start_job`, acknowledge at once. Each tool exists only while its Settings → Tools switch is on; the prober gets `research` and `pdf` only |
-| `jobs/runner.py` | `JobRunner`: resolve the role model fresh, ask background consent, run the worker, record usage, then save result, status, and pending delivery in one update and call `wake_session` |
+| `jobs/runner.py` | `JobRunner`: resolve the role model fresh, ask background consent, run the worker, record usage, publish the current attempt, and notify linked conversations when it settles |
 | `jobs/contracts.py`, `jobs/markers.py` | inputs and results per kind, LH's delivery texts, and the job markers (`steer_<job id>`) |
 | `jobs/workers/admission.py` | `WorkerAdmission`: the app-wide FIFO gate on worker model requests (default 8), also used by graph extraction |
 | `jobs/workers/research.py`, `search.py`, `web.py` | the researcher; native search, Tavily, or Brave; bounded public-only fetches |
@@ -35,7 +35,7 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 - **Worker settings.** Research selects a search engine and demos select a browser. PDF and
   visual jobs skip that full settings read. They still check current file access before loading
   learner files. Progress writes only update running jobs.
-- **Dispatch is fire-and-forget.** A tool call saves a `jobs` row once per tool call id and returns
+- **Dispatch is fire-and-forget.** A tool call saves one shared `jobs` row and a `session_jobs` link once per conversation and tool call, then returns
   LH's acknowledgement; the turn goes on.
 - **`visual` takes a photo (`image`) or a PDF page (`pdf: {path, page}`), never both.** Dispatch
   checks file access, a regular non-empty file of at most 64 MiB, that the PDF opens, and that the
@@ -46,13 +46,9 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   crop of a reply stays in the model's history. The result records the page and final crop.
   A blank `image` path counts as no image. The `pdf` tool refuses a missing or non-regular file
   before creating a job, and renders pages with their long side at most 2048 px.
-- **The annotated picture is saved only on success, atomically against abort.** `finish` writes it
-  to `<data dir>/images/` when the result has an SVG and the job is still running, then commits the
-  done update, both under the runner's one image lock; a cancel waits for the write and the commit.
-  `abort` takes the same lock before it changes the job, so it lands either before the write
-  (nothing is saved) or after the commit (the job is done and abort refuses). A job never deletes
-  a file, since it is named by its content hash and other results or `show_image` may share it.
-  Deleting a session removes its unreferenced images under the same lock, after any publish commits.
+- **Visual results.** The worker saves an annotated image and its guarded result under the image lock.
+  A result or transcript can reference a content-addressed image in multiple conversations.
+  A paired backend also preserves blobs reachable from shared job history for offline copies.
 - **Workers are background requests.** Each run asks `ProviderPolicy.admit("background")`; a refusal
   ends the job with the kind's failure text. Every worker model request waits in `WorkerAdmission`.
   `JobRunner.work` enters `async with model:` around dispatch so stateful providers (`CodexModel`)
@@ -64,32 +60,56 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   while the request is pending. A failure shows a retry message even in a collapsed row and
   re-enables End. Finished, failed
   and cancelled attempts follow, newest start first. Expand a row for details or the failure
-  message. The session feed already includes these jobs. Graph extractions remain live only.
+  message. Pending results show their delivery gate, and the teacher sees current job status on
+  its next turn. Graph extractions remain live only.
 - **Failure display.** A failed worker row expands to its error and the recorded model when
   available. The transcript skips a failed result card only for a matching job ID, kind and
   acknowledged call with a readable error. Missing job history keeps the delivery card. Successful
   results, learner aborts and recovery notices still appear at delivery.
-- **Three delivery paths**, all with the deterministic marker id, so delivery happens once:
-  1. a running turn takes the marker in its next context update (never while a question is
-     pending);
-  2. behind a question, it becomes eligible again once the answer starts a turn (still subject to
-     background consent);
-  3. an idle session gets a wake from `DeliveryService.pump`. An owed probe handoff starts
-     planning and carries queued deliveries when policy allows. Otherwise the wake uses `steers`.
-- **When a wake may start:** no turn or compaction runs and no question, dismissal pause, or
-  question recovery is pending. Wakes are triggered by events:
-  a settled turn, a finished job, `chats-changed`, `compaction-changed` (finished), a settings
-  save, and `GET /api/jobs`.
-- **Composer steers** (`POST /api/sessions/{id}/steer`) queue in memory and land in the running
-  turn's next context update, as in LH. A restart drops them.
-- **Rewind.** Jobs dispatched in the deleted history are stopped and deleted with no notice
-  (`JobRunner.discard`). Others continue, and a result whose marker was deleted is delivered again
-  after the learner's next input ([session](session.md#rewind)).
-- **Once means once saved.** The deterministic id deduplicates saved markers; a request that fails
-  at dispatch still leaves its marker saved, and a Retry delivers it once.
-- **Recovery.** Reading a session's jobs recovers any owed probe handoff. The job-list sweep runs
-  at most once every 30 seconds, reruns interrupted jobs in idle sessions, and restores saved
-  deliveries. A shutdown leaves running jobs `running` so the next sweep picks them up.
+- **Three delivery paths.** A running turn takes eligible job markers before its next request.
+  A question leaves them pending until its answer starts a turn. In an open, visible and focused
+  idle lesson, `DeliveryService.pump` can start a wake. On a pulling laptop, an idle wake triggered
+  by a synced job change waits briefly (default 0.3 s) and pulls once more before checking pending
+  delivery so a server-started turn's saved marker wins without forking (a slow network can still
+  leave a narrow race; if the pull fails, delivery proceeds locally). Background consent applies to
+  all three. The owner can be offline when another backend delivers a synced result.
+- **Focus.** `GET /api/events` identifies the browser connection for
+  `POST /api/sessions/focus`. Opening or focusing a lesson checks pending results immediately.
+  Internal panels and dialogs stay inside that lesson. Hiding or leaving it clears focus, and
+  disconnecting removes its connection. Running turns and workers continue.
+- **Wake gates.** Turns, compaction, questions, dismissal or recovery pauses, saved failures, and
+  waiting for input after a rewind hold idle job wakes. Settled turns, job changes from either
+  backend, finished compaction, settings and job-list reads can retry eligible delivery.
+  Existing probe handoff recovery also runs on job-list reads.
+- **Composer steers** queue in memory and go into the running turn's next context update.
+  Delivery refresh keeps held updates and steers while replacing outdated queued job markers.
+- **Saved markers determine delivery.** The job ID in a session's history decides delivery.
+  A new marker ID includes its session and job, with a suffix after a rewind. Forks keep
+  the job ID and get independent markers. A failed reply after a saved result uses teacher Retry.
+- **Cancellation and rewind.** End cancels the lesson's link, and deletion or rewinding past the
+  dispatch unlinks it. Other links keep the shared attempt. When removing a link leaves a job with
+  no links, its `jobs` row is deleted and its `sync_log` payloads are redacted while recorded usage
+  stays. An execution stops when its owner receives the last cancellation or unlink. Rewinding just
+  the delivery allows it after the next learner input. Saved replies stay on their own timeline.
+- **Recovery and progress.** The job-list sweep runs at most once every 30 seconds. Only the local
+  owner can recover an interrupted attempt, and only while its linked lessons are idle. Recovery
+  advances the attempt and keeps prior per-request usage. Dispatch and settlement sync promptly.
+  Progress publishes at most every five seconds, with a trailing snapshot and guarded worker writes.
+- **Explicit restart.** Jobs shows which backend owns the attempt and when a replacement is
+  available. A remote restart requires an unreachable owner and at least 60 seconds without
+  progress. The destination resolves its worker model, checks background consent, and verifies the
+  browser or source where applicable. A guarded update advances the job's replacement `generation`
+  and attempt for all waiting links, so an explicit restart always outranks automatic owner
+  recoveries regardless of owner ID. An original result synced before the attempt advances wins.
+  Once replaced, a late result cannot revive the old attempt, even if the replacement fails. An
+  offline owner learns about the replacement on its next sync.
+- **Missing sources.** Choose a local path, upload up to 25 MiB, or confirm an agent search by file
+  and directory name using the lesson's scoped file tools. Search only offers candidates.
+  The selected override belongs to the job on the destination backend and survives local process
+  recovery. Uploads are released when setup is abandoned or the attempt stops needing the source.
+- **Previews.** Finished jobs open the same result cards in a dialog that fills the phone screen.
+  A preview can be opened while a question is pending. Its interactive controls affect the preview
+  only. A preview never records a delivery marker or changes the transcript.
 - **Demo security.** Demo HTML runs in `<iframe sandbox="allow-scripts" srcdoc>` without
   `allow-same-origin`. The app CSP is relaxed (`'unsafe-inline'` and `https:`, set by FastAPI in
   desktop mode: [API and events](api-and-events.md#access)) so demos can load their CDN scripts and
@@ -134,7 +154,7 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 
 ## Data and events
 
-- Tables: `jobs`, `artifact_views`, `usage` ([store](store.md)).
+- Tables: `jobs`, `session_jobs`, `artifact_views`, `usage` ([store](store.md)).
 - Markers: job results, aborts, and failures as `marker` entries.
 - Notifications: `jobs-changed`; turn events `context_update` and `message_end.results`
   (dispatch acknowledgements).

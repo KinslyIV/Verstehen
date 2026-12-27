@@ -65,7 +65,7 @@ test('job-demo', async ({ page, request, appendEntries }, testInfo) => {
 	const { jobs } = await (await request.get(`/api/jobs?session=${id}`)).json();
 	await expect
 		.poll(async () => (await (await request.get(`/api/sessions/${id}`)).json()).artifact_views)
-		.toEqual({ [`steer_${jobs[0].id}`]: true });
+		.toEqual({ [`steer_${id}_${jobs[0].id}`]: true });
 	await page.reload();
 	const reloaded = page.getByTestId('demo-card');
 	await expect(reloaded.getByRole('switch', { name: 'Invert demo brightness' })).toBeChecked();
