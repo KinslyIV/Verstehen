@@ -36,7 +36,7 @@
 	async function end(id: string) {
 		abortStates[id] = 'pending';
 		try {
-			await abortJob(id);
+			await abortJob(id, feed.sessionId);
 		} catch (error) {
 			if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 409)) {
 				abortStates[id] = 'failed';

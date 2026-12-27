@@ -45,8 +45,8 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
 
 - **Sessions and their content:** sessions (including `archived` state, migration `0032`),
   entries, side threads and exchanges, artifact views
-  (figure invert switches), usage, and **finished** jobs (`done` or `error`; a running job stays with
-  the device running it), and **rewinds** (the ids each one deleted).
+  (figure invert switches), usage, shared job executions and session links, and **rewinds** (the ids each one deleted). Running and
+  settled job rows travel in either direction. A synced running row keeps its original owner.
 - **The knowledge graph:** every ledger table, node positions, and sidebar folder placements.
   A folder's instructions travel in its `graph_source_folders` payload (left out when absent);
   migration 0024 is empty and makes peers without them refuse the handshake.
@@ -100,6 +100,10 @@ content queries. Entries, side chats and usage use their existing store writers.
 
 - **Append-only rows merge:** entries, side threads and exchanges, usage, and graph ledger rows are
   inserted if absent, so both devices' additions survive.
+- **Shared jobs compare attempt, execution owner, terminal state, and revision** before applying
+  a snapshot. Older progress and results cannot replace an advanced attempt. Session links retain
+  per-lesson cancellation, and rewinds tombstone removed links and dispatch calls. Job writes defer
+  while linked sessions are busy. Job usage rows merge by request ID and count once across forks.
 - **Mutable rows take the latest the server received** (the session row, settings,
   artifact views, a side thread's **Send to main** choice, graph positions, folder placements,
   prompt overrides). `sync_versions` remembers
@@ -110,7 +114,8 @@ content queries. Entries, side chats and usage use their existing store writers.
   to the original. The laptop's pending title and model changes still sync on the original ID
   using normal last-writer rules, rather than restoring an earlier title from a separate snapshot.
   So does a pending **Send to main** change on a side thread that was already synced.
-  The conversations have distinct IDs even if their titles are similar.
+  The conversations have distinct IDs even if their titles are similar. A conflict copy shares the
+  same logical jobs through its own links and retains any markers already delivered in that timeline.
 - **A rewind is one change listing the ids it deletes**, so it is never half applied. Each device
   deletes them, records tombstones and clears their `sync_log` payloads to `{}`, including late
   pushes. Sequence numbers remain stable. Outcomes of surviving proposals stay with their cards.

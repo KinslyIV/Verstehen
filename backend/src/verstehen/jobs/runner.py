@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -37,6 +37,9 @@ from verstehen.providers.resolve import (
 from verstehen.providers.usage import UsageModel
 from verstehen.store.database import wait_for_completion
 from verstehen.store.jobs import (
+    ABORTED as ABORTED,
+)
+from verstehen.store.jobs import (
     JobDelivery,
     JobKind,
     JobPatch,
@@ -46,6 +49,7 @@ from verstehen.store.jobs import (
 )
 from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import SettingsStore
+from verstehen.store.sync import SyncStore
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.files.access import SourceAccess, session_source_access
 from verstehen.teaching.files.read import save_attachment
@@ -59,8 +63,8 @@ KIND_ROLE: dict[JobKind, ModelRole] = {
     "visual": "visualMaker",
     "pdf": "pdfReader",
 }
-ABORTED = "Aborted by learner"
-AbortOutcome = Literal["aborted", "not_found", "not_running"]
+PROGRESS_INTERVAL = 5.0
+AbortOutcome = Literal["aborted", "not_found", "not_running", "session_required"]
 
 
 def failure_result(kind: JobKind, input: object, reason: str) -> JobResult:
@@ -101,9 +105,7 @@ def refusal_reason(error: ResolutionError) -> str:
 
 
 class JobRunner:
-    """Run job workers in the background and hand each outcome to its session.
-    Workers use fresh role models, call `wake_session` once their result is saved as pending.
-    """
+    """Run owned attempts with fresh role models and notify every linked conversation."""
 
     def __init__(
         self,
@@ -136,6 +138,9 @@ class JobRunner:
         self.provider_events = provider_events
         self.live: dict[str, asyncio.Task[None]] = {}
         self.aborted: set[str] = set()
+        self.workers: dict[str, JobRecord] = {}
+        self.progress: dict[str, asyncio.Task[None]] = {}
+        self.last_progress: dict[str, float] = {}
         self.figures: dict[str, PreparedImage] = {}
         self.images_lock = asyncio.Lock()
         self.closing = False
@@ -154,57 +159,69 @@ class JobRunner:
         if self.live.get(job_id) is task:
             self.live.pop(job_id, None)
         self.aborted.discard(job_id)
+        self.workers.pop(job_id, None)
+        self.last_progress.pop(job_id, None)
+        if trailing := self.progress.pop(job_id, None):
+            trailing.cancel()
 
     async def close(self) -> None:
         self.closing = True
-        tasks = list(self.live.values())
+        tasks = [*self.live.values(), *self.progress.values()]
         for task in tasks:
             if not task.cancelling():
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def abort(self, job_id: str) -> AbortOutcome:
-        job = await self.jobs_store.get(job_id)
+    async def abort(self, job_id: str, session_id: str | None = None) -> AbortOutcome:
+        if session_id is None and len(await self.jobs_store.sessions(job_id)) > 1:
+            return "session_required"
+        job = await self.jobs_store.get(job_id, session_id)
         if job is None:
             return "not_found"
-        patch = JobPatch(
-            status="error",
-            error=ABORTED,
-            activity="aborted",
-            delivery=JobDelivery(kind="abort", status="pending"),
-        )
         async with self.images_lock:
-            landed = await self.jobs_store.update(
-                job_id, patch, only_if="status = 'running' AND result IS NULL"
-            )
+            landed = await self.jobs_store.cancel(job)
         if not landed:
             return "not_running"
-        task = self.live.get(job_id)
-        if task is not None:
-            self.aborted.add(job_id)
-            if not task.cancelling():
-                task.cancel()
+        await self.reconcile()
         self.notify_changed(job.session_id)
         await self.wake_session(job.session_id)
         return "aborted"
 
-    def discard(self, job_ids: Iterable[str]) -> None:
-        """Stop the workers of deleted jobs, with no result, notice, or wake."""
-        for job_id in job_ids:
-            task = self.live.get(job_id)
-            if task is None:
+    async def reconcile(self) -> None:
+        """Stop an execution when its attempt changes or every link goes away."""
+        for job_id, worker in list(self.workers.items()):
+            if await self.is_current(worker):
                 continue
-            self.aborted.add(job_id)
-            if not task.cancelling():
+            if (task := self.live.get(job_id)) is not None and not task.cancelling():
+                self.aborted.add(job_id)
                 task.cancel()
+
+    async def is_current(self, worker: JobRecord) -> bool:
+        current = await self.jobs_store.get(worker.id)
+        return (
+            current is not None
+            and current.status == "running"
+            and (current.attempt, current.owner_device_id)
+            == (worker.attempt, worker.owner_device_id)
+        )
+
+    async def changed(self, job_id: str, *, wake: bool = False) -> None:
+        for session_id in await self.jobs_store.sessions(job_id):
+            self.notify_changed(session_id)
+            if wake:
+                await self.wake_session(session_id)
 
     async def run(self, job_id: str) -> None:
         """Run the job to a stored result, or stop quietly when it was aborted."""
         job: JobRecord | None = None
         try:
             job = await self.jobs_store.get(job_id)
-            if job is None or job.status != "running":
+            owner = await SyncStore(self.jobs_store.database).device_id()
+            if job is None or job.status != "running" or job.owner_device_id != owner:
                 return
+            self.workers[job_id] = job
+            self.last_progress[job_id] = asyncio.get_running_loop().time()
+            await self.changed(job_id)
             result = await self.work(job)
             if result is not None:
                 await self.finish(job, result)
@@ -236,17 +253,22 @@ class JobRunner:
             )
         model = AdmittedModel(
             UsageModel(
-                resolved, self.usage_store, job.session_id, role, self.provider_events
+                resolved,
+                self.usage_store,
+                job.session_id,
+                role,
+                self.provider_events,
+                job=(job.id, job.attempt),
             ),
             self.admission,
         )
         usage = JobUsage(account_kind=resolved.kind, model=resolved.pick.model)
-        await self.jobs_store.update_running(job.id, JobPatch(usage=usage))
-        self.notify_changed(job.session_id)
+        await self.save_progress(job, JobPatch(usage=usage))
+        await self.changed(job.id)
 
         async def on_activity(activity: str) -> None:
             if await self.save_progress(job, JobPatch(activity=activity)):
-                self.notify_changed(job.session_id)
+                await self.changed(job.id)
 
         async def on_usage(request: RequestUsage) -> None:
             add_usage(usage, request)
@@ -297,10 +319,27 @@ class JobRunner:
     async def save_progress(self, job: JobRecord, patch: JobPatch) -> bool:
         """Store worker progress while the job runs; a failed write never stops the worker."""
         try:
-            return await self.jobs_store.update_running(job.id, patch)
+            changed = await self.jobs_store.update_running(
+                job.id, patch, worker=job, publish=False
+            )
+            if changed and job.id not in self.progress:
+                self.progress[job.id] = asyncio.create_task(self.flush_progress(job))
+            return changed
         except Exception:
             logger.exception("Job %s progress write failed", job.id)
             return False
+
+    async def flush_progress(self, job: JobRecord) -> None:
+        loop = asyncio.get_running_loop()
+        try:
+            delay = self.last_progress[job.id] + PROGRESS_INTERVAL - loop.time()
+            await asyncio.sleep(max(0, delay))
+            self.last_progress[job.id] = loop.time()
+            # Release the slot before taking the DB lock so a concurrent write can queue a trail.
+            self.progress.pop(job.id, None)
+            await self.jobs_store.publish_progress(job)
+        except Exception:
+            logger.exception("Job %s progress publish failed", job.id)
 
     async def run_visual(
         self, job: JobRecord, model: AdmittedModel, resolved: ResolvedModel, callbacks
@@ -327,10 +366,6 @@ class JobRunner:
             self.figures[job.id] = annotated
         return result
 
-    async def is_running(self, job_id: str) -> bool:
-        job = await self.jobs_store.get(job_id)
-        return job is not None and job.status == "running"
-
     async def source_access(self, job: JobRecord) -> SourceAccess:
         return await session_source_access(
             self.settings_store,
@@ -340,7 +375,7 @@ class JobRunner:
         )
 
     async def refuse(self, job: JobRecord, reason: str) -> JobResult:
-        await self.jobs_store.update_running(job.id, JobPatch(error=reason))
+        await self.save_progress(job, JobPatch(error=reason))
         return failure_result(job.kind, job.input, reason)
 
     async def finish(
@@ -363,15 +398,15 @@ class JobRunner:
             raise asyncio.CancelledError
         if not publish.result():
             return
-        self.notify_changed(job.session_id)
-        await self.wake_session(job.session_id)
+        self.workers.pop(job.id, None)
+        await self.changed(job.id, wake=True)
 
     async def publish(
         self, job: JobRecord, patch: JobPatch, figure: PreparedImage | None
     ) -> bool:
         """Save the figure if the job is still running, then store the patch; abort waits for this."""
-        if figure and await self.is_running(job.id):
+        if figure and await self.is_current(job):
             await asyncio.to_thread(
                 save_attachment, figure.data, figure.extension, self.data_dir
             )
-        return await self.jobs_store.update_running(job.id, patch)
+        return await self.jobs_store.update_running(job.id, patch, worker=job)

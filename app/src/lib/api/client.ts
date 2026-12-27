@@ -685,10 +685,10 @@ export async function streamTurn(
 export async function streamNotifications(
 	receive: (event: Notification) => void,
 	signal: AbortSignal,
-	opened?: () => void
+	opened?: (focusClient?: string) => void
 ): Promise<void> {
 	const response = await request('/api/events', { signal });
-	opened?.();
+	opened?.(response.headers.get('X-Verstehen-Focus-Client') ?? undefined);
 	await readEvents(response, (type, data) => receive({ ...JSON.parse(data), type }));
 }
 
@@ -862,8 +862,20 @@ export type JobList = components['schemas']['JobList'];
 export async function getJobs(session: string, signal?: AbortSignal): Promise<JobList> {
 	return requestJson(`/api/jobs?session=${encodeURIComponent(session)}`, { signal });
 }
-export async function abortJob(id: string): Promise<void> {
-	await requestSettled(`/api/jobs/${encodeURIComponent(id)}/abort`, { method: 'POST' });
+export async function abortJob(id: string, session?: string): Promise<void> {
+	const query = session ? `?session=${encodeURIComponent(session)}` : '';
+	await requestSettled(`/api/jobs/${encodeURIComponent(id)}/abort${query}`, { method: 'POST' });
+}
+export async function setLessonFocus(
+	client: string,
+	sequence: number,
+	session: string | null
+): Promise<void> {
+	await requestSettled('/api/sessions/focus', {
+		method: 'POST',
+		keepalive: true,
+		json: { client, sequence, session_id: session }
+	});
 }
 export async function steerSession(
 	id: string,

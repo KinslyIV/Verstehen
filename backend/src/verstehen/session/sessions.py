@@ -396,15 +396,6 @@ class SessionService:
                         "code": "turn_in_flight",
                     },
                 )
-            if running := await self.jobs_store.running(session_id):
-                return Refused(
-                    409,
-                    {
-                        "error": "Background jobs are still running in this session — try again when they finish",
-                        "code": "jobs_running",
-                        "job_ids": [job.id for job in running],
-                    },
-                )
             async with self.extraction_service.deleting_source(
                 session_id
             ) as wound_down:

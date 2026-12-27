@@ -26,6 +26,8 @@ document.head.append(
 	Object.assign(document.createElement('style'), { textContent: 'dialog { display: block }' })
 );
 const job = (patch: Partial<JobRecord> = {}): JobRecord => ({
+	attempt: 1,
+	revision: 0,
 	id: 'job-1',
 	session_id: 'one',
 	kind: 'research',

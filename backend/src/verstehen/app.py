@@ -487,12 +487,6 @@ def create_app(
                         409,
                         "turn_in_flight",
                     )
-                if await jobs_store.running(session_id):
-                    raise GraphRefused(
-                        "Background jobs are still running in this session — try again when they finish",
-                        409,
-                        "jobs_running",
-                    )
 
             async def delete_graph_session(
                 session_id: str, mode: DeleteMode = "delete-nodes"
@@ -714,7 +708,7 @@ def create_app(
                     ):
                         await plugin_service.turn_settled(event.session_id)
 
-            delivery_service.start_watching()
+            delivery_service.start_watching(job_runner.reconcile)
             settled_watcher = asyncio.create_task(watch_settled_turns())
             shutdown.push_async_callback(cancel_task, settled_watcher)
             state.code_mcp = code_mcp = knowledge_mcp_app(
@@ -846,6 +840,7 @@ def create_app(
             allow_origins=["http://localhost"],
             allow_methods=["*"],
             allow_headers=["authorization", "x-verstehen-token", "content-type"],
+            expose_headers=["X-Verstehen-Focus-Client"],
         )
 
     app.include_router(auth_router)

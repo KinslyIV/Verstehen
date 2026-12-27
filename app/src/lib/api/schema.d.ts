@@ -934,6 +934,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/sessions/focus': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Lesson Focus */
+		post: operations['lesson_focus_api_sessions_focus_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/stations': {
 		parameters: {
 			query?: never;
@@ -3230,11 +3247,14 @@ export interface components {
 			/**
 			 * Reason
 			 * @default not_running
-			 * @constant
+			 * @enum {string}
 			 */
-			reason: 'not_running';
+			reason: 'not_running' | 'session_required';
 		};
-		/** JobRecord */
+		/**
+		 * JobRecord
+		 * @description A shared execution projected into one interested conversation.
+		 */
 		JobRecord: {
 			/** Id */
 			id?: string;
@@ -3276,6 +3296,16 @@ export interface components {
 			updated_at?: string;
 			/** Owner Device Id */
 			owner_device_id?: string | null;
+			/**
+			 * Attempt
+			 * @default 1
+			 */
+			attempt: number;
+			/**
+			 * Revision
+			 * @default 0
+			 */
+			revision: number;
 		};
 		/**
 		 * JobUsage
@@ -3317,20 +3347,16 @@ export interface components {
 			 */
 			steps: number;
 		};
-		/** JobsRunning */
-		JobsRunning: {
-			/** Error */
-			error: string;
-			/**
-			 * Code
-			 * @default jobs_running
-			 * @constant
-			 */
-			code: 'jobs_running';
-			/** Job Ids */
-			job_ids: string[];
-		};
 		JsonValue: unknown;
+		/** LessonFocus */
+		LessonFocus: {
+			/** Client */
+			client: string;
+			/** Sequence */
+			sequence: number;
+			/** Session Id */
+			session_id?: string | null;
+		};
 		/**
 		 * LessonReference
 		 * @description A passage of an earlier tutor message the learner quoted into a message.
@@ -8636,8 +8662,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json':
-						components['schemas']['TurnInFlight'] | components['schemas']['JobsRunning'];
+					'application/json': components['schemas']['TurnInFlight'];
 				};
 			};
 			/** @description Validation Error */
@@ -9241,6 +9266,57 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	lesson_focus_api_sessions_focus_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['LessonFocus'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};
@@ -13193,7 +13269,9 @@ export interface operations {
 	};
 	abort_job_api_jobs__job_id__abort_post: {
 		parameters: {
-			query?: never;
+			query?: {
+				session?: string | null;
+			};
 			header?: never;
 			path: {
 				job_id: string;

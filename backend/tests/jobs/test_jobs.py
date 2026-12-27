@@ -26,6 +26,7 @@ from verstehen.jobs.contracts import (
     abort_text,
     steer_text,
 )
+from verstehen.jobs.markers import marker_id
 from verstehen.jobs.runner import JobRunner
 from verstehen.jobs.workers.admission import AdmittedModel, WorkerAdmission
 from verstehen.providers.accounts import AccountsService
@@ -171,6 +172,7 @@ async def stack(
     *,
     seed: bool = True,
     threads: list[SideThread] | None = None,
+    focused: bool = True,
 ):
     script = tmp_path / "script.json"
     script.write_text(json.dumps(replies))
@@ -266,6 +268,8 @@ async def stack(
         session = await sessions_store.create("Test")
         if seed:
             await entries_store.append(session.id, seed_entries())
+        if focused:
+            turn.delivery_service.focus["test"] = (1, session.id)
         try:
             yield Stack(
                 turn,
@@ -406,7 +410,7 @@ def test_result_status_and_pending_delivery_are_saved_together(tmp_path: Path):
     asyncio.run(scenario())
 
 
-def test_only_settled_job_updates_append_their_full_row_to_the_sync_log(
+def test_dispatch_progress_and_terminal_changes_publish_shared_rows(
     tmp_path: Path,
 ):
     async def job_payloads(s: Stack) -> list[dict]:
@@ -419,40 +423,36 @@ def test_only_settled_job_updates_append_their_full_row_to_the_sync_log(
     async def scenario():
         async with stack(tmp_path, []) as s:
             job = await s.jobs.create(s.session_id, "research", "c", {"question": "Q"})
-            assert await s.jobs.update_running(job.id, JobPatch(activity="reading"))
-            assert await job_payloads(s) == []
+            assert await s.jobs.update_running(
+                job.id, JobPatch(activity="reading"), worker=job, publish=False
+            )
+            [dispatch] = await job_payloads(s)
+            assert dispatch["id"] == job.id and dispatch["activity"] == "starting"
+            await s.jobs.publish_progress(job)
             settled = await finished_job(s, "d")
             assert not await s.jobs.update_running(settled.id, JobPatch(activity="x"))
             saved = await s.jobs.get(settled.id)
-            [payload] = await job_payloads(s)
+            _, progress, second_dispatch, payload = await job_payloads(s)
+            assert progress["activity"] == "reading" and progress["revision"] == 1
+            assert second_dispatch["status"] == "running"
             assert saved and payload == {
                 "id": saved.id,
-                "session_id": s.session_id,
                 "kind": "research",
-                "tool_call_id": "d",
                 "input": {"question": "Q"},
                 "status": "done",
                 "activity": "starting",
                 "result": saved.result,
                 "error": None,
                 "delivery_kind": "result",
-                "delivery_status": "pending",
                 "usage": None,
                 "created_at": saved.created_at.isoformat(),
                 "updated_at": saved.updated_at.isoformat(),
                 "owner_device_id": saved.owner_device_id,
+                "attempt": 1,
+                "revision": 1,
             }
             assert [
-                job.id
-                for job in await s.jobs.pending_deliveries(
-                    s.session_id, owner_device_id="other"
-                )
-            ] == []
-            assert [
-                job.id
-                for job in await s.jobs.pending_deliveries(
-                    s.session_id, owner_device_id=saved.owner_device_id
-                )
+                job.id for job in await s.jobs.pending_deliveries(s.session_id)
             ] == [settled.id]
 
     asyncio.run(scenario())
@@ -495,7 +495,7 @@ def test_result_during_running_turn_is_injected_before_next_model_call_and_saved
             entries = await s.entries()
             [marker] = markers(entries)
             job = (await s.jobs.list(s.session_id))[0]
-            assert marker.entry_id == f"steer_{job.id}"
+            assert marker.entry_id == marker_id(job)
             assert (
                 entries[-1].kind == "assistant"
                 and entries.index(marker) == len(entries) - 2
@@ -705,7 +705,7 @@ def test_background_refusal_leaves_result_pending_and_injects_nothing(tmp_path: 
     asyncio.run(scenario())
 
 
-def test_delivered_marker_marks_its_job_delivered_in_the_same_transaction(
+def test_delivery_is_derived_from_the_saved_marker(
     tmp_path: Path,
 ):
     async def scenario():
@@ -844,7 +844,7 @@ def test_stranded_composer_steer_rides_the_next_run(tmp_path: Path):
     asyncio.run(scenario())
 
 
-def test_delete_is_refused_while_a_job_computes_and_removes_jobs_views_and_images(
+def test_delete_unlinks_running_jobs_and_removes_unreferenced_images(
     tmp_path: Path,
 ):
     async def scenario():
@@ -855,10 +855,9 @@ def test_delete_is_refused_while_a_job_computes_and_removes_jobs_views_and_image
             for image_hash in (mine, shared):
                 (images / f"{image_hash}.png").write_bytes(b"x")
             running = await s.jobs.create(s.session_id, "visual", "v", {"brief": "B"})
-            refused = await s.sessions.delete(s.session_id)
-            assert isinstance(refused, Refused) and refused.status == 409
-            assert refused.reason["code"] == "jobs_running"
-            assert refused.reason["job_ids"] == [running.id]
+            active = await s.jobs.create(
+                s.session_id, "visual", "still-running", {"brief": "B"}
+            )
             visual = {"svg": "<svg/>", "image": {"path": "p", "snapshot_id": mine}}
             await s.jobs.update(running.id, JobPatch(status="done", result=visual))
             other = await s.turn.sessions_store.create("Other")
@@ -889,6 +888,7 @@ def test_delete_is_refused_while_a_job_computes_and_removes_jobs_views_and_image
             assert not (images / f"{mine}.png").exists()
             assert (images / f"{shared}.png").exists()
             assert await s.jobs.list(s.session_id) == []
+            assert await s.jobs.get(active.id) is None
             assert await ArtifactViewsStore(s.database).list(s.session_id) == {}
 
     asyncio.run(scenario())
@@ -1061,10 +1061,10 @@ def test_runner_cleans_up_early_cancellation_and_ignores_progress_write_errors(
             s.runner.closing = False
             original_update = store.update
 
-            async def flaky_update(job_id, patch, *, only_if=None):
+            async def flaky_update(job_id, patch, **kwargs):
                 if patch.activity == "researching":
                     raise RuntimeError("transient sqlite busy")
-                return await original_update(job_id, patch, only_if=only_if)
+                return await original_update(job_id, patch, **kwargs)
 
             store.update = flaky_update  # type: ignore[method-assign]
             s.runner.start(job.id)
@@ -1175,5 +1175,106 @@ def test_workers_receive_the_configured_thinking_level(tmp_path: Path):
             assert by_role["demoBuilder"] == {"thinking": "high"}
             assert by_role["visualMaker"] == {"thinking": "low"}
             assert by_role["pdfReader"] == {"thinking": "low"}
+
+    asyncio.run(scenario())
+
+
+def test_unfocused_lesson_wakes_on_activation_without_another_job_change(
+    tmp_path: Path,
+):
+    async def scenario():
+        async with stack(
+            tmp_path, [teacher(text="The result is ready.")], focused=False
+        ) as s:
+            delivery = s.turn.delivery_service
+            await finished_job(s, "demo")
+            await delivery.pump(s.session_id)
+            assert not markers(await s.entries())
+            delivery.focus["connected"] = (0, None)
+            await delivery.set_focus("connected", 2, s.session_id)
+            await delivery.set_focus("connected", 1, None)
+            assert delivery.focused(s.session_id)
+            await s.idle()
+            assert len(markers(await s.entries())) == 1
+            delivery.focus.pop("connected")
+            await finished_job(s, "another")
+            await delivery.pump(s.session_id)
+            assert len(markers(await s.entries())) == 1
+            assert len(await s.jobs.pending_deliveries(s.session_id)) == 1
+
+    asyncio.run(scenario())
+
+
+def test_progress_trails_once_with_the_latest_value_and_old_worker_is_guarded(
+    tmp_path: Path, monkeypatch
+):
+    async def scenario():
+        monkeypatch.setattr("verstehen.jobs.runner.PROGRESS_INTERVAL", 0)
+        async with stack(tmp_path, [], focused=False) as s:
+            release = asyncio.Event()
+            flush = s.runner.flush_progress
+
+            async def trailing(worker: JobRecord) -> None:
+                await release.wait()
+                await flush(worker)
+
+            monkeypatch.setattr(s.runner, "flush_progress", trailing)
+            job = await s.jobs.create(s.session_id, "research", "c", {})
+            s.runner.last_progress[job.id] = asyncio.get_running_loop().time()
+            for activity in ("first", "second", "latest"):
+                assert await s.runner.save_progress(job, JobPatch(activity=activity))
+            release.set()
+            await s.runner.progress[job.id]
+            async with s.database.read() as connection:
+                rows = await connection.execute_fetchall(
+                    "SELECT json_extract(payload, '$.activity') FROM sync_log WHERE entity = 'job' "
+                    "AND entity_id = ? ORDER BY change_seq",
+                    (job.id,),
+                )
+            assert rows == [("starting",), ("latest",)]
+
+            assert job.owner_device_id
+            progressed = await s.jobs.get(job.id)
+            assert progressed is not None
+            assert await s.jobs.advance_attempt(
+                progressed, job.owner_device_id, "recovered"
+            )
+            assert not await s.runner.save_progress(job, JobPatch(activity="stale"))
+            await s.runner.finish(job, ResearchResult(brief=BRIEF))
+            current = await s.jobs.get(job.id)
+            assert current and current.attempt == 2 and current.activity == "recovered"
+            assert current.status == "running" and current.result is None
+
+    asyncio.run(scenario())
+
+
+def test_retry_replays_a_saved_job_delivery_after_the_answer_reply_failed(
+    tmp_path: Path,
+):
+    async def scenario():
+        replies = [
+            teacher(tool_calls=[ASK]),
+            teacher(error="brief outage"),
+            teacher(text="Recovered."),
+        ]
+        async with stack(tmp_path, replies) as s:
+            await start_turn(s)
+            await s.idle()
+            await finished_job(s, "reply")
+            answer = await s.turn.start(s.session_id, ask_answer())
+            assert isinstance(answer, TurnState)
+            await s.idle()
+            before = await s.entries()
+            [marker] = markers(before)
+            assert (
+                isinstance(before[-1], AssistantEntry)
+                and before[-1].stop_reason == "error"
+            )
+            assert await s.jobs.pending_deliveries(s.session_id) == []
+            retry = await s.turn.start(s.session_id, TurnInput(type="retry"))
+            assert isinstance(retry, TurnState)
+            await s.idle()
+            assert markers(await s.entries()) == [marker]
+            assert s.recorder.teacher_texts(-1).count(marker.content) == 1
 
     asyncio.run(scenario())

@@ -7,13 +7,19 @@ from pathlib import Path
 from verstehen.jobs.markers import delivery_marker
 from verstehen.providers.resolve import NO_IMAGES_ERROR
 from verstehen.session.events import Notifications
+from verstehen.session.projection import failed_response_at_end
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry, TurnRun
-from verstehen.store.entries import EntriesStore, Entry, Reference, UserEntry, UserImage
+from verstehen.store.entries import (
+    EntriesStore,
+    Entry,
+    Reference,
+    UserEntry,
+    UserImage,
+)
 from verstehen.store.jobs import JobsStore
 from verstehen.store.rewinds import RewindsStore, unused_id
 from verstehen.store.sessions import SessionsStore
-from verstehen.store.sync import SyncStore
 from verstehen.teaching.files.read import image_blobs_exist
 from verstehen.teaching.phases import handoff_owed
 from verstehen.teaching.practice.state import pending_problem_dismissal_of
@@ -63,6 +69,7 @@ class DeliveryService:
         self.data_dir = data_dir
         self.watcher: asyncio.Task[None] | None = None
         self._held_handoffs: set[str] = set()
+        self.focus: dict[str, tuple[int, str | None]] = {}
 
     def hold_handoff(self, session_id: str) -> None:
         self._held_handoffs.add(session_id)
@@ -70,24 +77,31 @@ class DeliveryService:
     def clear_held_handoff(self, session_id: str) -> None:
         self._held_handoffs.discard(session_id)
 
-    async def _local_device_id(self) -> str:
-        return await SyncStore(self.jobs_store.database).device_id()
+    def focused(self, session_id: str) -> bool:
+        return any(focused == session_id for _, focused in self.focus.values())
+
+    async def set_focus(
+        self, client: str, sequence: int, session_id: str | None
+    ) -> None:
+        current = self.focus.get(client)
+        if current is None or sequence <= current[0]:
+            return
+        self.focus[client] = (sequence, session_id)
+        if session_id is not None:
+            await self.pump(session_id)
 
     async def restore(self, session_id: str) -> None:
         runtime = self.runtimes.get(session_id)
         if runtime.deleted:
             return
-        owner = await self._local_device_id()
-        jobs = await self.jobs_store.pending_deliveries(
-            session_id, owner_device_id=owner
-        )
-        if not jobs:
-            return
         removed = await self.rewinds_store.removed(session_id)
+        jobs = await self.jobs_store.pending_deliveries(session_id)
+        markers = []
         for job in jobs:
             if marker := delivery_marker(job):
                 marker.entry_id = unused_id(marker.entry_id, removed)
-                runtime.delivery.add("job_result", marker)
+                markers.append(marker)
+        runtime.delivery.reconcile_jobs(markers)
 
     async def pump(self, session_id: str) -> None:
         """Queue pending deliveries; start a wake turn when the session is idle and allows it."""
@@ -95,7 +109,7 @@ class DeliveryService:
         if self.runtimes.closing or runtime.deleted:
             return
         await self.restore(session_id)
-        if runtime.delivery.pending_markers():
+        if self.focused(session_id) and runtime.delivery.pending_markers():
             await self._resume(session_id, handoff_only=False)
 
     async def restore_handoff(self, session_id: str) -> None:
@@ -112,8 +126,14 @@ class DeliveryService:
             if (await self.rewinds_store.state(session_id)).awaiting_learner:
                 return
             entries = await self.entries_store.list(session_id)
-            if not handoff_only and pending_problem_dismissal_of(entries) is not None:
-                return
+            if not handoff_only:
+                if (
+                    not self.focused(session_id)
+                    or pending_problem_dismissal_of(entries) is not None
+                ):
+                    return
+                if runtime.failure is not None or failed_response_at_end(entries):
+                    return
             owed = handoff_owed(entries)
             waiting = delivery_waits_for_learner(entries)
             if handoff_only or (owed and not waiting):
@@ -134,9 +154,7 @@ class DeliveryService:
             logger.warning("Wake for session %s refused: %s", session_id, result.reason)
 
     async def pump_all(self) -> None:
-        owner = await self._local_device_id()
-        jobs = await self.jobs_store.unfinished(owner_device_id=owner)
-        for session_id in dict.fromkeys(job.session_id for job in jobs if job.delivery):
+        for session_id in {sid for _, sid in self.focus.values() if sid is not None}:
             await self.pump(session_id)
         for session_id in list(self._held_handoffs):
             await self.restore_handoff(session_id)
@@ -180,19 +198,24 @@ class DeliveryService:
                 )
         return None
 
-    def start_watching(self) -> None:
-        self.watcher = asyncio.create_task(self.watch())
+    def start_watching(self, reconcile_workers: Callable[[], Awaitable[None]]) -> None:
+        self.watcher = asyncio.create_task(self.watch(reconcile_workers))
 
-    async def watch(self) -> None:
+    async def watch(self, reconcile_workers: Callable[[], Awaitable[None]]) -> None:
         async for event in self.notifications.subscribe():
-            if event is None or event.from_sync:
+            if event is None:
                 continue
             ended_compaction = (
                 event.type == "compaction-changed" and event.running is False
             )
-            if ended_compaction or event.type == "chats-changed":
+            if ended_compaction or event.type in ("chats-changed", "jobs-changed"):
                 try:
-                    await self.pump(event.session_id)
+                    if event.type != "compaction-changed":
+                        await reconcile_workers()
+                    if not event.from_sync or event.type == "jobs-changed":
+                        await self.pump(event.session_id)
+                    else:
+                        await self.restore(event.session_id)
                 except Exception:
                     logger.exception("Delivery pump failed for %s", event.session_id)
 

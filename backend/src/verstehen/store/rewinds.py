@@ -13,9 +13,7 @@ from verstehen.store.entries import (
     MarkerEntry,
     ToolCallPart,
     ToolResultEntry,
-    delivered_job_id,
 )
-from verstehen.store.jobs import redeliver
 from verstehen.store.sync_log import (
     append_sync_log,
     record_tombstone,
@@ -30,6 +28,7 @@ class RemovedContent(BaseModel):
     side_threads: list[str] = Field(default_factory=list)
     side_exchanges: list[str] = Field(default_factory=list)
     jobs: list[str] = Field(default_factory=list)
+    job_calls: list[str] = Field(default_factory=list)
 
     def merged(self, other: RemovedContent) -> RemovedContent:
         return RemovedContent(
@@ -127,6 +126,15 @@ async def removal_of(
     ids = [entry.entry_id for entry in discarded]
     kept = [entry for entry in entries if entry.entry_id not in set(ids)]
     calls = _tool_calls(discarded) - _tool_calls(kept)
+    job_calls = {
+        part.tool_call_id
+        for entry in discarded
+        if isinstance(entry, AssistantEntry)
+        for part in entry.parts
+        if isinstance(part, ToolCallPart)
+        and part.tool_name in ("research", "demo", "visual", "pdf")
+        and part.tool_call_id in calls
+    }
     threads = await connection.execute_fetchall(
         "SELECT id FROM side_threads WHERE session_id = ? AND "
         "json_extract(anchor, '$.entry_id') IN (SELECT value FROM json_each(?)) "
@@ -140,8 +148,8 @@ async def removal_of(
         (json.dumps(thread_ids),),
     )
     jobs = await connection.execute_fetchall(
-        "SELECT id FROM jobs WHERE session_id = ? "
-        "AND tool_call_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, id",
+        "SELECT job_id FROM session_jobs WHERE session_id = ? "
+        "AND tool_call_id IN (SELECT value FROM json_each(?)) ORDER BY job_id",
         (session_id, json.dumps(sorted(calls))),
     )
     return RemovedContent(
@@ -149,6 +157,7 @@ async def removal_of(
         side_threads=thread_ids,
         side_exchanges=[row[0] for row in exchanges],
         jobs=[row[0] for row in jobs],
+        job_calls=sorted(job_calls),
     )
 
 
@@ -165,18 +174,15 @@ async def delete_content(
     removed: RemovedContent,
     *,
     origin_device_id: str | None = None,
-    log_sync: bool = False,
 ) -> None:
-    """Delete the ids for good: tombstones stop a late write or an older change restoring them.
-    A surviving job whose delivered result was deleted becomes deliverable again."""
+    """Delete the ids for good. A surviving job can deliver again when its marker goes."""
+    entries = await read_entries(connection, session_id)
     gone = set(removed.entries)
-    redelivered = {
-        job_id
-        for entry in await read_entries(connection, session_id)
-        if entry.entry_id in gone
-        and (job_id := delivered_job_id(entry)) is not None
-        and job_id not in removed.jobs
-    }
+    removed_calls = _tool_calls([entry for entry in entries if entry.entry_id in gone])
+    removed_calls -= _tool_calls(
+        [entry for entry in entries if entry.entry_id not in gone]
+    )
+    removed_calls.update(removed.job_calls)
     for sql, ids in (
         ("DELETE FROM entries WHERE session_id = ? AND entry_id", removed.entries),
         (
@@ -189,16 +195,26 @@ async def delete_content(
             removed.side_exchanges,
         ),
         ("DELETE FROM side_threads WHERE session_id = ? AND id", removed.side_threads),
-        ("DELETE FROM jobs WHERE session_id = ? AND id", removed.jobs),
+        ("DELETE FROM session_jobs WHERE session_id = ? AND job_id", removed.jobs),
     ):
         await connection.execute(
             f"{sql} IN (SELECT value FROM json_each(?))", (session_id, json.dumps(ids))
         )
+    removed_links = await connection.execute_fetchall(
+        "DELETE FROM session_jobs WHERE session_id = ? AND tool_call_id IN "
+        "(SELECT value FROM json_each(?)) RETURNING id",
+        (session_id, json.dumps(sorted(removed_calls))),
+    )
     for entity, ids in (
         ("entry", removed.entries),
         ("side_thread", removed.side_threads),
         ("side_exchange", removed.side_exchanges),
-        ("job", removed.jobs),
+        (
+            "session_job",
+            [f"{session_id}:{job_id}" for job_id in removed.jobs]
+            + [row[0] for row in removed_links],
+        ),
+        ("job_call", [f"{session_id}:{call_id}" for call_id in sorted(removed_calls)]),
     ):
         for entity_id in ids:
             await record_tombstone(
@@ -208,8 +224,6 @@ async def delete_content(
                 origin_device_id=origin_device_id,
             )
     await redact_rewound(connection, session_id)
-    for job_id in sorted(redelivered):
-        await redeliver(connection, job_id, log_sync=log_sync)
 
 
 async def last_entry_id(connection: Connection, session_id: str) -> str | None:
@@ -241,7 +255,7 @@ async def rewind_content(
     connection: Connection, rewind_id: str, session_id: str, removed: RemovedContent
 ) -> None:
     """Delete the content, keep its receipt, and log the rewind as one synced change."""
-    await delete_content(connection, session_id, removed, log_sync=True)
+    await delete_content(connection, session_id, removed)
     rewind = Rewind(
         id=rewind_id,
         session_id=session_id,

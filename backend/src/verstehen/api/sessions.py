@@ -3,6 +3,7 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from datetime import datetime
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -74,11 +75,6 @@ class ModelUnavailable(ApiError):
 
 class TurnInFlight(ApiError):
     code: Literal["turn_in_flight"] = "turn_in_flight"
-
-
-class JobsRunning(ApiError):
-    code: Literal["jobs_running"] = "jobs_running"
-    job_ids: list[str]
 
 
 class RewindInput(BaseModel):
@@ -296,7 +292,7 @@ async def rename_session(
 @router.delete(
     "/api/sessions/{session_id}",
     response_model=Ok,
-    responses={409: {"model": TurnInFlight | JobsRunning}, 503: {"model": ApiError}},
+    responses={409: {"model": TurnInFlight}, 503: {"model": ApiError}},
 )
 async def delete_session(
     session_id: str,
@@ -469,12 +465,42 @@ async def stream_session(session_id: str, session_service: SessionServiceDepende
         }
     },
 )
-async def events(session_service: SessionServiceDependency):
+async def events(
+    session_service: SessionServiceDependency, turn_service: TurnServiceDependency
+):
+    focus = turn_service.delivery_service.focus
+    client = uuid4().hex
+
+    async def frames() -> AsyncGenerator[str]:
+        focus[client] = (0, None)
+        try:
+            async with aclosing(
+                notification_frames(session_service.subscribe())
+            ) as stream:
+                async for frame in stream:
+                    yield frame
+        finally:
+            focus.pop(client, None)
+
     return StreamingResponse(
-        notification_frames(session_service.subscribe()),
+        frames(),
         media_type="text/event-stream",
-        headers=HEADERS,
+        headers={**HEADERS, "X-Verstehen-Focus-Client": client},
     )
+
+
+class LessonFocus(BaseModel):
+    client: str
+    sequence: int = Field(gt=0)
+    session_id: str | None = None
+
+
+@router.post("/api/sessions/focus", response_model=Ok)
+async def lesson_focus(body: LessonFocus, turn_service: TurnServiceDependency):
+    await turn_service.delivery_service.set_focus(
+        body.client, body.sequence, body.session_id
+    )
+    return Ok()
 
 
 async def notification_frames(

@@ -59,7 +59,7 @@ including during active sessions; it does not evict live application state.
 | `settings` | 0001 | key → JSON value, one row per top-level settings field, plus local keys outside the `Settings` model such as `notes_dir` |
 | `sessions`, `entries`, `session_create_requests` | 0002 (model columns in 0003; `kind` widened to `practice` in 0010 and `chat` + `session_create_requests` in 0011) | sessions with their model pick; the entry log (sequence, entry id, kind, JSON payload), deleted with its session; atomic `client_request_id` receipts for idempotent session creation |
 | `usage` | 0003, rebuilt in 0006 | per-call usage by request id, role, and source id; a trigger removes a deleted session's rows |
-| `jobs`, `artifact_views` | 0004 | kind, status, input, result, delivery state, usage; demo/figure inversion |
+| `jobs`, `session_jobs` | 0004, 0009, 0033 | Shared job with one current owner, attempt and revision, plus one link per conversation and tool call. Each link carries cancellation and any migrated delivery without a saved marker. Other deliveries are derived from entries. |
 | `side_threads`, `side_exchanges` | 0005 | side-chat threads per segment and their exchanges |
 | `session_rewinds` | 0029 | one row per rewind: the deleted ids (JSON, no content) and the last surviving entry; deleted with the session |
 | `schema_migrations` | created by the runner | applied migration numbers |
@@ -74,6 +74,11 @@ including during active sessions; it does not evict live application state.
 | `entries` payload | 0022 | an empty migration: `UserEntry.references`, `QuestionAnswer.references` and the `practice-thinking` marker's `details.references` may hold `LessonReference`s, which sync inside entries, so older peers are refused at the handshake |
 | `devices` | 0007 | paired devices (`id`, `name`, `token_hash`, `created_at`, `last_seen_at`, `revoked_at`) |
 | `sync_state`, `sync_log`, `sync_tombstones`, `sync_versions`, `sync_prompt_state` | 0008, 0009 | two-way sync bookmarks (`ssh_user`, `ssh_port`, `server_device_id` added in 0009), changelog, delete tombstones, `server_seq` LWW versions, prompt override hashes; adds `sync_id` to graph ledger tables, `updated_at` to mutable tables, and `owner_device_id` to `jobs` |
+
+Migration 0033 retains old job sync receipts and publishes current job and link rows in the new
+format. Pending jobs stay eligible. Delivered jobs retain their saved markers or a legacy link flag.
+New worker usage is recorded per request with its job and attempt, and attributed to one surviving
+conversation if the original was deleted.
 
 How sync uses these tables is in [sync](sync.md). Migration 0008 also created
 `sync_session_baseline`. Sync no longer reads or writes it; leaving it in place avoids a

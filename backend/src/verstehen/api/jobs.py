@@ -24,7 +24,7 @@ class JobList(BaseModel):
 
 class JobNotRunning(BaseModel):
     ok: Literal[False] = False
-    reason: Literal["not_running"] = "not_running"
+    reason: Literal["not_running", "session_required"] = "not_running"
 
 
 @router.get("/api/jobs", response_model=JobList)
@@ -38,10 +38,12 @@ async def list_jobs(session: str, job_service: JobServiceDependency):
     response_model=Ok,
     responses={409: {"model": JobNotRunning}},
 )
-async def abort_job(job_id: str, job_service: JobServiceDependency):
-    outcome = await job_service.abort(job_id)
+async def abort_job(
+    job_id: str, job_service: JobServiceDependency, session: str | None = None
+):
+    outcome = await job_service.abort(job_id, session)
     if outcome == "not_found":
         return JSONResponse({"ok": False, "reason": "not_found"}, status_code=404)
-    if outcome == "not_running":
-        return JSONResponse({"ok": False, "reason": "not_running"}, status_code=409)
+    if outcome in ("not_running", "session_required"):
+        return JSONResponse({"ok": False, "reason": outcome}, status_code=409)
     return Ok()

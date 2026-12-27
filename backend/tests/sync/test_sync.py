@@ -53,6 +53,7 @@ from verstehen.store.side_chats import (
 from verstehen.store.sync import (
     InvalidSyncPayloadError,
     SyncChange,
+    SyncStore,
     validate_inbound_change,
 )
 from verstehen.store.usage import UsageRecord, UsageStore
@@ -62,7 +63,7 @@ from verstehen.teaching.practice.state import new_thinking_message
 
 
 @asynccontextmanager
-async def two_backends(tmp_path: Path):
+async def two_backends(tmp_path: Path, *, scripts: tuple[Path, Path] | None = None):
     """Spin up a real server FastAPI app and laptop FastAPI app wired via ASGITransport."""
     server_dir = tmp_path / "server"
     laptop_dir = tmp_path / "laptop"
@@ -70,9 +71,20 @@ async def two_backends(tmp_path: Path):
     laptop_dir.mkdir()
 
     server_app = create_app(
-        Settings(data_dir=server_dir, server=True, host="127.0.0.1")
+        Settings(
+            data_dir=server_dir,
+            server=True,
+            host="127.0.0.1",
+            fake_model_script=scripts[0] if scripts else None,
+        )
     )
-    laptop_app = create_app(Settings(data_dir=laptop_dir, server=False))
+    laptop_app = create_app(
+        Settings(
+            data_dir=laptop_dir,
+            server=False,
+            fake_model_script=scripts[1] if scripts else None,
+        )
+    )
 
     async with server_app.router.lifespan_context(server_app):
         async with laptop_app.router.lifespan_context(laptop_app):
@@ -140,8 +152,19 @@ def test_two_way_sync_all_entities_images_and_prompts(tmp_path: Path):
                     status="done",
                     activity="done",
                     result={"summary": "found it"},
-                    delivery=JobDelivery(kind="result", status="delivered"),
+                    delivery=JobDelivery(kind="result", status="pending"),
                 ),
+            )
+
+            await l_entries.append(
+                session.id,
+                [
+                    MarkerEntry(
+                        marker_type="subagent-steer",
+                        content="found it",
+                        details={"job_id": done_job.id},
+                    )
+                ],
             )
 
             await l_usage.append(
@@ -213,13 +236,15 @@ def test_two_way_sync_all_entities_images_and_prompts(tmp_path: Path):
             synced_chat = await s_sessions.get(chat_session.id)
             assert synced_chat is not None
             assert (synced_chat.title, synced_chat.kind) == ("General Chat", "chat")
-            assert len(await s_entries.list(session.id)) == 2
+            assert len(await s_entries.list(session.id)) == 3
             assert (await s_views.list(session.id)) == {tool_entry.entry_id: True}
             assert len(await s_side.list(session.id)) == 1
             assert len((await s_side.list(session.id))[0].messages) == 1
 
-            # Running job must NOT sync; settled job MUST sync with laptop owner_device_id.
-            assert await s_jobs.get(running_job.id) is None
+            # Both running and settled jobs retain the laptop execution owner.
+            synced_running = await s_jobs.get(running_job.id)
+            assert synced_running is not None and synced_running.status == "running"
+            assert synced_running.owner_device_id == running_job.owner_device_id
             synced_job = await s_jobs.get(done_job.id)
             assert synced_job is not None
             assert synced_job.status == "done"
@@ -280,7 +305,7 @@ def test_two_way_sync_all_entities_images_and_prompts(tmp_path: Path):
             updated_session = await l_sessions.get(session.id)
             assert updated_session is not None
             assert updated_session.title == "Quantum Mechanics II"
-            assert len(await l_entries.list(session.id)) == 4
+            assert len(await l_entries.list(session.id)) == 5
             assert (
                 laptop_app.state.data_dir / "images" / f"{srv_img_sha}.jpeg"
             ).read_bytes() == srv_img_bytes
@@ -530,7 +555,7 @@ def test_offline_same_session_divergence_forks_laptop_copy(tmp_path: Path):
     asyncio.run(run())
 
 
-def test_job_recovery_and_delivery_ignore_other_device_jobs_and_from_sync_notifications(
+def test_synced_jobs_can_deliver_locally_without_becoming_local_execution(
     tmp_path: Path,
 ):
     async def run() -> None:
@@ -552,19 +577,14 @@ def test_job_recovery_and_delivery_ignore_other_device_jobs_and_from_sync_notifi
             )
             await laptop_app.state.sync_service.sync_now()
 
-            # Laptop received the settled job, but owned by server device -> laptop sweep/delivery ignores it.
+            # A received result belongs to the lesson even though the other backend ran it.
             l_jobs = JobsStore(laptop_app.state.database)
             synced = await l_jobs.get(job.id)
             assert synced is not None
             laptop_device_id = await laptop_app.state.sync_store.device_id()
             assert synced.owner_device_id != laptop_device_id
             assert await l_jobs.unfinished(owner_device_id=laptop_device_id) == []
-            assert (
-                await l_jobs.pending_deliveries(
-                    session.id, owner_device_id=laptop_device_id
-                )
-                == []
-            )
+            assert await l_jobs.pending_deliveries(session.id) == [synced]
 
             # Notification with from_sync=True does not serialize from_sync into SSE JSON.
             notif = Notification(
@@ -1134,7 +1154,8 @@ def test_round2_prompt_replay_recreated_position_visual_blob_and_ownership(
                         "result": visual_result.model_dump(mode="json"),
                         "error": None,
                         "delivery_kind": "result",
-                        "delivery_status": "delivered",
+                        "attempt": 1,
+                        "revision": 1,
                         "usage": None,
                         "created_at": "2026-11-22T00:00:00Z",
                         "updated_at": "2026-11-22T00:00:00Z",
@@ -2055,5 +2076,167 @@ def test_folder_instructions_sync_both_ways(tmp_path: Path):
                 "Physics",
                 None,
             )
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("laptop_owns", [True, False])
+def test_answer_delivers_synced_demo_after_the_owner_stops(
+    tmp_path: Path, laptop_owns: bool
+):
+    from backend.tests.jobs.test_jobs import ASK, ask_answer, markers, seed_entries
+    from verstehen.session.turns import TurnInput, TurnState
+
+    async def run() -> None:
+        question_script, answer_script = (
+            tmp_path / "question.json",
+            tmp_path / "answer.json",
+        )
+        question_script.write_text(
+            json.dumps([{"role": "teacher", "tool_calls": [ASK]}])
+        )
+        answer_script.write_text(
+            json.dumps([{"role": "teacher", "text": "Now explore the synced demo."}])
+        )
+        scripts = (
+            (answer_script, question_script)
+            if laptop_owns
+            else (question_script, answer_script)
+        )
+        async with two_backends(tmp_path, scripts=scripts) as (server, laptop, token):
+            owner, receiver = (laptop, server) if laptop_owns else (server, laptop)
+            await laptop.state.sync_service.configure("http://server.local", token)
+            pick = ModelPick(account="fake", model="fake")
+            for peer in (owner, receiver):
+                await SettingsStore(peer.state.database).write(
+                    AppSettings(models=ModelSlots(strong=pick, cheap=pick, vision=pick))
+                )
+            session = await SessionsStore(owner.state.database).create(
+                "Cross-device demo"
+            )
+            entries = EntriesStore(owner.state.database)
+            await entries.append(session.id, seed_entries())
+            owner_turn = owner.state.turn_service
+            turn = await owner_turn.start(
+                session.id, TurnInput(type="text", text="Show me")
+            )
+            assert isinstance(turn, TurnState) and turn.run and turn.run.task
+            await turn.run.task
+
+            owner_jobs = JobsStore(owner.state.database)
+            job = await owner_jobs.create(
+                session.id, "demo", "demo-call", {"title": "Slope"}
+            )
+            state = await laptop.state.sync_service.sync_now()
+            assert state.status == "idle", state.last_error
+            receiver_jobs = JobsStore(receiver.state.database)
+            remote = await receiver_jobs.get(job.id)
+            assert remote and remote.status == "running"
+            await receiver.state.job_service.sweep()
+            assert not receiver.state.rewind_service.job_runner.is_live(job.id)
+            assert await owner_jobs.update_running(
+                job.id,
+                JobPatch(
+                    status="done",
+                    result={"title": "Slope", "html": "<button>Run</button>"},
+                    delivery=JobDelivery(kind="result", status="pending"),
+                ),
+                worker=job,
+            )
+            state = await laptop.state.sync_service.sync_now()
+            assert state.status == "idle", state.last_error
+            await owner.state.rewind_service.job_runner.close()
+            await owner.state.turn_service.delivery_service.close()
+            pending = await receiver_jobs.pending_deliveries(session.id)
+            assert [record.id for record in pending] == [job.id]
+
+            receiver_turn = receiver.state.turn_service
+            receiver_entries = EntriesStore(receiver.state.database)
+            assert markers(await receiver_entries.list(session.id)) == []
+            # The receiver has never opened the lesson or fetched a completed job list.
+            # The answer must restore the synced result before its first model request.
+            turn = await receiver_turn.start(session.id, ask_answer())
+            assert isinstance(turn, TurnState) and turn.run and turn.run.task
+            await turn.run.task
+            saved = await receiver_entries.list(session.id)
+            [marker] = markers(saved)
+            assert (
+                isinstance(marker.details, dict) and marker.details["job_id"] == job.id
+            )
+            assert (
+                isinstance(saved[-3], ToolResultEntry)
+                and saved[-3].tool_call_id == "ask-1"
+            )
+            assert saved[-2] == marker
+            assert isinstance(saved[-1], AssistantEntry)
+            assert saved[-1].parts == [TextPart(text="Now explore the synced demo.")]
+            assert await receiver_jobs.pending_deliveries(session.id) == []
+            await laptop.state.sync_service.sync_now()
+            await laptop.state.sync_service.sync_now()
+            assert len(markers(await receiver_entries.list(session.id))) == 1
+
+    asyncio.run(run())
+
+
+def test_shared_job_migration_preserves_delivery_and_sync_receipts(tmp_path: Path):
+    import shutil
+
+    from verstehen.store.database import open_database
+    from verstehen.store.migrate import MIGRATIONS, migrate
+
+    async def run() -> None:
+        previous = tmp_path / "previous"
+        previous.mkdir()
+        for migration in MIGRATIONS.glob("*.sql"):
+            if int(migration.name[:4]) < 33:
+                shutil.copyfile(migration, previous / migration.name)
+        async with open_database(tmp_path / "upgrade.db") as database:
+            await migrate(database, previous)
+            session = await SessionsStore(database).create("Migrated")
+            entry = MarkerEntry(
+                marker_type="subagent-steer",
+                content="Legacy result",
+                details={"job_id": "marked"},
+            )
+            await EntriesStore(database).append(session.id, [entry])
+            async with database.transaction() as connection:
+                await connection.executemany(
+                    "INSERT INTO jobs (id, session_id, kind, tool_call_id, input, status, "
+                    "activity, result, delivery_kind, delivery_status, created_at, updated_at) "
+                    "VALUES (?, ?, 'research', ?, '{}', 'done', 'finished', "
+                    "'{\"brief\":\"old result\"}', 'result', ?, '2026-01-01', '2026-01-01')",
+                    [
+                        (job, session.id, job, status)
+                        for job, status in (
+                            ("marked", "delivered"),
+                            ("exception", "delivered"),
+                            ("pending", "pending"),
+                        )
+                    ],
+                )
+                await connection.execute(
+                    "INSERT INTO sync_log (entity, op, entity_id, session_id, payload, "
+                    "origin_device_id, origin_seq, created_at) "
+                    "VALUES ('job', 'upsert', 'marked', ?, '{}', 'previous-device', 4, '2026-01-01')",
+                    (session.id,),
+                )
+            await migrate(database)
+            await migrate(database)
+            jobs = JobsStore(database)
+            assert [job.id for job in await jobs.pending_deliveries(session.id)] == [
+                "pending"
+            ]
+            marked = await jobs.get("marked", session.id)
+            assert marked and marked.delivery and marked.delivery.status == "delivered"
+            sync = SyncStore(database)
+            history, latest, _ = await sync.list_changes_since(0)
+            assert "legacy_job" not in {change.entity for change in history}
+            assert len([change for change in history if change.entity == "job"]) == 3
+            assert (
+                len([change for change in history if change.entity == "session_job"])
+                == 3
+            )
+            [receipt] = await sync.list_accepted("previous-device", 0, latest)
+            assert receipt.origin_seq == 4
 
     asyncio.run(run())

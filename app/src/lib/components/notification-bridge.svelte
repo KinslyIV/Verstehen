@@ -3,6 +3,7 @@
 	import { streamNotifications, type Notification } from '#lib/api/client.js';
 	import { live } from '#lib/api/live.svelte.js';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
+	import { lessonFocus } from '#lib/session/focus.js';
 	import { isLeaving } from '#lib/session/leaving-sessions.js';
 
 	const announce = (name: string, detail?: unknown) =>
@@ -45,14 +46,20 @@
 		const lifetime = new AbortController();
 		let initial = true;
 		void live.follow(
-			(signal, opened) =>
-				streamNotifications(relay, signal, () => {
-					const first = initial;
-					initial = false;
-					opened();
-					announce('verstehen:session-list-changed', '');
-					if (first) void plugins.sync();
-				}),
+			async (signal, opened) => {
+				try {
+					await streamNotifications(relay, signal, (client) => {
+						lessonFocus.connect(client);
+						const first = initial;
+						initial = false;
+						opened();
+						announce('verstehen:session-list-changed', '');
+						if (first) void plugins.sync();
+					});
+				} finally {
+					lessonFocus.connect(undefined);
+				}
+			},
 			refetchAll,
 			lifetime.signal
 		);

@@ -465,9 +465,12 @@ class SyncService:
         queued = self._deferred.get(session_id)
         if not queued:
             return 0
+        linked = await self.sync_store.job_sessions(queued)
         async with (
             self._prompt_lock,
-            lock_sync_sessions(self.runtimes, {session_id}) as busy,
+            lock_sync_sessions(
+                self.runtimes, {session_id}.union(*linked.values())
+            ) as busy,
         ):
             if busy:
                 return 0
@@ -588,6 +591,8 @@ class SyncService:
                 session_ids = {
                     c.session_id for c in changes if c.session_id is not None
                 }
+                linked = await self.sync_store.job_sessions(changes)
+                session_ids = session_ids.union(*linked.values())
                 async with (
                     self._prompt_lock,
                     lock_sync_sessions(self.runtimes, session_ids) as busy,
@@ -601,6 +606,9 @@ class SyncService:
                         ready: list[SyncChange] = []
                         for change in changes:
                             sid = change.session_id
+                            if change.entity == "job":
+                                blocked = linked.get(change.entity_id, set()) & waiting
+                                sid = min(blocked, default=None)
                             if sid is not None and sid in waiting:
                                 deferred.setdefault(sid, []).append(change)
                             else:

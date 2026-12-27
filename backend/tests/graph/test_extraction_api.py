@@ -43,7 +43,9 @@ def test_session_delete_applies_trace_mode_and_removes_coverage(tmp_path: Path, 
         assert len(nodes) == (1 if mode == "preserve-graph" else 0)
 
 
-def test_delete_refuses_turn_job_and_extraction_wind_down(tmp_path: Path, monkeypatch):
+def test_delete_refuses_turn_and_extraction_wind_down_and_unlinks_running_jobs(
+    tmp_path: Path, monkeypatch
+):
     app = create_app(Settings(tmp_path))
     with TestClient(app, headers={"host": "localhost"}) as client:
         session = client.post("/api/sessions", json={}).json()["id"]
@@ -61,9 +63,7 @@ def test_delete_refuses_turn_job_and_extraction_wind_down(tmp_path: Path, monkey
 
         assert client.portal is not None
         client.portal.call(job)
-        assert (
-            client.delete(f"/api/sessions/{session}").json()["code"] == "jobs_running"
-        )
+        assert client.delete(f"/api/sessions/{session}").status_code == 200
         other = client.post("/api/sessions", json={}).json()["id"]
 
         @asynccontextmanager

@@ -26,7 +26,7 @@ SESSION_OWNED_ENTITIES = frozenset(
         "entry",
         "side_thread",
         "side_exchange",
-        "job",
+        "session_job",
         "artifact_view",
         "rewind",
     }
@@ -34,7 +34,7 @@ SESSION_OWNED_ENTITIES = frozenset(
 
 REWOUND_SYNC_LOG_PREDICATE = (
     "(sync_log.entity IN "
-    "('entry', 'side_thread', 'side_exchange', 'job', 'artifact_view') "
+    "('entry', 'side_thread', 'side_exchange', 'session_job', 'artifact_view') "
     "AND EXISTS (SELECT 1 FROM sync_tombstones t WHERE "
     "(t.entity = CASE sync_log.entity WHEN 'artifact_view' THEN 'entry' ELSE sync_log.entity END "
     "AND t.entity_id = sync_log.entity_id) "
@@ -44,8 +44,8 @@ REWOUND_SYNC_LOG_PREDICATE = (
 """SQL that matches the stored changes of content a rewind deleted."""
 
 ACTIVE_SYNC_LOG_PREDICATE = (
-    "NOT (sync_log.entity IN "
-    "('session', 'entry', 'side_thread', 'side_exchange', 'job', 'artifact_view', 'rewind') "
+    "sync_log.entity != 'legacy_job' AND NOT (sync_log.entity IN "
+    "('session', 'entry', 'side_thread', 'side_exchange', 'session_job', 'artifact_view', 'rewind') "
     "AND NOT (sync_log.entity = 'session' AND sync_log.op = 'delete') "
     "AND sync_log.session_id IS NOT NULL "
     "AND EXISTS (SELECT 1 FROM sync_tombstones t "

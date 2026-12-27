@@ -361,7 +361,6 @@ def test_migration_0010_rebuilds_sessions_with_fk_off_and_preserves_children_and
                     assert await cur.fetchall() == []
                 for child_table in (
                     "entries",
-                    "jobs",
                     "artifact_views",
                     "side_threads",
                 ):
@@ -370,10 +369,16 @@ def test_migration_0010_rebuilds_sessions_with_fk_off_and_preserves_children_and
                     ) as cur:
                         fk_rows = await cur.fetchall()
                         assert [row[2] for row in fk_rows] == ["sessions"]
+                async with conn.execute("PRAGMA foreign_key_list(session_jobs)") as cur:
+                    assert {row[2] for row in await cur.fetchall()} == {
+                        "sessions",
+                        "jobs",
+                    }
                 for table in (
                     "sessions",
                     "entries",
                     "jobs",
+                    "session_jobs",
                     "artifact_views",
                     "side_threads",
                     "usage",
@@ -407,7 +412,7 @@ def test_migration_0010_rebuilds_sessions_with_fk_off_and_preserves_children_and
             async with database.read() as conn:
                 for table in (
                     "entries",
-                    "jobs",
+                    "session_jobs",
                     "artifact_views",
                     "side_threads",
                     "usage",
@@ -415,6 +420,9 @@ def test_migration_0010_rebuilds_sessions_with_fk_off_and_preserves_children_and
                     async with conn.execute(f"SELECT COUNT(*) FROM {table}") as cur:
                         row = await cur.fetchone()
                         assert row is not None and row[0] == 0
+
+                async with conn.execute("SELECT id FROM jobs") as cur:
+                    assert await cur.fetchall() == [("j_1",)]
 
             with pytest.raises(RuntimeError, match="Foreign key check failed"):
                 async with database.transaction(foreign_keys=False) as conn:

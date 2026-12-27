@@ -42,6 +42,11 @@ class Session(BaseModel):
         )
 
 
+SYNC_PEERS = (
+    "(EXISTS (SELECT 1 FROM sync_state WHERE server_url IS NOT NULL) "
+    "OR EXISTS (SELECT 1 FROM devices WHERE revoked_at IS NULL))"
+)
+
 IMAGE_HASH = re.compile(r"[0-9a-f]{64}")
 
 
@@ -284,7 +289,8 @@ class SessionsStore:
             self.database.read() as connection,
             connection.execute(
                 "SELECT payload FROM entries "
-                "UNION ALL SELECT result FROM jobs WHERE result IS NOT NULL "
+                "UNION ALL SELECT result FROM jobs j WHERE result IS NOT NULL "
+                f"AND ({SYNC_PEERS} OR EXISTS (SELECT 1 FROM session_jobs WHERE job_id = j.id)) "
                 "UNION ALL SELECT images FROM side_exchanges"
             ) as cursor,
         ):
@@ -305,7 +311,8 @@ async def find_unreferenced_image_hashes(
 ) -> set[str]:
     async with connection.execute(
         "SELECT payload FROM entries WHERE session_id = ? "
-        "UNION ALL SELECT result FROM jobs WHERE session_id = ? AND result IS NOT NULL "
+        "UNION ALL SELECT j.result FROM jobs j JOIN session_jobs l ON l.job_id = j.id "
+        "WHERE l.session_id = ? AND j.result IS NOT NULL "
         "UNION ALL SELECT e.images FROM side_exchanges e "
         "JOIN side_threads t ON t.id = e.thread_id WHERE t.session_id = ?",
         (session_id, session_id, session_id),
@@ -315,13 +322,16 @@ async def find_unreferenced_image_hashes(
     for image_hash in mentioned:
         async with connection.execute(
             "SELECT 1 FROM entries WHERE session_id != ? AND payload LIKE ? "
-            "UNION ALL SELECT 1 FROM jobs WHERE session_id != ? AND result LIKE ? "
+            "UNION ALL SELECT 1 FROM jobs j JOIN session_jobs l ON l.job_id = j.id "
+            "WHERE l.session_id != ? AND j.result LIKE ? "
+            f"UNION ALL SELECT 1 FROM jobs WHERE result LIKE ? AND {SYNC_PEERS} "
             "UNION ALL SELECT 1 FROM side_exchanges e JOIN side_threads t ON t.id = e.thread_id "
             "WHERE t.session_id != ? AND e.images LIKE ? LIMIT 1",
             (
                 session_id,
                 f"%{image_hash}%",
                 session_id,
+                f"%{image_hash}%",
                 f"%{image_hash}%",
                 session_id,
                 f"%{image_hash}%",

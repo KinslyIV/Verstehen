@@ -156,9 +156,13 @@ async def sync_push(
 
     try:
         push = InboundPush(body.changes)
+        job_sessions = await sync_store.job_sessions(push.changes)
+        linked_sessions = set().union(*job_sessions.values())
         async with (
             prompt_lock,
-            lock_sync_sessions(runtimes, push.session_ids) as busy_sessions,
+            lock_sync_sessions(
+                runtimes, push.session_ids | linked_sessions
+            ) as busy_sessions,
             rewind_service.receiving(
                 [c for c in push.changes if c.session_id not in busy_sessions]
             ) as winding_down,
@@ -168,7 +172,16 @@ async def sync_push(
             tombstoned = await sync_store.tombstoned_sessions(push.session_ids)
             applicable = _applicable_changes(push.changes, tombstoned, busy_sessions)
             image_refs = extract_image_refs(applicable, data_dir)
-            async with request.app.state.images_lock if image_refs else nullcontext():
+            affects_jobs = any(
+                change.entity in ("job", "session_job", "rewind")
+                or (change.entity == "session" and change.op == "delete")
+                for change in applicable
+            )
+            async with (
+                request.app.state.images_lock
+                if image_refs or affects_jobs
+                else nullcontext()
+            ):
                 if image_refs:
                     missing = await asyncio.to_thread(
                         missing_local_images, data_dir, image_refs

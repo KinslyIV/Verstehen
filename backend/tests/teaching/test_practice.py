@@ -6,6 +6,7 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from backend.tests.session.test_turns import completed, scripted, turn_service_context
+from verstehen.jobs.markers import marker_id
 from verstehen.session.cause import is_background_cause
 from verstehen.session.projection import to_llm_messages
 from verstehen.session.results import Refused
@@ -20,6 +21,7 @@ from verstehen.store.entries import (
     UserEntry,
 )
 from verstehen.store.graph import GraphNode, ProvenancePoint
+from verstehen.store.jobs import JobDelivery, JobPatch
 from verstehen.teaching.practice.healing import (
     heal_encoded_arguments,
     resolve_target_id,
@@ -708,6 +710,19 @@ def test_continue_after_a_pose_wakes_nothing(tmp_path: Path):
     asyncio.run(scenario())
 
 
+async def finish_research(service: TurnService, session_id: str) -> str:
+    job = await service.jobs_store.create(session_id, "research", "research-call", {})
+    await service.jobs_store.update(
+        job.id,
+        JobPatch(
+            status="done",
+            result={"brief": "Research finished."},
+            delivery=JobDelivery(kind="result", status="pending"),
+        ),
+    )
+    return marker_id(job)
+
+
 def test_job_wake_is_not_blocked_by_an_active_problem(tmp_path: Path):
     async def scenario():
         model, requests = scripted_stream(
@@ -716,21 +731,16 @@ def test_job_wake_is_not_blocked_by_an_active_problem(tmp_path: Path):
         async with turn_service_context(tmp_path, model) as (service, _):
             session_id = await practice_session(service)
             await run_turn(service, session_id, text_input())
-            marker = MarkerEntry(
-                entry_id="steer_job1",
-                marker_type="subagent-steer",
-                content="Research finished.",
-                details={},
-            )
+            marker = await finish_research(service, session_id)
+            service.delivery_service.focus["open-practice"] = (1, session_id)
             runtime = service.runtimes.get(session_id)
-            runtime.delivery.add("job_result", marker)
             await service.delivery_service.pump(session_id)
             assert runtime.run is not None
             await completed(runtime.run)
             assert len(requests) == 2
             entries = await service.entries_store.list(session_id)
             assert active_problem_of(entries) is not None
-            assert "steer_job1" in [e.entry_id for e in entries]
+            assert marker in [e.entry_id for e in entries]
 
     asyncio.run(scenario())
 
@@ -744,14 +754,9 @@ def test_job_result_waits_for_the_learner_after_a_problem_dismissal(tmp_path: Pa
             session_id = await practice_session(service)
             await run_turn(service, session_id, text_input())
             await service.dismiss(session_id, DismissInput(problem_call_id="p1"))
-            marker = MarkerEntry(
-                entry_id="steer_job1",
-                marker_type="subagent-steer",
-                content="Research finished.",
-                details={},
-            )
+            marker = await finish_research(service, session_id)
+            service.delivery_service.focus["open-practice"] = (1, session_id)
             runtime = service.runtimes.get(session_id)
-            runtime.delivery.add("job_result", marker)
             await service.delivery_service.pump(session_id)
             assert runtime.run is None and len(requests) == 1
             refused = await service.start(session_id, TurnInput(type="steers"))
@@ -762,7 +767,7 @@ def test_job_result_waits_for_the_learner_after_a_problem_dismissal(tmp_path: Pa
             assert pending_problem_dismissal_of(entries) is None
             ids = [e.entry_id for e in entries]
             assert "call_conc_p1" in [getattr(e, "tool_call_id", None) for e in entries]
-            assert "steer_job1" in ids
+            assert marker in ids
 
     asyncio.run(scenario())
 

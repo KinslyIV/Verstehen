@@ -483,13 +483,10 @@ stale grade.
 
 ## Decided, not yet implemented
 
-**[Cross-device jobs](plans/cross-device-jobs.md).** Keep execution and recovery on the
-originating backend until an explicit restart. Derive delivery separately in each
-conversation from its saved markers. A focused learner can receive a synced result
-offline without a server claim. Concurrent offline teaching can still produce a
-Laptop copy. Forks share execution and usage, with independent cancellation and rewind.
-Mapped folders grant global read on both machines and trust matching relative paths.
-Only the laptop manages these grants. Temporary replacement sources stay local to the job.
+**[Cross-device jobs](plans/cross-device-jobs.md), recovery and files.** Explicit cross-device
+restart checks reachability and progress and reuses the same job. Mapped folders grant global read on
+both machines and trust matching relative paths. Only the laptop manages these grants. Temporary
+replacement sources stay local to the job.
 
 **Session files & document viewer, Step 2 (visual PDF snipping):**
 
@@ -512,9 +509,9 @@ Only the laptop manages these grants. Temporary replacement sources stay local t
 - **No subscription staging.** Background consent is asked before automatic input is added. Automatic
   input is saved before dispatch; if the request fails, a Retry delivers it once. LH stages and
   retries as foreground instead.
-- **Wakes** are triggered by events (settled turn, finished job, any session change, finished
-  compaction, settings save, jobs poll). A pending delivery shares an owed probe handoff's wake
-  when its background policy allows it. Signing in is not a trigger.
+- **Job wakes** require a visible, focused lesson and use activation and existing change events.
+  Probe handoff recovery retains its existing triggers. The answer turn and other active turns may
+  accept job input even when their client loses focus.
 - **The compaction marker is appended** at the end of the log, with `last_summarized_entry_id`;
   readers of a session's tail skip it (Retry still stops at it). LH inserts it in place.
 - **No "include reasoning" compaction switch.** Same-model ChatGPT replies with signed thinking,
@@ -610,6 +607,12 @@ Only the laptop manages these grants. Temporary replacement sources stay local t
   NULL. Side threads anchor only to an entry (`anchor_message_id`).
 
 ### Background jobs
+
+- **Shared execution, independent delivery.** Laptop and server sync one logical job and its
+  current attempt. Conflict copies share execution and usage through independent session links.
+  Cancellation and rewind affect the relevant link. Saved lesson markers determine whether a
+  result still needs delivery. LearnHarness has no cross-device execution or focus gate.
+
 
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
   error belongs to the attempt that failed. This avoids attributing an old error to a retry.

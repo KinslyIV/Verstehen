@@ -895,3 +895,168 @@ def test_the_server_decision_on_a_card_wins_over_an_unpushed_one(tmp_path: Path)
             assert isinstance(last, MarkerEntry) and last.content == "applied"
 
     asyncio.run(run())
+
+
+def test_conflict_copy_shares_execution_but_cancels_and_rewinds_independently(
+    tmp_path: Path,
+):
+    from verstehen.store.usage import UsageRecord, UsageStore
+
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, _ = await lesson(laptop, "Start")
+            jobs = JobsStore(laptop.database)
+            dispatch = AssistantEntry(
+                parts=[
+                    ToolCallPart(
+                        tool_call_id="job-call", tool_name="research", arguments={}
+                    )
+                ]
+            )
+            await laptop.entries.append(sid, [dispatch])
+            job = await jobs.create(sid, "research", "job-call", {})
+            await sync_cycle(laptop, server)
+
+            await add(laptop, sid, "Laptop continuation")
+            await add(server, sid, "Server continuation")
+            await sync_cycle(laptop, server)
+            [copy] = [
+                session for session in await laptop.sessions.list() if session.id != sid
+            ]
+            assert (await jobs.list(copy.id))[0].id == job.id
+
+            original = await jobs.get(job.id, sid)
+            assert original and await jobs.cancel(original)
+            assert (await jobs.list(sid))[0].activity == "aborted"
+            assert (await jobs.list(copy.id))[0].status == "running"
+            await UsageStore(laptop.database).append(
+                UsageRecord(
+                    request_id="recorded-attempt-step",
+                    session_id=sid,
+                    role="researcher",
+                    account="fake",
+                    model="fake",
+                    input_tokens=7,
+                    output_tokens=2,
+                    cache_read_tokens=0,
+                    cache_write_tokens=0,
+                    reasoning_tokens=0,
+                    job_id=job.id,
+                    job_attempt=job.attempt,
+                )
+            )
+            assert await jobs.update_running(
+                job.id,
+                JobPatch(
+                    status="done",
+                    result={"brief": "Shared result"},
+                    delivery=JobDelivery(kind="result", status="pending"),
+                ),
+                worker=job,
+            )
+            await sync_cycle(laptop, server)
+
+            remote_jobs = JobsStore(server.database)
+            assert (await remote_jobs.pending_deliveries(copy.id))[0].result == {
+                "brief": "Shared result"
+            }
+            cancelled = (await remote_jobs.pending_deliveries(sid))[0]
+            assert cancelled.delivery and cancelled.delivery.kind == "abort"
+            assert len(await UsageStore(server.database).list(sid)) == 1
+            assert await UsageStore(server.database).list(copy.id) == []
+
+            assert await laptop.sessions.delete(sid)
+            await sync_cycle(laptop, server)
+            assert len(await UsageStore(server.database).list(copy.id)) == 1
+            assert await remote_jobs.get(job.id, sid) is None
+            assert (await remote_jobs.list(copy.id))[0].status == "done"
+
+            copied_dispatch = next(
+                entry
+                for entry in await laptop.entries.list(copy.id)
+                if isinstance(entry, AssistantEntry)
+            )
+            await rewind(laptop, copy.id, copied_dispatch.entry_id, "copy-rewind")
+            await sync_cycle(laptop, server)
+            assert await remote_jobs.list(copy.id) == []
+
+    asyncio.run(run())
+
+
+def test_stale_synced_progress_and_terminal_results_cannot_replace_the_new_attempt(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, _ = await lesson(laptop, "Start")
+            local_jobs = JobsStore(laptop.database)
+            remote_jobs = JobsStore(server.database)
+            job = await local_jobs.create(sid, "research", "job-call", {})
+            await sync_cycle(laptop, server)
+            server_id = await server.sync.device_id()
+            assert await remote_jobs.advance_attempt(job, server_id, "replacement")
+            assert await remote_jobs.update_running(
+                job.id,
+                JobPatch(
+                    status="error",
+                    activity="replacement failed",
+                    error="failed",
+                    delivery=JobDelivery(kind="failure", status="pending"),
+                ),
+            )
+            assert await local_jobs.update_running(
+                job.id, JobPatch(activity="stale progress"), worker=job
+            )
+            assert await local_jobs.update_running(
+                job.id,
+                JobPatch(status="done", result={"brief": "Old result"}),
+                worker=job,
+            )
+            # Push first to exercise stale writes against a replacement already on the server.
+            await push(laptop, server)
+            await pull(laptop, server)
+            for jobs in (local_jobs, remote_jobs):
+                saved = await jobs.get(job.id)
+                assert (
+                    saved and saved.attempt == 2 and saved.owner_device_id == server_id
+                )
+                assert (
+                    saved.status == "error" and saved.activity == "replacement failed"
+                )
+                assert saved.result is None
+
+    asyncio.run(run())
+
+
+def test_a_rewound_dispatch_rejects_a_job_link_the_rewinding_peer_never_saw(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_peers(tmp_path) as (laptop, server):
+            sid, _ = await lesson(laptop, "Start")
+            dispatch = AssistantEntry(
+                parts=[
+                    ToolCallPart(
+                        tool_call_id="late-call", tool_name="research", arguments={}
+                    )
+                ]
+            )
+            await laptop.entries.append(sid, [dispatch])
+            await sync_cycle(laptop, server)
+            jobs = JobsStore(server.database)
+            job = await jobs.create(sid, "research", "late-call", {})
+            changes, _, _ = await server.sync.list_changes_since(0)
+            [link] = [change for change in changes if change.entity == "session_job"]
+
+            await rewind(laptop, sid, dispatch.entry_id, "discard-before-link")
+            await push(laptop, server)
+            assert await jobs.get(job.id, sid) is None
+            applied, skipped, _, _ = await server.sync.apply_server_push(
+                [link], origin_device_id="late-peer"
+            )
+            assert (applied, skipped) == (0, 1)
+            assert await jobs.get(job.id, sid) is None
+            changes, _, _ = await server.sync.list_changes_since(0)
+            assert link.entity_id not in {change.entity_id for change in changes}
+
+    asyncio.run(run())

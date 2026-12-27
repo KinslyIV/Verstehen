@@ -505,6 +505,10 @@ class TurnService:
             await self.entries_store.list(state.session_id, reuse=state.transcript)
             state.removed = await self.rewinds_store.removed(state.session_id)
             state.update_role()
+            if state.input.type == "steers":
+                if not self.delivery_service.focused(state.session_id):
+                    return turn_busy()
+                await self.delivery_service.restore(state.session_id)
             if state.input.type == "continue" and (
                 (await self.rewinds_store.state(state.session_id)).awaiting_learner
             ):
@@ -733,6 +737,10 @@ class TurnService:
                     prepared_entries = entries
                     state.removed = await self.rewinds_store.removed(state.session_id)
                     state.update_role()
+                if state.input.type == "steers":
+                    if not self.delivery_service.focused(state.session_id):
+                        return turn_busy()
+                    await self.delivery_service.restore(state.session_id)
                 if changed or state.input.type == "steers":
                     probe_handoff_text = await self._probe_handoff_text(state)
                     try:
@@ -767,6 +775,20 @@ class TurnService:
         instructions = await self.turn_instructions(
             state.session_id, role, entries=state.entries
         )
+        jobs = await self.jobs_store.list(state.session_id)
+        waiting = [
+            job
+            for job in jobs
+            if job.status == "running"
+            or (job.delivery and job.delivery.status == "pending")
+        ]
+        if waiting:
+            instructions += (
+                "\n\nBackground jobs in this lesson (delivery is handled by the app):\n"
+                + "\n".join(
+                    f"- {job.kind} (job {job.id}): {job.status}" for job in waiting
+                )
+            )
         settings = await self.settings_store.read()
         model = UsageModel(
             state.resolved,
@@ -1143,6 +1165,10 @@ class TurnService:
     ) -> list[ContextEntry]:
         assert state.run is not None and state.resolved is not None
         delivery = state.runtime.delivery
+        if (
+            state.input.type == "answer" and not state.saved
+        ) or delivery.pending_markers():
+            await self.delivery_service.restore(state.session_id)
         history = [*state.entries, *state.saved, *pending_entries]
         jobs_allowed = bool(delivery.pending_markers()) and (
             await self.provider_policy.admit("background", state.resolved.account)

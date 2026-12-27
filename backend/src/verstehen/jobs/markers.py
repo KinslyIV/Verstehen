@@ -21,12 +21,17 @@ RESULT_TYPES: dict[JobKind, TypeAdapter[JobResult]] = {
 }
 
 
-def marker_id(job_id: str) -> str:
-    return f"steer_{job_id}"
+def marker_id(job: JobRecord) -> str:
+    return f"steer_{job.session_id}_{job.id}"
 
 
 def job_details(job: JobRecord) -> dict[str, object]:
-    return {"job_id": job.id, "kind": job.kind, "tool_call_id": job.tool_call_id}
+    return {
+        "job_id": job.id,
+        "kind": job.kind,
+        "tool_call_id": job.tool_call_id,
+        "attempt": job.attempt,
+    }
 
 
 def parse_result(job: JobRecord) -> JobResult:
@@ -35,7 +40,7 @@ def parse_result(job: JobRecord) -> JobResult:
 
 def result_marker(job: JobRecord, result: JobResult) -> MarkerEntry:
     return MarkerEntry(
-        entry_id=marker_id(job.id),
+        entry_id=marker_id(job),
         marker_type="subagent-steer",
         content=steer_text(job.kind, result),
         details={**job_details(job), "result": result.model_dump(mode="json")},
@@ -44,7 +49,7 @@ def result_marker(job: JobRecord, result: JobResult) -> MarkerEntry:
 
 def abort_marker(job: JobRecord) -> MarkerEntry:
     return MarkerEntry(
-        entry_id=marker_id(job.id),
+        entry_id=marker_id(job),
         marker_type="subagent-abort",
         content=abort_text(job.kind),
         details={**job_details(job), "aborted": True},
@@ -53,7 +58,7 @@ def abort_marker(job: JobRecord) -> MarkerEntry:
 
 def failure_marker(job: JobRecord, failure: str) -> MarkerEntry:
     return MarkerEntry(
-        entry_id=marker_id(job.id),
+        entry_id=marker_id(job),
         marker_type="subagent-abort",
         content=job_failure_text(failure),
         details={**job_details(job), "failure": failure},

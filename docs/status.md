@@ -353,6 +353,11 @@
   idle timeout (reaping idle subprocesses and restarting on command/arg/env changes or plugin
   shutdown).
 
+- **Cross-device jobs.** Laptop and server share the current execution and keep each lesson's
+  delivery and cancellation independent. A result already synced behind a question travels in the
+  answer turn even when its execution owner is offline. Idle wakes require a focused lesson.
+  Explicit cross-device restart, job previews, and portable file sources are the next milestone steps.
+
 ## Next
 
 1. Release `dev` → `main` with green CI (`ci` and `android-debug`), then tag the next version.

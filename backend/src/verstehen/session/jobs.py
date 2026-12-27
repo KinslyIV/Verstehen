@@ -5,7 +5,7 @@ from verstehen.jobs.runner import AbortOutcome, JobRunner
 from verstehen.session.delivery import DeliveryService
 from verstehen.session.results import Refused
 from verstehen.session.runtime import RuntimeRegistry
-from verstehen.store.jobs import JobPatch, JobRecord, JobsStore
+from verstehen.store.jobs import JobRecord, JobsStore
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.sync import SyncStore
 
@@ -41,6 +41,7 @@ class JobService:
             return Refused(404, {"error": "Not found"})
         await self.delivery_service.restore_handoff(session_id)
         await self.sweep()
+        await self.delivery_service.pump(session_id)
         return SessionJobs(
             await self.jobs_store.list(session_id),
             self.runtimes.get(session_id).turn_in_flight,
@@ -53,18 +54,19 @@ class JobService:
             return
         self.last_sweep = now
         owner = await SyncStore(self.jobs_store.database).device_id()
+        grouped: dict[str, list[JobRecord]] = {}
         for job in await self.jobs_store.unfinished(owner_device_id=owner):
-            if self.job_runner.is_live(job.id):
+            grouped.setdefault(job.id, []).append(job)
+        for job_id, links in grouped.items():
+            if self.job_runner.is_live(job_id) or any(
+                self.runtimes.get(link.session_id).turn_in_flight for link in links
+            ):
                 continue
-            if self.runtimes.get(job.session_id).turn_in_flight:
-                continue
-            if job.delivery is not None and job.delivery.status == "pending":
-                await self.delivery_service.pump(job.session_id)
-            elif job.status == "running" and job.result is None:
-                await self.jobs_store.update(
-                    job.id, JobPatch(activity="recovering: re-running")
-                )
-                self.job_runner.start(job.id)
+            if await self.jobs_store.advance_attempt(
+                links[0], owner, "recovering: re-running"
+            ):
+                self.job_runner.start(job_id)
+                await self.job_runner.changed(job_id)
 
-    async def abort(self, job_id: str) -> AbortOutcome:
-        return await self.job_runner.abort(job_id)
+    async def abort(self, job_id: str, session_id: str | None = None) -> AbortOutcome:
+        return await self.job_runner.abort(job_id, session_id)

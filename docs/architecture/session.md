@@ -320,6 +320,14 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
 - **The projection** sends the summary first, then entries from the kept entry on, skipping every
   compaction marker. A missing kept entry replays the full history.
 
+## Job context
+
+An answer refreshes pending jobs before its first model request. This lets a phone carry the already
+synced outcome of work done on the laptop, even if the laptop has closed. Saved job marks are scoped
+to one lesson, so the same outcome can be shared with a conflict copy. A focused idle lesson may wake
+for work, and a background or hidden lesson waits for learner input or activation. The turn
+instructions report current work without starting a turn or granting permission to run it again.
+
 ## Rewind
 
 Reverting a learner action returns the session to just before it, for good. Targets are learner
@@ -337,7 +345,7 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
    requested extraction first. Reverting a steer the turn has not taken yet only withdraws that steer.
    A final check for new learner work can return a fresh preview and require confirmation again.
 4. **Delete** in one transaction (`store/rewinds.py`): the target and everything after it, side
-   threads anchored there, and jobs dispatched there. A checkpoint survives when its
+   threads anchored there, and this conversation's links to jobs dispatched there. A checkpoint survives when its
    `last_summarized_entry_id` does. Tombstones stop late writes; a surviving job whose delivered
    result was deleted becomes deliverable again. Decisions attached to surviving proposal cards
    remain settled even when made after the target action. A title request can only write while
