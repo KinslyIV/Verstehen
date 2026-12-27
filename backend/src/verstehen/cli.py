@@ -132,8 +132,15 @@ async def mint_device_token(device_name: str, data_dir: Path) -> dict[str, str]:
     data_dir.mkdir(parents=True, exist_ok=True)
     async with open_database(data_dir / DATABASE_FILE) as database:
         await migrate(database)
-        device, token = await DevicesStore(database).create(cleaned)
+        device, token = await DevicesStore(database).create(cleaned, manages_files=True)
     return {"device_id": device.id, "token": token}
+
+
+async def authorize_laptop(device_id: str, data_dir: Path) -> None:
+    async with open_database(data_dir / DATABASE_FILE) as database:
+        await migrate(database)
+        if not await DevicesStore(database).authorize_laptop(device_id):
+            raise ValueError("No active pairing has that device ID.")
 
 
 def main(arguments: argparse.Namespace | None = None) -> None:
@@ -159,6 +166,13 @@ def main(arguments: argparse.Namespace | None = None) -> None:
         from verstehen.desktop.shell import run_desktop
 
         raise SystemExit(run_desktop())
+    if arguments.command == "authorize-laptop":
+        try:
+            asyncio.run(authorize_laptop(arguments.device_id, resolve_data_dir()))
+        except (ValueError, OSError) as error:
+            print(str(error), file=sys.stderr)
+            raise SystemExit(1) from None
+        raise SystemExit(0)
     if arguments.command == "mint-token":
         try:
             if not arguments.device_name.strip():

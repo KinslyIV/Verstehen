@@ -36,6 +36,7 @@ from verstehen.session.compactions import CompactionService, TurnRole
 from verstehen.session.context_updates import ContextEntry, ContextUpdates
 from verstehen.session.delivery import DeliveryService, delivery_waits_for_learner
 from verstehen.session.events import Notification, Notifications, TurnEvent
+from verstehen.session.jobs import JobService, JobView
 from verstehen.session.projection import (
     retry_drops,
     side_budget_retry_drops,
@@ -82,6 +83,7 @@ from verstehen.store.entries import (
     UserImage,
 )
 from verstehen.store.graph import GraphStore
+from verstehen.store.jobs import JobRecord
 from verstehen.store.model_identity import ModelIdentity
 from verstehen.store.rewinds import RemovedContent, RewindsStore, unused_id
 from verstehen.store.session_files import AttachedPath, SessionFilesStore
@@ -264,6 +266,19 @@ def with_updates(
     return [*updates, *appends]
 
 
+def background_job_state(job: JobRecord) -> str:
+    if job.status == "running":
+        if isinstance(job, JobView) and not job.here:
+            state = (
+                "running remotely"
+                if job.owner_connected
+                else "remote owner not connected"
+            )
+            return f"{state}, last activity: {job.activity}"
+        return job.activity
+    return f"{job.status}, awaiting delivery"
+
+
 @dataclass(eq=False, repr=False)
 class TurnService:
     """Coordinate turn preparation, background inference, and reply settlement.
@@ -293,6 +308,7 @@ class TurnService:
     images_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     antigravity_service: AntigravityService | None = None
     syllabus_service: SyllabusService | None = None
+    job_service: JobService | None = field(init=False, default=None)
     delivery_service: DeliveryService = field(init=False)
     compaction_service: CompactionService = field(init=False)
 
@@ -775,7 +791,11 @@ class TurnService:
         instructions = await self.turn_instructions(
             state.session_id, role, entries=state.entries
         )
-        jobs = await self.jobs_store.list(state.session_id)
+        jobs = (
+            await self.job_service.views(state.session_id, include_delivery_wait=False)
+            if self.job_service
+            else await self.jobs_store.list(state.session_id)
+        )
         waiting = [
             job
             for job in jobs
@@ -786,7 +806,9 @@ class TurnService:
             instructions += (
                 "\n\nBackground jobs in this lesson (delivery is handled by the app):\n"
                 + "\n".join(
-                    f"- {job.kind} (job {job.id}): {job.status}" for job in waiting
+                    f"- {job.kind} (job {job.id}, attempt {job.attempt}): "
+                    + background_job_state(job)
+                    for job in waiting
                 )
             )
         settings = await self.settings_store.read()
@@ -833,7 +855,9 @@ class TurnService:
     async def sync_attached_files(self, state: TurnState) -> None:
         """Keep the turn's initial attached files in instructions; append mid-session changes."""
         roots = (
-            await self.session_files_store.roots(state.session_id)
+            await self.session_files_store.roots(
+                state.session_id, include_portable=True
+            )
             if self.session_files_store
             else []
         )
@@ -972,7 +996,7 @@ class TurnService:
         """The session's attached paths for the agent; empty when none, so prompts stay cached."""
         if roots is None:
             roots = (
-                await self.session_files_store.roots(session_id)
+                await self.session_files_store.roots(session_id, include_portable=True)
                 if self.session_files_store
                 else []
             )

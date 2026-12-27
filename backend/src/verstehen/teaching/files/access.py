@@ -10,6 +10,13 @@ from pathlib import Path
 from typing import BinaryIO
 
 from verstehen.store.database import DATABASE_FILE
+from verstehen.store.file_mappings import (
+    MAPPED_PREFIX,
+    FileMapping,
+    FileMappingsStore,
+    PortableAttachment,
+    portable_path,
+)
 from verstehen.store.session_files import SessionFilesStore
 from verstehen.store.settings import FileAccessSettings, SettingsStore
 
@@ -163,6 +170,7 @@ def credential_paths(home: Path, data_dir: Path) -> tuple[set[Path], set[Path]]:
         named.append(root / "credentials.json")
         named.extend(database_paths(root))
         named.append(root / "backups")
+        named.append(root / "job-sources")
         named.append(root / "codex")
         try:
             named.extend(root.glob(".credentials-*"))
@@ -188,6 +196,8 @@ class SourceAccess:
         home: Path,
         extra_folders: Sequence[str | Path] = (),
         extra_files: Sequence[str | Path] = (),
+        owner: str = "",
+        mappings: Sequence[FileMapping] = (),
     ):
         self.home = home
         self.restricted = settings.restricted
@@ -198,10 +208,19 @@ class SourceAccess:
         self.plugin_data = plugin_data_paths(credential_dirs)
         self.folders: list[Path] = []
         self.files: list[Path] = []
+        self.owner = owner
+        self.mappings = [mapping for mapping in mappings if mapping.roots(owner)]
+        self.mapped_roots: dict[str, tuple[Path, Path]] = {}
+        self.source_override: tuple[str, Path, bool] | None = None
+        for mapping in self.mappings:
+            pair = mapping.roots(owner)
+            assert pair is not None
+            self.mapped_roots[mapping.id] = (Path(pair[0]), Path(pair[1]))
         self.unavailable = 0
         folders = (
             [(folder, False) for folder in settings.folders]
             + [(folder, True) for folder in extra_folders]
+            + [(str(local), True) for local, _ in self.mapped_roots.values()]
             if self.restricted
             else ()
         )
@@ -248,11 +267,54 @@ class SourceAccess:
             )
         )
 
-    def resolve(self, path: str | None) -> Path:
+    def portable(self, path: str) -> str:
+        resolved = self.resolve(path)
+        return portable_path(resolved, self.owner, self.mappings) or path
+
+    def mapped_path(self, path: str | None) -> Path | None:
+        if path and path.startswith(MAPPED_PREFIX):
+            ref = PortableAttachment(path=path, kind="file")
+            mapping_id, _, relative = ref.path.removeprefix(MAPPED_PREFIX).partition(
+                "/"
+            )
+            pair = self.mapped_roots.get(mapping_id)
+            if pair is None:
+                raise ValueError(f"No mapped folder is available for {path}.")
+            return pair[0] / relative
         absolute = home_path(self.home, path)
+        if any(
+            absolute.is_relative_to(local) for local, _ in self.mapped_roots.values()
+        ):
+            return absolute
+        matches = [
+            (local, remote)
+            for local, remote in self.mapped_roots.values()
+            if absolute.is_relative_to(remote)
+        ]
+        if matches:
+            local, remote = max(
+                matches, key=lambda pair: (len(pair[1].parts), str(pair[0]))
+            )
+            return local / absolute.relative_to(remote)
+        return None
+
+    def resolve(self, path: str | None, *, override: bool = True) -> Path:
+        if override and self.source_override and path == self.source_override[0]:
+            _, replacement, uploaded = self.source_override
+            return (
+                unlinked(replacement)
+                if uploaded
+                else self.resolve(str(replacement), override=False)
+            )
+        mapped = self.mapped_path(path)
+        absolute = mapped if mapped is not None else home_path(self.home, path)
         real = absolute
         if not self.denied(absolute):
-            real = Path(os.path.realpath(absolute, strict=os.path.ALLOW_MISSING))
+            real = (
+                unlinked(absolute)
+                if mapped is not None
+                else Path(os.path.realpath(absolute, strict=os.path.ALLOW_MISSING))
+            )
         if self.denied(absolute) or self.denied(real):
             raise ValueError(
                 f"Access denied: {absolute} is a protected location. Learner file tools cannot open it. "
@@ -311,17 +373,28 @@ async def session_source_access(
     """Build the access policy fresh: global File access plus the session's own and folder-inherited paths."""
     settings = await settings_store.read_file_access()
     attachments = (
-        await session_files_store.roots(session_id)
+        await session_files_store.roots(session_id, include_portable=True)
         if session_files_store and session_id
         else []
     )
+    owner, mappings = await FileMappingsStore(settings_store.database).list()
     return await asyncio.to_thread(
         SourceAccess,
         settings,
         data_dir,
         Path.home(),
-        [item.path for item in attachments if item.kind == "folder"],
-        [item.path for item in attachments if item.kind == "file"],
+        [
+            item.path
+            for item in attachments
+            if item.kind == "folder" and not item.path.startswith(MAPPED_PREFIX)
+        ],
+        [
+            item.path
+            for item in attachments
+            if item.kind == "file" and not item.path.startswith(MAPPED_PREFIX)
+        ],
+        owner,
+        mappings,
     )
 
 

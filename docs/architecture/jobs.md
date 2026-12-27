@@ -60,7 +60,8 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   while the request is pending. A failure shows a retry message even in a collapsed row and
   re-enables End. Finished, failed
   and cancelled attempts follow, newest start first. Expand a row for details or the failure
-  message. The session feed already includes these jobs. Graph extractions remain live only.
+  message. Pending results show their delivery gate, and the teacher sees current job status on
+  its next turn. Graph extractions remain live only.
 - **Failure display.** A failed worker row expands to its error and the recorded model when
   available. The transcript skips a failed result card only for a matching job ID, kind and
   acknowledged call with a readable error. Missing job history keeps the delivery card. Successful
@@ -90,6 +91,19 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
   owner can recover an interrupted attempt, and only while its linked lessons are idle. Recovery
   advances the attempt and keeps prior per-request usage. Dispatch and settlement sync promptly.
   Progress publishes at most every five seconds, with a trailing snapshot and guarded worker writes.
+- **Explicit restart.** Jobs shows which backend owns the attempt and when a replacement is
+  available. A remote restart requires an unreachable owner and at least 60 seconds without
+  progress. The destination resolves its worker model, checks background consent, and verifies the
+  browser or source where applicable. A guarded update advances the same job for all waiting links.
+  An original result synced before the attempt advances wins. Once replaced, a late result cannot revive the old attempt,
+  even if the replacement fails. An offline owner learns about the replacement on its next sync.
+- **Missing sources.** Choose a local path, upload up to 25 MiB, or confirm an agent search by file
+  and directory name using the lesson's scoped file tools. Search only offers candidates.
+  The selected override belongs to the job on the destination backend and survives local process
+  recovery. Uploads are released when setup is abandoned or the attempt stops needing the source.
+- **Previews.** Finished jobs open the same result cards in a dialog that fills the phone screen.
+  A preview can be opened while a question is pending. Its interactive controls affect the preview
+  only. A preview never records a delivery marker or changes the transcript.
 - **Demo security.** Demo HTML runs in `<iframe sandbox="allow-scripts" srcdoc>` without
   `allow-same-origin`. The app CSP is relaxed (`'unsafe-inline'` and `https:`, set by FastAPI in
   desktop mode: [API and events](api-and-events.md#access)) so demos can load their CDN scripts and

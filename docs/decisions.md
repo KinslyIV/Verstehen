@@ -14,6 +14,12 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
+**Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
+instead of replacing its token. A laptop connected with a pairing code can still sync and list
+mappings. The phone lists mappings under its existing Connection section. Temporary uploads use
+the same 25 MiB limit as learner images. A larger source must already be readable on the backend
+or be made available through a mapping.
+
 **Manual Android builds.** Signed APK artifacts expire after one day instead of using the repository
 default. This limits how long anyone signed in to GitHub can download a development build from the
 public repository. A missed download requires a fresh run.
@@ -483,11 +489,6 @@ stale grade.
 
 ## Decided, not yet implemented
 
-**[Cross-device jobs](plans/cross-device-jobs.md), recovery and files.** Explicit cross-device
-restart checks reachability and progress and reuses the same job. Mapped folders grant global read on
-both machines and trust matching relative paths. Only the laptop manages these grants. Temporary
-replacement sources stay local to the job.
-
 **Session files & document viewer, Step 2 (visual PDF snipping):**
 
 - **Deferred:** visual drag-box PDF region snipping remains deferred.
@@ -613,6 +614,11 @@ replacement sources stay local to the job.
   Cancellation and rewind affect the relevant link. Saved lesson markers determine whether a
   result still needs delivery. LearnHarness has no cross-device execution or focus gate.
 
+
+- **Explicit remote recovery and previews.** Restart needs an unreachable owner and 60 seconds
+  without progress. The destination checks model access, consent and sources before changing the
+  attempt. A replacement applies to all links still waiting. Preview reuses the result card and
+  leaves delivery to the lesson. LearnHarness has no peer restart or independent result preview.
 
 - **Worker errors appear at dispatch.** Unlike a failure card shown at delivery, the expandable
   error belongs to the attempt that failed. This avoids attributing an old error to a retry.
@@ -784,8 +790,10 @@ replacement sources stay local to the job.
   it is created. Consequence: moving a session into or out of a folder changes its files at once.
 - **Inherited roots cannot be detached from a session:** Alternative: a per-session hide.
   Consequence: remove them from the folder instead; the session's own attachments detach as before.
-- **Folder files are laptop-only and never synced**, like session files. Alternative: sync them.
-  Consequence: other devices show no **Files…** item and no inherited roots.
+- **Mapped folders.** Settings → Sync grants global read to matching roots on laptop and server
+  using a laptop credential authorized at server setup. Learning tools trust relative paths within
+  those roots. Only portable session and inherited attachment references sync. The Files viewer and
+  temporary sources stay local. LearnHarness has no cross-device file mappings.
 - **Orphan rows from sync-deleted folders are ignored, not cleaned.** Alternative: sweep them.
   Consequence: a few unused rows can stay; deleting a folder locally removes its row at once.
 

@@ -11,7 +11,7 @@ import type {
 
 test.use({ script: 'verify/scripts/health.json', expectedStatuses: [409] });
 
-test('settings-sync', async ({ page, context }) => {
+test('settings-sync', async ({ page, context }, info) => {
 	let syncStatus: SyncStatusResponse = {
 		enabled: false,
 		device_id: 'laptop-local-1',
@@ -98,6 +98,35 @@ test('settings-sync', async ({ page, context }) => {
 			return route.fulfill({ json: syncStatus });
 		}
 		return route.fallback();
+	});
+
+	let mappings: object[] = [];
+	await page.route('**/api/file-mappings**', async (route) => {
+		const request = route.request();
+		const url = new URL(request.url());
+		if (url.pathname.endsWith('/browse')) {
+			const selected = url.searchParams.get('path') === '/srv/course';
+			return route.fulfill({
+				json: selected
+					? { path: '/srv/course', parent: '/srv', folders: [] }
+					: { path: '/srv', parent: '/', folders: ['/srv/course'] }
+			});
+		}
+		if (request.method() === 'POST') {
+			const mapping = {
+				...request.postDataJSON(),
+				id: 'course',
+				laptop_id: 'laptop',
+				server_id: 'server'
+			};
+			mappings = [mapping];
+			return route.fulfill({ json: mapping });
+		}
+		if (request.method() === 'DELETE') {
+			mappings = [];
+			return route.fulfill({ json: { ok: true } });
+		}
+		return route.fulfill({ json: mappings });
 	});
 
 	await page.route('**/api/server/**', async (route) => {
@@ -281,6 +310,26 @@ test('settings-sync', async ({ page, context }) => {
 
 	// 2. Connected view: Sync Status, Server Accounts, and Paired Devices.
 	const statusRegion = page.getByRole('region', { name: 'Sync status' });
+	const mappedFolders = page.getByRole('region', { name: 'Mapped folders' });
+	await mappedFolders.getByLabel('Laptop folder path').fill('/home/learner/course');
+	await mappedFolders.getByRole('button', { name: 'Browse server folders' }).click();
+	const folderBrowser = page.getByRole('dialog', { name: 'Choose a server folder' });
+	await expect(folderBrowser.getByRole('button', { name: 'course' })).toBeVisible();
+	await page.screenshot({
+		path: info.outputPath('server-folder-browser.png'),
+		animations: 'disabled'
+	});
+	await folderBrowser.getByRole('button', { name: 'course' }).click();
+	await folderBrowser.getByRole('button', { name: 'Use this folder' }).click();
+	await expect(mappedFolders.getByLabel('Server folder path')).toHaveValue('/srv/course');
+	await mappedFolders.getByRole('button', { name: 'Add mapping' }).click();
+	await expect(mappedFolders.getByText('/srv/course', { exact: true })).toBeVisible();
+	await page.screenshot({ path: info.outputPath('laptop-mappings.png'), animations: 'disabled' });
+	await mappedFolders
+		.getByRole('button', { name: 'Remove mapping for /home/learner/course' })
+		.click();
+	await expect(mappedFolders.getByText('No mapped folders.')).toBeVisible();
+
 	await expect(statusRegion).toBeVisible();
 	await expect(statusRegion.getByText('Synced', { exact: true })).toBeVisible();
 	await expect(statusRegion.getByText('http://100.64.0.10:8420')).toBeVisible();

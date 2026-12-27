@@ -3,6 +3,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import CodexAccount, { type CodexAccountApi } from '#lib/components/codex-account.svelte';
+	import SettingsFileMappings from './settings-file-mappings.svelte';
 	import SettingsSyncField from '#lib/components/settings-sync-field.svelte';
 	import {
 		stepStatusClasses,
@@ -1048,6 +1049,10 @@
 				{@render installProgress(installStatus, 'Update progress', 'Server update progress', false)}
 			{/if}
 		</section>
+
+		{#key status.server_url}
+			<SettingsFileMappings />
+		{/key}
 
 		<section aria-label="Server accounts" class="space-y-4 rounded-xl border bg-card p-4">
 			<div>

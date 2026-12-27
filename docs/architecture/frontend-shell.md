@@ -35,6 +35,10 @@ Crepe reports edits synchronously so switching tabs or extracting immediately in
 last keystroke. Session navigation and the native window close handler wait for outstanding
 note writes. On a conflict or save failure the app stays open and shows the affected note.
 
+The laptop's Settings → Sync shows mapped roots and opens the server folder browser. The
+phone's Settings → Connection shows the same mappings read-only. Jobs uses the shared result
+cards in a preview dialog and displays source selection only when restart needs a replacement.
+
 ## How it works
 
 - **Sync settings:** Disconnect invalidates in-flight install polls. A terminal `oauth_cancelled`

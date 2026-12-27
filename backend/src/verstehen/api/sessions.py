@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from starlette.responses import JSONResponse, StreamingResponse
 
@@ -466,13 +466,32 @@ async def stream_session(session_id: str, session_service: SessionServiceDepende
     },
 )
 async def events(
-    session_service: SessionServiceDependency, turn_service: TurnServiceDependency
+    request: Request,
+    session_service: SessionServiceDependency,
+    turn_service: TurnServiceDependency,
 ):
+    from verstehen.api.sync import (
+        SYNC_ID_HEADER,
+        identify_sync_peer,
+        invalid_sync_identity,
+    )
+
+    state = request.app.state
+    sync_peer = None
+    headers = dict(HEADERS)
+    if state.settings.server:
+        headers[SYNC_ID_HEADER] = await state.sync_store.device_id()
+        if peer := request.headers.get(SYNC_ID_HEADER):
+            if not await identify_sync_peer(request, peer):
+                return invalid_sync_identity()
+            sync_peer = peer
     focus = turn_service.delivery_service.focus
     client = uuid4().hex
 
     async def frames() -> AsyncGenerator[str]:
         focus[client] = (0, None)
+        if sync_peer:
+            state.sync_service.stream_peer(sync_peer, 1)
         try:
             async with aclosing(
                 notification_frames(session_service.subscribe())
@@ -481,11 +500,13 @@ async def events(
                     yield frame
         finally:
             focus.pop(client, None)
+            if sync_peer:
+                state.sync_service.stream_peer(sync_peer, -1)
 
     return StreamingResponse(
         frames(),
         media_type="text/event-stream",
-        headers={**HEADERS, "X-Verstehen-Focus-Client": client},
+        headers={**headers, "X-Verstehen-Focus-Client": client},
     )
 
 

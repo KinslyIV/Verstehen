@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import List, Literal
 from uuid import uuid4
@@ -53,6 +54,12 @@ class JobRecord(BaseModel):
     owner_device_id: str | None = None
     attempt: int = 1
     revision: int = 0
+
+
+class JobSource(BaseModel):
+    original: str
+    replacement: str
+    uploaded: bool = False
 
 
 class JobPatch(BaseModel):
@@ -289,15 +296,24 @@ class JobsStore:
             return [row[0] for row in rows]
 
     async def advance_attempt(
-        self, expected: JobRecord, owner: str, activity: str
+        self,
+        expected: JobRecord,
+        owner: str,
+        activity: str,
+        *,
+        guard: Callable[[], bool] | None = None,
+        source: JobSource | None = None,
     ) -> bool:
-        """Replace an unfinished attempt only if it still has the expected owner and number."""
+        """Replace only the still-current attempt while the initiating link is waiting."""
         async with self.database.transaction() as connection:
+            if guard and not guard():
+                return False
             rows = await connection.execute_fetchall(
                 "UPDATE jobs SET attempt = attempt + 1, revision = 0, owner_device_id = ?, "
                 "activity = ?, error = NULL, usage = NULL, updated_at = ? WHERE id = ? "
                 "AND status = 'running' AND attempt = ? AND owner_device_id = ? AND revision = ? "
-                f"AND {INTERESTED} RETURNING id",
+                "AND EXISTS (SELECT 1 FROM session_jobs WHERE job_id = jobs.id "
+                "AND session_id = ? AND cancelled_at IS NULL) RETURNING id",
                 (
                     owner,
                     activity,
@@ -306,12 +322,55 @@ class JobsStore:
                     expected.attempt,
                     expected.owner_device_id,
                     expected.revision,
+                    expected.session_id,
                 ),
             )
             if rows:
+                if source is not None:
+                    await connection.execute(
+                        "INSERT INTO job_sources VALUES (?, ?, ?, ?) ON CONFLICT(job_id) DO UPDATE "
+                        "SET original = excluded.original, replacement = excluded.replacement, "
+                        "uploaded = excluded.uploaded",
+                        (
+                            expected.id,
+                            source.original,
+                            source.replacement,
+                            source.uploaded,
+                        ),
+                    )
                 await log_job(connection, expected.id)
                 self.database.mark_sync_dirty()
         return bool(rows)
+
+    async def source(self, job_id: str) -> JobSource | None:
+        async with self.database.read() as connection:
+            rows = await connection.execute_fetchall(
+                "SELECT original, replacement, uploaded FROM job_sources WHERE job_id = ?",
+                (job_id,),
+            )
+        return (
+            JobSource.model_validate(
+                dict(zip(JobSource.model_fields, next(iter(rows))))
+            )
+            if rows
+            else None
+        )
+
+    async def clear_inactive_sources(
+        self, owner: str, remove_upload: Callable[[str], Awaitable[bool]]
+    ) -> None:
+        async with self.database.transaction() as connection:
+            rows = await connection.execute_fetchall(
+                "SELECT job_id, replacement, uploaded FROM job_sources WHERE NOT EXISTS ("
+                "SELECT 1 FROM jobs WHERE jobs.id = job_sources.job_id AND status = 'running' "
+                f"AND owner_device_id = ? AND {INTERESTED})",
+                (owner,),
+            )
+            for job_id, path, uploaded in rows:
+                if not uploaded or await remove_upload(path):
+                    await connection.execute(
+                        "DELETE FROM job_sources WHERE job_id = ?", (job_id,)
+                    )
 
     async def update(
         self,

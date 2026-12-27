@@ -13,6 +13,10 @@
 	function relay(event: Notification) {
 		plugins.deliver(event);
 		if (event.type === 'jobs-changed') announce('verstehen:jobs-changed', event.session_id);
+		else if (event.type === 'sync-status-changed') {
+			announce('verstehen:jobs-changed', '');
+			announce('verstehen:mappings-changed');
+		} else if (event.type === 'sync-changed') announce('verstehen:mappings-changed');
 		else if (event.type === 'graph-changed') announce('verstehen:graph-changed', event.revision);
 		else if (event.type === 'extractions-changed') announce('verstehen:extractions-changed');
 		else if (event.type === 'syllabus-changed')
@@ -38,6 +42,7 @@
 		announce('verstehen:graph-changed');
 		announce('verstehen:extractions-changed');
 		announce('verstehen:syllabus-changed', '');
+		announce('verstehen:mappings-changed');
 		plugins.resync();
 	}
 
@@ -54,7 +59,10 @@
 						initial = false;
 						opened();
 						announce('verstehen:session-list-changed', '');
-						if (first) void plugins.sync();
+						if (first) {
+							announce('verstehen:mappings-changed');
+							void plugins.sync();
+						}
 					});
 				} finally {
 					lessonFocus.connect(undefined);

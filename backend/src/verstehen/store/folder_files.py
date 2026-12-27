@@ -3,11 +3,20 @@ from datetime import UTC, datetime
 from aiosqlite import Connection
 
 from verstehen.store.database import Database
-from verstehen.store.session_files import ATTACHMENTS, AttachedPath, InheritedPath
+from verstehen.store.session_files import (
+    ATTACHMENTS,
+    AttachedPath,
+    InheritedPath,
+    read_portable,
+    save_portable,
+)
 
 
 async def inherited_folder_paths(
-    connection: Connection, start_folder_id: str | None
+    connection: Connection,
+    start_folder_id: str | None,
+    *,
+    include_portable: bool = False,
 ) -> list[InheritedPath]:
     """Attachments on `start_folder_id` and its ancestors, nearest first."""
     if start_folder_id is None:
@@ -36,7 +45,14 @@ async def inherited_folder_paths(
                 folder_id=folder_id,
                 folder_name=folders[folder_id][0],
             )
-            for item in (ATTACHMENTS.validate_json(row[0]) if row else [])
+            for item in [
+                *(ATTACHMENTS.validate_json(row[0]) if row else []),
+                *(
+                    await read_portable(connection, f"folder:{folder_id}")
+                    if include_portable
+                    else []
+                ),
+            ]
         ]
     return inherited
 
@@ -47,10 +63,13 @@ async def delete_folder_files(connection: Connection, folder_ids: set[str]) -> N
         await connection.execute(
             "DELETE FROM folder_files WHERE folder_id = ?", (folder_id,)
         )
+        await connection.execute(
+            "DELETE FROM portable_attachments WHERE id = ?", (f"folder:{folder_id}",)
+        )
 
 
 class FolderFilesStore:
-    """Keep each sidebar folder's attached folders and files. Never synced."""
+    """Store local folder attachments and their portable references."""
 
     def __init__(self, database: Database):
         self.database = database
@@ -99,6 +118,11 @@ class FolderFilesStore:
         """Replace the attachments; false when the folder is not in the organization."""
         async with self.database.transaction() as connection:
             async with connection.execute(
+                "SELECT attachments FROM folder_files WHERE folder_id = ?", (folder_id,)
+            ) as cursor:
+                row = await cursor.fetchone()
+            previous = ATTACHMENTS.validate_json(row[0]) if row else []
+            async with connection.execute(
                 "INSERT INTO folder_files (folder_id, attachments, updated_at) "
                 "SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM graph_source_folders "
                 "WHERE json_extract(payload, '$.id') = ?) "
@@ -111,4 +135,9 @@ class FolderFilesStore:
                     folder_id,
                 ),
             ) as cursor:
-                return cursor.rowcount > 0
+                written = cursor.rowcount > 0
+            if written and await save_portable(
+                connection, f"folder:{folder_id}", attachments, previous
+            ):
+                self.database.mark_sync_dirty()
+            return written

@@ -356,7 +356,9 @@
 - **Cross-device jobs.** Laptop and server share the current execution and keep each lesson's
   delivery and cancellation independent. A result already synced behind a question travels in the
   answer turn even when its execution owner is offline. Idle wakes require a focused lesson.
-  Explicit cross-device restart, job previews, and portable file sources are the next milestone steps.
+  Jobs shows the execution owner and wait reason, previews results, and offers explicit restart
+  after the owner becomes unreachable and progress stalls. Settings → Sync manages mapped folders.
+  The phone lists mappings in Settings → Connection.
 
 ## Next
 

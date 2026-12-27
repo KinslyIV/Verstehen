@@ -17,7 +17,7 @@ from verstehen import cli
 from verstehen.api.auth import PAIRING_ALPHABET, PairingCodeManager
 from verstehen.app import create_app
 from verstehen.arguments import parse_arguments
-from verstehen.cli import mint_device_token
+from verstehen.cli import authorize_laptop, mint_device_token
 from verstehen.config import Settings
 from verstehen.store.database import open_database
 from verstehen.store.devices import DevicesStore, hash_token
@@ -81,6 +81,25 @@ def test_devices_store_lifecycle_and_throttled_last_seen(tmp_path: Path):
             assert await store.verify(second_token) is None
             revoked = next(d for d in await store.list() if d.id == second.id)
             assert revoked.revoked_at is not None
+
+    asyncio.run(run())
+
+
+def test_ssh_authorization_preserves_the_existing_pairing(tmp_path: Path):
+    async def run() -> None:
+        async with open_database(tmp_path / "verstehen.db") as database:
+            await migrate(database)
+            store = DevicesStore(database)
+            laptop, token = await store.create("Previously paired laptop")
+            phone, _ = await store.create("Phone")
+            assert not await store.manages_files(laptop.id)
+            await authorize_laptop(laptop.id, tmp_path)
+            assert await store.manages_files(laptop.id)
+            assert not await store.manages_files(phone.id)
+            assert await store.verify(token) == laptop
+            assert await store.revoke(laptop.id)
+            with pytest.raises(ValueError, match="No active pairing"):
+                await authorize_laptop(laptop.id, tmp_path)
 
     asyncio.run(run())
 

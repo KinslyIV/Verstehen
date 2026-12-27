@@ -9,11 +9,13 @@
 
 	let {
 		entry,
+		preview = false,
 		inverted,
 		oninvert,
 		onsenderror
 	}: {
 		entry: Entry;
+		preview?: boolean;
 		inverted: boolean;
 		oninvert: (value: boolean) => void;
 		onsenderror?: (text: string) => void;
@@ -22,8 +24,8 @@
 </script>
 
 {#if card?.type === 'research'}
-	{#if card.failed}
-		<BriefCard kind="research" result={card.result} failed />
+	{#if card.failed || preview}
+		<BriefCard kind="research" result={card.result} failed={card.failed} />
 	{:else}
 		<ResultDetails testid="research-complete-badge">
 			{#snippet heading()}
@@ -35,8 +37,8 @@
 		</ResultDetails>
 	{/if}
 {:else if card?.type === 'pdf'}
-	{#if card.failed}
-		<BriefCard kind="pdf" result={card.result} failed />
+	{#if card.failed || preview}
+		<BriefCard kind="pdf" result={card.result} failed={card.failed} />
 	{:else}
 		<ResultDetails testid="pdf-complete-badge">
 			{#snippet heading()}

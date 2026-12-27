@@ -1408,6 +1408,15 @@ WantedBy=default.target
                 )
             self._append_log(f"Paired laptop device '{request.device_name}'.")
         else:
+            if device_id:
+                authorized = await run.session.run(
+                    f'VERSTEHEN_DATA_DIR="$HOME/.local/share/verstehen" '
+                    f'"{SERVER_DIR}/venv/bin/python" -m verstehen authorize-laptop -- {shlex.quote(device_id)}'
+                )
+                if authorized.exit_status != 0:
+                    raise _InstallFailed(
+                        "Could not authorize the existing laptop pairing to manage mapped folders."
+                    )
             self._append_log("Server updated; verified existing device token.")
 
         async with self.sync_service.lifecycle_lock:
@@ -1487,12 +1496,17 @@ class ServerProxy:
             ) from error
 
     async def request(
-        self, method: str, path: str, *, snapshot: ConnectionSnapshot | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        snapshot: ConnectionSnapshot | None = None,
+        json_body: Any = None,
     ) -> httpx2.Response:
         snapshot = snapshot or await self.connection()
         assert snapshot.server_url
         response = await self.send(
-            method, snapshot.server_url, path, token=snapshot.token
+            method, snapshot.server_url, path, token=snapshot.token, json_body=json_body
         )
         if response.status_code == 401:
             raise ServerSetupError(

@@ -236,7 +236,8 @@ class SessionService:
                     connection, session.id, [context_marker]
                 )
             if attachments:
-                await insert_session_files(connection, session.id, attachments)
+                if await insert_session_files(connection, session.id, attachments):
+                    self.sessions_store.database.mark_sync_dirty()
             syllabus_linked = False
             if (
                 graph_context is not None

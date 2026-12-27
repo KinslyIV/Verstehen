@@ -218,6 +218,10 @@ class SessionsStore:
             ) as cursor:
                 deleted = cursor.rowcount > 0
             if deleted:
+                await connection.execute(
+                    "DELETE FROM portable_attachments WHERE id = ?",
+                    (f"session:{session_id}",),
+                )
                 await prune_session_from_syllabi(connection, session_id, log_sync=True)
                 await record_tombstone(
                     connection, entity="session", entity_id=session_id
@@ -261,6 +265,10 @@ class SessionsStore:
                 "DELETE FROM sessions WHERE id = ?", (session_id,)
             ) as cursor:
                 deleted = cursor.rowcount > 0
+            await connection.execute(
+                "DELETE FROM portable_attachments WHERE id = ?",
+                (f"session:{session_id}",),
+            )
             if deleted:
                 affected = await prune_session_from_syllabi(
                     connection, session_id, log_sync=True

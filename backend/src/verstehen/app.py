@@ -31,6 +31,7 @@ from verstehen.api.code import router as code_router
 from verstehen.api.code_agent import router as code_agent_router
 from verstehen.api.codex import router as codex_router
 from verstehen.api.demo_browser import router as demo_browser_router
+from verstehen.api.file_mappings import router as file_mappings_router
 from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
 from verstehen.api.images import router as images_router
@@ -224,7 +225,7 @@ def create_app(
             state.session_files_store = session_files_store = SessionFilesStore(
                 database
             )
-            settings_store = SettingsStore(database)
+            settings_store = SettingsStore(database, default_restricted=settings.server)
             session_notes_store = SessionNotesStore(database)
             state.notes_collection = notes_collection = NotesCollection(
                 settings_store, session_notes_store, settings.data_dir
@@ -336,6 +337,7 @@ def create_app(
                 session_files_store=session_files_store,
             )
 
+            await job_runner.clean_sources()
             state.images_lock = images_lock = job_runner.images_lock
 
             async def wait_for_compaction(session_id: str) -> None:
@@ -610,6 +612,7 @@ def create_app(
                 runtimes,
                 delivery_service,
             )
+            turn_service.job_service = state.job_service
 
             state.prompt_overrides_service = prompt_overrides_service = (
                 PromptOverridesService(
@@ -663,6 +666,7 @@ def create_app(
                 forget_rewound=rewind_service.forget,
                 receive_rewinds=rewind_service.receiving,
             )
+            state.job_service.peer_connection = sync_service.owner_connection
             server_proxy = ServerProxy(sync_service)
             server_install_service = ServerInstallService(sync_store, sync_service)
             server_oauth_service = ServerOAuthService(server_proxy, callback_port)
@@ -845,6 +849,7 @@ def create_app(
 
     app.include_router(auth_router)
     app.include_router(sync_router)
+    app.include_router(file_mappings_router)
     app.include_router(sync_status_router)
     app.include_router(server_setup_router)
     app.include_router(graph_router)

@@ -27,6 +27,7 @@ SESSION_OWNED_ENTITIES = frozenset(
         "side_thread",
         "side_exchange",
         "session_job",
+        "portable_attachment",
         "artifact_view",
         "rewind",
     }
@@ -45,7 +46,7 @@ REWOUND_SYNC_LOG_PREDICATE = (
 
 ACTIVE_SYNC_LOG_PREDICATE = (
     "sync_log.entity != 'legacy_job' AND NOT (sync_log.entity IN "
-    "('session', 'entry', 'side_thread', 'side_exchange', 'session_job', 'artifact_view', 'rewind') "
+    "('session', 'entry', 'side_thread', 'side_exchange', 'session_job', 'portable_attachment', 'artifact_view', 'rewind') "
     "AND NOT (sync_log.entity = 'session' AND sync_log.op = 'delete') "
     "AND sync_log.session_id IS NOT NULL "
     "AND EXISTS (SELECT 1 FROM sync_tombstones t "

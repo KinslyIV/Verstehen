@@ -430,7 +430,7 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   margins; Copy keeps the raw Markdown.
 
 - **Session files:** any local desktop session (`teach`, `practice`, `chat`, or `code`) can have
-  attached folders and files (`session_files`, laptop-only, never synced; non-local synced Code
+  attached folders and files (`session_files` holds local paths and viewer state; non-local synced Code
   stubs return `409 code_session_not_local`). `UserEntry.references` (up to 5 `FileReference`
   items: `path`, `name`, optional `page`, optional `quote` of at most 4,000 characters) are saved
   on the learner's entry by normal sends and mid-turn steers in Teaching/Practice/Chat, formatted
@@ -448,9 +448,11 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   question key or problem call id, so neither leaks into the other; a refused submit keeps them. The
   streaming message's `data-source-entry-id` is the id the reply is saved under. Each turn's instructions list the attached paths (`attached_files_block`, nothing when none,
   never the live page, so prompt caching holds). Detaching never touches disk. A sidebar folder can
-  have attachments too (`folder_files`, never synced): every session placed in that folder or below
+  have attachments too (`folder_files`): every session placed in that folder or below
   reads them live, after its own, nearest folder first (`SessionFilesStore.roots`, used by the
-  tools, jobs, instructions, and the Files panel). An inherited root cannot be detached from the
+  tools, jobs, instructions, and the Files panel). A mapped attachment also has a portable reference.
+  Teaching tools and instructions can use synced references, including those from ancestor folders.
+  The Files panel uses local attachments and keeps local reading positions. An inherited root cannot be detached from the
   session; moving the session changes it at once. Code sessions expose `Files` viewer-only (no
   Side chat, Ask/quote actions, or Code agent prompt/MCP wiring); all sessions and folder-files
   dialogs have a **Copy path** action on every attached or browsed file and folder.

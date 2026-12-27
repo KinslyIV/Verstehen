@@ -198,10 +198,12 @@ class DeliveryService:
                 )
         return None
 
-    def start_watching(self, reconcile_workers: Callable[[], Awaitable[None]]) -> None:
+    def start_watching(
+        self, reconcile_workers: Callable[[bool], Awaitable[None]]
+    ) -> None:
         self.watcher = asyncio.create_task(self.watch(reconcile_workers))
 
-    async def watch(self, reconcile_workers: Callable[[], Awaitable[None]]) -> None:
+    async def watch(self, reconcile_workers: Callable[[bool], Awaitable[None]]) -> None:
         async for event in self.notifications.subscribe():
             if event is None:
                 continue
@@ -211,7 +213,9 @@ class DeliveryService:
             if ended_compaction or event.type in ("chats-changed", "jobs-changed"):
                 try:
                     if event.type != "compaction-changed":
-                        await reconcile_workers()
+                        await reconcile_workers(
+                            event.type == "jobs-changed" and event.from_sync
+                        )
                     if not event.from_sync or event.type == "jobs-changed":
                         await self.pump(event.session_id)
                     else:

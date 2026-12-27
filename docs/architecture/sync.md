@@ -62,7 +62,8 @@ in [frontend shell](frontend-shell.md); routes and auth are in [API and events](
 - **Never synced:** `credentials.json` (account tokens and the sync token), the Claude Code login,
   `<data dir>/codex/` (the private Codex home and login),
   any setting not in the list above (file access, demo browser, terminal), the saved model catalog,
-  plugins and their data, session files and viewer state, and per-browser UI state in
+  plugins and their data, local attachment and viewer state, job-only source overrides and uploads,
+  and per-browser UI state in
   `localStorage`.
 
 ## How a change travels
@@ -144,6 +145,20 @@ content queries. Entries, side chats and usage use their existing store writers.
 - **The server checks image availability only for changes it can apply.** After locking the sessions,
   it excludes busy and deleted sessions, then checks the remaining blobs under the image lock
   through commit. A missing blob in a deferred session doesn't block another lesson's push.
+
+## Execution owners and mapped folders
+
+- Job owners use backend sync IDs. The server associates each sync ID with its authenticated
+  pairing and monitors the existing event stream and recent sync requests. A phone's browser
+  stream is separate. A silently dropped sync stream can delay detection.
+- Settings → Sync accepts a laptop path and a server path, with a server-side folder browser.
+  The trusted laptop window forwards management to the server under a CLI-authorized laptop
+  credential. SSH setup mints that credential or authorizes the existing pairing on update.
+  Pairing-code credentials can list mappings but cannot create or remove them. Pushes cannot write
+  the mapping table or a file-access policy.
+- Each mapped root is globally readable by learning tools on its own backend. Relative paths
+  identify the same source on both sides. Session and inherited sidebar-folder attachments sync as
+  references within the mapping. The source bytes and local Files viewer state stay on their device.
 
 ## Changing servers
 

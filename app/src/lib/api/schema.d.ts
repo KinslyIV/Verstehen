@@ -123,6 +123,58 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/file-mappings': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** List Mappings */
+		get: operations['list_mappings_api_file_mappings_get'];
+		put?: never;
+		/** Add Mapping */
+		post: operations['add_mapping_api_file_mappings_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/file-mappings/browse': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Browse Folders */
+		get: operations['browse_folders_api_file_mappings_browse_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/file-mappings/{mapping_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Remove Mapping */
+		delete: operations['remove_mapping_api_file_mappings__mapping_id__delete'];
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/sync/status': {
 		parameters: {
 			query?: never;
@@ -1918,6 +1970,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/jobs/{job_id}/restart': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Restart Job */
+		post: operations['restart_job_api_jobs__job_id__restart_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/jobs/{job_id}/source-search': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Find Job Sources */
+		post: operations['find_job_sources_api_jobs__job_id__source_search_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/sessions/{session_id}/side-chats': {
 		parameters: {
 			query?: never;
@@ -2547,6 +2633,13 @@ export interface components {
 			/** Input Fingerprint */
 			input_fingerprint?: string | null;
 		};
+		/** Body_restart_job_api_jobs__job_id__restart_post */
+		Body_restart_job_api_jobs__job_id__restart_post: {
+			/** Path */
+			path?: string | null;
+			/** Upload */
+			upload?: string | null;
+		};
 		/** BrowserDownloadProgress */
 		BrowserDownloadProgress: {
 			/**
@@ -2839,6 +2932,19 @@ export interface components {
 			/** Folders */
 			folders?: string[];
 		};
+		/** FileMapping */
+		FileMapping: {
+			/** Id */
+			id: string;
+			/** Laptop Id */
+			laptop_id: string;
+			/** Server Id */
+			server_id: string;
+			/** Laptop Root */
+			laptop_root: string;
+			/** Server Root */
+			server_root: string;
+		};
 		/**
 		 * FileReference
 		 * @description A passage of an attached file the learner quoted into a message.
@@ -2876,6 +2982,15 @@ export interface components {
 			inherited?: components['schemas']['InheritedItem'][];
 			/** Notes Collection */
 			notes_collection?: string | null;
+		};
+		/** FolderListing */
+		FolderListing: {
+			/** Path */
+			path: string;
+			/** Parent */
+			parent: string | null;
+			/** Folders */
+			folders: string[];
 		};
 		/** FolderSyllabusView */
 		FolderSyllabusView: {
@@ -3232,7 +3347,7 @@ export interface components {
 		/** JobList */
 		JobList: {
 			/** Jobs */
-			jobs: components['schemas']['JobRecord'][];
+			jobs: components['schemas']['JobView'][];
 			/** Turn In Flight */
 			turn_in_flight: boolean;
 		};
@@ -3252,10 +3367,47 @@ export interface components {
 			reason: 'not_running' | 'session_required';
 		};
 		/**
-		 * JobRecord
-		 * @description A shared execution projected into one interested conversation.
+		 * JobUsage
+		 * @description Token totals of one worker run, summed over its model calls.
 		 */
-		JobRecord: {
+		JobUsage: {
+			/** Account Kind */
+			account_kind: string;
+			/** Model */
+			model: string;
+			/**
+			 * Input Tokens
+			 * @default 0
+			 */
+			input_tokens: number;
+			/**
+			 * Output Tokens
+			 * @default 0
+			 */
+			output_tokens: number;
+			/**
+			 * Cache Read Tokens
+			 * @default 0
+			 */
+			cache_read_tokens: number;
+			/**
+			 * Cache Write Tokens
+			 * @default 0
+			 */
+			cache_write_tokens: number;
+			/**
+			 * Reasoning Tokens
+			 * @default 0
+			 */
+			reasoning_tokens: number;
+			/**
+			 * Steps
+			 * @default 0
+			 */
+			steps: number;
+		};
+		/** JobView */
+		JobView: {
 			/** Id */
 			id?: string;
 			/** Session Id */
@@ -3306,46 +3458,25 @@ export interface components {
 			 * @default 0
 			 */
 			revision: number;
-		};
-		/**
-		 * JobUsage
-		 * @description Token totals of one worker run, summed over its model calls.
-		 */
-		JobUsage: {
-			/** Account Kind */
-			account_kind: string;
-			/** Model */
-			model: string;
 			/**
-			 * Input Tokens
-			 * @default 0
+			 * Owner
+			 * @default Other device
 			 */
-			input_tokens: number;
+			owner: string;
 			/**
-			 * Output Tokens
-			 * @default 0
+			 * Here
+			 * @default false
 			 */
-			output_tokens: number;
+			here: boolean;
 			/**
-			 * Cache Read Tokens
-			 * @default 0
+			 * Owner Connected
+			 * @default false
 			 */
-			cache_read_tokens: number;
-			/**
-			 * Cache Write Tokens
-			 * @default 0
-			 */
-			cache_write_tokens: number;
-			/**
-			 * Reasoning Tokens
-			 * @default 0
-			 */
-			reasoning_tokens: number;
-			/**
-			 * Steps
-			 * @default 0
-			 */
-			steps: number;
+			owner_connected: boolean;
+			/** Restart After */
+			restart_after?: string | null;
+			/** Wait Reason */
+			wait_reason?: string | null;
 		};
 		JsonValue: unknown;
 		/** LessonFocus */
@@ -3366,6 +3497,13 @@ export interface components {
 			entry_id: string;
 			/** Quote */
 			quote: string;
+		};
+		/** MappingInput */
+		MappingInput: {
+			/** Laptop Root */
+			laptop_root: string;
+			/** Server Root */
+			server_root: string;
 		};
 		/** MarkerEntry */
 		MarkerEntry: {
@@ -4993,6 +5131,16 @@ export interface components {
 			/** Name */
 			name?: string | null;
 		};
+		/** SourceSearch */
+		SourceSearch: {
+			/**
+			 * Confirmed
+			 * @constant
+			 */
+			confirmed: true;
+			/** Guidance */
+			guidance: string;
+		};
 		/** StageUsage */
 		StageUsage: {
 			/** Model */
@@ -6009,6 +6157,121 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	list_mappings_api_file_mappings_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileMapping'][];
+				};
+			};
+		};
+	};
+	add_mapping_api_file_mappings_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MappingInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileMapping'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	browse_folders_api_file_mappings_browse_get: {
+		parameters: {
+			query?: {
+				path?: string;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FolderListing'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	remove_mapping_api_file_mappings__mapping_id__delete: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				mapping_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
 				};
 			};
 			/** @description Validation Error */
@@ -13305,6 +13568,98 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['JobNotRunning'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	restart_job_api_jobs__job_id__restart_post: {
+		parameters: {
+			query: {
+				session: string;
+			};
+			header?: never;
+			path: {
+				job_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody?: {
+			content: {
+				'multipart/form-data': components['schemas']['Body_restart_job_api_jobs__job_id__restart_post'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ok'];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	find_job_sources_api_jobs__job_id__source_search_post: {
+		parameters: {
+			query: {
+				session: string;
+			};
+			header?: never;
+			path: {
+				job_id: string;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SourceSearch'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': string[];
+				};
+			};
+			/** @description Not Found */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
 				};
 			};
 			/** @description Validation Error */

@@ -26,6 +26,12 @@ from verstehen.store.entries import (
     Entry,
     insert_entry,
 )
+from verstehen.store.file_mappings import (
+    FileMapping,
+    PortableAttachment,
+    PortableAttachments,
+    log_portable,
+)
 from verstehen.store.graph import SourcePlacement
 from verstehen.store.jobs import (
     DeliveryKind,
@@ -47,6 +53,7 @@ from verstehen.store.rewinds import (
     removal_of,
     rewind_content,
 )
+from verstehen.store.session_files import backfill_portable, read_portable
 from verstehen.store.settings import Settings as AppSettings
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import (
@@ -375,6 +382,15 @@ _TABLES = {
         query="SELECT key, value, updated_at FROM settings",
         json_columns=("value",),
     ),
+    "file_mapping": _TableSpec("file_mappings", "id", FileMapping, lww=True),
+    "portable_attachment": _TableSpec(
+        "portable_attachments",
+        "id",
+        PortableAttachments,
+        lww=True,
+        query="SELECT id, attachments FROM portable_attachments",
+        json_columns=("attachments",),
+    ),
     "prompt_override": _TableSpec("sync_prompt_state", "path", lww=True),
     **{
         table: _TableSpec(
@@ -490,6 +506,17 @@ def validate_inbound_change(change: SyncChange) -> str | None:
         else:
             assert spec.model is not None
             parsed = spec.model.model_validate(change.payload)
+            if isinstance(parsed, PortableAttachments):
+                prefix, _, identifier = parsed.id.partition(":")
+                if (
+                    parsed.id != change.entity_id
+                    or prefix not in ("session", "folder")
+                    or not identifier
+                ):
+                    raise InvalidSyncPayloadError(
+                        "Invalid portable attachment identity."
+                    )
+                return identifier if prefix == "session" else None
             if isinstance(parsed, _UsageRow) and entity == "job_usage":
                 if (
                     not parsed.job_id
@@ -521,6 +548,10 @@ class InboundPush:
     """Derive session IDs from validated payloads once, before taking session locks."""
 
     def __init__(self, changes: list[SyncChange]):
+        if any(change.entity == "file_mapping" for change in changes):
+            raise InvalidSyncPayloadError(
+                "File mappings can only be issued by the server's management API."
+            )
         self.changes = [
             change.model_copy(update={"session_id": validate_inbound_change(change)})
             for change in changes
@@ -1239,6 +1270,9 @@ async def _apply_graph_ledger_row(
             connection, "DELETE FROM folder_syllabi WHERE folder_id = ?", (folder_id,)
         ):
             summary.syllabi_changed.add(folder_id)
+        await connection.execute(
+            "DELETE FROM portable_attachments WHERE id = ?", (f"folder:{folder_id}",)
+        )
         summary.folder_deleted = True
     return deleted
 
@@ -1282,6 +1316,9 @@ async def _apply_one(
                 )
             summary.jobs_changed.add(key)
             await connection.execute("DELETE FROM sessions WHERE id = ?", (key,))
+            await connection.execute(
+                "DELETE FROM portable_attachments WHERE id = ?", (f"session:{key}",)
+            )
             pruned = await prune_session_from_syllabi(connection, key)
             summary.syllabi_changed.update(pruned)
             summary.chats_changed.add(key)
@@ -1306,6 +1343,30 @@ async def _apply_one(
                     entity,
                     {**payload, "key": key, "updated_at": _updated_at(change)},
                 )
+        case "file_mapping" | "portable_attachment":
+            if entity == "portable_attachment":
+                prefix, _, identifier = key.partition(":")
+                if (
+                    prefix == "session"
+                    and await is_tombstoned(connection, "session", identifier)
+                    or prefix == "folder"
+                    and await is_tombstoned(
+                        connection, "graph_source_folder_id", identifier
+                    )
+                ):
+                    return False
+            if change.op == "delete":
+                await connection.execute(
+                    f"DELETE FROM {spec.table} WHERE id = ?", (key,)
+                )
+            else:
+                assert spec.model is not None
+                parsed = spec.model.model_validate({**payload, "id": key})
+                await _upsert_row(connection, entity, parsed.model_dump(mode="json"))
+                if isinstance(parsed, FileMapping):
+                    await backfill_portable(connection, parsed)
+            if entity == "portable_attachment" and key.startswith("session:"):
+                summary.chats_changed.add(key.removeprefix("session:"))
         case "prompt_override":
             summary.prompt_changes.append(change)
         case "graph_position" | "graph_source_placement":
@@ -1455,6 +1516,8 @@ async def _log_upsert(
             if entity == "job_usage"
             else payload["id"]
             if entity == "session"
+            else payload["id"].removeprefix("session:")
+            if entity == "portable_attachment" and payload["id"].startswith("session:")
             else payload.get("session_id")
         ),
         payload=payload,
@@ -1553,6 +1616,14 @@ async def _copy_session(
 
     await _write_session(connection, fork)
     await _log_upsert(connection, "session", fork, device_id)
+    await log_portable(
+        connection,
+        f"session:{fork_id}",
+        [
+            PortableAttachment(path=item.path, kind=item.kind)
+            for item in await read_portable(connection, f"session:{session_id}")
+        ],
+    )
     for entity, payload in content:
         copied = _copy_for_fork(entity, payload, fork_id, new_ids)
         if copied is not None:
@@ -1576,7 +1647,7 @@ async def _fork_session_in_transaction(
         return None
     unpushed_scope = (
         "pushed = 0 AND session_id = ? AND origin_device_id = ? "
-        "AND entity NOT IN ('session', 'rewind') "
+        "AND entity NOT IN ('session', 'rewind', 'portable_attachment') "
         "AND NOT (entity = 'entry' AND entity_id IN (SELECT value FROM json_each(?)))"
     )
     scope_params = (session_id, device_id, json.dumps(kept_entries))
@@ -1632,6 +1703,8 @@ async def _fork_session_in_transaction(
 
 async def _reset_server_sync_metadata(connection: Connection) -> None:
     """Drop cursors, per-entity server versions, and pushed flags tied to one server."""
+    await connection.execute("DELETE FROM file_mappings")
+    await connection.execute("DELETE FROM portable_attachments")
     await connection.execute(
         "UPDATE sync_state SET last_pushed_seq = 0, last_pulled_seq = 0, "
         "last_sync_at = NULL WHERE id = 1"
