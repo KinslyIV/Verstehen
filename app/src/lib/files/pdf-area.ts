@@ -34,7 +34,9 @@ export const cropScale = ({ width, height }: Size) =>
 function encodePng(canvas: HTMLCanvasElement): Blob {
 	const [, base64] = canvas.toDataURL('image/png').split(',');
 	if (!base64) throw new Error('The browser could not encode the picture.');
-	const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+	const binary = atob(base64);
+	const bytes = new Uint8Array(binary.length);
+	for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
 	return new Blob([bytes], { type: 'image/png' });
 }
 

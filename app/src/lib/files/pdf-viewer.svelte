@@ -503,10 +503,12 @@
 		const crop = await cropArea(target).catch((cause) => {
 			throw new Error(AREA_FAILED, { cause });
 		});
+		const dataUrl = await readDataUrl(crop.blob);
+		if (area !== target) throw new Error('That area is no longer selected.');
 		return {
 			kind: 'image',
 			mimeType: crop.blob.type,
-			dataUrl: await readDataUrl(crop.blob),
+			dataUrl,
 			width: crop.width,
 			height: crop.height,
 			label: `${fileName(path)} · p. ${target.page}`
@@ -522,6 +524,7 @@
 			event.stopPropagation();
 			if (area) area = undefined;
 			else setSelecting(false);
+			root?.focus({ preventScroll: true });
 		} else if (event.key === 'Escape' && searchOpen) {
 			event.stopPropagation();
 			closeSearch();

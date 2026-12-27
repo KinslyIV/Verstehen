@@ -2149,6 +2149,21 @@ test('a_side_chat_picture_opens_the_current_step_with_its_source_line', async ()
 	expect(controller.side.openSegment).toBeUndefined();
 });
 
+test('a_refused_side_chat_picture_leaves_an_older_open_thread_and_its_quote_alone', async () => {
+	uploadsCrop();
+	vi.mocked(api.getSession).mockResolvedValue({
+		...record(),
+		side_segments: { by_entry: {}, entry_points: {}, current: 'a-2' }
+	});
+	await controller.load();
+	controller.attachToSideChat(Array(5).fill(crop));
+	controller.side.open('a-1', 'an older passage');
+	expect(controller.sideChatWithImage(crop, '[a.pdf · p. 3]').ok).toBe(false);
+	expect(controller.side.segmentId).toBe('a-1');
+	expect(controller.side.pendingQuote).toBe('an older passage');
+	expect(controller.side.images.items).toEqual([]);
+});
+
 test('a_side_chat_picture_waits_for_the_first_lesson_step', async () => {
 	await controller.load();
 	expect(controller.sideChatWithImage(crop, '[a.pdf · p. 3]')).toEqual({

@@ -374,7 +374,8 @@ export class SideChatFeed {
 		return !!thread?.messages?.some((message) => message.id === question.id);
 	}
 
-	private imagesFor(key: string): ComposerImages {
+	/** The images attached in this thread's composer, whether or not it is the one viewed. */
+	imagesFor(key: string): ComposerImages {
 		return (this.imageDrafts[key] ??= new ComposerImages());
 	}
 

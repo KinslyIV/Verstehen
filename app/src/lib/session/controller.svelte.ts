@@ -1003,10 +1003,11 @@ export class SessionController {
 	sideChatWithImage(picture: File, quote: string): AttachImagesResult {
 		const segment = this.record?.side_segments.current;
 		if (!segment) return { ok: false, reason: SIDE_CHAT_NOT_STARTED };
-		if (this.side.segmentId !== segment) this.side.open(segment);
-		const result = this.attachToSideChat([picture]);
-		if (result.ok) this.side.open(segment, quote);
-		return result;
+		const images = this.side.imagesFor(this.side.threadIdFor(segment));
+		images.add([picture], this.acceptsImages);
+		if (images.notice) return { ok: false, reason: images.notice };
+		this.side.open(segment, quote);
+		return { ok: true, target: 'side-chat' };
 	}
 
 	/** Whether a dock's images may be sent now: all uploaded, and a model that reads them. */

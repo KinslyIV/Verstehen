@@ -589,7 +589,7 @@ async function pageProxyPrototype() {
 	const probe = await openPdfDocument(buildPdf());
 	const prototype = Object.getPrototypeOf(await probe.getPage(1));
 	await probe.loadingTask.destroy();
-	return prototype as { render: (...args: unknown[]) => unknown };
+	return prototype as { render: (...args: unknown[]) => { promise: Promise<void> } };
 }
 
 test('a_crop_survives_its_page_being_unloaded_and_rendered_again_meanwhile', async () => {
@@ -617,6 +617,41 @@ test('a_crop_survives_its_page_being_unloaded_and_rendered_again_meanwhile', asy
 			timeout: 10_000
 		})
 		.toBeTruthy();
+});
+
+test('esc_from_a_focused_area_button_keeps_focus_in_the_viewer_and_stops_the_pad_picture', async () => {
+	const prototype = await pageProxyPrototype();
+	const render = prototype.render;
+	const sent = openPad();
+	const screen = await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	const cropping = vi.fn();
+	vi.spyOn(prototype, 'render').mockImplementationOnce(function (this: unknown, ...args) {
+		cropping();
+		const task = render.apply(this, args);
+		return { promise: task.promise.then(() => held) };
+	});
+	const send = page.getByRole('button', { name: 'Send to Drawing Pad' });
+	await send.click();
+	await expect.poll(() => cropping.mock.calls.length).toBe(1);
+	await userEvent.keyboard('{Escape}');
+	expect(rectangle()).toBeNull();
+	release();
+
+	// Only the area drawn afterwards arrives, so the cancelled one never did.
+	await drag({ x: 40, y: 70 }, { x: 140, y: 110 });
+	await send.click();
+	await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(1);
+	expect((await pictureOf(sent[0].dataUrl)).width).toBeCloseTo(100 * (300 / 72), -1);
+
+	(send.element() as HTMLElement).focus();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(screen.getByTestId('pdf-viewer')).toHaveFocus();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(surface()).not.toBeInTheDocument();
+	expect(sent).toHaveLength(1);
 });
 
 test('a_crop_that_cannot_be_rendered_says_so_and_keeps_the_rectangle', async () => {
