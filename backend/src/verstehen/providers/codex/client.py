@@ -183,8 +183,15 @@ class CodexProcess:
         return message.get("result") or {}
 
     async def start_device_login(self) -> dict[str, Any]:
-        """Codex's `loginId`, `userCode`, and `verificationUrl`; an account event reports the outcome."""
-        return await self.request("account/login/start", type="chatgptDeviceCode")
+        """Codex's `loginId`, `userCode`, and `verificationUrl`; an account event reports the outcome.
+        The sign-in holds this process; the caller calls `release` once it ends.
+        """
+        self.hold()
+        try:
+            return await self.request("account/login/start", type="chatgptDeviceCode")
+        except BaseException:
+            self.release()
+            raise
 
     async def cancel_login(self, login_id: str) -> None:
         await self.request("account/login/cancel", loginId=login_id)

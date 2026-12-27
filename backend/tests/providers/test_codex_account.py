@@ -21,6 +21,7 @@ from verstehen.providers.accounts import AccountUnavailable
 from verstehen.providers.codex import adapter as codex_adapter
 from verstehen.providers.codex import sign_in as codex_sign_in
 from verstehen.providers.codex.adapter import ACCOUNT_ID, CodexAccountAdapter
+from verstehen.providers.codex.client import CodexProcess
 from verstehen.providers.codex.model import CodexModel
 from verstehen.providers.codex.sign_in import CodexSignInBusy, CodexSignInService
 from verstehen.providers.policy import ProviderPolicy
@@ -187,20 +188,66 @@ def test_listing_models_keeps_codex_running_for_an_open_thread(
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("seconds", ["0", "2"])
-def test_a_sign_in_holds_codex_only_until_it_ends(tmp_path: Path, fake_codex, seconds):
-    fake_codex.install("--fake-login", "ok", "--fake-login-seconds", seconds)
+def test_listing_models_keeps_codex_running_for_a_pending_sign_in(
+    tmp_path: Path, fake_codex
+):
+    login = tmp_path / "login-finished"
+    fake_codex.install("--fake-login", "ok", "--fake-login-file", str(login))
 
     async def scenario():
         async with running(tmp_path, fake_codex) as (adapter, service, _):
             started = await service.start()
             [account] = await adapter.accounts()
             await adapter.models(account)
-            if service.pending:
-                assert adapter.client.current is service.process
+            assert service.pending
+            assert adapter.client.current is service.process
+            login.touch()
             assert (await ended(service, started.sign_in_id)).status == "completed"
             await adapter.models(account)
             assert adapter.client.current is None
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("outcome", ["ok", "refused"])
+def test_a_sign_in_that_ends_at_once_does_not_keep_codex_running(
+    tmp_path: Path, fake_codex, outcome
+):
+    fake_codex.install("--fake-login", outcome)
+
+    async def scenario():
+        async with running(tmp_path, fake_codex) as (adapter, service, _):
+            started = await service.start()
+            await ended(service, started.sign_in_id)
+            [account] = await adapter.accounts()
+            await adapter.models(account)
+            assert adapter.client.current is None
+
+    asyncio.run(scenario())
+
+
+def test_replacing_codex_does_not_interrupt_a_sign_in_that_is_starting(
+    tmp_path: Path, fake_codex, monkeypatch: pytest.MonkeyPatch
+):
+    fake_codex.install("--fake-login", "ok")
+
+    async def scenario():
+        async with running(tmp_path, fake_codex, signed_in=False) as context:
+            adapter, service, _ = context
+            request = CodexProcess.request
+
+            async def replaced_meanwhile(process, method, **params):
+                if method == "account/login/start":
+                    await adapter.client.retire()
+                    await asyncio.sleep(0.2)
+                return await request(process, method, **params)
+
+            monkeypatch.setattr(CodexProcess, "request", replaced_meanwhile)
+            started = await service.start()
+            assert (await ended(service, started.sign_in_id)).status == "completed"
+            async with asyncio.timeout(5):
+                while adapter.client.processes:
+                    await asyncio.sleep(0.01)
 
     asyncio.run(scenario())
 
