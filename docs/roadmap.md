@@ -288,9 +288,10 @@ merges.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,
-  `side-chat-reload`, `question-ask`, `job-failure-timing` (30 s timeout on Pixal while
-  backend checks ran concurrently on 2026-12-27. It passed after the checks finished with the same
-  timeout and assertions), `job-research-live` (30 s timeout during concurrent
+  `side-chat-reload`, `question-ask`, `job-failure-timing` (setup consumed 15 s of its 30 s
+  budget under concurrent load. On 2026-12-27 the flow began copying its identical second PDF
+  and starting the lesson via the API, keeping the browser assertions and timeout. It passed
+  three times alone and alongside the jobs checks), `job-research-live` (30 s timeout during concurrent
   backend checks on Pixal on 2026-12-12, passed separately), `job-demo` (its `scrollTo('end')` poll timed out at
   "middle" once in a full `make verify` on `t3/code-terminal-keepalive`, 2026-12-07; it passed
   5 of 5 runs alone; again on `lh-catchup-prompts-caps-sidechat`, 2026-12-07,
