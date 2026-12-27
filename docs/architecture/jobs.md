@@ -94,9 +94,11 @@ right panel's Jobs tab with End), and the cards (`dispatch-card`, `marker-card`,
 - **Explicit restart.** Jobs shows which backend owns the attempt and when a replacement is
   available. A remote restart requires an unreachable owner and at least 60 seconds without
   progress. The destination resolves its worker model, checks background consent, and verifies the
-  browser or source where applicable. A guarded update advances the same job for all waiting links.
-  An original result synced before the attempt advances wins. Once replaced, a late result cannot revive the old attempt,
-  even if the replacement fails. An offline owner learns about the replacement on its next sync.
+  browser or source where applicable. A guarded update advances the job's replacement `generation`
+  and attempt for all waiting links, so an explicit restart always outranks automatic owner
+  recoveries regardless of owner ID. An original result synced before the attempt advances wins.
+  Once replaced, a late result cannot revive the old attempt, even if the replacement fails. An
+  offline owner learns about the replacement on its next sync.
 - **Missing sources.** Choose a local path, upload up to 25 MiB, or confirm an agent search by file
   and directory name using the lesson's scoped file tools. Search only offers candidates.
   The selected override belongs to the job on the destination backend and survives local process

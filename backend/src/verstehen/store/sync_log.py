@@ -44,6 +44,19 @@ REWOUND_SYNC_LOG_PREDICATE = (
 )
 """SQL that matches the stored changes of content a rewind deleted."""
 
+ACTIVE_JOB_SYNC_LOG_PREDICATE = (
+    "(sync_log.entity != 'job' OR ("
+    "EXISTS (SELECT 1 FROM session_jobs sj WHERE sj.job_id = sync_log.entity_id) "
+    "AND (json_extract(sync_log.payload, '$.result') IS NULL OR EXISTS ("
+    "SELECT 1 FROM jobs j WHERE j.id = sync_log.entity_id "
+    "AND COALESCE(json_extract(sync_log.payload, '$.generation'), 0) = j.generation "
+    "AND json_extract(sync_log.payload, '$.attempt') = j.attempt "
+    "AND json_extract(sync_log.payload, '$.owner_device_id') = j.owner_device_id "
+    "AND json_extract(sync_log.payload, '$.status') = j.status "
+    "AND json_extract(sync_log.payload, '$.revision') = j.revision))))"
+)
+"""SQL that hides unlinked jobs and superseded job results while keeping creation rows."""
+
 ACTIVE_SYNC_LOG_PREDICATE = (
     "sync_log.entity != 'legacy_job' AND NOT (sync_log.entity IN "
     "('session', 'entry', 'side_thread', 'side_exchange', 'session_job', 'portable_attachment', 'artifact_view', 'rewind') "
@@ -51,7 +64,8 @@ ACTIVE_SYNC_LOG_PREDICATE = (
     "AND sync_log.session_id IS NOT NULL "
     "AND EXISTS (SELECT 1 FROM sync_tombstones t "
     "WHERE t.entity = 'session' AND t.entity_id = sync_log.session_id)) "
-    f"AND NOT {REWOUND_SYNC_LOG_PREDICATE}"
+    f"AND NOT {REWOUND_SYNC_LOG_PREDICATE} "
+    f"AND {ACTIVE_JOB_SYNC_LOG_PREDICATE}"
 )
 """SQL that hides rows of a deleted session or rewound content; they stay stored so origin sequences never repeat."""
 

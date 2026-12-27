@@ -54,6 +54,7 @@ class JobRecord(BaseModel):
     owner_device_id: str | None = None
     attempt: int = 1
     revision: int = 0
+    generation: int = 0
 
 
 class JobSource(BaseModel):
@@ -97,6 +98,7 @@ JOB_COLUMNS = (
     "owner_device_id",
     "attempt",
     "revision",
+    "generation",
 )
 JOB_QUERY = ", ".join(JOB_COLUMNS)
 DELIVERED = """EXISTS (
@@ -301,6 +303,7 @@ class JobsStore:
         owner: str,
         activity: str,
         *,
+        explicit: bool = False,
         guard: Callable[[], bool] | None = None,
         source: JobSource | None = None,
     ) -> bool:
@@ -309,16 +312,19 @@ class JobsStore:
             if guard and not guard():
                 return False
             rows = await connection.execute_fetchall(
-                "UPDATE jobs SET attempt = attempt + 1, revision = 0, owner_device_id = ?, "
-                "activity = ?, error = NULL, usage = NULL, updated_at = ? WHERE id = ? "
-                "AND status = 'running' AND attempt = ? AND owner_device_id = ? AND revision = ? "
+                "UPDATE jobs SET generation = generation + ?, attempt = attempt + 1, revision = 0, "
+                "owner_device_id = ?, activity = ?, error = NULL, usage = NULL, updated_at = ? "
+                "WHERE id = ? AND status = 'running' AND generation = ? AND attempt = ? "
+                "AND owner_device_id = ? AND revision = ? "
                 "AND EXISTS (SELECT 1 FROM session_jobs WHERE job_id = jobs.id "
                 "AND session_id = ? AND cancelled_at IS NULL) RETURNING id",
                 (
+                    int(explicit),
                     owner,
                     activity,
                     datetime.now(UTC).isoformat(),
                     expected.id,
+                    expected.generation,
                     expected.attempt,
                     expected.owner_device_id,
                     expected.revision,
@@ -397,8 +403,8 @@ class JobsStore:
         values.extend((datetime.now(UTC).isoformat(), job_id))
         condition = f" AND {only_if}" if only_if else ""
         if worker is not None:
-            condition += f" AND attempt = ? AND owner_device_id = ? AND {INTERESTED}"
-            values.extend((worker.attempt, worker.owner_device_id))
+            condition += f" AND generation = ? AND attempt = ? AND owner_device_id = ? AND {INTERESTED}"
+            values.extend((worker.generation, worker.attempt, worker.owner_device_id))
         async with self.database.transaction() as connection:
             rows = await connection.execute_fetchall(
                 f"UPDATE jobs SET {', '.join(columns)} WHERE id = ?{condition} RETURNING id",
@@ -429,12 +435,13 @@ class JobsStore:
         async with self.database.transaction() as connection:
             rows = await connection.execute_fetchall(
                 "SELECT 1 FROM jobs WHERE id = ? AND status = 'running' "
-                f"AND attempt = ? AND owner_device_id = ? AND {INTERESTED} AND NOT EXISTS ("
+                f"AND generation = ? AND attempt = ? AND owner_device_id = ? AND {INTERESTED} AND NOT EXISTS ("
                 "SELECT 1 FROM sync_log WHERE entity = 'job' AND entity_id = jobs.id "
+                "AND COALESCE(json_extract(payload, '$.generation'), 0) = jobs.generation "
                 "AND json_extract(payload, '$.attempt') = jobs.attempt "
                 "AND json_extract(payload, '$.owner_device_id') = jobs.owner_device_id "
                 "AND json_extract(payload, '$.revision') = jobs.revision)",
-                (worker.id, worker.attempt, worker.owner_device_id),
+                (worker.id, worker.generation, worker.attempt, worker.owner_device_id),
             )
             if rows:
                 await log_job(connection, worker.id)

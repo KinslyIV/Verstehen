@@ -57,6 +57,13 @@ class PortableAttachments(BaseModel):
 PORTABLE_ATTACHMENTS = TypeAdapter(list[PortableAttachment])
 
 
+def mapping_id_of(path: str) -> str | None:
+    if not path.startswith(MAPPED_PREFIX):
+        return None
+    mapping_id, separator, _ = path.removeprefix(MAPPED_PREFIX).partition("/")
+    return mapping_id if separator and mapping_id else None
+
+
 async def mappings_for(connection: Connection) -> tuple[str, list[FileMapping]]:
     rows = await connection.execute_fetchall(
         "SELECT id, laptop_id, server_id, laptop_root, server_root FROM file_mappings"
@@ -65,6 +72,11 @@ async def mappings_for(connection: Connection) -> tuple[str, list[FileMapping]]:
         FileMapping.model_validate(dict(zip(FileMapping.model_fields, row)))
         for row in rows
     ]
+
+
+async def active_mapping_ids(connection: Connection) -> set[str]:
+    owner, mappings = await mappings_for(connection)
+    return {mapping.id for mapping in mappings if mapping.roots(owner) is not None}
 
 
 def portable_path(path: Path, owner: str, mappings: list[FileMapping]) -> str | None:
@@ -107,6 +119,29 @@ async def log_portable(
         ),
     )
     return True
+
+
+async def prune_portable(
+    connection: Connection, mapping_id: str, *, log_sync: bool
+) -> bool:
+    """Remove references to a deleted mapping from every portable attachment row."""
+    changed = False
+    for key, encoded in await connection.execute_fetchall(
+        "SELECT id, attachments FROM portable_attachments"
+    ):
+        items = PORTABLE_ATTACHMENTS.validate_json(encoded)
+        kept = [item for item in items if mapping_id_of(item.path) != mapping_id]
+        if len(kept) == len(items):
+            continue
+        changed = True
+        if log_sync:
+            await log_portable(connection, key, kept)
+        else:
+            await connection.execute(
+                "UPDATE portable_attachments SET attachments = ? WHERE id = ?",
+                (PORTABLE_ATTACHMENTS.dump_json(kept).decode(), key),
+            )
+    return changed
 
 
 class FileMappingsStore:
@@ -157,6 +192,7 @@ class FileMappingsStore:
             )
             if rows:
                 await self._log(connection, mapping_id, None)
+                await prune_portable(connection, mapping_id, log_sync=True)
         return bool(rows)
 
     async def _log(

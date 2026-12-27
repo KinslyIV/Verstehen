@@ -101,10 +101,13 @@ content queries. Entries, side chats and usage use their existing store writers.
 
 - **Append-only rows merge:** entries, side threads and exchanges, usage, and graph ledger rows are
   inserted if absent, so both devices' additions survive.
-- **Shared jobs compare attempt, execution owner, terminal state, and revision** before applying
-  a snapshot. Older progress and results cannot replace an advanced attempt. Session links retain
-  per-lesson cancellation, and rewinds tombstone removed links and dispatch calls. Job writes defer
-  while linked sessions are busy. Job usage rows merge by request ID and count once across forks.
+- **Shared jobs compare replacement generation, attempt, execution owner, terminal state, and
+  revision** before applying a snapshot. Explicit restarts advance `generation` and always outrank
+  automatic recoveries. Older progress and results cannot replace an advanced attempt, and unlinked
+  jobs or superseded job result payloads are hidden on sync reads while keeping sequence receipts
+  and cursors intact. Session links retain per-lesson cancellation, and rewinds tombstone removed
+  links and dispatch calls. Job writes defer while linked sessions are busy. Job usage rows merge by
+  request ID and count once across forks.
 - **Mutable rows take the latest the server received** (the session row, settings,
   artifact views, a side thread's **Send to main** choice, graph positions, folder placements,
   prompt overrides). `sync_versions` remembers
@@ -158,7 +161,9 @@ content queries. Entries, side chats and usage use their existing store writers.
   the mapping table or a file-access policy.
 - Each mapped root is globally readable by learning tools on its own backend. Relative paths
   identify the same source on both sides. Session and inherited sidebar-folder attachments sync as
-  references within the mapping. The source bytes and local Files viewer state stay on their device.
+  references within the mapping; removing a mapping prunes its portable references, and only
+  references with an active mapping are advertised. The source bytes and local Files viewer state
+  stay on their device.
 
 ## Changing servers
 

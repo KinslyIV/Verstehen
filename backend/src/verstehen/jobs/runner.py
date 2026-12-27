@@ -239,8 +239,8 @@ class JobRunner:
         return (
             current is not None
             and current.status == "running"
-            and (current.attempt, current.owner_device_id)
-            == (worker.attempt, worker.owner_device_id)
+            and (current.generation, current.attempt, current.owner_device_id)
+            == (worker.generation, worker.attempt, worker.owner_device_id)
         )
 
     async def changed(self, job_id: str, *, wake: bool = False) -> None:

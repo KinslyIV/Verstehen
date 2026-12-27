@@ -450,6 +450,7 @@ def test_dispatch_progress_and_terminal_changes_publish_shared_rows(
                 "owner_device_id": saved.owner_device_id,
                 "attempt": 1,
                 "revision": 1,
+                "generation": 0,
             }
             assert [
                 job.id for job in await s.jobs.pending_deliveries(s.session_id)

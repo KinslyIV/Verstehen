@@ -28,6 +28,7 @@ document.head.append(
 const job = (patch: Partial<JobRecord> = {}): JobRecord => ({
 	attempt: 1,
 	revision: 0,
+	generation: 0,
 	id: 'job-1',
 	session_id: 'one',
 	kind: 'research',

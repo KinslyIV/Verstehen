@@ -31,6 +31,7 @@ from verstehen.store.file_mappings import (
     PortableAttachment,
     PortableAttachments,
     log_portable,
+    prune_portable,
 )
 from verstehen.store.graph import SourcePlacement
 from verstehen.store.jobs import (
@@ -217,6 +218,7 @@ class _JobRow(BaseModel):
     owner_device_id: NonEmpty
     attempt: int = Field(ge=1)
     revision: int = Field(ge=0)
+    generation: int = Field(default=0, ge=0)
 
 
 class _ArtifactViewRow(BaseModel):
@@ -365,6 +367,7 @@ _TABLES = {
             "owner_device_id",
             "attempt",
             "revision",
+            "generation",
         ),
     ),
     "job_usage": _TableSpec(
@@ -759,11 +762,12 @@ async def _apply_job(
     if job.id != change.entity_id:
         raise InvalidSyncPayloadError("Job identity does not match its change.")
     rows = await connection.execute_fetchall(
-        "SELECT attempt, owner_device_id, status != 'running', revision, updated_at "
+        "SELECT generation, attempt, owner_device_id, status != 'running', revision, updated_at "
         "FROM jobs WHERE id = ?",
         (job.id,),
     )
     rank = (
+        job.generation,
         job.attempt,
         job.owner_device_id,
         int(job.status != "running"),
@@ -1359,6 +1363,8 @@ async def _apply_one(
                 await connection.execute(
                     f"DELETE FROM {spec.table} WHERE id = ?", (key,)
                 )
+                if entity == "file_mapping":
+                    await prune_portable(connection, key, log_sync=False)
             else:
                 assert spec.model is not None
                 parsed = spec.model.model_validate({**payload, "id": key})

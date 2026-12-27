@@ -11,7 +11,9 @@ from verstehen.store.file_mappings import (
     PORTABLE_ATTACHMENTS,
     FileMapping,
     PortableAttachment,
+    active_mapping_ids,
     log_portable,
+    mapping_id_of,
     mappings_for,
     portable_path,
 )
@@ -62,11 +64,12 @@ async def save_portable(
     ):
         return False
     owner, mappings = await mappings_for(connection)
+    valid_ids = {mapping.id for mapping in mappings}
     removed = {portable_path(Path(item.path), owner, mappings) for item in previous}
     references = {
         (item.path, item.kind): PortableAttachment(path=item.path, kind=item.kind)
-        for item in await read_portable(connection, key)
-        if item.path not in removed
+        for item in await raw_portable(connection, key)
+        if item.path not in removed and mapping_id_of(item.path) in valid_ids
     }
     for item in attachments:
         if path := portable_path(Path(item.path), owner, mappings):
@@ -97,7 +100,7 @@ async def backfill_portable(connection: Connection, mapping: FileMapping) -> boo
     return changed
 
 
-async def read_portable(connection: Connection, key: str) -> list[AttachedPath]:
+async def raw_portable(connection: Connection, key: str) -> list[AttachedPath]:
     rows = await connection.execute_fetchall(
         "SELECT attachments FROM portable_attachments WHERE id = ?", (key,)
     )
@@ -106,6 +109,15 @@ async def read_portable(connection: Connection, key: str) -> list[AttachedPath]:
         for item in (
             PORTABLE_ATTACHMENTS.validate_json(next(iter(rows))[0]) if rows else []
         )
+    ]
+
+
+async def read_portable(connection: Connection, key: str) -> list[AttachedPath]:
+    active = await active_mapping_ids(connection)
+    return [
+        item
+        for item in await raw_portable(connection, key)
+        if mapping_id_of(item.path) in active
     ]
 
 

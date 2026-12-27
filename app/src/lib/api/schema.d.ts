@@ -3459,6 +3459,11 @@ export interface components {
 			 */
 			revision: number;
 			/**
+			 * Generation
+			 * @default 0
+			 */
+			generation: number;
+			/**
 			 * Owner
 			 * @default Other device
 			 */

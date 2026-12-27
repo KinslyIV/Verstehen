@@ -16,9 +16,17 @@ from verstehen.jobs.contracts import PdfResult, ResearchResult
 from verstehen.providers.accounts import Account
 from verstehen.providers.resolve import ResolvedModel
 from verstehen.session.results import Refused
+from verstehen.session.turns import TurnInput, TurnState
 from verstehen.store.file_mappings import FileMappingsStore
 from verstehen.store.folder_files import FolderFilesStore
-from verstehen.store.jobs import JobDelivery, JobPatch, JobsStore, log_job
+from verstehen.store.jobs import (
+    JobDelivery,
+    JobLink,
+    JobPatch,
+    JobsStore,
+    log_job,
+    log_job_link,
+)
 from verstehen.store.session_files import (
     AttachedPath,
     SessionFilesStore,
@@ -26,8 +34,9 @@ from verstehen.store.session_files import (
 )
 from verstehen.store.sessions import SessionsStore
 from verstehen.store.settings import FileAccessSettings, ModelPick, ModelSlots, Settings
-from verstehen.store.sync import SyncChange
+from verstehen.store.sync import SyncChange, SyncStore
 from verstehen.teaching.files.access import session_source_access
+from verstehen.teaching.files.read import save_attachment
 
 
 async def sync(laptop) -> None:
@@ -583,5 +592,461 @@ def test_source_search_requires_confirmation_and_keeps_job_waiting(
                 current = await runner.jobs_store.get(job.id)
                 assert current and current.attempt == 1 and current.status == "running"
                 assert await runner.jobs_store.source(job.id) is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("laptop_id", "server_id"),
+    [("owner-a", "owner-z"), ("owner-z", "owner-a")],
+)
+def test_explicit_restart_outranks_automatic_recovery_in_both_owner_orders(
+    tmp_path: Path,
+    laptop_id: str,
+    server_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    async def run() -> None:
+        script = tmp_path / "fake.json"
+        script.write_text("[]")
+        async with two_backends(tmp_path, scripts=(script, script)) as (
+            server,
+            laptop,
+            token,
+        ):
+            for app, device_id in ((laptop, laptop_id), (server, server_id)):
+                async with app.state.database.transaction() as connection:
+                    await connection.execute(
+                        "UPDATE sync_state SET device_id = ? WHERE id = 1",
+                        (device_id,),
+                    )
+            await laptop.state.sync_service.configure("http://server.local", token)
+            session, job = await stale_job(laptop, "research", {"question": "Why?"})
+            await sync(laptop)
+
+            server_service = server.state.job_service
+            server_runner = server_service.job_runner
+            pick = ModelPick(account="fake", model="fake")
+            await server_runner.settings_store.write(
+                Settings(models=ModelSlots(cheap=pick, strong=pick))
+            )
+            server.state.sync_service.peer_activity[laptop_id] = time.monotonic() - 61
+
+            async def fail_replacement(_):
+                return ResearchResult(
+                    brief="Research failed: explicit replacement failed"
+                )
+
+            monkeypatch.setattr(server_runner, "work", fail_replacement)
+            assert await server_service.restart(job.id, session, None, None) is None
+            await server_runner.live[job.id]
+            replacement = await server_service.jobs_store.get(job.id, session)
+            assert replacement is not None
+            assert replacement.owner_device_id == server_id
+            assert replacement.status == "error"
+
+            # Meanwhile the laptop reopens offline and automatically recovers repeatedly.
+            laptop_service = laptop.state.job_service
+            laptop_jobs = laptop_service.jobs_store
+            laptop_runner = laptop_service.job_runner
+            monkeypatch.setattr(laptop_runner, "start", lambda _job_id: None)
+            for _ in range(3):
+                laptop_service.last_sweep = float("-inf")
+                await laptop_service.sweep()
+            recovered = await laptop_jobs.get(job.id, session)
+            assert recovered is not None
+            assert recovered.owner_device_id == laptop_id
+            assert recovered.attempt == 4
+            assert await laptop_jobs.update_running(
+                job.id,
+                JobPatch(
+                    status="done",
+                    activity="finished",
+                    delivery=JobDelivery(kind="result", status="pending"),
+                    result={"brief": "Offline automatic recovery finished"},
+                ),
+                worker=recovered,
+            )
+
+            await sync(laptop)
+            await sync(laptop)
+            assert await server_service.jobs_store.get(job.id, session) == replacement
+            assert await laptop_jobs.get(job.id, session) == replacement
+            assert not await laptop_jobs.update_running(
+                job.id,
+                JobPatch(activity="late progress"),
+                worker=recovered,
+            )
+
+    asyncio.run(run())
+
+
+def test_migration_0035_adds_job_generation_and_preserves_prior_database(
+    tmp_path: Path,
+):
+    import shutil
+
+    from verstehen.store.database import open_database
+    from verstehen.store.migrate import MIGRATIONS, migrate
+
+    async def run() -> None:
+        previous = tmp_path / "previous"
+        previous.mkdir()
+        for migration in MIGRATIONS.glob("*.sql"):
+            if int(migration.name[:4]) < 35:
+                shutil.copyfile(migration, previous / migration.name)
+        async with open_database(tmp_path / "upgrade.db") as database:
+            await migrate(database, previous)
+            session = await SessionsStore(database).create("Before 0035")
+            device_id = await SyncStore(database).device_id()
+            async with database.transaction() as connection:
+                await connection.execute(
+                    "INSERT INTO jobs (id, kind, input, status, activity, result, error, "
+                    "delivery_kind, usage, created_at, updated_at, owner_device_id, attempt, revision) "
+                    "VALUES ('j1', 'research', '{}', 'running', 'starting', NULL, NULL, "
+                    "NULL, NULL, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00', ?, 1, 0)",
+                    (device_id,),
+                )
+                await connection.execute(
+                    "INSERT INTO session_jobs (id, session_id, job_id, tool_call_id) "
+                    "VALUES (?, ?, 'j1', 'call-1')",
+                    (f"{session.id}:j1", session.id),
+                )
+                await connection.execute(
+                    "INSERT INTO sync_log (entity, op, entity_id, session_id, payload, "
+                    "origin_device_id, origin_seq, created_at) "
+                    "VALUES ('job', 'upsert', 'j1', NULL, "
+                    "json_object('id','j1','kind','research','input',json('{}'),'status','running',"
+                    "'activity','starting','result',NULL,'error',NULL,'delivery_kind',NULL,"
+                    "'usage',NULL,'created_at','2026-01-01T00:00:00+00:00',"
+                    "'updated_at','2026-01-01T00:00:00+00:00','owner_device_id',?,'attempt',1,'revision',0), "
+                    "?, 99, '2026-01-01T00:00:00+00:00')",
+                    (device_id, device_id),
+                )
+            await migrate(database)
+            await migrate(database)
+            jobs = JobsStore(database)
+            current = await jobs.get("j1", session.id)
+            assert current is not None and current.generation == 0
+            changes, _, _ = await SyncStore(database).list_changes_since(0)
+            assert any(c.entity == "job" and c.entity_id == "j1" for c in changes)
+            assert await jobs.advance_attempt(current, device_id, "auto")
+            auto = await jobs.get("j1", session.id)
+            assert auto is not None and (auto.generation, auto.attempt) == (0, 2)
+            assert await jobs.advance_attempt(auto, "other", "explicit", explicit=True)
+            explicit = await jobs.get("j1", session.id)
+            assert explicit is not None and (explicit.generation, explicit.attempt) == (
+                1,
+                3,
+            )
+
+    asyncio.run(run())
+
+
+def test_fresh_peer_syncs_after_deleted_and_replaced_visual_jobs_while_surviving_keeps_image(
+    tmp_path: Path,
+):
+    from verstehen.sync.images import image_path
+
+    async def save_visual_result(app, job, png_bytes: bytes) -> str:
+        saved = save_attachment(png_bytes, "png", app.state.data_dir)
+        sha = saved.sha256
+        result = {
+            "svg": "<svg/>",
+            "notes": "Figure",
+            "image": {
+                "snapshot_id": sha,
+                "extension": "png",
+                "width": 1,
+                "height": 1,
+            },
+        }
+        assert await JobsStore(app.state.database).update_running(
+            job.id,
+            JobPatch(
+                status="done",
+                activity="finished",
+                result=result,
+                delivery=JobDelivery(kind="result", status="pending"),
+            ),
+            worker=job,
+        )
+        return sha
+
+    async def prune_images_now(app) -> None:
+        referenced = await SessionsStore(
+            app.state.database
+        ).list_referenced_image_hashes()
+        images_dir = app.state.data_dir / "images"
+        if images_dir.is_dir():
+            for file in images_dir.iterdir():
+                if file.stem not in referenced:
+                    file.unlink()
+
+    async def run() -> None:
+        pair1, pair2 = tmp_path / "pair1", tmp_path / "pair2"
+        pair1.mkdir()
+        pair2.mkdir()
+        async with two_backends(pair1) as (server, laptop1, token1):
+            # Revoke the default paired device so cleanup prunes orphaned blobs.
+            device = await server.state.devices_store.verify(token1)
+            assert device is not None
+            await server.state.devices_store.revoke(device.id)
+
+            server_sessions = SessionsStore(server.state.database)
+            server_jobs = JobsStore(server.state.database)
+
+            # 1. Deleted visual job + cleanup.
+            deleted_session = await server_sessions.create("Deleted visual")
+            deleted_job = await server_jobs.create(
+                deleted_session.id, "visual", "call-del", {"prompt": "draw 1"}
+            )
+            sha_deleted = await save_visual_result(server, deleted_job, b"png-deleted")
+            await server_sessions.delete(deleted_session.id)
+            await prune_images_now(server)
+            assert not image_path(server.state.data_dir, sha_deleted, "png").exists()
+
+            # 2. Superseded visual job result + cleanup.
+            replaced_session = await server_sessions.create("Replaced visual")
+            replaced_job = await server_jobs.create(
+                replaced_session.id, "visual", "call-rep", {"prompt": "draw 2"}
+            )
+            sha_old = await save_visual_result(server, replaced_job, b"png-old-attempt")
+            # Simulate an explicit replacement winning over attempt 1.
+            sha_new = save_attachment(
+                b"png-new-attempt", "png", server.state.data_dir
+            ).sha256
+            server_id = await SyncStore(server.state.database).device_id()
+            async with server.state.database.transaction() as connection:
+                await connection.execute(
+                    "UPDATE jobs SET generation = 1, attempt = 2, revision = 1, "
+                    "owner_device_id = ?, result = ? WHERE id = ?",
+                    (
+                        server_id,
+                        f'{{"svg":"<svg/>","notes":"v2","image":{{"snapshot_id":"{sha_new}","extension":"png","width":1,"height":1}}}}',
+                        replaced_job.id,
+                    ),
+                )
+                await log_job(connection, replaced_job.id)
+            await prune_images_now(server)
+            assert not image_path(server.state.data_dir, sha_old, "png").exists()
+            assert image_path(server.state.data_dir, sha_new, "png").exists()
+
+            # 3. Shared visual job with one deleted session and one surviving session.
+            gone_session = await server_sessions.create("Shared gone")
+            surviving_session = await server_sessions.create("Shared surviving")
+            shared_job = await server_jobs.create(
+                gone_session.id, "visual", "call-shared", {"prompt": "draw 3"}
+            )
+            surviving_link = JobLink(
+                id=f"{surviving_session.id}:{shared_job.id}",
+                session_id=surviving_session.id,
+                job_id=shared_job.id,
+                tool_call_id="call-shared",
+            )
+            async with server.state.database.transaction() as connection:
+                await connection.execute(
+                    "INSERT INTO session_jobs (id, session_id, job_id, tool_call_id) "
+                    "VALUES (?, ?, ?, ?)",
+                    (
+                        surviving_link.id,
+                        surviving_link.session_id,
+                        surviving_link.job_id,
+                        surviving_link.tool_call_id,
+                    ),
+                )
+                await log_job_link(connection, surviving_link)
+            sha_shared = await save_visual_result(server, shared_job, b"png-shared")
+            await server_sessions.delete(gone_session.id)
+            await prune_images_now(server)
+            assert image_path(server.state.data_dir, sha_shared, "png").exists()
+
+            # Fresh peer pairs and pulls full history from seq 0.
+            _, fresh_token = await server.state.devices_store.create("Fresh laptop")
+            await laptop1.state.sync_service.configure(
+                "http://server.local", fresh_token
+            )
+            await sync(laptop1)
+            state = await laptop1.state.sync_store.read_state()
+            _, latest_seq, _ = await server.state.sync_store.list_changes_since(0)
+            assert state.last_pulled_seq == latest_seq
+            assert (
+                await JobsStore(laptop1.state.database).get(
+                    shared_job.id, surviving_session.id
+                )
+                is not None
+            )
+            assert image_path(laptop1.state.data_dir, sha_new, "png").is_file()
+            assert image_path(laptop1.state.data_dir, sha_shared, "png").is_file()
+            assert not image_path(laptop1.state.data_dir, sha_deleted, "png").exists()
+            assert not image_path(laptop1.state.data_dir, sha_old, "png").exists()
+
+            # A still-referenced image that is genuinely missing on server must NOT be ignored.
+            image_path(server.state.data_dir, sha_shared, "png").unlink()
+            async with two_backends(pair2) as (_unused, fresh2, _t2):
+                transport = httpx2.ASGITransport(app=server)
+                fresh2.state.sync_service._client = lambda url, tok: httpx2.AsyncClient(
+                    transport=transport,
+                    base_url=url,
+                    headers={"Authorization": f"Bearer {tok}"},
+                )
+                _, token2 = await server.state.devices_store.create("Fresh laptop 2")
+                await fresh2.state.sync_service.configure("http://server.local", token2)
+                result = await fresh2.state.sync_service.sync_now()
+                assert result.status == "error"
+                assert sha_shared in (result.last_error or "")
+
+    asyncio.run(run())
+
+
+def test_removing_and_recreating_mapping_prunes_context_for_direct_inherited_and_active_sessions(
+    tmp_path: Path,
+):
+    async def run() -> None:
+        async with two_backends(tmp_path) as (server, laptop, _token):
+            laptop.state.settings = laptop.state.settings.__class__(
+                data_dir=laptop.state.data_dir, verify_token="trusted-window"
+            )
+            _, admin_token = await server.state.devices_store.create(
+                "Managed laptop", manages_files=True
+            )
+            transport = httpx2.ASGITransport(app=server)
+            laptop.state.server_proxy.client_factory = lambda: httpx2.AsyncClient(
+                transport=transport
+            )
+            await laptop.state.sync_service.configure(
+                "http://server.local", admin_token
+            )
+            laptop_root, server_root = tmp_path / "lap", tmp_path / "srv"
+            for root in (laptop_root, server_root):
+                (root / "nested").mkdir(parents=True)
+                (root / "nested" / "notes.md").write_text("hello")
+
+            graph = laptop.state.graph_service
+            folder = (
+                await graph.organize(
+                    {"action": "create-folder", "name": "Course", "parent_id": None}
+                )
+            ).created_folder_id
+            assert folder
+            session = await SessionsStore(laptop.state.database).create("Active lesson")
+            assert await FolderFilesStore(laptop.state.database).save(
+                folder, [AttachedPath(path=str(laptop_root / "nested"), kind="folder")]
+            )
+            await graph.organize(
+                {
+                    "action": "move",
+                    "id": session.id,
+                    "kind": "source",
+                    "parent_id": folder,
+                }
+            )
+            assert await SessionFilesStore(laptop.state.database).save_attachments(
+                session.id,
+                [
+                    AttachedPath(
+                        path=str(laptop_root / "nested" / "notes.md"), kind="file"
+                    )
+                ],
+            )
+            await sync(laptop)
+
+            body = {"laptop_root": str(laptop_root), "server_root": str(server_root)}
+            async with httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=laptop),
+                base_url="http://127.0.0.1",
+                cookies={TOKEN_COOKIE: "trusted-window"},
+            ) as admin:
+                first = (await admin.post("/api/file-mappings", json=body)).json()
+                first_id = first["id"]
+                await sync(laptop)
+                await sync(laptop)
+
+                server_files = SessionFilesStore(server.state.database)
+                server_turns = server.state.turn_service
+                roots_before = await server_files.roots(
+                    session.id, include_portable=True
+                )
+                assert {item.path for item in roots_before} == {
+                    f"mapped:{first_id}/nested/notes.md",
+                    f"mapped:{first_id}/nested",
+                }
+                block_before = await server_turns.attached_files_block(session.id)
+                assert f"mapped:{first_id}/nested/notes.md" in block_before
+                assert f"mapped:{first_id}/nested" in block_before
+
+                # Simulate an already-active session on the server.
+                runtime = server.state.runtimes.get(session.id)
+                state = TurnState(
+                    session_id=session.id,
+                    runtime=runtime,
+                    input=TurnInput(type="text", text="continue"),
+                    role="teacher",
+                    first_appended_id="e-1",
+                )
+                await server_turns.sync_attached_files(state)
+                assert runtime.attached_files is not None
+                assert {
+                    item.path for item in runtime.attached_files.announced_roots
+                } == {
+                    f"mapped:{first_id}/nested/notes.md",
+                    f"mapped:{first_id}/nested",
+                }
+
+                # Remove the mapping and continue the active session on the server.
+                assert (
+                    await admin.delete(f"/api/file-mappings/{first_id}")
+                ).status_code == 200
+                await sync(laptop)
+                await sync(laptop)
+
+                assert await server_files.roots(session.id, include_portable=True) == []
+                assert await server_turns.attached_files_block(session.id) == ""
+                await server_turns.sync_attached_files(state)
+                assert runtime.attached_files.announced_roots == []
+                assert any(
+                    "Removed" in text and f"mapped:{first_id}/nested/notes.md" in text
+                    for _, _, text in runtime.attached_files.updates
+                )
+                assert any(
+                    "Removed" in text and f"mapped:{first_id}/nested" in text
+                    for _, _, text in runtime.attached_files.updates
+                )
+
+                # Recreate the mapping: must advertise only the new ID, with no duplicate.
+                second = (await admin.post("/api/file-mappings", json=body)).json()
+                second_id = second["id"]
+                assert second_id != first_id
+                await sync(laptop)
+                await sync(laptop)
+
+                roots_after = await server_files.roots(
+                    session.id, include_portable=True
+                )
+                assert [item.path for item in roots_after] == [
+                    f"mapped:{second_id}/nested/notes.md",
+                    f"mapped:{second_id}/nested",
+                ]
+                block_after = await server_turns.attached_files_block(session.id)
+                assert first_id not in block_after
+                assert f"mapped:{second_id}/nested/notes.md" in block_after
+                assert f"mapped:{second_id}/nested" in block_after
+                await server_turns.sync_attached_files(state)
+                assert [
+                    item.path for item in runtime.attached_files.announced_roots
+                ] == [
+                    f"mapped:{second_id}/nested/notes.md",
+                    f"mapped:{second_id}/nested",
+                ]
+                access = await session_source_access(
+                    server.state.job_service.job_runner.settings_store,
+                    server_files,
+                    session.id,
+                    server.state.data_dir,
+                )
+                assert (
+                    access.resolve(f"mapped:{second_id}/nested/notes.md")
+                    == server_root / "nested" / "notes.md"
+                )
 
     asyncio.run(run())

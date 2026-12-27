@@ -195,6 +195,7 @@ class JobService:
                     job,
                     owner,
                     "restarting on this device",
+                    explicit=True,
                     guard=lambda: self.stale(job),
                     source=source,
                 )
