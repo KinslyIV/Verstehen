@@ -1,3 +1,4 @@
+import { lessonFocus } from '#lib/session/focus.js';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
 	abortSession,
@@ -234,6 +235,10 @@ export class SessionController {
 	private lastSavedDraft: string;
 	private readonly stopDraftSync: () => void;
 	private readonly flushDraftOnHide = () => this.persistDraft();
+	watchJobFocus(): () => void {
+		return lessonFocus.watch(() => (this.record && !this.isCode ? this.id : null));
+	}
+
 	constructor(
 		readonly id: string,
 		private pollMs = 500,
@@ -329,6 +334,7 @@ export class SessionController {
 			record.kind === 'code' && this.record
 				? { ...record, coverage: this.record.coverage }
 				: record;
+		lessonFocus.refresh();
 		this.runAcceptsImages = record.turn_in_flight
 			? (record.running_accepts_images ?? this.runAcceptsImages)
 			: null;

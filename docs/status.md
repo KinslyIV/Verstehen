@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-26 (Mobile and tablet layout audit fixes).
+> PRs. Last update: 2026-12-27 (Cross-device background jobs).
 
 ## Where we are
 
@@ -352,6 +352,13 @@
   keeps stdio MCP server connections and discovered tool schemas warm across turns with a 15-minute
   idle timeout (reaping idle subprocesses and restarting on command/arg/env changes or plugin
   shutdown).
+
+- **Cross-device jobs.** Laptop and server share the current execution and keep each lesson's
+  delivery and cancellation independent. A result already synced behind a question travels in the
+  answer turn even when its execution owner is offline. Idle wakes require a focused lesson.
+  Jobs shows the execution owner and wait reason, previews results, and offers explicit restart
+  after the owner becomes unreachable and progress stalls. Settings → Sync manages mapped folders.
+  The phone lists mappings in Settings → Connection.
 
 ## Next
 

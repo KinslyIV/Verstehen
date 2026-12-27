@@ -35,6 +35,10 @@ Crepe reports edits synchronously so switching tabs or extracting immediately in
 last keystroke. Session navigation and the native window close handler wait for outstanding
 note writes. On a conflict or save failure the app stays open and shows the affected note.
 
+The laptop's Settings → Sync shows mapped roots and opens the server folder browser. The
+phone's Settings → Connection shows the same mappings read-only. Jobs uses the shared result
+cards in a preview dialog and displays source selection only when restart needs a replacement.
+
 ## How it works
 
 - **Sync settings:** Disconnect invalidates in-flight install polls. A terminal `oauth_cancelled`
@@ -267,7 +271,8 @@ root refreshes leave cached listings and the active viewer alone.
   missing connection or a `401` drops the token that request used (only if a newer pairing has not
   replaced it; writes to the connection are serialized), keeps the server address, and navigates
   to `/pair`; the root `+layout.ts` also redirects every other route there when no
-  connection is stored.
+  connection is stored. The server exposes the event stream's focus header to the WebView so the
+  phone can activate the open lesson for idle job delivery.
 - **`/pair`** takes the server's Tailscale address (`100.x.y.z:port`, `http://` implied; anything
   outside `100.64.0.0/10`, or typed in any non-canonical form (hex, octal, short, `1.2.3.4e0`) or with `user@`, is
   refused, plus the hosts in `PUBLIC_VERSTEHEN_EXTRA_HOSTS`, which only

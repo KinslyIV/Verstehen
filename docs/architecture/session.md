@@ -159,8 +159,9 @@ Frontend, `app/src/`:
   the ring and the session menu use `GET …/coverage`, which reads this session's coverage rows, the
   entry count, and only the entries with teacher prose (`EntriesStore.coverage_entries`), and sends no
   transcript. Other entries have no tokens, so the counts match the whole-transcript rules.
-- **Deletion** is refused while a turn or job runs (409) or while extraction winds down (503). It
-  stops side answers, removes graph traces by mode, and deletes images no other session uses.
+- **Deletion** is refused while a turn runs (409) or while extraction winds down (503). It
+  unlinks the session's jobs (stopping physical work when no link remains), stops side answers,
+  removes graph traces by mode, and deletes images no other session uses.
 - **Titles.** The first accepted text input starts a foreground cheap-slot call in parallel with
   the turn. A successful title replaces the current one, including a rename made before it
   arrived; a failure keeps whatever title the session has, with no retry.
@@ -320,6 +321,14 @@ tokens, reserve 16,384 tokens below the model's limit, default limit 150,000, fl
 - **The projection** sends the summary first, then entries from the kept entry on, skipping every
   compaction marker. A missing kept entry replays the full history.
 
+## Job context
+
+An answer refreshes pending jobs before its first model request. This lets a phone carry the already
+synced outcome of work done on the laptop, even if the laptop has closed. Saved job marks are scoped
+to one lesson, so the same outcome can be shared with a conflict copy. A focused idle lesson may wake
+for work, and a background or hidden lesson waits for learner input or activation. The turn
+instructions report current work without starting a turn or granting permission to run it again.
+
 ## Rewind
 
 Reverting a learner action returns the session to just before it, for good. Targets are learner
@@ -337,7 +346,7 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
    requested extraction first. Reverting a steer the turn has not taken yet only withdraws that steer.
    A final check for new learner work can return a fresh preview and require confirmation again.
 4. **Delete** in one transaction (`store/rewinds.py`): the target and everything after it, side
-   threads anchored there, and jobs dispatched there. A checkpoint survives when its
+   threads anchored there, and this conversation's links to jobs dispatched there. A checkpoint survives when its
    `last_summarized_entry_id` does. Tombstones stop late writes; a surviving job whose delivered
    result was deleted becomes deliverable again. Decisions attached to surviving proposal cards
    remain settled even when made after the target action. A title request can only write while
@@ -422,7 +431,7 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   margins; Copy keeps the raw Markdown.
 
 - **Session files:** any local desktop session (`teach`, `practice`, `chat`, or `code`) can have
-  attached folders and files (`session_files`, laptop-only, never synced; non-local synced Code
+  attached folders and files (`session_files` holds local paths and viewer state; non-local synced Code
   stubs return `409 code_session_not_local`). `UserEntry.references` (up to 5 `FileReference`
   items: `path`, `name`, optional `page`, optional `quote` of at most 4,000 characters) are saved
   on the learner's entry by normal sends and mid-turn steers in Teaching/Practice/Chat, formatted
@@ -440,9 +449,11 @@ messages, submitted or dismissed questions, `practice-thinking`, `practice-next`
   question key or problem call id, so neither leaks into the other; a refused submit keeps them. The
   streaming message's `data-source-entry-id` is the id the reply is saved under. Each turn's instructions list the attached paths (`attached_files_block`, nothing when none,
   never the live page, so prompt caching holds). Detaching never touches disk. A sidebar folder can
-  have attachments too (`folder_files`, never synced): every session placed in that folder or below
+  have attachments too (`folder_files`): every session placed in that folder or below
   reads them live, after its own, nearest folder first (`SessionFilesStore.roots`, used by the
-  tools, jobs, instructions, and the Files panel). An inherited root cannot be detached from the
+  tools, jobs, instructions, and the Files panel). A mapped attachment also has a portable reference.
+  Teaching tools and instructions can use synced references, including those from ancestor folders.
+  The Files panel uses local attachments and keeps local reading positions. An inherited root cannot be detached from the
   session; moving the session changes it at once. Code sessions expose `Files` viewer-only (no
   Side chat, Ask/quote actions, or Code agent prompt/MCP wiring); all sessions and folder-files
   dialogs have a **Copy path** action on every attached or browsed file and folder.

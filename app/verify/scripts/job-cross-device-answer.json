@@ -1,0 +1,36 @@
+[
+	{
+		"role": "teacher",
+		"tool_calls": [
+			{
+				"name": "ask_user_question",
+				"id": "slope-question",
+				"arguments": {
+					"question": "Which slope should we explore first?",
+					"options": [
+						{ "label": "Horizontal line", "description": "Slope zero" },
+						{ "label": "Rising line", "description": "Positive slope" }
+					],
+					"correctAnswer": "zero",
+					"explanation": "Its height is constant."
+				}
+			}
+		]
+	},
+	{
+		"role": "teacher",
+		"text": "Start with the horizontal line. Try moving the point in the demo."
+	},
+	{
+		"role": "pdfReader",
+		"tool_calls": [{ "name": "pdf_info", "arguments": {} }]
+	},
+	{
+		"role": "pdfReader",
+		"tool_calls": [{ "name": "pdf_extract", "arguments": { "pages": "1" } }]
+	},
+	{
+		"role": "pdfReader",
+		"text": "A horizontal line has slope zero (p. 1).\n\nPages consulted: 1"
+	}
+]

@@ -3,6 +3,7 @@
 	import { streamNotifications, type Notification } from '#lib/api/client.js';
 	import { live } from '#lib/api/live.svelte.js';
 	import { plugins } from '#lib/plugins/plugins.svelte.js';
+	import { lessonFocus } from '#lib/session/focus.js';
 	import { isLeaving } from '#lib/session/leaving-sessions.js';
 
 	const announce = (name: string, detail?: unknown) =>
@@ -12,6 +13,10 @@
 	function relay(event: Notification) {
 		plugins.deliver(event);
 		if (event.type === 'jobs-changed') announce('verstehen:jobs-changed', event.session_id);
+		else if (event.type === 'sync-status-changed') {
+			announce('verstehen:jobs-changed', '');
+			announce('verstehen:mappings-changed');
+		} else if (event.type === 'sync-changed') announce('verstehen:mappings-changed');
 		else if (event.type === 'graph-changed') announce('verstehen:graph-changed', event.revision);
 		else if (event.type === 'extractions-changed') announce('verstehen:extractions-changed');
 		else if (event.type === 'syllabus-changed')
@@ -37,6 +42,7 @@
 		announce('verstehen:graph-changed');
 		announce('verstehen:extractions-changed');
 		announce('verstehen:syllabus-changed', '');
+		announce('verstehen:mappings-changed');
 		plugins.resync();
 	}
 
@@ -45,14 +51,23 @@
 		const lifetime = new AbortController();
 		let initial = true;
 		void live.follow(
-			(signal, opened) =>
-				streamNotifications(relay, signal, () => {
-					const first = initial;
-					initial = false;
-					opened();
-					announce('verstehen:session-list-changed', '');
-					if (first) void plugins.sync();
-				}),
+			async (signal, opened) => {
+				try {
+					await streamNotifications(relay, signal, (client) => {
+						lessonFocus.connect(client);
+						const first = initial;
+						initial = false;
+						opened();
+						announce('verstehen:session-list-changed', '');
+						if (first) {
+							announce('verstehen:mappings-changed');
+							void plugins.sync();
+						}
+					});
+				} finally {
+					lessonFocus.connect(undefined);
+				}
+			},
 			refetchAll,
 			lifetime.signal
 		);

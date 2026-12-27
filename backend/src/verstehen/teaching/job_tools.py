@@ -175,8 +175,10 @@ def job_tools(
                 access = await dispatcher.access()
                 if image is not None:
                     check_learner_image(image, access)
+                    image = access.portable(image)
                 if pdf:
                     await asyncio.to_thread(check_pdf_page, pdf.path, pdf.page, access)
+                    pdf = pdf.model_copy(update={"path": access.portable(pdf.path)})
             except (OSError, ValueError) as error:
                 raise ToolFailed(str(error)) from error
         input: dict[str, JsonValue] = {"brief": brief}
@@ -194,8 +196,12 @@ def job_tools(
         call_id = ctx.tool_call_id or ""
         if await dispatcher.is_new(call_id):
             try:
-                absolute = (await dispatcher.access()).resolve(path.strip())
+                access = await dispatcher.access()
+                absolute = access.resolve(path.strip())
                 await asyncio.to_thread(check_pdf_path, absolute)
+                portable = access.portable(path.strip())
+                if portable != path.strip():
+                    path = portable
             except (OSError, ValueError) as error:
                 raise ToolFailed(str(error)) from error
         return await dispatcher.dispatch(

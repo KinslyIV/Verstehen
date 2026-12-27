@@ -24,11 +24,24 @@ from verstehen.store.database import Database, wait_for_completion
 from verstehen.store.entries import (
     ENTRY,
     Entry,
-    delivered_job_id,
     insert_entry,
 )
+from verstehen.store.file_mappings import (
+    FileMapping,
+    PortableAttachment,
+    PortableAttachments,
+    log_portable,
+    prune_portable,
+)
 from verstehen.store.graph import SourcePlacement
-from verstehen.store.jobs import JobKind, JobUsage, mark_delivered
+from verstehen.store.jobs import (
+    DeliveryKind,
+    JobKind,
+    JobLink,
+    JobStatus,
+    JobUsage,
+    log_job,
+)
 from verstehen.store.rewinds import (
     RemovedContent,
     Rewind,
@@ -41,6 +54,7 @@ from verstehen.store.rewinds import (
     removal_of,
     rewind_content,
 )
+from verstehen.store.session_files import backfill_portable, read_portable
 from verstehen.store.settings import Settings as AppSettings
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import (
@@ -65,6 +79,7 @@ from verstehen.store.sync_log import (
     is_code_session,
     is_tombstoned,
     local_device_id,
+    prune_unlinked_jobs,
     record_tombstone,
     redact_rewound,
     utc_now,
@@ -191,20 +206,20 @@ class _ExchangeRow(SideExchange):
 
 class _JobRow(BaseModel):
     id: NonEmpty
-    session_id: NonEmpty
     kind: JobKind
-    tool_call_id: NonEmpty
     input: Annotated[Any, AfterValidator(_not_text)]
-    status: Literal["done", "error"]
+    status: JobStatus
     activity: str
     result: Annotated[Any, AfterValidator(_not_text)] = None
     error: str | None = None
-    delivery_kind: Literal["result", "abort", "failure"] | None = None
-    delivery_status: Literal["pending", "delivered"] | None = None
+    delivery_kind: DeliveryKind | None = None
     usage: JobUsage | None = None
     created_at: NonEmpty
     updated_at: NonEmpty
-    owner_device_id: str | None = None
+    owner_device_id: NonEmpty
+    attempt: int = Field(ge=1)
+    revision: int = Field(ge=0)
+    generation: int = Field(default=0, ge=0)
 
 
 class _ArtifactViewRow(BaseModel):
@@ -294,22 +309,13 @@ _CONTENT = {
         json_columns=("quotes", "images"),
         bool_columns=("stopped",),
     ),
-    "job": _TableSpec(
-        "jobs",
+    "session_job": _TableSpec(
+        "session_jobs",
         "id",
-        _JobRow,
-        query=f"SELECT {_JOB_COLUMNS} FROM jobs WHERE status IN ('done', 'error') AND {{scope}} ORDER BY created_at, id",
-        json_columns=("input", "result", "usage"),
-        update=(
-            "status",
-            "activity",
-            "result",
-            "error",
-            "delivery_kind",
-            "delivery_status",
-            "usage",
-            "updated_at",
-        ),
+        JobLink,
+        query="SELECT * FROM session_jobs WHERE {scope} ORDER BY id",
+        bool_columns=("legacy_delivered",),
+        update=("cancelled_at",),
     ),
     "artifact_view": _TableSpec(
         "artifact_views",
@@ -330,7 +336,7 @@ _CONTENT = {
         "usage",
         "request_id",
         _UsageRow,
-        query=f"SELECT {', '.join(_UsageRow.model_fields)} FROM usage WHERE {{scope}} ORDER BY created_at",
+        query=f"SELECT {', '.join(_UsageRow.model_fields)} FROM usage WHERE job_id IS NULL AND {{scope}} ORDER BY created_at",
     ),
 }
 
@@ -344,13 +350,50 @@ _TABLES = {
         bool_columns=("archived",),
         update=("title", "model_account", "model_id", "thinking_level", "archived"),
     ),
+    "job_usage": _TableSpec(
+        "usage",
+        "request_id",
+        _UsageRow,
+        query=f"SELECT {', '.join(_UsageRow.model_fields)} FROM usage WHERE job_id IS NOT NULL "
+        "ORDER BY created_at, request_id",
+    ),
     **_CONTENT,
+    "job": _TableSpec(
+        "jobs",
+        "id",
+        _JobRow,
+        query=f"SELECT {_JOB_COLUMNS} FROM jobs WHERE EXISTS "
+        "(SELECT 1 FROM session_jobs WHERE job_id = jobs.id) ORDER BY created_at, id",
+        json_columns=("input", "result", "usage"),
+        update=(
+            "status",
+            "activity",
+            "result",
+            "error",
+            "delivery_kind",
+            "usage",
+            "updated_at",
+            "owner_device_id",
+            "attempt",
+            "revision",
+            "generation",
+        ),
+    ),
     "setting": _TableSpec(
         "settings",
         "key",
         lww=True,
         query="SELECT key, value, updated_at FROM settings",
         json_columns=("value",),
+    ),
+    "file_mapping": _TableSpec("file_mappings", "id", FileMapping, lww=True),
+    "portable_attachment": _TableSpec(
+        "portable_attachments",
+        "id",
+        PortableAttachments,
+        lww=True,
+        query="SELECT id, attachments FROM portable_attachments",
+        json_columns=("attachments",),
     ),
     "prompt_override": _TableSpec("sync_prompt_state", "path", lww=True),
     **{
@@ -467,6 +510,27 @@ def validate_inbound_change(change: SyncChange) -> str | None:
         else:
             assert spec.model is not None
             parsed = spec.model.model_validate(change.payload)
+            if isinstance(parsed, PortableAttachments):
+                prefix, _, identifier = parsed.id.partition(":")
+                if (
+                    parsed.id != change.entity_id
+                    or prefix not in ("session", "folder")
+                    or not identifier
+                ):
+                    raise InvalidSyncPayloadError(
+                        "Invalid portable attachment identity."
+                    )
+                return identifier if prefix == "session" else None
+            if isinstance(parsed, _UsageRow) and entity == "job_usage":
+                if (
+                    not parsed.job_id
+                    or not parsed.job_attempt
+                    or parsed.job_attempt < 1
+                ):
+                    raise InvalidSyncPayloadError(
+                        "Job usage requires a job and attempt."
+                    )
+                return None
             return getattr(parsed, "id" if entity == "session" else "session_id", None)
     except ValidationError as error:
         raise _invalid(entity, error) from error
@@ -488,6 +552,10 @@ class InboundPush:
     """Derive session IDs from validated payloads once, before taking session locks."""
 
     def __init__(self, changes: list[SyncChange]):
+        if any(change.entity == "file_mapping" for change in changes):
+            raise InvalidSyncPayloadError(
+                "File mappings can only be issued by the server's management API."
+            )
         self.changes = [
             change.model_copy(update={"session_id": validate_inbound_change(change)})
             for change in changes
@@ -655,6 +723,74 @@ async def _write_session(connection: Connection, payload: dict[str, Any]) -> Non
     await _touch_session(connection, payload["id"], payload["updated_at"])
 
 
+async def _write_job_link(connection: Connection, payload: dict[str, Any]) -> bool:
+    link = JobLink.model_validate(payload)
+    if link.id != f"{link.session_id}:{link.job_id}":
+        raise InvalidSyncPayloadError(
+            "Job link identity does not match its session and job."
+        )
+    return await _changed(
+        connection,
+        "INSERT INTO session_jobs (id, session_id, job_id, tool_call_id, cancelled_at, legacy_delivered) "
+        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, tool_call_id) DO UPDATE SET "
+        "cancelled_at = excluded.cancelled_at WHERE session_jobs.id = excluded.id "
+        "AND excluded.cancelled_at IS NOT NULL AND "
+        "(session_jobs.cancelled_at IS NULL OR excluded.cancelled_at < session_jobs.cancelled_at)",
+        (
+            link.id,
+            link.session_id,
+            link.job_id,
+            link.tool_call_id,
+            link.cancelled_at,
+            link.legacy_delivered,
+        ),
+    )
+
+
+async def _job_linked(connection: Connection, job_id: str) -> bool:
+    return bool(
+        await _scalar(
+            connection, "SELECT 1 FROM session_jobs WHERE job_id = ? LIMIT 1", (job_id,)
+        )
+    )
+
+
+async def _apply_job(
+    connection: Connection, change: SyncChange, summary: ApplySummary
+) -> bool:
+    if change.op != "upsert" or not await _job_linked(connection, change.entity_id):
+        return False
+    try:
+        job = _JobRow.model_validate(change.payload)
+    except ValidationError as error:
+        raise _invalid("job", error) from error
+    if job.id != change.entity_id:
+        raise InvalidSyncPayloadError("Job identity does not match its change.")
+    rows = await connection.execute_fetchall(
+        "SELECT generation, attempt, owner_device_id, status != 'running', revision, updated_at "
+        "FROM jobs WHERE id = ?",
+        (job.id,),
+    )
+    rank = (
+        job.generation,
+        job.attempt,
+        job.owner_device_id,
+        int(job.status != "running"),
+        job.revision,
+        job.updated_at,
+    )
+    if rows and rank <= tuple(next(iter(rows))):
+        return False
+    await _upsert_row(connection, "job", job.model_dump(mode="json"))
+    summary.jobs_changed.update(
+        row[0]
+        for row in await connection.execute_fetchall(
+            "SELECT session_id FROM session_jobs WHERE job_id = ?", (job.id,)
+        )
+    )
+    return True
+
+
 async def _write_content(
     connection: Connection, entity: str, payload: dict[str, Any], *, fork: bool = False
 ) -> bool:
@@ -665,8 +801,6 @@ async def _write_content(
             entry = ENTRY.validate_python(payload["payload"])
             inserted = await insert_entry(connection, session_id, entry)
             if inserted and not fork:
-                if (job_id := delivered_job_id(entry)) is not None:
-                    await mark_delivered(connection, job_id)
                 await _touch_session(
                     connection, session_id, entry.created_at.isoformat()
                 )
@@ -684,7 +818,9 @@ async def _write_content(
             )
         case "usage":
             return await insert_usage(connection, UsageRecord.model_validate(payload))
-        case "job" | "artifact_view":
+        case "session_job":
+            return await _write_job_link(connection, payload)
+        case "artifact_view":
             return await _upsert_row(connection, entity, payload)
         case _:
             raise ValueError(f"Unknown session content: {entity}")
@@ -782,7 +918,14 @@ async def _is_rewound(connection: Connection, change: SyncChange) -> bool:
             connection, "side_thread", change.payload["thread_id"]
         ):
             return True
-        case "entry" | "side_thread" | "side_exchange" | "job":
+        case "session_job":
+            session_id = change.payload["session_id"]
+            call_id = change.payload["tool_call_id"]
+            if await is_tombstoned(connection, "job_call", f"{session_id}:{call_id}"):
+                await _tombstone(connection, change, "session_job", change.entity_id)
+                return True
+            return await is_tombstoned(connection, "session_job", change.entity_id)
+        case "entry" | "side_thread" | "side_exchange":
             return await is_tombstoned(connection, change.entity, change.entity_id)
         case _:
             return False
@@ -1009,6 +1152,7 @@ async def _apply_rewind(
                 i for i in unseen.side_exchanges if i in local.side_exchanges
             ],
             jobs=unseen.jobs,
+            job_calls=unseen.job_calls,
         )
     if unseen.entries or unseen.side_exchanges:
         fork_id = await _copy_session(
@@ -1075,8 +1219,6 @@ async def _apply_content(
             return False
         session_id = owner
         payload = {**payload, "session_id": owner}
-    elif entity == "job" and payload.get("status") not in ("done", "error"):
-        return False
     elif entity in ("artifact_view", "side_thread"):
         if not await _should_apply_lww(
             connection, entity, _entity_key(change), server_seq
@@ -1091,7 +1233,7 @@ async def _apply_content(
         return False
     if entity in ("side_thread", "side_exchange"):
         summary.side_chats_changed.add(session_id)
-    elif entity == "job":
+    elif entity == "session_job":
         summary.jobs_changed.add(session_id)
     elif entity != "usage":
         summary.chats_changed.add(session_id)
@@ -1137,6 +1279,9 @@ async def _apply_graph_ledger_row(
             connection, "DELETE FROM folder_syllabi WHERE folder_id = ?", (folder_id,)
         ):
             summary.syllabi_changed.add(folder_id)
+        await connection.execute(
+            "DELETE FROM portable_attachments WHERE id = ?", (f"folder:{folder_id}",)
+        )
         summary.folder_deleted = True
     return deleted
 
@@ -1153,6 +1298,12 @@ async def _apply_one(
     spec = _TABLES.get(entity)
     if spec is None:
         return False
+    if entity == "job":
+        return await _apply_job(connection, change, summary)
+    if entity == "job_usage":
+        return change.op == "upsert" and await insert_usage(
+            connection, _UsageRow.model_validate(payload)
+        )
     if entity in _CONTENT:
         try:
             return await _apply_content(
@@ -1167,12 +1318,24 @@ async def _apply_one(
     if entity == "session":
         if change.op == "delete":
             await _tombstone(connection, change, entity, key)
+            job_ids = [
+                str(row[0])
+                for row in await connection.execute_fetchall(
+                    "SELECT DISTINCT job_id FROM session_jobs WHERE session_id = ?",
+                    (key,),
+                )
+            ]
             if await is_code_session(connection, key):
                 summary.deleted_code_sessions.add(key)
                 await _delete_graph_row(
                     connection, summary, "graph_source_placements", "id", key
                 )
+            summary.jobs_changed.add(key)
             await connection.execute("DELETE FROM sessions WHERE id = ?", (key,))
+            await prune_unlinked_jobs(connection, job_ids)
+            await connection.execute(
+                "DELETE FROM portable_attachments WHERE id = ?", (f"session:{key}",)
+            )
             pruned = await prune_session_from_syllabi(connection, key)
             summary.syllabi_changed.update(pruned)
             summary.chats_changed.add(key)
@@ -1197,6 +1360,32 @@ async def _apply_one(
                     entity,
                     {**payload, "key": key, "updated_at": _updated_at(change)},
                 )
+        case "file_mapping" | "portable_attachment":
+            if entity == "portable_attachment":
+                prefix, _, identifier = key.partition(":")
+                if (
+                    prefix == "session"
+                    and await is_tombstoned(connection, "session", identifier)
+                    or prefix == "folder"
+                    and await is_tombstoned(
+                        connection, "graph_source_folder_id", identifier
+                    )
+                ):
+                    return False
+            if change.op == "delete":
+                await connection.execute(
+                    f"DELETE FROM {spec.table} WHERE id = ?", (key,)
+                )
+                if entity == "file_mapping":
+                    await prune_portable(connection, key, log_sync=False)
+            else:
+                assert spec.model is not None
+                parsed = spec.model.model_validate({**payload, "id": key})
+                await _upsert_row(connection, entity, parsed.model_dump(mode="json"))
+                if isinstance(parsed, FileMapping):
+                    await backfill_portable(connection, parsed)
+            if entity == "portable_attachment" and key.startswith("session:"):
+                summary.chats_changed.add(key.removeprefix("session:"))
         case "prompt_override":
             summary.prompt_changes.append(change)
         case "graph_position" | "graph_source_placement":
@@ -1341,7 +1530,15 @@ async def _log_upsert(
         entity=entity,
         op="upsert",
         entity_id=entity_id,
-        session_id=payload["id"] if entity == "session" else payload.get("session_id"),
+        session_id=(
+            None
+            if entity == "job_usage"
+            else payload["id"]
+            if entity == "session"
+            else payload["id"].removeprefix("session:")
+            if entity == "portable_attachment" and payload["id"].startswith("session:")
+            else payload.get("session_id")
+        ),
         payload=payload,
         origin_device_id=device_id,
     )
@@ -1350,11 +1547,10 @@ async def _log_upsert(
 
 # Fork on conflict: copy the laptop's own timeline into a new session, then drop it from the original.
 
-_FORK_ID_FIELDS = ("entry", "side_thread", "job")
+_FORK_ID_FIELDS = ("entry", "side_thread")
 _FORKED_MARKER_LINKS = (
     "first_kept_entry_id",
     "last_summarized_entry_id",
-    "job_id",
     "thread_id",
 )
 
@@ -1389,8 +1585,8 @@ def _copy_for_fork(
         )
     elif entity == "side_exchange":
         copied["thread_id"] = new_ids[payload["thread_id"]]
-    elif entity == "job":
-        copied["id"] = new_ids[payload["id"]]
+    elif entity == "session_job":
+        copied["id"] = f"{fork_id}:{payload['job_id']}"
     elif entity == "artifact_view":
         if payload["entry_id"] not in new_ids:
             return None
@@ -1439,11 +1635,21 @@ async def _copy_session(
 
     await _write_session(connection, fork)
     await _log_upsert(connection, "session", fork, device_id)
+    await log_portable(
+        connection,
+        f"session:{fork_id}",
+        [
+            PortableAttachment(path=item.path, kind=item.kind)
+            for item in await read_portable(connection, f"session:{session_id}")
+        ],
+    )
     for entity, payload in content:
         copied = _copy_for_fork(entity, payload, fork_id, new_ids)
         if copied is not None:
             await _write_content(connection, entity, copied, fork=True)
             await _log_upsert(connection, entity, copied, device_id)
+            if entity == "session_job":
+                await log_job(connection, copied["job_id"])
     return fork_id
 
 
@@ -1460,7 +1666,7 @@ async def _fork_session_in_transaction(
         return None
     unpushed_scope = (
         "pushed = 0 AND session_id = ? AND origin_device_id = ? "
-        "AND entity NOT IN ('session', 'rewind') "
+        "AND entity NOT IN ('session', 'rewind', 'portable_attachment') "
         "AND NOT (entity = 'entry' AND entity_id IN (SELECT value FROM json_each(?)))"
     )
     scope_params = (session_id, device_id, json.dumps(kept_entries))
@@ -1484,11 +1690,27 @@ async def _fork_session_in_transaction(
                 "DELETE FROM side_exchanges WHERE thread_id = ? AND id = ?",
                 (thread_id, exchange_id),
             )
+        elif entity == "session_job":
+            continue
         elif entity != "side_thread" and (spec := _CONTENT.get(entity)):
             await connection.execute(
                 f"DELETE FROM {spec.table} WHERE session_id = ? AND {spec.key} = ?",
                 (session_id, entity_id),
             )
+    await connection.execute(
+        "UPDATE session_jobs SET cancelled_at = NULL WHERE id IN (SELECT entity_id FROM sync_log "
+        f"WHERE entity = 'session_job' AND {unpushed_scope} "
+        "AND json_extract(payload, '$.cancelled_at') IS NOT NULL)",
+        scope_params,
+    )
+    await connection.execute(
+        "DELETE FROM session_jobs WHERE id IN (SELECT entity_id FROM sync_log "
+        f"WHERE entity = 'session_job' AND {unpushed_scope} "
+        "AND json_extract(payload, '$.cancelled_at') IS NULL) AND NOT EXISTS ("
+        "SELECT 1 FROM sync_log WHERE entity = 'session_job' AND pushed = 1 "
+        "AND entity_id = session_jobs.id)",
+        scope_params,
+    )
     await _strip_unpushed_side_threads(connection, unpushed_scope, scope_params)
     await connection.execute(
         f"DELETE FROM sync_log WHERE {unpushed_scope} AND NOT (entity = 'side_thread' "
@@ -1500,6 +1722,8 @@ async def _fork_session_in_transaction(
 
 async def _reset_server_sync_metadata(connection: Connection) -> None:
     """Drop cursors, per-entity server versions, and pushed flags tied to one server."""
+    await connection.execute("DELETE FROM file_mappings")
+    await connection.execute("DELETE FROM portable_attachments")
     await connection.execute(
         "UPDATE sync_state SET last_pushed_seq = 0, last_pulled_seq = 0, "
         "last_sync_at = NULL WHERE id = 1"
@@ -1524,6 +1748,31 @@ async def _select_changes(
         json_columns=("payload",),
     )
     return [SyncChange.model_validate(row) for row in rows]
+
+
+def add_incoming_links(
+    linked: dict[str, set[str]], changes: Iterable[SyncChange]
+) -> None:
+    """A job waits for the links that arrive with it."""
+    for change in changes:
+        if change.entity == "session_job" and change.session_id:
+            linked.setdefault(str(change.payload["job_id"]), set()).add(
+                change.session_id
+            )
+
+
+async def _job_sessions(
+    connection: Connection, job_ids: set[str]
+) -> dict[str, set[str]]:
+    linked: dict[str, set[str]] = {}
+    if job_ids:
+        for job_id, session_id in await connection.execute_fetchall(
+            "SELECT job_id, session_id FROM session_jobs WHERE job_id IN "
+            "(SELECT value FROM json_each(?))",
+            (json.dumps(sorted(job_ids)),),
+        ):
+            linked.setdefault(job_id, set()).add(session_id)
+    return linked
 
 
 class SyncStore:
@@ -1647,6 +1896,11 @@ class SyncStore:
                 )
             )
 
+    async def job_sessions(self, changes: Iterable[SyncChange]) -> dict[str, set[str]]:
+        ids = {change.entity_id for change in changes if change.entity == "job"}
+        async with self.database.read() as connection:
+            return await _job_sessions(connection, ids)
+
     async def list_pending_push(
         self,
         *,
@@ -1657,7 +1911,10 @@ class SyncStore:
             return await _select_changes(
                 connection,
                 "pushed = 0 AND origin_device_id = ? AND (session_id IS NULL "
-                "OR session_id NOT IN (SELECT value FROM json_each(?)))",
+                "OR session_id NOT IN (SELECT value FROM json_each(?2))) "
+                "AND NOT (entity IN ('job', 'session_job') AND EXISTS ("
+                "SELECT 1 FROM session_jobs WHERE session_id IN (SELECT value FROM json_each(?2)) "
+                "AND job_id = CASE entity WHEN 'job' THEN entity_id ELSE json_extract(payload, '$.job_id') END))",
                 (
                     await local_device_id(connection),
                     json.dumps(sorted(exclude_sessions or ())),
@@ -1754,7 +2011,16 @@ class SyncStore:
                 unseen = await _unseen_conflicts(
                     connection, push.changes, origin_device_id, pulled_seq
                 )
+                linked = await _job_sessions(
+                    connection, {c.entity_id for c in push.changes if c.entity == "job"}
+                )
+                add_incoming_links(linked, push.changes)
                 for change in push.changes:
+                    if change.entity == "job" and (
+                        blocked := linked.get(change.entity_id, set()) & (busy | unseen)
+                    ):
+                        deferred_seen.update(blocked)
+                        continue
                     derived_sid = change.session_id
                     if derived_sid is not None and derived_sid in busy:
                         deferred_seen.add(derived_sid)
@@ -1792,6 +2058,15 @@ class SyncStore:
                             summary,
                             strict_ownership=True,
                         )
+                        if (
+                            not applied
+                            and change.entity == "job"
+                            and not await _job_linked(connection, change.entity_id)
+                        ):
+                            await connection.execute(
+                                "UPDATE sync_log SET payload = '{}' WHERE change_seq = ?",
+                                (server_seq,),
+                            )
                     summary.accepted_changes.append(
                         AcceptedChange(
                             origin_seq=change.origin_seq, server_seq=server_seq

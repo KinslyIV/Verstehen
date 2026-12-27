@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { FileText, Pencil, Search, Square, SquareMousePointer, Waypoints } from '@lucide/svelte';
-	import { abortExtraction, abortJob, ApiError } from '#lib/api/client.js';
+	import { abortExtraction, abortJob, ApiError, type JobRecord } from '#lib/api/client.js';
+	import { clientMode } from '#lib/api/connection.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import JobPreview from './job-preview.svelte';
+	import JobRestart from './job-restart.svelte';
 	import type { JobsFeed } from './feed.svelte.js';
 	import {
 		elapsedSeconds,
@@ -18,6 +22,24 @@
 		...feed.jobs.filter((job) => job.status !== 'running').reverse()
 	]);
 	let openJob = $state<string>();
+	let preview = $state<ReturnType<typeof JobPreview>>();
+	let restart = $state<ReturnType<typeof JobRestart>>();
+
+	function ownerLabel(job: JobRecord) {
+		if (job.here) return clientMode() === 'remote' ? 'Server' : 'This laptop';
+		return job.owner ?? 'Other device';
+	}
+
+	function wait(job: JobRecord) {
+		if (job.status !== 'running') return job.wait_reason;
+		if (job.owner_connected && !job.here) return 'Remote owner connected';
+		if (job.restart_after) {
+			return Date.parse(job.restart_after) > feed.now
+				? 'Owner offline · waiting for a minute without progress'
+				: 'Owner offline · ready to restart here';
+		}
+	}
+
 	let abortStates = $state<Record<string, 'pending' | 'failed'>>({});
 	let extractionAborts = $state<Record<string, 'pending' | 'failed'>>({});
 
@@ -36,7 +58,7 @@
 	async function end(id: string) {
 		abortStates[id] = 'pending';
 		try {
-			await abortJob(id);
+			await abortJob(id, feed.sessionId);
 		} catch (error) {
 			if (!(error instanceof ApiError) || (error.status !== 404 && error.status !== 409)) {
 				abortStates[id] = 'failed';
@@ -99,6 +121,12 @@
 			{@const Icon = icons[job.kind]}
 			{@const label = workerLabel[job.kind]}
 			{@const running = job.status === 'running'}
+			{@const reason = wait(job)}
+			{@const canRestart =
+				running &&
+				!job.owner_connected &&
+				job.restart_after &&
+				Date.parse(job.restart_after) <= feed.now}
 			{@const state = running ? abortStates[job.id!] : undefined}
 			{@const name = jobTitle(job)}
 			{@const status =
@@ -125,7 +153,7 @@
 							class="block truncate text-muted-foreground"
 							title={running ? job.activity : label}
 						>
-							{running ? job.activity || label : label}
+							{running ? job.activity || label : label} · {ownerLabel(job)}
 						</span>
 					</span>
 					<span class="flex shrink-0 items-center gap-2 text-muted-foreground tabular-nums">
@@ -185,6 +213,21 @@
 						{/if}
 					</div>
 				{/if}
+				{#if reason || canRestart || job.status === 'done'}
+					<div class="mt-1 flex flex-wrap items-center gap-2 pl-5 text-xs text-muted-foreground">
+						{#if reason}<span>{reason}</span>{/if}
+						{#if canRestart}
+							<Button size="sm" variant="outline" onclick={() => restart?.show(job)}>
+								Restart here
+							</Button>
+						{/if}
+						{#if job.status === 'done' && job.result}
+							<Button size="sm" variant="outline" onclick={() => preview?.show(job)}>
+								Preview result
+							</Button>
+						{/if}
+					</div>
+				{/if}
 				{#if state}<p role="status" class="mt-1 text-muted-foreground">
 						{state === 'failed' ? 'Abort failed — try again' : 'Stopping…'}
 					</p>{/if}
@@ -192,3 +235,6 @@
 		{/each}
 	</div>
 </section>
+
+<JobPreview bind:this={preview} />
+<JobRestart bind:this={restart} sessionId={feed.sessionId} onchanged={() => feed.refresh()} />

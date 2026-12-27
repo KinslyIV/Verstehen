@@ -27,6 +27,7 @@
 	import SettingsPrompts from './settings-prompts.svelte';
 	import SettingsAccounts from './settings-accounts.svelte';
 	import SettingsSync from './settings-sync.svelte';
+	import SettingsFileMappings from './settings-file-mappings.svelte';
 	import SettingsConnection from './settings-connection.svelte';
 	import SettingsNotes from './settings-notes.svelte';
 	import SettingsTerminal from './settings-terminal.svelte';
@@ -191,6 +192,7 @@
 		<SettingsSync />
 	{:else if active === 'Connection'}
 		<SettingsConnection />
+		<div class="mt-6"><SettingsFileMappings readonly /></div>
 	{:else}
 		<SettingsLesson />
 	{/if}

@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import secrets
+import sqlite3
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -39,7 +40,9 @@ class DevicesStore:
         self._clock = clock
         self._last_touched: dict[str, float] = {}
 
-    async def create(self, name: str) -> tuple[Device, str]:
+    async def create(
+        self, name: str, *, manages_files: bool = False
+    ) -> tuple[Device, str]:
         cleaned = name.strip()
         if not cleaned:
             raise ValueError("Device name must not be empty.")
@@ -52,8 +55,8 @@ class DevicesStore:
         )
         async with self.database.transaction() as connection:
             await connection.execute(
-                "INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, revoked_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, revoked_at, manages_files) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     device.id,
                     device.name,
@@ -61,6 +64,7 @@ class DevicesStore:
                     device.created_at.isoformat(),
                     None,
                     None,
+                    manages_files,
                 ),
             )
         return device, token
@@ -81,6 +85,69 @@ class DevicesStore:
         ):
             return None
         return Device.model_validate(dict(zip(Device.model_fields, row[:5])))
+
+    async def authorize_laptop(self, device_id: str) -> bool:
+        async with self.database.transaction() as connection:
+            rows = await connection.execute_fetchall(
+                "UPDATE devices SET manages_files = 1 WHERE id = ? AND revoked_at IS NULL RETURNING id",
+                (device_id,),
+            )
+        return bool(rows)
+
+    async def manages_files(self, device_id: str) -> bool:
+        async with self.database.read() as connection:
+            rows = await connection.execute_fetchall(
+                "SELECT manages_files FROM devices WHERE id = ? AND revoked_at IS NULL",
+                (device_id,),
+            )
+        return any(row[0] for row in rows)
+
+    async def bind_sync_identity(self, device_id: str, sync_id: str) -> bool:
+        """Bind a pairing to one backend identity; a newer pairing may take over from an older one."""
+        if not sync_id or len(sync_id) > 128:
+            return False
+        try:
+            async with self.database.transaction() as connection:
+                target_rows = await connection.execute_fetchall(
+                    "SELECT rowid, sync_device_id FROM devices WHERE id = ? AND revoked_at IS NULL",
+                    (device_id,),
+                )
+                if not target_rows:
+                    return False
+                target_rowid, current_sync_id = next(iter(target_rows))
+                if current_sync_id == sync_id:
+                    return True
+                if current_sync_id is not None:
+                    return False
+                holder_rows = await connection.execute_fetchall(
+                    "SELECT id, rowid FROM devices "
+                    "WHERE revoked_at IS NULL AND sync_device_id = ? AND id != ?",
+                    (sync_id, device_id),
+                )
+                if holder_rows:
+                    holder_id, holder_rowid = next(iter(holder_rows))
+                    if target_rowid <= holder_rowid:
+                        return False
+                    await connection.execute(
+                        "UPDATE devices SET sync_device_id = NULL WHERE id = ?",
+                        (holder_id,),
+                    )
+                rows = await connection.execute_fetchall(
+                    "UPDATE devices SET sync_device_id = ? WHERE id = ? AND revoked_at IS NULL "
+                    "AND sync_device_id IS NULL RETURNING id",
+                    (sync_id, device_id),
+                )
+        except sqlite3.IntegrityError:
+            return False
+        return bool(rows)
+
+    async def sync_peers(self) -> dict[str, tuple[str, str]]:
+        async with self.database.read() as connection:
+            rows = await connection.execute_fetchall(
+                "SELECT sync_device_id, id, name FROM devices "
+                "WHERE revoked_at IS NULL AND sync_device_id IS NOT NULL"
+            )
+        return {sync_id: (device_id, name) for sync_id, device_id, name in rows}
 
     async def touch_last_seen(self, device_id: str) -> None:
         now = self._clock()

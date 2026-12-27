@@ -64,6 +64,7 @@ class UsageModel(WrapperModel):
         role: ModelRole,
         provider_events: bool = False,
         turn_id: str | None = None,
+        job: tuple[str, int] | None = None,
     ):
         super().__init__(resolved.model)
         self.resolved = resolved
@@ -72,6 +73,7 @@ class UsageModel(WrapperModel):
         self.role = role
         self.provider_events = provider_events
         self.turn_id = turn_id
+        self.job = job
         self.calls = 0
 
     def next_request_id(self) -> str:
@@ -80,11 +82,12 @@ class UsageModel(WrapperModel):
         return uuid4().hex if self.turn_id is None else f"{self.turn_id}#{self.calls}"
 
     async def record(self, request_id: str, response: ModelResponse) -> None:
-        await self.usage_store.append(
-            usage_record(
-                request_id, self.session_id, self.role, self.resolved, response
-            )
+        record = usage_record(
+            request_id, self.session_id, self.role, self.resolved, response
         )
+        if self.job is not None:
+            record.job_id, record.job_attempt = self.job
+        await self.usage_store.append(record)
         log_provider_event(self.provider_events, response)
 
     async def request(

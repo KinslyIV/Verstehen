@@ -23,7 +23,7 @@ export class JobsFeed {
 	private ticker: ReturnType<typeof setInterval> | undefined;
 
 	constructor(
-		private sessionId: string,
+		readonly sessionId: string,
 		private onSettled: () => void
 	) {}
 

@@ -685,10 +685,10 @@ export async function streamTurn(
 export async function streamNotifications(
 	receive: (event: Notification) => void,
 	signal: AbortSignal,
-	opened?: () => void
+	opened?: (focusClient?: string) => void
 ): Promise<void> {
 	const response = await request('/api/events', { signal });
-	opened?.();
+	opened?.(response.headers.get('X-Verstehen-Focus-Client') ?? undefined);
 	await readEvents(response, (type, data) => receive({ ...JSON.parse(data), type }));
 }
 
@@ -857,13 +857,69 @@ export async function readPastedImage(path: string): Promise<Blob> {
 	return (await request('/api/files/pasted-image', { method: 'POST', json: { path } })).blob();
 }
 
-export type JobRecord = components['schemas']['JobRecord'];
-export type JobList = components['schemas']['JobList'];
+type JobView = components['schemas']['JobView'];
+export type JobRecord = Omit<JobView, 'owner' | 'here' | 'owner_connected'> &
+	Partial<Pick<JobView, 'owner' | 'here' | 'owner_connected'>>;
+export type JobList = Omit<components['schemas']['JobList'], 'jobs'> & { jobs: JobRecord[] };
 export async function getJobs(session: string, signal?: AbortSignal): Promise<JobList> {
 	return requestJson(`/api/jobs?session=${encodeURIComponent(session)}`, { signal });
 }
-export async function abortJob(id: string): Promise<void> {
-	await requestSettled(`/api/jobs/${encodeURIComponent(id)}/abort`, { method: 'POST' });
+export async function abortJob(id: string, session?: string): Promise<void> {
+	const query = session ? `?session=${encodeURIComponent(session)}` : '';
+	await requestSettled(`/api/jobs/${encodeURIComponent(id)}/abort${query}`, { method: 'POST' });
+}
+const recoveryPath = (id: string, session: string, action: string) =>
+	`/api/jobs/${encodeURIComponent(id)}/${action}?session=${encodeURIComponent(session)}`;
+
+export async function restartJob(
+	id: string,
+	session: string,
+	source?: string | File
+): Promise<void> {
+	const body = new FormData();
+	if (typeof source === 'string') body.set('path', source);
+	else if (source) body.set('upload', source);
+	await requestSettled(recoveryPath(id, session, 'restart'), { method: 'POST', body });
+}
+
+export async function searchJobSources(
+	id: string,
+	session: string,
+	guidance: string
+): Promise<string[]> {
+	return requestJson(recoveryPath(id, session, 'source-search'), {
+		method: 'POST',
+		json: { confirmed: true, guidance }
+	});
+}
+
+export type FileMapping = components['schemas']['FileMapping'];
+export type MappingInput = components['schemas']['MappingInput'];
+export type FolderListing = components['schemas']['FolderListing'];
+
+export function listFileMappings(signal?: AbortSignal): Promise<FileMapping[]> {
+	return requestJson('/api/file-mappings', { signal });
+}
+export function browseServerFolders(path: string): Promise<FolderListing> {
+	return requestJson(`/api/file-mappings/browse?path=${encodeURIComponent(path)}`);
+}
+export function addFileMapping(input: MappingInput): Promise<FileMapping> {
+	return requestJson('/api/file-mappings', { method: 'POST', json: input });
+}
+export async function removeFileMapping(id: string): Promise<void> {
+	await requestSettled(`/api/file-mappings/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function setLessonFocus(
+	client: string,
+	sequence: number,
+	session: string | null
+): Promise<void> {
+	await requestSettled('/api/sessions/focus', {
+		method: 'POST',
+		keepalive: true,
+		json: { client, sequence, session_id: session }
+	});
 }
 export async function steerSession(
 	id: string,

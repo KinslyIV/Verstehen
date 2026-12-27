@@ -429,8 +429,10 @@
 		window.addEventListener('verstehen:extractions-changed', syncExtractions);
 		window.addEventListener('verstehen:graph-changed', syncCoverage);
 		const stopAndroidBack = onAndroidBack(handleAndroidBack);
+		const stopJobFocus = controller.watchJobFocus();
 		return () => {
 			stopAndroidBack();
+			stopJobFocus();
 			window.removeEventListener('verstehen:sessions-changed', sync);
 			window.removeEventListener('verstehen:jobs-changed', syncJobs);
 			window.removeEventListener('verstehen:side-chats-changed', syncSideChats);

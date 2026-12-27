@@ -1,10 +1,24 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 from aiosqlite import Connection
 from pydantic import BaseModel, Field, TypeAdapter
 
 from verstehen.store.database import Database
+from verstehen.store.file_mappings import (
+    PORTABLE_ATTACHMENTS,
+    FileMapping,
+    PortableAttachment,
+    active_mapping_ids,
+    log_portable,
+    mapping_id_of,
+    mappings_for,
+    portable_path,
+    portable_paths,
+)
+from verstehen.store.sync_log import is_code_session, local_device_id
 
 
 class AttachedPath(BaseModel):
@@ -40,12 +54,85 @@ class SessionFilesRecord(BaseModel):
 ATTACHMENTS = TypeAdapter(list[AttachedPath])
 
 
+async def save_portable(
+    connection: Connection,
+    key: str,
+    attachments: list[AttachedPath],
+    previous: Sequence[AttachedPath] = (),
+) -> bool:
+    if key.startswith("session:") and await is_code_session(
+        connection, key.removeprefix("session:")
+    ):
+        return False
+    owner, mappings = await mappings_for(connection)
+    valid_ids = {mapping.id for mapping in mappings}
+    removed = {
+        reference
+        for item in previous
+        if item not in attachments
+        for reference in portable_paths(Path(item.path), owner, mappings)
+    }
+    references = {
+        (item.path, item.kind): PortableAttachment(path=item.path, kind=item.kind)
+        for item in await raw_portable(connection, key)
+        if item.path not in removed and mapping_id_of(item.path) in valid_ids
+    }
+    for item in attachments:
+        if path := portable_path(Path(item.path), owner, mappings):
+            references[path, item.kind] = PortableAttachment(path=path, kind=item.kind)
+    return await log_portable(connection, key, list(references.values()))
+
+
+async def backfill_portable(connection: Connection, mapping: FileMapping) -> bool:
+    owner = await local_device_id(connection)
+    if mapping.roots(owner) is None:
+        return False
+    changed = False
+    for table, field, prefix, condition in (
+        (
+            "session_files",
+            "session_id",
+            "session",
+            "session_id IN (SELECT id FROM sessions WHERE kind != 'code')",
+        ),
+        ("folder_files", "folder_id", "folder", "1"),
+    ):
+        for identifier, encoded in await connection.execute_fetchall(
+            f"SELECT {field}, attachments FROM {table} WHERE {condition}"
+        ):
+            changed |= await save_portable(
+                connection, f"{prefix}:{identifier}", ATTACHMENTS.validate_json(encoded)
+            )
+    return changed
+
+
+async def raw_portable(connection: Connection, key: str) -> list[AttachedPath]:
+    rows = await connection.execute_fetchall(
+        "SELECT attachments FROM portable_attachments WHERE id = ?", (key,)
+    )
+    return [
+        AttachedPath(path=item.path, kind=item.kind)
+        for item in (
+            PORTABLE_ATTACHMENTS.validate_json(next(iter(rows))[0]) if rows else []
+        )
+    ]
+
+
+async def read_portable(connection: Connection, key: str) -> list[AttachedPath]:
+    active = await active_mapping_ids(connection)
+    return [
+        item
+        for item in await raw_portable(connection, key)
+        if mapping_id_of(item.path) in active
+    ]
+
+
 async def insert_session_files(
     connection: Connection,
     session_id: str,
     attachments: list[AttachedPath],
     now: datetime | None = None,
-) -> None:
+) -> bool:
     """Insert inside the transaction that inserts the session, so neither exists alone."""
     await connection.execute(
         "INSERT INTO session_files (session_id, attachments, viewer_state, updated_at) "
@@ -57,6 +144,7 @@ async def insert_session_files(
             (now or datetime.now(UTC)).isoformat(),
         ),
     )
+    return await save_portable(connection, f"session:{session_id}", attachments)
 
 
 class SessionFilesStore:
@@ -82,7 +170,13 @@ class SessionFilesStore:
             updated_at=datetime.fromisoformat(row[2]),
         )
 
-    async def inherited(self, session_id: str) -> list[InheritedPath]:
+    async def portable(self, session_id: str) -> list[AttachedPath]:
+        async with self.database.read() as connection:
+            return await read_portable(connection, f"session:{session_id}")
+
+    async def inherited(
+        self, session_id: str, *, include_portable: bool = False
+    ) -> list[InheritedPath]:
         """Roots attached to the session's folder and its ancestors, nearest first."""
         from verstehen.store.folder_files import inherited_folder_paths
 
@@ -96,17 +190,34 @@ class SessionFilesStore:
                 placement = await cursor.fetchone()
             if placement is None or placement[0] is None:
                 return []
-            return await inherited_folder_paths(connection, placement[0])
+            return await inherited_folder_paths(
+                connection, placement[0], include_portable=include_portable
+            )
 
-    async def roots(self, session_id: str) -> list[AttachedPath]:
+    async def roots(
+        self, session_id: str, *, include_portable: bool = False
+    ) -> list[AttachedPath]:
         """Every root the session can read: its own, then its folders' nearest first, by path."""
         record = await self.get(session_id)
-        roots: dict[str, AttachedPath] = {}
-        for item in [
+        items = [
             *(record.attachments if record else []),
-            *await self.inherited(session_id),
-        ]:
-            roots.setdefault(item.path, AttachedPath(path=item.path, kind=item.kind))
+            *(await self.portable(session_id) if include_portable else []),
+            *await self.inherited(session_id, include_portable=include_portable),
+        ]
+        async with self.database.read() as connection:
+            owner, mappings = await mappings_for(connection)
+        listed_locally = {
+            reference
+            for item in items
+            if mapping_id_of(item.path) is None
+            for reference in portable_paths(Path(item.path), owner, mappings)
+        }
+        roots: dict[str, AttachedPath] = {}
+        for item in items:
+            if item.path not in listed_locally:
+                roots.setdefault(
+                    item.path, AttachedPath(path=item.path, kind=item.kind)
+                )
         return list(roots.values())
 
     async def save_attachments(
@@ -121,6 +232,7 @@ class SessionFilesStore:
             "attachments = excluded.attachments, updated_at = excluded.updated_at",
             ATTACHMENTS.dump_json(attachments).decode(),
             SessionViewerState().model_dump_json(),
+            persist_attachments=attachments,
         )
 
     async def save_viewer_state(
@@ -138,11 +250,35 @@ class SessionFilesStore:
         )
 
     async def _save(
-        self, session_id: str, statement: str, attachments: str, viewer_state: str
+        self,
+        session_id: str,
+        statement: str,
+        attachments: str,
+        viewer_state: str,
+        *,
+        persist_attachments: list[AttachedPath] | None = None,
     ) -> bool:
         async with self.database.transaction() as connection:
+            previous = []
+            if persist_attachments is not None:
+                async with connection.execute(
+                    "SELECT attachments FROM session_files WHERE session_id = ?",
+                    (session_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                if row:
+                    previous = ATTACHMENTS.validate_json(row[0])
             async with connection.execute(
                 statement,
                 (attachments, viewer_state, datetime.now(UTC).isoformat(), session_id),
             ) as cursor:
-                return cursor.rowcount > 0
+                written = cursor.rowcount > 0
+            if (
+                written
+                and persist_attachments is not None
+                and await save_portable(
+                    connection, f"session:{session_id}", persist_attachments, previous
+                )
+            ):
+                self.database.mark_sync_dirty()
+            return written

@@ -236,7 +236,8 @@ class SessionService:
                     connection, session.id, [context_marker]
                 )
             if attachments:
-                await insert_session_files(connection, session.id, attachments)
+                if await insert_session_files(connection, session.id, attachments):
+                    self.sessions_store.database.mark_sync_dirty()
             syllabus_linked = False
             if (
                 graph_context is not None
@@ -394,15 +395,6 @@ class SessionService:
                     {
                         "error": "A turn is running in this session — try again when it finishes",
                         "code": "turn_in_flight",
-                    },
-                )
-            if running := await self.jobs_store.running(session_id):
-                return Refused(
-                    409,
-                    {
-                        "error": "Background jobs are still running in this session — try again when they finish",
-                        "code": "jobs_running",
-                        "job_ids": [job.id for job in running],
                     },
                 )
             async with self.extraction_service.deleting_source(
