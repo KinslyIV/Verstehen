@@ -1,9 +1,14 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-27 (Cross-device background jobs).
+> PRs. Last update: 2026-12-27 (PDF area selection).
 
 ## Where we are
+
+- **[PDF area selection](plans/pdf-area-selection.md)** is built: **Select area** on a PDF page sends
+  the picture to Ask, Side chat, or the Drawing Pad. Its choices wait for review in
+  [decisions](decisions.md#waiting-for-your-review). Pen and touch drawing are not yet checked by
+  hand.
 
 - On phones, quiz feedback stacks below the answer, and short question and practice docks
   scroll to show the submit arrow while typing. Practice recap actions leave room for the

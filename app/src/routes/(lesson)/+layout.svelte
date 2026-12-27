@@ -262,6 +262,14 @@
 		openTab('side-chat');
 	}
 
+	const noSession: AttachImagesResult = { ok: false, reason: 'Open a session first.' };
+
+	function sideChatWithArea(quote: string, picture: File): AttachImagesResult {
+		const result = watched?.sideChatWithImage(picture, quote) ?? noSession;
+		if (result.ok) openTab('side-chat');
+		return result;
+	}
+
 	/** Puts a plugin's images where it asked, and shows the panel they went to. */
 	async function attachImages(
 		files: File[],
@@ -490,10 +498,16 @@
 						canSideChat={!onSyllabus &&
 							!isCodeSession &&
 							Boolean(watched?.record?.side_segments.current)}
+						askAcceptsImages={watched?.composerAcceptsImages ?? true}
+						sideChatAcceptsImages={watched?.acceptsImages ?? true}
 						onask={onSyllabus || isCodeSession
 							? undefined
 							: (reference) => watched?.addReference(reference)}
 						onsidechat={onSyllabus || isCodeSession ? undefined : openSideChatWithQuote}
+						onaskarea={onSyllabus || isCodeSession
+							? undefined
+							: (reference, picture) => watched?.askWithImage(picture, reference) ?? noSession}
+						onsidechatarea={onSyllabus || isCodeSession ? undefined : sideChatWithArea}
 						oneditnote={(path) => editInNotes(path, notesOwner)}
 					/>{/key}
 			{/if}

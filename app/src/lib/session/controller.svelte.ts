@@ -90,6 +90,8 @@ type SideSnapshot = Record<string, { threadId: string; work: FieldWork }>;
 /** The composer's key among the fields; docks use their question key or problem call id. */
 const COMPOSER = 'composer';
 
+const SIDE_CHAT_NOT_STARTED = 'Side chat opens once the lesson has started.';
+
 /** The open questions' keys and the active problem's call id. */
 const dockOwnersOf = (entries: Entry[]): string[] =>
 	[...questionCallsOf(entries).map(({ key }) => key), activeProblemOf(entries)?.toolCallId].filter(
@@ -983,11 +985,28 @@ export class SessionController {
 	attachToSideChat(files: File[]): AttachImagesResult {
 		if (this.isCode) return { ok: false, reason: 'Code sessions do not have Side Chat.' };
 		if (!this.side.openSegment) this.side.openCurrent();
-		if (!this.side.segmentId)
-			return { ok: false, reason: 'Side chat opens once the lesson has started.' };
+		if (!this.side.segmentId) return { ok: false, reason: SIDE_CHAT_NOT_STARTED };
 		const { images } = this.side;
 		images.add(files, this.acceptsImages);
 		return images.notice ? { ok: false, reason: images.notice } : { ok: true, target: 'side-chat' };
+	}
+
+	/** Asks about a picture: attaches it where Ask feeds and cites its source, or does neither. */
+	askWithImage(picture: File, reference: Reference): AttachImagesResult {
+		if (!this.canAddReference) return { ok: false, reason: `Max ${MAX_REFERENCES} quotes` };
+		const result = this.attachToActiveInput([picture]);
+		if (result.ok) this.addReference(reference);
+		return result;
+	}
+
+	/** Opens the current step's side thread with a picture and its source line, if it is accepted. */
+	sideChatWithImage(picture: File, quote: string): AttachImagesResult {
+		const segment = this.record?.side_segments.current;
+		if (!segment) return { ok: false, reason: SIDE_CHAT_NOT_STARTED };
+		if (this.side.segmentId !== segment) this.side.open(segment);
+		const result = this.attachToSideChat([picture]);
+		if (result.ok) this.side.open(segment, quote);
+		return result;
 	}
 
 	/** Whether a dock's images may be sent now: all uploaded, and a model that reads them. */

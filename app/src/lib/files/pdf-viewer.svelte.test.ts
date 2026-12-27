@@ -3,6 +3,8 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { page, server, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import * as api from '#lib/api/client.js';
+import { drawingPad } from '#lib/plugins/drawing-pad-link.svelte.js';
+import type { DrawingPadItem } from '#lib/plugins/types.js';
 import PdfViewer from './pdf-viewer.svelte';
 import { openPdfDocument } from './pdf-loader.js';
 import { highlightPageMatches } from './pdf-search.js';
@@ -75,7 +77,10 @@ beforeAll(async () => {
 	await warmed.loadingTask.destroy();
 });
 
+const closePads: (() => void)[] = [];
 afterEach(() => {
+	for (const close of closePads.splice(0)) close();
+	window.getSelection()?.removeAllRanges();
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 	for (const url of urls.splice(0)) URL.revokeObjectURL(url);
@@ -267,9 +272,7 @@ test('stepping_to_a_match_in_the_far_column_scrolls_it_into_horizontal_view', as
 	await screen.getByTestId('pdf-search-toggle').click();
 	await screen.getByTestId('pdf-search-input').fill('find');
 	await expect.element(screen.getByTestId('pdf-search-count')).toHaveTextContent('1 / 2');
-	const scroller =
-		screen.container.querySelector<HTMLElement>('[data-page-number="1"]')!.parentElement!
-			.parentElement!;
+	const scroller = screen.container.querySelector<HTMLElement>('[data-testid="pdf-scroller"]')!;
 	await screen.getByRole('button', { name: 'Next match' }).click();
 	await expect.element(screen.getByTestId('pdf-search-count')).toHaveTextContent('2 / 2');
 	await expect.poll(() => scroller.scrollLeft).toBeGreaterThan(0);
@@ -353,3 +356,281 @@ for (const [status, message] of [
 		await expect.element(screen.getByText(message, { exact: false })).toBeVisible();
 	});
 }
+
+const surface = () => page.getByTestId('pdf-area-surface').first();
+const rectangle = () => document.querySelector<HTMLElement>('[data-testid="pdf-area"]');
+
+async function drag(from: { x: number; y: number }, to: { x: number; y: number }) {
+	await userEvent.dragAndDrop(surface(), surface(), { sourcePosition: from, targetPosition: to });
+}
+
+/** Mounts, waits for page 1, and turns **Select area** on. */
+async function mountSelecting(props: Parameters<typeof mount>[0] = {}) {
+	const screen = await mount({ zoom: 1, ...props });
+	await expect
+		.poll(() => screen.container.querySelector('[data-page-number="1"] canvas'), {
+			timeout: 10_000
+		})
+		.toBeTruthy();
+	await screen.getByTestId('pdf-area-toggle').click();
+	await expect
+		.element(screen.getByTestId('pdf-area-toggle'))
+		.toHaveAttribute('aria-pressed', 'true');
+	return screen;
+}
+
+/** The rectangle as fractions of page 1, as it looks on screen. */
+function drawnFractions() {
+	const box = document.querySelector('[data-page-number="1"]')!.getBoundingClientRect();
+	const drawn = rectangle()!.getBoundingClientRect();
+	return [
+		(drawn.left - box.left) / box.width,
+		(drawn.top - box.top) / box.height,
+		drawn.width / box.width,
+		drawn.height / box.height
+	];
+}
+
+function openPad() {
+	const sent: Extract<DrawingPadItem, { kind: 'image' }>[] = [];
+	closePads.push(
+		drawingPad.register(async (item) => {
+			sent.push(item as (typeof sent)[number]);
+			return { clients: 1 };
+		})
+	);
+	return sent;
+}
+
+/** The sent picture's size and a reader of the color at fractions of it. */
+async function pictureOf(dataUrl: string) {
+	const image = new Image();
+	image.src = dataUrl;
+	await image.decode();
+	const canvas = document.createElement('canvas');
+	canvas.width = image.naturalWidth;
+	canvas.height = image.naturalHeight;
+	const context = canvas.getContext('2d')!;
+	context.drawImage(image, 0, 0);
+	const colorAt = (x: number, y: number) =>
+		[...context.getImageData(x * (canvas.width - 1), y * (canvas.height - 1), 1, 1).data].join();
+	return { width: canvas.width, height: canvas.height, colorAt };
+}
+
+const RED = '255,0,0,255';
+const WHITE = '255,255,255,255';
+
+test('an_area_is_cropped_from_the_pdf_itself_at_any_zoom_and_with_invert_on', async () => {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(['x'], '', () => '1 0 0 rg 0 0 306 792 re f'))
+	);
+	localStorage.setItem('verstehen-pdf-invert', '1');
+	const sent = openPad();
+	await mountSelecting({ zoom: 0.5 });
+	await drag({ x: 31, y: 40 }, { x: 275, y: 158 });
+	await page.getByRole('button', { name: 'Send to Drawing Pad' }).click();
+	await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(1);
+	expect(sent[0]).toMatchObject({ kind: 'image', mimeType: 'image/png', label: 'book.pdf · p. 1' });
+	const picture = await pictureOf(sent[0].dataUrl);
+	// The long side is 1600 px although the page is shown only 306 px wide.
+	expect(picture.width).toBe(1600);
+	expect(picture.height).toBeCloseTo(1600 * (118 / 244), -1.5);
+	expect([sent[0].width, sent[0].height]).toEqual([picture.width, picture.height]);
+	expect(picture.colorAt(0.02, 0.5)).toBe(RED);
+	expect(picture.colorAt(0.98, 0.5)).toBe(WHITE);
+	await expect.element(page.getByText('Sent to pad')).toBeVisible();
+	expect(rectangle()).not.toBeNull();
+});
+
+test('a_small_area_of_a_rotated_page_is_cropped_as_shown_at_no_more_than_300_dpi', async () => {
+	vi.mocked(api.sessionFileContentUrl).mockReturnValue(
+		pdfUrl(buildPdf(['x'], '/Rotate 90', () => '1 0 0 rg 0 0 40 60 re f'))
+	);
+	const sent = openPad();
+	await mountSelecting();
+	// `toBlob` encodes only when the browser is idle, which a busy lesson may never be.
+	vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(() => {});
+	await expect
+		.poll(() => document.querySelector('[data-page-number="1"]')!.getBoundingClientRect().width)
+		.toBe(792);
+	await drag({ x: 1, y: 1 }, { x: 121, y: 81 });
+	await page.getByRole('button', { name: 'Send to Drawing Pad' }).click();
+	await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(1);
+	const picture = await pictureOf(sent[0].dataUrl);
+	expect(picture.width).toBeCloseTo(120 * (300 / 72), -1);
+	expect(picture.height).toBeCloseTo(80 * (300 / 72), -1);
+	// The page's bottom-left 40 x 60 shows as 60 x 40 at the top left once rotated.
+	expect(picture.colorAt(0.25, 0.25)).toBe(RED);
+	expect(picture.colorAt(0.75, 0.25)).toBe(WHITE);
+	expect(picture.colorAt(0.25, 0.75)).toBe(WHITE);
+});
+
+test('one_rectangle_follows_zoom_and_esc_clears_it_before_leaving_the_mode', async () => {
+	const outer = vi.fn();
+	window.addEventListener('keydown', outer);
+	closePads.push(() => window.removeEventListener('keydown', outer));
+	const screen = await mountSelecting({ onaskarea: vi.fn() });
+	await drag({ x: 300, y: 300 }, { x: 400, y: 350 });
+	await drag({ x: 200, y: 100 }, { x: 50, y: 40 });
+	await expect.poll(() => document.querySelectorAll('[data-testid="pdf-area"]').length).toBe(1);
+	const before = drawnFractions();
+	expect(before[0]).toBeCloseTo(50 / 612, 2);
+	expect(before[2]).toBeCloseTo(150 / 612, 2);
+
+	await screen.getByTestId('pdf-zoom').click();
+	await page.getByRole('button', { name: 'Zoom in' }).click();
+	await expect.element(screen.getByTestId('pdf-zoom')).toHaveTextContent('125%');
+	await userEvent.keyboard('{Escape}');
+	drawnFractions().forEach((value, index) => expect(value).toBeCloseTo(before[index], 2));
+
+	await surface().click({ position: { x: 20, y: 20 } });
+	expect(rectangle()).toBeNull();
+	await drag({ x: 50, y: 40 }, { x: 200, y: 100 });
+	await screen.getByTestId('pdf-search-toggle').click();
+	screen.getByTestId('pdf-viewer').element().focus();
+	outer.mockClear();
+	await userEvent.keyboard('{Escape}');
+	expect(rectangle()).toBeNull();
+	await expect.element(screen.getByTestId('pdf-area-surface').first()).toBeInTheDocument();
+	await userEvent.keyboard('{Escape}');
+	await expect.element(screen.getByTestId('pdf-area-surface')).not.toBeInTheDocument();
+	await expect.element(screen.getByTestId('pdf-search-input')).toBeVisible();
+	expect(outer).not.toHaveBeenCalled();
+});
+
+test('turning_select_area_off_clears_the_rectangle_and_on_drops_any_text_selection', async () => {
+	const screen = await mount({ zoom: 1, onaskarea: vi.fn() });
+	const span = () => screen.container.querySelector('.textLayer span');
+	await expect.poll(span, { timeout: 10_000 }).toBeTruthy();
+	window.getSelection()!.selectAllChildren(span()!);
+	await screen.getByTestId('pdf-area-toggle').click();
+	expect(window.getSelection()!.isCollapsed).toBe(true);
+	expect(getComputedStyle(span()!).userSelect).toBe('none');
+	await drag({ x: 50, y: 40 }, { x: 200, y: 100 });
+	await expect.element(page.getByTestId('pdf-area-actions')).toBeVisible();
+	await screen.getByTestId('pdf-area-toggle').click();
+	await expect.element(page.getByTestId('pdf-area-actions')).not.toBeInTheDocument();
+	await screen.getByTestId('pdf-area-toggle').click();
+	expect(rectangle()).toBeNull();
+});
+
+test('the_area_bar_disables_with_the_reason_and_a_refusal_keeps_the_rectangle', async () => {
+	const onaskarea = vi.fn();
+	const onsidechatarea = vi
+		.fn()
+		.mockReturnValueOnce({ ok: false, reason: 'At most 5 images per message.' })
+		.mockReturnValue({ ok: true, target: 'side-chat' });
+	const screen = await mountSelecting({
+		onaskarea,
+		onsidechatarea,
+		askAreaReason: 'Current model does not accept images'
+	});
+	await drag({ x: 50, y: 40 }, { x: 200, y: 100 });
+	await expect.element(page.getByTestId('pdf-area-ask')).toBeDisabled();
+	await expect
+		.element(page.getByTestId('pdf-area-reason'))
+		.toHaveTextContent('Current model does not accept images');
+	await page.getByTestId('pdf-area-side-chat').click();
+	await expect.element(page.getByRole('alert')).toHaveTextContent('At most 5 images per message.');
+	expect(rectangle()).not.toBeNull();
+
+	await page.getByTestId('pdf-area-side-chat').click();
+	await expect.element(page.getByTestId('pdf-area-actions')).not.toBeInTheDocument();
+	await expect
+		.element(screen.getByTestId('pdf-area-toggle'))
+		.toHaveAttribute('aria-pressed', 'false');
+	const [picture, number] = onsidechatarea.mock.lastCall!;
+	expect(picture).toBeInstanceOf(File);
+	expect([picture.type, picture.name, number]).toEqual(['image/png', 'page-1-area.png', 1]);
+	expect(onaskarea).not.toHaveBeenCalled();
+});
+
+test('the_area_bar_stays_inside_the_scroller_and_hides_while_text_is_selected', async () => {
+	await mountSelecting({ onaskarea: vi.fn(), onsidechatarea: vi.fn() });
+	await drag({ x: 2, y: 2 }, { x: 40, y: 30 });
+	const bar = () => document.querySelector('[data-testid="pdf-area-actions"]')!;
+	const inside = () => {
+		const box = bar().getBoundingClientRect();
+		const view = document.querySelector('[data-testid="pdf-scroller"]')!.getBoundingClientRect();
+		return (
+			box.left >= view.left &&
+			box.right <= view.right &&
+			box.top >= view.top &&
+			box.bottom <= view.bottom
+		);
+	};
+	await expect.poll(inside).toBe(true);
+	document.querySelector('[data-testid="pdf-scroller"]')!.scrollTop = 900;
+	await expect.poll(inside).toBe(true);
+	const words = document.createElement('p');
+	words.textContent = 'Lesson words';
+	document.body.append(words);
+	window.getSelection()!.selectAllChildren(words);
+	await expect.element(page.getByTestId('pdf-area-actions')).not.toBeInTheDocument();
+	window.getSelection()!.removeAllRanges();
+	await expect.element(page.getByTestId('pdf-area-actions')).toBeVisible();
+	words.remove();
+});
+
+test('without_ask_or_side_chat_the_toggle_needs_a_drawing_pad_and_offers_only_that', async () => {
+	const screen = await mount({ zoom: 1 });
+	await expect.element(screen.getByTestId('pdf-page-input')).toBeVisible();
+	await expect.element(screen.getByTestId('pdf-area-toggle')).not.toBeInTheDocument();
+	openPad();
+	await screen.getByTestId('pdf-area-toggle').click();
+	await drag({ x: 50, y: 40 }, { x: 200, y: 100 });
+	await expect.element(page.getByRole('button', { name: 'Send to Drawing Pad' })).toBeVisible();
+	await expect.element(page.getByTestId('pdf-area-ask')).not.toBeInTheDocument();
+	await expect.element(page.getByTestId('pdf-area-side-chat')).not.toBeInTheDocument();
+});
+
+/** The page proxy class, to step into the next render the viewer starts. */
+async function pageProxyPrototype() {
+	const probe = await openPdfDocument(buildPdf());
+	const prototype = Object.getPrototypeOf(await probe.getPage(1));
+	await probe.loadingTask.destroy();
+	return prototype as { render: (...args: unknown[]) => unknown };
+}
+
+test('a_crop_survives_its_page_being_unloaded_and_rendered_again_meanwhile', async () => {
+	const prototype = await pageProxyPrototype();
+	const render = prototype.render;
+	const sent = openPad();
+	const screen = await mountSelecting();
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	await screen.getByTestId('pdf-zoom').click();
+	const zoom = page.getByRole('button', { name: 'Zoom in' });
+	await expect.element(zoom).toBeVisible();
+	const zoomButton = zoom.element() as HTMLElement;
+	vi.spyOn(prototype, 'render').mockImplementationOnce(function (this: unknown, ...args) {
+		const task = render.apply(this, args);
+		zoomButton.click();
+		return task;
+	});
+	document.querySelector<HTMLElement>('[aria-label="Send to Drawing Pad"]')!.click();
+	await expect.poll(() => sent.length, { timeout: 10_000 }).toBe(1);
+	await expect.element(screen.getByTestId('pdf-zoom')).toHaveTextContent('125%');
+	const picture = await pictureOf(sent[0].dataUrl);
+	expect(picture.width).toBeCloseTo(210 * (300 / 72), -1);
+	await expect
+		.poll(() => screen.container.querySelector('[data-page-number="1"] .textLayer span'), {
+			timeout: 10_000
+		})
+		.toBeTruthy();
+});
+
+test('a_crop_that_cannot_be_rendered_says_so_and_keeps_the_rectangle', async () => {
+	const prototype = await pageProxyPrototype();
+	const onaskarea = vi.fn();
+	await mountSelecting({ onaskarea });
+	await drag({ x: 40, y: 70 }, { x: 250, y: 110 });
+	vi.spyOn(prototype, 'render').mockImplementationOnce(() => {
+		throw new Error('no canvas');
+	});
+	await page.getByTestId('pdf-area-ask').click();
+	await expect
+		.element(page.getByRole('alert'))
+		.toHaveTextContent('That area could not be captured. Try again.');
+	expect(rectangle()).not.toBeNull();
+	expect(onaskarea).not.toHaveBeenCalled();
+});

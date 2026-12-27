@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { FileReference, PreviewKind } from '#lib/api/client.js';
 	import SelectionToolbar from '#lib/components/selection-toolbar.svelte';
-	import { fileSelection, referenceOf, sideQuote } from './file-selection.js';
+	import { fileSelection, referenceOf, SIDE_CHAT_LATER, sideQuote } from './file-selection.js';
 	import { fileName } from './preview.js';
 
 	let {
@@ -31,7 +31,7 @@
 	{canAsk}
 	{askDisabledReason}
 	canSideChat={() => canSideChat}
-	sideChatDisabledReason="Side chat starts after the first lesson step"
+	sideChatDisabledReason={SIDE_CHAT_LATER}
 	onask={(found) => onask(referenceOf(path, name, found))}
 	onsidechat={(found) => onsidechat(sideQuote(name, found.page, found.text))}
 />

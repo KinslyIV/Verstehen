@@ -9,6 +9,7 @@
 		Moon,
 		Plus,
 		Search,
+		SquareDashedMousePointer,
 		X
 	} from '@lucide/svelte';
 	import { Popover } from 'bits-ui';
@@ -18,8 +19,15 @@
 	import { folderFileContentUrl, sessionFileContentUrl } from '#lib/api/client.js';
 	import { scheduleCleanup } from '#lib/layout/idle-cleanup.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { drawingPad } from '#lib/plugins/drawing-pad-link.svelte.js';
+	import type { AttachImagesResult, DrawingPadItem } from '#lib/plugins/types.js';
+	import { readDataUrl } from '#lib/utils.js';
 	import FileError from './file-error.svelte';
+	import PdfAreaActions from './pdf-area-actions.svelte';
+	import PdfAreaSurface from './pdf-area-surface.svelte';
 	import PdfOutline from './pdf-outline.svelte';
+	import { renderPageArea, type PageArea } from './pdf-area.js';
+	import { fileName } from './preview.js';
 	import { loadPdfJs, openPdfDocument, type OutlineItem } from './pdf-loader.js';
 	import {
 		highlightPageMatches,
@@ -49,7 +57,11 @@
 		onstatechange,
 		onclose,
 		canAskPage = true,
-		onaskpage
+		onaskpage,
+		askAreaReason,
+		sideChatAreaReason,
+		onaskarea,
+		onsidechatarea
 	}: {
 		sessionId: string;
 		ownerKind?: 'session' | 'folder';
@@ -62,11 +74,17 @@
 		onclose?: () => void;
 		canAskPage?: boolean;
 		onaskpage?: (page: number) => void;
+		/** Why a drawn area cannot be asked about now; each action shows only with its callback. */
+		askAreaReason?: string;
+		sideChatAreaReason?: string;
+		onaskarea?: (picture: File, page: number) => AttachImagesResult;
+		onsidechatarea?: (picture: File, page: number) => AttachImagesResult;
 	} = $props();
 
 	const RENDER_BUFFER = 2;
 	const UNLOAD_DISTANCE = 3;
 	const SEARCH_DELAY_MS = 250;
+	const AREA_FAILED = 'That area could not be captured. Try again.';
 
 	type RenderedPage = {
 		scale: number;
@@ -93,6 +111,8 @@
 	let result = $state.raw<SearchResult | null>(null);
 	let resultQuery = $state('');
 	let matchNumber = $state(0);
+	let selectMode = $state(false);
+	let area = $state.raw<PageArea>();
 	let root = $state<HTMLElement>();
 	let scroller = $state<HTMLElement>();
 	let searchInput = $state<HTMLInputElement>();
@@ -108,6 +128,8 @@
 	const activeMatch = $derived(
 		searchOpen && result?.total && matchNumber ? matchLocation(result, matchNumber) : null
 	);
+	const canSelectArea = $derived(!!onaskarea || !!onsidechatarea || drawingPad.available);
+	const selecting = $derived(selectMode && canSelectArea);
 
 	$effect(() => {
 		void [sessionId, ownerKind, path, attempt];
@@ -185,6 +207,8 @@
 			sizes = [];
 			outline = [];
 			result = null;
+			selectMode = false;
+			area = undefined;
 			programmaticScrollTop = null;
 			scheduleCleanup();
 		};
@@ -440,10 +464,64 @@
 		void revealActiveMatch();
 	}
 
+	function setSelecting(on: boolean) {
+		selectMode = on;
+		area = undefined;
+		if (on) window.getSelection()?.removeAllRanges();
+	}
+
+	/** Renders the area from its own page proxy; a page not on screen is released again. */
+	async function cropArea(target: PageArea) {
+		const pdfPage = await doc!.getPage(target.page);
+		try {
+			return await renderPageArea(pdfPage, target);
+		} finally {
+			if (!rendered.has(target.page)) pdfPage.cleanup();
+		}
+	}
+
+	/** Hands the picture over and ends the mode; a refusal is returned and keeps the rectangle. */
+	async function useArea(act: (picture: File, page: number) => AttachImagesResult) {
+		const target = area;
+		if (!target) return;
+		let blob: Blob;
+		try {
+			({ blob } = await cropArea(target));
+		} catch {
+			return AREA_FAILED;
+		}
+		// The learner redrew, cancelled, or closed the file while it rendered.
+		if (area !== target) return;
+		const name = `page-${target.page}-area.png`;
+		const result = act(new File([blob], name, { type: blob.type }), target.page);
+		if (!result.ok) return result.reason;
+		setSelecting(false);
+	}
+
+	async function areaPadItem(): Promise<DrawingPadItem> {
+		const target = area!;
+		const crop = await cropArea(target).catch((cause) => {
+			throw new Error(AREA_FAILED, { cause });
+		});
+		return {
+			kind: 'image',
+			mimeType: crop.blob.type,
+			dataUrl: await readDataUrl(crop.blob),
+			width: crop.width,
+			height: crop.height,
+			label: `${fileName(path)} · p. ${target.page}`
+		};
+	}
+
 	function onkeydown(event: KeyboardEvent) {
 		if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
 			event.preventDefault();
 			void openSearch();
+		} else if (event.key === 'Escape' && selecting && event.target !== searchInput) {
+			event.preventDefault();
+			event.stopPropagation();
+			if (area) area = undefined;
+			else setSelecting(false);
 		} else if (event.key === 'Escape' && searchOpen) {
 			event.stopPropagation();
 			closeSearch();
@@ -599,6 +677,19 @@
 			>
 				<Search aria-hidden="true" />
 			</Button>
+			{#if canSelectArea}
+				<Button
+					variant={selecting ? 'secondary' : 'ghost'}
+					size="icon-sm"
+					aria-label="Select area"
+					title="Select an area of the page"
+					aria-pressed={selecting}
+					data-testid="pdf-area-toggle"
+					onclick={() => setSelecting(!selecting)}
+				>
+					<SquareDashedMousePointer aria-hidden="true" />
+				</Button>
+			{/if}
 			{#if onaskpage}
 				<Button
 					class="ml-auto h-7 gap-1.5 px-2 text-xs coarse:h-10"
@@ -661,7 +752,7 @@
 				</Button>
 			</div>
 		{/if}
-		<div class="flex min-h-0 flex-1 @max-[520px]/pdf:flex-col">
+		<div class="relative flex min-h-0 flex-1 @max-[520px]/pdf:flex-col">
 			{#if outlineOpen}
 				<aside
 					class="shrink-0 overflow-auto bg-sidebar/60 p-2 @max-[520px]/pdf:max-h-[35%] @max-[520px]/pdf:border-b @min-[520px]/pdf:w-48 @min-[520px]/pdf:border-r"
@@ -680,19 +771,50 @@
 				<div
 					class="mx-auto flex w-max min-w-full flex-col items-center gap-2"
 					class:pdf-inverted={invert}
+					class:select-none={selecting}
+					data-pdf-pages
 				>
 					{#each sizes as size, index (index)}
-						<div
-							bind:this={pageEls[index]}
-							class="pdf-page relative shrink-0 bg-white shadow-sm"
-							data-testid="pdf-page"
-							data-page-number={index + 1}
-							style:width="{Math.floor(size.width * scale)}px"
-							style:height="{Math.floor(size.height * scale)}px"
-						></div>
+						<!-- Rendering replaces a page's children, so the drawing surface is its sibling. -->
+						<div class="grid shrink-0">
+							<div
+								bind:this={pageEls[index]}
+								class="pdf-page relative shrink-0 bg-white shadow-sm [grid-area:1/1]"
+								data-testid="pdf-page"
+								data-page-number={index + 1}
+								style:width="{Math.floor(size.width * scale)}px"
+								style:height="{Math.floor(size.height * scale)}px"
+							></div>
+							{#if selecting}
+								<PdfAreaSurface
+									class="[grid-area:1/1]"
+									area={area?.page === index + 1 ? area : undefined}
+									onstart={() => {
+										area = undefined;
+										root?.focus({ preventScroll: true });
+									}}
+									ondraw={(drawn) => (area = { ...drawn, page: index + 1 })}
+								/>
+							{/if}
+						</div>
 					{/each}
 				</div>
 			</div>
+			{#if selecting && area && scroller}
+				{#key area}
+					<PdfAreaActions
+						{area}
+						page={pageEls[area.page - 1]}
+						viewport={scroller}
+						ask={onaskarea && { reason: askAreaReason, run: () => useArea(onaskarea) }}
+						sideChat={onsidechatarea && {
+							reason: sideChatAreaReason,
+							run: () => useArea(onsidechatarea)
+						}}
+						padItem={areaPadItem}
+					/>
+				{/key}
+			{/if}
 		</div>
 	</div>
 {/if}
