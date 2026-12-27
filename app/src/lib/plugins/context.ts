@@ -87,6 +87,7 @@ export function createContext(
 		backend: backendProxy(runtime),
 		app,
 		ui: createPluginUi(runtime.controller.signal),
+		registerToolRenderer: (renderer) => runtime.registerToolRenderer(renderer),
 		registerView: (view) => runtime.registerView(view),
 		registerAction: (action) => runtime.registerAction(action),
 		placeAction: (placement) => runtime.placeAction(placement),

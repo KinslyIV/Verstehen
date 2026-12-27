@@ -5,6 +5,15 @@ the working example is [`backend/tests/fixtures/plugins/hello`](../backend/tests
 Plugins are trusted local code with no sandbox: a backend runs inside Verstehen with access to
 your files and network. The API is modeled on LearnHarness's plugin API v1.
 
+## Embedding a local web app
+
+Bind the plugin server to `127.0.0.2` on a free port and use its HTTP URL as the iframe's
+`src` in your view. The desktop allows frames on this loopback address. Verstehen uses
+`127.0.0.1` for its own window and cookie. Changing only the port would share that cookie.
+Authenticate your server separately, for example with an unpredictable per-run URL, and
+stop it on plugin cleanup. The frame policy applies to the whole window and does not
+check which plugin owns the server.
+
 ## Package
 
 Install a plugin by putting its built folder at `<data dir>/plugins/<id>/dist/` (the Plugins
@@ -52,6 +61,8 @@ def activate(ctx):  # sync or async; may return a cleanup function
   loop and must not block (use `await`, `asyncio.to_thread` or a sync `activate`). If `activate` is
   still finishing after the plugin is disabled, a late `ctx.cleanup(fn)` or returned cleanup runs
   immediately instead of throwing, and re-enabling waits for it.
+- `ctx.register_instructions(agents, text)` also accepts a synchronous function with no
+  arguments returning the current text. It runs once at the start of each matching turn.
 - Agent names: `prober`, `teacher`, `practice` (the practitioner), `chat` (the chat agent). Hooks only add; a tool whose name
   clashes with any built-in tool or another plugin's tool is refused, and your plugin adds no tools
   and no instructions to that turn (Settings → Plugins shows the warning). A plugin that is disabled
@@ -80,6 +91,26 @@ export function activate(ctx) {
 }
 ```
 
+- `ctx.registerToolRenderer({ toolName, mount })` replaces the ordinary expandable card for
+  a plugin tool. The return value unregisters it. The host passes `mount(container, tool)`
+  the call's `input`, optional `result` (`text`, `isError`, `details`), `stopped` and an
+  `AbortSignal` named `signal`. Return an optional cleanup. The signal aborts on unmount or
+  replacement. The host mounts again only when the values change, not on every session
+  refresh. Missing or failed renderers fall back to the ordinary card. Persist small
+  JSON values in the Python tool's `ToolReturn(metadata=...)` for `result.details` on replay.
+  Keep live server addresses, secrets and temporary state out of the result.
+  Register `ctx.onAppEvent('session-leaving', fn)` to move live content before the session
+  DOM is detached during app navigation. The handler receives the outgoing session ID.
+
+```js
+ctx.registerToolRenderer({
+  toolName: 'lookup',
+  mount(container, { result, stopped }) {
+    container.textContent = result?.text ?? (stopped ? 'Stopped' : 'Looking up…');
+  }
+});
+```
+
 - Placements: `sidebar`, `graph`, and `top-bar` with `sessions: ['teaching', 'practice', 'chat']` or
   `views: ['<view id>']`. An action's `run` gets where it was clicked (`context.sessionId` for a
   session). `ctx.refreshActions()` re-reads `disabled`.
@@ -93,5 +124,6 @@ export function activate(ctx) {
   `mountSettingsRows`, `openDialog` (`content` may be an `HTMLElement` or a sync/async
   `(container, signal)` mount returning an optional sync/async cleanup), `openMenu` (each returns
   `{ update(props), dispose() }`). Pass `{ signal }`; aborting it disposes the widget.
+  `highlightCode(text, language)` resolves to colored runs `{ text, light, dark }`.
 - Files load from `/api/plugins/<id>/files/...`: `main`, `styles`, and `assets/` (served from the
   bytes snapshotted when the plugin was first activated).

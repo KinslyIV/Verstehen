@@ -1,10 +1,16 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-27 (Cross-device background jobs).
+> PRs. Last update: 2026-12-27 (Marimo Visualizer).
 
 ## Where we are
 
+- [Marimo Visualizer](architecture/plugins.md#marimo-visualizer) adds optional inline Python
+  notebooks to lessons and practice through the new plugin tool renderer API. The built-in
+  plugin and local Python execution each start off. macOS support is unverified and
+  depends on whether the host can bind the separate loopback address `127.0.0.2`.
+- Desktop plugin views can embed local web apps on `127.0.0.2` without receiving the desktop
+  cookie. See [plugin authoring](plugin-authoring.md#embedding-a-local-web-app).
 - On phones, quiz feedback stacks below the answer, and short question and practice docks
   scroll to show the submit arrow while typing. Practice recap actions leave room for the
   scroll button. Graph selection controls wrap, and the Chains view gives labels more space.

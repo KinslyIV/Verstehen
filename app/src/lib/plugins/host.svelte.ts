@@ -51,6 +51,13 @@ export class PluginHost {
 
 	constructor(private options: PluginHostOptions) {}
 
+	toolRenderer(name: string) {
+		for (const runtime of this.runtimes.values()) {
+			const renderer = runtime.toolRenderers.get(name);
+			if (renderer) return renderer;
+		}
+	}
+
 	/** Registers the currently mounted session's image attacher; returns an unregister callback. */
 	registerSessionImageAttacher(attacher: SessionImageAttacher): () => void {
 		this.sessionImageAttacher = attacher;
@@ -189,6 +196,11 @@ export class PluginHost {
 		link.dataset.plugin = info.id;
 		document.head.append(link);
 		return () => link.remove();
+	}
+
+	sessionLeaving(sessionId: string): void {
+		for (const runtime of this.runtimes.values())
+			this.notify(runtime, runtime.appEvents.get('session-leaving'), sessionId);
 	}
 
 	/** Hands a server notification to the plugins that listen for it. */

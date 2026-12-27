@@ -19,6 +19,19 @@ afterEach(() => {
 
 const options = () => ({ signal: lifetime.signal });
 
+test('highlighted_code_keeps_its_text_and_has_colors_for_both_themes', async () => {
+	const source = 'import math\n\nprint("é")\n';
+	const runs = await pluginUi.highlightCode(source, 'python');
+	expect(runs.map((run) => run.text).join('')).toBe(source);
+	expect(runs).toContainEqual({
+		text: 'import',
+		light: expect.stringMatching(/^#/),
+		dark: expect.stringMatching(/^#/)
+	});
+	const plain = await pluginUi.highlightCode(source, 'not-a-language');
+	expect(plain.map((run) => run.text).join('')).toBe(source);
+});
+
 test('a_button_runs_its_handler_updates_its_label_and_is_removed_on_dispose', async () => {
 	const onClick = vi.fn();
 	const button = pluginUi.mountButton(container, { label: 'Save', onClick }, options());

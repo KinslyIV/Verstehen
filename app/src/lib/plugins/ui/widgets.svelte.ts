@@ -6,9 +6,11 @@ import PluginDialog from './plugin-dialog.svelte';
 import PluginMarkdown from './plugin-markdown.svelte';
 import PluginMenu from './plugin-menu.svelte';
 import PluginSettingsRows from './plugin-settings-rows.svelte';
+import { highlightCode } from '#lib/markdown/code-highlight.js';
 import type {
 	BadgeProps,
 	ButtonProps,
+	CodeRun,
 	DialogProps,
 	MarkdownProps,
 	MenuProps,
@@ -155,6 +157,18 @@ function checkMenu(props: MenuProps) {
 	}
 }
 
+async function codeRuns(text: string, language: string): Promise<CodeRun[]> {
+	const { lines } = await highlightCode(text, language);
+	return lines.flatMap((line, index) => [
+		...(index ? [{ text: '\n' }] : []),
+		...line.map((token) => ({
+			text: token.content,
+			light: token.color ?? token.htmlStyle?.color,
+			dark: token.htmlStyle?.['--shiki-dark']
+		}))
+	]);
+}
+
 interface MountedWidget<Props extends object> {
 	component: Component<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 	target: HTMLElement;
@@ -227,10 +241,11 @@ function overlayHost(): HTMLElement {
 
 const inertHandle = { update() {}, dispose() {} };
 
-/** The six host widgets; one built for an activation also disposes each of them when that activation ends. */
+/** The host widgets and code colors; one built for an activation also disposes each of them when that activation ends. */
 function widgetsFor(activation?: AbortSignal): PluginUi {
 	const openMenus = new WeakMap<HTMLElement, () => void>();
 	return {
+		highlightCode: codeRuns,
 		mountButton: (target, props, options) =>
 			mountWidget({
 				component: PluginButton,

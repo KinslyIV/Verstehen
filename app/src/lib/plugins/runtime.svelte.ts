@@ -9,6 +9,7 @@ import type {
 	SettingsMountRegistration,
 	SettingsRegistration,
 	SettingsRowsProps,
+	ToolRenderer,
 	ViewRegistration,
 	WidgetHandle
 } from './types.js';
@@ -21,6 +22,7 @@ function checkId(kind: string, id: unknown): asserts id is string {
 
 /** What one enabled plugin has registered in this window, and how to take it all back. */
 export class PluginRuntime {
+	readonly toolRenderers = new SvelteMap<string, ToolRenderer>();
 	views = $state.raw<ViewRegistration[]>([]);
 	actions = $state.raw<ActionRegistration[]>([]);
 	placements = $state.raw<PlacementRegistration[]>([]);
@@ -43,6 +45,19 @@ export class PluginRuntime {
 	/** Throws once the plugin was disabled or restarted, so a late registration cannot outlive its activation. */
 	requireLive(): void {
 		if (this.controller.signal.aborted) throw new Error('Plugin activation is no longer active');
+	}
+
+	registerToolRenderer(renderer: ToolRenderer): () => void {
+		this.requireLive();
+		const name = renderer?.toolName;
+		checkId('tool', name);
+		if (typeof renderer.mount !== 'function') throw new Error('Invalid tool renderer');
+		if (this.toolRenderers.has(name)) throw new Error('Duplicate tool renderer: ' + name);
+		const registration = { toolName: name, mount: renderer.mount.bind(renderer) };
+		this.toolRenderers.set(name, registration);
+		return () => {
+			if (this.toolRenderers.get(name) === registration) this.toolRenderers.delete(name);
+		};
 	}
 
 	registerView(view: ViewRegistration): () => void {
@@ -145,6 +160,7 @@ export class PluginRuntime {
 	/** Aborts the plugin's signal and drops everything it registered, at once. */
 	retire(): void {
 		this.controller.abort();
+		this.toolRenderers.clear();
 		this.views = [];
 		this.actions = [];
 		this.placements = [];

@@ -440,6 +440,7 @@ def test_a_plugins_folder_that_is_a_file_is_reported_and_the_app_still_starts(
         listed = client.get("/api/plugins").json()
         assert [plugin["id"] for plugin in listed["plugins"]] == [
             "drawing-pad",
+            "marimo-visualizer",
             "mcp-servers",
         ]
         assert "Cannot read the plugins folder" in listed["error"]

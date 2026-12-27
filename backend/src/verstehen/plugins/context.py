@@ -77,7 +77,7 @@ class AgentContribution:
     """What a plugin registered for some agents: prompt text, a tool factory, or a toolset."""
 
     agents: tuple[AgentName, ...]
-    instructions: str | None = None
+    instructions: str | Callable[[], str] | None = None
     create_tools: ToolFactory | None = None
     toolset: AbstractToolset[None] | None = None
 
@@ -222,8 +222,10 @@ class PluginContext:
 
         return stop
 
-    def register_instructions(self, agents: Sequence[AgentName], text: str) -> None:
-        """Add `text` to the system prompt of the listed agents (`prober`, `teacher`, `practice`)."""
+    def register_instructions(
+        self, agents: Sequence[AgentName], text: str | Callable[[], str]
+    ) -> None:
+        """Add fixed text or read the current instructions when each turn starts."""
         self.add_contribution(AgentContribution(self.known_agents(agents), text))
 
     def register_tools(self, agents: Sequence[AgentName], create: ToolFactory) -> None:

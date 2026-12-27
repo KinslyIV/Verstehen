@@ -10,3 +10,4 @@ __pycache__/
 /backend/build/
 /backend/dist/
 /backend/src/verstehen/core_plugins/drawing-pad/dist/pad/
+/backend/src/verstehen/core_plugins/marimo-visualizer/dist/backend/math/
