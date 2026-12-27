@@ -93,6 +93,7 @@ class CodexSignInService:
             )
             self.sign_in, self.process = sign_in, process
             self.task = asyncio.create_task(self.finish(sign_in, process, outcomes))
+            self.task.add_done_callback(lambda _: process.release())
             return sign_in
 
     async def finish(

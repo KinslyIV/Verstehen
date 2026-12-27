@@ -1,10 +1,12 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-27 (Marimo Visualizer, PDF area selection).
+> PRs. Last update: 2026-12-27 (Codex idle stop, Marimo Visualizer, PDF area selection).
 
 ## Where we are
 
+- Codex no longer stays running after the app-launch model refresh: listing models
+  [stops it again](architecture/providers.md) unless a conversation or sign-in still uses it.
 - [Marimo Visualizer](architecture/plugins.md#marimo-visualizer) adds optional inline Python
   notebooks to lessons and practice through the new plugin tool renderer API. The built-in
   plugin and local Python execution each start off. macOS support is unverified and

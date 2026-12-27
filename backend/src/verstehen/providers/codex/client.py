@@ -135,12 +135,24 @@ class CodexProcess:
         self.started_at = time.monotonic()
         self.alive = True
         self.retired = False
-        self.starting = 0
+        self.holds = 0
         self.threads: dict[str, CodexThread] = {}
         self.waiting: dict[int, asyncio.Future[Message]] = {}
         self.last_request = 0
         self.stopping: asyncio.Task[None] | None = None
         self.reader = asyncio.create_task(self.read())
+
+    @property
+    def in_use(self) -> bool:
+        return bool(self.threads or self.holds or self.waiting)
+
+    def hold(self) -> None:
+        """Keep the process for work without a thread, such as a sign-in, until `release`."""
+        self.holds += 1
+
+    def release(self) -> None:
+        self.holds -= 1
+        self.stop_if_drained()
 
     async def send(self, message: Message) -> None:
         if not self.alive:
@@ -171,8 +183,15 @@ class CodexProcess:
         return message.get("result") or {}
 
     async def start_device_login(self) -> dict[str, Any]:
-        """Codex's `loginId`, `userCode`, and `verificationUrl`; an account event reports the outcome."""
-        return await self.request("account/login/start", type="chatgptDeviceCode")
+        """Codex's `loginId`, `userCode`, and `verificationUrl`; an account event reports the outcome.
+        The sign-in holds this process; the caller calls `release` once it ends.
+        """
+        self.hold()
+        try:
+            return await self.request("account/login/start", type="chatgptDeviceCode")
+        except BaseException:
+            self.release()
+            raise
 
     async def cancel_login(self, login_id: str) -> None:
         await self.request("account/login/cancel", loginId=login_id)
@@ -241,7 +260,7 @@ class CodexProcess:
         if (
             self.retired
             and not self.threads
-            and not self.starting
+            and not self.holds
             and self.stopping is None
         ):
             self.stopping = asyncio.create_task(self.close())
@@ -312,7 +331,7 @@ class CodexClient:
     async def open_thread(
         self, process: CodexProcess, tools: list[dict[str, Any]], **params: Any
     ) -> CodexThread:
-        process.starting += 1
+        process.hold()
         try:
             started = await process.request(
                 "thread/start",
@@ -331,8 +350,7 @@ class CodexClient:
             process.threads[thread.id] = thread
             return thread
         finally:
-            process.starting -= 1
-            process.stop_if_drained()
+            process.release()
 
     async def catalog(self) -> CodexCatalog:
         """The models of the installed Codex, read once per version."""
@@ -469,6 +487,11 @@ class CodexClient:
         if self.on_retired is not None:
             await self.on_retired()
         process.stop_if_drained()
+
+    async def stop_if_unused(self) -> None:
+        """Stop Codex when nothing needs it; the next request starts it again."""
+        if self.current is not None and not self.current.in_use:
+            await self.retire()
 
     async def reset(self) -> None:
         """Stop every process and its threads; the next request starts Codex again."""
