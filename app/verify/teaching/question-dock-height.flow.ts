@@ -56,9 +56,11 @@ test('question-dock-height', async ({ page }) => {
 	await expect.poll(() => frame.evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
 	expect(await inside()).toBe(true);
 	await expect.poll(() => visibleIn(frame, thinking)).toBe(true);
-	await frame.evaluate((el) => (el.scrollTop = 0));
+	// A real wheel: the dock holds its position after a switch until the learner scrolls.
+	await dock.getByText(/Which of these best describes/).hover();
+	await page.mouse.wheel(0, -10_000);
 	await expect(dock.getByText('Paragraph 1.')).toBeInViewport();
-	await frame.evaluate((el) => (el.scrollTop = el.scrollHeight));
+	await page.mouse.wheel(0, 10_000);
 	await expect(dock.getByRole('button', { name: 'Submit answer' })).toBeInViewport();
 	await page.screenshot({
 		path: test.info().outputPath('thinking-grown-card-scrolls.png'),

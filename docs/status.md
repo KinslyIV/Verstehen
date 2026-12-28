@@ -14,6 +14,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- **0.4.1** is being released. Reopening a Code session [replays its terminal](architecture/terminal.md)
+  at the sizes the output was written for, so a narrow pane no longer loses output or cuts the
+  prompt. In a short window the mouse wheel scrolls the question card again.
 - Google Antigravity no longer shows **Needs sign-in** on a machine without a keyring, such as
   the sync server: `agy`'s [login file](architecture/providers.md) is linked into its private folder.
 - Codex no longer stays running after the app-launch model refresh: listing models

@@ -596,12 +596,12 @@
 					data-dock-height-region={columns ? '' : undefined}
 					class={columns
 						? 'grid grid-cols-[minmax(0,3fr)_minmax(23rem,2fr)]'
-						: 'max-h-[var(--dock-max-h,42dvh)] overflow-y-auto overscroll-contain px-4 pt-1'}
+						: 'overscroll-y-[var(--dock-overscroll,contain)] max-h-[var(--dock-max-h,42dvh)] overflow-y-auto px-4 pt-1'}
 				>
 					<div
 						data-dock-scroll-area={columns ? '' : undefined}
 						class={columns
-							? 'max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto overscroll-contain pt-1 pr-3 pb-2 pl-4'
+							? 'overscroll-y-[var(--dock-overscroll,contain)] max-h-[var(--dock-max-h,42dvh)] min-w-0 overflow-y-auto pt-1 pr-3 pb-2 pl-4'
 							: 'contents'}
 					>
 						<div bind:this={questionPart} data-question-part="" data-source-entry-id={entryId}>
@@ -621,7 +621,7 @@
 							<div
 								data-dock-scroll-area={columns ? '' : undefined}
 								class={columns
-									? 'flex min-h-0 flex-col overflow-y-auto overscroll-contain pt-1 pr-4 pl-3'
+									? 'overscroll-y-[var(--dock-overscroll,contain)] flex min-h-0 flex-col overflow-y-auto pt-1 pr-4 pl-3'
 									: 'contents'}
 							>
 								<div bind:this={optionsPart} data-question-options="">

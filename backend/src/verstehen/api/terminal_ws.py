@@ -9,6 +9,7 @@ from verstehen.api.deps import get_terminal_service
 from verstehen.terminal.agents import TerminalRefused
 from verstehen.terminal.pty_process import (
     PtyProcess,
+    SizedOutput,
     TerminalExit,
     TerminalLagged,
     TerminalOutput,
@@ -42,6 +43,20 @@ def _resize_from_query(terminal: PtyProcess, websocket: WebSocket) -> None:
     except ValueError:
         return
     _resize(terminal, cols, rows)
+
+
+async def _send_sized(
+    websocket: WebSocket, outputs: list[SizedOutput], size: tuple[int, int]
+) -> tuple[int, int]:
+    """Send each output after a `replay-size` frame if its size is new; return the last size."""
+    for output in outputs:
+        if (output.cols, output.rows) != size:
+            size = (output.cols, output.rows)
+            await websocket.send_json(
+                {"type": "replay-size", "cols": size[0], "rows": size[1]}
+            )
+        await websocket.send_bytes(output.data)
+    return size
 
 
 def _handle_text_frame(terminal: PtyProcess, text: str) -> None:
@@ -90,21 +105,26 @@ async def terminal_websocket(
         except RuntimeError, WebSocketDisconnect:
             pass
         return
+    outputs = subscription.sized_scrollback + subscription.sized_undelivered
+    size = (
+        (outputs[0].cols, outputs[0].rows)
+        if outputs
+        else (terminal.cols, terminal.rows)
+    )
     with subscription:
         try:
             await websocket.send_json(
                 {
                     "type": "replay-start",
-                    "cols": terminal.widest_cols,
-                    "rows": terminal.rows,
+                    "cols": size[0],
+                    "rows": size[1],
                     "undelivered": bool(subscription.undelivered),
                 }
             )
-            if subscription.scrollback:
-                await websocket.send_bytes(subscription.scrollback)
+            size = await _send_sized(websocket, subscription.sized_scrollback, size)
             await websocket.send_json({"type": "replay-end"})
             if subscription.undelivered:
-                await websocket.send_bytes(subscription.undelivered)
+                await _send_sized(websocket, subscription.sized_undelivered, size)
                 subscription.mark_delivered(subscription.undelivered_end)
                 await websocket.send_json({"type": "replay-settled"})
         except RuntimeError, WebSocketDisconnect:

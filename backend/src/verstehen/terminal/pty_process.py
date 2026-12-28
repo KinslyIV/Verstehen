@@ -31,6 +31,24 @@ class TerminalOutput:
 
 
 @dataclass(frozen=True)
+class SizedOutput:
+    """Output the PTY wrote while it had one size."""
+
+    cols: int
+    rows: int
+    data: bytes
+
+
+@dataclass(frozen=True)
+class _SizeChange:
+    """The size the PTY took at one stream position."""
+
+    offset: int
+    cols: int
+    rows: int
+
+
+@dataclass(frozen=True)
 class TerminalExit:
     exit_code: int | None
 
@@ -114,15 +132,15 @@ class TerminalSubscription:
 
     def __init__(
         self,
-        scrollback: bytes,
-        undelivered: bytes,
+        scrollback: list[SizedOutput],
+        undelivered: list[SizedOutput],
         undelivered_end: int,
         max_pending_bytes: int,
         unsubscribe: Callable[["TerminalSubscription"], None],
         on_delivered: Callable[[int], None],
     ) -> None:
-        self.scrollback = scrollback
-        self.undelivered = undelivered
+        self.sized_scrollback = scrollback
+        self.sized_undelivered = undelivered
         self.undelivered_end = undelivered_end
         self._on_delivered = on_delivered
         self._queue: asyncio.Queue[TerminalEvent] = asyncio.Queue()
@@ -130,6 +148,14 @@ class TerminalSubscription:
         self._pending_bytes = 0
         self._unsubscribe = unsubscribe
         self._closed = False
+
+    @property
+    def scrollback(self) -> bytes:
+        return b"".join(part.data for part in self.sized_scrollback)
+
+    @property
+    def undelivered(self) -> bytes:
+        return b"".join(part.data for part in self.sized_undelivered)
 
     def publish(self, event: TerminalEvent) -> None:
         if isinstance(event, TerminalOutput):
@@ -227,7 +253,7 @@ class PtyProcess:
         self.cwd = cwd
         self.rows = rows
         self.cols = cols
-        self.widest_cols = cols
+        self._size_changes = [_SizeChange(0, cols, rows)]
         self.pid = backend.pid
         self.exited = False
         self.exit_code: int | None = None
@@ -306,8 +332,8 @@ class PtyProcess:
         snapshot_start = self._scrollback.appended_bytes - len(snapshot)
         replayed = max(0, min(len(snapshot), self._delivered_bytes - snapshot_start))
         subscription = TerminalSubscription(
-            snapshot[:replayed],
-            snapshot[replayed:],
+            self._sized(snapshot[:replayed], snapshot_start),
+            self._sized(snapshot[replayed:], snapshot_start + replayed),
             self._scrollback.appended_bytes,
             self._max_subscriber_bytes,
             self._subscribers.discard,
@@ -319,6 +345,27 @@ class PtyProcess:
             self._subscribers.add(subscription)
         return subscription
 
+    def _sized(self, data: bytes, start: int) -> list[SizedOutput]:
+        """Split output that begins at stream position `start` wherever the PTY changed size."""
+        end = start + len(data)
+        parts: list[SizedOutput] = []
+        next_offsets = [change.offset for change in self._size_changes[1:]] + [end]
+        for change, next_offset in zip(self._size_changes, next_offsets, strict=True):
+            first, last = max(change.offset, start), min(next_offset, end)
+            if first < last:
+                part = data[first - start : last - start]
+                parts.append(SizedOutput(change.cols, change.rows, part))
+        return parts
+
+    def _record_size(self) -> None:
+        """Remember where this size starts, forgetting sizes whose output left the scrollback."""
+        end = self._scrollback.appended_bytes
+        start = end - self._scrollback.byte_count
+        changes = [c for c in self._size_changes if c.offset < end]
+        while len(changes) > 1 and changes[1].offset <= start:
+            changes.pop(0)
+        self._size_changes = [*changes, _SizeChange(end, self.cols, self.rows)]
+
     def _mark_delivered(self, end_offset: int) -> None:
         self._delivered_bytes = max(self._delivered_bytes, end_offset)
 
@@ -329,7 +376,7 @@ class PtyProcess:
         validate_dimensions(rows, cols)
         self.rows = rows
         self.cols = cols
-        self.widest_cols = max(self.widest_cols, cols)
+        self._record_size()
         self._backend.resize(rows, cols)
 
     async def terminate(self, grace_seconds: float = 0.5) -> None:

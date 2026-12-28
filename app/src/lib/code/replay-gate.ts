@@ -6,7 +6,7 @@ export interface ReplaySize {
 }
 
 /** Closed while scrollback is replayed, so xterm's replies to old queries never reach the live PTY.
- * The replay is laid out for `size`: xterm takes it first, and `onLive` refits.
+ * Each part is laid out for the size sent before it: xterm takes that first, and `onLive` refits.
  */
 export function createReplayGate(terminal: Pick<Terminal, 'write' | 'resize'>, onLive: () => void) {
 	let replaying = true;
@@ -19,6 +19,10 @@ export function createReplayGate(terminal: Pick<Terminal, 'write' | 'resize'>, o
 		start(size?: ReplaySize, undelivered = false) {
 			replaying = true;
 			awaitingSettle = undelivered;
+			if (size) terminal.resize(size.cols, size.rows);
+		},
+		/** Later output was laid out for `size`; xterm parses what it already has at the old one first. */
+		resize(size?: ReplaySize) {
 			if (size) terminal.resize(size.cols, size.rows);
 		},
 		/** Reopens once xterm has parsed every replayed byte, so every reply was already suppressed. */

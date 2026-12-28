@@ -97,7 +97,9 @@ test('a_short_window_uncaps_the_area_and_scrolls_the_whole_card_then_restores_th
 	expect(parts.viewport.style.getPropertyValue('--dock-max-h')).toBe('none');
 	expect(parts.viewport.style.overflowY).toBe('auto');
 	expect(parts.viewport.style.maxHeight).toBe(`${250 - 32 - 40}px`);
+	expect(parts.viewport.style.getPropertyValue('--dock-overscroll')).toBe('auto');
 	expect(syncDockHeight(parts, 700, true).scrollWholeContent).toBe(false);
+	expect(parts.viewport.style.getPropertyValue('--dock-overscroll')).toBe('');
 	expect(parts.viewport.style.overflowY).toBe('visible');
 	expect(parts.viewport.style.getPropertyValue('--dock-max-h')).toMatch(/px$/);
 });

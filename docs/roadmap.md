@@ -196,9 +196,6 @@ merges.
   three-second test deadline during a concurrent sync and session check; all nine tests in
   `test_codex_turns.py` passed in isolation.
 
-- **A Code session reopened in a narrower pane can cut its terminal prompt.** When the prompt
-  is wider than the pane (for example with the Files panel open), the restored line ends early
-  until the next redraw. `code-session-files` checks the start of the prompt after its reload.
 - **Two-column PDF notes.** When a PDF draws left and right prose on each shared baseline,
   Verstehen can join the two columns row by row. Reproduced on a six-row generated page before
   Wave 4. LearnHarness (`069a6a11`, `src/agent/subagents/pdf-markdown.ts`, `splitColumns`)

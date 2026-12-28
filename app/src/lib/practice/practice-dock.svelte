@@ -250,7 +250,7 @@
 				</div>
 				<div
 					data-dock-scroll-area=""
-					class="max-h-[var(--dock-max-h,42dvh)] space-y-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-4"
+					class="overscroll-y-[var(--dock-overscroll,contain)] max-h-[var(--dock-max-h,42dvh)] space-y-1 overflow-y-auto px-4 pt-1 pb-4"
 				>
 					<div bind:this={statementPart}>
 						<div data-source-entry-id={entryId}><ToolContent content={statement} /></div>
