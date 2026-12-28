@@ -18,6 +18,7 @@ from verstehen.lh_transfer.models import (
 )
 from verstehen.lh_transfer.notebooks import plan_transfer_notebooks, read_notebooks
 from verstehen.lh_transfer.notes import (
+    continues,
     joined_notes,
     learnharness_notes,
     plan_session_notes,
@@ -120,8 +121,8 @@ def prepare_transfer(
             if (
                 old is not None
                 and incoming is not None
-                and not incoming.startswith(old)
-                and not old.startswith(incoming)
+                and not continues(incoming, old)
+                and not continues(old, incoming)
             ):
                 candidate.note_warning = (
                     "LearnHarness note differs; its text will be kept."
