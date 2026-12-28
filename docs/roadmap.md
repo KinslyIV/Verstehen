@@ -299,6 +299,9 @@ merges.
   If the app restarts and the learner writes in that second lesson before the first sync, its old
   entries are pulled again and taken for a conflict, which creates a "(Laptop copy)".
   `_pulled_continuations` in `store/sync.py` should ignore entries that already exist locally.
+- **`connection.test.ts` import timeout (2026-12-28).** Its first test, which imports the module
+  dynamically, hit the 5 s limit when `make check-frontend` ran beside `make check-backend` on
+  Pixal. It passed alone and in a full frontend rerun.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,
