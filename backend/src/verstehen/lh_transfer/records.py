@@ -68,7 +68,13 @@ class MessageUsage(LhRecord):
     cost: dict[str, float] | None = None
 
 
-class UserMessage(LhRecord):
+class MessageMetadata(LhRecord):
+    cli_context_used: int | None = None
+    lh_questions: JsonValue = None
+    lh_question_occurrence: JsonValue = None
+
+
+class UserMessage(MessageMetadata):
     id: str
     role: Literal["user"]
     content: str | list[Annotated[TextBlock | ImageBlock, Field(discriminator="type")]]
@@ -76,7 +82,7 @@ class UserMessage(LhRecord):
     cli_context_window: int | None = None
 
 
-class AssistantMessage(LhRecord):
+class AssistantMessage(MessageMetadata):
     id: str
     role: Literal["assistant"]
     content: list[
@@ -98,7 +104,7 @@ class AssistantMessage(LhRecord):
     cli_context_window: int | None = None
 
 
-class ToolResultMessage(LhRecord):
+class ToolResultMessage(MessageMetadata):
     id: str
     role: Literal["toolResult"]
     tool_call_id: str
@@ -127,7 +133,7 @@ MarkerType = Literal[
 ]
 
 
-class MarkerMessage(LhRecord):
+class MarkerMessage(MessageMetadata):
     id: str
     role: Literal["custom"]
     custom_type: MarkerType
@@ -218,6 +224,7 @@ class SideChatMessage(LhRecord):
 
 
 class SideChatThread(LhRecord):
+    antigravity_resume: JsonValue = None
     id: str
     anchor: SideChatAnchor
     open: bool
@@ -259,6 +266,7 @@ class PlanInitDetails(LhRecord):
 
 
 class ChatRecord(LhRecord):
+    antigravity_resume: JsonValue = None
     id: str
     title: str
     created_at: IsoTime

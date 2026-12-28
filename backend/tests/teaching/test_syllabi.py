@@ -840,11 +840,9 @@ def test_unlinked_session_loses_brief_and_mark_done_permission(tmp_path: Path):
     asyncio.run(scenario())
 
 
-def test_sync_prunes_deleted_session_in_both_orders_and_replace_clears_syllabi(
+def test_sync_prunes_deleted_session_in_both_orders(
     tmp_path: Path,
 ):
-    from verstehen.store.replace import StoreContents, replace_contents
-
     async def scenario():
         async with (
             open_database(tmp_path / "a.db") as db_a,
@@ -912,10 +910,6 @@ def test_sync_prunes_deleted_session_in_both_orders_and_replace_clears_syllabi(
             assert got_b2 is not None
             assert got_b2.title == "Course v2"
             assert got_b2.blocks[0].session_ids == [s2.id]
-
-            # Full data replacement clears folder_syllabi.
-            await replace_contents(db_a, StoreContents())
-            assert await store_a.get("f_s") is None
 
     asyncio.run(scenario())
 

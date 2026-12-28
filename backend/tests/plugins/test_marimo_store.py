@@ -124,3 +124,21 @@ def test_settings_default_to_untrusted_and_a_patch_is_validated_and_revisioned(
         with pytest.raises(ValueError):
             store.save_settings(patch)
     assert store.load_settings() == saved
+
+
+def test_reading_and_updating_an_imported_notebook_preserves_fork_provenance(
+    backend: ModuleType, tmp_path: Path
+):
+    store = backend.store.Store(tmp_path)
+    record = store.create_visualizer(_draft(backend), None)
+    raw = json.loads(store.index_file.read_text())
+    raw["items"][0]["forkOf"] = {"id": "0123456789abcdef", "revision": 1}
+    store.index_file.write_text(json.dumps(raw))
+    imported = store.get_visualizer(record.id)
+    assert imported.fork_of == {"id": "0123456789abcdef", "revision": 1}
+    updated = store.update_visualizer(record.id, _draft(backend, "# imported edit"), 1)
+    assert updated.fork_of == imported.fork_of
+    assert (
+        json.loads(store.index_file.read_text())["items"][0]["forkOf"]
+        == imported.fork_of
+    )

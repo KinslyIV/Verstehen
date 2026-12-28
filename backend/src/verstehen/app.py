@@ -36,6 +36,7 @@ from verstehen.api.graph import router as graph_router
 from verstehen.api.health import router
 from verstehen.api.images import router as images_router
 from verstehen.api.jobs import router as jobs_router
+from verstehen.api.lh_transfer import router as lh_transfer_router
 from verstehen.api.mcp import StatelessMcpEndpoint
 from verstehen.api.plugins import router as plugins_router
 from verstehen.api.prompts import router as prompts_router
@@ -67,6 +68,7 @@ from verstehen.jobs.workers.browser import (
     playwright_runner_provider,
 )
 from verstehen.jobs.workers.headless import DemoRunner
+from verstehen.lh_transfer.service import TransferService
 from verstehen.memory import trim_memory
 from verstehen.plugins.core import CORE_PLUGINS
 from verstehen.plugins.mcp_servers import read_mcp_access
@@ -379,6 +381,18 @@ def create_app(
                 lambda revision: notifications.publish(
                     Notification(type="graph-changed", revision=revision)
                 ),
+            )
+
+            def imported():
+                notifications.publish(Notification(type="chats-changed"))
+                notifications.publish(Notification(type="graph-changed"))
+
+            state.lh_transfer_service = TransferService(
+                database,
+                settings.data_dir,
+                runtimes,
+                imported,
+                (prompt_lock, prompt_edit_lock),
             )
 
             state.extraction_service = extraction_service = ExtractionService(
@@ -864,6 +878,7 @@ def create_app(
     app.include_router(syllabi_router)
     app.include_router(session_files_router)
     app.include_router(session_notes_router)
+    app.include_router(lh_transfer_router)
     app.include_router(code_router)
     app.include_router(code_agent_router)
     app.router.routes.append(

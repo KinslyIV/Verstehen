@@ -245,28 +245,6 @@ export const learnHarnessFixture = resolve(
 	'../backend/tests/fixtures/learnharness/basic'
 );
 
-async function importLearnHarness(folder: string, dataDirectory: string): Promise<void> {
-	const child = spawn(
-		resolve(appDirectory, '../backend/.venv/bin/verstehen'),
-		['import-learnharness', folder],
-		{
-			env: {
-				...Object.fromEntries(
-					Object.entries(process.env).filter(([key]) => !key.startsWith('VERSTEHEN_'))
-				),
-				VERSTEHEN_DATA_DIR: dataDirectory
-			},
-			stdio: ['pipe', 'pipe', 'pipe']
-		}
-	);
-	let output = '';
-	child.stdout.on('data', (data) => (output += data));
-	child.stderr.on('data', (data) => (output += data));
-	child.stdin.end('replace\n');
-	const [code] = await once(child, 'exit');
-	if (code !== 0) throw new Error(`import-learnharness failed (${code}):\n${output}`);
-}
-
 async function mintAdminToken(dataDirectory: string): Promise<string> {
 	const { stdout } = await runFile(
 		resolve(appDirectory, '../backend/.venv/bin/verstehen'),
@@ -339,7 +317,6 @@ async function launchSharedPreview(client: 'sidecar' | 'remote'): Promise<Shared
 export const test = base.extend<
 	{
 		script: string;
-		learnHarnessFolder: string;
 		/** Fixture plugins copied into the data directory. */
 		plugins: string[];
 		pluginsEnabled: boolean;
@@ -404,7 +381,6 @@ export const test = base.extend<
 		{ scope: 'worker' }
 	],
 	script: ['', { option: true }],
-	learnHarnessFolder: ['', { option: true }],
 	plugins: [[], { option: true }],
 	pluginsEnabled: [false, { option: true }],
 	expectedStatuses: [[], { option: true }],
@@ -452,11 +428,10 @@ export const test = base.extend<
 			}
 		});
 	},
-	dataDirectory: async ({ script, learnHarnessFolder, plugins }, use) => {
+	dataDirectory: async ({ script, plugins }, use) => {
 		if (!script) throw new Error('Declare a fake-model script with test.use({ script: ... })');
 		const directory = await mkdtemp(resolve(tmpdir(), 'verstehen-verify-'));
 		try {
-			if (learnHarnessFolder) await importLearnHarness(learnHarnessFolder, directory);
 			for (const name of plugins)
 				await cp(resolve(pluginFixtures, name), resolve(directory, 'plugins', name), {
 					recursive: true

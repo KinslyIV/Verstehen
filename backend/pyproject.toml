@@ -63,7 +63,8 @@ type = "layers"
 broken_contract_guidance = "Move dependencies down the declared layers; pass callbacks from session for upward notifications."
 layers = [
   "verstehen.desktop",
-  "verstehen.api | verstehen.lh_import",
+  "verstehen.api",
+  "verstehen.lh_transfer",
   "verstehen.sync",
   "verstehen.session",
   "verstehen.jobs | verstehen.sidechat | verstehen.graph | verstehen.plugins | verstehen.terminal",

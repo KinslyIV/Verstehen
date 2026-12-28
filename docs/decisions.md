@@ -447,9 +447,9 @@ stale grade.
   their folder. Consequence: renaming a folder never invalidates a session's prompt cache.
 - **The window event is `verstehen:folder-files-changed`**, like the app's other window events.
   Alternative: the bare name in the plan. Consequence: none beyond the name.
-- **Folder-file cleanup lives in `write_ledger`**, and `replace_contents` (LearnHarness re-import)
-  clears every row. Alternative: clean up in the delete actions only. Consequence: every local
-  ledger write that drops a folder cleans its row, and a re-import never inherits old attachments.
+- **Folder-file cleanup lives in `write_ledger`.** Alternative: clean up in the delete actions
+  only. Consequence: every local ledger write that drops a folder cleans its row. Additive
+  LearnHarness transfer keeps existing folders and their local attachments intact.
 - **The panel's `inherited` groups are not de-duplicated across folders**; the effective roots
   are. Alternative: show a path only under its nearest folder. Consequence: a path attached to a
   folder and its parent appears in both groups.
@@ -1035,3 +1035,95 @@ stale grade.
 ### Chat graph proposals
 
 - Chat is Verstehen-only. `propose_graph_changes` shows learner-approved additions, edits, deletion and merges; nothing is written until selected Apply. Additions use the fixed auditor before preview, graph writes have Chat-session provenance and no coverage/checkpoints, and Code agents remain read-only.
+
+### LearnHarness transfer
+
+- **Verstehen is the principal copy; import never replaces a session.** Matching uses ordered
+  message ids because conversion can change content. Export alone permits a named, explicit
+  per-session overwrite; default choices remain extend, copy or skip. LearnHarness has no
+  corresponding Verstehen transfer interface. See [the approved plan](plans/learnharness-transfer.md).
+- **Notes are opt-in** (the user's decision, 2026-12-28). Session notes do not move unless **Notes**
+  is ticked, in either direction. An overwritten chat keeps its LearnHarness note either way.
+- **Notes and notebooks stay on this device while paired.** The orchestrator confirmed they keep
+  their ordinary local-only semantics. Session, graph, prompt and image transfers use sync-logged
+  transactions; failures roll back the log before any peer can receive it.
+
+### LearnHarness transfer review queue
+
+- **Unreadable or foreign-host SingletonLock refuses export.** Alternative: assume no live local
+  process. Consequence: the user must close LearnHarness and resolve the stale lock before export;
+  this avoids overwriting a potentially active folder on a shared filesystem.
+- **Transfer refuses symlinked paths.** Alternative: follow their targets. Consequence: choose a
+  real data folder and regular note/notebook files; destination boundaries stay explicit.
+- **Native Antigravity resume references are accepted as input but not exported.** Alternative:
+  carry local process references into another app. Consequence: imported history is replayed rather
+  than resuming an unrelated native process; LearnHarness itself treats these references as local.
+
+- **The separate Knowledge graph and folders checkbox starts checked.** It unions the whole graph,
+  including knowledge from skipped or absent sessions; disabling it still transfers the selected
+  sessions' folder ancestry. Provenance to absent sources stays intact. For skipped sessions already
+  present, only references and coverage for messages that destination lacks are left out. Alternative:
+  implicitly filter graph knowledge by selected sessions. Consequence: the checkbox explains the
+  independent scope and avoids losing knowledge from deleted, Chat or Code sessions.
+- **Extraction usage deduplicates by bucket counts.** LearnHarness stages cannot encode arbitrary
+  Verstehen call ids. Compare source, role, time, model and token counts while retaining each bucket's
+  multiplicity. Alternative: presence-only deduplication. Consequence: two real identical calls stay
+  two calls, while re-importing the same log adds none.
+- **Shared Verstehen jobs get independent LearnHarness records on export.** LearnHarness stores
+  one owner per job; Verstehen can link one execution to several sessions. Derive a stable job id
+  per owning session, and match the original tool call on re-import to reuse the local link.
+  Alternative: export a single record owned by only one session. Consequence: every exported
+  session can render its jobs without duplicating local executions on the return trip.
+- **New imported sessions use Verstehen's configured model defaults.** Provider/model attribution
+  stays in message and usage history; existing destination model choices are never changed.
+  Alternative: guess a local account from LearnHarness provider coordinates. Consequence: import
+  never binds portable history to an unrelated local subscription or reads credentials to do so.
+
+### LearnHarness transfer review corrections
+
+- **Native ids and copy lineage decide matching.** A session that cannot be exported is still a
+  destination. Existing ids and inherited hashes compare in either direction; new messages keep
+  native ids. Alternative: match against lossy exported snapshots or repeatedly hash whole copies.
+  Consequence: return transfers extend existing histories without duplicate sessions.
+- **Retired ids require an explicit copy selection.** Deleted sessions and reverted children get
+  fresh deterministic ids, unchecked with a reason; this includes child ids and folder ids that
+  peers reject. Alternative: reuse ids and rely on local inserts. Consequence: a selected restore
+  survives sync instead of being silently dropped by tombstones.
+- **Overwrite names the only session replaced.** A source-id collision with an unchosen session
+  produces a derived output id for the chosen target. The target's note is the comparison base;
+  conflicting LearnHarness text stays. Alternative: write under the source id regardless.
+  Consequence: unchosen sessions, jobs and notes remain intact.
+- **Portable prompt switches are nested JSON.** LearnHarness uses `agent.prompts` as a nested
+  object; Verstehen uses a literal SQLite key. Export preserves other settings and version, and
+  offers only the shipped intersection. Alternative: a flat JSON key. Consequence: LearnHarness's
+  own settings and prompt-resolution code activate the selected overrides.
+- **Preparation runs off the event loop.** Typed snapshots cache conversions, pin the SQLite read,
+  and fingerprint files, note roots and directory listings. Locks and final history/job checks
+  still guard the write. Alternative: several-hundred-line synchronous preparation on the API loop.
+  Consequence: previewing a library lets other requests continue without weakening stale checks.
+- **Rollback reports partial restoration.** Track actual mutations, attempt every restoration, and
+  report all failed paths plus the backup. Alternative: record attempted writes and stop on the
+  first restore failure. Consequence: an untouched file is never spuriously restored, and recovery
+  evidence remains available when one destination is unwritable.
+- **One source writes each destination.** Same id wins, then up to date, longest common prefix and
+  listing order. Identical sources share an up-to-date session: they never write its chat or jobs,
+  but add their notebooks and note under the normal rules, after the writer's. Alternative: let
+  both write. Consequence: a fork never merges into or replaces the original's tail; a note or
+  notebook that conflicts stays behind with a warning, and the row still counts as unchanged.
+- **A notebook keeps its owning session.** A newer revision updates an existing record without
+  moving it to the incoming session. Alternative: take the incoming session. Consequence: a shared
+  notebook coming back does not leave the Verstehen session that made it.
+- **Exported jobs are found again by tool call.** An ordinary export reuses the job id LearnHarness
+  already has for that chat and tool call, even when the execution became shared or stopped being
+  shared. Alternative: derive the id afresh. Consequence: a chat never holds two job files for one
+  call, which a later import would refuse.
+- **A written session takes folder and checkpoint only from its own source.** An unselected session
+  whose id is the destination's lends neither; with no folder the destination keeps its own.
+  Alternative: match records by id alone. Consequence: an unticked original never files or
+  checkpoints the chat its fork extends.
+- **Unreadable chats and taken job ids are reserved.** A session matching an unreadable chat is
+  unavailable; a new one whose job id is taken becomes a copy. Alternative: treat the id as free or
+  skip the job. Consequence: the user fixes or removes that chat in LearnHarness to transfer.
+- **The root is not a Verstehen placement.** An overwrite keeps the replaced folder unless the
+  Verstehen session is in a folder. Alternative: move it to the root. Consequence: LearnHarness
+  filing is never lost to an unfiled session.

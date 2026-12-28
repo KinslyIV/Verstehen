@@ -11,8 +11,8 @@ from verstehen.jobs.contracts import (
     is_failure,
 )
 from verstehen.jobs.runner import failure_reason
-from verstehen.lh_import import records as lh
-from verstehen.lh_import.conversion import (
+from verstehen.lh_transfer import records as lh
+from verstehen.lh_transfer.conversion import (
     CLAUDE_CODE_ACCOUNT,
     CLAUDE_CODE_PROVIDER,
     ImageFile,
@@ -21,13 +21,13 @@ from verstehen.lh_import.conversion import (
     split_model,
     usage_account,
 )
-from verstehen.lh_import.entries import (
+from verstehen.lh_transfer.entries import (
     ChatEntries,
     parse_job_result,
     session_label,
     side_exchange,
 )
-from verstehen.lh_import.reader import ImportRefused, LearnHarnessData, refusing
+from verstehen.lh_transfer.reader import ImportRefused, LearnHarnessData, refusing
 from verstehen.sidechat.segments import scan_side_segments
 from verstehen.store.entries import Entry, EntryUsage
 from verstehen.store.graph import (
@@ -43,9 +43,9 @@ from verstehen.store.graph import (
     SourcePlacement,
 )
 from verstehen.store.jobs import JobDelivery, JobKind, JobRecord, JobUsage
-from verstehen.store.replace import SessionContents, StoreContents
 from verstehen.store.sessions import Session
 from verstehen.store.side_chats import SideAnchor, SideThread
+from verstehen.store.transfer import SessionContents, StoreContents
 from verstehen.store.usage import UsageRecord
 from verstehen.teaching.phases import has_probe_done
 from verstehen.teaching.plan.history import current_plan
@@ -427,7 +427,7 @@ class Importer:
                     usage.model,
                     call,
                     job.updated_at,
-                )
+                ).model_copy(update={"job_id": job.id, "job_attempt": 1})
             )
 
     def graph(self, imported: set[str]) -> None:

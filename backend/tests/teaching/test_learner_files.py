@@ -16,8 +16,8 @@ from backend.tests.session.test_turns import (
     turn_service_context,
 )
 from backend.tests.teaching.test_teaching_flow import call
-from verstehen.lh_import.run import back_up
 from verstehen.session.projection import to_llm_messages
+from verstehen.store.backup import backup_database
 from verstehen.store.database import open_database
 from verstehen.store.migrate import migrate
 from verstehen.store.settings import (
@@ -437,7 +437,9 @@ def test_file_tools_never_open_learnharness_import_backups(
             await SettingsStore(database).set("note", "BACKUP-SECRET")
 
     asyncio.run(save_database())
-    backup = back_up(data) / "verstehen.db"
+    backup = data / "backups" / "transfer" / "verstehen.db"
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    backup_database(data / "verstehen.db", backup)
     assert b"BACKUP-SECRET" in backup.read_bytes()
     (data / "verstehen.db").unlink()
     (learner_home / "alias").symlink_to(backup)
