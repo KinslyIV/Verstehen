@@ -131,15 +131,15 @@ const calloutPlugin = $prose(() => {
 /** GFM's paragraph handler, which writes the checkbox of a task. */
 const gfmParagraph = gfmTaskListItemToMarkdown().handlers!.paragraph!;
 
-/** An empty line writes nothing; an empty task keeps `<br />`, or its checkbox would not reopen. */
+/** An empty line writes nothing, unless it holds a task's checkbox or a bullet's nested blocks. */
 const paragraph: Handle = (node: Paragraph, parent, state, info) => {
 	const [only] = node.children;
 	const isEmptyLine = node.children.length === 1 && only.type === 'html' && only.value === '<br />';
-	const isTask =
+	const holdsItem =
 		parent?.type === 'listItem' &&
-		typeof parent.checked === 'boolean' &&
-		parent.children[0] === node;
-	return isEmptyLine && !isTask ? '' : gfmParagraph(node, parent, state, info);
+		parent.children[0] === node &&
+		(typeof parent.checked === 'boolean' || parent.children.length > 1);
+	return isEmptyLine && !holdsItem ? '' : gfmParagraph(node, parent, state, info);
 };
 
 const tableCellHtml: Handle = (node: Html, parent) =>
@@ -147,9 +147,11 @@ const tableCellHtml: Handle = (node: Html, parent) =>
 		? ''
 		: defaultHandlers.html(node);
 
-/** Leaves a bare `&` in image paths, which Markdown reads the same and Obsidian may not unescape. */
-const image: Handle = (node: Image, parent, state, info) =>
-	defaultHandlers.image(node, parent, state, info).replace(/\\&(?![#\w]+;)/g, '&');
+/** Leaves `&` and a lone `$` bare in images: Obsidian may not unescape them, and two `$` are math. */
+const image: Handle = (node: Image, parent, state, info) => {
+	const written = defaultHandlers.image(node, parent, state, info).replace(/\\&(?![#\w]+;)/g, '&');
+	return written.split('$').length === 2 ? written.replace('\\$', '$') : written;
+};
 
 /** Makes a new Crepe editor write Markdown Obsidian can read, and show its callouts as boxes. */
 export function useObsidianMarkdown({ editor }: Crepe): void {

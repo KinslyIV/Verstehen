@@ -21,6 +21,13 @@ test.each([
 		'an empty table cell',
 		'| a | <br /> |\n| - | - |\n| <br /> | b |',
 		'| a |  |\n| - | - |\n|  | b |'
+	],
+	['a byte order mark', '\uFEFF<br />\n\nHello', '\uFEFFHello'],
+	['a byte order mark with CRLF', '\uFEFFa\r\n\r\n<br />\r\n\r\nb', '\uFEFFa\r\n\r\nb'],
+	[
+		'two dollar signs',
+		'![1.00](%245-%2410.assets/20261227-222222-6bd39e-image.png)',
+		'![](\\$5-\\$10.assets/20261227-222222-6bd39e-image.png)'
 	]
 ])('repairs %s', (_name, before, after) => {
 	expect(repairNote(before)).toBe(after);
@@ -37,7 +44,9 @@ test.each([
 	['an empty task', '- [x] <br />\n- [ ] a\n'],
 	['a line break inside text', 'a<br />b\n'],
 	['an image Verstehen did not save', '![1.00](pics/a%2Cb.png)\n'],
-	['Obsidian syntax', '---\ntags: [a]\n---\n\n[[A|b]] ![[c.png]]\n\n> [!note] T\n> b\n']
+	['Obsidian syntax', '---\ntags: [a]\n---\n\n[[A|b]] ![[c.png]]\n\n> [!note] T\n> b\n'],
+	['an empty bullet holding others', '* <br />\n\n  * nested\n* b\n'],
+	['properties after a byte order mark', '\uFEFF---\na: |\n\n  <br />\n---\n']
 ])('leaves %s alone', (_name, text) => {
 	expect(repairNote(text)).toBe(text);
 });
