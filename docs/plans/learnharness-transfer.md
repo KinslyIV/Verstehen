@@ -1,7 +1,8 @@
 # LearnHarness import and export
 
 Move work back and forth between Verstehen and LearnHarness **0.9.3** (source commit `0f4252e`).
-Verstehen is the principal copy. **Neither direction ever deletes or overwrites a session.**
+Verstehen is the principal copy. **Import never deletes or overwrites a session; export overwrites
+one only when the user chooses it for that session.**
 
 ## Overview
 
@@ -19,6 +20,7 @@ Verstehen is the principal copy. **Neither direction ever deletes or overwrites 
 1. Import merges. There is no replace mode.
 2. A matching session is **extended** when the incoming one only adds to it. Otherwise the incoming
    one becomes a **copy**. This holds in both directions.
+3. **Export only:** when a session cannot be extended, the user may choose **Overwrite** for it.
 
 ## Session matching
 
@@ -42,6 +44,13 @@ conversion is lossy, so the destination's existing messages always stay as they 
   are hashes of the copy id and the original id. Transferring the same fork again therefore finds the
   copy and extends it or reports it up to date. Remap every reference, including compaction,
   steer, side-question, plan and lesson-reference ids, and graph provenance and coverage.
+- **Overwrite (export only).** Rows that are a copy, ahead in LearnHarness, or share a title offer
+  **Create a copy** (default; **Skip** when LearnHarness is ahead) or **Overwrite**, naming the session replaced and how many
+  messages it has. Nothing is preselected to overwrite. With several same-title sessions, the user picks which. The
+  Verstehen version then replaces the chat and its jobs under Verstehen's session id. The
+  replaced session's folder is kept unless Verstehen places it, its propositions stay in the graph, and
+  its note moves along (the notes rule still applies). The backup holds the replaced files. The
+  server refuses an overwrite on import.
 - A session being answered, or with running jobs, is refused in the preview with the reason.
 - Each preview row has a checkbox. Every actionable row starts checked.
 
