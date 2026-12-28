@@ -19,9 +19,11 @@ FAKE_CODEX = Path(__file__).parent / "fixtures/fake_codex/fake_codex.py"
 
 
 @pytest.fixture(autouse=True)
-def no_real_agy(monkeypatch: pytest.MonkeyPatch):
-    """Tests never find or start the real `agy`; they pass the fake one explicitly."""
+def no_real_agy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Tests never find the real `agy` or its login; they pass the fake one explicitly."""
     monkeypatch.setattr(binary, "resolve_binary", lambda *args, **kwargs: None)
+    login = tmp_path / "agy-home/antigravity-oauth-token"
+    monkeypatch.setattr(binary, "login_file", lambda: login)
 
 
 @pytest.fixture(autouse=True)

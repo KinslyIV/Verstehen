@@ -20,6 +20,7 @@ from verstehen.app import create_app
 from verstehen.config import Settings
 from verstehen.graph.costs import subscription_provider
 from verstehen.providers.accounts import Account, AccountUnavailable
+from verstehen.providers.antigravity import binary
 from verstehen.providers.antigravity.adapter import (
     ACCOUNT_ID,
     AntigravityAccountAdapter,
@@ -106,6 +107,25 @@ def test_an_agy_that_wants_a_sign_in_makes_the_account_need_one(fake_agy):
         assert (await adapter.accounts())[0].state == "untested"
 
     asyncio.run(scenario())
+
+
+def test_an_agy_login_kept_in_a_file_signs_the_account_in(fake_agy):
+    adapter = AntigravityAccountAdapter(fake_agy("--login-file-required"))
+    login = binary.login_file()
+
+    async def scenario():
+        [account] = await adapter.accounts()
+        with pytest.raises(AccountUnavailable) as error:
+            await adapter.models(account)
+        assert error.value.state == "needs_sign_in"
+        login.parent.mkdir()
+        login.write_text("login")
+        adapter.forget_models()
+        assert await adapter.models(account)
+        assert (await adapter.accounts())[0].state == "ready"
+
+    asyncio.run(scenario())
+    assert login.read_text() == "login"
 
 
 def test_initialize_failure_is_an_account_refresh_error_and_other_models_are_saved(

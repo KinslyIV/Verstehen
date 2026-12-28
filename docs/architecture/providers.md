@@ -134,8 +134,10 @@ manual refresh), `components/settings-accounts.svelte`, `components/codex-accoun
   The ACP write observer tells steering when a prompt has been sent, even while the reply is pending.
   An ACP initialization error becomes an account refresh error, so other accounts still refresh.
   A successful refresh saves the post-handshake account state with its models.
-  Verstehen never reads `agy`'s login files: it only runs
-  the unmodified harness and speaks ACP to it. Session turns are run by `agy` itself (see
+  Verstehen never reads `agy`'s login: it only runs
+  the unmodified harness and speaks ACP to it. Where the system has no keyring (a headless
+  server), `agy` keeps its login in `~/.gemini/antigravity-cli/antigravity-oauth-token`;
+  `link_login` links that one file into the private Gemini folder so `agy` can find it. Session turns are run by `agy` itself (see
   [session](session.md)); `AntigravityModel` answers requests without tools (compaction, side
   questions, titles, note edits) one-shot in a fresh process, and answers requests with function or
   output tools (workers, extraction, auditing, syllabus coverage) by registering ephemeral MCP tools

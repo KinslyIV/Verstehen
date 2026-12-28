@@ -30,6 +30,8 @@ class Options:
         self.cancel_error = False
         self.late_announce = False
         self.sign_in_required = False
+        self.login_file_required = False
+        self.gemini_dir = Path()
         self.agent = "verstehen"
         self.stall = ""
         self.tool_timeout = 60.0
@@ -55,6 +57,11 @@ class Options:
                 index += 1
             elif argument == "--sign-in-required":
                 self.sign_in_required = True
+            elif argument == "--login-file-required":
+                self.login_file_required = True
+            elif argument == "--gemini-dir":
+                self.gemini_dir = Path(arguments[index + 1])
+                index += 1
             elif argument == "--no-usage":
                 self.no_usage = True
             elif argument == "--initialize-error":
@@ -234,7 +241,10 @@ class Agent:
             mcp=params.get("mcpServers"),
             agent=agent_file.read_text() if agent_file.is_file() else None,
         )
-        if options.sign_in_required:
+        login = options.gemini_dir / "antigravity-cli/antigravity-oauth-token"
+        if options.sign_in_required or (
+            options.login_file_required and not login.is_file()
+        ):
             send(
                 {
                     "jsonrpc": "2.0",
