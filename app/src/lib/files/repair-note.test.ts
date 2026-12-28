@@ -15,6 +15,7 @@ test('blank_line_placeholders_and_image_links_are_repaired', () => {
 test.each([
 	['a resized image keeps its ratio', `![0.50](${IMAGE})`, `![0.50](${FIXED})`],
 	['an empty quote line', '> a\n>\n> <br />\n>\n> b', '> a\n>\n>\n>\n> b'],
+	['gaps beside a break in a heading', '## A<br />B\n\n<br />\n\nText\n', '## A<br />B\n\nText\n'],
 	['a gap between bullet lists', '* a\n\n<br />\n\n* b\n', '* a\n\n* b\n'],
 	['Windows line endings', 'a\r\n\r\n<br />\r\n\r\nb\r\n', 'a\r\n\r\nb\r\n'],
 	[
@@ -48,6 +49,10 @@ test.each([
 	['Obsidian syntax', '---\ntags: [a]\n---\n\n[[A|b]] ![[c.png]]\n\n> [!note] T\n> b\n'],
 	['an empty bullet', '* a\n* <br />\n* b\n'],
 	['an empty first nested bullet', '- Parent\n  - <br />\n  - Child\n'],
+	['a break in a heading', '## **Step 1**<br />Read the chapter\n'],
+	['a break in a table cell', '| a |\n| - |\n| **b**<br />c |\n'],
+	['two gaps between numbered lists', '1. A\n\n<br />\n\n<br />\n\n1. B\n'],
+	['a gap between nested numbered lists', '- P\n\n  1. A\n\n  <br />\n\n  1. B\n'],
 	['a gap between numbered lists', '1. A\n2. B\n\n<br />\n\n1. C\n2. D\n'],
 	['a gap that keeps code out of a list', '* a\n\n<br />\n\n      code\n'],
 	['an empty bullet holding others', '* <br />\n\n  * nested\n* b\n'],

@@ -43,9 +43,7 @@ function imageEdits(body: string, tree: Root): Edit[] {
 function emptyLineEdits(body: string, tree: Root): Edit[] {
 	const edits: Edit[] = [];
 	visit(tree, 'html', (node, _index, parent) => {
-		if (!parent || !isEmptyLine(node) || needsEmptyLine(node, parent)) return;
-		if (parent.type === 'paragraph' || (parent.type === 'tableCell' && parent.children.length > 1))
-			return;
+		if (!parent || !isEmptyLine(node, parent) || needsEmptyLine(node, parent)) return;
 		const start = node.position!.start.offset!;
 		const end = node.position!.end.offset!;
 		const blank = parent.type === 'root' ? /^(?:[ \t]*\r?\n){0,2}/.exec(body.slice(end))![0] : '';
@@ -68,7 +66,7 @@ function structure(tree: Root): string {
 	const shape = (node: Nodes): unknown => {
 		if (!('children' in node)) return { ...node, position: undefined };
 		const children: Nodes[] = [];
-		for (const child of node.children.filter((child) => !isEmptyLine(child))) {
+		for (const child of node.children.filter((child) => !isEmptyLine(child, node))) {
 			const last = children.at(-1);
 			if (child.type === 'list' && last?.type === 'list' && !child.ordered && !last.ordered)
 				children[children.length - 1] = {

@@ -134,16 +134,12 @@ const gfmParagraph = gfmTaskListItemToMarkdown().handlers!.paragraph!;
 
 /** An empty line writes nothing, unless the blocks around it would change without it. */
 const paragraph: Handle = (node: Paragraph, parent, state, info) =>
-	node.children.length === 1 &&
-	isEmptyLine(node.children[0]) &&
-	!(parent && needsEmptyLine(node, parent))
+	parent && isEmptyLine(node, parent) && !needsEmptyLine(node, parent)
 		? ''
 		: gfmParagraph(node, parent, state, info);
 
 const tableCellHtml: Handle = (node: Html, parent) =>
-	parent?.type === 'tableCell' && parent.children.length === 1 && isEmptyLine(node)
-		? ''
-		: defaultHandlers.html(node);
+	parent?.type === 'tableCell' && isEmptyLine(node, parent) ? '' : defaultHandlers.html(node);
 
 /** Leaves `&` and a lone `$` bare in images: Obsidian may not unescape them, and two `$` are math. */
 const image: Handle = (node: Image, parent, state, info) => {
