@@ -572,7 +572,8 @@ stale grade.
 - **Persisted composer drafts.** Unsent composer text, quotes, and uploaded images are saved per
   session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
   capped at 100 entries) across lesson switches and app restarts, and cleared on send or session
-  delete. LearnHarness keeps composer drafts in memory only.
+  delete. Unsent question answers and practice thinking are saved with them until the question or
+  problem closes. LearnHarness keeps all of these in memory only.
 
 ### Teaching and questions
 
