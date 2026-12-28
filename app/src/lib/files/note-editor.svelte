@@ -364,6 +364,14 @@
 		font-size: 12px;
 		color: color-mix(in srgb, var(--callout-color) 70%, var(--foreground));
 	}
+	.note-editor :global(.note-callout:not(.note-callout-active) .note-callout-marker) {
+		font-size: 0;
+	}
+	.note-editor :global(.note-callout:not(.note-callout-active) .note-callout-marker::before) {
+		content: attr(data-label);
+		font-size: 14px;
+		font-weight: 600;
+	}
 	.note-editor :global(.note-callout-title) {
 		font-weight: 600;
 		color: color-mix(in srgb, var(--callout-color) 70%, var(--foreground));

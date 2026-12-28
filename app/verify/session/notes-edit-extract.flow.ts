@@ -300,6 +300,7 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	await expect
 		.poll(() => readFile(histograms, 'utf8'))
 		.toBe(repaired.replace('first.', 'first. Then edit.'));
+	await expect(editor.locator('.note-callout-title')).toHaveText(['Clipping']);
 	await page.screenshot({
 		path: testInfo.outputPath('notes-callouts.png'),
 		animations: 'disabled'

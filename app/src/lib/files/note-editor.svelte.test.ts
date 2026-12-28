@@ -465,10 +465,19 @@ test('empty_lines_are_saved_without_html', async () => {
 });
 
 test('callouts_show_as_coloured_boxes_and_plain_quotes_do_not', async () => {
-	await openNote('> [!warning] Careful\n> Body text\n\n> [!custom]\n> x\n\n> Plain\n');
+	const { editor } = await openNote(
+		'Start\n\n> [!warning] Careful\n> Body text\n\n> [!custom]\n> x\n\n> Plain\n'
+	);
 	const quotes = [...prose().querySelectorAll<HTMLElement>('blockquote')];
 	expect(quotes.map((quote) => quote.dataset.calloutColor)).toEqual(['orange', 'blue', undefined]);
-	expect(quotes[0].querySelector('.note-callout-title')?.textContent).toBe('Careful');
+	const titles = [...prose().querySelectorAll('.note-callout-title')];
+	expect(titles.map((title) => title.textContent)).toEqual(['Careful']);
+	const marker = (index: number) =>
+		quotes[index].querySelector<HTMLElement>('.note-callout-marker')!;
+	expect(marker(1).dataset.label).toBe('Custom');
+	expect(getComputedStyle(marker(0)).fontSize).toBe('0px');
+	await placeCursor(editor, 'Body');
+	await expect.poll(() => getComputedStyle(marker(0)).fontSize).toBe('12px');
 	const top = (text: string) => {
 		const range = document.createRange();
 		range.selectNodeContents(locate(text)[0]);

@@ -3,7 +3,7 @@ import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { remarkStringifyOptionsCtx } from '@milkdown/kit/core';
 import { remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
 import type { Node } from '@milkdown/kit/prose/model';
-import { Plugin, PluginKey } from '@milkdown/kit/prose/state';
+import { Plugin, PluginKey, type EditorState } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
 
@@ -62,23 +62,29 @@ const CALLOUT_COLORS: Record<string, string> = {
 	cite: 'gray'
 };
 
-/** Styles one quote as a callout box: the marker becomes a label, the rest of its line a title. */
-function calloutDecorations(quote: Node, pos: number): Decoration[] {
+/** Styles one quote as a callout box titled like Obsidian; `active` shows its raw marker. */
+function calloutDecorations(quote: Node, pos: number, active: boolean): Decoration[] {
 	const paragraph = quote.firstChild;
 	if (paragraph?.type.name !== 'paragraph') return [];
-	const text = paragraph.textBetween(0, paragraph.content.size, '\n', '\ufffc');
+	const text = paragraph.textBetween(0, paragraph.content.size, '\n', (leaf) =>
+		leaf.type.name === 'hardbreak' ? '\n' : '\ufffc'
+	);
 	const marker = CALLOUT_MARKER.exec(text);
 	if (!marker) return [];
 	const type = marker[1].trim().toLowerCase();
 	const start = pos + 2;
 	const lineEnd = text.indexOf('\n');
 	const titleEnd = lineEnd === -1 ? text.length : lineEnd;
+	const untitled = !text.slice(marker[0].length, titleEnd).trim();
 	const decorations = [
 		Decoration.node(pos, pos + quote.nodeSize, {
-			class: 'note-callout',
+			class: active ? 'note-callout note-callout-active' : 'note-callout',
 			'data-callout-color': CALLOUT_COLORS[type] ?? 'blue'
 		}),
-		Decoration.inline(start, start + marker[0].length, { class: 'note-callout-marker' }),
+		Decoration.inline(start, start + marker[0].length, {
+			class: 'note-callout-marker',
+			'data-label': untitled ? type.charAt(0).toUpperCase() + type.slice(1) : ''
+		}),
 		Decoration.inline(start + marker[0].length, start + titleEnd, { class: 'note-callout-title' })
 	];
 	paragraph.forEach((node, offset) => {
@@ -92,10 +98,13 @@ function calloutDecorations(quote: Node, pos: number): Decoration[] {
 	return decorations;
 }
 
-function decorateCallouts(doc: Node): DecorationSet {
+function decorateCallouts({ doc, selection: { from, to } }: EditorState): DecorationSet {
 	const decorations: Decoration[] = [];
 	doc.descendants((node, pos) => {
-		if (node.type.name === 'blockquote') decorations.push(...calloutDecorations(node, pos));
+		if (node.type.name === 'blockquote') {
+			const active = from > pos && to < pos + node.nodeSize;
+			decorations.push(...calloutDecorations(node, pos, active));
+		}
 		return !node.isTextblock;
 	});
 	return DecorationSet.create(doc, decorations);
@@ -106,8 +115,9 @@ const calloutPlugin = $prose(() => {
 	return new Plugin<DecorationSet>({
 		key,
 		state: {
-			init: (_config, state) => decorateCallouts(state.doc),
-			apply: (tr, decorations) => (tr.docChanged ? decorateCallouts(tr.doc) : decorations)
+			init: (_config, state) => decorateCallouts(state),
+			apply: (tr, decorations, _old, state) =>
+				tr.docChanged || tr.selectionSet ? decorateCallouts(state) : decorations
 		},
 		props: { decorations: (state) => key.getState(state) }
 	});
