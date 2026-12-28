@@ -441,6 +441,11 @@ test.each([
 	['a wikilink with punctuation', 'here [[C* basics]]\n'],
 	['a callout', '> [!note] Title\n> here\n'],
 	['a folded callout', '> [!warning]- here\n> body\n'],
+	['names starting with an underscore', '#_private [[_Index]] ![[_plot.png]] here\n'],
+	['an image path with an ampersand', 'here\n\n![](R&D.assets/image.png)\n'],
+	['a task', '- [x] done\n- [ ] here\n'],
+	['an empty done task', '- [x] <br />\n- [ ] here\n'],
+	['an empty table cell', '| A | B |\n| - | ---- |\n|  | here |\n'],
 	['a tag', '#ml/attention here\n'],
 	['a wikilink in a table', '| A | B |\n| ----------- | ---- |\n| [[N\\|n]] | here |\n'],
 	['a described image', 'here\n\n![A plot](plot.png)\n']

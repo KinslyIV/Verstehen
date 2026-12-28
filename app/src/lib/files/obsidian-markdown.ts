@@ -1,20 +1,25 @@
 import type { Crepe } from '@milkdown/crepe';
 import { imageBlockSchema } from '@milkdown/kit/component/image-block';
 import { remarkStringifyOptionsCtx } from '@milkdown/kit/core';
-import { remarkPreserveEmptyLinePlugin } from '@milkdown/kit/preset/commonmark';
 import type { Node } from '@milkdown/kit/prose/model';
 import { Plugin, PluginKey, type EditorState } from '@milkdown/kit/prose/state';
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view';
 import { $prose } from '@milkdown/kit/utils';
+import type { Html, Image, Paragraph } from 'mdast';
+import { gfmTaskListItemToMarkdown } from 'mdast-util-gfm-task-list-item';
+import { defaultHandlers, type Handle } from 'mdast-util-to-markdown';
 
 /** Drops the escapes that stop Obsidian reading wikilinks, embeds and tags in serialized text. */
 export function unescapeObsidian(markdown: string): string {
 	return markdown
 		.replace(
 			/\\\[\\\[((?:(?!\]\]).)+)\]\](?!\()/g,
-			(_match, target: string) => `[[${target.replace(/\\([^\w\s|])/g, '$1')}]]`
+			(_match, target: string) => `[[${target.replace(/\\([^A-Za-z0-9\s|])/g, '$1')}]]`
 		)
-		.replace(/(^|\n)\\#(?=[^\s#])/g, '$1#');
+		.replace(
+			/(^|\s)\\?#((?:[\p{L}\p{M}\p{N}/-]|\\?_)+)/gu,
+			(_match, before: string, tag: string) => `${before}#${tag.replaceAll('\\_', '_')}`
+		);
 }
 
 /** Images at their normal size keep their description instead of Crepe's `1.00` ratio. */
@@ -123,25 +128,48 @@ const calloutPlugin = $prose(() => {
 	});
 });
 
+/** GFM's paragraph handler, which writes the checkbox of a task. */
+const gfmParagraph = gfmTaskListItemToMarkdown().handlers!.paragraph!;
+
+/** An empty line writes nothing; an empty task keeps `<br />`, or its checkbox would not reopen. */
+const paragraph: Handle = (node: Paragraph, parent, state, info) => {
+	const [only] = node.children;
+	const isEmptyLine = node.children.length === 1 && only.type === 'html' && only.value === '<br />';
+	const isTask =
+		parent?.type === 'listItem' &&
+		typeof parent.checked === 'boolean' &&
+		parent.children[0] === node;
+	return isEmptyLine && !isTask ? '' : gfmParagraph(node, parent, state, info);
+};
+
+const tableCellHtml: Handle = (node: Html, parent) =>
+	parent?.type === 'tableCell' && parent.children.length === 1 && node.value === '<br />'
+		? ''
+		: defaultHandlers.html(node);
+
+/** Leaves a bare `&` in image paths, which Markdown reads the same and Obsidian may not unescape. */
+const image: Handle = (node: Image, parent, state, info) =>
+	defaultHandlers.image(node, parent, state, info).replace(/\\&(?![#\w]+;)/g, '&');
+
 /** Makes a new Crepe editor write Markdown Obsidian can read, and show its callouts as boxes. */
-export async function useObsidianMarkdown({ editor }: Crepe): Promise<void> {
-	await editor.remove(remarkPreserveEmptyLinePlugin);
+export function useObsidianMarkdown({ editor }: Crepe): void {
 	editor.use(imageSchema).use(calloutPlugin);
 	editor.config((ctx) =>
 		ctx.update(remarkStringifyOptionsCtx, (options) => {
-			const base = options.handlers?.text;
+			const base = options.handlers?.text ?? defaultHandlers.text;
+			const text: Handle = (node, parent, state, info) => {
+				const written = unescapeObsidian(base(node, parent, state, info));
+				const startsQuote = state.stack.at(-3) === 'blockquote' && parent?.children[0] === node;
+				return startsQuote ? written.replace(/^\\\[!/, '[!') : written;
+			};
 			return {
 				...options,
 				handlers: {
 					...options.handlers,
-					text: (node, parent, state, info) => {
-						const escaped = base
-							? base(node, parent, state, info)
-							: state.safe(node.value as string, info);
-						const text = unescapeObsidian(escaped);
-						const startsQuote = state.stack.at(-3) === 'blockquote' && parent?.children[0] === node;
-						return startsQuote ? text.replace(/^\\\[!/, '[!') : text;
-					}
+					text,
+					paragraph,
+					html: Object.assign(tableCellHtml, { peek: defaultHandlers.html.peek }),
+					image: Object.assign(image, { peek: defaultHandlers.image.peek })
 				}
 			};
 		})

@@ -16,7 +16,12 @@ test.each([
 	['a resized image keeps its ratio', `![0.50](${IMAGE})`, `![0.50](${FIXED})`],
 	['an empty quote line', '> a\n>\n> <br />\n>\n> b', '> a\n>\n>\n>\n> b'],
 	['an empty bullet', '* a\n* <br />\n* b', '* a\n*\n* b'],
-	['an empty table cell', '| a | <br /> |\n| <br /> | b |', '| a |  |\n|  | b |']
+	['Windows line endings', 'a\r\n\r\n<br />\r\n\r\nb\r\n', 'a\r\n\r\nb\r\n'],
+	[
+		'an empty table cell',
+		'| a | <br /> |\n| - | - |\n| <br /> | b |',
+		'| a |  |\n| - | - |\n|  | b |'
+	]
 ])('repairs %s', (_name, before, after) => {
 	expect(repairNote(before)).toBe(after);
 });
@@ -24,6 +29,12 @@ test.each([
 test.each([
 	['code', '```html\n\n<br />\n\n```\n'],
 	['a longer fence', `\`\`\`\`md\n\`\`\`\n<br />\n![1.00](${IMAGE})\n\`\`\`\`\n`],
+	['indented code', 'a\n\n    <br />\n\nb\n'],
+	['code in a list', '- ```html\n  <br />\n  ```\n'],
+	['code with Windows line endings', `\`\`\`md\r\n<br />\r\n![1.00](${IMAGE})\r\n\`\`\`\r\n`],
+	['inline code', `Use \`![1.00](${IMAGE})\` here\n`],
+	['properties', '---\nnote: |\n  a\n\n  <br />\n\n  b\n---\n\ntext\n'],
+	['an empty task', '- [x] <br />\n- [ ] a\n'],
 	['a line break inside text', 'a<br />b\n'],
 	['an image Verstehen did not save', '![1.00](pics/a%2Cb.png)\n'],
 	['Obsidian syntax', '---\ntags: [a]\n---\n\n[[A|b]] ![[c.png]]\n\n> [!note] T\n> b\n']

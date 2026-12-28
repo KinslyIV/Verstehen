@@ -269,9 +269,8 @@
 				if (markdown !== previous) onchange(markdown);
 			})
 		);
-		const created = useObsidianMarkdown(instance)
-			.then(() => instance.create())
-			.then(() => (crepe = instance));
+		useObsidianMarkdown(instance);
+		const created = instance.create().then(() => (crepe = instance));
 		return () => {
 			disposed = true;
 			observer.disconnect();

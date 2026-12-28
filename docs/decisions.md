@@ -551,7 +551,8 @@ stale grade.
   active Folder View folder or the session's folder (or unfiled at top level), never mirroring disk
   paths into sidebar folders.
 - **Notes stay readable in Obsidian.** The editor writes wikilinks, embeds, callouts and tags without
-  escapes, image links the way Obsidian decodes them, and no `<br />` for an empty line. LH's
+  escapes, image links the way Obsidian decodes them, and no `<br />` for an empty line
+  (only an empty task keeps it, or its checkbox would be lost). LH's
   CodeMirror note saves the typed source. Alternative: keep Crepe's `<br />`. Consequence: extra empty
   lines vanish when the note is reopened. Opening a note that has the old markup rewrites it; the
   alternative was to wait for the next edit, leaving old notes broken in Obsidian until then.
