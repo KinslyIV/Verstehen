@@ -76,6 +76,10 @@ Frontend, `app/src/`:
   `SessionController` and `new-session.svelte` restore their draft on mount, write on changes and
   flush synchronously on `pagehide` and unmount; sending clears the draft (restoring on failure),
   and deleting a session removes its draft without `dispose()` rewriting it (`isLeaving`).
+  The session's entry also holds `docks`: the unsent answer (options, confidence, texts) or
+  practice thinking of each open question or problem, with its quotes and images. The question
+  dock shares its live draft with the controller through `openDraft`. A dock's draft is dropped
+  once its question or problem closes; work still being sent stays saved until it is accepted.
 - **Session launch.** New sessions, prepared sessions and station practice share model readiness,
   opening-message storage and launch errors in `opening.ts`. Prepared cards keep the two request
   IDs in session storage until navigation succeeds. Retrying a lost reply after a reload reuses

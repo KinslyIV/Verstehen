@@ -1,7 +1,7 @@
 # Status
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-27 (Codex idle stop, Marimo Visualizer, PDF area selection).
+> PRs. Last update: 2026-12-28 (saved answer drafts, Codex idle stop, Marimo Visualizer).
 
 ## Where we are
 
@@ -75,7 +75,9 @@
 - **Persisted composer drafts:** unsent composer text, quotes, and uploaded images are saved per
   session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
   capped at 100 entries) across lesson switches, navigation, and app restarts, and cleared on send
-  or session delete. See [session](architecture/session.md) and [decisions](decisions.md).
+  or session delete. Unsent question answers and practice thinking are now saved the same way.
+  Side chat drafts are still lost on leaving. See [session](architecture/session.md) and
+  [decisions](decisions.md).
 
 - **Antigravity for Cheap and Vision (v0.3.12):** Google Antigravity (`agy`) now serves Main,
   Cheap, and Vision (`session_kinds = None`) and can complete model setup alone. `AntigravityModel`

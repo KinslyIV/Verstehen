@@ -172,6 +172,28 @@ test('failed_saved_reply_offers_retry_after_reload', async () => {
 	await expect.element(screen.getByRole('button', { name: 'Retry', exact: true })).toBeEnabled();
 });
 
+test('an_answer_typed_in_the_question_dock_is_there_after_leaving_and_returning', async () => {
+	vi.mocked(api.getSession).mockResolvedValue({
+		side_segments: { by_entry: {}, entry_points: {}, current: null },
+		id: 'one',
+		title: 'Algebra',
+		kind: 'teach',
+		turn_in_flight: false,
+		turn_error: null,
+		entries: [questionBatch('one')]
+	});
+	const first = await render(SessionThread, { id: 'one' });
+	await first.getByRole('radio', { name: /Two/ }).click();
+	await first.getByRole('textbox', { name: 'Your thinking' }).fill('Divisible by two.');
+	await first.unmount();
+
+	const second = await render(SessionThread, { id: 'one' });
+	await expect.element(second.getByRole('radio', { name: /Two/ })).toBeChecked();
+	await expect
+		.element(second.getByRole('textbox', { name: 'Your thinking' }))
+		.toHaveTextContent('Divisible by two.');
+});
+
 test('the_question_draft_is_restored_after_a_failed_submit', async () => {
 	vi.mocked(api.getSession).mockResolvedValue({
 		side_segments: { by_entry: {}, entry_points: {}, current: null },

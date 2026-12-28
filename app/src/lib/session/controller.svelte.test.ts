@@ -380,7 +380,7 @@ test('submissions_wait_while_the_session_compacts', async () => {
 	await controller.answerQuestion(
 		controller.pendingQuestion!,
 		{ kind: 'quiz' } as never,
-		{} as never
+		emptyDraft()
 	);
 	await controller.retryQuestion({ toolCallId: 'one', messageId: 'a', contentIndex: 0, key: 'k' });
 	expect(controller.compacting).toBe(true);
@@ -703,7 +703,7 @@ test('a_fast_turn_that_lands_a_new_messages_question_does_not_mark_was_question'
 	await controller.answerQuestion(
 		controller.pendingQuestion!,
 		{ kind: 'quiz' } as never,
-		{} as never
+		emptyDraft()
 	);
 	expect(controller.pendingQuestion?.toolCallId).toBe('two');
 	expect(controller.questionArrival.wasQuestion).toBe(false);
@@ -948,7 +948,7 @@ test('a_question_answer_carries_its_quotes_and_a_refused_answer_keeps_them', asy
 	const pending = controller.pendingQuestion!;
 	controller.addReference(lessonQuote);
 	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
-	await controller.answerQuestion(pending, questionAnswer(), {} as never);
+	await controller.answerQuestion(pending, questionAnswer(), emptyDraft());
 	expect(api.postInput).toHaveBeenCalledWith(
 		'one',
 		{
@@ -960,7 +960,7 @@ test('a_question_answer_carries_its_quotes_and_a_refused_answer_keeps_them', asy
 	);
 	expect(controller.activeReferences).toEqual([lessonQuote]);
 	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1'), questionResult('q1')]));
-	await controller.answerQuestion(pending, questionAnswer(), {} as never);
+	await controller.answerQuestion(pending, questionAnswer(), emptyDraft());
 	expect(controller.activeReferences).toEqual([]);
 });
 
@@ -971,7 +971,7 @@ test('an_accepted_answer_forgets_the_quotes_even_before_the_next_question', asyn
 	vi.mocked(api.getSession).mockResolvedValue(
 		record([questionBatch('q1', 'q2'), questionResult('q1')])
 	);
-	await controller.answerQuestion(controller.pendingQuestion!, questionAnswer(), {} as never);
+	await controller.answerQuestion(controller.pendingQuestion!, questionAnswer(), emptyDraft());
 	expect(controller.pendingQuestion?.toolCallId).toBe('q2');
 	expect(controller.activeReferences).toEqual([]);
 });
@@ -1901,6 +1901,77 @@ test('persists_composer_draft_references_and_images_across_controller_recreation
 	expect(controller.draft).toBe('Draft message');
 	expect(controller.pendingReferences).toEqual([reference]);
 	expect(controller.images.uploaded).toEqual([image]);
+});
+
+test('an_unsent_answer_survives_leaving_the_lesson_and_goes_once_answered', async () => {
+	const image: api.UserImage = { sha256: 'img1', extension: 'png', width: 100, height: 100 };
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
+	await controller.load();
+	const { key } = controller.pendingQuestion!;
+	const selection = toggleOption('single-select', emptyDraft().selection, 1);
+	controller.openDraft = { ...emptyDraft(), selection, thinking: 'Half an idea' };
+	controller.addReference(quoteOf('kept'));
+	controller.dockImagesFor(key).addUploaded([image]);
+	flushSync();
+	controller.dispose();
+
+	controller = new SessionController('one', 1, 20);
+	flushSync();
+	await controller.load();
+	expect(controller.openDraft).toMatchObject({ selection, thinking: 'Half an idea' });
+	expect(controller.activeReferences).toEqual([quoteOf('kept')]);
+	expect(controller.dockImagesFor(key).uploaded).toEqual([image]);
+
+	controller.adoptRecord(record([questionBatch('q1'), questionResult('q1')]));
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+});
+
+test('an_image_attached_to_an_open_answer_is_saved_without_leaving', async () => {
+	const image: api.UserImage = { sha256: 'img1', extension: 'png', width: 100, height: 100 };
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
+	await controller.load();
+	flushSync();
+	const { key } = controller.pendingQuestion!;
+	controller.dockImagesFor(key).addUploaded([image]);
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))?.docks?.[key]?.images).toEqual([image]);
+});
+
+test('unsent_thinking_survives_leaving_the_lesson_and_goes_once_accepted', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record(pose(), false, 'practice'));
+	await controller.load();
+	controller.thinkingDraft = 'Power rule';
+	flushSync();
+	controller.dispose();
+
+	controller = new SessionController('one', 1, 20);
+	await controller.load();
+	expect(controller.thinkingDraft).toBe('Power rule');
+	await controller.sendThinking();
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+});
+
+test('leaving_while_an_answer_is_being_sent_keeps_its_text_and_images', async () => {
+	const image: api.UserImage = { sha256: 'img1', extension: 'png', width: 100, height: 100 };
+	vi.mocked(api.getSession).mockResolvedValue(record(pose(), false, 'practice'));
+	await controller.load();
+	controller.thinkingDraft = 'Power rule';
+	controller.dockImagesFor('p1').addUploaded([image]);
+	vi.mocked(api.postInput).mockImplementation(
+		(_id, _input, signal) =>
+			new Promise((_resolve, reject) => {
+				signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+			})
+	);
+	const sending = controller.sendThinking();
+	controller.dispose();
+	await sending;
+	expect(readComposerDraft(sessionDraftKey('one'))?.docks?.p1).toMatchObject({
+		thinking: 'Power rule',
+		images: [image]
+	});
 });
 
 test('sending_clears_saved_draft_and_failed_send_restores_it', async () => {
