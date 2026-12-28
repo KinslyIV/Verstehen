@@ -15,7 +15,7 @@ from verstehen.lh_transfer.models import (
     TransferCounts,
 )
 from verstehen.lh_transfer.paths import json_bytes, validate_id, validate_ids
-from verstehen.lh_transfer.readable import readable_chat, readable_job
+from verstehen.lh_transfer.readable import readable_chat, readable_job, repaired_chat
 from verstehen.store.entries import ENTRY, Entry
 from verstehen.store.jobs import JobRecord
 from verstehen.store.sessions import Session
@@ -256,7 +256,7 @@ def repair_exported_chats(prepared: PreparedTransfer, changes: FileChanges) -> i
     repaired = 0
     for chat in prepared.lh_data.chats:
         path = prepared.folder / "chats" / f"{chat.id}.json"
-        data = json_bytes(readable_chat(chat))
+        data = json_bytes(repaired_chat(chat))
         if data == json_bytes(chat) or changes.writes.get(path, data) is None:
             continue
         repaired += 1

@@ -2,7 +2,9 @@ import asyncio
 import base64
 import json
 from hashlib import sha256
+from pathlib import Path
 
+import pytest
 from pydantic import JsonValue
 
 from backend.tests.store.test_lh_transfer import (
@@ -15,9 +17,16 @@ from backend.tests.store.test_lh_transfer import (
     transfer,
 )
 from verstehen.lh_transfer import records as lh
-from verstehen.lh_transfer.readable import argument_object, without_empty_paragraphs
+from verstehen.lh_transfer.notes import continues
+from verstehen.lh_transfer.readable import (
+    argument_object,
+    readable_answer,
+    readable_answer_text,
+    without_empty_paragraphs,
+)
 from verstehen.lh_transfer.reader import read_folder
 from verstehen.store.graph import GraphStore, SourceFolder, SourcePlacement
+from verstehen.store.session_notes import SessionNotesStore
 
 ARGUMENTS = {"type": "check", "question": "Why?", "correctAnswer": "C", "nodeId": "n"}
 PIXEL = base64.b64decode(
@@ -125,6 +134,98 @@ def test_exported_folders_leave_out_unset_optional_fields(tmp_path):
                     "unfiled": {"folderId": None},
                 },
             }
+
+    asyncio.run(scenario())
+
+
+def test_export_leaves_a_chat_learnharness_wrote_untouched(tmp_path):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, lesson())
+            native = chat(("own",), id="native", title="HTML")
+            message = native.messages[0]
+            assert isinstance(message, lh.UserMessage)
+            message.content = "A\n\n<br />\n\nB\n\n```html\n<br />\n```"
+            save_chat(folder, native)
+            before = (folder / "chats" / "native.json").read_bytes()
+            _, result = await apply(
+                service, folder, "export", selected=["session"], graph=False
+            )
+            assert (folder / "chats" / "native.json").read_bytes() == before
+            assert not any("Repairs" in warning for warning in result.warnings)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "```html\n<br />\n```",
+        "~~~~\n~~~\n<br />\n~~~~",
+        "- ```html\n  <br />\n  ```",
+        "> ```\n> a\n> ```",
+    ],
+)
+def test_break_lines_inside_code_are_kept(code):
+    assert without_empty_paragraphs(f"{code}\n\n<br />\n\nEnd") == f"{code}\n\nEnd"
+
+
+def test_only_what_the_learner_typed_loses_its_break_lines():
+    saved: dict[str, JsonValue] = {
+        "text": ANSWER,
+        "options": ["<br />"],
+        "answers": [{"label": "<br />"}],
+    }
+    cleaned = {**saved, "text": "First\n\nSecond"}
+    assert readable_answer(saved) == cleaned
+    assert json.loads(readable_answer_text(json.dumps(saved))) == cleaned
+    untouched = '{"text": "a"}'
+    assert readable_answer_text(untouched) == untouched
+
+
+@pytest.mark.parametrize(
+    "saved,repaired",
+    [
+        ("a\n\n<br />\n\nb\n", "a\n\nb\n"),
+        ("<br />\n\nHello", "Hello"),
+        ("a\r\n\r\n<br />\r\n\r\nb", "a\r\n\r\nb"),
+        ("> a\n>\n> <br />\n>\n> b", "> a\n>\n>\n>\n> b"),
+        ("| a | <br /> |\n| - | - |", "| a |  |\n| - | - |"),
+        (
+            "![1.00](A%2C%20b.assets/20261227-222222-6bd39e-image.png)",
+            "![](A,%20b.assets/20261227-222222-6bd39e-image.png)",
+        ),
+    ],
+)
+def test_a_note_the_editor_repaired_is_still_the_same_note(saved, repaired):
+    assert continues(saved, repaired) and continues(repaired, saved)
+    assert continues(f"{repaired}\n\nMore", saved)
+    assert not continues(saved, f"Edited {repaired}")
+
+
+def test_code_in_a_note_is_compared_literally():
+    assert not continues("```\n<br />\n```", "```\n\n```")
+
+
+def test_a_repaired_note_imports_again_without_a_copy_and_exports_its_additions(
+    tmp_path,
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            save_chat(folder, chat())
+            note = folder / "core-plugin-data" / "session-notes" / "session.md"
+            note.parent.mkdir(parents=True)
+            note.write_text("a\n\n<br />\n\nb")
+            store = SessionNotesStore(service.database)
+            for _ in range(3):
+                await apply(service, folder, "import", notes=True)
+                paths = (await store.get("session")).paths
+                assert len(paths) == 1
+                Path(paths[0]).write_text("a\n\nb")
+            Path(paths[0]).write_text("a\n\nb\n\nc")
+            preview, _ = await apply(service, folder, "export", notes=True)
+            assert not preview.note_warnings
+            assert note.read_text() == "a\n\nb\n\nc"
 
     asyncio.run(scenario())
 
