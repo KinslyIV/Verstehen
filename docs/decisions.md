@@ -1101,3 +1101,13 @@ stale grade.
   report all failed paths plus the backup. Alternative: record attempted writes and stop on the
   first restore failure. Consequence: an untouched file is never spuriously restored, and recovery
   evidence remains available when one destination is unwritable.
+- **One source writes each destination.** Same id wins, then up to date, longest common prefix and
+  listing order. Identical sources share an up-to-date session and write nothing, so their notes
+  stay behind. Alternative: let both write. Consequence: a fork never merges into or replaces the
+  original's tail.
+- **Unreadable chats and taken job ids are reserved.** A session matching an unreadable chat is
+  unavailable; a new one whose job id is taken becomes a copy. Alternative: treat the id as free or
+  skip the job. Consequence: the user fixes or removes that chat in LearnHarness to transfer.
+- **The root is not a Verstehen placement.** An overwrite keeps the replaced folder unless the
+  Verstehen session is in a folder. Alternative: move it to the root. Consequence: LearnHarness
+  filing is never lost to an unfiled session.

@@ -55,6 +55,8 @@ class LearnHarnessData:
     ignored_entries: list[str] = field(default_factory=list)
     corrupt_lines: list[str] = field(default_factory=list)
     refused_sessions: dict[str, str] = field(default_factory=dict)
+    job_owners: dict[str, str] = field(default_factory=dict)
+    """The chat id of every job file, readable or not."""
 
 
 def describe(error: ValidationError) -> str:
@@ -187,12 +189,14 @@ def read_folder(folder: Path, *, partial: bool = False) -> LearnHarnessData:
     for path in sorted(jobs.glob("*.json")):
         try:
             data.jobs.append(read_job(path))
+            data.job_owners[path.stem] = data.jobs[-1].chat_id
         except ImportRefused as error:
             raw = read_json(path, f"jobs/{path.name}")
             owner = raw.get("chatId") if isinstance(raw, dict) else None
             if not partial or not isinstance(owner, str):
                 raise
             data.refused_sessions[owner] = str(error)
+            data.job_owners[path.stem] = owner
     data.chats = [chat for chat in data.chats if chat.id not in data.refused_sessions]
     corrupt = data.corrupt_lines
     data.nodes = read_jsonl(

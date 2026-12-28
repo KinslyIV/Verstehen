@@ -73,30 +73,35 @@ def graph_files(
 def remap_provenance(
     prepared: PreparedTransfer, transfers: list[SessionTransfer]
 ) -> GraphLedger:
+    """Move each record once, by the source session it came from, to its target."""
     graph = prepared.source.graph.model_copy(deep=True)
-    for transfer in transfers:
-        sid = transfer.source_id
-        target = transfer.chat.id
-        mapping = transfer.mapping
-        for line in [*graph.nodes, *graph.chains]:
-            for point in line.provenance:
-                if point.session_id == sid:
-                    point.session_id = target
-                    point.message_id = mapping.get(point.message_id, point.message_id)
-        source_slots = coverage_of(prepared.source.entries.get(sid, []), [], sid).slots
-        target_slots = coverage_of(transfer.entries, [], target).slots
-        fingerprints = {old.fp: new.fp for old, new in zip(source_slots, target_slots)}
-        for row in graph.coverage:
-            if row.session_id == sid:
-                row.session_id = target
-                row.fp = fingerprints.get(row.fp, row.fp)
-        for row in graph.checkpoints:
-            if row.session_id == sid:
-                row.session_id = target
-        if sid in graph.organization.placements:
-            graph.organization.placements[target] = graph.organization.placements.pop(
-                sid
-            )
+    moved = {transfer.source_id: transfer for transfer in transfers}
+    for line in [*graph.nodes, *graph.chains]:
+        for point in line.provenance:
+            if transfer := moved.get(point.session_id):
+                point.session_id = transfer.chat.id
+                point.message_id = transfer.mapping.get(
+                    point.message_id, point.message_id
+                )
+    fingerprints = {}
+    for sid, transfer in moved.items():
+        old = coverage_of(prepared.source.entries.get(sid, []), [], sid).slots
+        new = coverage_of(transfer.entries, [], transfer.chat.id).slots
+        fingerprints[sid] = {before.fp: after.fp for before, after in zip(old, new)}
+    for row in graph.coverage:
+        if transfer := moved.get(row.session_id):
+            row.fp = fingerprints[row.session_id].get(row.fp, row.fp)
+            row.session_id = transfer.chat.id
+    for row in graph.checkpoints:
+        if transfer := moved.get(row.session_id):
+            row.session_id = transfer.chat.id
+    placements = graph.organization.placements
+    carried = {
+        transfer.chat.id: placements.pop(sid)
+        for sid, transfer in moved.items()
+        if sid in placements
+    }
+    placements.update(carried)
     return graph
 
 
@@ -197,24 +202,31 @@ def fresh_folder_ids(prepared: PreparedTransfer, graph: GraphLedger) -> None:
         )
 
 
+def overwritten_destination(
+    prepared: PreparedTransfer, graph: GraphLedger, transfers: list[SessionTransfer]
+) -> GraphLedger:
+    """An overwrite keeps the replaced folder, unless Verstehen puts the session in one."""
+    theirs = prepared.destination.graph.organization.placements
+    destination = prepared.destination.graph.model_copy(deep=True)
+    placements = destination.organization.placements
+    for transfer in transfers:
+        if transfer.replacement is None:
+            continue
+        ours = graph.organization.placements.get(transfer.chat.id)
+        placements.pop(transfer.chat.id, None)
+        if (ours is None or ours.folder_id is None) and transfer.replacement in theirs:
+            placements[transfer.chat.id] = theirs[transfer.replacement].model_copy()
+    return destination
+
+
 def transfer_graph(
     prepared: PreparedTransfer, transfers: list[SessionTransfer], *, include_graph: bool
 ) -> GraphLedger:
     graph = remap_provenance(prepared, transfers)
-    for transfer in transfers:
-        if (
-            transfer.replacement
-            and transfer.chat.id not in graph.organization.placements
-        ):
-            place = prepared.destination.graph.organization.placements.get(
-                transfer.replacement
-            )
-            if place is not None:
-                graph.organization.placements[transfer.chat.id] = place.model_copy()
     if include_graph:
         filter_missing_messages(prepared, graph, transfers)
     else:
         graph = selected_organization(graph, transfers)
     if prepared.request.direction == "import":
         fresh_folder_ids(prepared, graph)
-    return merge_graph(prepared.destination.graph, graph)
+    return merge_graph(overwritten_destination(prepared, graph, transfers), graph)

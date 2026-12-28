@@ -194,6 +194,10 @@ id in either direction, including histories that mix inherited and new native id
 and references map onto the destination's ids; new messages keep theirs. `sessions.py` applies that
 mapping and counts actual session changes. Native histories are checked inside the write transaction.
 Running jobs on either side block an extension, and destination jobs are rechecked before writing.
+Planning gives each destination one writing source (same id, then up to date, then longest prefix,
+then listing order); the others move on, become copies or, if identical, write nothing. Unreadable
+LearnHarness chats and other sessions' job ids are reserved, and `sessions.py` refuses to replace
+any chat file but the planned extend or named overwrite target.
 
 A deleted session or reverted child id produces a fresh deterministic copy, unchecked with the
 reason shown. Tombstone checks cover entries, jobs, side threads, side exchanges, job calls, and
@@ -202,7 +206,7 @@ ids on the peer too. Job links are logged before job executions, like normal job
 
 Export overwrite is scoped to the chosen session. If a distinct session already has the source id,
 write under a derived id for that chosen target and remap its children; the other session and its
-jobs stay intact. The chosen note is the comparison base: conflicting LearnHarness text is kept,
+jobs stay intact. The replaced session's folder is kept unless Verstehen puts the session in one. The chosen note is the comparison base: conflicting LearnHarness text is kept,
 with a warning. Results separately count added, extended, copied, overwritten and unchanged rows;
 up-to-date rows without side-chat or job additions contribute only to unchanged.
 

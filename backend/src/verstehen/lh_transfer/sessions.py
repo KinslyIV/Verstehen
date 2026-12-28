@@ -3,6 +3,7 @@ from verstehen.lh_transfer.backup import FileChanges
 from verstehen.lh_transfer.matching import (
     SessionPlan,
     derived_id,
+    takes_job,
     title_key,
     unique_title,
 )
@@ -33,11 +34,19 @@ def overwrite_plan(
     target = source.id
     mapping: dict[str, str] = {}
     title = source.title
-    if source.id in prepared.destination.histories and source.id != replacement:
+    taken = prepared.destination.histories.keys() | prepared.destination.refused.keys()
+    kept_jobs = {
+        id: owners - {replacement}
+        for id, owners in prepared.destination.job_owners.items()
+        if owners != {replacement}
+    }
+    if (source.id in taken and source.id != replacement) or takes_job(
+        source, {}, source.id, None, kept_jobs
+    ):
         target = derived_id(source.id, f"overwrite:{replacement}")
-        while target in prepared.destination.histories:
+        while target in taken:
             target = derived_id(target, "next-copy")
-        mapping = {id: derived_id(target, id) for id in source.all_ids}
+        mapping = {id: derived_id(target, id) for id in source.ids()}
         mapping[source.id] = target
         title = unique_title(
             source.title,
@@ -130,7 +139,7 @@ def transfer_session(
     row = plan.row
     if row.action == "unavailable":
         raise ValueError(f"{row.title}: {row.reason}")
-    if row.action == "ahead" and replacement is None:
+    if replacement is None and not plan.writes:
         return None
     mapping = dict(plan.id_map)
     source = prepared.source.chats[row.id]
@@ -250,6 +259,52 @@ def count_sessions(
     return counts
 
 
+def write_export_chat(
+    prepared: PreparedTransfer, transfer: SessionTransfer, changes: FileChanges
+) -> None:
+    """Write one chat, replacing only the planned extend or named overwrite target."""
+    validate_ids(transfer.chat)
+    target = prepared.folder / "chats" / f"{transfer.chat.id}.json"
+    planned = (
+        transfer.replacement == transfer.chat.id
+        if transfer.replacement
+        else transfer.plan.destination is not None
+    )
+    if changes.writes.get(target) is not None or (target.exists() and not planned):
+        raise ValueError(
+            f"{transfer.chat.title}: the write would replace another LearnHarness chat."
+        )
+    previous = prepared.destination.chats.get(transfer.chat.id)
+    if (
+        transfer.replacement
+        or previous is None
+        or json_bytes(previous) != json_bytes(transfer.chat)
+    ):
+        changes.put(target, json_bytes(transfer.chat))
+
+
+def write_export_jobs(
+    prepared: PreparedTransfer, transfer: SessionTransfer, changes: FileChanges
+) -> None:
+    """Add a chat's jobs; only job files of an overwritten session are replaced."""
+    saved = prepared.destination.jobs.get(transfer.chat.id, [])
+    linked = {job.tool_call_id for job in saved}
+    for job in transfer.jobs:
+        validate_id(job.id)
+        path = prepared.folder / "jobs" / f"{job.id}.json"
+        if path in changes.writes:
+            if changes.writes[path] not in (None, json_bytes(job)):
+                raise ValueError(f"Two sessions would write the job {job.id}.")
+        elif path.exists():
+            owners = prepared.destination.job_owners.get(job.id, set())
+            if transfer.chat.id not in owners and job.tool_call_id not in linked:
+                raise ValueError(
+                    f"The write would replace another chat's job {job.id}."
+                )
+            continue
+        changes.put(path, json_bytes(job))
+
+
 def write_export_sessions(
     prepared: PreparedTransfer, transfers: list[SessionTransfer], changes: FileChanges
 ) -> None:
@@ -260,17 +315,5 @@ def write_export_sessions(
             )
             for job in prepared.destination.jobs.get(transfer.replacement, []):
                 changes.put(prepared.folder / "jobs" / f"{job.id}.json", None)
-        validate_ids(transfer.chat)
-        target = prepared.folder / "chats" / f"{transfer.chat.id}.json"
-        previous = prepared.destination.chats.get(transfer.chat.id)
-        if (
-            transfer.replacement
-            or previous is None
-            or json_bytes(previous) != json_bytes(transfer.chat)
-        ):
-            changes.put(target, json_bytes(transfer.chat))
-        for job in transfer.jobs:
-            validate_id(job.id)
-            path = prepared.folder / "jobs" / f"{job.id}.json"
-            if not path.exists() or path in changes.writes:
-                changes.put(path, json_bytes(job))
+        write_export_chat(prepared, transfer, changes)
+        write_export_jobs(prepared, transfer, changes)

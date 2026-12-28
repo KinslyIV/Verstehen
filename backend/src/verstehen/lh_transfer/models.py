@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from verstehen.lh_transfer.conversion import ImageFile
 from verstehen.lh_transfer.matching import (
+    JobOwners,
     RetiredIds,
     SessionHistory,
     SessionMatch,
@@ -91,6 +92,7 @@ class Library:
     graph_usage: list[UsageRecord] = field(default_factory=list)
     images: dict[str, ImageFile] = field(default_factory=dict)
     refused: dict[str, str] = field(default_factory=dict)
+    job_owners: JobOwners = field(default_factory=dict)
     session_images: dict[str, dict[str, ImageFile]] = field(default_factory=dict)
     fingerprints: dict[str, dict[str, str]] = field(default_factory=dict)
 

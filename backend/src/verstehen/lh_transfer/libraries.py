@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 from pydantic import JsonValue
@@ -59,6 +60,7 @@ def native_history(item: SessionContents) -> SessionHistory:
         frozenset(collect_ids(raw)),
         tuple(owned),
         any(job.status == "running" for job in item.jobs),
+        tuple((job.id, job.tool_call_id) for job in item.jobs),
     )
 
 
@@ -100,6 +102,7 @@ def lh_history(chat: lh.ChatRecord, jobs: list[lh.JobRecord]) -> SessionHistory:
         frozenset(collect_ids(raw)),
         tuple(owned),
         any(job.status == "running" for job in jobs),
+        tuple((job.id, job.tool_call_id) for job in jobs),
     )
 
 
@@ -145,14 +148,13 @@ def native_library(local: LocalSnapshot, root: Path, *, exporting: bool) -> Libr
             row for row in local.contents.usage if row.session_id == sid
         ]
         history = library.histories[sid]
-        library.histories[sid] = SessionHistory(
-            history.id,
-            history.title,
-            history.message_ids,
-            history.all_ids | frozenset(row.request_id for row in library.usage[sid]),
-            history.owned_ids,
-            history.running,
+        library.histories[sid] = replace(
+            history,
+            all_ids=history.all_ids
+            | frozenset(row.request_id for row in library.usage[sid]),
         )
+        for job in item.jobs:
+            library.job_owners.setdefault(job.id, set()).add(sid)
 
         if exporting:
             try:
@@ -161,6 +163,10 @@ def native_library(local: LocalSnapshot, root: Path, *, exporting: bool) -> Libr
                 )
                 library.jobs[sid] = export_jobs(
                     item, local.contents.usage, shared_job_ids(local.contents, item)
+                )
+                library.histories[sid] = replace(
+                    library.histories[sid],
+                    jobs=tuple((j.id, j.tool_call_id) for j in library.jobs[sid]),
                 )
             except (ValueError, OSError) as error:
                 library.refused[sid] = str(error)
@@ -185,6 +191,7 @@ def lh_library(data: LearnHarnessData, *, importing: bool) -> Library:
         graph=graph.contents.ledger,
         graph_usage=graph.contents.usage,
         refused=dict(data.refused_sessions),
+        job_owners={id: {owner} for id, owner in data.job_owners.items()},
     )
     for chat in data.chats:
         jobs = [job for job in data.jobs if job.chat_id == chat.id]
@@ -213,13 +220,8 @@ def lh_library(data: LearnHarnessData, *, importing: bool) -> Library:
                     *[row.model_dump(mode="json") for row in conversion.contents.usage],
                 ]
                 history = library.histories[chat.id]
-                library.histories[chat.id] = SessionHistory(
-                    history.id,
-                    history.title,
-                    history.message_ids,
-                    history.all_ids | frozenset(collect_ids(raw)),
-                    history.owned_ids,
-                    history.running,
+                library.histories[chat.id] = replace(
+                    history, all_ids=history.all_ids | frozenset(collect_ids(raw))
                 )
             except (ImportRefused, ValueError, OSError) as error:
                 library.refused[chat.id] = str(error)

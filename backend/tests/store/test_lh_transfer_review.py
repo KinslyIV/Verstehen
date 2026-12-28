@@ -11,6 +11,7 @@ from backend.tests.store.test_lh_transfer import (
     NOW,
     apply,
     chat,
+    json_bytes,
     notebook,
     save_chat,
     seed,
@@ -18,9 +19,20 @@ from backend.tests.store.test_lh_transfer import (
 )
 from verstehen.lh_transfer import records as lh
 from verstehen.lh_transfer.backup import FileChanges
+from verstehen.lh_transfer.matching import derived_id, match_sessions
+from verstehen.lh_transfer.merge import copy_chat
+from verstehen.lh_transfer.preparation import validate_selection
 from verstehen.lh_transfer.reader import read_folder
 from verstehen.lh_transfer.service import ApplyInput, PreviewInput, StalePreview
 from verstehen.store.entries import EntriesStore, UserEntry, UserImage
+from verstehen.store.graph import (
+    GraphNode,
+    GraphStore,
+    ProvenancePoint,
+    SourceCheckpoint,
+    SourceFolder,
+    SourcePlacement,
+)
 from verstehen.store.jobs import JobPatch, JobsStore
 from verstehen.store.session_notes import SessionNotesState, SessionNotesStore
 from verstehen.store.settings import SettingsStore
@@ -691,7 +703,6 @@ def test_reverted_jobs_threads_calls_and_deleted_folders_get_fresh_ids_on_the_pe
     tmp_path,
 ):
     from backend.tests.sync.test_sync import two_backends
-    from verstehen.store.graph import GraphStore
     from verstehen.store.rewinds import RewindsStore
 
     async def scenario():
@@ -911,5 +922,393 @@ def test_native_snapshot_decoding_runs_off_the_main_event_loop(tmp_path, monkeyp
                 await asyncio.sleep(0.01)
             await task
             assert beats >= 3
+
+    asyncio.run(scenario())
+
+
+def lh_job(id: str, owner: str, call: str) -> lh.JobRecord:
+    return lh.JobRecord(
+        id=id,
+        chat_id=owner,
+        tool_call_id=call,
+        kind="research",
+        input={"question": "Q"},
+        status="done",
+        activity="finished",
+        created_at=NOW,
+        updated_at=NOW,
+        result={"brief": "B", "sources": []},
+    )
+
+
+def save_job(folder: Path, job: lh.JobRecord) -> Path:
+    path = folder / "jobs" / f"{job.id}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(json_bytes(job))
+    return path
+
+
+def save_plugin_job(folder: Path, owner: str) -> Path:
+    path = save_job(folder, lh_job("plugin-job", owner, "plugin-call"))
+    raw = json.loads(path.read_text())
+    path.write_text(json.dumps({**raw, "kind": "lh-plugin", "status": "running"}))
+    return path
+
+
+def copy_of(record: lh.ChatRecord, point: str) -> lh.ChatRecord:
+    """The copy a transfer makes of `record` when it diverges at `point`."""
+    return copy_chat(record, derived_id(record.id, point), "Copy", [])[0]
+
+
+async def preview_of(service, folder, direction):
+    return await service.preview(PreviewInput(folder=str(folder), direction=direction))
+
+
+@pytest.mark.parametrize("original", ["present", "deleted"])
+def test_export_never_writes_over_its_copy_that_learnharness_now_holds_unreadable(
+    tmp_path, original
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat(("a", "fork")))
+            save_chat(folder, chat(("a", "original")))
+            first, _ = await apply(service, folder, "export")
+            path = folder / "chats" / f"{first.sessions[0].target_id}.json"
+            copied = next(c for c in read_folder(folder).chats if c.id != "session")
+            copied.messages.append(
+                lh.UserMessage(id="lh-only", role="user", content="LH", timestamp=1)
+            )
+            save_chat(folder, copied)
+            job = save_plugin_job(folder, copied.id)
+            if original == "deleted":
+                (folder / "chats" / "session.json").unlink()
+            before = path.read_bytes(), job.read_bytes()
+            files = set((folder / "chats").iterdir())
+            preview, _ = await apply(service, folder, "export")
+            row = preview.sessions[0]
+            assert row.action == "unavailable" and "plugin-job" in (row.reason or "")
+            assert (path.read_bytes(), job.read_bytes()) == before
+            assert set((folder / "chats").iterdir()) == files
+
+    asyncio.run(scenario())
+
+
+def test_overwrite_never_writes_over_an_unreadable_chat(tmp_path):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat(("a", "source")))
+            save_chat(folder, chat(("a", "divergent")))
+            save_chat(folder, chat(("b",), id="chosen"))
+            taken = derived_id("session", "overwrite:chosen")
+            broken = folder / "chats" / f"{taken}.json"
+            broken.write_text("not a chat")
+            await apply(
+                service,
+                folder,
+                "export",
+                selected=["session"],
+                overwrite={"session": "chosen"},
+            )
+            assert broken.read_text() == "not a chat"
+            written = [c.id for c in read_folder(folder, partial=True).chats]
+            assert sorted(written) == sorted(
+                ["session", derived_id(taken, "next-copy")]
+            )
+
+    asyncio.run(scenario())
+
+
+def test_the_write_step_never_replaces_a_chat_file_it_did_not_plan_to(tmp_path):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat())
+            prepared = await service.prepare(
+                PreviewInput(folder=str(folder), direction="export")
+            )
+            save_chat(folder, chat(("unplanned",)))
+            body = ApplyInput(
+                folder=str(folder),
+                direction="export",
+                fingerprint=prepared.preview.fingerprint,
+                sessions=["session"],
+            )
+            with pytest.raises(ValueError, match="would replace"):
+                await service.build(prepared, body)
+
+    asyncio.run(scenario())
+
+
+def test_export_copies_a_session_whose_job_id_another_learnharness_chat_uses(tmp_path):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat())
+            job = await JobsStore(service.database).create(
+                "session", "research", "call", {"question": "Q"}
+            )
+            await JobsStore(service.database).update(
+                job.id, JobPatch(status="error", activity="stopped", error="stopped")
+            )
+            save_chat(folder, chat(("x",), id="other", title="Other"))
+            existing = save_job(folder, lh_job(job.id, "other", "other-call"))
+            before = existing.read_bytes()
+            preview, _ = await apply(service, folder, "export")
+            row = preview.sessions[0]
+            assert row.action == "copy" and row.target_id != "session"
+            assert existing.read_bytes() == before
+            exported = [j for j in read_folder(folder).jobs if j.chat_id != "other"]
+            assert [j.chat_id for j in exported] == [row.target_id]
+            again, _ = await apply(service, folder, "export")
+            assert again.sessions[0].action == "up-to-date"
+
+    asyncio.run(scenario())
+
+
+def test_import_copies_a_session_whose_job_id_another_verstehen_session_uses(tmp_path):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat(("x",), id="other", title="Other"))
+            jobs = JobsStore(service.database)
+            job = await jobs.create(
+                "other", "research", "other-call", {"question": "Q"}
+            )
+            await jobs.update(
+                job.id, JobPatch(status="error", activity="stopped", error="stopped")
+            )
+            save_chat(folder, chat())
+            save_job(folder, lh_job(job.id, "session", "call"))
+            preview, _ = await apply(service, folder, "import")
+            row = preview.sessions[0]
+            assert row.action == "copy"
+            assert [j.tool_call_id for j in await jobs.list(row.target_id)] == [
+                derived_id(row.target_id, "call")
+            ]
+
+    asyncio.run(scenario())
+
+
+async def histories(service, folder, direction) -> dict[str, list[str]]:
+    if direction == "import":
+        return {
+            item.session.id: [entry.entry_id for entry in item.entries]
+            for item in (await snapshot(service.database)).sessions
+        }
+    return {c.id: [m.id for m in c.messages] for c in read_folder(folder).chats}
+
+
+async def original_and_fork(service, folder, direction, original, prefix=("a",)):
+    """Both sources share `prefix`, which the destination's `session` holds."""
+    sources = [chat(original), copy_of(chat(("a", "c")), "c")]
+    for record in sources:
+        if direction == "import":
+            save_chat(folder, record)
+        else:
+            await seed(service, record)
+    if direction == "import":
+        await seed(service, chat(prefix))
+    else:
+        save_chat(folder, chat(prefix))
+    return sources[1].id
+
+
+@pytest.mark.parametrize("direction", ["import", "export"])
+@pytest.mark.parametrize("original", [("a", "b"), ("a",)])
+def test_an_original_and_its_fork_never_write_the_same_destination(
+    tmp_path, direction, original
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            fork = await original_and_fork(service, folder, direction, original)
+            preview, _ = await apply(service, folder, direction)
+            rows = {row.id: row for row in preview.sessions}
+            expected = "extend" if len(original) == 2 else "up-to-date"
+            assert rows["session"].action == expected
+            assert rows[fork].action == "copy"
+            saved = await histories(service, folder, direction)
+            assert saved["session"] == list(original)
+            assert len(saved[rows[fork].target_id]) == 2 and len(saved) == 2
+            other = "export" if direction == "import" else "import"
+            for way in (other, direction, other, direction):
+                await apply(service, folder, way)
+                assert len((await snapshot(service.database)).sessions) == 2
+                assert len(read_folder(folder).chats) == 2
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("direction", ["import", "export"])
+def test_the_losing_fork_stays_a_copy_when_the_winning_row_is_unticked(
+    tmp_path, direction
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            fork = await original_and_fork(service, folder, direction, ("a", "b"))
+            await apply(service, folder, direction, selected=[fork])
+            saved = await histories(service, folder, direction)
+            assert saved["session"] == ["a"] and len(saved) == 2
+
+    asyncio.run(scenario())
+
+
+def test_which_source_extends_does_not_depend_on_listing_order():
+    original = chat(("a", "b"))
+    fork = copy_of(chat(("a", "c", "d")), "c")
+    for incoming in ([original, fork], [fork, original]):
+        rows = match_sessions(incoming, [chat(("a",))], "Verstehen")
+        assert {row.id: row.action for row in rows} == {
+            "session": "extend",
+            fork.id: "copy",
+        }
+
+
+def test_identical_sources_share_an_up_to_date_destination_without_writing_it(
+    tmp_path,
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat(("a",)))
+            await seed(service, copy_of(chat(("a",)), "empty"))
+            save_chat(folder, chat(("a",)))
+            preview, result = await apply(service, folder, "export")
+            assert [row.action for row in preview.sessions] == ["up-to-date"] * 2
+            assert result.unchanged == 2 and len(read_folder(folder).chats) == 1
+
+    asyncio.run(scenario())
+
+
+def test_two_selected_rows_writing_one_target_are_refused(tmp_path):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat())
+            await seed(service, chat(("p",), id="other", title="Other"))
+            prepared = await service.prepare(
+                PreviewInput(folder=str(folder), direction="export")
+            )
+            for row in prepared.preview.sessions:
+                row.target_id = "session"
+            body = ApplyInput(
+                folder=str(folder),
+                direction="export",
+                fingerprint=prepared.preview.fingerprint,
+                sessions=["session", "other"],
+            )
+            with pytest.raises(ValueError, match="same destination"):
+                validate_selection(prepared, body)
+
+    asyncio.run(scenario())
+
+
+async def organize(service, folders: dict[str, str], placements: dict[str, str]):
+    async with GraphStore(service.database).transaction() as ledger:
+        ledger.organization.folders = [
+            SourceFolder(id=id, name=name, parent_id=None, created_at=NOW)
+            for id, name in folders.items()
+        ]
+        ledger.organization.placements = {
+            sid: SourcePlacement(folder_id=id) for sid, id in placements.items()
+        }
+
+
+def lh_organize(folder: Path, folders: dict[str, str], placements: dict[str, str]):
+    graph = folder / "graph"
+    graph.mkdir(exist_ok=True)
+    (graph / "source-organization.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "folders": [
+                    {"id": id, "name": name, "parentId": None, "createdAt": NOW}
+                    for id, name in folders.items()
+                ],
+                "placements": {sid: {"folderId": id} for sid, id in placements.items()},
+            }
+        )
+    )
+
+
+def lh_folder_of(folder: Path, sid: str) -> str | None:
+    organization = read_folder(folder).organization
+    assert organization is not None
+    place = organization.placements.get(sid)
+    names = {f.id: f.name for f in organization.folders}
+    return None if place is None or place.folder_id is None else names[place.folder_id]
+
+
+@pytest.mark.parametrize("graph", [True, False])
+def test_each_provenance_checkpoint_and_folder_is_remapped_once(tmp_path, graph):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat(("a", "b")))
+            fork = copy_of(chat(("a", "c", "d")), "c")
+            await seed(service, fork)
+            save_chat(folder, chat(("a", "c")))
+            await organize(
+                service,
+                {"one": "Fork", "two": "Original"},
+                {fork.id: "one", "session": "two"},
+            )
+            async with GraphStore(service.database).transaction() as ledger:
+                ledger.nodes = [
+                    GraphNode(
+                        id="n",
+                        name="N",
+                        statement="S",
+                        provenance=[
+                            ProvenancePoint(
+                                session_id=fork.id, message_id=fork.messages[-1].id
+                            ),
+                            ProvenancePoint(session_id="session", message_id="b"),
+                        ],
+                    )
+                ]
+                ledger.checkpoints = [
+                    SourceCheckpoint(session_id=fork.id, count=3, folded_at=NOW)
+                ]
+            preview, _ = await apply(
+                service,
+                folder,
+                "export",
+                selected=[fork.id, "session"],
+                graph=graph,
+            )
+            rows = {row.id: row for row in preview.sessions}
+            assert rows[fork.id].target_id == "session"
+            copy = rows["session"].target_id
+            assert lh_folder_of(folder, "session") == "Fork"
+            assert lh_folder_of(folder, copy) == "Original"
+            if graph:
+                saved = read_folder(folder)
+                assert {
+                    (p.chat_id, p.message_id) for p in saved.nodes[0].provenance
+                } == {
+                    ("session", fork.messages[-1].id),
+                    (copy, derived_id(copy, "b")),
+                }
+                assert [line.chat_id for line in saved.checkpoints] == ["session"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("graph", [True, False])
+@pytest.mark.parametrize("target", ["session", "chosen"])
+@pytest.mark.parametrize("placed", [True, False])
+def test_overwrite_keeps_the_replaced_folder_unless_verstehen_places_the_session(
+    tmp_path, graph, target, placed
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat(("a", "native")))
+            save_chat(folder, chat(("a", "remote"), id=target))
+            lh_organize(folder, {"old": "Old"}, {target: "old"})
+            if placed:
+                await organize(service, {"mine": "Mine"}, {"session": "mine"})
+            await apply(
+                service,
+                folder,
+                "export",
+                selected=["session"],
+                overwrite={"session": target},
+                graph=graph,
+            )
+            assert lh_folder_of(folder, "session") == ("Mine" if placed else "Old")
 
     asyncio.run(scenario())

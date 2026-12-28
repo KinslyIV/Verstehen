@@ -68,11 +68,12 @@ def prepare_transfer(
         list(destination.histories.values()),
         "LearnHarness" if importing else "Verstehen",
         local.retired if importing else frozenset(),
+        refused=source.refused,
+        reserved=destination.refused,
+        job_owners=destination.job_owners,
     )
     for plan in plans:
-        reason = source.refused.get(plan.source.id)
-        if plan.source.id in destination.refused and not importing:
-            reason = destination.refused[plan.source.id]
+        reason = None
         if plan.source.running or (
             plan.destination is not None and plan.destination.running
         ):
@@ -192,6 +193,13 @@ def validate_selection(prepared: PreparedTransfer, body: ApplyInput) -> None:
         body.overwrite.values()
     ):
         raise ValueError("Choose each export destination once.")
+    written = [
+        rows[id].target_id
+        for id in body.sessions
+        if id not in body.overwrite and prepared.plans[id].writes
+    ]
+    if len(set(written)) != len(written):
+        raise ValueError("Two selected sessions would write the same destination.")
     if not body.sessions and not body.prompts and not body.graph:
         raise ValueError("Select sessions, prompts or the knowledge graph.")
     if set(body.prompts) - {prompt.key for prompt in prepared.preview.prompts}:

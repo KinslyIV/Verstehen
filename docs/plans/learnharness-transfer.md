@@ -37,6 +37,14 @@ keep their native ids. Existing destination messages always stay as they are.
 | incoming is a strict prefix | **destination is ahead**, nothing written |
 | anything else | **copy** |
 
+- **One writer per destination.** When several incoming sessions continue or match one session, the
+  one with its id wins, then an up-to-date one, then the longest common prefix, then listing order.
+  A loser is matched elsewhere or becomes a copy. Identical ones that add no side chat or job share
+  an up-to-date session and write nothing; ahead ones never write.
+- **Nothing unreadable is written over.** A LearnHarness chat that can't be read, including one with
+  an unsupported job, keeps its id: a session whose id or copy it is shows as unavailable with the
+  reason. A job id that another destination session uses turns a new session into a copy, and
+  makes a matched one unavailable. The write step refuses any other replacement of a chat file.
 - A same-title session with another id cannot be a continuation, so the incoming one is a copy.
   Titles are compared trimmed, whitespace-collapsed and case-folded.
 - A copy, or a new session whose title is taken, gets the suffix `(from LearnHarness)` or
@@ -50,7 +58,8 @@ keep their native ids. Existing destination messages always stay as they are.
   **Create a copy** (default; **Skip** when LearnHarness is ahead) or **Overwrite**, naming the session replaced and how many
   messages it has. Nothing is preselected to overwrite. With several same-title sessions, the user picks which. The
   Verstehen version then replaces the chat and its jobs under Verstehen's session id. The
-  replaced session's folder is kept unless Verstehen places it, its propositions stay in the graph, and
+  replaced session's folder is kept unless Verstehen puts the session in a folder (the root does not
+  count), its propositions stay in the graph, and
   its note moves along (the notes rule still applies). The backup holds the replaced files. The
   server refuses an overwrite on import.
 - Choosing overwrite target B never replaces another session A with Verstehen's id. If A exists,
