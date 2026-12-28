@@ -1,54 +1,29 @@
-import asyncio
 import hashlib
-import io
 import json
-import os
-import shlex
 import shutil
-import subprocess
-import sys
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import JsonValue
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.messages import ThinkingPart as AiThinkingPart
 
-from verstehen import cli
-from verstehen.app import create_app
-from verstehen.arguments import parse_arguments
-from verstehen.config import Settings
 from verstehen.graph.coverage import coverage_of
-from verstehen.graph.model import get_graph
-from verstehen.lh_import import records as lh
-from verstehen.lh_import.convert import Conversion, convert
-from verstehen.lh_import.entries import convert_assistant
-from verstehen.lh_import.reader import ImportRefused, read_folder
-from verstehen.lh_import.run import run_import, write_images
+from verstehen.lh_transfer import records as lh
+from verstehen.lh_transfer.convert import Conversion, convert
+from verstehen.lh_transfer.entries import convert_assistant
+from verstehen.lh_transfer.reader import ImportRefused, read_folder
 from verstehen.session.projection import to_llm_messages
-from verstehen.store.artifact_views import ArtifactViewsStore
-from verstehen.store.database import open_database
 from verstehen.store.entries import (
     AssistantEntry,
-    EntriesStore,
     Entry,
     MarkerEntry,
     ThinkingPart,
     ToolResultEntry,
-    UserEntry,
 )
-from verstehen.store.graph import GraphStore
-from verstehen.store.jobs import JobDelivery, JobsStore
-from verstehen.store.migrate import MIGRATIONS, migrate
+from verstehen.store.jobs import JobDelivery
 from verstehen.store.model_identity import CHATGPT_PROVIDER, ModelIdentity
-from verstehen.store.sessions import SessionsStore
-from verstehen.store.settings import Settings as StoredSettings
-from verstehen.store.settings import SettingsStore
-from verstehen.store.side_chats import SideChatsStore
-from verstehen.store.usage import UsageStore
 from verstehen.teaching.files.read import load_attachment
 from verstehen.teaching.practice.schemas import (
     CONCLUDE_ACK_TEXT,
@@ -107,31 +82,6 @@ def lh_fingerprint(message_id: str, texts: list[str]) -> str:
         ["assistant", lines], ensure_ascii=False, separators=(",", ":")
     )
     return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def run(
-    folder: Path,
-    data_dir: Path,
-    *,
-    dry_run: bool = False,
-    answer: str = "replace",
-) -> list[str]:
-    lines: list[str] = []
-    asyncio.run(
-        run_import(
-            folder,
-            Settings(data_dir),
-            dry_run=dry_run,
-            confirm=lambda prompt: lines.append(prompt) or answer,
-            say=lines.append,
-        )
-    )
-    return lines
-
-
-async def with_database(data_dir: Path, work):
-    async with open_database(data_dir / "verstehen.db") as database:
-        return await work(database)
 
 
 def test_imported_messages_keep_lh_ids_and_coverage_fingerprints():
@@ -330,7 +280,11 @@ def test_read_result_image_is_saved_to_images(tmp_path: Path):
     assert result.text == "Read image file [image/png]"
     image = details_of(result)["image"]
     assert image["extension"] == "png" and len(conversion.images) == 1
-    write_images(conversion, tmp_path)
+    for digest, image_file in conversion.images.items():
+        (tmp_path / "images").mkdir(exist_ok=True)
+        (tmp_path / "images" / f"{digest}.{image_file.extension}").write_bytes(
+            image_file.data
+        )
     saved = tmp_path / "images" / f"{image['sha256']}.png"
     assert hashlib.sha256(saved.read_bytes()).hexdigest() == image["sha256"]
     assert load_attachment(result.details, tmp_path) is not None
@@ -604,7 +558,7 @@ def test_practice_session_markers_conclude_details_and_usage_import(tmp_path: Pa
                                 {
                                     "type": "image",
                                     "mimeType": "image/png",
-                                    "data": "AAAA",
+                                    "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jA1sAAAAASUVORK5CYII=",
                                 }
                             ],
                         },
@@ -753,7 +707,9 @@ def test_practice_session_markers_conclude_details_and_usage_import(tmp_path: Pa
     by_id = {entry.entry_id: entry for entry in practice.entries}
     thinking = by_id["msg_p_think_1"]
     assert isinstance(thinking, MarkerEntry)
-    assert thinking.details == {"problem_call_id": "call_prob_1", "text": "$2x$"}
+    assert details_of(thinking)["problem_call_id"] == "call_prob_1"
+    assert details_of(thinking)["text"] == "$2x$"
+    assert len(details_of(thinking)["images"]) == 1
     dismissed = by_id["msg_p_dismiss_1"]
     assert isinstance(dismissed, MarkerEntry)
     assert dismissed.details == {"problem_call_id": "call_prob_1"}
@@ -774,11 +730,6 @@ def test_practice_session_markers_conclude_details_and_usage_import(tmp_path: Pa
     next_marker = by_id["msg_p_next_1"]
     assert isinstance(next_marker, MarkerEntry)
     assert next_marker.details == {}
-    assert any(
-        "Practice fixture (chat_fx_practice): 1 image(s) in learner messages were not imported"
-        in w
-        for w in conversion.summary.warnings
-    )
     assert not any(
         "Practice fixture" in w and "plan" in w for w in conversion.summary.warnings
     )
@@ -936,463 +887,6 @@ def test_folder_without_learnharness_directories_is_refused(tmp_path: Path):
         read_folder(tmp_path)
 
 
-def test_dry_run_writes_nothing(tmp_path: Path):
-    data_dir = tmp_path / "data"
-    lines = run(FIXTURE, data_dir, dry_run=True)
-    assert "Dry run: nothing was written." in lines
-    assert "Sessions: 2 (25 messages)" in lines
-    assert "Propositions: 3 (4 ledger lines)" in lines
-    assert "Chains: 1 (1 ledger lines)" in lines
-    assert not data_dir.exists()
-
-
-def seeded_data_dir(tmp_path: Path, *, migrations: int | None = None) -> Path:
-    """A data directory holding one session; with `migrations`, a database that old."""
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    (data_dir / "images").mkdir()
-    (data_dir / "images" / "keep.png").write_bytes(b"old image")
-    older = tmp_path / "older-migrations"
-    older.mkdir()
-    for path in sorted(MIGRATIONS.glob("*.sql"))[:migrations]:
-        shutil.copy(path, older)
-
-    async def seed(database):
-        await migrate(database, older if migrations is not None else MIGRATIONS)
-        if migrations is not None:
-            async with database.transaction() as connection:
-                await connection.execute(
-                    "INSERT INTO sessions (id, title, kind, created_at, updated_at) "
-                    "VALUES ('existing-session', 'Existing session', 'teach', "
-                    "'2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')"
-                )
-                await connection.execute(
-                    "INSERT INTO settings (key, value) VALUES ('quizzing', '\"free\"')"
-                )
-        else:
-            await SessionsStore(database).create("Existing session")
-            await SettingsStore(database).write(StoredSettings(quizzing="free"))
-
-    asyncio.run(with_database(data_dir, seed))
-    (data_dir / "credentials.json").write_text('{"accounts": []}')
-    return data_dir
-
-
-async def migration_count(database) -> int:
-    async with database.read() as connection:
-        async with connection.execute(
-            "SELECT COUNT(*) FROM schema_migrations"
-        ) as cursor:
-            return (await cursor.fetchone())[0]
-
-
-async def session_titles(database) -> list[str]:
-    async with database.read() as connection:
-        async with connection.execute(
-            "SELECT title FROM sessions ORDER BY updated_at DESC"
-        ) as cursor:
-            return [row[0] for row in await cursor.fetchall()]
-
-
-def test_confirmation_other_than_replace_aborts(tmp_path: Path):
-    data_dir = seeded_data_dir(tmp_path)
-    lines = run(FIXTURE, data_dir, answer="yes")
-    assert "Aborted: nothing was changed." in lines
-    assert asyncio.run(with_database(data_dir, session_titles)) == ["Existing session"]
-    assert not (data_dir / "backups").exists()
-    assert "1 existing session(s)" in lines[-2]
-
-
-@pytest.mark.parametrize("sync_role", ["laptop", "server"])
-def test_replacement_refuses_active_sync_without_changing_the_database(
-    tmp_path: Path, sync_role: str
-):
-    from verstehen.store.devices import DevicesStore
-    from verstehen.store.sync import SyncStore
-
-    data_dir = seeded_data_dir(tmp_path)
-
-    async def pair(database):
-        if sync_role == "laptop":
-            await SyncStore(database).configure("http://server.local")
-        else:
-            await DevicesStore(database).create("Laptop")
-
-    asyncio.run(with_database(data_dir, pair))
-    database_path = data_dir / "verstehen.db"
-    before = database_path.read_bytes()
-    assert "Dry run: nothing was written." in run(FIXTURE, data_dir, dry_run=True)
-    with pytest.raises(
-        ImportRefused, match="without an active sync pairing or devices"
-    ):
-        run(FIXTURE, data_dir)
-    assert database_path.read_bytes() == before
-    assert not (data_dir / "backups").exists()
-
-
-def test_pairing_during_import_confirmation_prevents_replacement(tmp_path: Path):
-    from verstehen.store.replace import (
-        ReplacementWhileSyncedError,
-        StoreContents,
-        replace_contents,
-    )
-    from verstehen.store.sync import SyncStore
-
-    data_dir = seeded_data_dir(tmp_path)
-    database_path = data_dir / "verstehen.db"
-    paired_contents = b""
-
-    async def pair(database) -> None:
-        await SyncStore(database).configure("http://server.local")
-
-    def confirm(_: str) -> str:
-        nonlocal paired_contents
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            executor.submit(lambda: asyncio.run(with_database(data_dir, pair))).result()
-        paired_contents = database_path.read_bytes()
-        return "replace"
-
-    with pytest.raises(
-        ImportRefused, match="without an active sync pairing or devices"
-    ):
-        asyncio.run(
-            run_import(
-                FIXTURE,
-                Settings(data_dir),
-                dry_run=False,
-                confirm=confirm,
-                say=lambda _: None,
-            )
-        )
-    assert database_path.read_bytes() == paired_contents
-    assert not (data_dir / "backups").exists()
-
-    async def replace_while_paired(database):
-        await replace_contents(database, StoreContents())
-
-    with pytest.raises(ReplacementWhileSyncedError):
-        asyncio.run(with_database(data_dir, replace_while_paired))
-    assert asyncio.run(with_database(data_dir, session_titles)) == ["Existing session"]
-
-
-def test_backup_is_written_before_replacing(tmp_path: Path):
-    data_dir = seeded_data_dir(tmp_path)
-    lines = run(FIXTURE, data_dir)
-    [backup] = (data_dir / "backups").iterdir()
-    assert backup.name.startswith("before-learnharness-import-")
-    assert (backup / "images" / "keep.png").read_bytes() == b"old image"
-    assert asyncio.run(with_database(backup, session_titles)) == ["Existing session"]
-    assert asyncio.run(with_database(data_dir, session_titles)) == [
-        "Slopes",
-        "Practice fixture",
-    ]
-    assert f"Backup: {backup}" in lines
-    assert any(line.startswith("  cp ") and "verstehen.db" in line for line in lines)
-
-
-def test_failed_import_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    data_dir = seeded_data_dir(tmp_path)
-
-    async def broken(*_):
-        raise RuntimeError("disk full")
-
-    monkeypatch.setattr("verstehen.store.replace.insert_usage", broken)
-    with pytest.raises(RuntimeError, match="disk full"):
-        run(FIXTURE, data_dir)
-    assert asyncio.run(with_database(data_dir, session_titles)) == ["Existing session"]
-
-
-def test_settings_and_accounts_survive_the_import(tmp_path: Path):
-    data_dir = seeded_data_dir(tmp_path)
-    run(FIXTURE, data_dir)
-
-    async def read(database):
-        return await SettingsStore(database).read()
-
-    assert asyncio.run(with_database(data_dir, read)).quizzing == "free"
-    assert (data_dir / "credentials.json").read_text() == '{"accounts": []}'
-
-
-def test_graph_ledger_reads_back(tmp_path: Path):
-    data_dir = tmp_path / "data"
-    run(FIXTURE, data_dir)
-
-    async def read(database):
-        return await GraphStore(database).read()
-
-    ledger = asyncio.run(with_database(data_dir, read))
-    assert ledger.revision == 1
-    assert [node.id for node in ledger.nodes] == ["n_fx1", "n_fx2", "n_fx3", "n_fx1"]
-    graph = get_graph(ledger)
-    merged = next(node for node in graph.nodes if node.id == "n_fx1")
-    assert merged.aliases == ["rise/run", "Slope equals rise divided by run."]
-    assert [point.session_id for point in merged.provenance] == [CHAT, "src_fx"]
-    assert [c.id for c in ledger.chains] == ["arg_fx1"]
-    assert [(r.session_id, len(r.fp)) for r in ledger.coverage] == [(CHAT, 64)] * 3
-    assert [c.session_id for c in ledger.checkpoints] == ["src_fx"]
-    assert [(s.id, s.file_path) for s in ledger.sources] == [
-        ("src_fx", "notes/gradients.md")
-    ]
-
-
-def test_positions_are_unwrapped(tmp_path: Path):
-    ledger = converted().contents.ledger
-    assert {id: (p.x, p.y) for id, p in ledger.positions.items()} == {
-        "n_fx1": (60.5, -80),
-        "n_fx2": (400, 160),
-        "n_fx3": (-280, 320),
-    }
-
-
-def test_non_finite_graph_positions_are_refused(tmp_path: Path):
-    def edit(folder: Path):
-        (folder / "graph" / "positions.json").write_text(
-            '{"positions": {"n_fx1": {"x": 1e999, "y": 0}}}'
-        )
-
-    with pytest.raises(
-        ImportRefused, match=r"graph/positions\.json: positions\.n_fx1\.x"
-    ):
-        read_folder(fixture_copy(tmp_path, edit))
-
-
-def test_source_organization_is_copied():
-    organization = converted().contents.ledger.organization
-    [folder] = organization.folders
-    assert (folder.id, folder.name, folder.parent_id, folder.import_path) == (
-        "folder_fx",
-        "Notes",
-        None,
-        "notes",
-    )
-    placement = organization.placements["src_fx"]
-    assert (placement.folder_id, placement.name) == ("folder_fx", "Gradients")
-
-
-def test_inverted_artifact_is_saved_as_an_artifact_view(tmp_path: Path):
-    data_dir = tmp_path / "data"
-    run(FIXTURE, data_dir)
-
-    async def read(database):
-        return await ArtifactViewsStore(database).list(CHAT)
-
-    assert asyncio.run(with_database(data_dir, read)) == {"steer_job_fx_visual": True}
-
-
-def test_imported_fixture_session_loads_projects_and_is_listed(tmp_path: Path):
-    data_dir = tmp_path / "data"
-    run(FIXTURE, data_dir)
-
-    async def read(database):
-        entries = await EntriesStore(database).list(CHAT)
-        return (
-            entries,
-            await JobsStore(database).list(CHAT),
-            await SideChatsStore(database).list(CHAT),
-            await UsageStore(database).list(CHAT),
-        )
-
-    entries, jobs, threads, usage = asyncio.run(with_database(data_dir, read))
-    assert (
-        len(entries) == 19 and len(jobs) == 3 and len(threads) == 1 and len(usage) == 9
-    )
-    assert to_llm_messages(entries, data_dir=data_dir)
-    with TestClient(
-        create_app(Settings(data_dir)), base_url="http://localhost"
-    ) as client:
-        listed = client.get("/api/sessions").json()["sessions"]
-        assert [(s["id"], s["title"], s["kind"]) for s in listed] == [
-            (CHAT, "Slopes", "teach"),
-            ("chat_fx_practice", "Practice fixture", "practice"),
-        ]
-        detail = client.get(f"/api/sessions/{CHAT}").json()
-        assert len(detail["entries"]) == 19
-        assert (
-            len(client.get("/api/jobs", params={"session": CHAT}).json()["jobs"]) == 3
-        )
-        graph = client.get("/api/graph").json()
-        assert len(graph["nodes"]) >= 3
-
-
-def sidecar_import(
-    data_dir: Path, *arguments: str, stdin: str = ""
-) -> subprocess.CompletedProcess:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VERSTEHEN_")}
-    env["VERSTEHEN_DATA_DIR"] = str(data_dir)
-    return subprocess.run(
-        [
-            str(Path(sys.executable).with_name("verstehen")),
-            "import-learnharness",
-            *arguments,
-        ],
-        env=env,
-        input=stdin,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-
-
-@pytest.mark.slow
-def test_sidecar_command_imports_after_typed_confirmation(tmp_path: Path):
-    data_dir = tmp_path / "data"
-    dry = sidecar_import(data_dir, str(FIXTURE), "--dry-run")
-    assert dry.returncode == 0 and "Sessions: 2 (25 messages)" in dry.stdout
-    assert not data_dir.exists()
-    done = sidecar_import(data_dir, str(FIXTURE), stdin="replace\n")
-    assert done.returncode == 0 and "Imported." in done.stdout
-    assert asyncio.run(with_database(data_dir, session_titles)) == [
-        "Slopes",
-        "Practice fixture",
-    ]
-
-
-def test_sidecar_command_prints_refusals(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-):
-    monkeypatch.setenv("VERSTEHEN_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setattr(
-        sys, "argv", ["verstehen", "import-learnharness", str(tmp_path)]
-    )
-    with pytest.raises(SystemExit) as exited:
-        cli.main(parse_arguments())
-    assert exited.value.code == 1
-    assert "not a LearnHarness data folder" in capsys.readouterr().err
-
-
-def test_eof_at_confirmation_cancels_cleanly(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-):
-    data_dir = seeded_data_dir(tmp_path)
-    before = directory_snapshot(data_dir)
-    monkeypatch.setenv("VERSTEHEN_DATA_DIR", str(data_dir))
-    monkeypatch.setattr(sys, "argv", ["verstehen", "import-learnharness", str(FIXTURE)])
-    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
-    with pytest.raises(SystemExit) as exited:
-        cli.main(parse_arguments())
-    assert exited.value.code == 1
-    captured = capsys.readouterr()
-    assert "Aborted: nothing was changed." in captured.out
-    assert captured.err == ""
-    assert directory_snapshot(data_dir) == before
-
-
-def test_cancelling_into_a_missing_directory_creates_nothing(tmp_path: Path):
-    data_dir = tmp_path / "data"
-    run(FIXTURE, data_dir, answer="no")
-    assert not data_dir.exists()
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    run(FIXTURE, empty, answer="no")
-    assert list(empty.iterdir()) == []
-
-
-def directory_snapshot(root: Path) -> dict[Path, bytes]:
-    return {
-        path.relative_to(root): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
-
-
-def restore_commands(lines: list[str]) -> list[str]:
-    after = lines[lines.index("To go back: close Verstehen, then run") + 1 :]
-    commands = [line.strip() for line in after if line.startswith("  ")]
-    assert commands
-    for command in commands:
-        subprocess.run(["bash", "-n"], input=command, text=True, check=True)
-    return commands
-
-
-def test_cancelling_leaves_an_older_database_byte_identical(tmp_path: Path):
-    data_dir = seeded_data_dir(tmp_path, migrations=3)
-    before = directory_snapshot(data_dir)
-    assert Path("verstehen.db-wal") not in before
-    lines = run(FIXTURE, data_dir, answer="no")
-    assert "1 existing session(s)" in lines[-2]
-    assert directory_snapshot(data_dir) == before
-    assert not (data_dir / "backups").exists()
-
-
-def test_cancelling_leaves_a_database_with_a_wal_file_byte_identical(tmp_path: Path):
-    data_dir = seeded_data_dir(tmp_path)
-
-    async def snapshot_uncheckpointed_wal(database):
-        await SessionsStore(database).create("In WAL")
-        return directory_snapshot(data_dir)
-
-    before = asyncio.run(with_database(data_dir, snapshot_uncheckpointed_wal))
-    assert Path("verstehen.db-wal") in before
-    for relative, data in before.items():
-        (data_dir / relative).write_bytes(data)
-    lines = run(FIXTURE, data_dir, answer="no")
-    assert "2 existing session(s)" in lines[-2]
-    assert directory_snapshot(data_dir) == before
-    assert not (data_dir / "backups").exists()
-
-
-def test_backup_holds_the_database_before_migration(tmp_path: Path):
-    data_dir = seeded_data_dir(tmp_path, migrations=3)
-    run(FIXTURE, data_dir)
-    [backup] = (data_dir / "backups").iterdir()
-    assert asyncio.run(with_database(backup, migration_count)) == 3
-    assert asyncio.run(with_database(backup, session_titles)) == ["Existing session"]
-    assert asyncio.run(with_database(data_dir, migration_count)) == len(
-        list(MIGRATIONS.glob("*.sql"))
-    )
-    assert asyncio.run(with_database(data_dir, session_titles)) == [
-        "Slopes",
-        "Practice fixture",
-    ]
-
-
-def test_importing_into_a_fresh_directory_needs_no_database_backup(tmp_path: Path):
-    data_dir = tmp_path / "fresh"
-    lines = run(FIXTURE, data_dir)
-    [backup] = (data_dir / "backups").iterdir()
-    assert not (backup / "verstehen.db").exists()
-    assert asyncio.run(with_database(data_dir, session_titles)) == [
-        "Slopes",
-        "Practice fixture",
-    ]
-    assert "There was no database before the import." in lines
-    commands = restore_commands(lines)
-    for suffix in ("-wal", "-shm"):
-        (data_dir / f"verstehen.db{suffix}").write_bytes(b"side")
-    subprocess.run(
-        ["bash", "-euo", "pipefail"], input="\n".join(commands), text=True, check=True
-    )
-    for suffix in ("", "-wal", "-shm"):
-        assert not (data_dir / f"verstehen.db{suffix}").exists()
-
-
-def test_restore_commands_quote_paths_and_describe_the_image_overlay(tmp_path: Path):
-    spaced = tmp_path / "with space"
-    spaced.mkdir()
-    data_dir = seeded_data_dir(spaced)
-    lines = run(FIXTURE, data_dir)
-    [backup] = (data_dir / "backups").iterdir()
-    quoted = shlex.quote(str(data_dir / "verstehen.db"))
-    assert f"  cp {shlex.quote(str(backup / 'verstehen.db'))} {quoted}" in lines
-    assert any(line.startswith("  cp -r '") and "images" in line for line in lines)
-    assert any("only adds the backed-up files" in line for line in lines)
-    commands = restore_commands(lines)
-    (data_dir / "images" / "keep.png").write_bytes(b"changed after import")
-    for suffix in ("-wal", "-shm"):
-        (data_dir / f"verstehen.db{suffix}").write_bytes(b"side")
-    subprocess.run(
-        ["bash", "-euo", "pipefail"], input="\n".join(commands), text=True, check=True
-    )
-    assert asyncio.run(with_database(data_dir, session_titles)) == ["Existing session"]
-    assert (data_dir / "images" / "keep.png").read_bytes() == b"old image"
-    for suffix in ("-wal", "-shm"):
-        assert not (data_dir / f"verstehen.db{suffix}").exists()
-
-
 def test_reasoning_is_converted_only_for_chatgpt(tmp_path: Path):
     def edit(folder: Path):
         def change(chat: dict):
@@ -1408,25 +902,6 @@ def test_reasoning_is_converted_only_for_chatgpt(tmp_path: Path):
     assert isinstance(thinking, ThinkingPart) and thinking.id is None
     assert thinking.signature is not None and thinking.signature.startswith("{")
     assert first.provider == "openai"
-
-
-def test_dropped_learner_images_are_counted_in_a_session_warning(tmp_path: Path):
-    def edit(folder: Path):
-        def change(chat: dict):
-            image = {"type": "image", "data": "AAAA", "mimeType": "image/png"}
-            chat["messages"][0]["content"] = [
-                {"type": "text", "text": "Look"},
-                image,
-                image,
-            ]
-
-        edit_json(folder / "chats" / f"{CHAT}.json", change)
-
-    conversion = converted(fixture_copy(tmp_path, edit))
-    [warning] = [w for w in conversion.summary.warnings if "learner messages" in w]
-    assert f"Slopes ({CHAT})" in warning and "2 image(s)" in warning
-    first = teach_entries(conversion).entries[0]
-    assert isinstance(first, UserEntry) and first.text == "Look"
 
 
 def test_side_usage_and_compaction_usage_use_verstehen_roles(tmp_path: Path):
@@ -1783,7 +1258,7 @@ def test_show_image_engine_errors_preserve_text_and_status(tmp_path: Path):
 
 
 def test_a_pdf_figure_result_keeps_its_page_and_crop():
-    from verstehen.lh_import.entries import convert_result
+    from verstehen.lh_transfer.entries import convert_result
 
     crop: dict[str, JsonValue] = {"x": 0.1, "y": 0.2, "width": 0.5, "height": 0.4}
     figure: dict[str, JsonValue] = {

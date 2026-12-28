@@ -447,9 +447,9 @@ stale grade.
   their folder. Consequence: renaming a folder never invalidates a session's prompt cache.
 - **The window event is `verstehen:folder-files-changed`**, like the app's other window events.
   Alternative: the bare name in the plan. Consequence: none beyond the name.
-- **Folder-file cleanup lives in `write_ledger`**, and `replace_contents` (LearnHarness re-import)
-  clears every row. Alternative: clean up in the delete actions only. Consequence: every local
-  ledger write that drops a folder cleans its row, and a re-import never inherits old attachments.
+- **Folder-file cleanup lives in `write_ledger`.** Alternative: clean up in the delete actions
+  only. Consequence: every local ledger write that drops a folder cleans its row. Additive
+  LearnHarness transfer keeps existing folders and their local attachments intact.
 - **The panel's `inherited` groups are not de-duplicated across folders**; the effective roots
   are. Alternative: show a path only under its nearest folder. Consequence: a path attached to a
   folder and its parent appears in both groups.
@@ -1027,3 +1027,44 @@ stale grade.
 ### Chat graph proposals
 
 - Chat is Verstehen-only. `propose_graph_changes` shows learner-approved additions, edits, deletion and merges; nothing is written until selected Apply. Additions use the fixed auditor before preview, graph writes have Chat-session provenance and no coverage/checkpoints, and Code agents remain read-only.
+
+### LearnHarness transfer
+
+- **Verstehen is the principal copy; import never replaces a session.** Matching uses ordered
+  message ids because conversion can change content. Export alone permits a named, explicit
+  per-session overwrite; default choices remain extend, copy or skip. LearnHarness has no
+  corresponding Verstehen transfer interface. See [the approved plan](plans/learnharness-transfer.md).
+- **Notes and notebooks stay on this device while paired.** The orchestrator confirmed they keep
+  their ordinary local-only semantics. Session, graph, prompt and image transfers use sync-logged
+  transactions; failures roll back the log before any peer can receive it.
+
+### LearnHarness transfer review queue
+
+- **Unreadable or foreign-host SingletonLock refuses export.** Alternative: assume no live local
+  process. Consequence: the user must close LearnHarness and resolve the stale lock before export;
+  this avoids overwriting a potentially active folder on a shared filesystem.
+- **Transfer refuses symlinked paths.** Alternative: follow their targets. Consequence: choose a
+  real data folder and regular note/notebook files; destination boundaries stay explicit.
+- **Native Antigravity resume references are accepted as input but not exported.** Alternative:
+  carry local process references into another app. Consequence: imported history is replayed rather
+  than resuming an unrelated native process; LearnHarness itself treats these references as local.
+
+- **The separate Knowledge graph and folders checkbox starts checked.** It unions the whole graph,
+  including knowledge from skipped or absent sessions; disabling it still transfers the selected
+  sessions' folder ancestry. Provenance to absent sources stays intact. For skipped sessions already
+  present, only references and coverage for messages that destination lacks are left out. Alternative:
+  implicitly filter graph knowledge by selected sessions. Consequence: the checkbox explains the
+  independent scope and avoids losing knowledge from deleted, Chat or Code sessions.
+- **Extraction usage deduplicates by bucket counts.** LearnHarness stages cannot encode arbitrary
+  Verstehen call ids. Compare source, role, time, model and token counts while retaining each bucket's
+  multiplicity. Alternative: presence-only deduplication. Consequence: two real identical calls stay
+  two calls, while re-importing the same log adds none.
+- **Shared Verstehen jobs get independent LearnHarness records on export.** LearnHarness stores
+  one owner per job; Verstehen can link one execution to several sessions. Derive a stable job id
+  per owning session, and match the original tool call on re-import to reuse the local link.
+  Alternative: export a single record owned by only one session. Consequence: every exported
+  session can render its jobs without duplicating local executions on the return trip.
+- **New imported sessions use Verstehen's configured model defaults.** Provider/model attribution
+  stays in message and usage history; existing destination model choices are never changed.
+  Alternative: guess a local account from LearnHarness provider coordinates. Consequence: import
+  never binds portable history to an unrelated local subscription or reads credentials to do so.

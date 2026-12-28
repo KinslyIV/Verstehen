@@ -151,17 +151,6 @@ def main(arguments: argparse.Namespace | None = None) -> None:
         from verstehen.self_check import run_self_check
 
         raise SystemExit(0 if run_self_check() else 1)
-    if arguments.command == "import-learnharness":
-        from verstehen.lh_import.run import import_learnharness
-
-        try:
-            settings = load_settings(create_data_dir=False)
-        except (ValueError, OSError) as error:
-            print(str(error), file=sys.stderr)
-            raise SystemExit(1) from None
-        raise SystemExit(
-            import_learnharness(arguments.folder, settings, dry_run=arguments.dry_run)
-        )
     if arguments.command == "desktop":
         from verstehen.desktop.shell import run_desktop
 

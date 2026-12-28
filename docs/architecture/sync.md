@@ -217,3 +217,11 @@ time):
   tunnel. Claude Code on the server is installed and signed in by hand.
 
 **Chat graph edits:** migration 0021 gates the new `graph-proposal-outcome` marker against older peers. Edited identities and rewritten merge rows use the existing fresh-sync-id plus tombstone replacement path; two-device tests check convergence and identity-before-links ordering. A late new link targeting a removed logical node can still recreate a half-node because the protocol tombstones sync ids only; this remains a documented limitation requiring a separate decision.
+
+## LearnHarness transfer
+
+Paired imports use the ordinary sync-logged session, entry, job, side-chat, usage, prompt and graph
+writes in one database transaction. Image blobs are installed before commit and use the existing
+reference-based blob exchange. Notes and Marimo notebooks retain their usual device-local behavior;
+the preview says so. A failed transfer rolls back the transaction and its log, then restores only
+files it wrote. It never restores an old database file over changes already received by a peer.

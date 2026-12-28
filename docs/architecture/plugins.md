@@ -74,6 +74,9 @@ a real notebook with the same scripted teacher, run
 `VERSTEHEN_VERIFY_MARIMO=1 make verify FLOW=marimo`. This opts into downloading packages and
 executing the checked-in Python example in the flow's temporary data directory.
 
+The notebook record retains LearnHarness's optional `forkOf` provenance when read or updated.
+LearnHarness transfer copies revision files and records without changing plugin settings or trust.
+
 ## How it works
 
 - **Local frames.** A plugin view can embed an HTTP server on `127.0.0.2`. This separate

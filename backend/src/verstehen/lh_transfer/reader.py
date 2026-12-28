@@ -7,7 +7,7 @@ from typing import NoReturn, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from verstehen.lh_import.records import (
+from verstehen.lh_transfer.records import (
     CHAT_VERSION,
     GRAPH_FORMAT_VERSION,
     ChainLine,
@@ -54,6 +54,7 @@ class LearnHarnessData:
     positions: PositionsFile | None = None
     ignored_entries: list[str] = field(default_factory=list)
     corrupt_lines: list[str] = field(default_factory=list)
+    refused_sessions: dict[str, str] = field(default_factory=dict)
 
 
 def describe(error: ValidationError) -> str:
@@ -167,7 +168,7 @@ def read_sources(path: Path) -> list[NotesSource]:
     ]
 
 
-def read_folder(folder: Path) -> LearnHarnessData:
+def read_folder(folder: Path, *, partial: bool = False) -> LearnHarnessData:
     """Read and validate a LearnHarness data folder; any unknown shape raises ImportRefused."""
     chats, jobs, graph = folder / "chats", folder / "jobs", folder / "graph"
     if not folder.is_dir() or not any(path.is_dir() for path in (chats, jobs, graph)):
@@ -176,8 +177,23 @@ def read_folder(folder: Path) -> LearnHarnessData:
         )
     data = LearnHarnessData()
     read_graph_format(graph)
-    data.chats = [read_chat(path) for path in sorted(chats.glob("*.json"))]
-    data.jobs = [read_job(path) for path in sorted(jobs.glob("*.json"))]
+    for path in sorted(chats.glob("*.json")):
+        try:
+            data.chats.append(read_chat(path))
+        except ImportRefused as error:
+            if not partial:
+                raise
+            data.refused_sessions[path.stem] = str(error)
+    for path in sorted(jobs.glob("*.json")):
+        try:
+            data.jobs.append(read_job(path))
+        except ImportRefused as error:
+            raw = read_json(path, f"jobs/{path.name}")
+            owner = raw.get("chatId") if isinstance(raw, dict) else None
+            if not partial or not isinstance(owner, str):
+                raise
+            data.refused_sessions[owner] = str(error)
+    data.chats = [chat for chat in data.chats if chat.id not in data.refused_sessions]
     corrupt = data.corrupt_lines
     data.nodes = read_jsonl(
         graph / "nodes.jsonl", "graph/nodes.jsonl", NodeLine, corrupt

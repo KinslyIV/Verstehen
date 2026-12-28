@@ -20,7 +20,7 @@ step and its open questions are in [status](status.md); how each area works is i
   picker, code-block and tool renderers, submission interceptors, learning-data reads, inference,
   managed agents, documents, action keyboard shortcuts, the action context's session snapshot, more `ctx.ui` widgets, LearnHarness's core plugins, server and Android) and flashcards.
 - **Excluded:** dictation (speech to text).
-- **LearnHarness data import** is a one-way command-line replace; see [store](architecture/store.md#importing-from-learnharness).
+- **LearnHarness transfer** is in desktop Settings: previewed additive import/export with explicit export-only Overwrite; see [store](architecture/store.md#learnharness-import-and-export).
 
 ## Done
 

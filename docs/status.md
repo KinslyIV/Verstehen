@@ -1,5 +1,10 @@
 # Status
 
+LearnHarness transfer: desktop Settings now previews import/export against LearnHarness 0.9.3,
+with additive matching, stable copies, explicit export-only Overwrite, backups and stale-preview
+checks. Notes and notebooks stay local while paired records and images use normal sync.
+See [storage](architecture/store.md#learnharness-import-and-export).
+
 > One page: where the project is, the next step, and open questions. History lives in git and the
 > PRs. Last update: 2026-12-27 (Codex idle stop, Marimo Visualizer, PDF area selection).
 

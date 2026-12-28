@@ -1617,6 +1617,57 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/files/learnharness/defaults': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Defaults */
+		get: operations['defaults_api_files_learnharness_defaults_get'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/learnharness/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Preview */
+		post: operations['preview_api_files_learnharness_preview_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/learnharness/apply': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Apply */
+		post: operations['apply_api_files_learnharness_apply_post'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/code/sessions': {
 		parameters: {
 			query?: never;
@@ -2504,6 +2555,31 @@ export interface components {
 		ApiError: {
 			/** Error */
 			error: string;
+		};
+		/** ApplyInput */
+		ApplyInput: {
+			/**
+			 * Direction
+			 * @enum {string}
+			 */
+			direction: 'import' | 'export';
+			/** Folder */
+			folder: string;
+			/** Fingerprint */
+			fingerprint: string;
+			/** Sessions */
+			sessions: string[];
+			/** Prompts */
+			prompts?: string[];
+			/** Overwrite */
+			overwrite?: {
+				[key: string]: string;
+			};
+			/**
+			 * Graph
+			 * @default true
+			 */
+			graph: boolean;
 		};
 		/** ApplyProposalInput */
 		ApplyProposalInput: {
@@ -3928,6 +4004,15 @@ export interface components {
 			/** Text */
 			text: string;
 		};
+		/** OverwriteCandidate */
+		OverwriteCandidate: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/** Messages */
+			messages: number;
+		};
 		/** PairInput */
 		PairInput: {
 			/** Code */
@@ -4152,6 +4237,29 @@ export interface components {
 			miss_class: ('cue' | 'discrimination' | 'execution' | 'careless' | 'structural') | null;
 			/** Targets */
 			targets: string[];
+		};
+		/** PreviewInput */
+		PreviewInput: {
+			/**
+			 * Direction
+			 * @enum {string}
+			 */
+			direction: 'import' | 'export';
+			/** Folder */
+			folder: string;
+		};
+		/** PromptChoice */
+		PromptChoice: {
+			/** Key */
+			key: string;
+			/** Incoming */
+			incoming: string;
+			/** Destination */
+			destination: string | null;
+			/** Enabled */
+			enabled: boolean;
+			/** Checked */
+			checked: boolean;
 		};
 		/** PromptSegment */
 		PromptSegment: {
@@ -4824,6 +4932,31 @@ export interface components {
 		SessionList: {
 			/** Sessions */
 			sessions: components['schemas']['SessionItem'][];
+		};
+		/** SessionMatch */
+		SessionMatch: {
+			/** Id */
+			id: string;
+			/** Title */
+			title: string;
+			/** Target Id */
+			target_id: string;
+			/** Target Title */
+			target_title: string;
+			/**
+			 * Action
+			 * @enum {string}
+			 */
+			action: 'new' | 'extend' | 'up-to-date' | 'ahead' | 'copy' | 'unavailable';
+			/**
+			 * Checked
+			 * @default true
+			 */
+			checked: boolean;
+			/** Reason */
+			reason?: string | null;
+			/** Overwrite Candidates */
+			overwrite_candidates?: components['schemas']['OverwriteCandidate'][];
 		};
 		/** SessionNotes */
 		SessionNotes: {
@@ -5615,6 +5748,38 @@ export interface components {
 			 * @default true
 			 */
 			pdf: boolean;
+		};
+		/** TransferDefaults */
+		TransferDefaults: {
+			/** Folder */
+			folder: string;
+		};
+		/** TransferPreview */
+		TransferPreview: {
+			/**
+			 * Direction
+			 * @enum {string}
+			 */
+			direction: 'import' | 'export';
+			/** Folder */
+			folder: string;
+			/** Fingerprint */
+			fingerprint: string;
+			/** Sessions */
+			sessions: components['schemas']['SessionMatch'][];
+			/** Prompts */
+			prompts: components['schemas']['PromptChoice'][];
+			/** Warnings */
+			warnings: string[];
+		};
+		/** TransferResult */
+		TransferResult: {
+			/** Backup Path */
+			backup_path: string;
+			/** Warnings */
+			warnings: string[];
+			/** Sessions */
+			sessions: number;
 		};
 		/** TreeEntry */
 		TreeEntry: {
@@ -12501,6 +12666,146 @@ export interface operations {
 					'application/json':
 						| components['schemas']['ModelsNotConfigured']
 						| components['schemas']['ModelUnavailable'];
+				};
+			};
+		};
+	};
+	defaults_api_files_learnharness_defaults_get: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TransferDefaults'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+		};
+	};
+	preview_api_files_learnharness_preview_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PreviewInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TransferPreview'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
+				};
+			};
+		};
+	};
+	apply_api_files_learnharness_apply_post: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ApplyInput'];
+			};
+		};
+		responses: {
+			/** @description Successful Response */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['TransferResult'];
+				};
+			};
+			/** @description Bad Request */
+			400: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Conflict */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ApiError'];
+				};
+			};
+			/** @description Validation Error */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['HTTPValidationError'];
 				};
 			};
 		};

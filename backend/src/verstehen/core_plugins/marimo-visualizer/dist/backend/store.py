@@ -42,6 +42,7 @@ class VisualizerRecord(CamelModel):
     route_slug: str
     created_at: str
     updated_at: str
+    fork_of: dict | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def safe_names(self) -> Self:
@@ -209,6 +210,7 @@ class Store:
                 revision=previous.revision + 1,
                 session_id=previous.session_id,
                 created_at=previous.created_at,
+                fork_of=previous.fork_of,
             )
 
     def check_base(self, current: VisualizerRecord, expected: int) -> None:
@@ -228,6 +230,7 @@ class Store:
         revision: int,
         session_id: str | None,
         created_at: str,
+        fork_of: dict | None = None,
     ) -> VisualizerRecord:
         route = f"{slug}-{key}-v{revision}"
         record = VisualizerRecord.model_validate(
@@ -243,6 +246,7 @@ class Store:
                 "routeSlug": route,
                 "createdAt": created_at,
                 "updatedAt": timestamp(),
+                "forkOf": fork_of,
             }
         )
         file = self.notebook_path(record.file)

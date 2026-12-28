@@ -2,6 +2,7 @@ import base64
 import binascii
 import json
 from hashlib import sha256
+from io import BytesIO
 from typing import Literal
 
 from pydantic import JsonValue, ValidationError
@@ -15,14 +16,14 @@ from verstehen.jobs.contracts import (
     VisualImage,
     VisualResult,
 )
-from verstehen.lh_import import records as lh
-from verstehen.lh_import.conversion import (
+from verstehen.lh_transfer import records as lh
+from verstehen.lh_transfer.conversion import (
     IMAGE_EXTENSIONS,
     ImageFile,
     timestamp_of,
     verstehen_provider,
 )
-from verstehen.lh_import.reader import ImportRefused, parse
+from verstehen.lh_transfer.reader import ImportRefused, parse
 from verstehen.store.entries import (
     AssistantEntry,
     Entry,
@@ -33,6 +34,7 @@ from verstehen.store.entries import (
     ToolCallPart,
     ToolResultEntry,
     UserEntry,
+    UserImage,
 )
 from verstehen.store.jobs import JobKind
 from verstehen.store.side_chats import SideExchange
@@ -243,6 +245,26 @@ class ChatEntries:
                 )
             self.store_image(data, IMAGE_EXTENSIONS[snapshot.mime_type])
 
+    def learner_image(self, block: lh.ImageBlock, where: str) -> UserImage:
+        from PIL import Image
+
+        decoded = decode_image(block, where)
+        if decoded is None:
+            raise ImportRefused(f"{where}: unsupported image format {block.mime_type}")
+        data, extension = decoded
+        with Image.open(BytesIO(data)) as picture:
+            width, height = picture.size
+            if extension not in ("png", "jpeg"):
+                output = BytesIO()
+                picture.convert("RGB").save(output, format="PNG")
+                data, extension = output.getvalue(), "png"
+        return UserImage(
+            sha256=self.store_image(data, extension),
+            extension=extension,
+            width=width,
+            height=height,
+        )
+
     def user(self, message: lh.UserMessage) -> UserEntry:
         content = message.content
         if isinstance(content, str):
@@ -251,11 +273,18 @@ class ChatEntries:
             text = "\n".join(
                 block.text for block in content if isinstance(block, lh.TextBlock)
             )
-            self.dropped_learner_images += sum(
-                isinstance(block, lh.ImageBlock) for block in content
-            )
+
         return UserEntry(
-            entry_id=message.id, created_at=timestamp_of(message.timestamp), text=text
+            entry_id=message.id,
+            created_at=timestamp_of(message.timestamp),
+            text=text,
+            images=[
+                self.learner_image(block, self.where(message))
+                for block in content
+                if isinstance(block, lh.ImageBlock)
+            ]
+            if isinstance(content, list)
+            else [],
         )
 
     def tool_result(self, message: lh.ToolResultMessage) -> ToolResultEntry:
@@ -313,14 +342,18 @@ class ChatEntries:
         return details
 
     def answer_details(self, details: dict, where: str) -> JsonValue:
-        for key in DROPPED_ANSWER_KEYS:
-            if key in details:
-                self.warn(f"the answer field {key} is not imported")
         renamed = {
             ANSWER_KEYS.get(key, key): value
             for key, value in details.items()
             if key not in DROPPED_ANSWER_KEYS
         }
+        if details.get("images"):
+            renamed["images"] = [
+                self.learner_image(
+                    parse(lh.ImageBlock, image, where), where
+                ).model_dump(mode="json")
+                for image in details["images"]
+            ]
         try:
             answer = QuestionAnswer.model_validate(renamed)
         except ValidationError as error:
@@ -497,11 +530,13 @@ class ChatEntries:
         self, message: lh.MarkerMessage, where: str
     ) -> JsonValue:
         thinking = parse(lh.PracticeThinkingDetails, message.details, where)
-        if thinking.images:
-            self.dropped_learner_images += len(thinking.images)
         return {
             "problem_call_id": thinking.problem_call_id,
             "text": thinking.text,
+            "images": [
+                self.learner_image(image, where).model_dump(mode="json")
+                for image in thinking.images or []
+            ],
         }
 
     def problem_dismissed_details(

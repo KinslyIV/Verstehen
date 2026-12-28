@@ -1265,3 +1265,18 @@ export async function getTerminalFontFile(
 	const response = await request(`/api/terminal/font-file?${query}`);
 	return response.arrayBuffer();
 }
+
+export type TransferPreview = components['schemas']['TransferPreview'];
+export type TransferInput = components['schemas']['PreviewInput'];
+export type TransferApply = components['schemas']['ApplyInput'];
+export type TransferResult = components['schemas']['TransferResult'];
+
+export function getLearnHarnessDefaults(): Promise<components['schemas']['TransferDefaults']> {
+	return requestJson('/api/files/learnharness/defaults');
+}
+export function previewLearnHarness(body: TransferInput): Promise<TransferPreview> {
+	return requestJson('/api/files/learnharness/preview', { method: 'POST', json: body });
+}
+export function applyLearnHarness(body: TransferApply): Promise<TransferResult> {
+	return requestJson('/api/files/learnharness/apply', { method: 'POST', json: body });
+}
