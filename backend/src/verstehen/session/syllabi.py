@@ -1181,7 +1181,12 @@ class SyllabusService:
 
     async def _refresh_done_block(self, folder_id: str, block_id: str) -> None:
         try:
-            await self._extract_lessons(folder_id, block_id)
+            syllabus = await self.syllabi_store.get(folder_id)
+            blocks = syllabus.blocks if syllabus else []
+            block = next((b for b in blocks if b.id == block_id), None)
+            if block is None or block.status != "done":
+                return
+            await self._extract_lessons(block.session_ids)
             await self._refresh_coverage(folder_id, block_id, with_prerequisites=False)
         except Exception as error:
             logger.warning(
@@ -1191,10 +1196,8 @@ class SyllabusService:
                 type(error).__name__,
             )
 
-    async def _extract_lessons(self, folder_id: str, block_id: str) -> None:
-        syllabus = await self.syllabi_store.get(folder_id)
-        blocks = syllabus.blocks if syllabus else []
-        for session_id in next((b.session_ids for b in blocks if b.id == block_id), []):
+    async def _extract_lessons(self, session_ids: Sequence[str]) -> None:
+        for session_id in session_ids:
             session = await self.sessions_store.get(session_id)
             if session is None or session.kind != "teach":
                 continue

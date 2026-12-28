@@ -691,6 +691,26 @@ def test_teacher_marking_done_refreshes_after_the_turn_and_its_extraction(
     asyncio.run(scenario())
 
 
+def test_a_block_that_was_not_saved_as_done_is_not_refreshed(tmp_path: Path):
+    async def scenario():
+        requests: list[str] = []
+        async with _seed_folder_app(tmp_path) as (app, _, _):
+            service = app.state.syllabus_service
+            lesson = await _seed_lesson(app)
+            await SyllabiStore(app.state.database).save(
+                FOLDER, _one_block(session_ids=[lesson.id])
+            )
+            _install_model(service, _assessments(requests))
+            service.extraction_service.extract_remaining = AsyncMock()
+
+            service.refresh_done_block(FOLDER, "target")
+            await _refreshed(service)
+            service.extraction_service.extract_remaining.assert_not_awaited()
+            assert requests == []
+
+    asyncio.run(scenario())
+
+
 def test_learner_marking_done_refreshes_only_on_the_transition(tmp_path: Path):
     async def scenario():
         requests: list[str] = []
