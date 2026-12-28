@@ -237,6 +237,22 @@ def export_entry(entry: Entry, images: dict[str, ImageFile]) -> lh.Message:
     )
 
 
+def picture_digest(entry: Entry) -> str | None:
+    """The saved picture an entry shows or annotates, if any."""
+    if isinstance(entry, ToolResultEntry) and entry.tool_name == "show_image":
+        details, key = entry.details, "sha256"
+    elif isinstance(entry, MarkerEntry) and entry.marker_type == "subagent-steer":
+        result = (
+            entry.details.get("result") if isinstance(entry.details, dict) else None
+        )
+        details = result.get("image") if isinstance(result, dict) else None
+        key = "snapshot_id"
+    else:
+        return None
+    digest = details.get(key) if isinstance(details, dict) else None
+    return digest if isinstance(digest, str) else None
+
+
 def export_session(
     item: SessionContents, contents: StoreContents, images: dict[str, ImageFile]
 ) -> lh.ChatRecord:
@@ -256,15 +272,10 @@ def export_session(
         ):
             tree = lh.PlanTree.model_validate(message.details["tree"])
     snapshots = {}
+    # Shown and annotated pictures need the session snapshot lookup; attached ones are inline.
+    pictured = {picture_digest(entry) for entry in item.entries}
     for digest, image in images.items():
-        # Only shown images need the session snapshot lookup; attached images are inline.
-        if any(
-            isinstance(entry, ToolResultEntry)
-            and entry.tool_name == "show_image"
-            and isinstance(entry.details, dict)
-            and entry.details.get("sha256") == digest
-            for entry in item.entries
-        ):
+        if digest in pictured:
             from io import BytesIO
 
             from PIL import Image
@@ -472,18 +483,21 @@ def load_images(contents: StoreContents, root: Path) -> dict[str, ImageFile]:
                 safe_path(path)
                 if path.is_file():
                     images[image.sha256] = ImageFile(path.read_bytes(), image.extension)
+            digests: set[JsonValue] = {picture_digest(entry)}
             if isinstance(entry, ToolResultEntry) and isinstance(entry.details, dict):
                 raw = entry.details.get("image", entry.details)
-                if (
-                    isinstance(raw, dict)
-                    and isinstance(raw.get("sha256"), str)
-                    and re.fullmatch(r"[0-9a-f]{64}", raw["sha256"])
+                if isinstance(raw, dict):
+                    digests.add(raw.get("sha256"))
+            for digest in digests:
+                if not isinstance(digest, str) or not re.fullmatch(
+                    r"[0-9a-f]{64}", digest
                 ):
-                    for ext in ("png", "jpeg", "gif", "webp"):
-                        path = root / "images" / f"{raw['sha256']}.{ext}"
-                        safe_path(path)
-                        if path.is_file():
-                            images[raw["sha256"]] = ImageFile(path.read_bytes(), ext)
+                    continue
+                for ext in ("png", "jpeg", "gif", "webp"):
+                    path = root / "images" / f"{digest}.{ext}"
+                    safe_path(path)
+                    if path.is_file():
+                        images[digest] = ImageFile(path.read_bytes(), ext)
     return images
 
 

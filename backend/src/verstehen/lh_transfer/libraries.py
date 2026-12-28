@@ -17,6 +17,7 @@ from verstehen.lh_transfer.export import (
 from verstehen.lh_transfer.matching import OwnedId, SessionHistory
 from verstehen.lh_transfer.merge import collect_ids
 from verstehen.lh_transfer.models import Library, LocalSnapshot
+from verstehen.lh_transfer.readable import readable_chat, readable_job
 from verstehen.lh_transfer.reader import ImportRefused, LearnHarnessData
 from verstehen.store.entries import Entry, ToolCallPart, ToolResultEntry
 from verstehen.store.transfer import SessionContents
@@ -233,4 +234,10 @@ def read_lh(folder: Path, *, importing: bool) -> LearnHarnessData:
     present = any((folder / name).is_dir() for name in ("chats", "jobs", "graph"))
     if importing and not present:
         raise ValueError("This is not a LearnHarness data folder.")
-    return reader.read_folder(folder, partial=True) if present else LearnHarnessData()
+    if not present:
+        return LearnHarnessData()
+    data = reader.read_folder(folder, partial=True)
+    if importing:
+        data.chats = [readable_chat(chat) for chat in data.chats]
+        data.jobs = [readable_job(job) for job in data.jobs]
+    return data

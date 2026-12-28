@@ -15,6 +15,7 @@ from verstehen.lh_transfer.models import (
     TransferCounts,
 )
 from verstehen.lh_transfer.paths import json_bytes, validate_id, validate_ids
+from verstehen.lh_transfer.readable import readable_chat, readable_job
 from verstehen.store.entries import ENTRY, Entry
 from verstehen.store.jobs import JobRecord
 from verstehen.store.sessions import Session
@@ -250,6 +251,25 @@ def count_sessions(
     return counts
 
 
+def repair_exported_chats(prepared: PreparedTransfer, changes: FileChanges) -> int:
+    """Rewrite the chats an older export left unreadable; returns how many it repaired."""
+    repaired = 0
+    for chat in prepared.lh_data.chats:
+        path = prepared.folder / "chats" / f"{chat.id}.json"
+        data = json_bytes(readable_chat(chat))
+        if data == json_bytes(chat) or changes.writes.get(path, data) is None:
+            continue
+        repaired += 1
+        if path not in changes.writes:
+            changes.put(path, data)
+    for job in prepared.lh_data.jobs:
+        path = prepared.folder / "jobs" / f"{job.id}.json"
+        data = json_bytes(readable_job(job))
+        if data != json_bytes(job) and path not in changes.writes:
+            changes.put(path, data)
+    return repaired
+
+
 def write_export_chat(
     prepared: PreparedTransfer, transfer: SessionTransfer, changes: FileChanges
 ) -> None:
@@ -266,12 +286,9 @@ def write_export_chat(
             f"{transfer.chat.title}: the write would replace another LearnHarness chat."
         )
     previous = prepared.destination.chats.get(transfer.chat.id)
-    if (
-        transfer.replacement
-        or previous is None
-        or json_bytes(previous) != json_bytes(transfer.chat)
-    ):
-        changes.put(target, json_bytes(transfer.chat))
+    data = json_bytes(readable_chat(transfer.chat))
+    if transfer.replacement or previous is None or json_bytes(previous) != data:
+        changes.put(target, data)
 
 
 def write_export_jobs(
@@ -282,9 +299,10 @@ def write_export_jobs(
     linked = {job.tool_call_id for job in saved}
     for job in transfer.jobs:
         validate_id(job.id)
+        data = json_bytes(readable_job(job))
         path = prepared.folder / "jobs" / f"{job.id}.json"
         if path in changes.writes:
-            if changes.writes[path] not in (None, json_bytes(job)):
+            if changes.writes[path] not in (None, data):
                 raise ValueError(f"Two sessions would write the job {job.id}.")
         elif path.exists():
             owners = prepared.destination.job_owners.get(job.id, set())
@@ -293,7 +311,7 @@ def write_export_jobs(
                     f"The write would replace another chat's job {job.id}."
                 )
             continue
-        changes.put(path, json_bytes(job))
+        changes.put(path, data)
 
 
 def write_export_sessions(

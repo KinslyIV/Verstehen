@@ -1113,6 +1113,11 @@ stale grade.
 - **A notebook keeps its owning session.** A newer revision updates an existing record without
   moving it to the incoming session. Alternative: take the incoming session. Consequence: a shared
   notebook coming back does not leave the Verstehen session that made it.
+- **An export repairs what older exports wrote wrongly.** Verstehen keeps tool arguments as the
+  provider's JSON text, editor blank lines as `<br />`, and job attempts; LearnHarness reads only
+  argument objects and shows the breaks as text. Every export writes its shape, and also rewrites
+  chats and jobs already in the folder, selected or not, that still have ours (backed up and named
+  in the preview). Consequence: only the encoding changes, never which messages exist.
 - **Exported jobs are found again by tool call.** An ordinary export reuses the job id LearnHarness
   already has for that chat and tool call, even when the execution became shared or stopped being
   shared. Alternative: derive the id afresh. Consequence: a chat never holds two job files for one
