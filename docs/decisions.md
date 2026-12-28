@@ -1136,8 +1136,12 @@ stale grade.
 - **An export repairs what older exports wrote wrongly.** Verstehen keeps tool arguments as the
   provider's JSON text, editor blank lines as `<br />`, and job attempts; LearnHarness reads only
   argument objects and shows the breaks as text. Every export writes its shape, and also rewrites
-  chats and jobs already in the folder, selected or not, that still have ours (backed up and named
-  in the preview). Consequence: only the encoding changes, never which messages exist.
+  chats and jobs already in the folder, selected or not, that still have our argument text or job
+  fields (backed up and named in the preview). Breaks go only from text the learner typed, never
+  from code. Consequence: chats LearnHarness wrote itself are never rewritten by the repair.
+- **Notes compare as the Notes editor repairs them.** Blank-line `<br />`, image links and line
+  endings do not make two notes differ; code is compared literally. Alternative: compare raw text.
+  Consequence: opening an imported note does not make the next import add another copy.
 - **Exported jobs are found again by tool call.** An ordinary export reuses the job id LearnHarness
   already has for that chat and tool call, even when the execution became shared or stopped being
   shared. Alternative: derive the id afresh. Consequence: a chat never holds two job files for one

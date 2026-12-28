@@ -1,10 +1,47 @@
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import unquote
 
 from verstehen.lh_transfer.backup import FileChanges, safe_path
+from verstehen.lh_transfer.readable import lines_with_code
 
 if TYPE_CHECKING:
     from verstehen.lh_transfer.models import PreparedTransfer, SessionTransfer
+
+
+EMPTY_LINE = re.compile(r"^([ \t>]*)<br />[ \t]*$")
+EMPTY_CELL = re.compile(r"\|[ \t]*(?:<br />)?[ \t]*(?=\|)")
+NOTE_IMAGE = re.compile(
+    r"!\[([^\]]*)\]\(([^()\s]*\.assets/\d{8}-\d{6}-[0-9a-f]{6}-[^()\s]*)"
+)
+
+
+def comparable_image(match: re.Match[str]) -> str:
+    alt = "" if match[1] == "1.00" else match[1]
+    return f"![{alt}]({unquote(match[2]).replace('\\$', '$')}"
+
+
+def comparable_note(text: str) -> str:
+    """The note as it reads after the Notes editor's repair (`repair-note.ts`), to compare."""
+    lines: list[str] = []
+    for line, code in lines_with_code(text.removeprefix("\ufeff")):
+        line = line.rstrip("\r\n")
+        if not code:
+            line = EMPTY_LINE.sub(r"\1", line).rstrip()
+            line = NOTE_IMAGE.sub(comparable_image, EMPTY_CELL.sub("|", line))
+            blank = not line.strip(" \t>")
+            if blank and line == (lines[-1] if lines else ""):
+                continue
+        lines.append(line)
+    return "\n".join(lines).rstrip()
+
+
+def continues(longer: str, shorter: str) -> bool:
+    """Whether a note only adds to another, ignoring what the Notes editor repairs."""
+    return longer.startswith(shorter) or comparable_note(longer).startswith(
+        comparable_note(shorter)
+    )
 
 
 def joined_notes(paths: list[str]) -> str | None:
@@ -42,9 +79,9 @@ def plan_note(
     original = path
     index = 1
     while (old := planned_text(changes, path)) is not None:
-        if old.startswith(text):
+        if continues(old, text):
             return path
-        if text.startswith(old):
+        if continues(text, old):
             break
         if not importing:
             warnings.append(
@@ -113,8 +150,8 @@ def plan_session_notes(
                     changes.put(old, previous.encode())
                     if text is None:
                         text = previous
-                    elif not text.startswith(previous):
-                        if not previous.startswith(text):
+                    elif not continues(text, previous):
+                        if not continues(previous, text):
                             warnings.append(
                                 f"{transfer.chat.title}: destination note differs; LearnHarness text is kept."
                             )

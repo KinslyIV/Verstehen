@@ -181,7 +181,8 @@ Desktop Settings → LearnHarness uses `POST /api/files/learnharness/preview` an
 files without touching auth or credentials. `entries.py` and `convert.py` retain the import
 conversion; `export.py` reverses it with one native message per entry. `readable.py` puts an exported
 chat in the shape LearnHarness can show (argument objects, no `<br />` lines, no internal job
-fields); every export also repairs chats and jobs an older export left without it, and import accepts them. Unsupported sessions are
+fields); every export also repairs chats and jobs that an older export left without it, recognised by argument text
+or job internals, and import accepts them. Other LearnHarness chats stay byte for byte. Unsupported sessions are
 unavailable individually. Chat and Code cannot be exported.
 
 `models.py` holds the typed prepared-transfer snapshot, per-side conversion caches and public
