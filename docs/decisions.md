@@ -1102,9 +1102,21 @@ stale grade.
   first restore failure. Consequence: an untouched file is never spuriously restored, and recovery
   evidence remains available when one destination is unwritable.
 - **One source writes each destination.** Same id wins, then up to date, longest common prefix and
-  listing order. Identical sources share an up-to-date session and write nothing, so their notes
-  stay behind. Alternative: let both write. Consequence: a fork never merges into or replaces the
-  original's tail.
+  listing order. Identical sources share an up-to-date session: they never write its chat or jobs,
+  but add their notebooks and note under the normal rules, after the writer's. Alternative: let
+  both write. Consequence: a fork never merges into or replaces the original's tail; a note or
+  notebook that conflicts stays behind with a warning, and the row still counts as unchanged.
+- **A notebook keeps its owning session.** A newer revision updates an existing record without
+  moving it to the incoming session. Alternative: take the incoming session. Consequence: a shared
+  notebook coming back does not leave the Verstehen session that made it.
+- **Exported jobs are found again by tool call.** An ordinary export reuses the job id LearnHarness
+  already has for that chat and tool call, even when the execution became shared or stopped being
+  shared. Alternative: derive the id afresh. Consequence: a chat never holds two job files for one
+  call, which a later import would refuse.
+- **A written session takes folder and checkpoint only from its own source.** An unselected session
+  whose id is the destination's lends neither; with no folder the destination keeps its own.
+  Alternative: match records by id alone. Consequence: an unticked original never files or
+  checkpoints the chat its fork extends.
 - **Unreadable chats and taken job ids are reserved.** A session matching an unreadable chat is
   unavailable; a new one whose job id is taken becomes a copy. Alternative: treat the id as free or
   skip the job. Consequence: the user fixes or removes that chat in LearnHarness to transfer.

@@ -121,7 +121,7 @@ def plan_notebooks(
     exporting: bool,
 ) -> None:
     records, files = read_notebooks(source)
-    selected = [r for r in records if r.session_id in session_map]
+    selected = [r for id in session_map for r in records if r.session_id == id]
     if not selected:
         return
     if (
@@ -169,7 +169,10 @@ def plan_notebooks(
         for name, data in revision_files.items():
             if name not in target_files:
                 changes.put(plugin_root(destination) / "notebooks" / name, data)
+                target_files[name] = data
         if current is None or incoming.revision > current.revision:
+            if current is not None:
+                incoming.session_id = current.session_id
             by_id[new_id] = incoming
             changed = True
     if changed:
@@ -224,7 +227,7 @@ def plan_transfer_notebooks(
         if transfer.plan.new_copy:
             mapping[record.id] = derived_id(transfer.chat.id, record.id)[:16]
         else:
-            existing = next(
+            existing = min(
                 (
                     other
                     for other in destination
@@ -235,7 +238,8 @@ def plan_transfer_notebooks(
                         or derived_id(transfer.chat.id, record.id)[:16] == other.id
                     )
                 ),
-                None,
+                key=lambda other: other.id != record.id,
+                default=None,
             )
             if existing is not None:
                 mapping[record.id] = existing.id

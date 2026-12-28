@@ -195,7 +195,9 @@ and references map onto the destination's ids; new messages keep theirs. `sessio
 mapping and counts actual session changes. Native histories are checked inside the write transaction.
 Running jobs on either side block an extension, and destination jobs are rechecked before writing.
 Planning gives each destination one writing source (same id, then up to date, then longest prefix,
-then listing order); the others move on, become copies or, if identical, write nothing. Unreadable
+then listing order); the others move on, become copies or, if identical, share it: they write no
+chat or jobs, only their notebooks and notes, planned after the writer's. Jobs keep the id the
+destination already uses for their tool call, in both directions. Unreadable
 LearnHarness chats and other sessions' job ids are reserved, and `sessions.py` refuses to replace
 any chat file but the planned extend or named overwrite target.
 
@@ -222,7 +224,8 @@ Markdown notes for export; imports open a note in My notes. A text extension may
 conflicting imported text gets a separate file and conflicting exported text stays behind.
 `notebooks.py` transfers Marimo records and revision files without settings or trust; differing
 shared revisions preserve the destination notebook. Required `sessionId: null` remains explicit,
-optional absent fork provenance stays absent, and the complete serialized index is validated. Copies get independent notebook ids. Shared
+optional absent fork provenance stays absent, an existing record keeps its session, and the
+complete serialized index is validated. Copies get independent notebook ids. Shared
 prompt overrides are selected separately; differing destination text starts unchecked. Only keys
 shipped by both apps are offered. LearnHarness switches are nested under `agent.prompts` in JSON;
 Verstehen's SQLite key remains the literal `agent.prompts`. Other settings and the file version stay

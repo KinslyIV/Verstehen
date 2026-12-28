@@ -76,6 +76,12 @@ def remap_provenance(
     """Move each record once, by the source session it came from, to its target."""
     graph = prepared.source.graph.model_copy(deep=True)
     moved = {transfer.source_id: transfer for transfer in transfers}
+    targets = {transfer.chat.id for transfer in transfers}
+    graph.checkpoints = [
+        row
+        for row in graph.checkpoints
+        if row.session_id in moved or row.session_id not in targets
+    ]
     for line in [*graph.nodes, *graph.chains]:
         for point in line.provenance:
             if transfer := moved.get(point.session_id):
@@ -97,10 +103,12 @@ def remap_provenance(
             row.session_id = transfer.chat.id
     placements = graph.organization.placements
     carried = {
-        transfer.chat.id: placements.pop(sid)
+        transfer.chat.id: placements[sid]
         for sid, transfer in moved.items()
         if sid in placements
     }
+    for id in moved.keys() | targets:
+        placements.pop(id, None)
     placements.update(carried)
     return graph
 

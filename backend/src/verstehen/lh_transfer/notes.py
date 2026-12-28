@@ -21,16 +21,30 @@ def joined_notes(paths: list[str]) -> str | None:
     return "\n\n".join(f"# {name}\n\n{text}" for name, text in notes)
 
 
-def plan_note(
-    changes: FileChanges, path: Path, text: str, *, importing: bool, warnings: list[str]
-) -> Path:
+def planned_text(changes: FileChanges, path: Path) -> str | None:
+    """A note as this transfer will leave it, so far."""
     safe_path(path)
-    old = path.read_text() if path.exists() else None
+    if path in changes.writes:
+        data = changes.writes[path]
+        return None if data is None else data.decode()
+    return path.read_text() if path.exists() else None
+
+
+def plan_note(
+    changes: FileChanges,
+    path: Path,
+    text: str,
+    title: str,
+    *,
+    importing: bool,
+    warnings: list[str],
+) -> Path:
+    old = planned_text(changes, path)
     if old is not None and not text.startswith(old):
         if old.startswith(text):
             return path
         warnings.append(
-            f"{path.name}: destination note differs; "
+            f"{title}: destination note differs; "
             + (
                 "a new note will be opened."
                 if importing
@@ -41,14 +55,13 @@ def plan_note(
             return path
         index = 2
         candidate = path.with_name(f"{path.stem}-{index}.md")
-        while candidate.exists():
-            safe_path(candidate)
-            if candidate.read_text() == text:
+        while (saved := planned_text(changes, candidate)) is not None:
+            if saved == text:
                 return candidate
             index += 1
             candidate = path.with_name(f"{path.stem}-{index}.md")
         path = candidate
-    if not path.exists() or path.read_text() != text:
+    if planned_text(changes, path) != text:
         changes.put(path, text.encode())
     return path
 
@@ -74,9 +87,9 @@ def plan_session_notes(
     transfers: list["SessionTransfer"],
     changes: FileChanges,
     warnings: list[str],
-) -> dict[str, Path]:
+) -> dict[str, list[Path]]:
     importing = prepared.request.direction == "import"
-    paths = {}
+    paths: dict[str, list[Path]] = {}
     for transfer in transfers:
         text = (
             prepared.lh_notes.get(transfer.source_id)
@@ -111,7 +124,13 @@ def plan_session_notes(
                             )
                         text = previous
         if text is not None:
-            paths[transfer.chat.id] = plan_note(
-                changes, path, text, importing=importing, warnings=warnings
+            saved = plan_note(
+                changes,
+                path,
+                text,
+                prepared.plans[transfer.source_id].row.title,
+                importing=importing,
+                warnings=warnings,
             )
+            paths.setdefault(transfer.chat.id, []).append(saved)
     return paths

@@ -210,8 +210,11 @@ async def record_prompt(connection: Connection, key: str, content: str) -> None:
     )
 
 
-async def append_note_paths(connection: Connection, paths: dict[str, Path]) -> None:
-    for sid, path in paths.items():
+async def append_note_paths(
+    connection: Connection, paths: dict[str, list[Path]]
+) -> None:
+    """Open each session's imported notes, showing the first one."""
+    for sid, added in paths.items():
         rows = list(
             await connection.execute_fetchall(
                 "SELECT state FROM session_notes WHERE session_id=?", (sid,)
@@ -222,9 +225,10 @@ async def append_note_paths(connection: Connection, paths: dict[str, Path]) -> N
             if rows
             else SessionNotesState()
         )
-        if str(path) not in state.paths:
-            state.paths.append(str(path))
-        state.active_path = str(path)
+        for path in added:
+            if str(path) not in state.paths:
+                state.paths.append(str(path))
+        state.active_path = str(added[0])
         await connection.execute(
             "INSERT INTO session_notes (session_id,state,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(session_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at",
             (sid, state.model_dump_json()),

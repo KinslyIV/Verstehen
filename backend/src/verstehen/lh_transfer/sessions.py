@@ -110,22 +110,23 @@ def imported_contents(
 
 def reuse_job_links(
     prepared: PreparedTransfer,
-    chat: lh.ChatRecord,
-    jobs: list[lh.JobRecord],
+    source_id: str,
+    target_id: str,
     mapping: dict[str, str],
 ) -> dict[str, str]:
-    destination = prepared.destination.imported.get(chat.id)
-    if destination is None:
-        return mapping
+    """Give incoming jobs the ids the destination already uses for their tool calls."""
+    if prepared.request.direction == "import":
+        item = prepared.destination.imported.get(target_id)
+        saved = item.jobs if item else []
+    else:
+        saved = [job for job in prepared.lh_data.jobs if job.chat_id == target_id]
+    calls = {job.tool_call_id: job.id for job in saved}
     links = {
-        job.id: saved.id
-        for job in jobs
-        for saved in destination.jobs
-        if job.tool_call_id == saved.tool_call_id
+        job.id: calls[call]
+        for job in prepared.source.jobs.get(source_id, [])
+        if (call := mapping.get(job.tool_call_id, job.tool_call_id)) in calls
     }
-    updated = {id: links.get(target, target) for id, target in mapping.items()}
-    updated.update(links)
-    return updated
+    return {**mapping, **links}
 
 
 def transfer_session(
@@ -139,9 +140,11 @@ def transfer_session(
     row = plan.row
     if row.action == "unavailable":
         raise ValueError(f"{row.title}: {row.reason}")
-    if replacement is None and not plan.writes:
+    if replacement is None and row.action == "ahead":
         return None
     mapping = dict(plan.id_map)
+    if replacement is None:
+        mapping = reuse_job_links(prepared, row.id, row.target_id, mapping)
     source = prepared.source.chats[row.id]
     chat = lh.ChatRecord.model_validate(
         remap(source.model_dump(mode="json", by_alias=True), mapping)
@@ -154,19 +157,6 @@ def transfer_session(
         )
         for job in prepared.source.jobs.get(row.id, [])
     ]
-    if prepared.request.direction == "import":
-        mapping = reuse_job_links(prepared, chat, jobs, mapping)
-        chat = lh.ChatRecord.model_validate(
-            remap(source.model_dump(mode="json", by_alias=True), mapping)
-        )
-        chat.id = row.target_id
-        chat.title = row.target_title
-        jobs = [
-            lh.JobRecord.model_validate(
-                remap(job.model_dump(mode="json", by_alias=True), mapping)
-            )
-            for job in prepared.source.jobs.get(row.id, [])
-        ]
     entries = remapped_entries(prepared.source.entries.get(row.id, []), mapping)
     contents = (
         imported_contents(prepared, row.id, mapping, chat.title)
@@ -192,6 +182,7 @@ def transfer_session(
 def select_sessions(
     prepared: PreparedTransfer, body: ApplyInput
 ) -> list[SessionTransfer]:
+    """Every selected row that brings something: writers first, then sharing rows."""
     transfers = []
     for id in body.sessions:
         transfer = transfer_session(
@@ -199,7 +190,7 @@ def select_sessions(
         )
         if transfer is not None:
             transfers.append(transfer)
-    return transfers
+    return sorted(transfers, key=lambda transfer: transfer.plan.shares)
 
 
 def auxiliary_additions(prepared: PreparedTransfer, transfer: SessionTransfer) -> bool:

@@ -41,7 +41,7 @@ from verstehen.store.transfer import StoreContents
 class PreparedWrites:
     changes: FileChanges
     contents: StoreContents | None
-    notes: dict[str, Path]
+    notes: dict[str, list[Path]]
     counts: TransferCounts
     warnings: list[str]
     prompts: dict[str, bool]
@@ -208,11 +208,12 @@ def validate_selection(prepared: PreparedTransfer, body: ApplyInput) -> None:
 
 def build_writes(prepared: PreparedTransfer, body: ApplyInput) -> PreparedWrites:
     validate_selection(prepared, body)
-    transfers = select_sessions(prepared, body)
+    selected = select_sessions(prepared, body)
     changes = FileChanges()
     warnings = list(prepared.preview.warnings)
-    notes = plan_session_notes(prepared, transfers, changes, warnings)
-    plan_transfer_notebooks(prepared, transfers, changes, warnings)
+    notes = plan_session_notes(prepared, selected, changes, warnings)
+    plan_transfer_notebooks(prepared, selected, changes, warnings)
+    transfers = [transfer for transfer in selected if not transfer.plan.shares]
     graph = transfer_graph(prepared, transfers, include_graph=body.graph)
     counts = count_sessions(prepared, body, transfers)
     contents = None

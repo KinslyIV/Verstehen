@@ -77,10 +77,11 @@ class SessionPlan:
     id_map: dict[str, str] = field(default_factory=dict)
     new_copy: bool = False
     shares: bool = False
-    """Identical to a destination that another source claims, so this one writes nothing."""
+    """Identical to a destination another source claims: brings only its note and notebooks."""
 
     @property
     def writes(self) -> bool:
+        """Whether this row writes the destination's chat and jobs."""
         return self.row.action != "ahead" and not self.shares
 
 

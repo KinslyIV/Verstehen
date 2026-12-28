@@ -24,7 +24,12 @@ from verstehen.lh_transfer.merge import copy_chat
 from verstehen.lh_transfer.preparation import validate_selection
 from verstehen.lh_transfer.reader import read_folder
 from verstehen.lh_transfer.service import ApplyInput, PreviewInput, StalePreview
-from verstehen.store.entries import EntriesStore, UserEntry, UserImage
+from verstehen.store.entries import (
+    EntriesStore,
+    ToolResultEntry,
+    UserEntry,
+    UserImage,
+)
 from verstehen.store.graph import (
     GraphNode,
     GraphStore,
@@ -1310,5 +1315,352 @@ def test_overwrite_keeps_the_replaced_folder_unless_verstehen_places_the_session
                 graph=graph,
             )
             assert lh_folder_of(folder, "session") == ("Mine" if placed else "Old")
+
+    asyncio.run(scenario())
+
+
+async def share_job(service, session_id: str, job_id: str, call: str) -> None:
+    """Link one job execution to a second session, as a sync conflict copy does."""
+    async with service.database.transaction() as connection:
+        await connection.execute(
+            "INSERT INTO session_jobs (id,session_id,job_id,tool_call_id) VALUES (?,?,?,?)",
+            (f"{session_id}:{job_id}", session_id, job_id, call),
+        )
+
+
+@pytest.mark.parametrize("destination", ["same id", "copy", "deleted copy"])
+def test_export_reuses_the_job_file_after_the_execution_becomes_shared(
+    tmp_path, destination
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat(("a", "native")))
+            jobs = JobsStore(service.database)
+            job = await jobs.create("session", "research", "call", {"question": "Q"})
+            await jobs.update(
+                job.id,
+                JobPatch(
+                    status="done",
+                    activity="finished",
+                    result={"brief": "B", "sources": []},
+                ),
+            )
+            if destination != "same id":
+                save_chat(folder, chat(("a", "original")))
+            first, _ = await apply(service, folder, "export")
+            target = first.sessions[0].target_id
+            [exported] = read_folder(folder).jobs
+            if destination == "deleted copy":
+                (folder / "chats" / f"{target}.json").unlink()
+            await seed(service, chat(("s",), id="fork", title="Fork"))
+            await share_job(service, "fork", job.id, "call")
+            await EntriesStore(service.database).append(
+                "session",
+                [
+                    ToolResultEntry(
+                        entry_id="delivered",
+                        tool_call_id="call",
+                        tool_name="research",
+                        text="B",
+                        details={"job_id": job.id},
+                    )
+                ],
+            )
+            await apply(service, folder, "export", selected=["session"])
+            saved = read_folder(folder)
+            assert [(j.id, j.tool_call_id) for j in saved.jobs] == [
+                (exported.id, exported.tool_call_id)
+            ]
+            record = next(c for c in saved.chats if c.id == target)
+            delivered = record.messages[-1]
+            assert isinstance(delivered, lh.ToolResultMessage)
+            assert delivered.details == {"jobId": exported.id}
+        (tmp_path / "fresh").mkdir()
+        async with transfer(tmp_path / "fresh") as (other, _):
+            await apply(other, folder, "import")
+            assert [j.id for j in await JobsStore(other.database).list(target)] == [
+                exported.id
+            ]
+
+    asyncio.run(scenario())
+
+
+def write_notebooks(root: Path, *notebooks: tuple[str, str, list[str]]) -> None:
+    """Save (id, session id, code of each revision) as one plugin index."""
+    directory = root / "plugins" / "marimo-visualizer" / "data"
+    (directory / "notebooks").mkdir(parents=True, exist_ok=True)
+    items = []
+    for id, session, revisions in notebooks:
+        for number, code in enumerate(revisions, 1):
+            (directory / "notebooks" / f"demo-{id}-v{number}.py").write_text(code)
+        route = f"demo-{id}-v{len(revisions)}"
+        items.append(
+            {
+                "id": id,
+                "revision": len(revisions),
+                "slug": "demo",
+                "title": "Demo",
+                "summary": "Summary",
+                "sessionId": session,
+                "packages": [],
+                "file": f"{route}.py",
+                "routeSlug": route,
+                "createdAt": NOW,
+                "updatedAt": NOW,
+            }
+        )
+    (directory / "visualizers.json").write_text(
+        json.dumps({"version": 1, "items": items})
+    )
+
+
+def notebooks_of(root: Path) -> dict[str, tuple[str, int]]:
+    index = root / "plugins" / "marimo-visualizer" / "data" / "visualizers.json"
+    if not index.exists():
+        return {}
+    return {
+        item["id"]: (item["sessionId"], item["revision"])
+        for item in json.loads(index.read_text())["items"]
+    }
+
+
+def notebook_code(root: Path, id: str, revision: int) -> str:
+    directory = root / "plugins" / "marimo-visualizer" / "data" / "notebooks"
+    return (directory / f"demo-{id}-v{revision}.py").read_text()
+
+
+def differences(warnings: list[str]) -> list[str]:
+    return [warning for warning in warnings if "differ" in warning]
+
+
+def lh_note(folder: Path, sid: str) -> Path:
+    return folder / "core-plugin-data" / "session-notes" / f"{sid}.md"
+
+
+async def identical_pair(service, folder, direction, notes: dict[str, str]):
+    """A `session` and its identical fork as sources; the destination holds `session`."""
+    sources = [chat(("a",)), copy_of(chat(("a",)), "empty")]
+    fork = sources[1].id
+    manifest = folder / "plugins" / "marimo-visualizer" / "dist" / "manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("{}")
+    for record in sources:
+        if direction == "import":
+            save_chat(folder, record)
+        else:
+            await seed(service, record)
+    if direction == "import":
+        await seed(service, chat(("a",)))
+    else:
+        save_chat(folder, chat(("a",)))
+    for name, text in notes.items():
+        sid = fork if name == "fork" else "session"
+        if direction == "import":
+            path = lh_note(folder, sid)
+        else:
+            path = service.data_dir / "notes" / f"{name}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        if direction == "export":
+            await SessionNotesStore(service.database).save(
+                sid, SessionNotesState(paths=[str(path)], active_path=str(path))
+            )
+    return fork
+
+
+async def destination_notes(service, folder, direction) -> list[str]:
+    if direction == "export":
+        path = lh_note(folder, "session")
+        return [path.read_text()] if path.exists() else []
+    state = await SessionNotesStore(service.database).get("session")
+    return [Path(path).read_text() for path in state.paths]
+
+
+def files_under(*roots: Path) -> dict[Path, bytes]:
+    return {
+        path: path.read_bytes()
+        for root in roots
+        for path in root.rglob("*")
+        if path.is_file()
+        and "backups" not in path.parts
+        and not path.name.startswith("verstehen.db")
+    }
+
+
+@pytest.mark.parametrize("direction", ["import", "export"])
+@pytest.mark.parametrize("selection", ["both", "fork only"])
+def test_a_sharing_session_still_brings_its_note_and_notebooks(
+    tmp_path, direction, selection
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            fork = await identical_pair(service, folder, direction, {"fork": "Mine"})
+            source = folder if direction == "import" else service.data_dir
+            destination = service.data_dir if direction == "import" else folder
+            write_notebooks(source, ("fedcba9876543210", fork, ["code"]))
+            selected = None if selection == "both" else [fork]
+            preview, result = await apply(service, folder, direction, selected=selected)
+            assert [r.target_id for r in preview.sessions] == ["session", "session"]
+            assert not differences(preview.warnings) and result.sessions == 0
+            assert await destination_notes(service, folder, direction) == ["Mine"]
+            assert notebooks_of(destination) == {"fedcba9876543210": ("session", 1)}
+            saved = await histories(service, folder, direction)
+            assert saved == {"session": ["a"]}
+            before = files_under(folder, service.data_dir)
+            again, _ = await apply(service, folder, direction, selected=selected)
+            assert not differences(again.warnings)
+            assert files_under(folder, service.data_dir) == before
+            assert await destination_notes(service, folder, direction) == ["Mine"]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("direction", ["import", "export"])
+def test_a_sharing_note_that_differs_keeps_the_destination_and_warns(
+    tmp_path, direction
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await identical_pair(
+                service, folder, direction, {"writer": "Writer", "fork": "Fork"}
+            )
+            preview, result = await apply(service, folder, direction)
+            for warnings in (preview.warnings, result.warnings):
+                assert any("Copy: destination note differs" in w for w in warnings)
+            expected = ["Writer", "Fork"] if direction == "import" else ["Writer"]
+            assert await destination_notes(service, folder, direction) == expected
+            if direction == "import":
+                state = await SessionNotesStore(service.database).get("session")
+                assert Path(state.active_path or "").read_text() == "Writer"
+            before = files_under(folder, service.data_dir)
+            await apply(service, folder, direction)
+            assert files_under(folder, service.data_dir) == before
+            assert await destination_notes(service, folder, direction) == expected
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("direction", ["import", "export"])
+def test_a_sharing_notebook_revision_never_replaces_the_writers(tmp_path, direction):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            fork = await identical_pair(service, folder, direction, {})
+            source = folder if direction == "import" else service.data_dir
+            destination = service.data_dir if direction == "import" else folder
+            own = "0123456789abcdef"
+            copied = derived_id(fork, own)[:16]
+            write_notebooks(destination, (own, "session", ["one"]))
+            write_notebooks(
+                source,
+                (own, "session", ["one", "writer"]),
+                (copied, fork, ["one", "fork"]),
+            )
+            preview, result = await apply(service, folder, direction)
+            for warnings in (preview.warnings, result.warnings):
+                assert any("notebook revisions differ" in w for w in warnings)
+            assert notebooks_of(destination) == {own: ("session", 2)}
+            assert notebook_code(destination, own, 2) == "writer"
+
+    asyncio.run(scenario())
+
+
+def test_a_sharing_notebook_added_beside_the_writers_stays_quiet_when_repeated(
+    tmp_path,
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            fork = await identical_pair(service, folder, "export", {})
+            own = "0123456789abcdef"
+            copied = derived_id(fork, own)[:16]
+            write_notebooks(
+                service.data_dir,
+                (own, "session", ["writer"]),
+                (copied, fork, ["fork"]),
+            )
+            await apply(service, folder, "export")
+            assert notebooks_of(folder) == {
+                own: ("session", 1),
+                copied: ("session", 1),
+            }
+            before = files_under(folder)
+            again, _ = await apply(service, folder, "export")
+            assert not differences(again.warnings) and files_under(folder) == before
+
+    asyncio.run(scenario())
+
+
+def test_a_shared_notebook_returning_updated_stays_with_its_own_session(tmp_path):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            fork = await identical_pair(service, folder, "export", {})
+            id = "fedcba9876543210"
+            write_notebooks(service.data_dir, (id, fork, ["one"]))
+            await apply(service, folder, "export")
+            write_notebooks(folder, (id, "session", ["one", "two"]))
+            await apply(service, folder, "import")
+            assert notebooks_of(service.data_dir) == {id: (fork, 2)}
+            assert notebook_code(service.data_dir, id, 2) == "two"
+
+    asyncio.run(scenario())
+
+
+def lh_checkpoints(folder: Path, *sids: str) -> None:
+    (folder / "graph").mkdir(exist_ok=True)
+    (folder / "graph" / "sessions.jsonl").write_text(
+        "".join(json.dumps({"chatId": sid, "foldedAt": NOW}) + "\n" for sid in sids)
+    )
+
+
+async def folder_and_checkpoints(service, folder, direction):
+    """The destination folder of `session` and every destination checkpoint."""
+    if direction == "export":
+        checkpoints = [line.chat_id for line in read_folder(folder).checkpoints]
+        return lh_folder_of(folder, "session"), checkpoints
+    ledger = await GraphStore(service.database).read()
+    names = {f.id: f.name for f in ledger.organization.folders}
+    place = ledger.organization.placements.get("session")
+    name = names[place.folder_id] if place and place.folder_id else None
+    return name, [row.session_id for row in ledger.checkpoints]
+
+
+@pytest.mark.parametrize("direction", ["import", "export"])
+@pytest.mark.parametrize("graph", [True, False])
+@pytest.mark.parametrize("placed", [True, False])
+def test_an_unticked_original_lends_the_forks_destination_nothing(
+    tmp_path, direction, graph, placed
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            fork = copy_of(chat(("a", "c", "d")), "c")
+            for record in (chat(("a", "b")), fork):
+                if direction == "import":
+                    save_chat(folder, record)
+                else:
+                    await seed(service, record)
+            if direction == "import":
+                await seed(service, chat(("a", "c")))
+                lh_organize(folder, {"one": "Original"}, {"session": "one"})
+                lh_checkpoints(folder, "session")
+                if placed:
+                    await organize(service, {"two": "Mine"}, {"session": "two"})
+            else:
+                save_chat(folder, chat(("a", "c")))
+                await organize(service, {"one": "Original"}, {"session": "one"})
+                async with GraphStore(service.database).transaction() as ledger:
+                    ledger.checkpoints = [
+                        SourceCheckpoint(session_id="session", folded_at=NOW)
+                    ]
+                if placed:
+                    lh_organize(folder, {"two": "Mine"}, {"session": "two"})
+            preview, _ = await apply(
+                service, folder, direction, selected=[fork.id], graph=graph
+            )
+            row = next(r for r in preview.sessions if r.id == fork.id)
+            assert (row.action, row.target_id) == ("extend", "session")
+            place, checkpoints = await folder_and_checkpoints(
+                service, folder, direction
+            )
+            assert place == ("Mine" if placed else None)
+            assert checkpoints == []
 
     asyncio.run(scenario())

@@ -40,7 +40,8 @@ keep their native ids. Existing destination messages always stay as they are.
 - **One writer per destination.** When several incoming sessions continue or match one session, the
   one with its id wins, then an up-to-date one, then the longest common prefix, then listing order.
   A loser is matched elsewhere or becomes a copy. Identical ones that add no side chat or job share
-  an up-to-date session and write nothing; ahead ones never write.
+  an up-to-date session: they never write its chat or jobs, but add their notebooks and note after
+  the writer's (a conflict keeps the destination and warns). Ahead ones never write.
 - **Nothing unreadable is written over.** A LearnHarness chat that can't be read, including one with
   an unsupported job, keeps its id: a session whose id or copy it is shows as unavailable with the
   reason. A job id that another destination session uses turns a new session into a copy, and
@@ -99,6 +100,7 @@ keep their native ids. Existing destination messages always stay as they are.
   Both stores use `visualizers.json` version 1 and
   `notebooks/<slug>-<id>-v<n>.py`. Move the records and revision files of transferred sessions. The same
   id extends only when all shared revision files are equal; on a conflict the destination stays and the preview says so.
+  An existing record keeps its session.
   A copied session gets its own notebooks, with ids rewritten in its tool calls and details. Keep
   `forkOf`. Never write settings or change **Trust local Python execution**. If the plugin is not
   installed in LearnHarness, leave the notebooks out and say so.
