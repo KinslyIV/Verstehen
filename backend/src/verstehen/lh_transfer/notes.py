@@ -1,6 +1,10 @@
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from verstehen.lh_transfer.backup import FileChanges, safe_path
+
+if TYPE_CHECKING:
+    from verstehen.lh_transfer.models import PreparedTransfer, SessionTransfer
 
 
 def joined_notes(paths: list[str]) -> str | None:
@@ -47,3 +51,67 @@ def plan_note(
     if not path.exists() or path.read_text() != text:
         changes.put(path, text.encode())
     return path
+
+
+def read_note(path: Path) -> str | None:
+    safe_path(path)
+    return path.read_text() if path.is_file() else None
+
+
+def learnharness_notes(root: Path) -> dict[str, str]:
+    directory = root / "core-plugin-data" / "session-notes"
+    safe_path(directory)
+    result = {}
+    for path in sorted(directory.glob("*.md")):
+        text = read_note(path)
+        if text is not None:
+            result[path.stem] = text
+    return result
+
+
+def plan_session_notes(
+    prepared: "PreparedTransfer",
+    transfers: list["SessionTransfer"],
+    changes: FileChanges,
+    warnings: list[str],
+) -> dict[str, Path]:
+    importing = prepared.request.direction == "import"
+    paths = {}
+    for transfer in transfers:
+        text = (
+            prepared.lh_notes.get(transfer.source_id)
+            if importing
+            else prepared.notes.get(transfer.source_id)
+        )
+        if importing:
+            path = prepared.local.notes_root / f"learnharness-{transfer.chat.id}.md"
+        else:
+            path = (
+                prepared.folder
+                / "core-plugin-data"
+                / "session-notes"
+                / f"{transfer.chat.id}.md"
+            )
+            if transfer.replacement:
+                previous = prepared.lh_notes.get(transfer.replacement)
+                if previous is not None:
+                    old = (
+                        prepared.folder
+                        / "core-plugin-data"
+                        / "session-notes"
+                        / f"{transfer.replacement}.md"
+                    )
+                    changes.put(old, previous.encode())
+                    if text is None:
+                        text = previous
+                    elif not text.startswith(previous):
+                        if not previous.startswith(text):
+                            warnings.append(
+                                f"{transfer.chat.title}: destination note differs; LearnHarness text is kept."
+                            )
+                        text = previous
+        if text is not None:
+            paths[transfer.chat.id] = plan_note(
+                changes, path, text, importing=importing, warnings=warnings
+            )
+    return paths

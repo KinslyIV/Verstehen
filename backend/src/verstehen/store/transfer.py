@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections import Counter
 from dataclasses import dataclass, field
@@ -5,6 +6,7 @@ from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 
+import aiosqlite
 from aiosqlite import Connection
 
 from verstehen.store.artifact_views import ArtifactViewsStore, set_inverted
@@ -12,7 +14,7 @@ from verstehen.store.database import Database
 from verstehen.store.entries import EntriesStore, Entry
 from verstehen.store.graph import GraphLedger, GraphStore, read_ledger, write_ledger
 from verstehen.store.jobs import JobRecord, JobsStore, insert_job, log_job, log_job_link
-from verstehen.store.session_notes import SessionNotesState
+from verstehen.store.session_notes import SessionNotesState, SessionNotesStore
 from verstehen.store.sessions import Session, SessionsStore
 from verstehen.store.settings import SettingsStore
 from verstehen.store.side_chats import (
@@ -93,8 +95,8 @@ async def append_contents(
         for job in item.jobs:
             if job.id not in job_ids:
                 link = await insert_job(connection, job)
-                await log_job(connection, job.id)
                 await log_job_link(connection, link)
+                await log_job(connection, job.id)
                 job_ids.add(job.id)
         for entry_id, inverted in item.inverted_artifacts.items():
             if not await connection.execute_fetchall(
@@ -240,3 +242,91 @@ async def set_prompt_switches(
     switches = json.loads(rows[0][0]) if rows else {}
     switches.update(selected)
     await SettingsStore(database).set("agent.prompts", switches, connection)
+
+
+async def transfer_version(database: Database) -> tuple[int, int]:
+    async with database.read() as connection:
+        rows = list(await connection.execute_fetchall("PRAGMA data_version"))
+        return connection.total_changes, rows[0][0]
+
+
+async def retired_ids(database: Database) -> frozenset[tuple[str, str]]:
+    async with database.read() as connection:
+        rows = await connection.execute_fetchall(
+            "SELECT entity, entity_id FROM sync_tombstones"
+        )
+        return frozenset((str(row[0]), str(row[1])) for row in rows)
+
+
+async def verify_transfer_histories(
+    connection: Connection, histories: dict[str, tuple[str, ...] | None]
+) -> None:
+    for sid, expected in histories.items():
+        sessions = await connection.execute_fetchall(
+            "SELECT 1 FROM sessions WHERE id=?", (sid,)
+        )
+        if expected is None:
+            if sessions:
+                raise ValueError("A destination session appeared. Reload the preview.")
+            continue
+        rows = await connection.execute_fetchall(
+            "SELECT entry_id FROM entries WHERE session_id=? ORDER BY seq", (sid,)
+        )
+        if not sessions or tuple(row[0] for row in rows) != expected:
+            raise ValueError("A selected history changed. Reload the preview.")
+        running = await connection.execute_fetchall(
+            "SELECT 1 FROM jobs j JOIN session_jobs l ON l.job_id=j.id WHERE l.session_id=? AND j.status='running' LIMIT 1",
+            (sid,),
+        )
+        if running:
+            raise ValueError("A selected session has running jobs. Reload the preview.")
+
+
+async def verify_transfer_version(
+    connection: Connection, expected: tuple[int, int]
+) -> None:
+    rows = list(await connection.execute_fetchall("PRAGMA data_version"))
+    if (connection.total_changes, rows[0][0]) != expected:
+        raise ValueError("Verstehen changed. Reload the preview.")
+
+
+@dataclass
+class TransferSnapshot:
+    contents: StoreContents
+    switches: dict[str, bool]
+    notes_states: dict[str, SessionNotesState]
+    notes_root: Path
+    retired: frozenset[tuple[str, str]]
+    is_paired: bool
+
+
+async def _read_transfer_snapshot(path: Path, data_dir: Path) -> TransferSnapshot:
+    async with aiosqlite.connect(
+        f"{path.resolve().as_uri()}?mode=ro", uri=True
+    ) as connection:
+        await connection.execute("BEGIN")
+        database = Database(connection)
+        contents = await snapshot(database)
+        settings = SettingsStore(database)
+        switches = await settings.get("agent.prompts") or {}
+        if not isinstance(switches, dict):
+            raise ValueError("Invalid prompt switches")
+        states = {
+            item.session.id: await SessionNotesStore(database).get(item.session.id)
+            for item in contents.sessions
+        }
+        root = Path(await settings.read_notes_dir() or data_dir / "notes")
+        retired = await retired_ids(database)
+        return TransferSnapshot(
+            contents,
+            {key: value for key, value in switches.items() if isinstance(value, bool)},
+            states,
+            root,
+            retired,
+            await paired(connection),
+        )
+
+
+def read_transfer_snapshot(path: Path, data_dir: Path) -> TransferSnapshot:
+    """Read and decode one pinned read-only SQLite snapshot inside the transfer worker."""
+    return asyncio.run(_read_transfer_snapshot(path, data_dir))

@@ -182,13 +182,29 @@ files without touching auth or credentials. `entries.py` and `convert.py` retain
 conversion; `export.py` reverses it with one native message per entry. Unsupported sessions are
 unavailable individually. Chat and Code cannot be exported.
 
-`matching.py` compares ordered entry/message ids. Equal histories can receive missing jobs and
-side replies, a destination prefix extends, and a divergent history becomes a deterministic copy.
-A destination ahead stays intact. A normalized same-title match with another id becomes a copy.
-Copy ids derive from the original session id and fork point; nested ids and references are remapped,
-including graph provenance and coverage fingerprints. Existing titles, model choices and placement
-win on extension. Export alone offers an explicit per-session Overwrite with a named destination;
-import rejects that field. Overwrite backups include the old chat, jobs and note.
+`models.py` holds the typed prepared-transfer snapshot, per-side conversion caches and public
+preview/results. `libraries.py` converts each portable session once and always builds native
+Verstehen histories, even for Chat, Code or sessions with missing image files. `preparation.py`
+coordinates typed session, notes, notebook, graph and prompt steps; `service.py` owns locks and the
+single commit. The store reads and decodes a pinned read-only SQLite snapshot in a worker; pure
+conversion, hashing and file reading also run through `asyncio.to_thread`.
+
+`matching.py` compares ordered ids. Inherited ids are equivalent to their hash under a proven copy
+id in either direction, including histories that mix inherited and new native ids. Existing entries
+and references map onto the destination's ids; new messages keep theirs. `sessions.py` applies that
+mapping and counts actual session changes. Native histories are checked inside the write transaction.
+Running jobs on either side block an extension, and destination jobs are rechecked before writing.
+
+A deleted session or reverted child id produces a fresh deterministic copy, unchecked with the
+reason shown. Tombstone checks cover entries, jobs, side threads, side exchanges, job calls, and
+folder ids. A retired derived id advances to another deterministic id. Paired imports use fresh
+ids on the peer too. Job links are logged before job executions, like normal job creation.
+
+Export overwrite is scoped to the chosen session. If a distinct session already has the source id,
+write under a derived id for that chosen target and remap its children; the other session and its
+jobs stay intact. The chosen note is the comparison base: conflicting LearnHarness text is kept,
+with a warning. Results separately count added, extended, copied, overwritten and unchanged rows;
+up-to-date rows without side-chat or job additions contribute only to unchanged.
 
 The separate **Knowledge graph and folders** checkbox starts checked and includes knowledge from
 sessions left out of the transfer. With it unchecked, selected sessions still get their folder
@@ -201,15 +217,21 @@ and syllabi are not transferred. Existing source placements are retained. `notes
 Markdown notes for export; imports open a note in My notes. A text extension may replace a prefix;
 conflicting imported text gets a separate file and conflicting exported text stays behind.
 `notebooks.py` transfers Marimo records and revision files without settings or trust; differing
-shared revisions preserve the destination notebook. Copies get independent notebook ids. Shared
-prompt overrides are selected separately; differing destination text starts unchecked.
+shared revisions preserve the destination notebook. Required `sessionId: null` remains explicit,
+optional absent fork provenance stays absent, and the complete serialized index is validated. Copies get independent notebook ids. Shared
+prompt overrides are selected separately; differing destination text starts unchecked. Only keys
+shipped by both apps are offered. LearnHarness switches are nested under `agent.prompts` in JSON;
+Verstehen's SQLite key remains the literal `agent.prompts`. Other settings and the file version stay
+intact. One shared result conversion gives both demo job files and steer markers `tested: true`.
 
 `service.py` prepares all writes before applying. Its fingerprint includes both sides' session,
-graph, note, notebook, image and shared-prompt state. Export checks the desktop SingletonLock and
+graph, note roots and candidate files, notebook, image, tombstone and shared-prompt state.
+`files.py` records file digests and directory listings and rechecks them before mutation. Export checks the desktop SingletonLock and
 warns to stop a source checkout's server. Symbolic links in transfer paths are refused.
 `backup.py` saves touched-file before-images and a manifest under Verstehen `backups/`; the same
-backup also contains a consistent `verstehen.db`. Failed writes restore files while SQLite rolls
-back the transaction, including its sync log. The running database is never restored from a file.
+backup also contains a consistent `verstehen.db`. Failed writes restore only actually mutated files while SQLite rolls
+back the transaction, including its sync log. Restoration attempts every file; if any fail, the error
+lists each failed path and the backup directory. The running database is never restored from a file.
 
 Imports use `store/transfer.py` within one database transaction. Sessions, entries, jobs, side
 exchanges, usage and graph changes are sync logged; imported images are installed before commit,

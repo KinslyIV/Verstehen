@@ -4012,6 +4012,8 @@ export interface components {
 			title: string;
 			/** Messages */
 			messages: number;
+			/** Note Warning */
+			note_warning?: string | null;
 		};
 		/** PairInput */
 		PairInput: {
@@ -4957,6 +4959,16 @@ export interface components {
 			reason?: string | null;
 			/** Overwrite Candidates */
 			overwrite_candidates?: components['schemas']['OverwriteCandidate'][];
+			/**
+			 * Added Messages
+			 * @default 0
+			 */
+			added_messages: number;
+			/**
+			 * Label
+			 * @default New
+			 */
+			label: string;
 		};
 		/** SessionNotes */
 		SessionNotes: {
@@ -5774,6 +5786,31 @@ export interface components {
 		};
 		/** TransferResult */
 		TransferResult: {
+			/**
+			 * Added
+			 * @default 0
+			 */
+			added: number;
+			/**
+			 * Extended
+			 * @default 0
+			 */
+			extended: number;
+			/**
+			 * Copied
+			 * @default 0
+			 */
+			copied: number;
+			/**
+			 * Overwritten
+			 * @default 0
+			 */
+			overwritten: number;
+			/**
+			 * Unchanged
+			 * @default 0
+			 */
+			unchanged: number;
 			/** Backup Path */
 			backup_path: string;
 			/** Warnings */

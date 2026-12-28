@@ -24,8 +24,10 @@ one only when the user chooses it for that session.**
 
 ## Session matching
 
-Compare the ordered message ids (Verstehen entry ids equal LearnHarness message ids), never content:
-conversion is lossy, so the destination's existing messages always stay as they are.
+Compare ordered ids, never message content. Import uses native Verstehen entry ids for every
+session, including sessions that cannot be exported. A proven copy lineage treats an inherited id
+and its hash under the copy id as the same message in either direction. Messages added after a copy
+keep their native ids. Existing destination messages always stay as they are.
 
 | Incoming compared with the destination session | Result |
 |---|---|
@@ -51,8 +53,20 @@ conversion is lossy, so the destination's existing messages always stay as they 
   replaced session's folder is kept unless Verstehen places it, its propositions stay in the graph, and
   its note moves along (the notes rule still applies). The backup holds the replaced files. The
   server refuses an overwrite on import.
-- A session being answered, or with running jobs, is refused in the preview with the reason.
-- Each preview row has a checkbox. Every actionable row starts checked.
+- Choosing overwrite target B never replaces another session A with Verstehen's id. If A exists,
+  export writes under an id derived from the source and chosen target, remaps its contents, and
+  recognises its inherited message ids on later transfers. Jobs and the note are scoped to B.
+- Retired Verstehen session, entry, job, side-thread, side-exchange and job-call ids are not reused.
+  Import offers a fresh deterministic copy, unchecked, with **You deleted this session in Verstehen**
+  or **Includes messages you reverted in Verstehen**. A retired copy id advances to the next derived
+  id; retired folder ids also get fresh derived ids. Explicitly selecting a copy syncs its fresh ids.
+- A session being answered, or with running jobs on either side, is refused in the preview with
+  the reason. Destination jobs are checked again before the write.
+- Each preview row has a checkbox. Actionable rows start checked except retired-id copies.
+  Labels are **New**, **Adds N messages**, **Up to date**, **LearnHarness has newer messages** /
+  **Verstehen has newer messages**, **Will be added as a copy**, or **Can't be transferred**.
+  Results count added, extended, copied, overwritten and unchanged sessions separately. Up-to-date
+  sessions without new side-chat or job content do not count as transferred.
 
 ## What moves
 
@@ -71,14 +85,17 @@ conversion is lossy, so the destination's existing messages always stay as they 
   session's notes under file-name headings; one note goes as it is. Existing text is only
   replaced by text that starts with it; otherwise it stays and the preview says so. Import writes
   a file in My notes and opens it in the session, with the same rule but a new file on conflict.
-- **Marimo notebooks:** both stores use `visualizers.json` version 1 and
+- **Marimo notebooks:** preserve required `sessionId: null` values for unowned notebooks and
+  validate the entire serialized index against the plugin's record rules before writing.
+  Both stores use `visualizers.json` version 1 and
   `notebooks/<slug>-<id>-v<n>.py`. Move the records and revision files of transferred sessions. The same
   id extends only when all shared revision files are equal; on a conflict the destination stays and the preview says so.
   A copied session gets its own notebooks, with ids rewritten in its tool calls and details. Keep
   `forkOf`. Never write settings or change **Trust local Python execution**. If the plugin is not
   installed in LearnHarness, leave the notebooks out and say so.
 - **Prompt overrides:** the keys both apps share, chosen one by one, with the switch in
-  `settings.json` `agent.prompts` on export. New ones start checked. One that differs from the
+  LearnHarness `settings.json` under nested `agent.prompts` (`{"agent":{"prompts":{...}}}`) on export.
+  Offer only keys shipped by both apps; preserve unrelated settings and the existing file version. New ones start checked. One that differs from the
   destination starts unchecked, shows both texts, and is the only thing that may replace existing text.
 
 ## Safety
@@ -89,8 +106,15 @@ conversion is lossy, so the destination's existing messages always stay as they 
 - Validate the whole result before writing. Never read or copy `auth.json` or any credentials.
 - Import backs up the database and touched files. Export copies the touched LearnHarness files.
   A failed write restores them. The result shows the backup path.
-- The apply request carries the preview's fingerprint; if either side changed, it is refused and
-  the preview reloads.
+- The apply request carries the preview's fingerprint, including note roots, note candidates,
+  retirement records, file contents and directory listings. If either side changed, refuse and
+  reload. For overwrite, compare incoming note text with the chosen target's note; keep conflicting
+  LearnHarness text and warn before confirmation and in the result.
+- Use typed prepared snapshots and per-session conversion caches. Read and decode one pinned
+  SQLite snapshot, read files, convert and hash off the event loop. Keep session/prompt locks,
+  recheck both snapshots, native histories and running jobs, then write one database transaction.
+- Record only actual file mutations. On failure, attempt every restoration and report every failed
+  path together with the backup directory; never stop rollback at the first failed file.
 - Import goes through the normal sync-logged store writes, so a paired Verstehen stays in sync. If a
   part cannot, refuse import while paired and record why.
 - Desktop only, like Notes and local files.

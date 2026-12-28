@@ -56,6 +56,13 @@ def camel_details(value: JsonValue) -> JsonValue:
     return value
 
 
+def export_job_result(kind: str, result: JsonValue) -> JsonValue:
+    converted = camel_details(result)
+    if kind == "demo" and isinstance(converted, dict) and "html" in converted:
+        converted["tested"] = True
+    return converted
+
+
 def image_block(image: dict, images: dict[str, ImageFile]) -> lh.ImageBlock:
     digest = image.get("sha256")
     if digest not in images:
@@ -205,6 +212,14 @@ def export_entry(entry: Entry, images: dict[str, ImageFile]) -> lh.Message:
             **common, role="user", content=entry.content or f"[{entry.marker_type}]"
         )
     details = details_with_images(entry.details, images)
+    if (
+        entry.marker_type == "subagent-steer"
+        and isinstance(entry.details, dict)
+        and isinstance(details, dict)
+    ):
+        kind = entry.details.get("kind")
+        if isinstance(kind, str):
+            details["result"] = export_job_result(kind, entry.details.get("result"))
     if entry.marker_type == "side-question" and isinstance(details, dict):
         updates = details.get("updates", [])
         for update in updates if isinstance(updates, list) else []:
@@ -385,9 +400,7 @@ def export_jobs(
 ) -> list[lh.JobRecord]:
     result = []
     for job in item.jobs:
-        job_result = camel_details(job.result)
-        if job.kind == "demo" and isinstance(job_result, dict) and "html" in job_result:
-            job_result["tested"] = True
+        job_result = export_job_result(job.kind, job.result)
         result.append(
             lh.JobRecord(
                 id=job.id,

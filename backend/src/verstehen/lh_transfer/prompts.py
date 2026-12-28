@@ -4,6 +4,34 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from verstehen.lh_transfer.backup import FileChanges, safe_path
+from verstehen.teaching.prompts import all_segment_agents
+
+LH_PROMPT_KEYS = frozenset(
+    (
+        "system-prompt.md",
+        "practice/00-base.md",
+        "practice/10-doctrine.md",
+        "prober/10-probe-doctrine.md",
+        "shared/10-voice.md",
+        "shared/15-accuracy.md",
+        "shared/16-mental-model.md",
+        "shared/17-learning-evidence.md",
+        "shared/18-saved-session-evidence.md",
+        "shared/20-question-tools.md",
+        "shared/25-confidence.md",
+        "shared/30-learner-files.md",
+        "shared/35-side-conversations.md",
+        "shared/40-formatting.md",
+        "teacher/05-method.md",
+        "teacher/10-planning.md",
+        "teacher/20-teaching.md",
+        "teacher/28-predictions.md",
+        "teacher/30-question-principles.md",
+        "teacher/40-jobs.md",
+        "teacher/50-demos.md",
+        "teacher/55-images.md",
+    )
+)
 
 
 class PromptChoice(BaseModel):
@@ -23,7 +51,11 @@ def prompt_files(root: Path) -> dict[str, str]:
     result = {}
     for path in paths:
         safe_path(path)
-        if path.is_file():
+        if (
+            path.is_file()
+            and path.relative_to(directory).as_posix()
+            in LH_PROMPT_KEYS & all_segment_agents().keys()
+        ):
             result[path.relative_to(directory).as_posix()] = path.read_text()
     return result
 
@@ -45,7 +77,8 @@ def prompt_choices(
         )
         for key, text in prompt_files(source).items()
         if target.get(key) != text
-        or switches.get(key) != (destination_switches or {}).get(key)
+        or (switches.get(key) is True)
+        != ((destination_switches or {}).get(key) is True)
     ]
 
 
@@ -61,7 +94,10 @@ def read_settings(root: Path) -> dict:
 
 
 def switches_of(settings: dict) -> dict:
-    value = settings.get("agent.prompts", {})
+    agent = settings.get("agent", {})
+    if not isinstance(agent, dict):
+        raise ValueError("agent must be an object")
+    value = agent.get("prompts", {})
     if not isinstance(value, dict):
         raise ValueError("agent.prompts must be an object")
     return value
@@ -77,5 +113,7 @@ def export_prompts(
             changes.put(root / "prompts" / choice.key, choice.incoming.encode())
             switches[choice.key] = choice.enabled
     if selected:
-        settings["agent.prompts"] = switches
+        agent = dict(settings.get("agent", {}))
+        agent["prompts"] = switches
+        settings["agent"] = agent
         changes.put(root / "settings.json", json.dumps(settings, indent=2).encode())

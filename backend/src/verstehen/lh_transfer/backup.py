@@ -14,6 +14,7 @@ class FileChanges:
         self.previous: dict[Path, bytes | None] = {}
         self.expected: dict[Path, bytes | None] = {}
         self.applied: list[Path] = []
+        self.backup_path: Path | None = None
 
     def put(self, path: Path, data: bytes | None) -> None:
         safe_path(path)
@@ -28,6 +29,7 @@ class FileChanges:
             / f"learnharness-transfer-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}-{uuid4().hex[:8]}"
         )
         directory.mkdir(parents=True)
+        self.backup_path = directory
         manifest = {}
         for number, path in enumerate(self.writes):
             safe_path(path)
@@ -51,20 +53,41 @@ class FileChanges:
         self.check_unchanged()
         for path, data in self.writes.items():
             safe_path(path)
-            self.applied.append(path)
-            if data is None:
-                path.unlink(missing_ok=True)
+            before = path.read_bytes() if path.exists() else None
+            try:
+                if data is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    atomic_write(path, data)
+            except BaseException:
+                after = path.read_bytes() if path.exists() else None
+                if after != before:
+                    self.applied.append(path)
+                raise
             else:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                atomic_write(path, data)
+                if data != before:
+                    self.applied.append(path)
 
     def restore(self) -> None:
+        failures = []
+        pending = []
         for path in reversed(self.applied):
-            data = self.previous[path]
-            if data is None:
-                path.unlink(missing_ok=True)
-            else:
-                atomic_write(path, data)
+            try:
+                safe_path(path)
+                data = self.previous[path]
+                if data is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    atomic_write(path, data)
+            except Exception as error:
+                failures.append(f"{path}: {error}")
+                pending.append(path)
+        self.applied = list(reversed(pending))
+        if failures:
+            raise OSError(
+                f"Could not restore files: {'; '.join(failures)}. Backup: {self.backup_path}"
+            )
 
 
 def safe_path(path: Path) -> None:

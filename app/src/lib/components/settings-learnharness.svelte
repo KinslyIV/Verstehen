@@ -182,7 +182,7 @@
 						/>
 						<span>
 							<span class="font-medium">{row.title}</span><span class="ml-2 text-muted-foreground">
-								{row.action.replaceAll('-', ' ')}
+								{row.label}
 							</span>
 							{#if row.target_title !== row.title}<span class="mt-1 block text-muted-foreground">
 									{row.target_title}
@@ -212,6 +212,12 @@
 								{/each}
 							</select>
 						</label>
+						{#if row.overwrite_candidates.find((candidate) => candidate.id === overwrite[row.id])?.note_warning}
+							<p class="text-sm text-muted-foreground">
+								{row.overwrite_candidates.find((candidate) => candidate.id === overwrite[row.id])
+									?.note_warning}
+							</p>
+						{/if}
 					{/if}
 				</div>
 			{/each}
@@ -282,6 +288,10 @@
 	{#if result}
 		<div role="status" class="space-y-2 rounded-lg border p-3 text-sm">
 			<p>Transfer complete: {result.sessions} sessions.</p>
+			<p>
+				{result.added} added · {result.extended} extended · {result.copied} copied · {result.overwritten}
+				overwritten · {result.unchanged} unchanged
+			</p>
 			<p class="break-all">Backup: {result.backup_path}</p>
 			{#each result.warnings as warning (warning)}<p class="text-muted-foreground">
 					{warning}

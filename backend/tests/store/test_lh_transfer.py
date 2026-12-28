@@ -569,7 +569,7 @@ def test_prompts_compare_conflicts_and_only_selected_shared_keys_replace(tmp_pat
             await apply(service, folder, "export", prompts=["teacher/10-planning.md"])
             assert (target / "10-planning.md").read_text() == "New prompt"
             assert (
-                json.loads((folder / "settings.json").read_text())["agent.prompts"][
+                json.loads((folder / "settings.json").read_text())["agent"]["prompts"][
                     "teacher/10-planning.md"
                 ]
                 is True
@@ -617,14 +617,25 @@ def test_notebooks_move_revisions_preserve_fork_of_and_never_change_trust(tmp_pa
     async def scenario():
         async with transfer(tmp_path) as (service, folder):
             save_chat(folder, chat())
-            notebook(folder, fork={"id": "fedcba9876543210", "revision": 1})
-            directory = service.data_dir / "plugins" / "marimo-visualizer" / "data"
-            directory.mkdir(parents=True)
+            notebook(folder)
+            directory = notebook(
+                service.data_dir,
+                id="fedcba9876543210",
+                session=None,
+                fork={"id": "0123456789abcdef", "revision": 1},
+            )
             settings = directory / "settings.json"
             settings.write_text('{"trustLocalPython":false}')
             await apply(service, folder, "import")
-            saved = json.loads((directory / "visualizers.json").read_text())["items"][0]
-            assert saved["forkOf"] == {"id": "fedcba9876543210", "revision": 1}
+            records = json.loads((directory / "visualizers.json").read_text())["items"]
+            saved = next(
+                record for record in records if record["id"] == "0123456789abcdef"
+            )
+            fork = next(
+                record for record in records if record["id"] == "fedcba9876543210"
+            )
+            assert fork["forkOf"] == {"id": "0123456789abcdef", "revision": 1}
+            assert fork["sessionId"] is None
             assert (directory / "notebooks" / saved["file"]).read_text() == "print(1)"
             assert settings.read_text() == '{"trustLocalPython":false}'
             notebook(folder, code="print(2)")

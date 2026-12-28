@@ -1068,3 +1068,30 @@ stale grade.
   stays in message and usage history; existing destination model choices are never changed.
   Alternative: guess a local account from LearnHarness provider coordinates. Consequence: import
   never binds portable history to an unrelated local subscription or reads credentials to do so.
+
+### LearnHarness transfer review corrections
+
+- **Native ids and copy lineage decide matching.** A session that cannot be exported is still a
+  destination. Existing ids and inherited hashes compare in either direction; new messages keep
+  native ids. Alternative: match against lossy exported snapshots or repeatedly hash whole copies.
+  Consequence: return transfers extend existing histories without duplicate sessions.
+- **Retired ids require an explicit copy selection.** Deleted sessions and reverted children get
+  fresh deterministic ids, unchecked with a reason; this includes child ids and folder ids that
+  peers reject. Alternative: reuse ids and rely on local inserts. Consequence: a selected restore
+  survives sync instead of being silently dropped by tombstones.
+- **Overwrite names the only session replaced.** A source-id collision with an unchosen session
+  produces a derived output id for the chosen target. The target's note is the comparison base;
+  conflicting LearnHarness text stays. Alternative: write under the source id regardless.
+  Consequence: unchosen sessions, jobs and notes remain intact.
+- **Portable prompt switches are nested JSON.** LearnHarness uses `agent.prompts` as a nested
+  object; Verstehen uses a literal SQLite key. Export preserves other settings and version, and
+  offers only the shipped intersection. Alternative: a flat JSON key. Consequence: LearnHarness's
+  own settings and prompt-resolution code activate the selected overrides.
+- **Preparation runs off the event loop.** Typed snapshots cache conversions, pin the SQLite read,
+  and fingerprint files, note roots and directory listings. Locks and final history/job checks
+  still guard the write. Alternative: several-hundred-line synchronous preparation on the API loop.
+  Consequence: previewing a library lets other requests continue without weakening stale checks.
+- **Rollback reports partial restoration.** Track actual mutations, attempt every restoration, and
+  report all failed paths plus the backup. Alternative: record attempted writes and stop on the
+  first restore failure. Consequence: an untouched file is never spuriously restored, and recovery
+  evidence remains available when one destination is unwritable.

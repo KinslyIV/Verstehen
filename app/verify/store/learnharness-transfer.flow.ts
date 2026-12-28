@@ -32,11 +32,13 @@ test('learnharness-transfer', async ({ page, request }) => {
 		await page.getByRole('button', { name: 'Confirm import', exact: true }).click();
 		await expect(page.getByRole('status')).toContainText('Transfer complete: 2 sessions.');
 		await expect(page.getByRole('status')).toContainText('Backup:');
+		await expect(page.getByRole('status')).toContainText('2 added');
 		await page.getByRole('button', { name: 'Preview import', exact: true }).click();
-		await expect(page.getByTestId('transfer-preview')).toContainText('up to date');
+		await expect(page.getByTestId('transfer-preview')).toContainText('Up to date');
 		await page.getByRole('button', { name: 'Apply selected', exact: true }).click();
 		await page.getByRole('button', { name: 'Confirm import', exact: true }).click();
-		await expect(page.getByRole('status')).toContainText('Transfer complete');
+		await expect(page.getByRole('status')).toContainText('Transfer complete: 0 sessions.');
+		await expect(page.getByRole('status')).toContainText('2 unchanged');
 		const sessions = await (await request.get('/api/sessions')).json();
 		expect(sessions.sessions).toHaveLength(2);
 		const path = join(folder, 'chats', 'chat_fx_teach.json');
@@ -64,6 +66,7 @@ test('learnharness-transfer', async ({ page, request }) => {
 		);
 		await page.getByRole('button', { name: 'Confirm export', exact: true }).click();
 		await expect(page.getByRole('status')).toContainText('Transfer complete');
+		await expect(page.getByRole('status')).toContainText('1 overwritten');
 		const saved = JSON.parse(await readFile(path, 'utf8'));
 		expect(saved.messages.some((message: { id: string }) => message.id === 'lh-fork')).toBe(false);
 		await page.screenshot({
