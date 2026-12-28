@@ -11,6 +11,7 @@ import {
 	writeNote,
 	type NoteItem
 } from '#lib/api/client.js';
+import { repairNote } from './repair-note.js';
 
 export const MAX_OPEN_NOTES = 12;
 const AUTOSAVE_DELAY_MS = 800;
@@ -37,19 +38,22 @@ export class NoteDraft {
 
 	constructor(readonly path: string) {}
 
-	/** Loads the note from disk, replacing the editor's text. */
+	/** Loads the note from disk, replacing the editor's text and saving any repair it needed. */
 	async load(): Promise<void> {
 		const generation = ++this.generation;
 		try {
 			const content = await readNote(this.path);
 			if (generation !== this.generation) return;
-			const changed = this.status !== 'ready' || content.text !== this.text;
+			const text = repairNote(content.text);
+			const changed = this.status !== 'ready' || text !== this.text;
 			this.version = content.version;
-			this.text = this.savedText = content.text;
+			this.text = text;
+			this.savedText = content.text;
 			this.conflict = false;
 			this.error = null;
 			this.status = 'ready';
 			if (changed) this.revision++;
+			if (this.dirty) void this.save();
 		} catch (cause) {
 			if (generation !== this.generation) return;
 			this.error = messageOf(cause);

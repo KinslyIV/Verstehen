@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures';
@@ -79,6 +79,23 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 			'![Diagram](diagram.png)',
 			''
 		].join('\n')
+	);
+	const image = '20261227-222222-6bd39e-image.png';
+	const histograms = resolve(projectFolder, 'Histograms, Contrast etc.md');
+	await mkdir(resolve(projectFolder, 'Histograms, Contrast etc.assets'));
+	await writePng(resolve(projectFolder, 'Histograms, Contrast etc.assets', image));
+	await writeFile(
+		histograms,
+		[
+			'### Helligkeit',
+			`![1.00](Histograms%2C%20Contrast%20etc.assets/${image})`,
+			'<br />',
+			'* Belichtung',
+			'<br />',
+			'> [!warning] Clipping\n> See [[Kontrast]] first.',
+			'> [!tip]\n> Compare the means.',
+			'> A plain quote.\n'
+		].join('\n\n')
 	);
 	const first = await createSession(request, 'Notes lesson');
 	const second = await createSession(request, 'Another lesson');
@@ -255,6 +272,45 @@ test('notes-edit-extract', async ({ page, request, projectFolder, pickedNote }, 
 	await page.screenshot({ path: testInfo.outputPath('notes-extract.png'), animations: 'disabled' });
 	await page.getByRole('tab', { name: 'Files' }).click();
 	await expect(page.getByTestId('attached-item')).toHaveCount(1);
+
+	await fileTreeRow(page, 'Histograms, Contrast etc.md').click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Edit in Notes' }).click();
+	await expect(editor.locator('.note-callout')).toHaveCount(2);
+	const repaired = [
+		'### Helligkeit',
+		`![](Histograms,%20Contrast%20etc.assets/${image})`,
+		'* Belichtung',
+		'> [!warning] Clipping\n> See [[Kontrast]] first.',
+		'> [!tip]\n> Compare the means.',
+		'> A plain quote.\n'
+	].join('\n\n');
+	await expect.poll(() => readFile(histograms, 'utf8')).toBe(repaired);
+	await expect
+		.poll(() =>
+			editor
+				.locator('img')
+				.first()
+				.evaluate((element) => (element as HTMLImageElement).naturalWidth)
+		)
+		.toBeGreaterThan(0);
+	await editor.getByText('first.').click();
+	await page.keyboard.press('End');
+	await page.keyboard.type(' Then edit.');
+	await expectSaved(page);
+	await expect
+		.poll(() => readFile(histograms, 'utf8'))
+		.toBe(repaired.replace('first.', 'first. Then edit.'));
+	await expect(editor.locator('.note-callout-title')).toHaveText(['Clipping']);
+	await page.screenshot({
+		path: testInfo.outputPath('notes-callouts.png'),
+		animations: 'disabled'
+	});
+	await page.evaluate(() => document.documentElement.classList.remove('dark'));
+	await page.screenshot({
+		path: testInfo.outputPath('notes-callouts-light.png'),
+		animations: 'disabled'
+	});
+	await page.evaluate(() => document.documentElement.classList.add('dark'));
 
 	await page.goto(`/session/${first}`);
 	await openNotesTab(page);

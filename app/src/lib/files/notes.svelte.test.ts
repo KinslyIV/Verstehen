@@ -301,3 +301,16 @@ test('folder_mode_persists_open_notes_locally_and_extracts_with_folder_id', asyn
 	reopened.dispose();
 	localStorage.removeItem('verstehen-folder-notes:f1');
 });
+
+test('opening_a_note_with_old_blank_line_markup_saves_it_repaired', async () => {
+	disk.set('/n/a.md', 'A\n\n<br />\n\nB\n');
+	const notes = await opened('/n/a.md');
+	expect(notes.active!.text).toBe('A\n\nB\n');
+	await vi.waitFor(() => expect(disk.get('/n/a.md')).toBe('A\n\nB\n'));
+	expect(notes.active!.conflict).toBe(false);
+});
+
+test('opening_a_note_that_needs_no_repair_does_not_write_it', async () => {
+	await opened('/n/a.md');
+	expect(api.writeNote).not.toHaveBeenCalled();
+});
