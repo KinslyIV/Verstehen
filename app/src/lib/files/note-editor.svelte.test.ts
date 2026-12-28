@@ -390,14 +390,14 @@ test.each([
 test('an_image_goes_to_the_end_until_the_learner_places_the_cursor', async () => {
 	const { editor, markdown } = await openNote('# Title\n\nFirst.\n\nLast.\n');
 	expect(editor.insertImage('n.assets/one.png')).toBe(true);
-	await expect.poll(markdown).toBe('# Title\n\nFirst.\n\nLast.\n\n![1.00](n.assets/one.png)\n');
+	await expect.poll(markdown).toBe('# Title\n\nFirst.\n\nLast.\n\n![](n.assets/one.png)\n');
 	await placeCursor(editor, 'First.');
 	editor.insertImage('n.assets/two.png');
 	editor.insertImage('n.assets/three.png');
 	await expect
 		.poll(markdown)
 		.toBe(
-			'# Title\n\nFirst.\n\n![1.00](n.assets/two.png)\n\n![1.00](n.assets/three.png)\n\nLast.\n\n![1.00](n.assets/one.png)\n'
+			'# Title\n\nFirst.\n\n![](n.assets/two.png)\n\n![](n.assets/three.png)\n\nLast.\n\n![](n.assets/one.png)\n'
 		);
 });
 
@@ -406,25 +406,25 @@ test('images_sent_one_after_another_at_the_end_of_the_note_keep_their_order', as
 	await placeCursor(editor, 'Only.');
 	editor.insertImage('a.png');
 	editor.insertImage('b.png');
-	await expect.poll(markdown).toBe('Only.\n\n![1.00](a.png)\n\n![1.00](b.png)\n');
+	await expect.poll(markdown).toBe('Only.\n\n![](a.png)\n\n![](b.png)\n');
 });
 
 test('an_image_goes_below_the_table_the_cursor_is_in', async () => {
 	const { editor, markdown } = await openNote('| A | B |\n| - | - |\n| one | two |\n\nEnd.\n');
 	await placeCursor(editor, 'one');
 	editor.insertImage('a.png');
-	await expect.poll(markdown).toMatch(/\| one \| two \|\n\n!\[1\.00\]\(a\.png\)\n\nEnd\.\n$/);
+	await expect.poll(markdown).toMatch(/\| one \| two \|\n\n!\[\]\(a\.png\)\n\nEnd\.\n$/);
 });
 
 test('images_sent_without_placing_the_cursor_leave_no_blank_line_breaks', async () => {
 	const empty = await openNote('');
 	empty.editor.insertImage('first.png');
-	await expect.poll(empty.markdown).toBe('![1.00](first.png)\n');
+	await expect.poll(empty.markdown).toBe('![](first.png)\n');
 
 	const note = await openNote('Only.\n');
 	note.editor.insertImage('a.png');
 	note.editor.insertImage('b.png');
-	await expect.poll(note.markdown).toBe('Only.\n\n![1.00](a.png)\n\n![1.00](b.png)\n');
+	await expect.poll(note.markdown).toBe('Only.\n\n![](a.png)\n\n![](b.png)\n');
 });
 
 test('an_image_inserted_in_the_last_list_item_leaves_no_stray_line_break', async () => {
@@ -432,5 +432,50 @@ test('an_image_inserted_in_the_last_list_item_leaves_no_stray_line_break', async
 	await placeCursor(editor, 'two');
 	editor.insertImage('a.png');
 	await expect.poll(markdown).not.toContain('<br');
-	await expect.poll(markdown).toContain('![1.00](a.png)');
+	await expect.poll(markdown).toContain('![](a.png)');
+});
+
+test.each([
+	['a wikilink', 'See [[my_note#Part|label]] here\n'],
+	['an embed', 'here ![[diagram.png|300]]\n'],
+	['a wikilink with punctuation', 'here [[C* basics]]\n'],
+	['a callout', '> [!note] Title\n> here\n'],
+	['a folded callout', '> [!warning]- here\n> body\n'],
+	['a tag', '#ml/attention here\n'],
+	['a wikilink in a table', '| A | B |\n| ----------- | ---- |\n| [[N\\|n]] | here |\n'],
+	['a described image', 'here\n\n![A plot](plot.png)\n']
+])('editing beside %s keeps it readable in Obsidian', async (_name, note) => {
+	const { editor, markdown } = await openNote(note);
+	editor.applyEdit(await placeCursor(editor, 'here'), '!');
+	const squeezed = (text?: string) => text?.replace(/ {2,}|-{2,}/g, ' ');
+	await expect.poll(() => squeezed(markdown())).toBe(squeezed(note.replace('here', 'here!')));
+});
+
+test('brackets_that_are_not_a_callout_or_wikilink_stay_escaped', async () => {
+	const { editor, markdown } = await openNote('\\[!note] here \\[\\[open\n');
+	editor.applyEdit(await placeCursor(editor, 'here'), '!');
+	await expect.poll(markdown).toBe('\\[!note] here! \\[\\[open\n');
+});
+
+test('empty_lines_are_saved_without_html', async () => {
+	const { editor, markdown } = await openNote('One\n\nTwo\n');
+	await placeCursor(editor, 'One');
+	await userEvent.keyboard('{Enter}{Enter}Three');
+	await expect.poll(markdown).toMatch(/^One\n+Three\n\nTwo\n$/);
+});
+
+test('callouts_show_as_coloured_boxes_and_plain_quotes_do_not', async () => {
+	await openNote('> [!warning] Careful\n> Body text\n\n> [!custom]\n> x\n\n> Plain\n');
+	const quotes = [...prose().querySelectorAll<HTMLElement>('blockquote')];
+	expect(quotes.map((quote) => quote.dataset.calloutColor)).toEqual(['orange', 'blue', undefined]);
+	expect(quotes[0].querySelector('.note-callout-title')?.textContent).toBe('Careful');
+	const top = (text: string) => {
+		const range = document.createRange();
+		range.selectNodeContents(locate(text)[0]);
+		return range.getBoundingClientRect().top;
+	};
+	expect(top('Body text')).toBeGreaterThan(top('Careful'));
+	const [warning, custom, plain] = quotes.map((quote) => getComputedStyle(quote));
+	expect(warning.backgroundColor).not.toBe(custom.backgroundColor);
+	expect(plain.borderLeftWidth).toBe('0px');
 });
