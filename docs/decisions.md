@@ -14,10 +14,6 @@ constraint. A new decision replaces the one it contradicts. History lives in git
 Orchestrator decisions made during implementation wait here, each with what was decided, the
 alternative, and the consequence, until the user reviews them at the end of the milestone.
 
-**Answer drafts while sending.** An answer, practice thinking or side question stays saved until the server
-accepts it. Alternative: forget it on Submit, which could lose it. Leaving in the moment between
-the server saving it and the app hearing back can bring sent practice or side chat text back as a draft.
-
 **Cross-device jobs.** SSH setup authorizes mapping management on the existing laptop pairing
 instead of replacing its token. A laptop connected with a pairing code can still sync and list
 mappings. The phone lists mappings under its existing Connection section. Temporary uploads use
@@ -583,7 +579,8 @@ stale grade.
   session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
   capped at 100 entries) across lesson switches and app restarts, and cleared on send or session
   delete. Unsent question answers and practice thinking are saved with them until the question or
-  problem closes, and so are unsent side questions. LearnHarness keeps all of these in memory only.
+  problem closes, and so are unsent side questions. Pressing Send forgets
+  the saved draft at once, so sent work never looks unsent; only a failed send brings it back. LearnHarness keeps all of these in memory only.
 
 ### Teaching and questions
 

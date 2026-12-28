@@ -79,7 +79,8 @@ Frontend, `app/src/`:
   The session's entry also holds `docks`: the unsent answer (options, confidence, texts) or
   practice thinking of each open question or problem, with its quotes and images. The question
   dock shares its live draft with the controller through `openDraft`. A dock's draft is dropped
-  once its question or problem closes; work still being sent stays saved until it is accepted.
+  once its question or problem closes. Work being sent is not a draft: the request goes on after
+  the lesson is left, and only a failed send puts the work back (`returnToDraft`).
   `side` holds the side chat's unsent text, images and unsaved Send to main choice per thread, and
   the waiting quote with its segment. Drafts of deleted segments are dropped.
 - **Session launch.** New sessions, prepared sessions and station practice share model readiness,

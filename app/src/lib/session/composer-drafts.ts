@@ -1,4 +1,5 @@
 import type { FileReference, LessonReference, Reference, UserImage } from '#lib/api/client.js';
+import { joinQuotes, joinTexts } from './restored-input.js';
 import { CONFIDENCE_STOPS, emptyDraft, type QuestionDraft } from '#lib/questions/question-core.js';
 
 export const COMPOSER_DRAFTS_STORAGE_KEY = 'verstehen-composer-drafts';
@@ -234,6 +235,23 @@ export function saveComposerDraft(key: string, draft: ComposerDraft): void {
 	};
 	map[key] = stored;
 	writeDraftMap(map);
+}
+
+/** Adds work whose send failed after its lesson was left to what is saved there now. */
+export function returnToDraft(key: string, unsent: Partial<ComposerDraft>): void {
+	const saved = readComposerDraft(key);
+	const quote = saved?.side?.quote ?? unsent.side?.quote;
+	const side = (saved?.side || unsent.side) && {
+		threads: { ...saved?.side?.threads, ...unsent.side?.threads },
+		...(quote && { quote })
+	};
+	saveComposerDraft(key, {
+		text: joinTexts(unsent.text ?? '', saved?.text ?? ''),
+		references: joinQuotes(unsent.references ?? [], saved?.references ?? []),
+		images: [...(unsent.images ?? []), ...(saved?.images ?? [])],
+		docks: { ...saved?.docks, ...unsent.docks },
+		...(side && { side })
+	});
 }
 
 /** Removes one saved composer draft from localStorage if present. */

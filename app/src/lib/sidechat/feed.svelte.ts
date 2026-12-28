@@ -14,7 +14,8 @@ import {
 	type UserImage
 } from '#lib/api/client.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
-import type { SideDrafts } from '#lib/session/composer-drafts.js';
+import { returnToDraft, sessionDraftKey, type SideDrafts } from '#lib/session/composer-drafts.js';
+import { isLeaving } from '#lib/session/leaving-sessions.js';
 import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 import { unsentLoss, type Unsent } from '#lib/session/revert-losses.js';
 import { changedSince, joinTexts, type FieldWork } from '#lib/session/restored-input.js';
@@ -58,6 +59,8 @@ export class SideChatFeed {
 	canRetryAnswer = $derived(!this.answering && canRetry(this.messages));
 	private imageDrafts: Record<string, ComposerImages> = {};
 	private threadsLoaded = false;
+	/** Threads whose question is being sent; it is not saved as a draft meanwhile. */
+	private sending = $state.raw<string[]>([]);
 	private shareSaves: Record<string, { confirmed: boolean; wanted: boolean }> = {};
 	private connection?: Connection;
 	private lifetime = new AbortController();
@@ -93,18 +96,19 @@ export class SideChatFeed {
 	/** Every thread's unsent work, for saving; with `entryIds`, only threads whose segment is there. */
 	unsentDrafts(entryIds?: (string | undefined)[]): SideDrafts | undefined {
 		/** Reading the viewed holder makes the draft sync follow images added to it later. */
-		void this.images.undelivered;
+		void this.images.uploaded;
 		const threads: SideDrafts['threads'] = {};
 		for (const id of Object.keys({ ...this.drafts, ...this.imageDrafts, ...this.pendingShare })) {
-			if (!id || (entryIds && !this.isAnchored(id, entryIds))) continue;
+			if (!id || this.sending.includes(id) || (entryIds && !this.isAnchored(id, entryIds)))
+				continue;
 			const text = this.drafts[id] ?? '';
-			const images = this.imageDrafts[id]?.undelivered ?? [];
+			const images = this.imageDrafts[id]?.uploaded ?? [];
 			const share = this.pendingShare[id];
 			if (text.trim() || images.length || share !== undefined)
 				threads[id] = { text, images, ...(share !== undefined && { share }) };
 		}
 		const quote =
-			this.pendingQuote && this.segmentId
+			this.pendingQuote && this.segmentId && !this.sending.includes(this.threadId!)
 				? { segment: this.segmentId, text: this.pendingQuote }
 				: undefined;
 		if (!quote && !Object.keys(threads).length) return undefined;
@@ -171,9 +175,22 @@ export class SideChatFeed {
 		const target = this.images;
 		const taken = explicitImages ? [] : target.take();
 		const images = explicitImages ?? taken.map((item) => item.image);
+		const { segmentId: segment, pendingQuote: quote } = this;
+		const share = sentFrom ? this.pendingShare[sentFrom] : undefined;
+		if (sentFrom) this.sending = [...this.sending, sentFrom];
 		const asked = !text.trim() && images.length === 0 ? false : await this.ask(text, false, images);
-		if (asked || this.lifetime.signal.aborted) target.release(taken);
+		this.sending = this.sending.filter((id) => id !== sentFrom);
+		if (asked) target.release(taken);
 		else target.restore(taken);
+		if (!asked && this.lifetime.signal.aborted && sentFrom && !isLeaving(this.sessionId)) {
+			const unsent = { text: this.drafts[sentFrom] ?? '', images: taken.map((item) => item.image) };
+			returnToDraft(sessionDraftKey(this.sessionId), {
+				side: {
+					threads: { [sentFrom]: { ...unsent, ...(share !== undefined && { share }) } },
+					...(segment && quote && { quote: { segment, text: quote } })
+				}
+			});
+		}
 		if (asked && sentFrom && this.drafts[sentFrom] === text) {
 			this.drafts = { ...this.drafts, [sentFrom]: '' };
 		}
@@ -207,21 +224,18 @@ export class SideChatFeed {
 		this.live = { ...this.live, [threadId]: '' };
 		const working = segment === this.current() ? this.working() : '';
 		try {
-			const thread = await askSideChat(
-				this.sessionId,
-				{
-					...(this.thread
-						? { thread_id: threadId }
-						: { anchor: { entry_id: segment }, share_with_tutor: this.shareWithTutor }),
-					text,
-					quotes: quote ? [quote] : [],
-					...(images.length > 0 && { images }),
-					request_id: requestId,
-					...(retry ? { retry: true, thread_id: threadId } : {}),
-					...(working ? { working } : {})
-				},
-				this.lifetime.signal
-			);
+			const thread = await askSideChat(this.sessionId, {
+				...(this.thread
+					? { thread_id: threadId }
+					: { anchor: { entry_id: segment }, share_with_tutor: this.shareWithTutor }),
+				text,
+				quotes: quote ? [quote] : [],
+				...(images.length > 0 && { images }),
+				request_id: requestId,
+				...(retry ? { retry: true, thread_id: threadId } : {}),
+				...(working ? { working } : {})
+			});
+			if (this.lifetime.signal.aborted) return true;
 			this.adopt(thread);
 			const share = this.pendingShare[threadId];
 			this.pendingShare = withoutKey(this.pendingShare, threadId);

@@ -117,8 +117,7 @@ test('a_failed_answer_shows_its_error_and_retry_asks_again_on_the_same_thread', 
 	await screen.getByRole('button', { name: 'Retry answer' }).click();
 	expect(api.askSideChat).toHaveBeenCalledWith(
 		'one',
-		expect.objectContaining({ retry: true, thread_id: 'side_b', text: '' }),
-		expect.anything()
+		expect.objectContaining({ retry: true, thread_id: 'side_b', text: '' })
 	);
 });
 
@@ -171,8 +170,7 @@ test('an_attached_image_alone_can_be_asked_and_leaves_the_composer_once_saved', 
 	await screen.getByRole('button', { name: 'Send side question' }).click();
 	expect(api.askSideChat).toHaveBeenCalledWith(
 		'one',
-		expect.objectContaining({ text: '', images: [sent] }),
-		expect.anything()
+		expect.objectContaining({ text: '', images: [sent] })
 	);
 	await expect.element(screen.getByTestId('composer-image')).not.toBeInTheDocument();
 });
@@ -281,8 +279,7 @@ test('send_to_main_is_on_by_default_and_turned_off_before_asking_creates_a_priva
 	await screen.getByRole('button', { name: 'Send side question' }).click();
 	expect(api.askSideChat).toHaveBeenCalledWith(
 		'one',
-		expect.objectContaining({ anchor: { entry_id: 'b' }, share_with_tutor: false }),
-		expect.anything()
+		expect.objectContaining({ anchor: { entry_id: 'b' }, share_with_tutor: false })
 	);
 	await expect.poll(() => feed.pendingShare).toEqual({});
 	await expect.element(toggle).not.toBeChecked();

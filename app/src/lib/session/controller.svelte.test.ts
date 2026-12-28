@@ -28,6 +28,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	getJobs: vi.fn(),
 	getExtractionStatus: async () => [],
 	getSideChats: async () => ({ threads: [], answering: {} }),
+	askSideChat: vi.fn(),
 	getSessionCoverage: vi.fn(),
 	getSettings: async () => ({}),
 	steerSession: vi.fn(),
@@ -178,7 +179,7 @@ test('retry_preserves_todays_unsent_draft', async () => {
 	controller.draft = 'Unsent';
 	await controller.send('retry');
 	expect(controller.draft).toBe('Unsent');
-	expect(api.postInput).toHaveBeenCalledWith('one', { type: 'retry' }, expect.any(AbortSignal));
+	expect(api.postInput).toHaveBeenCalledWith('one', { type: 'retry' });
 });
 
 test('conflict_wait_has_a_bound_and_restores_the_draft', async () => {
@@ -248,11 +249,7 @@ test('mount_continues_an_answer_saved_without_its_reaction_once', async () => {
 	const entries = [questionBatch('one'), questionResult('one')];
 	vi.mocked(api.getSession).mockResolvedValue(record(entries));
 	await controller.load();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'continue' },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledExactlyOnceWith('one', { type: 'continue' });
 });
 
 test('sync_does_not_automatically_retry_a_failed_continuation', async () => {
@@ -396,11 +393,7 @@ test('a_saved_answer_continues_only_after_compaction_ends', async () => {
 	expect(api.postInput).not.toHaveBeenCalled();
 	vi.mocked(api.getSession).mockResolvedValue(record(entries));
 	await controller.synchronize();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'continue' },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledExactlyOnceWith('one', { type: 'continue' });
 });
 
 test('dismissal_stays_available_while_the_session_compacts', async () => {
@@ -425,11 +418,7 @@ test('a_pending_question_and_continuation_ignore_a_compaction_marker_at_the_end'
 		record([questionBatch('one'), questionResult('one'), marker])
 	);
 	await controller.synchronize();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'continue' },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledExactlyOnceWith('one', { type: 'continue' });
 });
 
 test('a_failure_behind_a_compaction_marker_shows_but_cannot_retry', async () => {
@@ -473,11 +462,7 @@ test('text_steers_while_busy_and_sends_normally_when_idle', async () => {
 	controller.busy = false;
 	controller.draft = 'Next example';
 	await controller.send();
-	expect(api.postInput).toHaveBeenCalledWith(
-		'one',
-		{ type: 'text', text: 'Next example' },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledWith('one', { type: 'text', text: 'Next example' });
 });
 
 test('a_raced_steer_409_falls_back_to_a_normal_send', async () => {
@@ -486,11 +471,10 @@ test('a_raced_steer_409_falls_back_to_a_normal_send', async () => {
 	controller.draft = 'Use a bike';
 	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(409, 'not_running', 'Ended'));
 	await controller.send();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'text', text: 'Use a bike' },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledExactlyOnceWith('one', {
+		type: 'text',
+		text: 'Use a bike'
+	});
 	expect(controller.queuedSteers).toEqual([]);
 });
 
@@ -566,11 +550,11 @@ test('thinking_targets_the_active_problem_and_a_refusal_restores_the_draft', asy
 	controller.thinkingDraft = '  2x, by the power rule  ';
 	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
 	await controller.sendThinking();
-	expect(api.postInput).toHaveBeenCalledWith(
-		'one',
-		{ type: 'thinking', text: '2x, by the power rule', problem_call_id: 'p1' },
-		expect.anything()
-	);
+	expect(api.postInput).toHaveBeenCalledWith('one', {
+		type: 'thinking',
+		text: '2x, by the power rule',
+		problem_call_id: 'p1'
+	});
 	expect(controller.thinkingDraft).toBe('  2x, by the power rule  ');
 });
 
@@ -602,7 +586,7 @@ test('next_is_offered_between_problems_and_sends_the_next_input', async () => {
 	expect(controller.activeProblem).toBeUndefined();
 	expect(controller.nextReady).toBe(true);
 	await controller.sendNext();
-	expect(api.postInput).toHaveBeenCalledWith('one', { type: 'next' }, expect.anything());
+	expect(api.postInput).toHaveBeenCalledWith('one', { type: 'next' });
 });
 
 test('a_fresh_practice_session_and_a_teaching_session_never_offer_next', async () => {
@@ -751,11 +735,11 @@ test('a_send_carries_references_and_a_refused_send_restores_them', async () => {
 	controller.addReference(quote);
 	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
 	await controller.send();
-	expect(api.postInput).toHaveBeenCalledWith(
-		'one',
-		{ type: 'text', text: 'Explain this', references: [quote] },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledWith('one', {
+		type: 'text',
+		text: 'Explain this',
+		references: [quote]
+	});
 	expect(controller.pendingReferences).toEqual([quote]);
 	await controller.send();
 	expect(controller.pendingReferences).toEqual([]);
@@ -823,11 +807,11 @@ test('a_steer_409_resend_leaves_a_newer_draft_untouched', async () => {
 		throw new api.ApiError(409, 'not_running', 'Ended');
 	});
 	await controller.send();
-	expect(api.postInput).toHaveBeenCalledWith(
-		'one',
-		{ type: 'text', text: 'Use this', references: [quote] },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledWith('one', {
+		type: 'text',
+		text: 'Use this',
+		references: [quote]
+	});
 	expect(controller.draft).toBe('Newer');
 	expect(controller.pendingReferences).toEqual([other]);
 });
@@ -911,11 +895,11 @@ test('a_lesson_quote_goes_to_the_composer_and_is_sent_with_the_message', async (
 	controller.addReference({ ...lessonQuote });
 	expect(controller.pendingReferences).toEqual([lessonQuote]);
 	await controller.send();
-	expect(api.postInput).toHaveBeenCalledWith(
-		'one',
-		{ type: 'text', text: 'Why?', references: [lessonQuote] },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledWith('one', {
+		type: 'text',
+		text: 'Why?',
+		references: [lessonQuote]
+	});
 	expect(controller.pendingReferences).toEqual([]);
 });
 
@@ -950,15 +934,11 @@ test('a_question_answer_carries_its_quotes_and_a_refused_answer_keeps_them', asy
 	controller.addReference(lessonQuote);
 	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
 	await controller.answerQuestion(pending, questionAnswer(), emptyDraft());
-	expect(api.postInput).toHaveBeenCalledWith(
-		'one',
-		{
-			type: 'answer',
-			tool_call_id: 'q1',
-			answer: { ...questionAnswer(), answered_at: expect.any(String), references: [lessonQuote] }
-		},
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledWith('one', {
+		type: 'answer',
+		tool_call_id: 'q1',
+		answer: { ...questionAnswer(), answered_at: expect.any(String), references: [lessonQuote] }
+	});
 	expect(controller.activeReferences).toEqual([lessonQuote]);
 	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1'), questionResult('q1')]));
 	await controller.answerQuestion(pending, questionAnswer(), emptyDraft());
@@ -994,11 +974,12 @@ test('a_problems_thinking_carries_its_quotes_and_keeps_them_when_refused', async
 	controller.addReference(lessonQuote);
 	vi.mocked(api.postInput).mockRejectedValueOnce(new api.ApiError(400, undefined, 'refused'));
 	await controller.sendThinking();
-	expect(api.postInput).toHaveBeenCalledWith(
-		'one',
-		{ type: 'thinking', text: '2x', problem_call_id: 'p1', references: [lessonQuote] },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledWith('one', {
+		type: 'thinking',
+		text: '2x',
+		problem_call_id: 'p1',
+		references: [lessonQuote]
+	});
 	expect(controller.activeReferences).toEqual([lessonQuote]);
 	await controller.sendThinking();
 	expect(controller.activeReferences).toEqual([]);
@@ -1020,11 +1001,7 @@ test('an_image_only_message_is_sent_with_its_images_and_leaves_the_composer', as
 	await controller.load();
 	controller.images.addUploaded([stored]);
 	await controller.send();
-	expect(api.postInput).toHaveBeenCalledWith(
-		'one',
-		{ type: 'text', text: '', images: [stored] },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledWith('one', { type: 'text', text: '', images: [stored] });
 	expect(controller.images.items).toEqual([]);
 });
 
@@ -1090,11 +1067,11 @@ test('a_raced_steer_409_sends_the_images_as_a_normal_message', async () => {
 	controller.images.addUploaded([stored]);
 	vi.mocked(api.steerSession).mockRejectedValueOnce(new api.ApiError(409, 'not_running', 'Ended'));
 	await controller.send();
-	expect(api.postInput).toHaveBeenCalledExactlyOnceWith(
-		'one',
-		{ type: 'text', text: '', images: [stored] },
-		expect.any(AbortSignal)
-	);
+	expect(api.postInput).toHaveBeenCalledExactlyOnceWith('one', {
+		type: 'text',
+		text: '',
+		images: [stored]
+	});
 	expect(controller.images.items).toEqual([]);
 });
 
@@ -1283,8 +1260,7 @@ test('refused_answer_restores_dock_images_for_retry_and_keeps_siblings_separate'
 			type: 'answer',
 			tool_call_id: 'q1',
 			answer: expect.objectContaining({ images: [photo] })
-		}),
-		expect.anything()
+		})
 	);
 	expect(first.items).toEqual([]);
 	expect(sibling.items.map((item) => item.image)).toEqual([otherPhoto]);
@@ -2018,24 +1994,57 @@ test('side_drafts_of_a_deleted_step_are_not_restored', async () => {
 	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
 });
 
-test('leaving_while_an_answer_is_being_sent_keeps_its_text_and_images', async () => {
+test('sent_thinking_is_no_draft_after_leaving_unless_the_send_fails', async () => {
 	const image: api.UserImage = { sha256: 'img1', extension: 'png', width: 100, height: 100 };
 	vi.mocked(api.getSession).mockResolvedValue(record(pose(), false, 'practice'));
-	await controller.load();
-	controller.thinkingDraft = 'Power rule';
-	controller.dockImagesFor('p1').addUploaded([image]);
-	vi.mocked(api.postInput).mockImplementation(
-		(_id, _input, signal) =>
-			new Promise((_resolve, reject) => {
-				signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-			})
-	);
-	const sending = controller.sendThinking();
-	controller.dispose();
-	await sending;
+	const leaveWhileSending = async (settle: (post: PromiseWithResolvers<void>) => void) => {
+		await controller.load();
+		controller.thinkingDraft = 'Power rule';
+		controller.dockImagesFor('p1').addUploaded([image]);
+		flushSync();
+		const post = Promise.withResolvers<void>();
+		vi.mocked(api.postInput).mockReturnValueOnce(post.promise);
+		const sending = controller.sendThinking('ask');
+		controller.dispose();
+		expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+		settle(post);
+		await sending;
+	};
+	await leaveWhileSending((post) => post.resolve());
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+
+	controller = new SessionController('one', 1, 20);
+	await leaveWhileSending((post) => post.reject(new Error('Refused')));
 	expect(readComposerDraft(sessionDraftKey('one'))?.docks?.p1).toMatchObject({
 		thinking: 'Power rule',
 		images: [image]
+	});
+});
+
+test('a_sent_side_question_is_no_draft_after_leaving_unless_the_ask_fails', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([{ ...questionBatch(), entry_id: 's1' }]));
+	const leaveWhileAsking = async (settle: (ask: PromiseWithResolvers<api.SideThread>) => void) => {
+		await controller.load();
+		controller.side.open('s1', 'A passage');
+		controller.side.setDraft('Why?');
+		controller.side.setShareWithTutor(false);
+		flushSync();
+		const ask = Promise.withResolvers<api.SideThread>();
+		vi.mocked(api.askSideChat).mockReturnValueOnce(ask.promise);
+		const sending = controller.side.send();
+		controller.dispose();
+		expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+		settle(ask);
+		await sending;
+	};
+	await leaveWhileAsking((ask) => ask.resolve({} as api.SideThread));
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+
+	controller = new SessionController('one', 1, 20);
+	await leaveWhileAsking((ask) => ask.reject(new Error('Refused')));
+	expect(readComposerDraft(sessionDraftKey('one'))?.side).toEqual({
+		threads: { side_s1: { text: 'Why?', images: [], share: false } },
+		quote: { segment: 's1', text: 'A passage' }
 	});
 });
 
@@ -2073,25 +2082,26 @@ test('deleting_a_leaving_session_does_not_rewrite_its_draft_on_dispose', async (
 	}
 });
 
-test('disposing_during_an_in_flight_send_preserves_the_pending_draft', async () => {
-	await controller.load();
-	controller.draft = 'In-flight message';
-	flushSync();
-	vi.mocked(api.postInput).mockImplementation(
-		(_id, _input, signal) =>
-			new Promise((_resolve, reject) => {
-				signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-			})
-	);
+test('a_sent_message_is_no_draft_after_leaving_unless_the_send_fails', async () => {
+	const leaveWhileSending = async (settle: (post: PromiseWithResolvers<void>) => void) => {
+		await controller.load();
+		controller.draft = 'On its way';
+		flushSync();
+		const post = Promise.withResolvers<void>();
+		vi.mocked(api.postInput).mockReturnValueOnce(post.promise);
+		const sending = controller.send();
+		controller.draft = 'Typed since';
+		controller.dispose();
+		expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Typed since');
+		settle(post);
+		await sending;
+	};
+	await leaveWhileSending((post) => post.resolve());
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Typed since');
 
-	const sending = controller.send();
-	flushSync();
-	expect(controller.draft).toBe('');
-	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('In-flight message');
-
-	controller.dispose();
-	await sending;
-	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('In-flight message');
+	controller = new SessionController('one', 1, 20);
+	await leaveWhileSending((post) => post.reject(new Error('Refused')));
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('On its way\n\nTyped since');
 });
 
 test('disposing_an_untouched_controller_does_not_erase_another_tabs_draft', async () => {
@@ -2106,77 +2116,26 @@ test('disposing_an_untouched_controller_does_not_erase_another_tabs_draft', asyn
 	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Saved by another tab');
 });
 
-test('overlapping_steers_track_pending_drafts_individually_and_ignore_late_ack_after_dispose', async () => {
+test('a_queued_message_is_no_draft_after_leaving_unless_the_steer_fails', async () => {
 	vi.mocked(api.getSession).mockResolvedValue(record([], true));
 	vi.mocked(api.streamTurn).mockImplementation(() => new Promise(() => {}));
 	await controller.load();
-
-	const resolves: (() => void)[] = [];
-	vi.mocked(api.steerSession).mockImplementation(
-		() =>
-			new Promise<void>((resolve) => {
-				resolves.push(resolve);
-			})
-	);
-
+	const steers = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	for (const { promise } of steers) vi.mocked(api.steerSession).mockReturnValueOnce(promise);
 	controller.draft = 'First steer';
-	flushSync();
 	const first = controller.send();
 	controller.draft = 'Second steer';
-	flushSync();
 	const second = controller.send();
 	flushSync();
-	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('First steer\n\nSecond steer');
+	controller.dispose();
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
 
-	resolves[0]!();
+	steers[0]!.resolve();
 	await first;
-	flushSync();
-	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Second steer');
-
-	controller.dispose();
-	saveComposerDraft(sessionDraftKey('one'), {
-		text: 'Edited in new view',
-		references: [],
-		images: []
-	});
-	resolves[1]!();
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+	steers[1]!.reject(new Error('Refused'));
 	await second;
-	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Edited in new view');
-});
-
-test('late_steer_ack_after_dispose_clears_storage_when_unmodified', async () => {
-	vi.mocked(api.getSession).mockResolvedValue(record([], true));
-	vi.mocked(api.streamTurn).mockImplementation(() => new Promise(() => {}));
-	await controller.load();
-
-	let resolveSteer!: () => void;
-	vi.mocked(api.steerSession).mockImplementation(
-		() =>
-			new Promise<void>((resolve) => {
-				resolveSteer = resolve;
-			})
-	);
-
-	controller.draft = 'Steer before navigating';
-	flushSync();
-	const sending = controller.send();
-	const followUpImage: api.UserImage = { sha256: 'keep1', extension: 'png', width: 80, height: 60 };
-	controller.images.addUploaded([followUpImage]);
-	flushSync();
-	controller.dispose();
-	expect(readComposerDraft(sessionDraftKey('one'))).toEqual({
-		text: 'Steer before navigating',
-		references: [],
-		images: [followUpImage]
-	});
-
-	resolveSteer();
-	await sending;
-	expect(readComposerDraft(sessionDraftKey('one'))).toEqual({
-		text: '',
-		references: [],
-		images: [followUpImage]
-	});
+	expect(readComposerDraft(sessionDraftKey('one'))?.text).toBe('Second steer');
 });
 
 test('expired_restored_draft_image_blocks_until_checked_and_drops_from_storage', async () => {
