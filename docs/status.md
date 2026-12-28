@@ -14,6 +14,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 ## Where we are
 
+- Google Antigravity no longer shows **Needs sign-in** on a machine without a keyring, such as
+  the sync server: `agy`'s [login file](architecture/providers.md) is linked into its private folder.
 - Codex no longer stays running after the app-launch model refresh: listing models
   [stops it again](architecture/providers.md) unless a conversation or sign-in still uses it.
 - [Marimo Visualizer](architecture/plugins.md#marimo-visualizer) adds optional inline Python
