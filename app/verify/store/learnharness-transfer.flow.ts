@@ -65,7 +65,7 @@ test('learnharness-transfer', async ({ page, request }) => {
 			'1 destination sessions will be overwritten'
 		);
 		await page.getByRole('button', { name: 'Confirm export', exact: true }).click();
-		await expect(page.getByRole('status')).toContainText('Transfer complete');
+		await expect(page.getByRole('status')).toContainText('Transfer complete: 1 session.');
 		await expect(page.getByRole('status')).toContainText('1 overwritten');
 		const saved = JSON.parse(await readFile(path, 'utf8'));
 		expect(saved.messages.some((message: { id: string }) => message.id === 'lh-fork')).toBe(false);

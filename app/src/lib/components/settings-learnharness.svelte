@@ -287,7 +287,7 @@
 	{/if}
 	{#if result}
 		<div role="status" class="space-y-2 rounded-lg border p-3 text-sm">
-			<p>Transfer complete: {result.sessions} sessions.</p>
+			<p>Transfer complete: {result.sessions} {result.sessions === 1 ? 'session' : 'sessions'}.</p>
 			<p>
 				{result.added} added · {result.extended} extended · {result.copied} copied · {result.overwritten}
 				overwritten · {result.unchanged} unchanged
