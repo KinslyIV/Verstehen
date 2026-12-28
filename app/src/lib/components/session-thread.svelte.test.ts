@@ -226,8 +226,7 @@ test('the_question_draft_is_restored_after_a_failed_submit', async () => {
 				correct: true,
 				thinking: 'An even number is divisible by two.'
 			})
-		}),
-		expect.any(AbortSignal)
+		})
 	);
 });
 
@@ -276,8 +275,7 @@ test('failed_compaction_clears_indicator_without_markers_and_re_enables_answerin
 	await submit.click();
 	expect(api.postInput).toHaveBeenCalledWith(
 		'one',
-		expect.objectContaining({ type: 'answer', tool_call_id: 'one' }),
-		expect.any(AbortSignal)
+		expect.objectContaining({ type: 'answer', tool_call_id: 'one' })
 	);
 });
 
@@ -875,11 +873,7 @@ test('an_attached_image_is_sent_without_text_and_leaves_the_composer', async () 
 		.toHaveAttribute('data-status', 'ready');
 	await screen.getByRole('button', { name: 'Send', exact: true }).click();
 	await vi.waitFor(() =>
-		expect(api.postInput).toHaveBeenCalledWith(
-			'one',
-			{ type: 'text', text: '', images: [stored] },
-			expect.any(AbortSignal)
-		)
+		expect(api.postInput).toHaveBeenCalledWith('one', { type: 'text', text: '', images: [stored] })
 	);
 	await expect.element(screen.getByTestId('composer-image')).not.toBeInTheDocument();
 });
@@ -890,11 +884,7 @@ test('a_stashed_image_only_opening_message_is_sent_with_its_images', async () =>
 	stashOpening('one', '', false, null, [stored]);
 	await render(SessionThread, { id: 'one' });
 	await vi.waitFor(() =>
-		expect(api.postInput).toHaveBeenCalledWith(
-			'one',
-			{ type: 'text', text: '', images: [stored] },
-			expect.any(AbortSignal)
-		)
+		expect(api.postInput).toHaveBeenCalledWith('one', { type: 'text', text: '', images: [stored] })
 	);
 });
 
@@ -969,15 +959,11 @@ test('quoting_tutor_text_puts_a_chip_in_the_composer_and_sends_it_with_the_messa
 	await screen.getByRole('textbox').fill('Why does it update?');
 	await screen.getByRole('button', { name: 'Send', exact: true }).click();
 	await vi.waitFor(() =>
-		expect(api.postInput).toHaveBeenCalledWith(
-			'one',
-			{
-				type: 'text',
-				text: 'Why does it update?',
-				references: [{ entry_id: 'tutor', quote: 'update with evidence' }]
-			},
-			expect.any(AbortSignal)
-		)
+		expect(api.postInput).toHaveBeenCalledWith('one', {
+			type: 'text',
+			text: 'Why does it update?',
+			references: [{ entry_id: 'tutor', quote: 'update with evidence' }]
+		})
 	);
 	window.getSelection()?.removeAllRanges();
 });

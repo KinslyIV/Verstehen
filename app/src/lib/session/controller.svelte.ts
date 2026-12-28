@@ -48,6 +48,7 @@ import {
 	composerDraftSignature,
 	deleteComposerDraft,
 	readComposerDraft,
+	returnToDraft,
 	saveComposerDraft,
 	sessionDraftKey,
 	type ComposerDraft,
@@ -238,10 +239,8 @@ export class SessionController {
 		confirmed: FieldWorks;
 		confirmedSide: SideSnapshot;
 	};
-	/** Unacknowledged sends or steers kept in storage until each is accepted. */
-	private pendingSubmissions = $state.raw<(ComposerDraft & { id: string })[]>([]);
-	/** Unsent images and docks captured in `dispose()` before images clear, for late steer acks. */
-	private disposedUnsent?: Pick<ComposerDraft, 'images' | 'docks'>;
+	/** The dock whose answer or thinking is being sent; it is not saved as a draft meanwhile. */
+	private sendingDock = $state<string>();
 	/** Docks restored from storage; they stay saved until the record says which are still open. */
 	private readonly restoredDocks: string[];
 	private lastSavedDraft: string;
@@ -256,13 +255,14 @@ export class SessionController {
 		private pollMs = 500,
 		private waitMaxMs = 30_000
 	) {
+		const savedDraft = readComposerDraft(sessionDraftKey(id));
 		this.jobs = new JobsFeed(id, () => void this.synchronize());
 		this.side = new SideChatFeed(
 			id,
 			() => this.record?.side_segments.current ?? null,
-			() => (this.pendingQuestion ? this.working : '')
+			() => (this.pendingQuestion ? this.working : ''),
+			savedDraft?.side
 		);
-		const savedDraft = readComposerDraft(sessionDraftKey(id));
 		if (savedDraft) {
 			this.draft = savedDraft.text;
 			this.pendingReferences = savedDraft.references;
@@ -286,51 +286,44 @@ export class SessionController {
 		if (typeof window !== 'undefined') window.addEventListener('pagehide', this.flushDraftOnHide);
 	}
 
-	private currentPersistedDraft(): ComposerDraft {
-		let text = '';
-		let references: Reference[] = [];
-		const images: UserImage[] = [];
-		for (const pending of this.pendingSubmissions) {
-			text = joinTexts(text, pending.text);
-			references = joinQuotes(references, pending.references);
-			images.push(...pending.images);
-		}
-		text = joinTexts(text, this.draft);
-		references = joinQuotes(references, [...this.pendingReferences]);
-		const unsent = this.disposedUnsent ?? {
-			images: this.images.uploaded,
-			docks: this.unsentDocks()
+	/** Everything the session holds unsent; work already being sent is not a draft. */
+	private unsentDraft(): ComposerDraft {
+		const entryIds = this.record && this.entries.map((entry) => entry.entry_id);
+		return {
+			text: this.draft,
+			references: [...this.pendingReferences],
+			images: [...this.images.uploaded],
+			docks: this.unsentDocks(),
+			side: this.side.unsentDrafts(entryIds)
 		};
-		images.push(...unsent.images);
-		return { text, references, images, docks: unsent.docks };
 	}
 
-	/** What each open question or problem holds unsent; an answer being sent still counts. */
+	/** What each open question or problem holds unsent. */
 	private unsentDocks(): Record<string, DockDraft> {
 		const owners = this.record
 			? [...this.questionCalls.map(({ key }) => key), this.activeProblem?.toolCallId]
 			: this.restoredDocks;
 		const docks: Record<string, DockDraft> = {};
 		for (const owner of owners) {
-			if (!owner) continue;
-			const answer = this.questionDrafts.get(owner);
-			const thinking = this.thinkingDrafts.get(owner);
-			const references = this.dockQuotes.get(owner) ?? [];
-			const images = this.dockImages[owner]?.undelivered ?? [];
-			const written = (answer && hasDraftWork(answer)) || thinking?.trim();
-			if (written || references.length || images.length)
-				docks[owner] = { answer, thinking, references, images };
+			const dock = owner && owner !== this.sendingDock ? this.dockDraft(owner) : undefined;
+			if (owner && dock) docks[owner] = dock;
 		}
 		return docks;
 	}
 
-	private finishPendingSubmission(id: string | undefined): void {
-		if (!id) return;
-		this.pendingSubmissions = this.pendingSubmissions.filter((item) => item.id !== id);
+	private dockDraft(owner: string): DockDraft | undefined {
+		const answer = this.questionDrafts.get(owner);
+		const thinking = this.thinkingDrafts.get(owner);
+		const references = this.dockQuotes.get(owner) ?? [];
+		const images = this.dockImages[owner]?.uploaded ?? [];
+		const written = (answer && hasDraftWork(answer)) || thinking?.trim();
+		return written || references.length || images.length
+			? { answer, thinking, references, images }
+			: undefined;
 	}
 
 	private persistDraft(): void {
-		const current = this.currentPersistedDraft();
+		const current = this.unsentDraft();
 		if (this.isCode || isLeaving(this.id) || this.lifetime.signal.aborted) return;
 		const signature = composerDraftSignature(current);
 		if (signature === this.lastSavedDraft) return;
@@ -338,21 +331,11 @@ export class SessionController {
 		this.lastSavedDraft = signature;
 	}
 
-	/** Clears an acknowledged steer after disposal only if storage still matches our last write. */
-	private persistAfterSteerAck(): void {
-		if (!this.lifetime.signal.aborted) {
-			this.persistDraft();
-			return;
-		}
-		if (this.isCode || isLeaving(this.id)) return;
-		const stored = readComposerDraft(sessionDraftKey(this.id));
-		const storedSignature = composerDraftSignature(
-			stored ?? { text: '', references: [], images: [] }
-		);
-		if (storedSignature !== this.lastSavedDraft) return;
-		const current = this.currentPersistedDraft();
-		saveComposerDraft(sessionDraftKey(this.id), current);
-		this.lastSavedDraft = composerDraftSignature(current);
+	/** Saves work whose send failed after the learner left; false while the lesson is still open. */
+	private returnAfterLeaving(unsent: Partial<ComposerDraft>): boolean {
+		if (!this.lifetime.signal.aborted) return false;
+		if (!isLeaving(this.id)) returnToDraft(sessionDraftKey(this.id), unsent);
+		return true;
 	}
 
 	adoptRecord(record: SessionDetail): void {
@@ -364,6 +347,7 @@ export class SessionController {
 		const rewound = shortened || (rewinds > 0 && !record.turn_in_flight);
 		const watched = this.record !== undefined && !rewound;
 		const viewedSegment = this.side.segmentId;
+		const firstLoad = !this.record;
 		const restoring =
 			rewinds > 0 && this.restoring && !ids.has(this.restoring.entryId)
 				? this.restoring
@@ -381,6 +365,7 @@ export class SessionController {
 		if (!this.files && clientMode() !== 'remote') this.files = new SessionFilesController(this.id);
 		if (!this.notes && clientMode() !== 'remote') this.notes = new SessionNotesController(this.id);
 		this.saved = record.entries;
+		if (firstLoad) this.side.leaveDeleted(ids, this.side.openSegment);
 		if (rewound) {
 			this.turnStream?.abort();
 			this.live = [];
@@ -429,8 +414,10 @@ export class SessionController {
 				delete this.dockImages[key];
 			}
 		}
+		const openDocks = dockOwnersOf(record.entries);
+		if (this.sendingDock && !openDocks.includes(this.sendingDock)) this.sendingDock = undefined;
 		/** The draft sync only follows image holders that exist when it runs. */
-		for (const owner of dockOwnersOf(record.entries)) this.dockImagesFor(owner);
+		for (const owner of openDocks) this.dockImagesFor(owner);
 	}
 
 	/** What reverting this action would delete; nothing changes yet. */
@@ -879,18 +866,11 @@ export class SessionController {
 		const sent = this.images.take();
 		const images = sent.map((item) => item.image);
 		const steer = { id: `steer_${crypto.randomUUID()}`, text, references, images };
-		const pendingId = steer.id;
-		this.pendingSubmissions = [
-			...this.pendingSubmissions,
-			{ id: pendingId, text, references, images }
-		];
 		this.draft = '';
 		this.pendingReferences = [];
 		this.steers.push(steer);
 		try {
 			await steerSession(this.id, steer.id, text, references, images);
-			this.finishPendingSubmission(pendingId);
-			this.persistAfterSteerAck();
 			this.images.release(sent);
 		} catch (error) {
 			this.steers = this.steers.filter((queued) => queued.id !== steer.id);
@@ -900,7 +880,6 @@ export class SessionController {
 				images.length > 0 &&
 				!this.acceptsImages
 			) {
-				this.finishPendingSubmission(pendingId);
 				this.restoreSubmission(text, references, sent);
 				this.images.notice = TEXT_ONLY_NOTICE;
 				await this.refresh().catch(() => {});
@@ -913,12 +892,9 @@ export class SessionController {
 						...(images.length > 0 && { images })
 					},
 					false,
-					sent,
-					this.images,
-					pendingId
+					sent
 				);
 			else {
-				this.finishPendingSubmission(pendingId);
 				this.restoreSubmission(text, references, sent);
 				this.fail(error);
 			}
@@ -927,6 +903,8 @@ export class SessionController {
 
 	/** Puts a failed message back in the composer without discarding what was typed since. */
 	private restoreSubmission(text: string, references: Reference[], sent: ReadyImage[] = []): void {
+		const images = sent.map((item) => item.image);
+		if (this.returnAfterLeaving({ text, references, images })) return;
 		this.images.restore(sent);
 		this.draft = joinTexts(text, this.draft);
 		this.pendingReferences = joinQuotes(references, this.pendingReferences);
@@ -1187,8 +1165,7 @@ export class SessionController {
 		input: TurnInput,
 		clearDraft = true,
 		sent: ReadyImage[] = [],
-		images: ComposerImages = this.images,
-		pendingId?: string
+		images: ComposerImages = this.images
 	): Promise<void> {
 		if (input.type !== 'continue') this.automaticContinuationBlocked = false;
 		const text = input.type === 'text' ? (input.text ?? '') : '';
@@ -1200,14 +1177,10 @@ export class SessionController {
 		const quotesSent =
 			(input.type === 'answer' ? input.answer?.references : input.references) ?? [];
 		if (clearDraft && input.type === 'text') {
-			pendingId = crypto.randomUUID();
-			this.pendingSubmissions = [
-				...this.pendingSubmissions,
-				{ id: pendingId, text, references, images: sent.map((item) => item.image) }
-			];
 			this.draft = '';
 			this.pendingReferences = [];
 		}
+		this.sendingDock = clearDraft ? quotesOwner : undefined;
 		const failureBeforeRetry = input.type === 'retry' ? this.error : null;
 		this.error = null;
 		this.notice = null;
@@ -1218,7 +1191,7 @@ export class SessionController {
 			const deadline = Date.now() + this.waitMaxMs;
 			for (;;) {
 				try {
-					await postInput(this.id, input, this.lifetime.signal);
+					await postInput(this.id, input);
 					break;
 				} catch (error) {
 					if (!(error instanceof ApiError) || error.status !== 409 || Date.now() >= deadline)
@@ -1230,10 +1203,7 @@ export class SessionController {
 				}
 			}
 			accepted = true;
-			if (input.type === 'text') {
-				this.finishPendingSubmission(pendingId);
-				this.persistDraft();
-			}
+			if (input.type === 'thinking') this.sendingDock = undefined;
 			if (input.type === 'answer' || input.type === 'thinking')
 				this.releaseQuotes(quotesOwner, quotesSent);
 			images.release(sent);
@@ -1252,10 +1222,13 @@ export class SessionController {
 				this.runAcceptsImages = null;
 			}
 		} catch (error) {
-			if (!accepted && input.type === 'text') {
-				this.finishPendingSubmission(pendingId);
-				this.restoreSubmission(text, references, sent);
-			} else if (!accepted) images.restore(sent);
+			if (!accepted) this.sendingDock = undefined;
+			if (!accepted && input.type === 'text') this.restoreSubmission(text, references, sent);
+			else if (!accepted) {
+				images.restore(sent);
+				const dock = quotesOwner && this.dockDraft(quotesOwner);
+				if (dock) this.returnAfterLeaving({ docks: { [quotesOwner]: dock } });
+			}
 			this.automaticContinuationBlocked = true;
 			if (error instanceof ApiError && error.code === 'models_not_configured') {
 				this.setupOpen = true;
@@ -1311,7 +1284,6 @@ export class SessionController {
 			window.removeEventListener('pagehide', this.flushDraftOnHide);
 		if (isLeaving(this.id)) deleteComposerDraft(sessionDraftKey(this.id));
 		else this.persistDraft();
-		this.disposedUnsent = { images: [...this.images.uploaded], docks: this.unsentDocks() };
 		clearTimeout(this.coverageTimer);
 		this.coveragePoll.stop();
 		this.jobs.dispose();
