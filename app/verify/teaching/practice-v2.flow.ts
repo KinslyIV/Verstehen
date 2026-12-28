@@ -139,6 +139,10 @@ test.describe('on a phone', () => {
 
 		for (const width of [320, 360, 390]) {
 			await page.setViewportSize({ width, height: 780 });
+			// A real gesture: the transcript follows the end until the learner scrolls away.
+			await viewport.hover();
+			await page.mouse.wheel(0, -200);
+			await expect(toBottom).toHaveAttribute('data-active', 'true');
 			const metrics = await viewport.evaluate((el) => ({
 				maxScroll: el.scrollHeight - el.clientHeight
 			}));

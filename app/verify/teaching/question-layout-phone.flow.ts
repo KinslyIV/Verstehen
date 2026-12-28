@@ -43,7 +43,9 @@ test('question-layout-phone', async ({ page }) => {
 		path: test.info().outputPath('phone-short-keyboard.png'),
 		animations: 'disabled'
 	});
-	await frame.evaluate((el) => (el.scrollTop = 0));
+	// A real wheel: the dock holds its position after a switch until the learner scrolls.
+	await frame.hover({ position: { x: 20, y: 10 } });
+	await page.mouse.wheel(0, -10_000);
 	await expect(dock.getByText(/A delivery company/i)).toBeInViewport();
 	await page.setViewportSize({ width: 360, height: 780 });
 
