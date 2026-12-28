@@ -1219,6 +1219,42 @@ def test_background_consent_blocks_automatic_extraction_and_foreground_remains_a
     asyncio.run(scenario())
 
 
+def test_extract_remaining_waits_for_the_run_in_flight_then_extracts_the_rest(
+    tmp_path,
+):
+    async def scenario():
+        extracting, release = asyncio.Event(), asyncio.Event()
+
+        async def respond(messages, info):
+            if script_role.get() == "auditor":
+                return tool_response("submit_review", {"links": []})
+            extracting.set()
+            await release.wait()
+            return tool_response("submit_findings", {"propositions": [], "chains": []})
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+
+            async def teach(text):
+                await service.entries_store.append(
+                    session.id, [AssistantEntry(parts=[TextPart(text=text)])]
+                )
+
+            await teach("first claim")
+            running = await start_run(service, session.id)
+            await extracting.wait()
+            await teach("second claim")
+            remaining = asyncio.create_task(service.extract_remaining(session.id))
+            await asyncio.sleep(0.05)
+            assert not remaining.done()
+            release.set()
+            await asyncio.wait_for(remaining, 5)
+            assert running.done()
+            assert (await service.coverage(session.id)).uncovered_count == 0
+
+    asyncio.run(scenario())
+
+
 def test_whole_extraction_prompts_preserve_the_old_constants_byte_for_byte():
     import hashlib
 

@@ -11,12 +11,12 @@
 							"reason": "OLAP basics are in your graph, but star schema modeling still needs practice.",
 							"objectives": [
 								{
-									"objective": "Compare OLTP and OLAP",
+									"number": 1,
 									"status": "covered",
 									"reason": "Covered by your OLAP vs OLTP concept."
 								},
 								{
-									"objective": "Design a star schema",
+									"number": 2,
 									"status": "missing",
 									"reason": "No star schema concept linked yet."
 								}
@@ -28,7 +28,7 @@
 							"reason": "ETL pipelines have not been studied yet.",
 							"objectives": [
 								{
-									"objective": "Explain extract, transform, and load stages",
+									"number": 1,
 									"status": "missing",
 									"reason": "Not yet covered in the graph."
 								}
@@ -57,12 +57,12 @@
 							"reason": "Coverage refreshed after the lesson started.",
 							"objectives": [
 								{
-									"objective": "Compare OLTP and OLAP",
+									"number": 1,
 									"status": "covered",
 									"reason": "Covered by your OLAP vs OLTP concept."
 								},
 								{
-									"objective": "Design a star schema",
+									"number": 2,
 									"status": "missing",
 									"reason": "No star schema concept linked yet."
 								}
@@ -74,9 +74,60 @@
 							"reason": "ETL pipelines have not been studied yet.",
 							"objectives": [
 								{
-									"objective": "Explain extract, transform, and load stages",
+									"number": 1,
 									"status": "missing",
 									"reason": "Not yet covered in the graph."
+								}
+							]
+						}
+					]
+				}
+			}
+		]
+	},
+	{
+		"role": "extractor",
+		"tool_calls": [
+			{
+				"name": "submit_findings",
+				"arguments": {
+					"propositions": [
+						{
+							"id": "p1",
+							"name": "Star schema layout",
+							"statement": "A star schema joins one fact table to its dimension tables.",
+							"messageId": "a-star-lesson"
+						}
+					],
+					"chains": []
+				}
+			}
+		]
+	},
+	{
+		"role": "auditor",
+		"tool_calls": [{ "name": "submit_review", "arguments": { "links": [] } }]
+	},
+	{
+		"tool_calls": [
+			{
+				"name": "final_result",
+				"arguments": {
+					"blocks": [
+						{
+							"block_id": "b1",
+							"status": "covered",
+							"reason": "Refreshed after you marked the block done.",
+							"objectives": [
+								{
+									"number": 1,
+									"status": "covered",
+									"reason": "Covered by your OLAP vs OLTP concept."
+								},
+								{
+									"number": 2,
+									"status": "covered",
+									"reason": "Covered by your Star schema layout concept."
 								}
 							]
 						}

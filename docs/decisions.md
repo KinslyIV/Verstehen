@@ -41,6 +41,24 @@ device wins over a mapping. The same path on both devices then means each device
 - **The action bar hides while any text is selected,** so it never shows beside the text-selection
   bar.
 
+**Coverage refresh after a done block** ([plan](plans/syllabus-continuity.md)):
+
+- **Every successful `mark_syllabus_block_done` refreshes,** also on a block already done; a
+  learner's change refreshes only when the status turns to Done. Alternative: the tool refreshes
+  only on that transition too. Re-marking can cost one more extraction and check.
+- **Saving the whole syllabus or applying a Chat proposal never refreshes,** only the block
+  status change and the tool. Alternative: compare statuses on every write.
+- **A turn aborted by a rewind starts no refresh,** so discarded teaching is not extracted. The
+  block stays done and the next launch that needs it checks it.
+- **Only the finished block is reassessed.** New concepts are course evidence, so other blocks
+  can then show *Outdated*. Alternative: reassess every outdated block, at more model usage.
+- **Saved coverage shows *Outdated* once after this update,** because the numbered prompt is part
+  of each block's fingerprint. Alternative: leave the prompt out of the fingerprint.
+- **A launch check and a done refresh can assess the finished block at the same time** when the
+  next block is started at once. Alternative: share the running check; it costs one extra call.
+- **The log names a failed model call's error type only,** because provider messages can repeat
+  the prompt. Alternative: log a cleaned message, which says more about the cause.
+
 **Manual Android builds.** Signed APK artifacts expire after one day instead of using the repository
 default. This limits how long anyone signed in to GitHub can download a development build from the
 public repository. A missed download requires a fresh run.
@@ -117,6 +135,8 @@ stale grade.
   prerequisites. Compare assessment
   inputs per block so unrelated graph edits leave results valid. Manual checks cover
   the course. Failure warns and allows study to continue.
+- **User decision (2026-12-28):** coverage also refreshes after a block is done, once the
+  remaining concepts of its lessons are extracted.
 - **Learn this** preserves the original objective across edits and cannot complete a
   whole block. Only whole-block Teaching and Practice retain that tool.
 - **Implementation choice for review.** Use the existing `not_started` status to identify

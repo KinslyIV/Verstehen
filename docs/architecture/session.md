@@ -135,7 +135,9 @@ Frontend, `app/src/`:
   blocks → release the claim (keeping `turn_in_flight` true via `handoff_starting` when a probe
   handoff is owed, deferring `turn-settled` until the handoff claim is taken or its start fails)
   → start an owed handoff → kick compaction → pump deliveries → trigger extraction. If the save
-  throws, the error is remembered and published, and the claim is released anyway.
+  throws, the error is remembered and published, and the claim is released anyway. Then `run`
+  starts the [refresh of a block](#syllabus-launches) the turn marked done, unless a rewind
+  aborted it.
 - **Recovering an owed probe handoff.** An idle teaching session recovers a saved conclusion
   when read or when its jobs are listed. A pending job delivery checks for the same handoff
   before starting its wake. The runtime lock reserves one Teacher turn, and the saved handoff
@@ -181,6 +183,21 @@ for that block and its direct prerequisites. It runs before creating the session
 the write lock. Failure travels with the opening message as a notice. The lesson can start
 and **Check coverage** remains available for a full retry. Reading a session, answering a
 question and handing off to the Teacher never start an assessment.
+
+A block that becomes done is refreshed in the background: the `mark_syllabus_block_done` tool
+once its turn has ended (completed, failed or stopped), and a learner's change to **Done** at
+once. `SyllabusService` owns the task and `close` cancels it before extraction closes. It runs
+`ExtractionService.extract_remaining` for each linked Teaching session (after any run in flight,
+whatever the chunk size), then assesses only that block if its coverage is missing or outdated,
+then saves and publishes `syllabus-changed`. Extraction that is off, refused or failing is
+logged and the block is assessed with the concepts that exist. Failures are only logged. If the
+app closes first, the next launch that needs the block checks it.
+
+Both automatic checks use background consent and, when their inputs change during the model
+call, try once more with fresh inputs; **Check coverage** does not. The model returns each
+objective by its number in the prompt, and the report stores the saved objective text. A block
+missing a number is incomplete and keeps its previous report. Every assessment that is not
+saved is logged with its reason, never with concept text, objective text or model output.
 
 The opening graph-context marker carries the folder and block IDs and, for **Learn this**,
 the original objective text. The live syllabus supplies background after edits. An unlinked

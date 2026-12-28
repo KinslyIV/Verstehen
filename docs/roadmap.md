@@ -224,6 +224,8 @@ merges.
   `model-menu.svelte.test.ts` passed all three tests; Vite reported that its initial scanner found
   every used dependency, with no late optimization or reload. The suspected optimizer cause is
   unproven; no dependency was speculatively prebundled and no test was weakened or retried.
+  A loaded scoped run on 2026-12-28 failed the same way in `markdown-input.svelte.test.ts`
+  (`typed_markdown_formats_live_and_emits_its_source`); it passed alone and in the next run.
 - **Long transcript rendering.** Off-screen rows are `content-visibility` placeholders on the
   Chromium-based desktop, so layout and paint skip them, but every row's DOM nodes still mount on
   open. Confirm the open time of a long lesson on the laptop.

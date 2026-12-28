@@ -91,6 +91,7 @@ def test_tutors_use_direct_syllabus_evidence_and_keep_original_objective(
                 turns.provider_policy,
                 turns.usage_store,
                 turns.notifications,
+                turns.extraction_service,
             )
             turns.syllabus_service = syllabi
             turns.session_evidence_service = SessionEvidenceService(

@@ -442,6 +442,16 @@ class ExtractionService:
                 if prep.done() and not prep.cancelled() and prep.exception():
                     self.recheck_deferred(session_id)
 
+    async def extract_remaining(self, session_id: str) -> None:
+        """After any run in flight, extract the rest in the background, whatever the chunk size.
+        Does nothing with extraction off; raises like `start` when it is refused."""
+        if not (await self.settings_store.read()).graph.enabled:
+            logger.info("Extraction is off; %s was not extracted", session_id)
+            return
+        await self.settled(session_id)
+        if run := await self.start(session_id, "background"):
+            await asyncio.wait([run])
+
     async def extract_entries(
         self, session_id: str, entry_ids: Collection[str]
     ) -> None:
