@@ -44,6 +44,7 @@ class PreparedWrites:
     notes: dict[str, list[Path]]
     counts: TransferCounts
     warnings: list[str]
+    note_warnings: list[str]
     prompts: dict[str, bool]
     expected_histories: dict[str, tuple[str, ...] | None]
 
@@ -158,6 +159,7 @@ def prepare_transfer(
         sessions=rows,
         prompts=prompts,
         warnings=warnings,
+        note_warnings=[],
     )
     check_files(files)
     return PreparedTransfer(
@@ -211,7 +213,10 @@ def build_writes(prepared: PreparedTransfer, body: ApplyInput) -> PreparedWrites
     selected = select_sessions(prepared, body)
     changes = FileChanges()
     warnings = list(prepared.preview.warnings)
-    notes = plan_session_notes(prepared, selected, changes, warnings)
+    note_warnings: list[str] = []
+    notes = plan_session_notes(
+        prepared, selected, changes, note_warnings, include=body.notes
+    )
     plan_transfer_notebooks(prepared, selected, changes, warnings)
     transfers = [transfer for transfer in selected if not transfer.plan.shares]
     graph = transfer_graph(prepared, transfers, include_graph=body.graph)
@@ -259,6 +264,7 @@ def build_writes(prepared: PreparedTransfer, body: ApplyInput) -> PreparedWrites
         notes,
         counts,
         list(dict.fromkeys(warnings)),
+        list(dict.fromkeys(note_warnings)) if body.notes else [],
         {
             prompt.key: prompt.enabled
             for prompt in prepared.preview.prompts

@@ -35,6 +35,7 @@ class ApplyInput(PreviewInput):
     prompts: list[str] = Field(default_factory=list)
     overwrite: dict[str, str] = Field(default_factory=dict)
     graph: bool = True
+    notes: bool = False
 
 
 class TransferPreview(BaseModel):
@@ -44,6 +45,7 @@ class TransferPreview(BaseModel):
     sessions: list[SessionMatch]
     prompts: list[PromptChoice]
     warnings: list[str]
+    note_warnings: list[str]
 
 
 class TransferCounts(BaseModel):

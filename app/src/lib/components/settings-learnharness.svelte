@@ -21,6 +21,7 @@
 	let error = $state<string | null>(null);
 	let confirming = $state(false);
 	let graph = $state(true);
+	let notes = $state(false);
 
 	onMount(() => {
 		getLearnHarnessDefaults()
@@ -98,7 +99,8 @@
 				sessions: selected,
 				prompts,
 				overwrite,
-				graph
+				graph,
+				notes
 			});
 			preview = null;
 			confirming = false;
@@ -170,6 +172,26 @@
 					</span>
 				</span>
 			</label>
+			<label class="flex items-start gap-3 rounded-lg border p-3 text-sm">
+				<input
+					type="checkbox"
+					bind:checked={notes}
+					onchange={() => {
+						confirming = false;
+					}}
+					disabled={busy}
+				/>
+				<span>
+					<span class="font-medium">Notes</span><span class="mt-1 block text-muted-foreground">
+						Copies each selected session's note. Existing text is kept.
+					</span>
+				</span>
+			</label>
+			{#if notes}
+				{#each preview.note_warnings as warning (warning)}<p class="text-sm text-muted-foreground">
+						{warning}
+					</p>{/each}
+			{/if}
 			{#each preview.sessions as row (row.id)}
 				<div class="space-y-2 rounded-lg border p-3">
 					<label class="flex items-start gap-3 text-sm">
@@ -212,7 +234,7 @@
 								{/each}
 							</select>
 						</label>
-						{#if row.overwrite_candidates.find((candidate) => candidate.id === overwrite[row.id])?.note_warning}
+						{#if notes && row.overwrite_candidates.find((candidate) => candidate.id === overwrite[row.id])?.note_warning}
 							<p class="text-sm text-muted-foreground">
 								{row.overwrite_candidates.find((candidate) => candidate.id === overwrite[row.id])
 									?.note_warning}

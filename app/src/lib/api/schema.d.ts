@@ -2580,6 +2580,11 @@ export interface components {
 			 * @default true
 			 */
 			graph: boolean;
+			/**
+			 * Notes
+			 * @default false
+			 */
+			notes: boolean;
 		};
 		/** ApplyProposalInput */
 		ApplyProposalInput: {
@@ -5783,6 +5788,8 @@ export interface components {
 			prompts: components['schemas']['PromptChoice'][];
 			/** Warnings */
 			warnings: string[];
+			/** Note Warnings */
+			note_warnings: string[];
 		};
 		/** TransferResult */
 		TransferResult: {

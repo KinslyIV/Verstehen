@@ -77,7 +77,7 @@ class SessionPlan:
     id_map: dict[str, str] = field(default_factory=dict)
     new_copy: bool = False
     shares: bool = False
-    """Identical to a destination another source claims: brings only its note and notebooks."""
+    """Identical to a destination another source claims: brings only notebooks and a chosen note."""
 
     @property
     def writes(self) -> bool:

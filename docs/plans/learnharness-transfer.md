@@ -21,6 +21,7 @@ one only when the user chooses it for that session.**
 2. A matching session is **extended** when the incoming one only adds to it. Otherwise the incoming
    one becomes a **copy**. This holds in both directions.
 3. **Export only:** when a session cannot be extended, the user may choose **Overwrite** for it.
+4. **Notes are opt-in** (2026-12-28). The **Notes** checkbox starts unticked in both directions.
 
 ## Session matching
 
@@ -61,8 +62,8 @@ keep their native ids. Existing destination messages always stay as they are.
   Verstehen version then replaces the chat and its jobs under Verstehen's session id. The
   replaced session's folder is kept unless Verstehen puts the session in a folder (the root does not
   count), its propositions stay in the graph, and
-  its note moves along (the notes rule still applies). The backup holds the replaced files. The
-  server refuses an overwrite on import.
+  its LearnHarness note moves along, with or without **Notes** (the notes rule still applies). The
+  backup holds the replaced files. The server refuses an overwrite on import.
 - Choosing overwrite target B never replaces another session A with Verstehen's id. If A exists,
   export writes under an id derived from the source and chosen target, remaps its contents, and
   recognises its inherited message ids on later transfers. Jobs and the note are scoped to B.
@@ -91,7 +92,8 @@ keep their native ids. Existing destination messages always stay as they are.
   already placed destination source is never moved. Folder instructions and syllabi stay behind.
 - **Graph:** a union by node and chain id, adding only missing lines, provenance, aliases, coverage,
   checkpoints and sources. The destination's wording and positions win.
-- **Notes:** LearnHarness has one `core-plugin-data/session-notes/<chat id>.md`. Export joins a
+- **Notes** (only when **Notes** is ticked; its warnings show only then): LearnHarness has one
+  `core-plugin-data/session-notes/<chat id>.md`. Export joins a
   session's notes under file-name headings; one note goes as it is. Existing text is only
   replaced by text that starts with it; otherwise it stays and the preview says so. Import writes
   a file in My notes and opens it in the session, with the same rule but a new file on conflict.

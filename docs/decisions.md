@@ -1045,6 +1045,8 @@ stale grade.
   message ids because conversion can change content. Export alone permits a named, explicit
   per-session overwrite; default choices remain extend, copy or skip. LearnHarness has no
   corresponding Verstehen transfer interface. See [the approved plan](plans/learnharness-transfer.md).
+- **Notes are opt-in** (the user's decision, 2026-12-28). Session notes do not move unless **Notes**
+  is ticked, in either direction. An overwritten chat keeps its LearnHarness note either way.
 - **Notes and notebooks stay on this device while paired.** The orchestrator confirmed they keep
   their ordinary local-only semantics. Session, graph, prompt and image transfers use sync-logged
   transactions; failures roll back the log before any peer can receive it.

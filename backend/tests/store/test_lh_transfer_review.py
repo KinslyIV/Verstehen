@@ -390,6 +390,7 @@ def test_note_root_change_invalidates_a_preview_and_overwrite_preserves_conflict
                         direction="import",
                         fingerprint=preview.fingerprint,
                         sessions=["session"],
+                        notes=True,
                     )
                 )
 
@@ -616,6 +617,7 @@ def test_overwrite_compares_with_the_named_sessions_note_and_keeps_conflicting_t
                 "export",
                 selected=["session"],
                 overwrite={"session": "chosen"},
+                notes=True,
             )
             exported = [c for c in read_folder(folder).chats if c.id != "chosen"]
             assert (
@@ -893,6 +895,7 @@ def test_a_note_candidate_added_after_preview_is_not_overwritten(tmp_path):
                         direction="import",
                         fingerprint=preview.fingerprint,
                         sessions=["session"],
+                        notes=True,
                     )
                 )
             assert target.read_text() == "Created meanwhile"
@@ -1499,16 +1502,20 @@ def test_a_sharing_session_still_brings_its_note_and_notebooks(
             destination = service.data_dir if direction == "import" else folder
             write_notebooks(source, ("fedcba9876543210", fork, ["code"]))
             selected = None if selection == "both" else [fork]
-            preview, result = await apply(service, folder, direction, selected=selected)
+            preview, result = await apply(
+                service, folder, direction, selected=selected, notes=True
+            )
             assert [r.target_id for r in preview.sessions] == ["session", "session"]
-            assert not differences(preview.warnings) and result.sessions == 0
+            assert not differences(preview.note_warnings) and result.sessions == 0
             assert await destination_notes(service, folder, direction) == ["Mine"]
             assert notebooks_of(destination) == {"fedcba9876543210": ("session", 1)}
             saved = await histories(service, folder, direction)
             assert saved == {"session": ["a"]}
             before = files_under(folder, service.data_dir)
-            again, _ = await apply(service, folder, direction, selected=selected)
-            assert not differences(again.warnings)
+            again, _ = await apply(
+                service, folder, direction, selected=selected, notes=True
+            )
+            assert not differences(again.note_warnings)
             assert files_under(folder, service.data_dir) == before
             assert await destination_notes(service, folder, direction) == ["Mine"]
 
@@ -1524,8 +1531,8 @@ def test_a_sharing_note_that_differs_keeps_the_destination_and_warns(
             await identical_pair(
                 service, folder, direction, {"writer": "Writer", "fork": "Fork"}
             )
-            preview, result = await apply(service, folder, direction)
-            for warnings in (preview.warnings, result.warnings):
+            preview, result = await apply(service, folder, direction, notes=True)
+            for warnings in (preview.note_warnings, result.warnings):
                 assert any("Copy: destination note differs" in w for w in warnings)
             expected = ["Writer", "Fork"] if direction == "import" else ["Writer"]
             assert await destination_notes(service, folder, direction) == expected
@@ -1533,7 +1540,7 @@ def test_a_sharing_note_that_differs_keeps_the_destination_and_warns(
                 state = await SessionNotesStore(service.database).get("session")
                 assert Path(state.active_path or "").read_text() == "Writer"
             before = files_under(folder, service.data_dir)
-            await apply(service, folder, direction)
+            await apply(service, folder, direction, notes=True)
             assert files_under(folder, service.data_dir) == before
             assert await destination_notes(service, folder, direction) == expected
 
@@ -1672,13 +1679,13 @@ def test_a_note_opened_beside_another_keeps_growing_instead_of_multiplying(tmp_p
             fork = await identical_pair(
                 service, folder, "import", {"writer": "Writer", "fork": "Fork"}
             )
-            await apply(service, folder, "import")
+            await apply(service, folder, "import", notes=True)
             lh_note(folder, fork).write_text("Fork\nMore")
-            await apply(service, folder, "import")
+            await apply(service, folder, "import", notes=True)
             notes = await destination_notes(service, folder, "import")
             assert notes == ["Writer", "Fork\nMore"]
             lh_note(folder, fork).write_text("Rewritten")
-            _, result = await apply(service, folder, "import")
+            _, result = await apply(service, folder, "import", notes=True)
             notes = await destination_notes(service, folder, "import")
             assert notes == ["Writer", "Fork\nMore", "Rewritten"]
             assert differences(result.warnings)
@@ -1727,5 +1734,102 @@ def test_a_copy_exported_before_marimo_was_installed_gets_the_notebook_it_mentio
             await apply(service, folder, "export")
             assert notebooks_of(folder) == {copied: (copy_id, 1)}
             assert copied in path.read_text() and own not in path.read_text()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("notes", [False, True])
+@pytest.mark.parametrize("existing", [None, "Mine"])
+@pytest.mark.parametrize("direction", ["import", "export"])
+def test_a_note_moves_only_when_notes_are_chosen(tmp_path, direction, existing, notes):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            importing = direction == "import"
+            name = "learnharness-session.md" if importing else "local.md"
+            local = service.data_dir / "notes" / name
+            local.parent.mkdir()
+            remote = lh_note(folder, "session")
+            remote.parent.mkdir(parents=True)
+            source, destination = (remote, local) if importing else (local, remote)
+            source.write_text("Theirs")
+            if importing:
+                save_chat(folder, chat())
+                if existing:
+                    await seed(service, chat(("a",)))
+            else:
+                await seed(service, chat())
+                if existing:
+                    save_chat(folder, chat(("a",)))
+            if existing:
+                destination.write_text(existing)
+            store = SessionNotesStore(service.database)
+            if local.exists():
+                await store.save(
+                    "session",
+                    SessionNotesState(paths=[str(local)], active_path=str(local)),
+                )
+            opened = await store.get("session")
+            roots = (service.data_dir / "notes", remote.parent)
+            before = files_under(*roots)
+            preview, result = await apply(service, folder, direction, notes=notes)
+            differs = existing is not None
+            assert bool(differences(preview.note_warnings)) == differs
+            assert not differences(preview.warnings)
+            assert bool(differences(result.warnings)) == (differs and notes)
+            if not notes:
+                assert files_under(*roots) == before
+                assert await store.get("session") == opened
+            elif importing:
+                state = await store.get("session")
+                assert Path(state.active_path or "").read_text() == "Theirs"
+                assert len(state.paths) == (2 if existing else 1)
+            else:
+                assert remote.read_text() == (existing or "Theirs")
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("incoming", ["Verstehen note", None])
+@pytest.mark.parametrize("case", ["same id", "new id", "derived id"])
+def test_overwrite_with_notes_off_keeps_the_replaced_note_on_the_replacing_chat(
+    tmp_path, case, incoming
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            await seed(service, chat())
+            replaced = "session" if case == "same id" else "chosen"
+            save_chat(folder, chat(("a", "fork"), id=replaced))
+            if case == "derived id":
+                save_chat(folder, chat(("other",)))
+            if incoming:
+                local = service.data_dir / "notes" / "local.md"
+                local.parent.mkdir()
+                local.write_text(incoming)
+                await SessionNotesStore(service.database).save(
+                    "session",
+                    SessionNotesState(paths=[str(local)], active_path=str(local)),
+                )
+            old = lh_note(folder, replaced)
+            old.parent.mkdir(parents=True)
+            old.write_text("LearnHarness note")
+            before = {chat.id for chat in read_folder(folder).chats} - {replaced}
+            _, result = await apply(
+                service,
+                folder,
+                "export",
+                selected=["session"],
+                overwrite={"session": replaced},
+            )
+            (written,) = {chat.id for chat in read_folder(folder).chats} - before
+            if case == "same id":
+                assert written == replaced
+            elif case == "new id":
+                assert written == "session"
+            else:
+                assert written not in (replaced, "session")
+            assert lh_note(folder, written).read_text() == "LearnHarness note"
+            assert old.read_text() == "LearnHarness note"
+            assert set(old.parent.iterdir()) == {old, lh_note(folder, written)}
+            assert not differences(result.warnings)
 
     asyncio.run(scenario())

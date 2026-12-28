@@ -208,8 +208,9 @@ ids on the peer too. Job links are logged before job executions, like normal job
 
 Export overwrite is scoped to the chosen session. If a distinct session already has the source id,
 write under a derived id for that chosen target and remap its children; the other session and its
-jobs stay intact. The replaced session's folder is kept unless Verstehen puts the session in one. The chosen note is the comparison base: conflicting LearnHarness text is kept,
-with a warning. Results separately count added, extended, copied, overwritten and unchanged rows;
+jobs stay intact. The replaced session's folder is kept unless Verstehen puts the session in one.
+The chosen target's LearnHarness note follows the replacing chat; with Notes ticked it is also the
+comparison base, so conflicting LearnHarness text is kept, with a warning. Results separately count added, extended, copied, overwritten and unchanged rows;
 up-to-date rows without side-chat or job additions contribute only to unchanged.
 
 The separate **Knowledge graph and folders** checkbox starts checked and includes knowledge from
@@ -219,7 +220,12 @@ sessions already present retain only provenance and coverage for messages that e
 
 `merge.py` unions graph records, provenance, aliases, coverage and folder organization. Destination
 wording and positions win. Folders match by id or name under the matched parent. Folder instructions
-and syllabi are not transferred. Existing source placements are retained. `notes.py` joins open
+and syllabi are not transferred. Existing source placements are retained.
+
+Notes move only with `ApplyInput.notes` (the **Notes** checkbox, unticked by default). Without it no
+note file is written or opened, except that an overwritten chat's LearnHarness note moves with it.
+The preview plans with notes on and returns `note_warnings` apart from `warnings`, so the page shows
+them only while Notes is ticked. `notes.py` joins open
 Markdown notes for export; imports open a note in My notes. A text extension may replace a prefix;
 conflicting imported text gets a separate file and conflicting exported text stays behind.
 `notebooks.py` transfers Marimo records and revision files without settings or trust; differing

@@ -4,8 +4,8 @@ LearnHarness transfer: desktop Settings now previews import/export against Learn
 with additive matching, stable copies, explicit export-only Overwrite, backups and stale-preview
 checks. Review corrections now preserve copy lineage, avoid retired ids, scope overwrite to its
 chosen target, validate notebook indices, and resolve nested LearnHarness prompt switches. Typed
-preparation runs off the event loop. Notes and notebooks stay local while paired records and
-images use normal sync.
+preparation runs off the event loop. Session notes move only when **Notes** is ticked. Notes and
+notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the

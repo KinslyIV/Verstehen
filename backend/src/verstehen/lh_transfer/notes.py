@@ -83,15 +83,15 @@ def plan_session_notes(
     transfers: list["SessionTransfer"],
     changes: FileChanges,
     warnings: list[str],
+    *,
+    include: bool,
 ) -> dict[str, list[Path]]:
+    """Without `include`, only an overwritten chat's LearnHarness note moves with it."""
     importing = prepared.request.direction == "import"
     paths: dict[str, list[Path]] = {}
     for transfer in transfers:
-        text = (
-            prepared.lh_notes.get(transfer.source_id)
-            if importing
-            else prepared.notes.get(transfer.source_id)
-        )
+        incoming = prepared.lh_notes if importing else prepared.notes
+        text = incoming.get(transfer.source_id) if include else None
         if importing:
             path = prepared.local.notes_root / f"learnharness-{transfer.chat.id}.md"
         else:

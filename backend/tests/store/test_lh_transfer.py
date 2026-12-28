@@ -86,6 +86,7 @@ async def apply(
     selected=None,
     prompts=None,
     graph=True,
+    notes=False,
 ):
     preview = await service.preview(
         PreviewInput(folder=str(folder), direction=direction)
@@ -101,6 +102,7 @@ async def apply(
             overwrite=overwrite or {},
             prompts=prompts or [],
             graph=graph,
+            notes=notes,
         )
     )
     return preview, result
@@ -522,21 +524,21 @@ def test_notes_extend_preserve_conflicts_and_reimport_without_extra_files(tmp_pa
             path = folder / "core-plugin-data" / "session-notes" / "session.md"
             path.parent.mkdir(parents=True)
             path.write_text("First")
-            await apply(service, folder, "import")
+            await apply(service, folder, "import", notes=True)
             store = SessionNotesStore(service.database)
             first = (await store.get("session")).paths[0]
             assert Path(first).read_text() == "First"
             path.write_text("First\nMore")
-            await apply(service, folder, "import")
+            await apply(service, folder, "import", notes=True)
             assert Path(first).read_text() == "First\nMore"
             path.write_text("Different")
-            preview, _ = await apply(service, folder, "import")
+            preview, _ = await apply(service, folder, "import", notes=True)
             state = await store.get("session")
             assert len(state.paths) == 2 and Path(first).read_text() == "First\nMore"
             assert state.active_path is not None
             assert Path(state.active_path).read_text() == "Different"
-            assert any("new note" in w for w in preview.warnings)
-            await apply(service, folder, "import")
+            assert any("new note" in w for w in preview.note_warnings)
+            await apply(service, folder, "import", notes=True)
             assert len((await store.get("session")).paths) == 2
 
     asyncio.run(scenario())
@@ -816,6 +818,7 @@ def test_multiple_same_title_targets_only_replace_the_explicit_choice_and_backup
                 "export",
                 overwrite={"session": "two"},
                 selected=["session"],
+                notes=True,
             )
             assert {c.id for c in preview.sessions[0].overwrite_candidates} == {
                 "one",

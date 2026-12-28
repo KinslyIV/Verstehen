@@ -23,6 +23,7 @@ test('learnharness-transfer', async ({ page, request }) => {
 		await page.getByRole('button', { name: 'Preview import', exact: true }).click();
 		await expect(page.getByTestId('transfer-preview')).toContainText('Slopes');
 		await expect(page.getByLabel('Knowledge graph and folders', { exact: false })).toBeChecked();
+		await expect(page.getByRole('checkbox', { name: /^Notes/ })).not.toBeChecked();
 		await expect(page.getByLabel('Include Slopes', { exact: true })).toBeChecked();
 		await page.screenshot({
 			path: test.info().outputPath('import-preview.png'),
@@ -54,6 +55,7 @@ test('learnharness-transfer', async ({ page, request }) => {
 		await page.getByRole('button', { name: 'Preview export', exact: true }).click();
 		const action = page.getByRole('combobox', { name: 'Action for Slopes' });
 		await expect(action).toHaveValue('');
+		await expect(page.getByRole('checkbox', { name: /^Notes/ })).not.toBeChecked();
 		await action.selectOption('chat_fx_teach');
 		await expect(action).toHaveValue('chat_fx_teach');
 		await page.screenshot({

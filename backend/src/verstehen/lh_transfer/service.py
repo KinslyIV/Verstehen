@@ -139,9 +139,11 @@ class TransferService:
                 folder=str(prepared.folder),
                 fingerprint=prepared.preview.fingerprint,
                 sessions=selected,
+                notes=True,
             )
             writes = await self.build(prepared, defaults)
             prepared.preview.warnings = writes.warnings
+            prepared.preview.note_warnings = writes.note_warnings
             return prepared.preview
 
     async def lock_sessions(
@@ -222,7 +224,7 @@ class TransferService:
             counts = writes.counts
             return TransferResult(
                 backup_path=str(backup),
-                warnings=writes.warnings,
+                warnings=writes.warnings + writes.note_warnings,
                 sessions=counts.added
                 + counts.extended
                 + counts.copied
