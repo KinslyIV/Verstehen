@@ -39,6 +39,13 @@ def graph_files(
         return value
 
     data = translate(raw)
+    # LearnHarness refuses the whole file when an optional field is null.
+    for item in data["organization"]["folders"]:
+        if item["importPath"] is None:
+            del item["importPath"]
+    for item in data["organization"]["placements"].values():
+        if item["name"] is None:
+            del item["name"]
     existing_sources = {source.id: source for source in sources}
     for source in data["sources"]:
         if source["id"] in existing_sources:

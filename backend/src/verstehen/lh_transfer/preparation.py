@@ -31,6 +31,7 @@ from verstehen.lh_transfer.prompts import (
 )
 from verstehen.lh_transfer.sessions import (
     count_sessions,
+    repair_exported_chats,
     select_sessions,
     write_export_sessions,
 )
@@ -251,6 +252,10 @@ def build_writes(prepared: PreparedTransfer, body: ApplyInput) -> PreparedWrites
             id: prepared.source.histories[id].message_ids for id in body.sessions
         }
         write_export_sessions(prepared, transfers, changes)
+        if repaired := repair_exported_chats(prepared, changes):
+            warnings.append(
+                f"Repairs {repaired} LearnHarness session(s) that an earlier export left partly unreadable"
+            )
         if transfers or body.graph:
             for name, data in graph_files(
                 graph, prepared.lh_data.sources, prepared.local.contents.usage
