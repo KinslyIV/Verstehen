@@ -304,7 +304,7 @@ export class SessionController {
 
 	/** The composer's uploaded images, and what the docks and the side chat hold unsent. */
 	private unsentFields(): Omit<ComposerDraft, 'text' | 'references'> {
-		const entryIds = this.record && new Set(this.entries.map((entry) => entry.entry_id));
+		const entryIds = this.record && this.entries.map((entry) => entry.entry_id);
 		return {
 			images: [...this.images.uploaded],
 			docks: this.unsentDocks(),

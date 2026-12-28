@@ -91,16 +91,16 @@ export class SideChatFeed {
 	}
 
 	/** Every thread's unsent work, for saving; with `entryIds`, only threads whose segment is there. */
-	unsentDrafts(entryIds?: ReadonlySet<string | undefined>): SideDrafts | undefined {
+	unsentDrafts(entryIds?: (string | undefined)[]): SideDrafts | undefined {
 		/** Reading the viewed holder makes the draft sync follow images added to it later. */
 		void this.images.undelivered;
 		const threads: SideDrafts['threads'] = {};
-		for (const id of new Set([...Object.keys(this.drafts), ...Object.keys(this.imageDrafts)])) {
+		for (const id of Object.keys({ ...this.drafts, ...this.imageDrafts, ...this.pendingShare })) {
 			if (!id || (entryIds && !this.isAnchored(id, entryIds))) continue;
 			const text = this.drafts[id] ?? '';
 			const images = this.imageDrafts[id]?.undelivered ?? [];
 			const share = this.pendingShare[id];
-			if (text.trim() || images.length)
+			if (text.trim() || images.length || share !== undefined)
 				threads[id] = { text, images, ...(share !== undefined && { share }) };
 		}
 		const quote =
@@ -112,10 +112,10 @@ export class SideChatFeed {
 	}
 
 	/** Whether a thread's segment still exists; a saved thread counts until the threads are read. */
-	private isAnchored(threadId: string, entryIds: ReadonlySet<string | undefined>): boolean {
+	private isAnchored(threadId: string, entryIds: (string | undefined)[]): boolean {
 		const thread = this.threads.find((known) => known.id === threadId);
-		if (thread) return entryIds.has(thread.anchor.entry_id);
-		return !this.threadsLoaded || entryIds.has(threadId.replace(/^side_/, ''));
+		if (thread) return entryIds.includes(thread.anchor.entry_id);
+		return !this.threadsLoaded || entryIds.includes(threadId.replace(/^side_/, ''));
 	}
 
 	hasHistory(segmentId: string): boolean {
@@ -135,8 +135,9 @@ export class SideChatFeed {
 		if (current) this.open(current);
 	}
 
-	/** Show the current segment's thread (Ctrl+J). */
+	/** Show the current segment's thread (Ctrl+J); a quote waiting in another thread is dropped. */
 	openCurrent(): void {
+		if (this.offCurrent) this.pendingQuote = undefined;
 		this.openSegment = undefined;
 		this.attachViewed();
 		this.requestFocus();

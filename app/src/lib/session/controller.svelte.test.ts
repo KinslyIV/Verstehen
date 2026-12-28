@@ -1979,6 +1979,26 @@ test('unsent_side_questions_survive_leaving_the_lesson_with_their_quote_and_shar
 	expect(controller.side.shareWithTutor).toBe(false);
 });
 
+test('a_waiting_passage_keeps_its_share_choice_and_never_moves_to_another_step', async () => {
+	const steps = ['s1', 's2'].map((entry_id) => ({ ...questionBatch(), entry_id }));
+	vi.mocked(api.getSession).mockResolvedValue({
+		...record(steps),
+		side_segments: { by_entry: {}, entry_points: {}, current: 's2' }
+	});
+	await controller.load();
+	controller.side.open('s1', 'A passage');
+	controller.side.setShareWithTutor(false);
+	controller.dispose();
+
+	controller = new SessionController('one', 1, 20);
+	await controller.load();
+	expect(controller.side.pendingQuote).toBe('A passage');
+	expect(controller.side.shareWithTutor).toBe(false);
+	controller.side.openCurrent();
+	expect(controller.side.segmentId).toBe('s2');
+	expect(controller.side.pendingQuote).toBeUndefined();
+});
+
 test('side_drafts_of_a_deleted_step_are_not_restored', async () => {
 	saveComposerDraft(sessionDraftKey('one'), {
 		text: '',
