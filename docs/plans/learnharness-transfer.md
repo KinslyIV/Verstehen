@@ -1,0 +1,98 @@
+# LearnHarness import and export
+
+Move work back and forth between Verstehen and LearnHarness **0.9.3** (source commit `0f4252e`).
+Verstehen is the principal copy. **Neither direction ever deletes or overwrites a session.**
+
+## Overview
+
+- **New:** Settings → **LearnHarness** with Import and Export. Pick the data folder, read a
+  preview, choose what to include, confirm. The destination is backed up before any write.
+- **Removed:** the destructive `import-learnharness` command, its `replace` confirmation and
+  `store/replace.py`. User decision: the full replacement was for an empty Verstehen.
+- **Structure:** `lh_import/` becomes `lh_transfer/`: `records` (0.9.3 shapes), `reader`, conversion
+  each way, `matching` (what happens to each session), `merge` (graph, folders), `notes`,
+  `notebooks`, `prompts`, `backup`, `service`. One route module, one Settings section.
+- **No migration** is expected. Copy ids are derived, so no link table is needed.
+
+## User decisions
+
+1. Import merges. There is no replace mode.
+2. A matching session is **extended** when the incoming one only adds to it. Otherwise the incoming
+   one becomes a **copy**. This holds in both directions.
+
+## Session matching
+
+Compare the ordered message ids (Verstehen entry ids equal LearnHarness message ids), never content:
+conversion is lossy, so the destination's existing messages always stay as they are.
+
+| Incoming compared with the destination session | Result |
+|---|---|
+| no session with this id, nor a derived copy | **new**, ids kept |
+| destination is a strict prefix | **extend**: append only the missing messages and their jobs, side chats, usage and images |
+| identical | **up to date**, except side-chat replies and jobs that are new |
+| incoming is a strict prefix | **destination is ahead**, nothing written |
+| anything else | **copy** |
+
+- A same-title session with another id cannot be a continuation, so the incoming one is a copy.
+  Titles are compared trimmed, whitespace-collapsed and case-folded.
+- A copy, or a new session whose title is taken, gets the suffix `(from LearnHarness)` or
+  `(from Verstehen)`, then a number. Extending keeps the destination's title, folder and model.
+- **Copy ids are deterministic:** the session id is a hash of the original id and the first
+  diverging message id. Message, job, side-thread, tool-independent usage and notebook ids inside it
+  are hashes of the copy id and the original id. Transferring the same fork again therefore finds the
+  copy and extends it or reports it up to date. Remap every reference, including compaction,
+  steer, side-question, plan and lesson-reference ids, and graph provenance and coverage.
+- A session being answered, or with running jobs, is refused in the preview with the reason.
+- Each preview row has a checkbox. Every actionable row starts checked.
+
+## What moves
+
+- **Sessions:** Teaching and Practice, with messages, thinking, tools, plans, compactions, jobs, side
+  chats, usage, and images in messages, answers and practice work, both ways. Chat and Code sessions
+  are listed as not exportable. Accept the 0.9.3 fields `cliContextUsed`, `lhQuestions`,
+  `lhQuestionOccurrence` and `antigravityResume`. Unsupported plugin records make only their own
+  session unavailable, with the reason, not the whole import.
+- Export keeps one message per entry, so ids stay comparable. References become quoted text. A
+  Verstehen-only outcome or marker is mapped to the closest shape LearnHarness renders.
+- **Folders:** matched by id, else by the same name under the matched parent, else created. An
+  already placed destination source is never moved. Folder instructions and syllabi stay behind.
+- **Graph:** a union by node and chain id, adding only missing lines, provenance, aliases, coverage,
+  checkpoints and sources. The destination's wording and positions win.
+- **Notes:** LearnHarness has one `core-plugin-data/session-notes/<chat id>.md`. Export joins a
+  session's notes under file-name headings; one note goes as it is. Existing text is only
+  replaced by text that starts with it; otherwise it stays and the preview says so. Import writes
+  a file in My notes and opens it in the session, with the same rule but a new file on conflict.
+- **Marimo notebooks:** both stores use `visualizers.json` version 1 and
+  `notebooks/<slug>-<id>-v<n>.py`. Move the records and revision files of transferred sessions. The same
+  id extends only when all shared revision files are equal; on a conflict the destination stays and the preview says so.
+  A copied session gets its own notebooks, with ids rewritten in its tool calls and details. Keep
+  `forkOf`. Never write settings or change **Trust local Python execution**. If the plugin is not
+  installed in LearnHarness, leave the notebooks out and say so.
+- **Prompt overrides:** the keys both apps share, chosen one by one, with the switch in
+  `settings.json` `agent.prompts` on export. New ones start checked. One that differs from the
+  destination starts unchecked, shows both texts, and is the only thing that may replace existing text.
+
+## Safety
+
+- Default folder: the LearnHarness desktop data folder for the platform; any other can be chosen.
+- **Export refuses while LearnHarness runs** (its `SingletonLock` names a live process). A
+  source checkout has no lock, so the page says to stop its server.
+- Validate the whole result before writing. Never read or copy `auth.json` or any credentials.
+- Import backs up the database and touched files. Export copies the touched LearnHarness files.
+  A failed write restores them. The result shows the backup path.
+- The apply request carries the preview's fingerprint; if either side changed, it is refused and
+  the preview reloads.
+- Import goes through the normal sync-logged store writes, so a paired Verstehen stays in sync. If a
+  part cannot, refuse import while paired and record why.
+- Desktop only, like Notes and local files.
+
+## Checks
+
+- Tests in `backend/tests/store/`: every matching row in both directions; a full round trip that adds
+  nothing the second time; a fork transferred twice; copies with remapped references; graph union;
+  folders; notes; notebooks; prompts; failure restores; a stale preview; the running-app lock.
+- **Contract check against LearnHarness's own code:** export a session of each kind to a temporary
+  folder and read it with the 0.9.3 stores and graph derivation. Record the result in the PR.
+- Verify flow `learnharness-transfer` replaces `learnharness-import`: preview, import, re-import,
+  export. Never the user's real folders.
+- Update status, roadmap, store, feature map and decisions.
