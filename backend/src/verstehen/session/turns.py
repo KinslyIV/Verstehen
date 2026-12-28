@@ -90,7 +90,7 @@ from verstehen.store.session_files import AttachedPath, SessionFilesStore
 from verstehen.store.sessions import Session, SessionKind, SessionsStore
 from verstehen.store.settings import Settings, SettingsStore, ToolSettings
 from verstehen.store.side_chats import SideThread
-from verstehen.store.syllabi import TeachingStyle
+from verstehen.store.syllabi import SyllabusBlockLink, TeachingStyle
 from verstehen.store.usage import UsageStore
 from verstehen.teaching.chat import (
     PREPARE_SESSION_TOOL,
@@ -240,6 +240,7 @@ class TurnState:
     dropped: set[str] = field(default_factory=set)
     first_appended_id: str | None = None
     role: TurnRole = "prober"
+    done_block: SyllabusBlockLink | None = None
 
     @property
     def session_kind(self) -> SessionKind:
@@ -1122,10 +1123,12 @@ class TurnService:
                 session_id = state.session_id
 
                 async def mark_done() -> str:
+                    state.done_block = link
                     result = await syllabus_service.mark_block_done(
                         link.folder_id, link.block_id, session_id=session_id
                     )
                     if isinstance(result, Refused):
+                        state.done_block = None
                         raise ToolFailed(
                             str(
                                 result.reason.get(
@@ -1364,7 +1367,14 @@ class TurnService:
             self.record_failure(state, error)
             await self.finish(state, apply_dismissal=False)
         finally:
+            self.refresh_done_block(state)
             run.close()
+
+    def refresh_done_block(self, state: TurnState) -> None:
+        """Once the turn that finished a block has ended; a rewind's discarded turn is skipped."""
+        link = state.done_block
+        if link and self.syllabus_service and not state.runtime.rewinding:
+            self.syllabus_service.refresh_done_block(link.folder_id, link.block_id)
 
     @staticmethod
     def start_response(run: TurnRun) -> AssistantEntry:

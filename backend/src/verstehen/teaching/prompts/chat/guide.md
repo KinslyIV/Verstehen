@@ -51,6 +51,7 @@ Open a folder's menu and choose **Syllabus**. Select a block in **Graph** or **L
 - **Learn this** appears beside a partial or missing objective. It immediately starts a linked Teaching session focused on that objective and any necessary prerequisites. The original target survives syllabus edits. Other objectives are background. This session cannot mark the whole block Done.
 - The tutor gets linked concepts and reasoning chains from the block and its direct prerequisites, with up to 64 concepts in total. It can use coverage explanations and look up earlier linked work when session tools are enabled. Coverage describes what the graph contains. The tutor uses your actual work to decide where to begin.
 - Starting a block marked **Not started** or clicking **Learn this** automatically checks missing or outdated coverage for that block and its direct prerequisites using the Cheap model when its provider allows background use. Reading or continuing an existing session does not run that check. If it fails, you can still study. Use **Check coverage** on the syllabus to retry for the entire course.
+- When you or the tutor mark a block **Done**, the app first adds the remaining teaching of its lessons to the graph (if Extraction is on and its provider allows background use), then checks that block's coverage again. This runs in the background, and the syllabus page updates by itself. Other blocks can then show **Outdated**.
 
 ## station-practice
 

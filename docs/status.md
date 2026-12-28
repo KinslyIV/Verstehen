@@ -9,7 +9,8 @@ notebooks stay local while paired records and images use normal sync.
 See [storage](architecture/store.md#learnharness-import-and-export).
 
 > One page: where the project is, the next step, and open questions. History lives in git and the
-> PRs. Last update: 2026-12-28 (saved answer drafts, Codex idle stop, Marimo Visualizer).
+> PRs. Last update: 2026-12-28 (syllabus coverage refresh after a done block, saved answer drafts,
+> Codex idle stop, Marimo Visualizer).
 
 ## Where we are
 
@@ -42,7 +43,9 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 
 - [Syllabus lessons](architecture/session.md#syllabus-launches) use prior work and direct
   prerequisites. **Learn this** keeps its original target. Automatic coverage checks run
-  only for new blocks and targeted launches, and failures allow study to continue.
+  for new blocks, targeted launches and, after extracting the lesson, for a block that becomes
+  done; failures allow study to continue and are logged. Objectives are matched by number, so
+  a model that shortens their text no longer fails the check.
 
 - **0.4.0** includes a [sync fix](architecture/sync.md) that stops a pending sign-in from
   polling the previous server after a switch. Drawing Pad keeps the current send target across

@@ -477,6 +477,7 @@ def create_app(
                 provider_policy,
                 usage_store,
                 notifications,
+                extraction_service,
                 settings.provider_events,
             )
             state.stats_service = StatsService(
@@ -700,6 +701,7 @@ def create_app(
             shutdown.push_async_callback(side_chat_service.close)
             shutdown.push_async_callback(note_edit_service.close)
             shutdown.push_async_callback(extraction_service.close)
+            shutdown.push_async_callback(syllabus_service.close)
             shutdown.push_async_callback(delivery_service.close)
             shutdown.push_async_callback(sync_service.close)
             shutdown.push_async_callback(server_install_service.close)

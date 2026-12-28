@@ -16,7 +16,9 @@ objective in focus. Chat can explain what the buttons do.
 - **Automatic coverage.** When starting a new block or clicking **Learn this**, assess only
   missing or outdated coverage for that block and its direct prerequisites. Warn on failure
   and continue with available evidence. Manual **Check coverage** still checks the full course.
-  Reading, resuming and ongoing turns never trigger automatic coverage calls.
+  Reading and resuming never trigger automatic coverage calls. A block that becomes done is
+  reassessed after its lessons are extracted
+  ([how](../architecture/session.md#syllabus-launches)).
 - **Learn this.** Send the opening message automatically. Preserve the selected objective
   through handoff, restart and syllabus edits. Teach that objective and necessary prerequisites.
   Treat other objectives as background. For example, a lesson on radial distortion may revisit
