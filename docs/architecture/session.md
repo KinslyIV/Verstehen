@@ -80,6 +80,8 @@ Frontend, `app/src/`:
   practice thinking of each open question or problem, with its quotes and images. The question
   dock shares its live draft with the controller through `openDraft`. A dock's draft is dropped
   once its question or problem closes; work still being sent stays saved until it is accepted.
+  `side` holds the side chat's unsent text, images and unsaved Send to main choice per thread, and
+  the waiting quote with its segment. Drafts of deleted segments are dropped.
 - **Session launch.** New sessions, prepared sessions and station practice share model readiness,
   opening-message storage and launch errors in `opening.ts`. Prepared cards keep the two request
   IDs in session storage until navigation succeeds. Retrying a lost reply after a reload reuses

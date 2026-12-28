@@ -27,6 +27,7 @@ vi.mock('#lib/api/client.js', async (original) => ({
 	dismissQuestion: vi.fn(),
 	getJobs: vi.fn(),
 	getExtractionStatus: async () => [],
+	getSideChats: async () => ({ threads: [], answering: {} }),
 	getSessionCoverage: vi.fn(),
 	getSettings: async () => ({}),
 	steerSession: vi.fn(),
@@ -1950,6 +1951,50 @@ test('unsent_thinking_survives_leaving_the_lesson_and_goes_once_accepted', async
 	expect(controller.thinkingDraft).toBe('Power rule');
 	await controller.sendThinking();
 	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+});
+
+test('unsent_side_questions_survive_leaving_the_lesson_with_their_quote_and_share_choice', async () => {
+	const image: api.UserImage = { sha256: 'img1', extension: 'png', width: 100, height: 100 };
+	const steps = ['s1', 's2'].map((entry_id) => ({ ...questionBatch(), entry_id }));
+	vi.mocked(api.getSession).mockResolvedValue(record(steps));
+	await controller.load();
+	controller.side.open('s1');
+	controller.side.setDraft('First thread');
+	controller.side.setShareWithTutor(false);
+	controller.side.open('s2', 'A passage');
+	flushSync();
+	controller.side.images.addUploaded([image]);
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))?.side?.threads.side_s2?.images).toEqual([image]);
+	controller.dispose();
+
+	controller = new SessionController('one', 1, 20);
+	await controller.load();
+	expect(controller.side.segmentId).toBe('s2');
+	expect(controller.side.pendingQuote).toBe('A passage');
+	expect(controller.side.images.uploaded).toEqual([image]);
+	controller.side.open('s1');
+	expect(controller.side.draft).toBe('First thread');
+	expect(controller.side.shareWithTutor).toBe(false);
+});
+
+test('side_drafts_of_a_deleted_step_are_not_restored', async () => {
+	saveComposerDraft(sessionDraftKey('one'), {
+		text: '',
+		references: [],
+		images: [],
+		side: {
+			threads: { side_gone: { text: 'Old', images: [] } },
+			quote: { segment: 'gone', text: 'Old passage' }
+		}
+	});
+	controller.dispose();
+	controller = new SessionController('one', 1, 20);
+	await controller.load();
+	await controller.side.refresh();
+	expect(controller.side.pendingQuote).toBeUndefined();
+	controller.dispose();
 	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
 });
 

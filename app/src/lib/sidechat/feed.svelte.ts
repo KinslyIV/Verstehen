@@ -14,6 +14,7 @@ import {
 	type UserImage
 } from '#lib/api/client.js';
 import { isNetworkFailure, live } from '#lib/api/live.svelte.js';
+import type { SideDrafts } from '#lib/session/composer-drafts.js';
 import { ComposerImages } from '#lib/session/composer-images.svelte.js';
 import { unsentLoss, type Unsent } from '#lib/session/revert-losses.js';
 import { changedSince, joinTexts, type FieldWork } from '#lib/session/restored-input.js';
@@ -56,6 +57,7 @@ export class SideChatFeed {
 	canClose = $derived(this.openSegment !== undefined || this.pendingQuote !== undefined);
 	canRetryAnswer = $derived(!this.answering && canRetry(this.messages));
 	private imageDrafts: Record<string, ComposerImages> = {};
+	private threadsLoaded = false;
 	private shareSaves: Record<string, { confirmed: boolean; wanted: boolean }> = {};
 	private connection?: Connection;
 	private lifetime = new AbortController();
@@ -74,8 +76,47 @@ export class SideChatFeed {
 	constructor(
 		private sessionId: string,
 		private current: () => string | null,
-		private working: () => string
-	) {}
+		private working: () => string,
+		saved?: SideDrafts
+	) {
+		for (const [threadId, { text, images, share }] of Object.entries(saved?.threads ?? {})) {
+			this.drafts = { ...this.drafts, [threadId]: text };
+			if (share !== undefined) this.pendingShare = { ...this.pendingShare, [threadId]: share };
+			if (images.length) this.imagesFor(threadId).addRestored(images);
+		}
+		if (saved?.quote) {
+			this.openSegment = saved.quote.segment;
+			this.pendingQuote = saved.quote.text;
+		}
+	}
+
+	/** Every thread's unsent work, for saving; with `entryIds`, only threads whose segment is there. */
+	unsentDrafts(entryIds?: ReadonlySet<string | undefined>): SideDrafts | undefined {
+		/** Reading the viewed holder makes the draft sync follow images added to it later. */
+		void this.images.undelivered;
+		const threads: SideDrafts['threads'] = {};
+		for (const id of new Set([...Object.keys(this.drafts), ...Object.keys(this.imageDrafts)])) {
+			if (!id || (entryIds && !this.isAnchored(id, entryIds))) continue;
+			const text = this.drafts[id] ?? '';
+			const images = this.imageDrafts[id]?.undelivered ?? [];
+			const share = this.pendingShare[id];
+			if (text.trim() || images.length)
+				threads[id] = { text, images, ...(share !== undefined && { share }) };
+		}
+		const quote =
+			this.pendingQuote && this.segmentId
+				? { segment: this.segmentId, text: this.pendingQuote }
+				: undefined;
+		if (!quote && !Object.keys(threads).length) return undefined;
+		return { threads, ...(quote && { quote }) };
+	}
+
+	/** Whether a thread's segment still exists; a saved thread counts until the threads are read. */
+	private isAnchored(threadId: string, entryIds: ReadonlySet<string | undefined>): boolean {
+		const thread = this.threads.find((known) => known.id === threadId);
+		if (thread) return entryIds.has(thread.anchor.entry_id);
+		return !this.threadsLoaded || entryIds.has(threadId.replace(/^side_/, ''));
+	}
 
 	hasHistory(segmentId: string): boolean {
 		return hasHistory(this.threads, segmentId);
@@ -347,6 +388,7 @@ export class SideChatFeed {
 				before !== this.revision
 			)
 				return;
+			this.threadsLoaded = true;
 			this.threads = threads;
 			this.live = answering;
 			if (this.restoring && !this.hasQuestion(this.restoring)) this.restoreReverted();

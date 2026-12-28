@@ -240,8 +240,8 @@ export class SessionController {
 	};
 	/** Unacknowledged sends or steers kept in storage until each is accepted. */
 	private pendingSubmissions = $state.raw<(ComposerDraft & { id: string })[]>([]);
-	/** Unsent images and docks captured in `dispose()` before images clear, for late steer acks. */
-	private disposedUnsent?: Pick<ComposerDraft, 'images' | 'docks'>;
+	/** Unsent work captured in `dispose()` before images clear, for late steer acks. */
+	private disposedUnsent?: Omit<ComposerDraft, 'text' | 'references'>;
 	/** Docks restored from storage; they stay saved until the record says which are still open. */
 	private readonly restoredDocks: string[];
 	private lastSavedDraft: string;
@@ -256,13 +256,14 @@ export class SessionController {
 		private pollMs = 500,
 		private waitMaxMs = 30_000
 	) {
+		const savedDraft = readComposerDraft(sessionDraftKey(id));
 		this.jobs = new JobsFeed(id, () => void this.synchronize());
 		this.side = new SideChatFeed(
 			id,
 			() => this.record?.side_segments.current ?? null,
-			() => (this.pendingQuestion ? this.working : '')
+			() => (this.pendingQuestion ? this.working : ''),
+			savedDraft?.side
 		);
-		const savedDraft = readComposerDraft(sessionDraftKey(id));
 		if (savedDraft) {
 			this.draft = savedDraft.text;
 			this.pendingReferences = savedDraft.references;
@@ -297,12 +298,18 @@ export class SessionController {
 		}
 		text = joinTexts(text, this.draft);
 		references = joinQuotes(references, [...this.pendingReferences]);
-		const unsent = this.disposedUnsent ?? {
-			images: this.images.uploaded,
-			docks: this.unsentDocks()
+		const unsent = this.disposedUnsent ?? this.unsentFields();
+		return { ...unsent, text, references, images: [...images, ...unsent.images] };
+	}
+
+	/** The composer's uploaded images, and what the docks and the side chat hold unsent. */
+	private unsentFields(): Omit<ComposerDraft, 'text' | 'references'> {
+		const entryIds = this.record && new Set(this.entries.map((entry) => entry.entry_id));
+		return {
+			images: [...this.images.uploaded],
+			docks: this.unsentDocks(),
+			side: this.side.unsentDrafts(entryIds)
 		};
-		images.push(...unsent.images);
-		return { text, references, images, docks: unsent.docks };
 	}
 
 	/** What each open question or problem holds unsent; an answer being sent still counts. */
@@ -364,6 +371,7 @@ export class SessionController {
 		const rewound = shortened || (rewinds > 0 && !record.turn_in_flight);
 		const watched = this.record !== undefined && !rewound;
 		const viewedSegment = this.side.segmentId;
+		const firstLoad = !this.record;
 		const restoring =
 			rewinds > 0 && this.restoring && !ids.has(this.restoring.entryId)
 				? this.restoring
@@ -381,6 +389,7 @@ export class SessionController {
 		if (!this.files && clientMode() !== 'remote') this.files = new SessionFilesController(this.id);
 		if (!this.notes && clientMode() !== 'remote') this.notes = new SessionNotesController(this.id);
 		this.saved = record.entries;
+		if (firstLoad) this.side.leaveDeleted(ids, this.side.openSegment);
 		if (rewound) {
 			this.turnStream?.abort();
 			this.live = [];
@@ -1311,7 +1320,7 @@ export class SessionController {
 			window.removeEventListener('pagehide', this.flushDraftOnHide);
 		if (isLeaving(this.id)) deleteComposerDraft(sessionDraftKey(this.id));
 		else this.persistDraft();
-		this.disposedUnsent = { images: [...this.images.uploaded], docks: this.unsentDocks() };
+		this.disposedUnsent = this.unsentFields();
 		clearTimeout(this.coverageTimer);
 		this.coveragePoll.stop();
 		this.jobs.dispose();
