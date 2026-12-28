@@ -1,6 +1,6 @@
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test, expect, learnHarnessFixture } from '../fixtures';
 
 test.use({ script: 'verify/scripts/health.json' });
@@ -18,6 +18,9 @@ test('learnharness-transfer', async ({ page, request }) => {
 				await writeFile(path, JSON.stringify(job));
 			}
 		}
+		const note = join(folder, 'core-plugin-data', 'session-notes', 'chat_fx_teach.md');
+		await mkdir(dirname(note), { recursive: true });
+		await writeFile(note, 'Rise over run');
 		await page.goto('/settings?section=learnharness');
 		await page.getByLabel('LearnHarness data folder').fill(folder);
 		await page.getByRole('button', { name: 'Preview import', exact: true }).click();
@@ -36,12 +39,14 @@ test('learnharness-transfer', async ({ page, request }) => {
 		await expect(page.getByRole('status')).toContainText('2 added');
 		await page.getByRole('button', { name: 'Preview import', exact: true }).click();
 		await expect(page.getByTestId('transfer-preview')).toContainText('Up to date');
+		await page.getByRole('checkbox', { name: /^Notes/ }).check();
 		await page.getByRole('button', { name: 'Apply selected', exact: true }).click();
 		await page.getByRole('button', { name: 'Confirm import', exact: true }).click();
 		await expect(page.getByRole('status')).toContainText('Transfer complete: 0 sessions.');
 		await expect(page.getByRole('status')).toContainText('2 unchanged');
 		const sessions = await (await request.get('/api/sessions')).json();
 		expect(sessions.sessions).toHaveLength(2);
+		await writeFile(note, 'Rewritten in LearnHarness');
 		const path = join(folder, 'chats', 'chat_fx_teach.json');
 		const fork = JSON.parse(await readFile(path, 'utf8'));
 		fork.messages.push({
@@ -58,6 +63,10 @@ test('learnharness-transfer', async ({ page, request }) => {
 		await expect(page.getByRole('checkbox', { name: /^Notes/ })).not.toBeChecked();
 		await action.selectOption('chat_fx_teach');
 		await expect(action).toHaveValue('chat_fx_teach');
+		const noteWarning = page.getByText('LearnHarness note differs; its text will be kept.');
+		await expect(noteWarning).toBeHidden();
+		await page.getByRole('checkbox', { name: /^Notes/ }).check();
+		await expect(noteWarning).toBeVisible();
 		await page.screenshot({
 			path: test.info().outputPath('export-overwrite.png'),
 			animations: 'disabled'
@@ -71,6 +80,7 @@ test('learnharness-transfer', async ({ page, request }) => {
 		await expect(page.getByRole('status')).toContainText('1 overwritten');
 		const saved = JSON.parse(await readFile(path, 'utf8'));
 		expect(saved.messages.some((message: { id: string }) => message.id === 'lh-fork')).toBe(false);
+		expect(await readFile(note, 'utf8')).toBe('Rewritten in LearnHarness');
 		await page.screenshot({
 			path: test.info().outputPath('export-result.png'),
 			animations: 'disabled'

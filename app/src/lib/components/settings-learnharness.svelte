@@ -128,6 +128,7 @@
 				disabled={busy}
 				onclick={() => {
 					direction = value as 'import' | 'export';
+					notes = false;
 					reset();
 				}}
 			>
