@@ -89,6 +89,21 @@ test('answers_and_thinking_round_trip_even_when_the_composer_is_empty', () => {
 	expect(readComposerDraft(sessionDraftKey('s1'))?.docks).toEqual(docks);
 });
 
+test('side_chat_drafts_round_trip_and_malformed_ones_are_dropped', () => {
+	const side = {
+		threads: { side_a: { text: 'Why?', images: [sampleImage], share: false } },
+		quote: { segment: 'a', text: 'A passage' }
+	};
+	saveComposerDraft(sessionDraftKey('s1'), { text: '', references: [], images: [], side });
+	expect(readComposerDraft(sessionDraftKey('s1'))?.side).toEqual(side);
+
+	localStorage.setItem(
+		COMPOSER_DRAFTS_STORAGE_KEY,
+		JSON.stringify({ [sessionDraftKey('s1')]: { side: { threads: { a: 1 }, quote: 'x' } } })
+	);
+	expect(readComposerDraft(sessionDraftKey('s1'))).toBeUndefined();
+});
+
 test('a_malformed_stored_answer_falls_back_to_safe_values', () => {
 	localStorage.setItem(
 		COMPOSER_DRAFTS_STORAGE_KEY,

@@ -83,8 +83,8 @@ See [storage](architecture/store.md#learnharness-import-and-export).
 - **Persisted composer drafts:** unsent composer text, quotes, and uploaded images are saved per
   session and for `/session/new` in device-local `localStorage` (`verstehen-composer-drafts`,
   capped at 100 entries) across lesson switches, navigation, and app restarts, and cleared on send
-  or session delete. Unsent question answers and practice thinking are now saved the same way.
-  Side chat drafts are still lost on leaving. See [session](architecture/session.md) and
+  or session delete. Unsent question answers, practice thinking and side questions are now
+  saved the same way. See [session](architecture/session.md) and
   [decisions](decisions.md).
 
 - **Antigravity for Cheap and Vision (v0.3.12):** Google Antigravity (`agy`) now serves Main,

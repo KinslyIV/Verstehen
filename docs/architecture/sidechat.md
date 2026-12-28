@@ -57,8 +57,8 @@ table cell).
   segment's thread, with `[name · p. N]` as its pending quote
   ([frontend shell](frontend-shell.md#pdf-area-selection)).
 - **One thread per segment**, stored in `side_threads` and `side_exchanges`. With no thread
-  opened, the tab shows the current segment's thread; Ctrl+J opens it and a second press closes
-  the panel.
+  opened, the tab shows the current segment's thread; Ctrl+J opens it, dropping a quote
+  that waits in another thread, and a second press closes the panel.
 - **An answer streams like a turn.** `POST …/side-chats` saves the question and returns the thread;
   `GET …/side-chats/{thread}/stream` replays and then streams live, and also reattaches after a
   reload. A repeated request id returns the existing thread (reattach); a second ask while one is
