@@ -59,8 +59,8 @@ export class SideChatFeed {
 	canRetryAnswer = $derived(!this.answering && canRetry(this.messages));
 	private imageDrafts: Record<string, ComposerImages> = {};
 	private threadsLoaded = false;
-	/** Threads whose question is being sent; it is not saved as a draft meanwhile. */
-	private sending = $state.raw<string[]>([]);
+	/** Thread id → the question being sent there; it is not saved as a draft meanwhile. */
+	private sending = $state.raw<Record<string, string>>({});
 	private shareSaves: Record<string, { confirmed: boolean; wanted: boolean }> = {};
 	private connection?: Connection;
 	private lifetime = new AbortController();
@@ -99,16 +99,15 @@ export class SideChatFeed {
 		void this.images.uploaded;
 		const threads: SideDrafts['threads'] = {};
 		for (const id of Object.keys({ ...this.drafts, ...this.imageDrafts, ...this.pendingShare })) {
-			if (!id || this.sending.includes(id) || (entryIds && !this.isAnchored(id, entryIds)))
-				continue;
-			const text = this.drafts[id] ?? '';
+			if (!id || (entryIds && !this.isAnchored(id, entryIds))) continue;
+			const text = this.drafts[id] === this.sending[id] ? '' : (this.drafts[id] ?? '');
 			const images = this.imageDrafts[id]?.uploaded ?? [];
 			const share = this.pendingShare[id];
-			if (text.trim() || images.length || share !== undefined)
+			if (text.trim() || images.length || (share !== undefined && !(id in this.sending)))
 				threads[id] = { text, images, ...(share !== undefined && { share }) };
 		}
 		const quote =
-			this.pendingQuote && this.segmentId && !this.sending.includes(this.threadId!)
+			this.pendingQuote && this.segmentId && !(this.threadId! in this.sending)
 				? { segment: this.segmentId, text: this.pendingQuote }
 				: undefined;
 		if (!quote && !Object.keys(threads).length) return undefined;
@@ -170,6 +169,7 @@ export class SideChatFeed {
 	 * images are cleared only once the question is saved.
 	 */
 	async send(explicitImages?: UserImage[]): Promise<boolean> {
+		if (this.answering) return false;
 		const sentFrom = this.threadId;
 		const text = this.draft;
 		const target = this.images;
@@ -177,9 +177,9 @@ export class SideChatFeed {
 		const images = explicitImages ?? taken.map((item) => item.image);
 		const { segmentId: segment, pendingQuote: quote } = this;
 		const share = sentFrom ? this.pendingShare[sentFrom] : undefined;
-		if (sentFrom) this.sending = [...this.sending, sentFrom];
+		if (sentFrom) this.sending = { ...this.sending, [sentFrom]: text };
 		const asked = !text.trim() && images.length === 0 ? false : await this.ask(text, false, images);
-		this.sending = this.sending.filter((id) => id !== sentFrom);
+		if (sentFrom) this.sending = withoutKey(this.sending, sentFrom);
 		if (asked) target.release(taken);
 		else target.restore(taken);
 		if (!asked && this.lifetime.signal.aborted && sentFrom && !isLeaving(this.sessionId)) {

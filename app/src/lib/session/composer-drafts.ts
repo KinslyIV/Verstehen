@@ -241,8 +241,17 @@ export function saveComposerDraft(key: string, draft: ComposerDraft): void {
 export function returnToDraft(key: string, unsent: Partial<ComposerDraft>): void {
 	const saved = readComposerDraft(key);
 	const quote = saved?.side?.quote ?? unsent.side?.quote;
+	const threads = { ...saved?.side?.threads };
+	for (const [id, thread] of Object.entries(unsent.side?.threads ?? {})) {
+		const known = threads[id];
+		threads[id] = {
+			...thread,
+			text: joinTexts(thread.text, known?.text ?? ''),
+			images: [...thread.images, ...(known?.images ?? [])]
+		};
+	}
 	const side = (saved?.side || unsent.side) && {
-		threads: { ...saved?.side?.threads, ...unsent.side?.threads },
+		threads,
 		...(quote && { quote })
 	};
 	saveComposerDraft(key, {

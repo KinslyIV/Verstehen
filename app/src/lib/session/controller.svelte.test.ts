@@ -2021,6 +2021,34 @@ test('sent_thinking_is_no_draft_after_leaving_unless_the_send_fails', async () =
 	});
 });
 
+test('only_what_is_typed_during_a_side_send_is_saved_even_after_a_second_enter', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([{ ...questionBatch(), entry_id: 's1' }]));
+	await controller.load();
+	controller.side.open('s1');
+	controller.side.setDraft('Why?');
+	vi.mocked(api.askSideChat).mockReturnValueOnce(new Promise(() => {}));
+	void controller.side.send();
+	expect(await controller.side.send()).toBe(false);
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+	controller.side.setDraft('Another thought');
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))?.side?.threads.side_s1?.text).toBe(
+		'Another thought'
+	);
+});
+
+test('an_accepted_answer_is_no_draft_when_the_next_read_fails', async () => {
+	vi.mocked(api.getSession).mockResolvedValue(record([questionBatch('q1')]));
+	await controller.load();
+	const draft = { ...emptyDraft(), thinking: 'Sent' };
+	controller.openDraft = draft;
+	vi.mocked(api.getSession).mockRejectedValue(new Error('Unreachable'));
+	await controller.answerQuestion(controller.pendingQuestion!, questionAnswer(), draft);
+	flushSync();
+	expect(readComposerDraft(sessionDraftKey('one'))).toBeUndefined();
+});
+
 test('a_sent_side_question_is_no_draft_after_leaving_unless_the_ask_fails', async () => {
 	vi.mocked(api.getSession).mockResolvedValue(record([{ ...questionBatch(), entry_id: 's1' }]));
 	const leaveWhileAsking = async (settle: (ask: PromiseWithResolvers<api.SideThread>) => void) => {

@@ -414,8 +414,10 @@ export class SessionController {
 				delete this.dockImages[key];
 			}
 		}
+		const openDocks = dockOwnersOf(record.entries);
+		if (this.sendingDock && !openDocks.includes(this.sendingDock)) this.sendingDock = undefined;
 		/** The draft sync only follows image holders that exist when it runs. */
-		for (const owner of dockOwnersOf(record.entries)) this.dockImagesFor(owner);
+		for (const owner of openDocks) this.dockImagesFor(owner);
 	}
 
 	/** What reverting this action would delete; nothing changes yet. */
@@ -1201,6 +1203,7 @@ export class SessionController {
 				}
 			}
 			accepted = true;
+			if (input.type === 'thinking') this.sendingDock = undefined;
 			if (input.type === 'answer' || input.type === 'thinking')
 				this.releaseQuotes(quotesOwner, quotesSent);
 			images.release(sent);
@@ -1212,7 +1215,6 @@ export class SessionController {
 				/* Canonical entries prevent a second opening send. */
 			}
 			const record = await this.refresh();
-			this.sendingDock = undefined;
 			if (record.turn_in_flight) await this.attach();
 			else {
 				this.error = record.turn_error ?? this.savedFailure(record);
@@ -1220,7 +1222,7 @@ export class SessionController {
 				this.runAcceptsImages = null;
 			}
 		} catch (error) {
-			this.sendingDock = undefined;
+			if (!accepted) this.sendingDock = undefined;
 			if (!accepted && input.type === 'text') this.restoreSubmission(text, references, sent);
 			else if (!accepted) {
 				images.restore(sent);
