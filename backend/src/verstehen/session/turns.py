@@ -1123,10 +1123,12 @@ class TurnService:
                 session_id = state.session_id
 
                 async def mark_done() -> str:
+                    state.done_block = link
                     result = await syllabus_service.mark_block_done(
                         link.folder_id, link.block_id, session_id=session_id
                     )
                     if isinstance(result, Refused):
+                        state.done_block = None
                         raise ToolFailed(
                             str(
                                 result.reason.get(
@@ -1134,7 +1136,6 @@ class TurnService:
                                 )
                             )
                         )
-                    state.done_block = link
                     return f"Marked syllabus block {link.block_id!r} as done."
 
                 syllabus_tools = (mark_syllabus_block_done_tool(mark_done),)

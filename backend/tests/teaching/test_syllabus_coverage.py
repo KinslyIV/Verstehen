@@ -591,7 +591,9 @@ def test_a_failed_model_call_is_logged_without_its_message(
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("ending", ["completed", "failed", "stopped"])
+@pytest.mark.parametrize(
+    "ending", ["completed", "failed", "stopped", "stopped_while_marking"]
+)
 def test_teacher_marking_done_refreshes_after_the_turn_and_its_extraction(
     tmp_path: Path, ending: str
 ):
@@ -650,17 +652,35 @@ def test_teacher_marking_done_refreshes_after_the_turn_and_its_extraction(
                 return_value=_resolved(_streaming(respond))
             )
 
+            if ending == "stopped_while_marking":
+                get_record = service.syllabi_store.get_record
+
+                async def pause_after_saving(folder_id):
+                    record = await get_record(folder_id)
+                    if record.syllabus.blocks[0].status != "done":
+                        return record
+                    service.syllabi_store.get_record = get_record
+                    replying.set()
+                    await asyncio.Event().wait()
+
+                service.syllabi_store.get_record = pause_after_saving
+
             turn = await turns.start(lesson.id, TurnInput(type="text", text="Got it"))
             assert isinstance(turn, TurnState) and turn.run is not None
             await asyncio.wait_for(replying.wait(), 5)
             assert not service.refreshes
-            if ending == "stopped":
+            if ending.startswith("stopped"):
                 turn.run.abort()
             assert turn.run.task is not None
             await asyncio.wait_for(turn.run.task, 5)
             await _refreshed(service)
 
-            assert order == ["teacher", "teacher", "extractor", "auditor", "coverage"]
+            teacher_calls = 1 if ending == "stopped_while_marking" else 2
+            assert order == ["teacher"] * teacher_calls + [
+                "extractor",
+                "auditor",
+                "coverage",
+            ]
             assert ("That closes the block." in extracted[0]) == (ending == "completed")
             assert "Placement decides where data lives." in coverage_prompts[0]
             saved = await store.get(FOLDER)

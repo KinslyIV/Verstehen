@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 from typing import cast
+from unittest.mock import AsyncMock
 
 import pytest
 from pydantic_ai.messages import ModelResponse, ToolReturnPart
@@ -1219,8 +1220,37 @@ def test_background_consent_blocks_automatic_extraction_and_foreground_remains_a
     asyncio.run(scenario())
 
 
+def test_simultaneous_extract_remaining_calls_all_wait_for_the_same_run(tmp_path):
+    async def scenario():
+        async def respond(messages, info):
+            await asyncio.sleep(0.02)
+            if script_role.get() == "auditor":
+                return tool_response("submit_review", {"links": []})
+            return tool_response("submit_findings", {"propositions": [], "chains": []})
+
+        async with pipeline(tmp_path, respond) as service:
+            session = await service.sessions_store.create("Lesson")
+            await service.entries_store.append(
+                session.id, [AssistantEntry(parts=[TextPart(text="a claim")])]
+            )
+
+            async def uncovered_after_extracting():
+                await service.extract_remaining(session.id)
+                return (await service.coverage(session.id)).uncovered_count
+
+            assert await asyncio.wait_for(
+                asyncio.gather(
+                    uncovered_after_extracting(), uncovered_after_extracting()
+                ),
+                5,
+            ) == [0, 0]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("disabled_meanwhile", [False, True])
 def test_extract_remaining_waits_for_the_run_in_flight_then_extracts_the_rest(
-    tmp_path,
+    tmp_path, disabled_meanwhile
 ):
     async def scenario():
         extracting, release = asyncio.Event(), asyncio.Event()
@@ -1247,10 +1277,16 @@ def test_extract_remaining_waits_for_the_run_in_flight_then_extracts_the_rest(
             remaining = asyncio.create_task(service.extract_remaining(session.id))
             await asyncio.sleep(0.05)
             assert not remaining.done()
+            if disabled_meanwhile:
+                settings = await service.settings_store.read()
+                settings.graph.enabled = False
+                service.settings_store.read = AsyncMock(return_value=settings)
             release.set()
             await asyncio.wait_for(remaining, 5)
             assert running.done()
-            assert (await service.coverage(session.id)).uncovered_count == 0
+            assert (await service.coverage(session.id)).uncovered_count == int(
+                disabled_meanwhile
+            )
 
     asyncio.run(scenario())
 

@@ -445,11 +445,18 @@ class ExtractionService:
     async def extract_remaining(self, session_id: str) -> None:
         """After any run in flight, extract the rest in the background, whatever the chunk size.
         Does nothing with extraction off; raises like `start` when it is refused."""
-        if not (await self.settings_store.read()).graph.enabled:
-            logger.info("Extraction is off; %s was not extracted", session_id)
-            return
-        await self.settled(session_id)
-        if run := await self.start(session_id, "background"):
+        while True:
+            await self.settled(session_id)
+            if not (await self.settings_store.read()).graph.enabled:
+                logger.info("Extraction is off; %s was not extracted", session_id)
+                return
+            try:
+                run = await self.start(session_id, "background")
+                break
+            except GraphRefused:
+                if not self.running(session_id):
+                    raise
+        if run:
             await asyncio.wait([run])
 
     async def extract_entries(
