@@ -302,6 +302,9 @@ merges.
 - **`connection.test.ts` import timeout (2026-12-28).** Its first test, which imports the module
   dynamically, hit the 5 s limit when `make check-frontend` ran beside `make check-backend` on
   Pixal. It passed alone and in a full frontend rerun.
+- **Codex sign-in test under load (2026-12-28, `t3/learnharness-import-export`).**
+  `test_listing_models_keeps_codex_running_for_a_pending_sign_in` failed once in the sidechat, graph
+  and providers run on Pixal; it passed five times alone and in a rerun. The error was not captured.
 - **Flaky tests and flows.** Under the flake rule these are bugs, and with zero retries CI now
   fails on them: the thinking auto-close timer,
   `teaching-handoff`,
