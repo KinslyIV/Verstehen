@@ -224,8 +224,9 @@ def plan_transfer_notebooks(
         if record.session_id not in by_source:
             continue
         transfer = by_source[record.session_id]
+        copied_id = derived_id(transfer.chat.id, record.id)[:16]
         if transfer.plan.new_copy:
-            mapping[record.id] = derived_id(transfer.chat.id, record.id)[:16]
+            mapping[record.id] = copied_id
         else:
             existing = min(
                 (
@@ -235,7 +236,7 @@ def plan_transfer_notebooks(
                     and (
                         other.id == record.id
                         or derived_id(transfer.source_id, other.id)[:16] == record.id
-                        or derived_id(transfer.chat.id, record.id)[:16] == other.id
+                        or copied_id == other.id
                     )
                 ),
                 key=lambda other: other.id != record.id,
@@ -243,6 +244,8 @@ def plan_transfer_notebooks(
             )
             if existing is not None:
                 mapping[record.id] = existing.id
+            elif copied_id in transfer.chat.model_dump_json():
+                mapping[record.id] = copied_id
     for transfer in transfers:
         transfer.chat = lh.ChatRecord.model_validate(
             rewrite_notebook_fields(

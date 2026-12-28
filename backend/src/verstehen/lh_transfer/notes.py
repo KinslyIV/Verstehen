@@ -39,28 +39,24 @@ def plan_note(
     importing: bool,
     warnings: list[str],
 ) -> Path:
-    old = planned_text(changes, path)
-    if old is not None and not text.startswith(old):
+    original = path
+    index = 1
+    while (old := planned_text(changes, path)) is not None:
         if old.startswith(text):
             return path
-        warnings.append(
-            f"{title}: destination note differs; "
-            + (
-                "a new note will be opened."
-                if importing
-                else "destination text is kept."
-            )
-        )
+        if text.startswith(old):
+            break
         if not importing:
+            warnings.append(
+                f"{title}: destination note differs; destination text is kept."
+            )
             return path
-        index = 2
-        candidate = path.with_name(f"{path.stem}-{index}.md")
-        while (saved := planned_text(changes, candidate)) is not None:
-            if saved == text:
-                return candidate
-            index += 1
-            candidate = path.with_name(f"{path.stem}-{index}.md")
-        path = candidate
+        index += 1
+        path = original.with_name(f"{original.stem}-{index}.md")
+    if old is None and path != original:
+        warnings.append(
+            f"{title}: destination note differs; a new note will be opened."
+        )
     if planned_text(changes, path) != text:
         changes.put(path, text.encode())
     return path

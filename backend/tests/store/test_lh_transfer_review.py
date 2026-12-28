@@ -1664,3 +1664,68 @@ def test_an_unticked_original_lends_the_forks_destination_nothing(
             assert checkpoints == []
 
     asyncio.run(scenario())
+
+
+def test_a_note_opened_beside_another_keeps_growing_instead_of_multiplying(tmp_path):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            fork = await identical_pair(
+                service, folder, "import", {"writer": "Writer", "fork": "Fork"}
+            )
+            await apply(service, folder, "import")
+            lh_note(folder, fork).write_text("Fork\nMore")
+            await apply(service, folder, "import")
+            notes = await destination_notes(service, folder, "import")
+            assert notes == ["Writer", "Fork\nMore"]
+            lh_note(folder, fork).write_text("Rewritten")
+            _, result = await apply(service, folder, "import")
+            notes = await destination_notes(service, folder, "import")
+            assert notes == ["Writer", "Fork\nMore", "Rewritten"]
+            assert differences(result.warnings)
+
+    asyncio.run(scenario())
+
+
+def test_a_copy_exported_before_marimo_was_installed_gets_the_notebook_it_mentions(
+    tmp_path,
+):
+    async def scenario():
+        async with transfer(tmp_path) as (service, folder):
+            own = "0123456789abcdef"
+            source = chat(("a",))
+            source.messages.append(
+                lh.AssistantMessage(
+                    id="demo",
+                    role="assistant",
+                    content=[
+                        lh.ToolCallBlock(
+                            type="toolCall",
+                            id="call",
+                            name="update_visualizer",
+                            arguments={"visualizerId": own},
+                        )
+                    ],
+                    provider="fake",
+                    model="fake",
+                    stop_reason="toolUse",
+                    timestamp=1796119200000,
+                )
+            )
+            await seed(service, source)
+            write_notebooks(service.data_dir, (own, "session", ["code"]))
+            save_chat(folder, chat(("a", "divergent")))
+            preview, _ = await apply(service, folder, "export")
+            copy_id = preview.sessions[0].target_id
+            copied = derived_id(copy_id, own)[:16]
+            path = folder / "chats" / f"{copy_id}.json"
+            assert copied in path.read_text() and notebooks_of(folder) == {}
+            manifest = (
+                folder / "plugins" / "marimo-visualizer" / "dist" / "manifest.json"
+            )
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text("{}")
+            await apply(service, folder, "export")
+            assert notebooks_of(folder) == {copied: (copy_id, 1)}
+            assert copied in path.read_text() and own not in path.read_text()
+
+    asyncio.run(scenario())
