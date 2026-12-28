@@ -483,7 +483,7 @@ def load_images(contents: StoreContents, root: Path) -> dict[str, ImageFile]:
                 safe_path(path)
                 if path.is_file():
                     images[image.sha256] = ImageFile(path.read_bytes(), image.extension)
-            digests = {picture_digest(entry)}
+            digests: set[JsonValue] = {picture_digest(entry)}
             if isinstance(entry, ToolResultEntry) and isinstance(entry.details, dict):
                 raw = entry.details.get("image", entry.details)
                 if isinstance(raw, dict):

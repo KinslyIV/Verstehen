@@ -140,7 +140,10 @@ def test_only_whole_break_lines_and_json_objects_are_changed():
 def annotated(*, internal: bool):
     """A finished figure drawn over a saved picture, with or without Verstehen's own fields."""
     record = chat(("a",))
-    picture = {"path": "/a.png", "snapshotId": sha256(PIXEL).hexdigest()}
+    picture: dict[str, JsonValue] = {
+        "path": "/a.png",
+        "snapshotId": sha256(PIXEL).hexdigest(),
+    }
     result: JsonValue = {
         "svg": "<svg/>",
         "image": {**picture, "extension": "png"} if internal else picture,
@@ -197,7 +200,9 @@ def test_an_older_exports_job_messages_import_and_are_repaired(tmp_path):
             saved = read_folder(folder)
             message = saved.chats[0].messages[1]
             assert isinstance(message, lh.MarkerMessage)
-            assert message.details == clean.messages[1].details
+            expected = clean.messages[1]
+            assert isinstance(expected, lh.MarkerMessage)
+            assert message.details == expected.details
             assert saved.jobs[0].result == clean_job.result
 
     asyncio.run(scenario())
