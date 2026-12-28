@@ -276,6 +276,10 @@ merges.
   under a 6-process CPU load, and in the full backend suite alone (1827 passed). Pixal showed kernel
   `idle_inject` (thermal throttling) threads during the runs; the root cause is not confirmed. The
   probe now waits for the text each test expects, and the next full `make check` passed (1829).
+- **`settings-sync` Vitest cases beside the backend suite** (2026-12-28,
+  `t3/obsidian-notes-compatibility`). The two host-key cases timed out at 15 s while the full backend
+  suite ran alongside (one text fill took 10 s). The file passed alone, and the full frontend check
+  passed on its own. The time limits are load-sensitive; not fixed.
 - **Graph and demo timing on Pixal (2026-12-22).** During parallel backend tests the graph
   flow reached the 30 s limit after saving the drag and the demo flow while scrolling a long
   transcript. Graph search and display preferences now have their own case. The demo scrolling

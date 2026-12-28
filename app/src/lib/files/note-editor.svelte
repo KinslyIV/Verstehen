@@ -20,6 +20,7 @@
 		isRemoteSrc,
 		type NoteSelection
 	} from './note-edits.js';
+	import { useObsidianMarkdown } from './obsidian-markdown.js';
 	import { renderMermaid, renderMermaidNow } from '#lib/markdown/mermaid-render.js';
 
 	let {
@@ -268,6 +269,7 @@
 				if (markdown !== previous) onchange(markdown);
 			})
 		);
+		useObsidianMarkdown(instance);
 		const created = instance.create().then(() => (crepe = instance));
 		return () => {
 			disposed = true;
@@ -326,6 +328,56 @@
 	.note-editor :global(.milkdown .ProseMirror) {
 		padding: 12px 16px 40px 40px;
 		min-height: 100%;
+	}
+	.note-editor :global(.milkdown .ProseMirror .note-callout) {
+		--callout-color: #3b82f6;
+		margin: 8px 0;
+		border-left: 3px solid var(--callout-color);
+		border-radius: 6px;
+		padding: 8px 12px;
+		box-sizing: border-box;
+		background: color-mix(in srgb, var(--callout-color) 10%, transparent);
+	}
+	.note-editor :global(.milkdown .ProseMirror .note-callout::before) {
+		content: none;
+	}
+	.note-editor :global(.milkdown .ProseMirror .note-callout[data-callout-color='cyan']) {
+		--callout-color: #06b6d4;
+	}
+	.note-editor :global(.milkdown .ProseMirror .note-callout[data-callout-color='green']) {
+		--callout-color: #22c55e;
+	}
+	.note-editor :global(.milkdown .ProseMirror .note-callout[data-callout-color='orange']) {
+		--callout-color: #f97316;
+	}
+	.note-editor :global(.milkdown .ProseMirror .note-callout[data-callout-color='red']) {
+		--callout-color: #ef4444;
+	}
+	.note-editor :global(.milkdown .ProseMirror .note-callout[data-callout-color='purple']) {
+		--callout-color: #a855f7;
+	}
+	.note-editor :global(.milkdown .ProseMirror .note-callout[data-callout-color='gray']) {
+		--callout-color: #9ca3af;
+	}
+	.note-editor :global(.note-callout-marker) {
+		font-size: 12px;
+		color: color-mix(in srgb, var(--callout-color) 70%, var(--foreground));
+	}
+	.note-editor :global(.note-callout:not(.note-callout-active) .note-callout-marker) {
+		font-size: 0;
+	}
+	.note-editor :global(.note-callout:not(.note-callout-active) .note-callout-marker::before) {
+		content: attr(data-label);
+		font-size: 14px;
+		font-weight: 600;
+	}
+	.note-editor :global(.note-callout-title) {
+		font-weight: 600;
+		color: color-mix(in srgb, var(--callout-color) 70%, var(--foreground));
+	}
+	.note-editor :global(.note-callout-break) {
+		display: block;
+		height: 0;
 	}
 	.note-editor :global(.note-mermaid) {
 		--pele-bg: var(--background);

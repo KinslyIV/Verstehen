@@ -258,6 +258,23 @@ def test_pasted_images_are_stored_beside_the_note_under_a_portable_link(
     assert refused.status_code == 415
 
 
+def test_image_links_keep_the_punctuation_obsidian_does_not_decode(
+    client: TestClient, note: Path
+):
+    named = note.with_name("Histograms, A&B (1).md")
+    named.write_text("# Histograms\n")
+    src = client.post(
+        "/api/files/notes/images",
+        params={"note": str(named), "name": "image.png"},
+        content=PNG,
+    ).json()["src"]
+    assert src.startswith("Histograms,%20A&B%20%281%29.assets/")
+    image = client.get(
+        "/api/files/notes/image", params={"note": str(named), "src": src}
+    )
+    assert image.status_code == 200 and image.content == PNG
+
+
 def test_note_images_resolve_relative_links_but_refuse_others(
     client: TestClient, note: Path, home: Path
 ):
