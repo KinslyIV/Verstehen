@@ -15,7 +15,7 @@ test('blank_line_placeholders_and_image_links_are_repaired', () => {
 test.each([
 	['a resized image keeps its ratio', `![0.50](${IMAGE})`, `![0.50](${FIXED})`],
 	['an empty quote line', '> a\n>\n> <br />\n>\n> b', '> a\n>\n>\n>\n> b'],
-	['an empty bullet', '* a\n* <br />\n* b', '* a\n*\n* b'],
+	['a gap between bullet lists', '* a\n\n<br />\n\n* b\n', '* a\n\n* b\n'],
 	['Windows line endings', 'a\r\n\r\n<br />\r\n\r\nb\r\n', 'a\r\n\r\nb\r\n'],
 	[
 		'an empty table cell',
@@ -31,6 +31,7 @@ test.each([
 	]
 ])('repairs %s', (_name, before, after) => {
 	expect(repairNote(before)).toBe(after);
+	expect(repairNote(after)).toBe(after);
 });
 
 test.each([
@@ -45,6 +46,10 @@ test.each([
 	['a line break inside text', 'a<br />b\n'],
 	['an image Verstehen did not save', '![1.00](pics/a%2Cb.png)\n'],
 	['Obsidian syntax', '---\ntags: [a]\n---\n\n[[A|b]] ![[c.png]]\n\n> [!note] T\n> b\n'],
+	['an empty bullet', '* a\n* <br />\n* b\n'],
+	['an empty first nested bullet', '- Parent\n  - <br />\n  - Child\n'],
+	['a gap between numbered lists', '1. A\n2. B\n\n<br />\n\n1. C\n2. D\n'],
+	['a gap that keeps code out of a list', '* a\n\n<br />\n\n      code\n'],
 	['an empty bullet holding others', '* <br />\n\n  * nested\n* b\n'],
 	['properties after a byte order mark', '\uFEFF---\na: |\n\n  <br />\n---\n']
 ])('leaves %s alone', (_name, text) => {

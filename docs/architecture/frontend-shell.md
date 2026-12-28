@@ -33,9 +33,10 @@ LearnHarness spec: behavior from LH, look from T3 Code ([overview](../learnharne
 
 `obsidian-markdown.ts` configures Crepe so saved notes stay readable in Obsidian (no escapes in
 wikilinks, embeds, callouts or tags, no `<br />` lines, no default image ratio) and decorates
-callouts as boxes. An empty task or an
-empty bullet with nested blocks keeps `<br />`, which it needs to reopen unchanged. `repair-note.ts` parses older notes when `NoteDraft` loads them, fixes
-them outside code and properties, then saves; it is
+callouts as boxes. `empty-lines.ts`
+says where `<br />` stays: empty list items and gaps between numbered lists. `repair-note.ts` parses older notes when `NoteDraft` loads them, fixes
+them outside code and properties, keeps the `<br />` lines if removing them would change the note's
+structure, then saves; it is
 separate so the session controller does not load the editor.
 
 Crepe reports edits synchronously so switching tabs or extracting immediately includes the

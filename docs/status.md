@@ -112,7 +112,7 @@
 
 - **Notes work in Obsidian:** saved notes keep wikilinks, embeds, callouts and tags intact, use
   image links Obsidian can follow, and contain no `<br />` lines except
-  where an empty task or parent bullet needs one. Older notes are repaired when
+  where an empty list item or two numbered lists need one. Older notes are repaired when
   opened, and callouts show as coloured boxes. See [decisions](decisions.md).
 
 - **Sidebar folder Delete & Notes extraction placement:** sidebar folder **Delete** now ports

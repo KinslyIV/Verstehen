@@ -443,6 +443,8 @@ test.each([
 	['a folded callout', '> [!warning]- here\n> body\n'],
 	['names starting with an underscore', '#_private [[_Index]] ![[_plot.png]] here\n'],
 	['an image path with punctuation', 'here\n\n![](R&D,;@=+$5.assets/image.png)\n'],
+	['an empty first nested bullet', '- Parent\n  - <br />\n  - here\n'],
+	['numbered lists kept apart', '1. A\n\n<br />\n\n1. here\n'],
 	['an empty bullet with nested ones', '- <br />\n\n  - here\n- b\n'],
 	['a task', '- [x] done\n- [ ] here\n'],
 	['an empty done task', '- [x] <br />\n- [ ] here\n'],

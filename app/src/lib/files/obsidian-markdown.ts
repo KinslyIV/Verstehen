@@ -8,6 +8,7 @@ import { $prose } from '@milkdown/kit/utils';
 import type { Html, Image, Paragraph } from 'mdast';
 import { gfmTaskListItemToMarkdown } from 'mdast-util-gfm-task-list-item';
 import { defaultHandlers, type Handle } from 'mdast-util-to-markdown';
+import { isEmptyLine, needsEmptyLine } from './empty-lines.js';
 
 /** Drops the escapes that stop Obsidian reading wikilinks, embeds and tags in serialized text. */
 export function unescapeObsidian(markdown: string): string {
@@ -131,19 +132,16 @@ const calloutPlugin = $prose(() => {
 /** GFM's paragraph handler, which writes the checkbox of a task. */
 const gfmParagraph = gfmTaskListItemToMarkdown().handlers!.paragraph!;
 
-/** An empty line writes nothing, unless it holds a task's checkbox or a bullet's nested blocks. */
-const paragraph: Handle = (node: Paragraph, parent, state, info) => {
-	const [only] = node.children;
-	const isEmptyLine = node.children.length === 1 && only.type === 'html' && only.value === '<br />';
-	const holdsItem =
-		parent?.type === 'listItem' &&
-		parent.children[0] === node &&
-		(typeof parent.checked === 'boolean' || parent.children.length > 1);
-	return isEmptyLine && !holdsItem ? '' : gfmParagraph(node, parent, state, info);
-};
+/** An empty line writes nothing, unless the blocks around it would change without it. */
+const paragraph: Handle = (node: Paragraph, parent, state, info) =>
+	node.children.length === 1 &&
+	isEmptyLine(node.children[0]) &&
+	!(parent && needsEmptyLine(node, parent))
+		? ''
+		: gfmParagraph(node, parent, state, info);
 
 const tableCellHtml: Handle = (node: Html, parent) =>
-	parent?.type === 'tableCell' && parent.children.length === 1 && node.value === '<br />'
+	parent?.type === 'tableCell' && parent.children.length === 1 && isEmptyLine(node)
 		? ''
 		: defaultHandlers.html(node);
 
